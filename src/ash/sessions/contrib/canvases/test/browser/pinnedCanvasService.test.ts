@@ -123,7 +123,7 @@ suite('Pinned Canvas ownership', () => {
 		using original = fixture();
 		original.pins.pin(original.reference(0));
 		using f = fixture(original.storage.get('sessions.pinnedCanvases', StorageScope.PROFILE), null);
-		f.sessions.push({ sessionId: 'session', kind: 'code', status: 'active', chats: [] } as unknown as ISession);
+		f.sessions.push({ sessionId: 'session', status: 'active', chats: [] } as unknown as ISession);
 		f.catalog.fire();
 		const started = new DeferredPromise<void>();
 		const opened = new DeferredPromise<void>();
@@ -154,7 +154,7 @@ suite('Pinned Canvas ownership', () => {
 		using original = fixture();
 		original.pins.pin(original.reference(0));
 		using f = fixture(original.storage.get('sessions.pinnedCanvases', StorageScope.PROFILE), null);
-		f.sessions.push({ sessionId: 'session', kind: 'code', status: 'active', chats: [] } as unknown as ISession);
+		f.sessions.push({ sessionId: 'session', status: 'active', chats: [] } as unknown as ISession);
 		f.catalog.fire();
 		const waiting = new DeferredPromise<void>();
 		let listings = 0;
@@ -211,7 +211,7 @@ suite('Pinned Canvas ownership', () => {
 		using original = fixture();
 		original.pins.pin(original.reference(0));
 		using f = fixture(original.storage.get('sessions.pinnedCanvases', StorageScope.PROFILE), null);
-		const owner = { sessionId: 'session', kind: 'code', status: 'active', chats: [] } as unknown as ISession;
+		const owner = { sessionId: 'session', status: 'active', chats: [] } as unknown as ISession;
 		f.sessions.push(owner);
 		f.catalog.fire();
 		const started = new DeferredPromise<void>();
@@ -297,7 +297,7 @@ suite('Pinned Canvas ownership', () => {
 
 	test('catalog loss during disconnect preserves pins and a confirmed deletion retires them', () => {
 		using f = fixture();
-		f.sessions.push({ sessionId: 'session', kind: 'code' as const, title: 'Conversation', status: 'active', chats: [] } as unknown as ISession);
+		f.sessions.push({ sessionId: 'session', title: 'Conversation', status: 'active', chats: [] } as unknown as ISession);
 		f.pins.pin(f.reference(0));
 		f.connection.set('disconnected'); f.sessions.splice(0); f.catalog.fire();
 		assert.equal(f.pins.entries.get().length, 1);
@@ -320,7 +320,7 @@ suite('Pinned Canvas ownership', () => {
 	test('archiving the owner retires its pin without changing another pin', () => {
 		using f = fixture();
 		f.pins.pin(f.reference(0));
-		f.sessions.push({ sessionId: 'session', kind: 'code' as const, title: 'Conversation', status: 'archived', chats: [] } as unknown as ISession);
+		f.sessions.push({ sessionId: 'session', title: 'Conversation', status: 'archived', chats: [] } as unknown as ISession);
 		f.catalog.fire();
 		assert.equal(f.pins.entries.get().length, 0);
 	});

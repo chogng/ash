@@ -3305,9 +3305,9 @@ use ash_protocol::SandboxDenialOutput;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::Session;
 #[cfg(any(test, feature = "export"))]
-use ash_protocol::SessionExecutionTarget;
+use ash_protocol::SessionAccess;
 #[cfg(any(test, feature = "export"))]
-use ash_protocol::SessionKind;
+use ash_protocol::SessionExecutionTarget;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::SessionManagerActivity;
 #[cfg(any(test, feature = "export"))]
@@ -7854,7 +7854,7 @@ typescript_bindings! {
     DirectoryGrantsForgetParams,
     SessionStatus,
     SessionSource,
-    SessionKind,
+    SessionAccess,
     SessionManagerStatus,
     SessionManagerActivity,
     SessionManagerInfo,

@@ -34,7 +34,7 @@ import { AshChatModel } from '../browser/ashChatModel.js';
 import { getChatParagraphSourcesAccessibilityHelp, registerChatParagraphSources } from '../browser/chatParagraphSources.js';
 import { AshChatComposerFooter } from '../browser/ashChatComposerFooter.js';
 import { getChatDraftProjectPickerHelp } from '../browser/chatDraftProjectPicker.js';
-import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
+import { ASH_CHAT_SOURCE, ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
 import { ChatListCatalog, IChatListCatalog, NativeChatCatalogSource } from '../browser/chatListModel.js';
 import { SessionsView } from '../../sessions/browser/views/sessionsView.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
@@ -216,7 +216,7 @@ export class ChatWorkspaceContribution extends Disposable {
 		@IChatViewFactory chatViews: IChatViewFactory,
 	) {
 		super();
-		const chatSource = 'ashChat';
+		const chatSource = ASH_CHAT_SOURCE;
 		const promotedDraftId = (sessionId: string, threadId: string, reader: IReader) => [...sessions.materializedSessions.read(reader)]
 			.find(([, session]) => session.sessionId === sessionId && session.threadId === threadId)?.[0];
 		const documents = this._register(new DocumentConversation(ashDocumentConversationStorageKey, derived(reader => {
@@ -238,7 +238,7 @@ export class ChatWorkspaceContribution extends Disposable {
 			} else {
 				const session = await sessions.readCatalog(reference.id);
 				signal.throwIfAborted();
-				if (!reference.threadId || session?.kind !== 'chat' || session.status !== 'active'
+				if (!reference.threadId || !session || session.status !== 'active'
 					|| !session.chats.some(chat => chat.threadId === reference.threadId && chat.status === 'active')) return false;
 				await sessions.prepareThread(reference.id, reference.threadId);
 				signal.throwIfAborted();
@@ -287,7 +287,7 @@ export class ChatWorkspaceContribution extends Disposable {
 				const previous = view.chatSelection.get();
 				const entryCommand = agentWindow.newSessionCommand;
 				const session = await sessions.readCatalog(address.sessionId);
-				if (session?.kind !== 'chat' || session.backendSessionId !== undefined) return false;
+				if (!session || session.backendSessionId !== undefined) return false;
 				if (this.isDisposed || previous !== view.chatSelection.get() || entryCommand !== agentWindow.newSessionCommand) throw canceled();
 				if (session.status !== 'active' || !session.chats.some(thread => thread.threadId === address.threadId && thread.status === 'active')) {
 					throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));

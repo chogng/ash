@@ -115,7 +115,7 @@ impl ThreadController {
         let parent = self.read_thread(&request.context_seed.parent_thread_id)?;
         let mut events = vec![
             ThreadEvent::ThreadCreated {
-                kind: parent.kind,
+                access: parent.access,
                 agent_id: Some(agent_id),
                 origin: ThreadOrigin::AgentSpawn {
                     parent_thread_id: request.context_seed.parent_thread_id.clone(),

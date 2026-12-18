@@ -53,7 +53,7 @@ class Provider extends Disposable implements ISessionsProvider {
 }
 
 function session(id: string): ISession {
-	return { sessionId: id, kind: 'code' as const, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, origin: { type: 'root' }, status: 'active' }] };
+	return { sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, origin: { type: 'root' }, status: 'active' }] };
 }
 
 for (const reentrant of [false, true]) {

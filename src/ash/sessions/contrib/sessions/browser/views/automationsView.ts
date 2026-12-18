@@ -393,7 +393,7 @@ export class AutomationsCardsWidget extends Disposable {
 			this._register(addDisposableListener(button, 'click', () => {
 				const initialValues = { name: template.name, prompt: template.prompt, schedule: { ...schedule, timezone: localAutomationTimeZone() } };
 				void this.perform('template', async () => {
-					const result = await this.dialogs.showAutomationDialog(isChat() ? { initialValues, sessionKind: 'chat' } : { initialValues });
+					const result = await this.dialogs.showAutomationDialog(isChat() ? { initialValues, sessionMode: 'chat' } : { initialValues });
 					if (result && !this.isDisposed) {
 						this.collection.set('yours', undefined);
 						this.clearFilters();
@@ -1167,7 +1167,7 @@ export class AutomationsCustomViewContribution extends Disposable {
 				override async run(accessor: ServicesAccessor): Promise<void> {
 					if (!canCreate.get()) return;
 					const chat = windowMode.get() === 'chat';
-					await accessor.get(IAutomationDialogService).showAutomationDialog(chat ? { sessionKind: 'chat' } : {});
+					await accessor.get(IAutomationDialogService).showAutomationDialog(chat ? { sessionMode: 'chat' } : {});
 				}
 			}));
 		}));

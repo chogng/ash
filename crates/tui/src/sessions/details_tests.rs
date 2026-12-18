@@ -41,7 +41,7 @@ fn response() -> SessionResult {
         resource_stops: None,
         worktree_start_applied: None,
         session: Session {
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             source: None,
             model: None,
             session_id: SessionId::new("thread:session-1").unwrap(),

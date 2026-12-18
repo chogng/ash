@@ -16,7 +16,7 @@ export function workspaceFolderKey(resource: URI): string {
 }
 
 export function unassignedCodeFolder(session: ISession, organized: ReadonlySet<string>): URI | undefined {
-	if (session.kind !== 'code' || session.status !== 'active' || session.backendSessionId
+	if (session.status !== 'active' || session.backendSessionId
 		|| !session.workspace || organized.has(session.sessionId)) return undefined;
 	const resource = sessionWorkspaceUri(session.workspace);
 	// Automatically allocated folders must stay outside the project catalog.

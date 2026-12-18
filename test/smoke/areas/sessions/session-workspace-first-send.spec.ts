@@ -109,7 +109,7 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 			// The picker generates the branch name. Read the saved draft to inject failures at its exact Git ref.
 			let branch: string | undefined;
 			await expect.poll(async () => {
-				const stored = (await readStorageEntries(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' }))['sessions.viewState.code'];
+				const stored = (await readStorageEntries(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' }))['sessions.viewState'];
 				const state: ISessionGridState | undefined = stored && JSON.parse(stored.value);
 				branch = state?.drafts.find(draft => draft.untitledSessionId === id)?.branchName;
 				return branch;
@@ -282,7 +282,7 @@ test('Changes labels managed worktrees with their source repository and branch',
 		for (const name of ['first', 'second']) {
 			const branch = `review/${name}`;
 			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: `label-session-${name}`, kind: 'code', title: `Worktree label ${name}`, agent: { type: 'default' },
+				commandId: `label-session-${name}`, access: 'workspace', title: `Worktree label ${name}`, agent: { type: 'default' },
 				executionTarget: { type: 'local', root }, branchName: branch,
 			});
 			const identity = { sessionId: session.sessionId, threadId: session.threads[0]!.threadId };

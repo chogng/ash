@@ -112,8 +112,8 @@ function showSessionsPicker(accessor: ServicesAccessor): void {
 	picker.sortByLabel = false;
 	const selected = nativeChat ? sessions.getChatSelection() : sessions.activeSelection;
 	const candidates = catalog.sessions.filter(session => {
-		if (mode === 'code') return session.kind === 'code';
-		if (nativeChat) return session.kind === 'chat' && session.backendSessionId === undefined;
+		if (mode === 'code') return true;
+		if (nativeChat) return session.backendSessionId === undefined;
 		return true;
 	});
 	const groups = groupSessionsForPicker(candidates, sessions.recentSessions, entry => sessions.getLastViewedAt(entry), selected?.kind === 'session'

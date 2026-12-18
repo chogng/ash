@@ -80,7 +80,7 @@ test('Batch CI repair submits once per current conversation using its own connec
 		},
 	} as unknown as IChatSessionNavigationService, operations);
 	const item = (sessionId: string): IBlockedSession => ({
-		session: { sessionId, kind: 'code' as const, title: sessionId, status: 'active', nextApprovalMode: 'manual', chats: [] },
+		session: { sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual', chats: [] },
 		threadId: 'root', occurrence: 'ci-head', reason: 'ci',
 		checks: [{ uri: URI.parse('https://github.com/owner/repo/pull/1'), headCommit: 'abcd' } as IResolvedSessionPullRequest],
 	});
@@ -96,7 +96,7 @@ test('Sessions titlebar tracks CI status only for open PRs on the active host', 
 	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'blocked', flushInterval: 0 });
 	using checksChanged = new Emitter<void>();
 	const createSession = (sessionId: string, providerId: string): ISession => ({
-		sessionId, kind: 'code' as const, providerId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
+		sessionId, providerId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: sessionId, origin: { type: 'root' }, status: 'active' }],
 	});
 	const active = createSession('active', 'host');
@@ -164,7 +164,7 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 	};
 	const quickInput = { createQuickPick: () => picker } as unknown as IQuickInputService;
 	const createSession = (sessionId: string, waitingSince?: number): ISession => ({
-		sessionId, kind: 'code', title: sessionId, status: 'active', nextApprovalMode: 'manual',
+		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{
 			threadId: sessionId, origin: { type: 'root' }, status: 'active',
 			management: waitingSince === undefined ? undefined : { status: 'needsInput', statusChangedAtUnixMs: waitingSince },

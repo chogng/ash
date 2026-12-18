@@ -17,7 +17,7 @@ use crossterm::event::KeyModifiers;
 #[test]
 fn resume_picker_selects_the_current_session_and_maps_enter_to_its_id() {
     let sessions = vec![Session {
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         source: None,
         model: None,
         session_id: SessionId::new("session-1").unwrap(),
@@ -49,7 +49,7 @@ fn resume_picker_selects_the_current_session_and_maps_enter_to_its_id() {
 #[test]
 fn resume_action_ids_do_not_change_when_sessions_are_reordered() {
     let session = |id: &str| Session {
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         source: None,
         model: None,
         session_id: SessionId::new(id).unwrap(),
@@ -73,7 +73,7 @@ fn resume_action_ids_do_not_change_when_sessions_are_reordered() {
 fn resume_picker_groups_archived_sessions_and_keeps_current_selection() {
     let sessions = vec![
         Session {
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             source: None,
             model: None,
             session_id: SessionId::new("session-2").unwrap(),
@@ -84,7 +84,7 @@ fn resume_picker_groups_archived_sessions_and_keeps_current_selection() {
             threads: Vec::new(),
         },
         Session {
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             source: None,
             model: None,
             session_id: SessionId::new("session-1").unwrap(),
@@ -95,7 +95,7 @@ fn resume_picker_groups_archived_sessions_and_keeps_current_selection() {
             threads: Vec::new(),
         },
         Session {
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             source: None,
             model: None,
             session_id: SessionId::new("session-3").unwrap(),
@@ -154,7 +154,7 @@ fn resume_picker_groups_archived_sessions_and_keeps_current_selection() {
 #[test]
 fn resume_items_show_time_and_tokens_without_branches_or_ids() {
     let mut session = Session {
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         source: None,
         model: None,
         session_id: SessionId::new("session-sized").unwrap(),
@@ -195,7 +195,7 @@ fn resume_items_show_time_and_tokens_without_branches_or_ids() {
 #[test]
 fn resume_picker_activates_archived_session_without_selecting_the_heading() {
     let session = Session {
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         source: None,
         model: None,
         session_id: SessionId::new("archived").unwrap(),
@@ -234,7 +234,7 @@ fn resume_picker_renders_compact_metadata_and_the_archived_section() {
         .into_iter()
         .enumerate()
         .map(|(index, elapsed)| Session {
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             source: None,
             model: None,
             session_id: SessionId::new(format!("thread:{index}")).unwrap(),
@@ -285,7 +285,7 @@ fn resume_picker_renders_compact_metadata_and_the_archived_section() {
 #[test]
 fn resume_time_floors_elapsed_time_and_omits_zero_trailing_units() {
     let mut session = Session {
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         source: None,
         model: None,
         session_id: SessionId::new("session-time").unwrap(),
@@ -334,7 +334,7 @@ fn resume_time_shows_local_date_starting_at_seven_days() {
         .unwrap()
         .timestamp_millis() as u64;
     let session = Session {
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         source: None,
         model: None,
         session_id: SessionId::new("session-date").unwrap(),

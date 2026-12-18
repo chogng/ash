@@ -14,7 +14,7 @@ import { IViewDescriptorService, ViewContainerLocation } from '../../../workbenc
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 
-type AuxiliaryBarPartOptions = { readonly id: string; } | { readonly side: 'left' | 'right'; };
+type AuxiliaryBarPartOptions = { readonly id: string; readonly activeCompositeStorageKey?: string; } | { readonly side: 'left' | 'right'; };
 
 /** Hosts retained view composites, either in the window or beside a tool's editor groups. */
 export class AuxiliaryBarPart extends PaneCompositePart {
@@ -62,7 +62,7 @@ export class AuxiliaryBarPart extends PaneCompositePart {
 			container,
 			{
 				id,
-				activeCompositeStorageKey: id === 'auxiliarybar' ? undefined : `${id}.activeViewContainer`,
+				activeCompositeStorageKey: 'id' in options ? options.activeCompositeStorageKey : `${id}.activeViewContainer`,
 				location: ViewContainerLocation.AuxiliaryBar,
 				ariaLabel: 'Auxiliary sidebar',
 				ariaLabelKey: { bundle: 'ash.regions', key: 'auxiliarySidebar' },

@@ -20,13 +20,13 @@ import { SessionsSearchModel, type SearchResult } from '../../browser/searchMode
 
 function fixture() {
 	const session: ISession = {
-		sessionId: 'alpha', kind: 'code' as const, title: 'Alpha review', providerLabel: 'Host A', status: 'active', nextApprovalMode: 'manual', agentTree: [],
+		sessionId: 'alpha', title: 'Alpha review', providerLabel: 'Host A', status: 'active', nextApprovalMode: 'manual', agentTree: [],
 		chats: [
 			{ threadId: 'root', status: 'active', origin: { type: 'root' } },
 			{ threadId: 'archived', status: 'archived', origin: { type: 'root' } },
 		],
 	};
-	const sessions = { onDidChange: Event.None, sessions: [session, { ...session, sessionId: 'old', title: 'Old review', status: 'archived' }, { ...session, sessionId: 'chat-only', kind: 'chat', status: 'archived' }], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
+	const sessions = { onDidChange: Event.None, sessions: [session, { ...session, sessionId: 'old', title: 'Old review', status: 'archived' }], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
 	const projectState = observableValue<ProjectsState>('projects', {
 		projects: [{ id: 'beta', revision: 1, name: 'Beta project', archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 }],
 		sortOrder: 'updated', hasLoaded: true, loading: false, busy: false, selectedId: undefined, selected: undefined, message: undefined,
@@ -66,7 +66,7 @@ suite('Sessions search model', () => {
 		await expect.poll(() => model.state.get().loading).toBe(false);
 		await first.complete([source.sessions.sessions[0]!]);
 		assert.deepEqual(model.state.get().results.map(entry => entry.target), [{ kind: 'session', sessionId: 'unloaded', threadId: 'root' }]);
-		assert.equal(source.sessions.sessions.length, 3);
+		assert.equal(source.sessions.sessions.length, 2);
 		model.setCategory('projects');
 		assert.deepEqual(model.state.get().results, []);
 	});
@@ -201,7 +201,7 @@ suite('Sessions search model', () => {
 		const sessions = {
 			...source.sessions,
 			sessions: [{ ...alpha, chats: [{ ...alpha.chats[0], createdAt: new Date(20), updatedAt: new Date(30) }] }],
-			untitledSessions: [{ ...draft, kind: 'chat', untitledSessionId: 'one' }, { ...draft, untitledSessionId: 'two' }],
+			untitledSessions: [{ ...draft, mode: 'chat', untitledSessionId: 'one' }, { ...draft, untitledSessionId: 'two' }],
 		} satisfies ISessionsManagementService;
 		using model = new SessionsSearchModel(source.results, sessions, source.projects, source.automations, source.github, source.chats, source.view);
 		model.setQuery('beta');
@@ -219,24 +219,24 @@ suite('Sessions search model', () => {
 		assert.deepEqual(ids(), []);
 	});
 
-	test('message hits outside the loaded catalog respect the selected conversation kind', async () => {
+	test('both modes find the same threads outside the loaded catalog', async () => {
 		const source = fixture();
 		const [alpha] = source.sessions.sessions;
 		const session = { ...alpha, sessionId: 'unloaded', chats: [{ ...alpha.chats[0], updatedAt: new Date(42) }] };
 		let searches = 0;
 		source.sessions.searchSessions = async () => {
 			searches++;
-			return [session, { ...session, kind: 'chat', sessionId: 'native' }];
+			return [session, { ...session, sessionId: 'native' }];
 		};
 		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations, source.github, source.chats, source.view);
 		model.setQuery('message');
 		model.setCategory('chats');
 		await expect.poll(() => model.state.get().loading).toBe(false);
-		assert.deepEqual(model.state.get().results.map(entry => entry.target), [{ kind: 'session', sessionId: 'native', threadId: 'root', chat: true }]);
+		assert.deepEqual(model.state.get().results.map(entry => entry.target), ['unloaded', 'native'].map(sessionId => ({ kind: 'session', sessionId, threadId: 'root', chat: true })));
 		assert.equal(model.state.get().results[0].updatedAt, 42);
 		model.setCategory('sessions');
 		await expect.poll(() => model.state.get().loading).toBe(false);
-		assert.deepEqual(model.state.get().results.map(entry => entry.target), [{ kind: 'session', sessionId: 'unloaded', threadId: 'root' }]);
+		assert.deepEqual(model.state.get().results.map(entry => entry.target), ['unloaded', 'native'].map(sessionId => ({ kind: 'session', sessionId, threadId: 'root' })));
 		assert.equal(searches, 1);
 	});
 

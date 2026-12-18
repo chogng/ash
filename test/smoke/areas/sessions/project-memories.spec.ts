@@ -187,7 +187,7 @@ test('Code and Chat recall separate memories from the same project', { tag: ['@e
 		});
 		const create = async (title: string, branchName: string, project = projectId) => {
 			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: randomUUID(), kind: 'code', title, agent: { type: 'default' },
+				commandId: randomUUID(), access: 'workspace', title, agent: { type: 'default' },
 				executionTarget: { type: 'local', root: directory }, branchName,
 			});
 			const threadId = session.threads[0]?.threadId;
@@ -252,7 +252,7 @@ test('Code and Chat recall separate memories from the same project', { tag: ['@e
 
 		const createChat = async (title: string) => {
 			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: randomUUID(), kind: 'chat', title, agent: { type: 'default' }, executionTarget: null,
+				commandId: randomUUID(), access: 'profile', title, agent: { type: 'default' }, executionTarget: null,
 			});
 			const threadId = session.threads[0]?.threadId;
 			if (!threadId) throw new Error('Missing Chat thread');

@@ -15,6 +15,7 @@ use serde_json::value::RawValue;
 use std::sync::Arc;
 
 /// Schema version written for newly persisted Thread history records.
+/// Version 43 requires the Session access boundary on Thread creation.
 /// Version 42 requires explicit Turn kinds matching their start commands.
 /// Version 41 records the publication of prepared Sessions.
 /// Version 40 supports directory changes for all Threads in a Session.
@@ -31,8 +32,8 @@ use std::sync::Arc;
 /// Version 27 adds durable Thread title changes and their command receipts.
 /// Version 26 added Thread history cursors and directory checkpoints.
 /// Supported older records retain their hashed byte representation.
-pub const CURRENT_STORED_EVENT_SCHEMA_VERSION: u32 = 42;
-const SESSION_KIND_SCHEMA_VERSION: u32 = 33;
+pub const CURRENT_STORED_EVENT_SCHEMA_VERSION: u32 = 43;
+
 const TASK_INSTRUCTIONS_SCHEMA_VERSION: u32 = 39;
 
 /// Resolves the identity at the history-version boundary. Legacy branches each receive one
@@ -118,15 +119,6 @@ pub struct ThreadCommandReceipt {
     pub command: ThreadCommand,
 }
 
-/// Original classification field in a creation record whose bytes may be hashed by a fork.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ThreadCreatedKindEncoding {
-    #[default]
-    Kind,
-    Surface,
-    Omitted,
-}
-
 /// Original JSON for historical payloads that need a different representation for replay.
 #[derive(Clone, Debug, Default)]
 pub struct StoredEventEncoding {
@@ -164,7 +156,6 @@ pub struct StoredEvent {
     pub recorded_at: Timestamp,
     pub command: Option<ThreadCommandReceipt>,
     pub event: ThreadEvent,
-    pub thread_created_kind_encoding: ThreadCreatedKindEncoding,
 }
 
 impl StoredEvent {
@@ -331,54 +322,7 @@ impl Serialize for StoredThreadEvent<'_> {
                 _ => {}
             }
         }
-        let encoding = self.0.thread_created_kind_encoding;
-        if self.0.schema_version >= SESSION_KIND_SCHEMA_VERSION
-            || (self.0.schema_version >= 21 && encoding == ThreadCreatedKindEncoding::Kind)
-        {
-            return self.0.event.serialize(serializer);
-        }
-        let ThreadEvent::ThreadCreated {
-            agent_id,
-            origin,
-            agent,
-            session_id,
-            thread_id,
-            title,
-            kind,
-            execution_target,
-            ..
-        } = &self.0.event
-        else {
-            return self.0.event.serialize(serializer);
-        };
-        let mut event = serializer.serialize_struct("ThreadCreated", 9)?;
-        event.serialize_field("type", "threadCreated")?;
-        if let Some(agent_id) = agent_id {
-            event.serialize_field("agentId", agent_id)?;
-        }
-        if !origin.is_root() {
-            event.serialize_field("origin", origin)?;
-        }
-        if let Some(agent) = agent {
-            event.serialize_field("agent", agent)?;
-        }
-        event.serialize_field("sessionId", session_id)?;
-        event.serialize_field("threadId", thread_id)?;
-        event.serialize_field("title", title)?;
-        match encoding {
-            ThreadCreatedKindEncoding::Kind => event.serialize_field("kind", kind)?,
-            ThreadCreatedKindEncoding::Surface => event.serialize_field("surface", kind)?,
-            ThreadCreatedKindEncoding::Omitted => {}
-        }
-        if let Some(target) = execution_target {
-            let field = if self.0.schema_version < 21 {
-                "workspace"
-            } else {
-                "executionTarget"
-            };
-            event.serialize_field(field, target)?;
-        }
-        event.end()
+        self.0.event.serialize(serializer)
     }
 }
 
@@ -600,34 +544,6 @@ impl<'de> Deserialize<'de> for StoredEvent {
                 migrate_approval_field(command);
             }
         }
-        let mut thread_created_kind_encoding = ThreadCreatedKindEncoding::Kind;
-        if record.schema_version < SESSION_KIND_SCHEMA_VERSION
-            && event.get("type").and_then(Value::as_str) == Some("threadCreated")
-        {
-            let fields = event
-                .as_object_mut()
-                .ok_or_else(|| D::Error::custom("Thread creation event must be an object"))?;
-            if record.schema_version < 21
-                && let Some(target) = fields.remove("workspace")
-            {
-                if fields.insert("executionTarget".into(), target).is_some() {
-                    return Err(D::Error::custom(
-                        "Thread creation has two execution targets",
-                    ));
-                }
-            }
-            if let Some(surface) = fields.remove("surface") {
-                if fields.insert("kind".into(), surface).is_some() {
-                    return Err(D::Error::custom(
-                        "Thread creation has two Session classifications",
-                    ));
-                }
-                thread_created_kind_encoding = ThreadCreatedKindEncoding::Surface;
-            } else if !fields.contains_key("kind") {
-                fields.insert("kind".into(), serde_json::Value::String("code".into()));
-                thread_created_kind_encoding = ThreadCreatedKindEncoding::Omitted;
-            }
-        }
         let mut encoding = StoredEventEncoding::default();
         // Project retired fields only for replay. History prefixes and checkpoints still hash
         // the original payload, which can be shared by several conversations.
@@ -679,7 +595,6 @@ impl<'de> Deserialize<'de> for StoredEvent {
                 .transpose()
                 .map_err(D::Error::custom)?,
             event,
-            thread_created_kind_encoding,
         })
     }
 }

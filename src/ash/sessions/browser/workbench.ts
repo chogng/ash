@@ -34,7 +34,7 @@ import { SessionsAgentThreadService } from './agentHost/sessionsAgentThreadServi
 import { SessionsSearchService } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionsSearchService.js';
 import { SessionFileSystemContribution } from '../contrib/providers/agentHost/browser/sessionFileSystemContribution.js';
 import { hasDevelopmentPermissions } from '../../platform/workspace/common/workspaceTrust.js';
-import { canOpenThreadInCode, isInlineFollowUp, sessionIdentity, sessionWorkspaceUri, type IUntitledChatSession } from '../../workbench/services/sessions/common/session.js';
+import { isInlineFollowUp, sessionIdentity, sessionWorkspaceUri, type IUntitledChatSession } from '../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionFolderAuthorizationService } from '../services/workspace/common/sessionFolderAuthorizationService.js';
 import { ISessionProviderScopeService, ISessionPrimaryProviderServices, SessionProviderScopeService, SessionProviderServices, captureInstructionImports, type ISessionProviderScope } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -217,7 +217,7 @@ import { ISessionsConversationService } from '../services/sessions/common/sessio
 import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/browser/chatTipService.js';
 import { ChatConversationPageContext, ConversationCoveredContext, SessionBrowserTabsAvailableContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../common/contextkeys.js';
 import { NEW_BROWSER_TAB_COMMAND_ID } from '../contrib/editor/browser/addTabActions.js';
-import { openChatBrowserTab } from '../contrib/browserView/browser/chatBrowserView.js';
+import { openChatBrowserTab } from '../contrib/browserView/browser/sessionBrowserView.js';
 import { IAccessibilityService } from '../../platform/accessibility/common/accessibility.js';
 import { AccessibilityService } from '../../platform/accessibility/browser/accessibilityService.js';
 import { NativeAccessibilityService } from '../../workbench/services/accessibility/electron-browser/accessibilityService.js';
@@ -427,7 +427,7 @@ export interface IWorkbenchOptions {
 	readonly createStorageService: (options: BrowserStorageServiceOptions) => Promise<IStorageService & IDisposable>;
 	readonly createLogService: () => LogService;
 	readonly nativeHostApi?: INativeHostApi;
-	readonly ensureChatFolder?: (id: string) => Promise<string>;
+	readonly ensureSessionFolder?: (id: string) => Promise<string>;
 	readonly openArtifactLinkInHost?: (resource: URI) => Promise<boolean>;
 	readonly createAuxiliaryWindowService?: (opener: Window, root: HTMLElement, services: IInstantiationService) => IAuxiliaryWindowService;
 	readonly keyboardLayoutProvider?: IKeyboardLayoutProvider;
@@ -505,7 +505,7 @@ export abstract class Workbench extends Disposable {
 		this.openAshChat = async (sessionId, threadId) => {
 			const catalog = services.get(ISessionsManagementService);
 			const session = await catalog.readCatalog(sessionId);
-			if (session?.kind !== 'chat' || session.backendSessionId !== undefined || session.status !== 'active'
+			if (!session || session.backendSessionId !== undefined || session.status !== 'active'
 				|| !session.chats.some(thread => thread.threadId === threadId && thread.status === 'active')) {
 				throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
 			}
@@ -525,7 +525,7 @@ export abstract class Workbench extends Disposable {
 		this.registerConversationNavigation(services, providerId);
 		const editor = this.createEditorParts(services, titlebar, languageDiagnosticsService);
 		const browsers = this.registerEditorServices(services, options, editor, preferences, ownerWindow);
-		const { auxiliarybar, customViewPart } = this.createViewParts(services, options, sidebar, serviceContributionReady);
+		const { auxiliarybar, customViewPart } = this.createViewParts(services, options, sidebar, editor, serviceContributionReady);
 
 		this.createWorkbenchLayout(services, editor, { titlebar, sidebar, auxiliarybar, customview: customViewPart });
 		if (browsers) this.registerBrowserTool(services, editor, browsers);
@@ -809,7 +809,7 @@ export abstract class Workbench extends Disposable {
 		const teams = new TeamsManagementService(new AppServerTeamsProvider(options.api.teams));
 		services.registerInstance(ITeamsManagementService, teams);
 		const sessions = this._register(services.createInstance(SessionsManagementService, provider.id));
-		sessions.ensureChatFolder = options.ensureChatFolder;
+		sessions.ensureSessionFolder = options.ensureSessionFolder;
 		services.registerInstance(ISessionsManagementService, sessions);
 		services.registerSingleton(IAgentSessionActionsService, () => services.createInstance(SessionActionsService, services.get(IChatListCatalog)));
 		const view = this._register(services.createInstance(SessionsService, options.nativeHostApi ? 'code' : undefined));
@@ -1471,7 +1471,7 @@ export abstract class Workbench extends Disposable {
 				const selected = view.activeSelection;
 				return selected?.kind === 'session' ? { sessionId: selected.active.session.sessionId, threadId: selected.active.threadId } : undefined;
 			},
-			getConversations: () => sessions.sessions.filter(session => session.status === 'active').flatMap(session => session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin)).map(chat => ({ providerId: session.providerId ?? primaryProviderId, kind: session.kind, sessionId: session.backendSessionId ?? session.sessionId, threadId: session.backendSessionId ? providerScopes.getScope(session.sessionId).backendIdentity(chat.threadId) : chat.threadId, title: chat.title ?? session.title }))),
+			getConversations: () => sessions.sessions.filter(session => session.status === 'active').flatMap(session => session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin)).map(chat => ({ providerId: session.providerId ?? primaryProviderId, memoryNamespace: session.memoryNamespace, sessionId: session.backendSessionId ?? session.sessionId, threadId: session.backendSessionId ? providerScopes.getScope(session.sessionId).backendIdentity(chat.threadId) : chat.threadId, title: chat.title ?? session.title }))),
 			getConversationsForReference: options => sessions.sessions.filter(session => options?.includeArchived || session.status === 'active').flatMap(session =>
 				session.chats.filter(chat => (options?.includeArchived || chat.status === 'active') && !isInlineFollowUp(chat.origin)).map(chat => ({
 					providerId: session.providerId ?? primaryProviderId,
@@ -1495,7 +1495,7 @@ export abstract class Workbench extends Disposable {
 				}
 				if (isCompactChat() && !isAgentSessionVisible()) {
 					const session = await sessions.readCatalog(sessionId);
-					if (session?.kind === 'chat' && session.backendSessionId === undefined) await this.openAshChat(sessionId, threadId);
+					if (session && session.backendSessionId === undefined) await this.openAshChat(sessionId, threadId);
 					else await view.openThread(sessionId, threadId, { reveal: 'code' });
 					return;
 				}
@@ -1510,14 +1510,6 @@ export abstract class Workbench extends Disposable {
 					const revision = view.navigationRevision;
 					await sessions.prepareThread(sessionId, threadId);
 					if (!isCompactChat() || revision !== view.navigationRevision || view.chatSelection.get() !== source) throw canceled();
-					const session = sessions.sessions.find(candidate => candidate.sessionId === sessionId);
-					const thread = session?.chats.find(candidate => candidate.threadId === threadId);
-					// Folderless Ash conversations only have a native Chat presentation.
-					if (session?.kind === 'chat' && session.backendSessionId === undefined && thread && !canOpenThreadInCode(session, thread)) {
-						view.selectChatThread(sessionId, threadId);
-						await commandService.executeCommand(SHOW_ASH_CHAT_COMMAND);
-						return;
-					}
 				}
 				if (!isAgentSessionVisible()) await this.showConversation('code');
 				await view.openThread(sessionId, threadId, { sideBySide: true });
@@ -1620,9 +1612,10 @@ export abstract class Workbench extends Disposable {
 		services: InstantiationService,
 		options: IWorkbenchOptions,
 		sidebar: SidebarPart,
+		editor: EditorParts,
 		serviceContributionReady: Promise<void>[],
 	): { auxiliarybar: AuxiliaryBarPart; customViewPart: CustomViewGridPart; } {
-		const auxiliarybar = this._register(services.createInstance(AuxiliaryBarPart, this.domNode, { id: 'auxiliarybar' }));
+		const auxiliarybar = editor.filesPart.createWindowAuxiliaryBar();
 		services.registerInstance(ITerminalProcessService, options.api.terminal);
 		const paneParts = new Map<ViewContainerLocation, PaneCompositePart>([
 			[ViewContainerLocation.Sidebar, sidebar],
@@ -1950,7 +1943,7 @@ export interface IAgentWorkbenchLayoutService extends ILayoutService {
 	readonly onDidChangePartVisibility: Event<SessionsPartVisibilityChangeEvent>;
 	/** Determines which center absorbs window resizing; supporting Parts retain their user widths. */
 	setPrimaryPart(partId: 'sessions' | 'editor'): void;
-	setAuxiliaryBarDocked(docked: boolean): void;
+	setAuxiliaryBarDocked(target: 'files' | { readonly containerId: string; } | undefined): void;
 	setCustomViewVisible(visible: boolean, host?: 'customView' | 'editor'): void;
 	isPartVisible(partId: SessionsPartId): boolean;
 	toggleSidebar(): void;

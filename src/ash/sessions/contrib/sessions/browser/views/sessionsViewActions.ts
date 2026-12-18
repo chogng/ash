@@ -178,7 +178,7 @@ CommandsRegistry.register('agentSession.changeProject', async (accessor, id, fro
 	}
 	const primary = destination && (destination.primaryFolder ?? projectFolders(destination)[0]);
 	const previous = session.workspace?.root;
-	const root = primary?.fsPath ?? await sessions.getPrivateChatFolder?.(id);
+	const root = primary?.fsPath ?? await sessions.getPrivateSessionFolder?.(id);
 	const change = root !== undefined && (!previous || !extUriBiasedIgnorePathCase.isEqual(URI.file(previous), URI.file(root)));
 	if (change) {
 		if (!sessions.canChangeDirectory?.(id) || !sessions.changeDirectory) {

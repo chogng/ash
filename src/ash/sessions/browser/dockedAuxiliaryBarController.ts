@@ -1,7 +1,8 @@
 import type { IDimension } from '../../base/browser/dom.js';
 import { Orientation, Sash, SashState, type IHorizontalSashLayoutProvider, type IVerticalSashLayoutProvider } from '../../base/browser/ui/sash/sash.js';
-import { Disposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
-import type { Part } from '../../workbench/browser/part.js';
+import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
+import type { DesktopAuxiliaryBarPart } from './parts/desktopAuxiliaryBarPart.js';
+import { FloatingAuxiliaryBarController } from './floatingAuxiliaryBarController.js';
 import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../../workbench/browser/parts/partGrid/partGridGap.js';
 import type { SessionsDetailsPosition } from '../common/configuration.js';
 
@@ -14,8 +15,8 @@ interface IDockedAuxiliaryBarHost {
 	resetSize(vertical: boolean): void;
 }
 
-interface DockedAuxiliaryBarLayout {
-	readonly part: Part | undefined;
+export interface DockedAuxiliaryBarLayout {
+	readonly part: DesktopAuxiliaryBarPart;
 	readonly requestedSize: number | undefined;
 	readonly minimumSize: number;
 	readonly minimumEditorSize: number;
@@ -29,8 +30,7 @@ interface DockedAuxiliaryBarLayout {
 export class DockedAuxiliaryBarController extends Disposable {
 	static readonly MIN_WIDTH = 220;
 	private static readonly COLLAPSE_WIDTH = 4;
-	private static readonly FLOATING_INSET = 8;
-	private static readonly FLOATING_HEIGHT = 400;
+	private readonly floating = this._register(new MutableDisposable<FloatingAuxiliaryBarController>());
 
 	private readonly sideSash: Sash;
 	private readonly horizontalSash: Sash;
@@ -91,7 +91,7 @@ export class DockedAuxiliaryBarController extends Disposable {
 
 	public get size(): IDimension { return { width: this.width, height: this.height }; }
 
-	public dock(part: Part, home: HTMLElement): IDisposable {
+	public dock(part: DesktopAuxiliaryBarPart, home: HTMLElement): IDisposable {
 		const { domNode } = part;
 		this.editor.append(domNode);
 		return toDisposable(() => {
@@ -115,30 +115,43 @@ export class DockedAuxiliaryBarController extends Disposable {
 			const bodyHeight = dimension.height - this.topInset;
 			const vertical = position === 'top' || position === 'bottom';
 			const bodySize = vertical ? bodyHeight : dimension.width;
-			const gap = floating ? DockedAuxiliaryBarController.FLOATING_INSET : 0;
-			const available = Math.max(0, bodySize - (floating ? 2 * gap : minimumEditorSize));
+			if (floating && requestedSize !== undefined && dimension.width > 16 && bodyHeight > 48) {
+				for (const sash of [this.sideSash, this.horizontalSash]) {
+					sash.element.hidden = true;
+					sash.state = SashState.Disabled;
+				}
+				this.host.setEditorContentInsets(NO_GRID_EDGE_INSETS);
+				this.host.setEditorContentVisible(true);
+				const overlay = this.floating.value ??= new FloatingAuxiliaryBarController(this.editor, part);
+				part.domNode.classList.add('ash-editor-docked-auxiliarybar');
+				part.domNode.dataset.detailsPosition = 'floating';
+				part.setVisible(true);
+				const size = overlay.layout(dimension, this.topInset, requestedSize);
+				this.width = size.width;
+				this.height = size.height;
+				return;
+			}
+			this.floating.clear();
+			const available = Math.max(0, bodySize - minimumEditorSize);
 			let size = 0;
-			if (part && requestedSize !== undefined) {
+			if (!floating && requestedSize !== undefined) {
 				if (!editorVisible) size = bodySize;
 				else if (!hideWhenConstrained || available >= minimumSize) size = Math.min(Math.max(minimumSize, requestedSize), available);
 			}
 			this.width = vertical ? dimension.width : size;
 			this.height = vertical ? size : bodyHeight;
-			if (floating) this.height = Math.max(0, Math.min(DockedAuxiliaryBarController.FLOATING_HEIGHT, this.height - 2 * gap));
-			this.left = position === 'right' || position === 'floating' ? dimension.width - this.width - gap : 0;
-			this.top = position === 'bottom' ? dimension.height - this.height : this.topInset + gap;
+			this.left = position === 'right' ? dimension.width - this.width : 0;
+			this.top = position === 'bottom' ? dimension.height - this.height : this.topInset;
 			const visible = this.width > 0 && this.height > 0;
 			const split = visible && editorVisible && position !== 'floating';
-			if (part) {
-				part.domNode.classList.add('ash-editor-docked-auxiliarybar');
-				if (visible && editorVisible) part.domNode.dataset.detailsPosition = position;
-				else delete part.domNode.dataset.detailsPosition;
-				Object.assign(part.domNode.style, {
-					top: `${this.top}px`, left: `${this.left}px`, width: `${this.width}px`, height: `${this.height}px`,
-				});
-				part.setVisible(visible);
-				if (visible) part.layout(this.size);
-			}
+			part.domNode.classList.add('ash-editor-docked-auxiliarybar');
+			if (visible && editorVisible) part.domNode.dataset.detailsPosition = position;
+			else delete part.domNode.dataset.detailsPosition;
+			Object.assign(part.domNode.style, {
+				top: `${this.top}px`, left: `${this.left}px`, width: `${this.width}px`, height: `${this.height}px`,
+			});
+			part.setVisible(visible);
+			if (visible) part.layout(this.size);
 			this.host.setEditorContentInsets(split ? { ...NO_GRID_EDGE_INSETS, [position]: size } : NO_GRID_EDGE_INSETS);
 			this.host.setEditorContentVisible(!visible || editorVisible);
 			for (const [sash, enabled] of [[this.sideSash, split && !vertical], [this.horizontalSash, split && vertical]] as const) {

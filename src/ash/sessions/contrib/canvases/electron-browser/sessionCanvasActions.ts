@@ -82,7 +82,7 @@ export class NewCanvasSessionAction extends Action2 {
 		const { providerId } = selected;
 		const revision = navigation.revision;
 		const { session, threadId } = await sessions.startNewSession(selected.definition.displayName, {
-			providerId, workspace: { type: 'current' }, creation: { token: CancellationToken.None, kind: 'code' },
+			providerId, workspace: { type: 'current' }, creation: { token: CancellationToken.None, },
 		});
 		const owner = {
 			providerId: session.providerId ?? providerId,

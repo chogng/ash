@@ -106,7 +106,6 @@ import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
 import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
 import { AgentWindowModeContext, SessionsSettingsVisibleContext } from '../../../common/contextkeys.js';
-import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessionBrowserConfiguration.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import '../../symphony/browser/symphonySettingsModel.js';
@@ -1014,7 +1013,6 @@ export class SessionsPreferences extends Disposable {
 				{
 					id: 'browser', title: localize('sessions.settings.browser', 'Browser'), icon: Lxicon.global,
 					settings: [
-						defaults.get(BROWSER_FOLLOWS_SESSION_SETTING),
 						...defaults.all.filter(setting => setting.id === BrowserOpenLinksSettingId || setting.id === BrowserDownloadAskSetting || !isNative && setting.id === BrowserDownloadDirectorySetting),
 						...localDestination ? [localDestination] : [],
 						...defaults.all.filter(setting => setting.id === 'workbench.browser.autoReloadOnFileChange'
@@ -1075,7 +1073,7 @@ registerSettingsSection({
 				getId: () => {
 					// Settings covers the chat surface while retaining its selected Code session.
 					const selected = sessions.activeSelection;
-					return selected?.kind === 'session' && selected.active.session.kind === 'code'
+					return selected?.kind === 'session'
 						? selected.active.session.sessionId : undefined;
 				},
 			},

@@ -103,7 +103,7 @@ export class SessionsSearchModel extends Disposable {
 			const searchingPullRequests = pullRequestNumber.read(reader) !== undefined;
 			if (searchingPullRequests) sessionsChanged.read(reader);
 			// Resolve links even when the Code sidebar is hidden. Keep the same watch as the number changes.
-			const ids = searchingPullRequests ? sessions.sessions.filter(session => session.kind === 'code').map(session => session.sessionId).sort() : [];
+			const ids = searchingPullRequests ? sessions.sessions.map(session => session.sessionId).sort() : [];
 			if (equals(watched, ids)) return;
 			watched = ids;
 			pullRequestWatch.value = ids.length ? github.watchSessionPullRequests(ids) : undefined;
@@ -159,7 +159,7 @@ export class SessionsSearchModel extends Disposable {
 			};
 			const names = projectNames.read(reader);
 			const conversationDetails = (session: ISession, thread: IChat | undefined): Pick<SearchResult, 'category' | 'icon' | 'description' | 'updatedAt'> => {
-				const chat = session.kind === 'chat';
+				const chat = category === 'chats';
 				const project = names.bySession.get(session.sessionId) ?? (chat ? undefined : getSessionWorkspaceDisplayInfo(session.workspace)?.label);
 				const parent = thread && thread.origin.type !== 'root' ? session.title : undefined;
 				return {
@@ -176,7 +176,7 @@ export class SessionsSearchModel extends Disposable {
 				if (result.category !== 'bots') addResult(result);
 			}
 			for (const draft of view.savedDrafts.read(reader)) {
-				const chat = draft.kind === 'chat';
+				const chat = draft.mode === 'chat';
 				addResult({
 					id: `draft:${draft.untitledSessionId}`, category: chat ? 'chats' : 'sessions',
 					title: draft.title.trim() || (chat ? localize('chat.title.new', 'New Chat') : localize('chat.sessions.new', 'New Session')),
@@ -185,7 +185,7 @@ export class SessionsSearchModel extends Disposable {
 				});
 			}
 			for (const session of sessions.sessions) {
-				if (session.kind === 'chat' || category !== 'all' && category !== 'sessions') { continue; }
+				if (category !== 'all' && category !== 'sessions') { continue; }
 				const matchingPullRequests = number === undefined ? undefined : github.getSessionPullRequests(session.sessionId)
 					.filter(request => request.number === number)
 					.map(request => `${request.owner}/${request.repo} #${request.number}`).join(' · ');
@@ -215,8 +215,8 @@ export class SessionsSearchModel extends Disposable {
 				'sessionId' in target && target.sessionId ? [target.sessionId] : []));
 			for (const session of remote.hits) {
 				const id = session.sessionId;
-				if (matched.has(id) || session.kind === 'chat' && session.backendSessionId) continue;
-				if (category !== 'all' && category !== (session.kind === 'chat' ? 'chats' : 'sessions')) continue;
+				if (matched.has(id) || category === 'chats' && session.backendSessionId) continue;
+				if (category !== 'all' && category !== 'sessions' && category !== 'chats') continue;
 				const isArchived = session.status === 'archived';
 				const active = session.chats.filter(thread => thread.status === 'active' && !isInlineFollowUp(thread.origin));
 				const thread = isArchived ? session.chats.find(chat => chat.origin.type === 'root') : active.find(thread => thread.title && words.every(word => thread.title!.toLocaleLowerCase().includes(word)))
@@ -228,7 +228,7 @@ export class SessionsSearchModel extends Disposable {
 					...conversationDetails(session, thread),
 					title: thread?.title?.trim() || session.title.trim() || localize('chat.sessions.new', 'New Session'),
 					target: isArchived ? { kind: 'archivedSession', sessionId: id }
-						: { kind: 'session', sessionId: id, threadId: thread!.threadId, ...(session.kind === 'chat' && { chat: true as const }) },
+						: { kind: 'session', sessionId: id, threadId: thread!.threadId, ...(category === 'chats' && { chat: true as const }) },
 				});
 			}
 			for (const project of projectState.projects) {

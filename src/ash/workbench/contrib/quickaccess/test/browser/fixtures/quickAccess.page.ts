@@ -352,7 +352,7 @@ if (parameters.has('shortcuts')) {
 	const { EditorPart } = await import('../../../../../browser/parts/editor/editorPart.js');
 	const { EditorPaneRegistry } = await import('../../../../../browser/editor.js');
 	const { EditorPaneMatch } = await import('../../../../../browser/parts/editor/editorPane.js');
-	const { BrowserEditorService } = await import('../../../../../services/editor/browser/browserEditorService.js');
+	const { EditorService } = await import('../../../../../services/editor/browser/editorService.js');
 	const { KeybindingsEditor } = await import('../../../../preferences/browser/keybindingsEditor.js');
 	const { isKeybindingsEditorInput } = await import('../../../../../services/preferences/browser/keybindingsEditorInput.js');
 	const { PreferencesService } = await import('../../../../../services/preferences/browser/preferencesService.js');
@@ -413,7 +413,7 @@ if (parameters.has('shortcuts')) {
 	editor.layout({ width: innerWidth, height: innerHeight - 48 });
 	services.registerInstance(IEditorPart, editor);
 	resources.add(new EditorContextKeyController(contexts, editor, registry, undefined));
-	const editorService = resources.add(new BrowserEditorService(editor));
+	const editorService = resources.add(new EditorService(editor));
 	editorServices.registerInstance(IEditorService, editorService);
 	services.registerInstance(IEditorService, editorService);
 	shortcutPreferences = resources.add(editorServices.createInstance(PreferencesService));

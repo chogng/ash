@@ -356,7 +356,7 @@ fn chat_schedules_use_the_profile_and_keep_code_catalogues_compatible() {
         json!({"jsonrpc":"2.0", "id":6, "method":"session/read", "params":{"sessionId":session_id}}),
     );
     let session = &saved["result"]["session"];
-    assert_eq!(session["kind"], "chat", "{saved}");
+    assert_eq!(session["access"], "profile", "{saved}");
     assert!(session["executionTarget"].is_null(), "{saved}");
 }
 
@@ -911,7 +911,7 @@ fn artifact_follow_up_plan_with_policy(
         call(
             server,
             &mut connection,
-            json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":id,"title":"Agent Merge","kind":"code","executionTarget":{"type":"local","root":directory}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":id,"title":"Agent Merge","access":"workspace","executionTarget":{"type":"local","root":directory}}}),
         )
     } else {
         super::create_session(server, &mut connection, 2, id)
@@ -1088,7 +1088,7 @@ fn agent_merge_creation_binds_only_the_submitted_turns_recorded_artifact() {
         let created = call(
             &server,
             &mut connection,
-            json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"create","title":"PR form","kind":"code","executionTarget":{"type":"local","root":dir.path()}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"create","title":"PR form","access":"workspace","executionTarget":{"type":"local","root":dir.path()}}}),
         );
         let session = created["result"]["session"]["sessionId"].as_str().unwrap();
         let thread = ash_protocol::ThreadId::new(session).unwrap();

@@ -18,7 +18,7 @@ use serde::Serialize;
 pub struct ThreadCatalogRecord {
     pub binding: agent_graph_store::ThreadBinding,
     pub session_id: SessionId,
-    pub kind: ash_protocol::SessionKind,
+    pub access: ash_protocol::SessionAccess,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub catalog_hidden: bool,
     pub thread: SessionThread,
@@ -72,7 +72,7 @@ pub fn session_from_catalog(
     Ok(Session {
         session_id,
         source,
-        kind: root.kind,
+        access: root.access,
         title,
         status,
         execution_target: root.execution_target.clone(),
@@ -234,7 +234,7 @@ pub struct SessionCatalogQuery {
     pub search: Option<String>,
     pub after: Option<ash_protocol::SessionCatalogCursor>,
     pub limit: std::num::NonZeroU32,
-    pub kind: Option<ash_protocol::SessionKind>,
+    pub access: Option<ash_protocol::SessionAccess>,
     pub archived: Option<bool>,
 }
 
@@ -379,11 +379,11 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
     fn visit_model_usage(
         &self,
         range: std::ops::Range<u64>,
-        kind: Option<ash_protocol::SessionKind>,
+        access: Option<ash_protocol::SessionAccess>,
         visit: &mut dyn FnMut(ModelUsageEvent) -> Result<(), ThreadStoreError>,
     ) -> Result<(), ThreadStoreError> {
         for entry in self.list_catalog()? {
-            if kind.is_some_and(|kind| kind != entry.kind) {
+            if access.is_some_and(|access| access != entry.access) {
                 continue;
             }
             for stored in self.load(&entry.thread.thread_id)? {
@@ -460,7 +460,7 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
                 search
                     .split_whitespace()
                     .all(|word| title.contains(&word.to_lowercase()))
-            }) && query.kind.is_none_or(|kind| session.kind == kind)
+            }) && query.access.is_none_or(|access| session.access == access)
                 && query
                     .archived
                     .is_none_or(|archived| (session.status == SessionStatus::Archived) == archived)
@@ -728,7 +728,7 @@ pub fn validate_append_batch(
             agent_id,
             origin,
             session_id,
-            kind,
+            access,
             ..
         } = &event.event
         {
@@ -736,7 +736,7 @@ pub fn validate_append_batch(
                 || agent_id.as_ref() != Some(&batch.catalog.binding.agent_id)
                 || origin != &batch.catalog.binding.origin
                 || session_id != &batch.catalog.session_id
-                || kind != &batch.catalog.kind
+                || access != &batch.catalog.access
             {
                 return Err(ThreadStoreError::InvalidBatch(
                     "Thread creation and Agent binding disagree".into(),

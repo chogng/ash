@@ -24,6 +24,7 @@ import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWi
 import { createTestEditorServices } from '../../../workbench/test/common/testEditorServices.js';
 import { createDesktopEditorTestServices } from './desktopEditorTestServices.js';
 import { EditorParts } from '../../browser/parts/editorParts.js';
+import { EditorService } from '../../../workbench/services/editor/browser/editorService.js';
 
 function fixture() {
 	const resources = new DisposableStore();
@@ -91,37 +92,138 @@ suite('Desktop tool EditorParts', () => {
 		await restored.editor.applyWorkingSet({ ...saved, groups });
 		assert.deepEqual(restored.editor.activeGroup.inputs.map(editor => editor.resource.toString()), [input.resource.toString()]);
 	});
-	test('retains separate Chat and Code browser groups in the existing browser Part', async () => {
+	test('Chat and Code restore complete working sets through the same editor groups', async () => {
 		using hosts = fixture();
+		const { editor } = hosts;
+		using scope = editor.setGroupScope(id => editor.documentGroups.some(group => group.id === id));
 		const code = { resource: URI.parse('ash-browser:/code') };
+		await editor.openEditor(code, { pinned: true });
+		const codeGroup = editor.activeGroup;
+		const savedCode = editor.saveWorkingSet('code');
+		await editor.applyWorkingSet('empty', { preserveFocus: true });
 		const chat = { resource: URI.parse('ash-browser:/chat') };
-		await hosts.editor.openEditor(code, { pinned: true });
-		const codeGroup = hosts.editor.activeGroup;
-		const chatGroup = hosts.editor.createRetainedGroup('browser');
-		using scope = hosts.editor.setGroupScope(id => id === chatGroup.id);
-		hosts.editor.setGroupVisible(codeGroup.id, false);
-		await hosts.editor.openEditor(chat, { pinned: true }, { groupId: chatGroup.id });
-		assert.equal(hosts.editor.activeGroup, chatGroup);
+		await editor.openEditor(chat, { pinned: true });
+		const browserGroup = editor.activeGroup;
+		const file = { resource: URI.file('/chat.txt') };
+		await editor.openEditor(file, { pinned: true });
+		const filesGroup = editor.activeGroup;
+		const savedChat = editor.saveWorkingSet('chat:one');
+		const checkpoint = editor.saveWorkingSet('checkpoint');
+		assert.ok(!checkpoint.groups.some(group => group.id === codeGroup.id));
+		assert.ok(!editor.groups.includes(codeGroup));
+		await editor.applyWorkingSet(savedCode, { preserveFocus: true });
+		assert.equal(editor.activeGroup.activeInput?.resource.path, code.resource.path);
+		assert.ok(!editor.groups.includes(browserGroup));
+		await editor.applyWorkingSet(savedChat, { preserveFocus: true });
+		assert.ok(!editor.groups.includes(filesGroup));
+		assert.equal(editor.activeGroup.activeInput?.resource.path, file.resource.path);
+		const restoredBrowser = editor.documentGroups.find(group => group.activeInput?.resource.path === chat.resource.path)!;
+		assert.equal(editor.isGroupVisible(restoredBrowser.id), true);
+		assert.ok(!editor.groups.includes(codeGroup));
+		using cold = fixture();
+		await cold.editor.applyWorkingSet(savedChat, { preserveFocus: true });
+		assert.equal(cold.editor.activeGroup.activeInput?.resource.path, '/chat.txt');
+		assert.ok(cold.editor.documentGroups.some(group => group.activeInput?.resource.path === '/chat'));
+	});
+
+	test('a working set keeps the running terminal panel and restores its saved tab only once', async () => {
+		using hosts = fixture();
+		const { editor } = hosts;
+		const terminal = new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1'));
+		await editor.openEditor(terminal, { pinned: true });
+		terminal.closeHandler = { showConfirm: async () => true, confirm: async () => assert.fail('Unexpected terminal close') };
+		const saved = editor.saveWorkingSet('code');
+		const pane = editor.activeGroup.activePane;
+		await editor.applyWorkingSet('empty', { preserveFocus: true });
+		await editor.applyWorkingSet(saved, { preserveFocus: true });
+		assert.equal(editor.activeGroup.activePane, pane);
+		assert.deepEqual(editor.documentGroups.flatMap(group => group.inputs), [terminal]);
+		terminal.closeHandler = { showConfirm: async () => false, confirm: async () => assert.fail('Unexpected terminal close') };
+		await editor.applyWorkingSet('empty', { preserveFocus: true });
+		assert.deepEqual(editor.documentGroups.flatMap(group => group.inputs), []);
+	});
+
+	test('merges legacy Chat snapshots without losing the original tool membership', async () => {
+		using source = fixture();
+		const { editor } = source;
+		await editor.openEditor({ resource: URI.file('/legacy.txt') }, { pinned: true });
+		const files = editor.activeGroup;
+		await editor.openEditor({ resource: URI.parse('ash-browser:/legacy') }, { pinned: true });
+		const browser = editor.activeGroup;
+		const first = editor.saveWorkingSet('chat:one', editor.groups.filter(group => group !== files).map(group => group.id));
+		const second = editor.saveWorkingSet('one', editor.groups.filter(group => group !== browser).map(group => group.id));
+		using cold = fixture();
+		await cold.editor.applyWorkingSet(cold.editor.mergeWorkingSets(first, second), { preserveFocus: true });
+		const restored = cold.editor.documentGroups.filter(group => group.inputs.length);
+		assert.deepEqual(restored.map(group => [cold.editor.toolForGroup(group.id), group.activeInput?.resource.path]), [
+			['files', '/legacy.txt'], ['browser', '/legacy'],
+		]);
+	});
+
+	test('EditorService reuses an open resource only within the current working set', async () => {
+		using hosts = fixture();
+		using editors = new EditorService(hosts.editor);
+		const input = { resource: URI.file('/shared.txt') };
+		await editors.openEditor(input, { pinned: true });
+		const code = hosts.editor.activeGroup;
+		const chat = hosts.files.createHiddenGroup();
+		{
+			using scope = hosts.editor.setGroupScope(id => id === chat.id);
+			await editors.openEditor({ resource: input.resource }, { pinned: true });
+			assert.equal(hosts.editor.activeGroup, chat);
+			assert.equal(chat.inputs.length, 1);
+			assert.deepEqual(code.inputs, [input]);
+			await editors.openEditor(input, { pinned: true }, { groupId: code.id });
+			assert.equal(hosts.editor.activeGroup, code);
+			assert.equal(code.inputs.length, 1);
+		}
+	});
+
+	test('a side open during a working set switch bypasses the still-visible outgoing group', async () => {
+		using hosts = fixture();
+		const { editor } = hosts;
+		const code = { resource: URI.parse('ash-browser:/code') };
+		await editor.openEditor(code, { pinned: true });
+		const outgoing = editor.activeGroup;
+		const incoming = hosts.tools.get('browser')!.createHiddenGroup();
+		using scope = editor.setGroupScope(id => id === incoming.id);
+		assert.equal(editor.isGroupVisible(outgoing.id), true);
+		const chat = { resource: URI.parse('ash-browser:/chat') };
+		await editor.openEditor(chat, { pinned: true }, 'sideGroup');
+		assert.equal(editor.activeGroup, incoming);
+		assert.deepEqual(outgoing.inputs, [code]);
+		assert.deepEqual(incoming.inputs, [chat]);
 		assert.equal(hosts.tools.get('browser')!.groups.length, 2);
-		assert.deepEqual(codeGroup.inputs, [code]);
-		assert.deepEqual(chatGroup.inputs, [chat]);
-		assert.equal(hosts.editor.isGroupVisible(codeGroup.id), false);
-		await hosts.editor.openEditor({ resource: URI.parse('ash-browser:/chat-popup') }, { pinned: true });
-		assert.equal(chatGroup.inputs.length, 2);
-		assert.equal(codeGroup.inputs.length, 1);
-		const saved = hosts.editor.saveWorkingSet('chat-browser', hosts.editor.groups.filter(group => group !== chatGroup).map(group => group.id));
-		const restored = await hosts.editor.restoreRetainedGroup('browser', saved);
-		assert.notEqual(restored.id, chatGroup.id);
-		assert.deepEqual(restored.inputs.map(input => input.resource.toString()), chatGroup.inputs.map(input => input.resource.toString()));
-		assert.deepEqual(codeGroup.inputs, [code]);
-		assert.equal(hosts.editor.isGroupVisible(restored.id), false);
+	});
+
+	test('scopes Files and Browser together without redirecting product editors', async () => {
+		using hosts = fixture();
+		const { editor, files } = hosts;
+		const defaultFiles = () => editor.getWindowEditorReturnGroup({ resource: URI.file('/test.txt') });
+		const defaultBrowser = () => editor.getWindowEditorReturnGroup({ resource: URI.parse('ash-browser:/test') });
+		const originalFiles = defaultFiles();
+		const originalBrowser = defaultBrowser();
+		const chatFiles = files.createHiddenGroup();
+		const chatBrowser = hosts.tools.get('browser')!.createHiddenGroup();
+		{
+			using scope = editor.setGroupScope(id => id === chatFiles.id || id === chatBrowser.id || id === editor.pageGroupId);
+			assert.deepEqual(files.fileGroups, [chatFiles]);
+			assert.equal(defaultFiles(), chatFiles);
+			assert.equal(defaultBrowser(), chatBrowser);
+			const artifact = { resource: URI.parse('ash-artifacts:/design/test') };
+			await editor.artifactsPart.openEditor(artifact, { pinned: true });
+			assert.deepEqual(editor.artifactsGroup.inputs, [artifact]);
+			assert.equal(editor.artifactsPart.groups.length, 1);
+		}
+		assert.equal(defaultFiles(), originalFiles);
+		assert.equal(defaultBrowser(), originalBrowser);
 	});
 
 	test('restores a retained Chat Files group with a browser tab moved into it', async () => {
 		using hosts = fixture();
 		const file = { resource: URI.file('/report.pdf') };
 		const browser = { resource: URI.parse('ash-browser:/reference') };
-		const filesGroup = hosts.editor.createRetainedGroup('files');
+		const filesGroup = hosts.files.createHiddenGroup();
 		await hosts.editor.openEditor(file, { pinned: true }, { groupId: filesGroup.id });
 		await hosts.editor.openEditor(browser, { pinned: true });
 		await hosts.editor.activeGroup.moveEditorTo(browser, filesGroup, 1);
@@ -129,18 +231,19 @@ suite('Desktop tool EditorParts', () => {
 		await filesGroup.closeEditor(browser);
 		await filesGroup.closeEditor(file);
 
-		const restored = await hosts.editor.restoreRetainedGroup('files', saved);
+		await hosts.editor.applyWorkingSet(saved, { preserveFocus: true });
+		const restored = hosts.editor.documentGroups.find(group => group.inputs.length)!;
 		assert.ok(hosts.files.groups.includes(restored));
 		assert.deepEqual(restored.inputs.map(input => input.resource.toString()), [file.resource.toString(), browser.resource.toString()]);
 		assert.equal(restored.activeInput?.resource.toString(), browser.resource.toString());
-		assert.equal(hosts.editor.isGroupVisible(restored.id), false);
+		assert.equal(hosts.editor.isGroupVisible(restored.id), true);
 	});
 
 	test('closing the last retained Chat browser tab keeps the PDF pane visible', async () => {
 		using hosts = fixture();
 		const pdf = { resource: URI.file('/report.pdf') };
-		const fileGroup = hosts.editor.createRetainedGroup('files');
-		const browserGroup = hosts.editor.createRetainedGroup('browser');
+		const fileGroup = hosts.files.createHiddenGroup();
+		const browserGroup = hosts.tools.get('browser')!.createHiddenGroup();
 		using scope = hosts.editor.setGroupScope(id => id === fileGroup.id || id === browserGroup.id);
 		for (const group of hosts.editor.groups) hosts.editor.setGroupVisible(group.id, false);
 		await hosts.editor.openEditor(pdf, { pinned: true }, { groupId: fileGroup.id });
@@ -247,22 +350,6 @@ suite('Desktop tool EditorParts', () => {
 		hosts.editor.hideTool(files.id);
 		assert.ok(hosts.files.fileGroups.every(group => !hosts.editor.isGroupVisible(group.id)));
 		assert.equal(hosts.editor.isGroupVisible(browser.id), true);
-	});
-
-	test('matches hidden empty tool groups for reuse without transferring a visible or locked group', async () => {
-		using hosts = fixture();
-		const { editor } = hosts;
-		await editor.applyWorkingSet('empty');
-		const saved = editor.saveWorkingSet('new-session', [editor.pageGroupId]);
-		const ids = saved.groups.map(group => group.id!);
-		assert.deepEqual(editor.matchEmptyWorkingSetGroups(saved, ids), ids);
-
-		const fileGroup = hosts.files.resolveDefaultGroup();
-		editor.setGroupVisible(fileGroup.id, true);
-		assert.equal(editor.matchEmptyWorkingSetGroups(saved, ids), undefined);
-		editor.setGroupVisible(fileGroup.id, false);
-		fileGroup.setLocked(true);
-		assert.equal(editor.matchEmptyWorkingSetGroups(saved, ids), undefined);
 	});
 
 	test('a vertical terminal split keeps independent tabs, top titlebar and active group across restore', async () => {

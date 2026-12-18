@@ -20,7 +20,7 @@ test('Open Conversation in IDE opens the selected Code thread in its working fol
 	const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 	try {
 		const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: 'open-in-ide-session', kind: 'code', title: 'IDE handoff fixture', agent: { type: 'default' },
+			commandId: 'open-in-ide-session', access: 'workspace', title: 'IDE handoff fixture', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: directory },
 		});
 		const branch = await client.request(APP_SERVER_METHODS['session/request'], {
@@ -83,7 +83,7 @@ test('Ash Chat opens persisted fork Threads from its sidebar tree', { tag: ['@el
 	const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 	try {
 		const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: 'sidebar-fork-origin', kind: 'chat', title: 'Native fork origin', agent: { type: 'default' }, executionTarget: null,
+			commandId: 'sidebar-fork-origin', access: 'profile', title: 'Native fork origin', agent: { type: 'default' }, executionTarget: null,
 		});
 		const { sessionId } = session;
 		const root = session.threads[0]!.threadId;
@@ -126,7 +126,7 @@ test('Agents reload restores the live terminal for the selected session', { tag:
 	const { client, close } = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
 	try {
 		const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: 'agents-terminal-reload', kind: 'code', title: 'Terminal reload fixture', agent: { type: 'default' },
+			commandId: 'agents-terminal-reload', access: 'workspace', title: 'Terminal reload fixture', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
 		const page = await workbench.openAgentsWindow(target.kind, 'code');

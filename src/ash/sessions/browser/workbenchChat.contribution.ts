@@ -135,10 +135,10 @@ class ChatSessionNavigationService extends Disposable implements IChatSessionNav
 			session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin)).map(chat => ({
 				providerId: session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID,
 				providerLabel: session.providerLabel,
-				kind: session.kind,
+				memoryNamespace: session.memoryNamespace,
 				sessionId: session.sessionId,
 				threadId: chat.threadId,
-				title: chat.title ? `${session.title} · ${chat.title}` : session.title || (session.kind === 'chat' ? localize('sessions.list.untitledChat', 'Untitled Chat') : localize('sessions.list.untitled', 'Untitled Session')),
+				title: chat.title ? `${session.title} · ${chat.title}` : session.title || localize('sessions.list.untitled', 'Untitled Session'),
 			})));
 	}
 

@@ -73,7 +73,7 @@ export class TerminalEditor extends EditorPane {
 			return instance ? [instance] : [];
 		});
 		input.closeHandler = {
-			showConfirm: () => liveInstances().length > 0,
+			showConfirm: async () => (await Promise.all(liveInstances().map(instance => this.terminals.shouldConfirmTerminalClose(instance)))).some(Boolean),
 			confirm: async closingEditors => {
 				for (const instance of liveInstances()) {
 					const resource = instance.resource!;

@@ -89,7 +89,7 @@ fn root(threads: &ThreadController) -> ash_core::ThreadSnapshot {
         .start_thread(
             &NoThreadWorktreeBinder,
             core_api::StartThreadRequest {
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 execution_target: None,
                 branch_name: None,
                 worktree_start: None,

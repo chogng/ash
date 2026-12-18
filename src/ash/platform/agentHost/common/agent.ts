@@ -114,7 +114,7 @@ export interface SessionWorktreeStart {
 	readonly commit: string;
 }
 
-export type SessionKind = 'chat' | 'code';
+export type SessionAccess = 'profile' | 'workspace';
 
 export type AgentRoleSource = { readonly type: 'builtIn'; } | { readonly type: 'user'; } | { readonly type: 'directory'; readonly id: string; };
 
@@ -124,7 +124,7 @@ export type AgentRoleSelection =
 
 export interface SessionCreateParams {
 	readonly agentId?: string;
-	readonly kind: SessionKind;
+	readonly access: SessionAccess;
 	readonly deferCatalog?: true;
 	readonly worktreeStart?: SessionWorktreeStart;
 	readonly environmentVariables?: Readonly<Record<string, string>>;
@@ -164,7 +164,7 @@ export interface AgentSessionChange {
 }
 
 export interface AgentSession {
-	readonly kind: SessionKind;
+	readonly access: SessionAccess;
 	readonly sessionId: string;
 	readonly source?: 'automation';
 	readonly title: string;

@@ -18,7 +18,7 @@ import { Menus } from '../../../browser/menus.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { openChatBrowserTab } from '../../browserView/browser/chatBrowserView.js';
+import { openChatBrowserTab } from '../../browserView/browser/sessionBrowserView.js';
 
 const enabled = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('chat'), ChatContextKeys.enabled.isEqualTo(true));
 const menu = {

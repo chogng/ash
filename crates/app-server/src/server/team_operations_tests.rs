@@ -115,7 +115,7 @@ fn team_rpc_keeps_member_identity_across_tasks_and_restart() {
     let existing = server
         .agent_runtime()
         .start_thread(StartThreadRequest {
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             execution_target: None,
             agent_id: Some(AgentId::new("lead-a").unwrap()),
             command_id: ash_protocol::CommandId::new("existing-thread").unwrap(),

@@ -6,9 +6,9 @@ import { defaultSidebarWidth } from '../../browser/layoutPolicy.js';
 
 suite('Sessions native titlebar layout', () => {
 	const browser = useBrowserTests();
-	async function expectHostedTabSeparator(editor: Locator, titlebar: Locator): Promise<void> {
+	async function expectTitlebarSeparator(part: Locator, titlebar: Locator): Promise<void> {
 		const bar = (await titlebar.boundingBox())!;
-		await expect.poll(() => editor.evaluate(element => {
+		await expect.poll(() => part.evaluate(element => {
 			const line = getComputedStyle(element, '::after');
 			const bounds = element.getBoundingClientRect();
 			return {
@@ -55,19 +55,22 @@ suite('Sessions native titlebar layout', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
-		await expectTitlebarMenuDismissal(page.locator('.ash-sessions-titlebar-code .ash-sessions-titlebar-more'));
+		await expectTitlebarMenuDismissal(page.locator('.ash-sessions-titlebar .ash-sessions-titlebar-more'));
 	});
 
-	test('keeps the top edge clear in Code conversations and above Session Rail', async () => {
+	test('Code keeps one titlebar separator across the conversation and Session Rail', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto('/sessions.html?multiHost');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const conversation = page.locator('.ash-sessions-chat-slot[data-conversation-kind="code"].active:visible');
+		const sessions = page.locator('[data-part="sessions"]');
+		const titlebar = page.locator('[data-part="titlebar"]');
 		const separatorWidth = () => conversation.evaluate(element => getComputedStyle(element, '::before').borderTopWidth);
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 		await expect(conversation.locator('[data-session-id]')).toBeVisible();
+		await expectTitlebarSeparator(sessions, titlebar);
 		await expect.poll(separatorWidth).toBe('0px');
 		await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Toggle session information', exact: true }).click();
 		const rail = conversation.getByRole('complementary', { name: 'Session information', exact: true });
@@ -75,7 +78,10 @@ suite('Sessions native titlebar layout', () => {
 		const indicator = rail.locator('[data-ash-icon-id="chevron-right-compact"]').first();
 		await expect(indicator).toBeVisible();
 		await expect(indicator).toHaveCSS('font-size', '12px');
+		await expectTitlebarSeparator(sessions, titlebar);
 		await expect.poll(separatorWidth).toBe('0px');
+		await page.locator('[data-action-id="sessions.newSession"] button').click();
+		await expect(sessions).toHaveCSS('content', 'none', { pseudo: 'after' });
 	});
 
 	async function expectCloseSurface(tab: Locator): Promise<void> {
@@ -278,7 +284,7 @@ suite('Sessions native titlebar layout', () => {
 			const toggle = titlebar.getByRole('button', { name, exact: true });
 			await expect(more).toBeVisible();
 			await expect(editor.locator('.ash-editor-title-control:visible')).toHaveCount(0);
-			await expectHostedTabSeparator(editor, titlebar);
+			await expectTitlebarSeparator(editor, titlebar);
 			await expect(actions).toHaveCSS('border-inline-end-width', '1px', { pseudo: 'after' });
 			const button = (await more.boundingBox())!;
 			const panel = (await toggle.boundingBox())!;
@@ -316,21 +322,31 @@ suite('Sessions native titlebar layout', () => {
 	test('Chat reserves the editor side of the titlebar without moving conversation content across its divider', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto('/sessions.html?emptyEditorArea');
+		await page.goto('/sessions.html?emptyEditorArea&multiHost&sidebarGroups&projectPicker');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const sessions = page.locator('[data-part="sessions"]');
+		const titlebar = page.locator('[data-part="titlebar"]');
+		const newChat = page.locator('[data-action-id="sessions.newSession"] button');
+		await newChat.click();
+		await expect(sessions).toHaveCSS('content', 'none', { pseudo: 'after' });
+		await page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Task from Host B', exact: true }).click();
+		await expect(titlebar.locator('.ash-sessions-titlebar-conversation-title')).toHaveText('Task from Host B');
+		await expectTitlebarSeparator(sessions, titlebar);
 		await page.evaluate(() => window.ashSessionsIntegration.showEmptyEditorArea!());
 		const editor = page.locator('[data-part="editor"]');
-		const titlebar = page.locator('[data-part="titlebar"]');
 		const editorRegion = titlebar.locator('.ash-sessions-titlebar-editor-region');
 		const conversationTitle = titlebar.locator('.ash-sessions-titlebar-session-content');
 		await expect(editor).toBeVisible();
 		await expect(editorRegion).toBeVisible();
 		await expect.poll(async () => (await editorRegion.boundingBox())!.x - (await editor.boundingBox())!.x).toBeCloseTo(0, 0);
-		await expect(conversationTitle).toHaveCSS('border-bottom-width', '1px');
+		await expectTitlebarSeparator(sessions, titlebar);
+		await expect(conversationTitle).toHaveCSS('border-bottom-width', '0px');
 		const title = (await conversationTitle.boundingBox())!;
 		const bar = (await titlebar.boundingBox())!;
 		expect(title.y + title.height).toBe(bar.y + bar.height);
 		expect(title.x + title.width).toBeLessThanOrEqual((await editor.boundingBox())!.x);
+		await newChat.click();
+		await expect(sessions).toHaveCSS('content', 'none', { pseudo: 'after' });
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
@@ -769,7 +785,7 @@ suite('Sessions native titlebar layout', () => {
 		const filesTab = { name: 'Files', exact: true };
 		const hostedTab = titlebar.getByRole('tab', filesTab);
 		await expect(hostedTab).toBeVisible();
-		await expectHostedTabSeparator(editor, titlebar);
+		await expectTitlebarSeparator(editor, titlebar);
 		await hostedTab.focus();
 
 		const tabWidth = Math.ceil((await editor.boundingBox())!.width);

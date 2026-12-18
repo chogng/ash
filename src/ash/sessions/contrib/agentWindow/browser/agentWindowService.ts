@@ -5,8 +5,6 @@ import { COLLAB_CONTAINER_ID } from '../../../../workbench/contrib/collab/common
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
-import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessionBrowserConfiguration.js';
 import { IViewDescriptorService, ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
@@ -36,7 +34,7 @@ import { AGENT_WINDOW_MODE_STORAGE_KEY, agentWindowStateKey, pointerNavigation, 
 import { CODE_NAVIGATION_CONTAINER_ID, SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
 import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { registerSidePaneToggleAction } from './agentWindowActions.js';
-import { ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
+import { ISessionEditorWorkingSetService, isConversationWorkingSet } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { refreshDockedEditors, registerHideEditorToolAction, showDocumentEditor } from '../../../browser/parts/editorPartActions.js';
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
 import { registerFilesEditorActions } from '../../files/browser/filesEditorActions.js';
@@ -48,7 +46,7 @@ import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/bro
 import { isSessionTerminal, registerSessionsTerminalTitleActions } from '../../terminal/browser/sessionsTerminalContribution.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
+import { ASH_CHAT_SOURCE, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
 import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 
 export const documentEntry: IAgentWindowEntry = {
@@ -62,9 +60,11 @@ interface EntryVisibility {
 }
 
 type ActiveEntry = IAgentWindowEntry & {
-	/** Committed chat identity, independent of the browser tab sharing preference. */
+	/** Committed working-set identity for this conversation. */
 	readonly conversationKey?: string;
+	readonly conversationDraftKey?: string;
 	readonly chatActivityContext?: string;
+	readonly sessionActivityContext?: string;
 	readonly sidebarOwner?: IAgentWindowEntry;
 	readonly sidebarFile?: IAgentWindowSidebarFile;
 };
@@ -102,8 +102,6 @@ const visibilityKey = 'sessions.layout.entryVisibility';
 const activeEntryKey = 'sessions.layout.activeEntry';
 const activeEntryModeKey = 'sessions.layout.activeEntryMode';
 const artifactEditorsKey = 'sessions.artifacts.editors';
-const conversationEditorsKey = 'sessions.layout.conversationEditors';
-const conversationFilesPrefix = 'files:';
 
 /** Selects and restores product content in one Agents window. */
 export class AgentWindowService extends Disposable implements IAgentWindowService {
@@ -118,12 +116,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	private appliedCustomViewSidebarId: string | undefined;
 	private artifactsRestored = false;
 	private readonly editorEntries = new Map<string, ActiveEntry>();
-	private readonly activeBrowserKey = observableValue<string | undefined>(this, undefined);
 	public readonly conversationBrowserContext = derived(reader => {
 		const entry = this.activeEntry.read(reader);
-		return entry?.content === 'conversation' && entry.chatSource ? this.activeBrowserKey.read(reader) ?? entry.id : undefined;
+		return entry?.content === 'conversation' && entry.chatSource ? { id: entry.conversationKey ?? entry.id, draftId: entry.conversationDraftKey } : undefined;
 	});
-	private readonly conversationGroups = new Map<string, number>();
 	private readonly conversationSidebarFiles = new WeakMap<IResourceEditorInput, IAgentWindowSidebarFile & { readonly restoreFocus: () => void; }>();
 	private readonly sidebarFileAssociationChanged = this._register(new Emitter<void>());
 	public readonly activeSidebarFile = derived(reader => {
@@ -142,7 +138,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		return this.activeSidebarFileEditor && this.conversationSidebarFiles.get(input);
 	});
 	private readonly editorPresentationChanged;
-	private readonly savedConversationEditors = new Map<string, EditorWorkingSet>();
 	private readonly activityKeys = new Map<string, IContextKey<boolean>>();
 	private readonly pageGroupId: number;
 	private navigationQueue = Promise.resolve();
@@ -152,50 +147,32 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	private get isSessionContent(): boolean { return !this.customViews.activeCustomView.get() && this.activeEntry.get()?.content !== 'editor'; }
 	public readonly sessionEditorRestorationEnabled = derived(reader => {
 		const entry = this.activeEntry.read(reader);
-		return !this.customViews.activeCustomView.read(reader) && entry?.content !== 'editor' && !entry?.chatSource;
+		return !this.customViews.activeCustomView.read(reader) && entry?.content !== 'editor';
 	});
 	public get isDocumentContent(): boolean { return this.documentContent.get(); }
 	public get newSessionCommand(): string | undefined { return this.customViews.activeCustomView.get() ? undefined : this.activeEntry.get()?.newSessionCommand; }
-	private conversationGroupKey(tool: 'browser' | 'files'): string | undefined {
+	private supportsConversationTool(tool: 'browser' | 'files'): boolean {
 		const entry = this.activeEntry.get();
-		if (entry?.content !== 'conversation' || (tool === 'browser' ? !entry.chatSource : entry.agentWindowMode === 'code')) return undefined;
-		return tool === 'files' ? conversationFilesPrefix + (entry.conversationKey ?? entry.id) : this.activeBrowserKey.get() ?? entry.id;
+		return entry?.content === 'conversation' && (tool === 'browser' ? !!entry.chatSource : entry.agentWindowMode !== 'code');
 	}
-	private transferConversationGroup(from: string, to: string): void {
-		const group = this.conversationGroups.get(from);
-		if (group === undefined || this.conversationGroups.has(to)) return;
-		this.conversationGroups.delete(from);
-		this.savedConversationEditors.delete(from);
-		this.conversationGroups.set(to, group);
-	}
+
 	private getConversationGroup(tool: 'browser' | 'files') {
-		const key = this.conversationGroupKey(tool);
-		return this.editor.groups.find(group => key !== undefined && group.id === this.conversationGroups.get(key));
+		if (!this.supportsConversationTool(tool)) return undefined;
+		const parts = this.editor as EditorParts;
+		return parts.documentGroups.find(group => parts.toolForGroup(group.id) === tool);
 	}
-	private getOrCreateConversationGroup(tool: 'browser' | 'files', key: string) {
-		const existing = this.getConversationGroup(tool);
-		if (existing) return existing;
-		const group = (this.editor as EditorParts).createRetainedGroup(tool);
-		this.conversationGroups.set(key, group.id);
-		return group;
+
+	private conversationTarget(tool: 'files' | 'browser') {
+		return this.getConversationGroup(tool) ?? (this.editor as EditorParts).getDocumentGroup(tool);
 	}
 
 	private showEmptyEditorGroup(): void {
-		const editor = this.editor as EditorParts;
-		if (this.isDocumentContent) {
-			editor.showEmptyGroup();
-		} else {
-			const key = this.conversationGroupKey('files');
-			if (!this.chatConversation.get() || !key) return;
-			editor.showEmptyGroup(this.getOrCreateConversationGroup('files', key).id);
-		}
+		if (this.isDocumentContent || this.chatConversation.get()) (this.editor as EditorParts).showEmptyGroup();
 	}
 
 	private async openChatFiles(): Promise<void> {
 		if (!this.chatConversation.get()) return;
-		const key = this.conversationGroupKey('files');
-		if (!key) return;
-		const group = this.getOrCreateConversationGroup('files', key);
+		const group = this.conversationTarget('files');
 		await this.editors.openEditor(new EmptyFileEditorInput(), { pinned: true }, { groupId: group.id });
 	}
 	private get hasConversationEditors(): boolean {
@@ -206,7 +183,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		return input && this.conversationSidebarFiles.has(input) && this.getConversationGroup('files')?.id === this.editor.activeGroup.id ? input : undefined;
 	}
 	public get conversationEditors(): readonly IResourceEditorInput[] { return this.getConversationGroup('browser')?.inputs ?? []; }
-	public isEntryToolGroup(id: number): boolean { return [...this.conversationGroups.values()].includes(id); }
+	public isEntryToolGroup(id: number): boolean {
+		return isConversationWorkingSet(this.workingSets.activeWorkingSetId) && (this.editor as EditorParts).documentGroups.some(group => group.id === id);
+	}
 	public isActiveEntryToolGroup(id: number): boolean {
 		return this.getConversationGroup('browser')?.id === id || this.getConversationGroup('files')?.id === id;
 	}
@@ -217,12 +196,11 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 
 	public isConversationBrowserGroup(groupId: number, activeOnly = false): boolean {
 		if (activeOnly) return this.chatConversation.get() && this.getConversationGroup('browser')?.id === groupId;
-		return [...this.conversationGroups].some(([key, id]) => id === groupId && !key.startsWith(conversationFilesPrefix));
+		return this.isEntryToolGroup(groupId) && (this.editor as EditorParts).toolForGroup(groupId) === 'browser';
 	}
 
 	public resolveConversationBrowserTarget(): { readonly groupId: number; } | undefined {
-		const key = this.conversationGroupKey('browser');
-		return key === undefined ? undefined : { groupId: this.getOrCreateConversationGroup('browser', key).id };
+		return this.supportsConversationTool('browser') ? { groupId: this.conversationTarget('browser').id } : undefined;
 	}
 
 	public openConversationBrowser(open: (target: EditorOpenTarget) => Promise<void>): Promise<void> {
@@ -292,14 +270,11 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		{ signal, isCurrent, fileOnly }: { signal?: AbortSignal; isCurrent?: () => boolean; fileOnly?: boolean; } = {},
 	): Promise<void> {
 		const source = this.activeEntry.get();
-		const browserKey = tool === 'browser' ? this.conversationGroupKey('browser') : undefined;
 		return this.runOperation(async () => {
-			const key = this.conversationGroupKey(tool);
-			if (!key || signal?.aborted || this.activeEntry.get() !== source || this.customViews.activeCustomView.get() || isCurrent?.() === false) return;
-			if (tool === 'browser' && key !== browserKey) return;
+			if (!this.supportsConversationTool(tool) || signal?.aborted || this.activeEntry.get() !== source || this.customViews.activeCustomView.get() || isCurrent?.() === false) return;
 			this.isChangingContent = true;
 			try {
-				const group = this.getOrCreateConversationGroup(tool, key);
+				const group = this.conversationTarget(tool);
 				await open({ groupId: group.id });
 				if (!this.isDisposed && !signal?.aborted && group.inputs.length && !this.customViews.activeCustomView.get()) {
 					this.layout.updateParts(() => {
@@ -329,7 +304,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		@ISessionsConversationService private readonly conversation: ISessionsConversationService,
 		@ICustomViewService private readonly customViews: ICustomViewService,
 		@ISessionsService private readonly sessions: ISessionsService,
-		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IConfigurationService configuration: IConfigurationService,
 		@ISessionEditorWorkingSetService private readonly workingSets: ISessionEditorWorkingSetService,
 	) {
 		super();
@@ -339,11 +314,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			layout.onDidChangePartVisibility,
 			this.sidebarFileAssociationChanged.event,
 		));
-		const savedEditors: unknown = JSON.parse(storage.get(conversationEditorsKey, StorageScope.WORKSPACE) ?? '{}');
-		if (!isRecord(savedEditors)) throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
-		for (const [id, state] of Object.entries(savedEditors)) {
-			this.savedConversationEditors.set(id, parseEditorWorkingSet(state as EditorWorkingSet, Math.max(...editor.groups.map(group => group.id))));
-		}
 		const savedVisibility = storage.get(visibilityKey, StorageScope.PROFILE);
 		const previousVisibility = [
 			storage.get('sessions.layout.modeState', StorageScope.PROFILE),
@@ -376,20 +346,23 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			storage.remove('sessions.singlePane.sidePaneVisibility', StorageScope.WORKSPACE);
 		}
 		const editorParts = editor as EditorParts;
-		this._register(editorParts.setGroupScope(
-			id => this.isEntryToolGroup(id)
-				? this.isActiveEntryToolGroup(id) : editorParts.documentGroups.some(group => group.id === id),
-			() => this.isDocumentContent,
-			id => this.isEntryToolGroup(id),
-		));
 		this.workingSets.start({
+			conversation: derived(reader => {
+				const entry = this.activeEntry.read(reader);
+				if (!entry || !isChatConversationEntry(entry)) return undefined;
+				return { id: entry.conversationKey ?? entry.id, draftId: entry.conversationDraftKey };
+			}),
 			restoreEnabled: this.sessionEditorRestorationEnabled,
 			isSessionScopedEditor: isSessionTerminal,
-			canCapture: () => !this.isChangingContent && (!this.isSessionContent || this.isDocumentContent),
+			canCapture: () => !this.isChangingContent && (!this.isSessionContent || this.isDocumentContent || this.chatConversation.get()),
 			isDocumentEntry: () => this.isDocumentContent,
 			onRestored: signal => this.reconcileDocumentTools(editorParts, signal),
 			onEmptyDraftReleased: id => this.sessions.discardUnusedDraft(id),
 		});
+		this._register(editorParts.setGroupScope(
+			id => editorParts.documentGroups.some(group => group.id === id),
+			() => this.isDocumentContent,
+		));
 		this._register(editors.onDidVisibleEditorsChange(() => {
 			if (!this.isSessionContent && !this.workingSets.isRestoringEditors && !this.isChangingContent) {
 				layout.showPart('editor');
@@ -411,7 +384,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			this.contextKeys.bufferChangeEvents(() => {
 				codeEditor.set(code);
 				chatConversation.set(chat);
-				editorPageHasConversation.set(!customView && entry?.content === 'editor' && entry.conversation !== undefined);
+				editorPageHasConversation.set(!customView && entry?.content === 'editor' && entry.sessionsVisibility !== undefined);
 			});
 		}));
 		const runOperation = (operation: () => Promise<void>) => this.runOperation(operation);
@@ -510,14 +483,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			if (event.kind === 'groupChanged' && event.groupId === editorParts.artifactsGroup.id && this.artifactsRestored
 				&& (event.event.kind === 'editorClosed' || event.event.kind === 'editorMoved')) {
 				this.saveArtifactEditors(editorParts);
-			}
-			if (event.kind === 'groupRemoved') {
-				for (const [key, id] of this.conversationGroups) {
-					if (id === event.groupId) {
-						this.conversationGroups.delete(key);
-						this.savedConversationEditors.delete(key);
-					}
-				}
 			}
 			if (event.kind === 'groupChanged' && event.event.kind === 'editorClosed') {
 				const { input, isActive } = event.event.editor;
@@ -642,14 +607,12 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			chatNavigationSelected.reset();
 			entryDetails.reset();
 		}));
-		const followBrowser = observableConfigValue(BROWSER_FOLLOWS_SESSION_SETTING, true, configuration);
 		this._register(autorun(reader => {
 			if (this.customViews.activeCustomView.read(reader)?.editorInput) return;
 			const entry = this.activeEntry.read(reader);
 			const context = entry?.browserContext?.read(reader)?.id;
-			const follow = followBrowser.read(reader);
 			const key = entry && context ? JSON.stringify([entry.id, context]) : entry?.id;
-			if (entry?.chatSource && (key !== entry.conversationKey || (follow ? key : entry.id) !== this.activeBrowserKey.get())) {
+			if (entry?.chatSource && key !== entry.conversationKey) {
 				// A standalone sidebar file owns the foreground until its chat is revealed.
 				if (this.activeSidebarFileEditor && !this.layout.isPartAvailable('sessions')) return;
 				void this.applyEntry(entry, undefined, { source: 'restore' }, () => this.activeEntry.get() === entry)
@@ -661,9 +624,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			const entry = this.activeEntry.read(reader);
 			const covered = this.customViews.activeCustomView.read(reader) !== undefined;
 			// A conversation opened inside a product sidebar keeps that product entry selected.
-			const showingChat = !entry?.sidebarOwner && this.chatConversation.read(reader);
+			const showingChat = !entry?.sidebarOwner && (entry?.sessionActivityContext ? !covered : this.chatConversation.read(reader));
 			this.contextKeys.bufferChangeEvents(() => {
-				const activities = new Set(entry ? [entry.activityContext] : []);
+				const activities = new Set(entry ? [entry.sessionActivityContext ?? entry.activityContext] : []);
 				if (entry?.chatActivityContext) activities.add(entry.chatActivityContext);
 				for (const id of activeActivities) {
 					if (!activities.has(id)) this.activityKeys.get(id)?.reset();
@@ -696,6 +659,22 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		// A contributed Chat source may resolve its selection before asking to compose the page.
 		const switching = this.modeSwitchQueue.then(async () => {
 			if (this.isDisposed) return;
+			// Mode switches follow the visible native thread. Explicit opens and restoration
+			// use openEntry with their own target and never inherit a background selection.
+			const entry = this.activeEntry.get();
+			if (mode === 'code' && entry?.chatSource === ASH_CHAT_SOURCE) {
+				const current = this.sessions.getChatSelection();
+				if (current?.kind === 'session') {
+					const { session, threadId } = current.active;
+					return this.sessions.openThread(session.sessionId, threadId, { reveal: 'code' });
+				}
+			}
+			if (mode === 'chat' && entry?.agentWindowMode === 'code' && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
+				const current = this.sessions.activeSelection;
+				if (current?.kind === 'session' && current.active.session.backendSessionId === undefined) {
+					this.sessions.selectChatThread(current.active.session.sessionId, current.active.threadId);
+				}
+			}
 			if (mode === 'chat') await this.commands.executeCommand(this.chatEntryCommand);
 			else await this.openEntry(documentEntry);
 		});
@@ -759,19 +738,20 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					this.editor.activateGroup(targetGroup);
 				}
 				entry = initialize ? initialize() : entry;
-				if (entry.prepareSession && !await entry.prepareSession()) {
-					entry = { ...entry, conversation: 'optional', focus: 'editor' };
+				const editorEntry = entry;
+				const sessionActivityContext = entry.prepareSession ? await entry.prepareSession() : undefined;
+				if (sessionActivityContext === false) {
+					entry = { ...entry, sessionsVisibility: 'optional', focus: 'editor' };
 				}
 				if (this.isDisposed || (!options?.fromTab && isCurrent?.() === false)) return;
 				// Keep the editor's entry independent of the Chat source selected when it was opened.
-				const editorEntry = entry;
 				let chatActivityContext = entry.chatActivityContext;
-				if (entry.content === 'editor' && entry.conversation && entry.agentWindowMode !== 'code' && (!inheritsWindowMode || retainedMode !== 'code')) {
+				if (entry.content === 'editor' && entry.sessionsVisibility && entry.agentWindowMode !== 'code' && (!inheritsWindowMode || retainedMode !== 'code')) {
 					const chat = entry.chatSource || entry.conversationKind ? entry : previousEntry?.chatSource ? previousEntry
 						: await this.commands.executeCommand<IAgentWindowEntry>(this.chatEntryCommand, CHAT_WORKSPACE_ENTRY_REQUEST);
 					if (this.isDisposed) return;
 					entry = { ...entry, agentWindowMode: 'chat', sidebarContainerId: entry.sidebarContainerId ?? chat.sidebarContainerId, chatSource: chat.chatSource };
-					if (chat.chatSource) chatActivityContext = previousEntry?.chatActivityContext ?? chat.activityContext;
+					if (chat.chatSource) chatActivityContext = entry.prepareSession ? undefined : previousEntry?.chatActivityContext ?? chat.activityContext;
 					else await this.conversation.setConversationKind(chat.conversationKind ?? 'chat');
 				}
 				if (this.isDisposed) { return; }
@@ -796,30 +776,23 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					?? defaultNavigation
 					?? SESSIONS_NAVIGATION_CONTAINER_ID;
 				const context = entry.browserContext?.get();
-				const follow = this.configuration.getValue<boolean>(BROWSER_FOLLOWS_SESSION_SETTING) ?? true;
 				const conversationKey = context ? JSON.stringify([entry.id, context.id]) : entry.id;
-				const browserKey = follow ? conversationKey : entry.id;
-				const previousKey = this.activeBrowserKey.get();
 				const draftKey = context?.draftId ? JSON.stringify([entry.id, context.draftId]) : undefined;
-				if (entry.chatSource) {
-					if (draftKey && draftKey !== conversationKey) {
-						this.transferConversationGroup(conversationFilesPrefix + draftKey, conversationFilesPrefix + conversationKey);
-						const visibility = this.visibility.get(draftKey);
-						if (visibility) {
-							this.visibility.delete(draftKey);
-							this.visibility.set(conversationKey, visibility);
-						}
+				if (entry.chatSource && draftKey && draftKey !== conversationKey) {
+					const visibility = this.visibility.get(draftKey);
+					if (visibility) {
+						this.visibility.delete(draftKey);
+						this.visibility.set(conversationKey, visibility);
 					}
-					// Browser tabs can follow a chat or share one group across the entry.
-					const sharedKey = browserKey !== entry.id ? entry.id : previousEntry?.id === entry.id ? previousKey : undefined;
-					const priorKey = follow && draftKey && this.conversationGroups.has(draftKey) ? draftKey : sharedKey;
-					if (priorKey) this.transferConversationGroup(priorKey, browserKey);
 				}
-				this.activeBrowserKey.set(browserKey, undefined);
-				this.activeEntry.set({ ...entry, conversationKey, chatActivityContext, agentWindowMode: mode }, undefined);
+				this.activeEntry.set({ ...entry, conversationKey, conversationDraftKey: draftKey, chatActivityContext, sessionActivityContext: sessionActivityContext || undefined, agentWindowMode: mode }, undefined);
 				const productEditor = entry.content === 'editor';
 				const documents = entry.content === 'documents';
 				const chatConversation = this.chatConversation.get();
+				if (chatConversation || documents && isChatConversationEntry(previousEntry)) {
+					await this.workingSets.whenSettled();
+					if (this.isDisposed) return;
+				}
 				// Navigation visibility belongs to the window, independently of the page's side content.
 				const sidebarVisible = this.layout.isPartRequested('sidebar');
 				const state = this.visibility.get(chatConversation ? conversationKey : entry.id) ?? {
@@ -829,11 +802,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				const detailsContainerId = !documents && state.details ? entry.detailsContainerId : undefined;
 				const showSidePane = keepingSidebarFile || (state.documents && !(chatConversation && leavingSidebarFile));
 				this.layout.updateParts(() => {
-					editorParts.setDocumentGroupsVisible(documents);
-					for (const groupId of this.conversationGroups.values()) {
-						const group = this.editor.groups.find(candidate => candidate.id === groupId);
-						if (group) this.editor.setGroupVisible(groupId, this.isActiveEntryToolGroup(groupId) && (chatConversation || state.documents) && group.inputs.length > 0);
-					}
+					editorParts.setDocumentGroupsVisible(documents || chatConversation);
 					this.editor.setGroupVisible(this.pageGroupId, productEditor && targetGroup === this.pageGroupId);
 					this.editor.setGroupVisible(editorParts.artifactsGroup.id, productEditor && targetGroup === editorParts.artifactsGroup.id);
 					if (targetGroup === this.pageGroupId) this.editor.groups.find(group => group.id === this.pageGroupId)!.setTitleVisible(entry.showEditorTabs !== false);
@@ -843,17 +812,15 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					}
 					// Hide an outgoing conversation before separating editor details so transient minimum widths cannot shrink navigation.
 					if (!productEditor) { this.layout.setPrimaryPart('sessions'); }
-					if (!keepingSidebarFile) this.layout.setPartAvailable('sessions', !productEditor || entry.conversation === 'visible');
-					this.layout.setAuxiliaryBarDocked(productEditor && entry.detailsContainerId !== undefined);
+					if (!keepingSidebarFile) this.layout.setPartAvailable('sessions', !productEditor || entry.sessionsVisibility === 'visible');
+					this.layout.setAuxiliaryBarDocked(documents ? 'files' : productEditor && entry.detailsContainerId ? { containerId: entry.detailsContainerId } : undefined);
 					if (productEditor) { this.layout.setPrimaryPart('editor'); }
 					this.setVisible('editor', productEditor || (showSidePane && (documents || chatConversation || this.hasConversationEditors)));
 					if (showSidePane && (documents || chatConversation) && !(this.editor as EditorParts).area.hasContent) {
 						this.showEmptyEditorGroup();
 					}
-					// A saved visibility flag can outlive the view that once occupied the side bar.
-					if (!detailsContainerId || this.views.getVisibleViewContainer(ViewContainerLocation.AuxiliaryBar)?.id !== detailsContainerId) {
-						this.layout.hidePart('auxiliarybar');
-					}
+					if (detailsContainerId) this.layout.showPart('auxiliarybar');
+					else if (!documents) this.layout.hidePart('auxiliarybar');
 				});
 				const focus = options?.focus ?? entry.focus ?? (entry.content === 'conversation' ? 'conversation' : 'editor');
 				const focusSidebar = !options?.preserveFocus && focus === 'sidebar' && sidebarVisible && !this.customViews.activeCustomView.get();
@@ -861,11 +828,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				const sidebar = await this.openEntrySidebar(focusSidebar);
 				if (this.isDisposed) { return; }
 				this.setVisible('sidebar', sidebarVisible);
-				if (detailsContainerId) {
-					const details = await this.views.openViewContainer(detailsContainerId);
-					if (this.isDisposed) { return; }
-					if (!details) { this.layout.hidePart('auxiliarybar'); }
-				}
 				if (documents && !this.customViews.activeCustomView.get()) {
 					const filesDetailsOpen = (this.editor as EditorParts).filesDetailsOpen
 						|| this.storage.getBoolean('sessions.code.filesVisible', StorageScope.PROFILE, false);
@@ -966,7 +928,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		const entry = this.activeEntry.get();
 		return this.runOperation(async () => {
 			if (entry !== this.activeEntry.get()) return;
-			if (!entry?.conversation && !this.isDocumentContent && !this.chatConversation.get() && !this.hasConversationEditors) {
+			if (!entry?.sessionsVisibility && !this.isDocumentContent && !this.chatConversation.get() && !this.hasConversationEditors) {
 				throw new Error('The active entry does not support a conversation beside its editor.');
 			}
 			const file = visible && !this.layout.isPartAvailable('sessions') ? this.activeSidebarFileEditor : undefined;
@@ -1044,13 +1006,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			documents,
 		});
 		this.storage.store(visibilityKey, JSON.stringify(Object.fromEntries(this.visibility)), StorageScope.PROFILE, StorageTarget.MACHINE);
-		for (const [id, groupId] of this.conversationGroups) {
-			const group = this.editor.groups.find(group => group.id === groupId);
-			if (group?.inputs.length) {
-				this.savedConversationEditors.set(id, this.editor.saveWorkingSet(id, this.editor.groups.filter(group => group.id !== groupId).map(group => group.id)));
-			} else this.savedConversationEditors.delete(id);
-		}
-		this.storage.store(conversationEditorsKey, JSON.stringify(Object.fromEntries(this.savedConversationEditors)), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
 	private async reconcileDocumentTools(editor: EditorParts, signal?: AbortSignal): Promise<void> {
@@ -1071,18 +1026,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	public async restore(): Promise<void> {
 		await this.workingSets.whenSettled();
 		if (this.isDisposed) { return; }
-		await this.runOperation(async () => {
-			this.isChangingContent = true;
-			try {
-				for (const [id, saved] of this.savedConversationEditors) {
-					if (this.conversationGroups.has(id)) continue;
-					const group = await (this.editor as EditorParts).restoreRetainedGroup(id.startsWith(conversationFilesPrefix) ? 'files' : 'browser', saved);
-					if (this.isDisposed) return;
-					this.conversationGroups.set(id, group.id);
-				}
-			} finally { this.isChangingContent = false; }
-		});
-		if (this.isDisposed) return;
 		const desktopNew = CommandsRegistry.hasCommand('sessions.open.new');
 		const savedMode = this.storage.get(AGENT_WINDOW_MODE_STORAGE_KEY, StorageScope.WORKSPACE);
 		if (this.initialMode && savedMode && this.initialMode !== savedMode) this.customViews.hideCustomView();

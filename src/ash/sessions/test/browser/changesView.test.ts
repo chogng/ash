@@ -277,7 +277,7 @@ function selected(id: string, worktree = false): SessionsViewSelection {
 		active: {
 			threadId,
 			session: {
-				sessionId: id, kind: 'code', title: id, status: 'active', nextApprovalMode: 'manual',
+				sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual',
 				workspace: worktree ? { authorityId: 'local', root: '/source' } : undefined,
 				chats: [{ threadId, status: 'active', origin: { type: 'root' }, workspace: worktree ? { authorityId: 'local', root: '/worktrees/checkout' } : undefined }],
 			},

@@ -1,12 +1,13 @@
 import { Emitter } from '../../../../base/common/event.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, observableSignalFromEvent } from '../../../../base/common/observable.js';
 import { IBrowserViewService } from '../../../../platform/browserView/common/browserView.js';
 import { BrowserViewUri } from '../../../../platform/browserView/common/browserViewUri.js';
 import { StorageScope, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IWorkbenchContribution } from '../../../../workbench/common/contributions.js';
-import type { BrowserEditorInput } from '../../../../workbench/contrib/browserView/common/browserEditorInput.js';
+import type { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
+import { BrowserEditorInput } from '../../../../workbench/contrib/browserView/common/browserEditorInput.js';
 import { IBrowserViewWorkbenchService, type IBrowserViewFilterContext } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
@@ -14,12 +15,12 @@ import type { AgentTreeNode, ISession } from '../../../../workbench/services/ses
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext, SessionBrowserTabsAvailableContext } from '../../../common/contextkeys.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
-import { LEGACY_CODE_BROWSER_STATE_KEY } from '../common/sessionBrowserConfiguration.js';
+import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 
-type SessionReference = { readonly kind: 'session' | 'untitled'; readonly id: string; };
+type SessionReference = { readonly kind: 'session' | 'untitled' | 'conversation'; readonly id: string; };
 
 export async function restoreLegacyCodeBrowserEditors(editor: EditorParts, storage: IStorageService): Promise<void> {
 	const saved = storage.get(LEGACY_CODE_BROWSER_STATE_KEY, StorageScope.WORKSPACE);
@@ -34,7 +35,7 @@ export function resolveBrowserOwnerSession(management: ISessionsManagementServic
 		|| session.chats.some(chat => chat.threadId === ownerId) || contains(session.agentTree ?? []));
 }
 
-/** Code browser editors use Code working sets. Agent-owned pages retain their Main owner. */
+/** Capture the working-set owner before asynchronous creation can outlive its editor group. */
 export class SessionBrowserViewController extends Disposable implements IWorkbenchContribution {
 	public static readonly ID = 'workbench.contrib.sessionBrowserViewController';
 	private readonly openings = new Set<string>();
@@ -59,28 +60,31 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 			onDidChange: this.contextChanges.event,
 		}));
 		this._register(browsers.registerOpenHandler({
-			resolveOpenTarget: (owner, target) => owner.type === 'user' && typeof target !== 'object' && !this.isChat
-				? this.editor.resolveBrowserEditorTarget() : undefined,
-			onWillCreateBrowserView: (owner, id, replaces, target) => {
-				if (owner.type !== 'user' || (typeof target === 'object' && entries.isConversationBrowserGroup(target.groupId))
-					|| (!replaces && this.isChat)) return undefined;
-				const reference = replaces ? this.owner(replaces) : this.reference(sessions.activeSelection);
-				const lease = typeof target === 'object' ? this.editor.retainGroupWhileOpening(target.groupId) : undefined;
+			resolveOpenTarget: (owner, target) => owner.type === 'user' && typeof target !== 'object'
+				? this.isChat ? entries.resolveConversationBrowserTarget() : this.editor.resolveBrowserEditorTarget()
+				: undefined,
+			onWillCreateBrowserView: (owner, id, replaces) => {
+				if (owner.type !== 'user') return undefined;
+				const reference = replaces ? this.owner(replaces) : this.activeOwner();
 				this.openings.add(id);
 				if (reference) this.ownership.set(id, reference);
 				return input => {
-					lease?.dispose();
 					this.openings.delete(id);
 					if (!input) { this.ownership.delete(id); }
+					this.contextChanges.fire();
 				};
 			},
 			resolveEditorOpenOptions: (input, owner, options, target) => {
-				if (owner.type === 'user' && typeof target === 'object' && entries.isConversationBrowserGroup(target.groupId)) return undefined;
 				this.reconcile();
 				// Agent pages discovered during catalog loading must not enter an unrelated working set.
 				if (owner.type === 'agent' && management.state === 'loading') { return false; }
 				if (owner.type === 'user' && typeof target === 'object') {
 					if (!editor.groups.some(group => group.id === target.groupId) || this.closing.has(input.id)) return false;
+					const reference = this.ownership.get(input.id);
+					if (reference?.kind === 'conversation') {
+						if (!this.includes(input, {})) return false;
+						return entries.isConversationBrowserGroup(target.groupId, true) ? undefined : { ...options, inactive: true, preserveFocus: true };
+					}
 					const mainGroup = this.editor.mainWindowGroups.some(group => group.id === target.groupId);
 					if (this.isChat || (mainGroup && !this.editor.isWorkingSetGroup(target.groupId)) || !this.includes(input, {})) {
 						return { ...options, inactive: true, preserveFocus: true };
@@ -93,8 +97,19 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		this._register(editor.onDidChangeEditors(event => {
 			if (event.kind !== 'groupChanged' || event.event.kind === 'editorOpened' || event.event.kind === 'editorClosed') this.contextChanges.fire();
 		}));
+		const available = SessionBrowserTabsAvailableContext.bindTo(contexts);
+		this._register(toDisposable(() => available.reset()));
 		const catalogChanges = observableSignalFromEvent(this, management.onDidChange);
 		this._register(autorun(reader => {
+			const conversation = entries.conversationBrowserContext.read(reader);
+			available.set(!!conversation);
+			if (conversation?.draftId && conversation.draftId !== conversation.id) {
+				for (const [id, owner] of this.ownership) {
+					if (owner.kind === 'conversation' && owner.id === conversation.draftId) {
+						this.ownership.set(id, { kind: 'conversation', id: conversation.id });
+					}
+				}
+			}
 			catalogChanges.read(reader);
 			management.materializedSessions.read(reader);
 			sessions.getSelection(reader);
@@ -111,6 +126,12 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		await Promise.all(this.closing.values());
 	}
 
+	private activeOwner(): SessionReference | undefined {
+		if (!this.isChat) return this.reference(this.sessions.activeSelection);
+		const conversation = this.entries.conversationBrowserContext.get();
+		return conversation && { kind: 'conversation', id: conversation.id };
+	}
+
 	private reference(selection: SessionsViewSelection | undefined): SessionReference | undefined {
 		if (!selection) { return undefined; }
 		return selection.kind === 'session'
@@ -124,12 +145,11 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 	}
 
 	private owner(input: BrowserEditorInput): SessionReference | undefined {
-		if (this.entries.isConversationEditor(input.resource)) return undefined;
 		const pageOwner = input.model?.info.owner;
 		const resolved = pageOwner?.type === 'agent' ? this.findSession(pageOwner.sessionId) : undefined;
 		let reference = resolved ?? this.ownership.get(input.id);
-		if (!reference && pageOwner?.type === 'user' && !this.isChat && this.isInWorkingSet(input)) {
-			reference = this.reference(this.sessions.activeSelection);
+		if (!reference && pageOwner?.type === 'user' && this.isInWorkingSet(input)) {
+			reference = this.activeOwner();
 		}
 		if (reference?.kind === 'untitled') {
 			const created = this.management.materializedSessions.get().get(reference.id);
@@ -141,13 +161,15 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 
 	private includes(input: BrowserEditorInput, context: IBrowserViewFilterContext): boolean {
 		if (this.closing.has(input.id)) { return false; }
-		// Chat has its own filter. For attached pages, the editor group is authoritative in the window.
-		if (this.entries.isConversationEditor(input.resource)) return true;
+		const owner = this.owner(input);
+		if (owner?.kind === 'conversation') {
+			return context.activeSessionId === undefined && this.isChat && owner.id === this.entries.conversationBrowserContext.get()?.id;
+		}
+		if (context.activeSessionId === undefined && this.isChat) return false;
 		const pageOwner = input.model?.info.owner;
 		if (context.activeSessionId === undefined && this.editor.mainWindowGroups.some(group => group.inputs.includes(input))) {
 			return this.isInWorkingSet(input);
 		}
-		const owner = this.owner(input);
 		if (!owner) return pageOwner?.type === 'agent' || this.openings.has(input.id);
 		const active = context.activeSessionId === undefined
 			? this.reference(this.sessions.activeSelection)
@@ -168,7 +190,7 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		for (const input of known.values()) {
 			const owner = this.owner(input);
 			// A failed or incomplete catalog cannot establish that a session was removed.
-			if (!owner || this.management.state !== 'ready' || this.closing.has(input.id)) { continue; }
+			if (!owner || owner.kind === 'conversation' || this.management.state !== 'ready' || this.closing.has(input.id)) { continue; }
 			const live = owner.kind === 'session'
 				? this.management.sessions.some(session => session.sessionId === owner.id && session.status === 'active')
 				: this.management.untitledSessions.some(session => session.untitledSessionId === owner.id);
@@ -191,4 +213,22 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		this.ownership.clear();
 		super.disposeCore();
 	}
+}
+
+export async function openChatBrowserTab(
+	initialUrl: string,
+	entries: IAgentWindowService,
+	browsers: IBrowserViewWorkbenchService,
+	editors: IEditorService,
+	reuseExisting = false,
+): Promise<boolean> {
+	let opened = false;
+	await entries.openConversationBrowser(async target => {
+		const existing = reuseExisting ? entries.conversationEditors.find((input): input is BrowserEditorInput =>
+			input instanceof BrowserEditorInput && input.model?.state.url === initialUrl) : undefined;
+		if (existing) await editors.openEditor(existing, { pinned: true }, target);
+		else await browsers.createBrowserView({ initialUrl, owner: { type: 'user' } }, undefined, { target });
+		opened = true;
+	});
+	return opened;
 }

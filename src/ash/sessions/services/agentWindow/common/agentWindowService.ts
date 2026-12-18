@@ -32,10 +32,10 @@ export interface IAgentWindowEntry {
 	readonly browserContext?: IObservable<{ readonly id: string; readonly draftId?: string; }>;
 	/** Selects the document's conversation or a separate draft when the user reveals Chat beside it. */
 	readonly openDocumentConversation?: (resource: URI, signal: AbortSignal) => Promise<void>;
-	/** Restores the Session owned by this editor entry, including during navigation replay. */
-	readonly prepareSession?: () => Promise<boolean>;
+	/** Restores the editor’s conversation and returns its navigation context, or false if unavailable. */
+	readonly prepareSession?: () => Promise<string | false>;
 	/** Places the ordinary Chat view beside this editor and sets its initial visibility. */
-	readonly conversation?: 'visible' | 'optional';
+	readonly sessionsVisibility?: 'visible' | 'optional';
 	/** Overrides workspace navigation; omission uses the workspace sidebar or its registered default. */
 	readonly sidebarContainerId?: string;
 	readonly showEditorTabs?: boolean;
@@ -87,7 +87,7 @@ export interface IAgentWindowService extends IDisposable {
 	/** Reveal the mode's conversation in the current window. */
 	open(mode: AgentWindowMode): Promise<void>;
 	/** The committed browser working-set identity; undefined outside a supported Chat entry. */
-	readonly conversationBrowserContext: IObservable<string | undefined>;
+	readonly conversationBrowserContext: IObservable<{ readonly id: string; readonly draftId?: string; } | undefined>;
 	/** Browser tabs retained beside the active compact Chat entry. */
 	readonly conversationEditors: readonly IResourceEditorInput[];
 	isConversationEditor(resource: URI, activeOnly?: boolean): boolean;

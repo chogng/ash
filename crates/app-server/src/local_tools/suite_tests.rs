@@ -2042,7 +2042,7 @@ fn rpc_agent_tools_use_unsaved_symbols_and_edit_through_the_originating_document
     let created = call(
         &mut origin,
         "session/create",
-        json!({"commandId":"documents-session","title":"Edit document","kind":"code", "executionTarget":null,"agent":{"type":"default"}}),
+        json!({"commandId":"documents-session","title":"Edit document","access":"workspace", "executionTarget":null,"agent":{"type":"default"}}),
     );
     let session = created["session"]["sessionId"].as_str().unwrap();
     call(

@@ -162,7 +162,7 @@ test('Sessions merges legacy pane arrangements and retains shared selections and
 		kind: 'untitled',
 		session: { untitledSessionId: (await panes.locator(':is(.ash-chat,.ash-native-chat)').getAttribute('data-untitled-session-id'))!, title: 'New session', workspace: { type: 'current' } },
 	});
-	// Desktop Chat has its own composer; legacy Agent drafts restore in Code.
+	// The grid restores both sets of drafts in one order.
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await add.click();
 	await typeDraft('Chat first draft');
@@ -190,7 +190,7 @@ test('Sessions merges legacy pane arrangements and retains shared selections and
 	await expect.poll(async () => Boolean((await readStorageEntries(application, page, identity))['sessions.viewState'])).toBe(true);
 	await seedStorageOnNextLoad(application, page, identity, {
 		'sessions.activityBar.activePage': { value: 'chat', target: StorageTarget.MACHINE },
-		'sessions.viewState': { value: JSON.stringify({ version: 1, pages: { chat: { visible: chatReferences, active: 0 }, code: { visible: codeReferences, active: 1 } } }), target: StorageTarget.MACHINE },
+		'sessions.viewState': { value: JSON.stringify({ version: 2, visible: [...chatReferences, ...codeReferences], active: 0, drafts: [...chatReferences, ...codeReferences].map(reference => reference.session) }), target: StorageTarget.MACHINE },
 		'sessions.gridState': null,
 		'sessions.gridState.chat': null,
 		'sessions.gridState.code': null,
@@ -255,7 +255,7 @@ test('Sessions merges legacy pane arrangements and retains shared selections and
 
 test('Sessions migrates nested editor geometry into its conversation grid and restores drafts after reopening', async ({ application, target, workbench }) => {
 	let page = await workbench.openAgentsWindow(target.kind, 'code');
-	const stateKey = target.kind === 'electron' ? 'sessions.viewState.code' : 'sessions.viewState';
+	const stateKey = 'sessions.viewState';
 	await page.setViewportSize({ width: 1900, height: 950 });
 	const references: { kind: 'untitled'; session: { untitledSessionId: string; title: string; workspace: { type: 'current'; }; }; }[] = [];
 	for (let index = 0; index < 3; index++) {
@@ -318,7 +318,7 @@ test('Sessions migrates nested editor geometry into its conversation grid and re
 
 test('Sessions navigates and maximizes a split without replacing its saved geometry', async ({ application, target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	const stateKey = target.kind === 'electron' ? 'sessions.viewState.code' : 'sessions.viewState';
+	const stateKey = 'sessions.viewState';
 	const active = page.locator('.ash-sessions-chat-slot.active .ash-chat');
 	await expect(active).toHaveAttribute('data-untitled-session-id', /.+/);
 	const first = (await active.getAttribute('data-untitled-session-id'))!;

@@ -663,7 +663,7 @@ fn session_commands_fork_archive_and_restore_the_exact_session() {
         .client()
         .create_session(SessionCreateParams {
             defer_catalog: false,
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             branch_name: None,
             worktree_start: None,
             agent_id: None,

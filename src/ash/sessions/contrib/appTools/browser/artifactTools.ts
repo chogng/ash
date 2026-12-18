@@ -1,3 +1,4 @@
+import { LRUCache } from '../../../../base/common/map.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { extUri } from '../../../../base/common/resources.js';
@@ -7,7 +8,7 @@ import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/
 import { DOCS_EDITOR_ID, isBoundDocsDraft, isLocalDocx } from '../../docs/common/docs.js';
 import { DocsWorkingCopy } from '../../docs/browser/docsWorkingCopy.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { getArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
+import { getActiveArtifactBinding, getThreadArtifactBindings } from '../../../common/artifactSessionBinding.js';
 import type { ArtifactToolOperation, IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
 import { IArtifactTableService } from '../../table/common/artifactTableService.js';
 import { serializeCanvasDocument } from '../../canvasEditor/common/model/canvasDocument.js';
@@ -29,6 +30,9 @@ interface ArtifactContent {
 
 /** Agent operations use the same model and save path as manual editing. */
 export class ArtifactTools implements IArtifactTools {
+	// A tab switch must not redirect subsequent calls in a turn that already read a resource.
+	private readonly turnResources = new LRUCache<string, string>(128);
+
 	constructor(
 		@IFileService private readonly files: IFileService,
 		@INotificationService private readonly notifications: INotificationService,
@@ -39,10 +43,15 @@ export class ArtifactTools implements IArtifactTools {
 		@IWorkingCopyService private readonly copies: IWorkingCopyService,
 	) { }
 
-	public async execute(caller: { readonly sessionId: string; readonly threadId: string; }, operation: ArtifactToolOperation, signal: AbortSignal): Promise<unknown> {
-		const binding = getArtifactSessionBinding(this.storage, caller.sessionId, caller.threadId);
+	public async execute(caller: Parameters<IArtifactTools['execute']>[0], operation: ArtifactToolOperation, signal: AbortSignal): Promise<unknown> {
+		const { sessionId, threadId, turnId } = caller;
+		const key = turnId && JSON.stringify([sessionId, threadId, turnId]);
+		const pinned = key && this.turnResources.get(key);
+		const binding = pinned ? getThreadArtifactBindings(this.storage, sessionId, threadId).find(item => item.resource.toString() === pinned)
+			: getActiveArtifactBinding(this.storage, sessionId, threadId);
 		if (!binding) throw new Error(localize('sessions.artifacts.noBoundArtifact', 'This Session has no bound artifact.'));
 		const { resource, kind } = binding;
+		if (key && !pinned) this.turnResources.set(key, resource.toString());
 		const history = new ArtifactVersionHistory(this.files, getArtifactDraftHome(this.profiles.currentProfile.location), resource);
 		const recordSaved = async (content: string) => {
 			// A history failure after saving must not cause the caller to retry an applied edit.
@@ -59,7 +68,7 @@ export class ArtifactTools implements IArtifactTools {
 				if (!(copy instanceof DocsWorkingCopy) || copy.hasExternalChange) throw artifactUnavailable();
 				const version = copy.editVersion;
 				const source = copy.model.getValue();
-				return applyArtifactOperation(kind, operation, {
+				return applyArtifactOperation(resource.toString(), kind, operation, {
 					content: source, version, format: 'docx',
 					instructions: 'Paragraphs are separated by newlines. Replace a unique exact plain-text passage inside one paragraph or append new plain-text paragraphs. Do not use Markdown. Fields, drawings and revisions are protected.',
 					commit: async edit => {
@@ -76,7 +85,7 @@ export class ArtifactTools implements IArtifactTools {
 				const table = [...this.tables.drafts.get().values()].find(table => table.kind === kind && extUri.isEqual(this.tables.resource(table), resource));
 				if (!table) throw artifactUnavailable();
 				const version = table.version.get();
-				return applyArtifactOperation(kind, operation, {
+				return applyArtifactOperation(resource.toString(), kind, operation, {
 					content: JSON.stringify(table.rows), format: 'table-rows-json',
 					instructions: 'Rows and columns are one-based. Write rectangular blocks or delete consecutive rows or columns. Use an empty string for a blank cell. Formulas start with = where supported.',
 					commit: async edit => {
@@ -99,7 +108,7 @@ export class ArtifactTools implements IArtifactTools {
 				await document.ready;
 				const current = document.model.value;
 				const content = serializeCanvasDocument(current);
-				return applyArtifactOperation(kind, operation, {
+				return applyArtifactOperation(resource.toString(), kind, operation, {
 					content, format: 'ash-canvas-json',
 					instructions: 'Use object IDs to address edits. For text sizes use font. Add a frame with a null parent for each slide, conventionally 1920 by 1080. To add text to a slide, use its frame ID as parent. For motion, duration is in milliseconds, keyframes include offset, x, y, rotation and opacity, and repeat controls looping.',
 					commit: async edit => {
@@ -121,10 +130,10 @@ export class ArtifactTools implements IArtifactTools {
 	}
 }
 
-async function applyArtifactOperation(kind: string, operation: ArtifactToolOperation, target: ArtifactContent, signal: AbortSignal): Promise<unknown> {
+async function applyArtifactOperation(resource: string, kind: string, operation: ArtifactToolOperation, target: ArtifactContent, signal: AbortSignal): Promise<unknown> {
 	const content = new TextEncoder().encode(target.content);
 	if (content.length > maxContentBytes) throw contentTooLarge();
-	const digest = await crypto.subtle.digest('SHA-256', target.version ? new TextEncoder().encode(target.version + '\0' + target.content) : content);
+	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([resource, target.version, target.content])));
 	const revision = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 	signal.throwIfAborted();
 	if (operation.type === 'readBoundArtifact') return {

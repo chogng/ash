@@ -79,9 +79,7 @@ function inboxActions(mode: InboxMode) {
 const actions = { chat: inboxActions('chat'), code: inboxActions('code') };
 
 function inboxTitle(session: ISession): string {
-	return session.title.trim() || (session.kind === 'chat'
-		? localize('sessions.list.untitledChat', 'Untitled Chat')
-		: localize('sessions.list.untitled', 'Untitled Session'));
+	return session.title.trim() || localize('sessions.list.untitled', 'Untitled Session');
 }
 
 /** Projects Thread read state and GitHub associations into the window's Inbox. */
@@ -153,7 +151,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 			changed.read(reader);
 			const workspace = mode.read(reader);
 			const chatSessions = new Set(chatEntries.read(reader).map(entry => entry.sessionId));
-			return catalog.sessions.filter(session => session.kind === workspace && session.status === 'active'
+			return catalog.sessions.filter(session => session.status === 'active'
 				&& (workspace === 'code' || chatSessions.has(session.sessionId)));
 		});
 		const githubChanged = observableSignalFromEvent(this, github.onDidChange);
@@ -199,7 +197,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 						timestamp,
 						sessionResource: resource ??= sessionResource('session', session.sessionId),
 						chatResource,
-						actions: actions[session.kind].notification,
+						actions: actions[mode.read(reader)].notification,
 					});
 				}
 			}
@@ -293,7 +291,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 						timestamp: timestamps.length ? Math.max(...timestamps) : updatedAt,
 						sessionResource: resource,
 						chatResource,
-						actions: actions[session.kind].notification,
+						actions: actions[mode.read(reader)].notification,
 					});
 				}
 				const notifications = source.filter(item => !dismissed.has(item.id)).sort(compareInboxNotifications);
@@ -368,7 +366,7 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 					timestamp: lead?.timestamp ?? root.management?.statusChangedAtUnixMs ?? root.updatedAt?.getTime() ?? 0,
 					sessionResource: resource,
 					chatResource: lead?.chatResource ?? sessionResource('thread', session.sessionId, root.threadId),
-					actions: tab === InboxTab.ReadyForYou || tab === InboxTab.ReadyToMerge ? actions[session.kind].ready : actions[session.kind].default,
+					actions: tab === InboxTab.ReadyForYou || tab === InboxTab.ReadyToMerge ? actions[mode.read(reader)].ready : actions[mode.read(reader)].default,
 					hasImages: false,
 				});
 			}

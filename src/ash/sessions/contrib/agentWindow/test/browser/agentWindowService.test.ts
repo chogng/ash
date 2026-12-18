@@ -1,7 +1,6 @@
 import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
-import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../../browserView/common/sessionBrowserConfiguration.js';
 import { ISessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
-import { SessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/browser/sessionEditorWorkingSetService.js';
+import { DesktopLayoutController } from '../../../layout/browser/desktopLayoutController.js';
 import { IOutputService } from '../../../../../workbench/services/output/common/output.js';
 import { IViewDescriptorService, ViewContainerLocation, WorkbenchViewContainerId } from '../../../../../workbench/common/views.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -53,7 +52,7 @@ import { ISessionChangesService } from '../../../../../workbench/services/sessio
 import { AgentWindowService, documentEntry } from '../../browser/agentWindowService.js';
 import { SessionChangesEditorInput } from '../../../changes/browser/sessionChangesEditorInput.js';
 import type { IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
-import { CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
+import { ASH_CHAT_SOURCE, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
 
 suite('AgentWindowService lifecycle and focus', () => {
 	suiteSetup(() => { getWindows(); });
@@ -79,6 +78,28 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'chat');
 		assert.equal(fixture.chatSource.at(-1), 'desktop-chat');
 		assert.deepEqual(calls, ['browser', 'desktop']);
+	});
+
+	test('switching modes follows the selected thread in both directions', async () => {
+		const opened: string[] = [];
+		const session = {
+			sessionId: 'same', title: 'Task', status: 'active', nextApprovalMode: 'manual',
+			workspace: { authorityId: 'local', root: '/work' },
+			chats: ['root', 'peer'].map(threadId => ({ threadId, status: 'active' as const, origin: { type: 'root' as const } })),
+		} as const;
+		using fixture = new EntryFixture(undefined, undefined, {
+			getChatSelection: () => ({ kind: 'session', active: { session, threadId: 'peer' } }),
+			openThread: async (id, thread, options) => { opened.push([options?.reveal, id, thread].join('/')); },
+			activeSelection: { kind: 'session', active: { session, threadId: 'root' } },
+			selectChatThread: (id, thread) => opened.push(['chat', id, thread].join('/')),
+		});
+		using desktop = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => undefined);
+		using chat = CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, () => fixture.service.openEntry({ ...chatEntry, chatSource: ASH_CHAT_SOURCE }));
+		await fixture.service.open('chat');
+		await fixture.service.open('code');
+		await fixture.service.openEntry(documentEntry);
+		await fixture.service.open('chat');
+		assert.deepEqual(opened, ['code/same/peer', 'chat/same/root']);
 	});
 
 	test('a delayed Chat entry cannot finish after a later Code switch', async () => {
@@ -166,7 +187,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.visible.get('editor'), false);
 	});
 
-	test('Chat browser editors stay in Chat and retain a separate group across Code switches', async () => {
+	test('Chat browser pages keep their owner across Code switches and group replacement', async () => {
 		using fixture = new EntryFixture();
 		const entry = { ...chatEntry, chatSource: 'desktop-chat' };
 		await fixture.service.openEntry(entry);
@@ -180,26 +201,23 @@ suite('AgentWindowService lifecycle and focus', () => {
 		fixture.revealActiveEditor.fire();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(fixture.storage.get('sessions.layout.activeEntry', StorageScope.WORKSPACE), entry.restoreCommand);
-		assert.equal(fixture.service.sessionEditorRestorationEnabled.get(), false);
+		assert.equal(fixture.service.sessionEditorRestorationEnabled.get(), true);
 		assert.deepEqual(fixture.conversationKinds, []);
 		await fixture.service.openEntry(documentEntry);
 		assert.deepEqual(fixture.service.conversationEditors, []);
-		assert.equal(fixture.service.isConversationEditor(input.resource), true);
 		assert.equal(fixture.service.isConversationEditor(input.resource, true), false);
 		await fixture.service.openEntry(entry);
 		assert.deepEqual(fixture.service.conversationEditors, [input]);
 		assert.equal(fixture.visible.get('editor'), true);
 	});
 
-	test('browser follow adopts current tabs and restores each conversation independently', async () => {
+	test('browser tabs restore with their conversation working set', async () => {
 		using fixture = new EntryFixture();
-		await fixture.configuration.updateValue(BROWSER_FOLLOWS_SESSION_SETTING, false);
 		const browserContext = observableValue('conversation', 'one');
 		const entry = { ...chatEntry, chatSource: 'desktop-chat', browserContext: browserContext.map(id => ({ id })) };
 		await fixture.service.openEntry(entry);
 		const first = { resource: URI.parse('ash-browser:/one') };
 		await fixture.service.openConversationBrowser(target => fixture.openEditor(first, target));
-		await fixture.configuration.updateValue(BROWSER_FOLLOWS_SESSION_SETTING, true);
 		await fixture.service.runOperation(async () => { });
 		assert.deepEqual(fixture.service.conversationEditors, [first]);
 		browserContext.set('two', undefined);
@@ -221,13 +239,6 @@ suite('AgentWindowService lifecycle and focus', () => {
 		await fixture.service.runOperation(async () => { });
 		assert.deepEqual(fixture.service.conversationEditors, [second]);
 		assert.equal(fixture.visible.get('editor'), true);
-		await fixture.configuration.updateValue(BROWSER_FOLLOWS_SESSION_SETTING, false);
-		await fixture.service.runOperation(async () => { });
-		const shared = { resource: URI.parse('ash-browser:/shared') };
-		await fixture.service.openConversationBrowser(target => fixture.openEditor(shared, target));
-		browserContext.set('one', undefined);
-		await fixture.service.runOperation(async () => { });
-		assert.deepEqual(fixture.service.conversationEditors, [second, shared]);
 		assert.deepEqual(fixture.errors, []);
 	});
 
@@ -248,7 +259,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		using fixture = new EntryFixture();
 		const context = observableValue('browser context', 'one');
 		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat', browserContext: context.map(id => ({ id })) });
-		const firstContext = fixture.service.conversationBrowserContext.get();
+		const firstContext = fixture.service.conversationBrowserContext.get()?.id;
 		const first = { resource: URI.parse('ash-browser:/first') };
 		const second = { resource: URI.parse('ash-browser:/second') };
 		await fixture.service.openConversationBrowser(target => fixture.openEditor(first, target));
@@ -257,7 +268,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.deepEqual(fixture.service.conversationEditors, [second]);
 		context.set('two', undefined);
 		await fixture.service.runOperation(async () => { });
-		assert.notEqual(fixture.service.conversationBrowserContext.get(), firstContext);
+		assert.notEqual(fixture.service.conversationBrowserContext.get()?.id, firstContext);
 		await fixture.service.closeConversationEditor(second);
 		context.set('one', undefined);
 		await fixture.service.runOperation(async () => { });
@@ -266,35 +277,32 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.service.conversationBrowserContext.get(), undefined);
 	});
 
-	for (const follow of [true, false]) {
-		test(`Chat files and panel visibility follow the chat when browser follow is ${follow}`, async () => {
-			using fixture = new EntryFixture();
-			await fixture.configuration.updateValue(BROWSER_FOLLOWS_SESSION_SETTING, follow);
-			const browserContext = observableValue<{ id: string; draftId?: string; }>('selection', { id: 'draft' });
-			await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat', browserContext });
-			const file = URI.file('/draft.txt');
-			await fixture.service.openSessionWorkspaceFile(file, undefined, () => true);
-			browserContext.set({ id: 'first', draftId: 'draft' }, undefined);
-			await fixture.service.runOperation(async () => { });
-			assert.equal(fixture.service.isConversationEditor(file, true), true);
-			await fixture.commands.executeCommand(TOGGLE_SIDE_PANEL_COMMAND_ID);
-			browserContext.set({ id: 'second' }, undefined);
-			await fixture.service.runOperation(async () => { });
-			assert.equal(fixture.service.isConversationEditor(file, true), false);
-			const other = URI.file('/second.txt');
-			await fixture.service.openSessionWorkspaceFile(other, undefined, () => true);
-			browserContext.set({ id: 'first' }, undefined);
-			await fixture.service.runOperation(async () => { });
-			assert.equal(fixture.service.isConversationEditor(file, true), true);
-			assert.equal(fixture.service.isConversationEditor(other, true), false);
-			assert.equal(fixture.visible.get('editor'), false);
-			browserContext.set({ id: 'second' }, undefined);
-			await fixture.service.runOperation(async () => { });
-			assert.equal(fixture.service.isConversationEditor(other, true), true);
-			assert.equal(fixture.visible.get('editor'), true);
-			assert.deepEqual(fixture.errors, []);
-		});
-	}
+	test('Chat files and panel visibility follow the conversation working set', async () => {
+		using fixture = new EntryFixture();
+		const browserContext = observableValue<{ id: string; draftId?: string; }>('selection', { id: 'draft' });
+		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat', browserContext });
+		const file = URI.file('/draft.txt');
+		await fixture.service.openSessionWorkspaceFile(file, undefined, () => true);
+		browserContext.set({ id: 'first', draftId: 'draft' }, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.equal(fixture.service.isConversationEditor(file, true), true);
+		await fixture.commands.executeCommand(TOGGLE_SIDE_PANEL_COMMAND_ID);
+		browserContext.set({ id: 'second' }, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.equal(fixture.service.isConversationEditor(file, true), false);
+		const other = URI.file('/second.txt');
+		await fixture.service.openSessionWorkspaceFile(other, undefined, () => true);
+		browserContext.set({ id: 'first' }, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.equal(fixture.service.isConversationEditor(file, true), true);
+		assert.equal(fixture.service.isConversationEditor(other, true), false);
+		assert.equal(fixture.visible.get('editor'), false);
+		browserContext.set({ id: 'second' }, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.equal(fixture.service.isConversationEditor(other, true), true);
+		assert.equal(fixture.visible.get('editor'), true);
+		assert.deepEqual(fixture.errors, []);
+	});
 
 	test('a materialized Chat conversation adopts the browser tabs from its draft', async () => {
 		using fixture = new EntryFixture();
@@ -413,7 +421,6 @@ suite('AgentWindowService lifecycle and focus', () => {
 
 	test('a sidebar file opens alone and restores its conversation only when Chat is shown beside it', async () => {
 		using fixture = new EntryFixture();
-		await fixture.configuration.updateValue(BROWSER_FOLLOWS_SESSION_SETTING, true);
 		const browserContext = observableValue('browser context', 'first');
 		const openedDocuments: URI[] = [];
 		const entry = {
@@ -479,7 +486,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		await fixture.service.openEntry({ ...chatEntry, chatSource });
 		assert.deepEqual(fixture.chatSource, [chatSource]);
 		assert.deepEqual(fixture.conversationKinds, []);
-		assert.equal(fixture.service.sessionEditorRestorationEnabled.get(), false);
+		assert.equal(fixture.service.sessionEditorRestorationEnabled.get(), true);
 		assert.equal(fixture.focused, 'conversation');
 		await fixture.service.openEntry(documentEntry);
 		assert.deepEqual(fixture.chatSource, [chatSource, undefined]);
@@ -517,6 +524,26 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 	});
 
+	test('Artifacts selects only the restored chat and clears it when the binding becomes unavailable', async () => {
+		using fixture = new EntryFixture();
+		const activityContext = 'sessions.activity.artifactsSelected';
+		const home: IAgentWindowEntry = { id: 'artifacts.home', agentWindowMode: 'chat', content: 'editor', activityContext, restoreCommand: 'sessions.show.artifacts' };
+		const doc: IAgentWindowEntry = {
+			...home, id: 'docs', editorTool: 'artifacts', editorInput: { resource: URI.file('/draft.docx') },
+			chatSource: 'ashChat', sessionsVisibility: 'visible', prepareSession: async () => 'sessions.activity.ashChatSelected',
+		};
+		await fixture.service.openEntry(home);
+		await fixture.service.openEntry(doc);
+		assert.equal(fixture.contextKeys.getValue(activityContext), false);
+		assert.equal(fixture.contextKeys.getValue('sessions.activity.ashChatSelected'), true);
+		assert.equal(fixture.contextKeys.getValue('sessions.activity.chatNavigationSelected'), true);
+		assert.equal(fixture.contextKeys.getValue('sessions.chatConversationPage'), false);
+		await fixture.service.openEntry({ ...doc, prepareSession: async () => false });
+		assert.equal(fixture.contextKeys.getValue(activityContext), true);
+		assert.equal(fixture.contextKeys.getValue('sessions.activity.ashChatSelected'), false);
+		assert.equal(fixture.contextKeys.getValue('sessions.activity.chatNavigationSelected'), false);
+	});
+
 	test('switching tabs while a Docs conversation loads follows the last selected resource', async () => {
 		using fixture = new EntryFixture();
 		const first = { resource: URI.file('/first.docx') };
@@ -526,20 +553,20 @@ suite('AgentWindowService lifecycle and focus', () => {
 		const selected = new DeferredPromise<void>();
 		const activated: string[] = [];
 		const entry: IAgentWindowEntry = {
-			...chatEntry, id: 'docs', content: 'editor', editorTool: 'artifacts', conversation: 'visible', chatSource: 'desktop-chat',
+			...chatEntry, id: 'docs', content: 'editor', editorTool: 'artifacts', sessionsVisibility: 'visible', chatSource: 'desktop-chat',
 			onDidActivateEditor: input => activated.push(input.resource.path),
 		};
 		let switching = false;
 		await fixture.service.openEntry({
 			...entry, editorInput: first, prepareSession: async () => {
 				if (switching) { await preparing.complete(); await ready.p; }
-				return true;
+				return chatEntry.activityContext;
 			}
 		});
 		await fixture.service.openEntry({
 			...entry, editorInput: second, prepareSession: async () => {
 				if (switching) await selected.complete();
-				return true;
+				return chatEntry.activityContext;
 			}
 		});
 		assert.equal(fixture.activeGroupId, 'artifacts');
@@ -570,7 +597,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		const chat: IAgentWindowEntry = { ...chatEntry, chatSource: 'desktop-chat' };
 		const artifact: IAgentWindowEntry = {
 			id: 'creator.slides', activityContext: 'sessions.activity.artifactsSelected', agentWindowMode: 'chat', content: 'editor',
-			conversation: 'visible', restoreCommand: 'sessions.restore.artifacts', focus: 'editor',
+			sessionsVisibility: 'visible', restoreCommand: 'sessions.restore.artifacts', focus: 'editor',
 		};
 		for (const source of ['navigation', 'restore'] as const) {
 			using fixture = new EntryFixture();
@@ -596,7 +623,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 			await fixture.service.openEntry(artifact);
 			assert.equal(resolves, 1, 'Opening from Chat keeps its source');
 			assert.equal(fixture.chatSource.at(-1), chat.chatSource);
-			await fixture.service.openEntry({ ...artifact, id: 'artifacts.home', conversation: undefined });
+			await fixture.service.openEntry({ ...artifact, id: 'artifacts.home', sessionsVisibility: undefined });
 			assert.equal(fixture.contextKeys.getValue(SessionsEditorPageHasConversationContext.key), false);
 			await fixture.service.openEntry(documentEntry);
 			assert.equal(fixture.contextKeys.getValue(chat.activityContext), false);
@@ -1027,7 +1054,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 
 	test('pointer navigation only focuses the conversation for a draft, not an editor with a composer', async () => {
 		using fixture = new EntryFixture();
-		await fixture.service.openEntry({ ...projectsEntry, conversationKind: 'chat', conversation: 'visible', focus: 'conversation' }, undefined, { preserveFocus: true });
+		await fixture.service.openEntry({ ...projectsEntry, conversationKind: 'chat', sessionsVisibility: 'visible', focus: 'conversation' }, undefined, { preserveFocus: true });
 		assert.equal(fixture.focused, undefined);
 		await fixture.service.openEntry(chatEntry);
 		assert.equal(fixture.focused, 'conversation');
@@ -1213,7 +1240,7 @@ class TestCustomView extends AbstractCustomView {
 }
 
 class EntryFixture extends Disposable {
-	public readonly configuration = this._register(new InMemoryConfigurationService());
+	private readonly configuration = this._register(new InMemoryConfigurationService());
 	public readonly conversationKinds: Parameters<ISessionsConversationService['setConversationKind']>[0][] = [];
 	public readonly chatSource: Parameters<ISessionsConversationService['setChatSource']>[0][] = [];
 	private readonly dom = new JSDOM('', { url: 'https://entry-layout.test' });
@@ -1275,7 +1302,7 @@ class EntryFixture extends Disposable {
 		this.editorChanged.fire({ kind: 'groupChanged', groupId: this.activeGroupId, event: { kind: 'activeEditorChanged', editor: undefined } });
 	}
 
-	constructor(savedVisibility?: unknown, startupKind?: StartupKind) {
+	constructor(savedVisibility?: unknown, startupKind?: StartupKind, sessions?: Partial<ISessionsService>) {
 		super();
 		this.lifecycle = this._register(new TestLifecycle(startupKind, new NullLoggerService(), this.storage));
 		this._register(toDisposable(() => this.dom.window.close()));
@@ -1304,9 +1331,45 @@ class EntryFixture extends Disposable {
 		this.services.registerInstance(ILifecycleService, this.lifecycle);
 		this.services.registerInstance(IContextKeyService, this.contextKeys);
 		this.services.registerInstance(IWorkspaceContextService, this.workspace);
+		let nextGroup = 0;
+		const tools = new Map<string, string>();
+		const openGroup = (tool: string) => {
+			const existing = groups.find(group => tools.get(group.id) === tool);
+			if (existing) return existing;
+			const inputs: IResourceEditorInput[] = [];
+			const group = {
+				...documentGroup, id: 'group-' + nextGroup++, inputs, closeEditor: async (input: IResourceEditorInput) => {
+					inputs.splice(inputs.indexOf(input), 1);
+					return true;
+				}
+			};
+			groups.push(group);
+			tools.set(group.id, tool);
+			return group;
+		};
+		this._register(this.editorChanged.event(event => { if (event.kind === 'groupRemoved') tools.delete(String(event.groupId)); }));
+		type SavedTool = { tool: string; inputs: IResourceEditorInput[]; };
 		this.services.registerInstance(IEditorPart, {
 			bindWindowEditorReturn: () => Disposable.None,
-			get documentGroups() { return groups.filter(group => group.id !== pageGroup.id && group !== artifactsGroup && !group.id.startsWith('chat-browser-')); },
+			get documentGroups() {
+				return fixture.services.get(ISessionEditorWorkingSetService).activeWorkingSetId?.startsWith('chat:')
+					? groups.filter(group => tools.has(group.id)) : [documentGroup];
+			},
+			toolForGroup: (id: string) => tools.get(id) ?? 'files',
+			getDocumentGroup: openGroup,
+			saveWorkingSet: (id: string) => ({ id, groups: [], activeGroupIndex: 0, tabs: groups.filter(group => tools.has(group.id)).map(group => ({ tool: tools.get(group.id), inputs: [...group.inputs] })) }),
+			applyWorkingSet: async (saved: 'empty' | { id: string; tabs?: SavedTool[]; }) => {
+				groups.splice(3);
+				tools.clear();
+				activeGroup = documentGroup;
+				if (saved === 'empty' || saved.id.startsWith('chat:')) fixture.groupVisibility.set(documentGroup.id, false);
+				if (saved !== 'empty') for (const tab of saved.tabs ?? []) {
+					const group = openGroup(tab.tool);
+					group.inputs.push(...tab.inputs);
+					fixture.groupVisibility.set(group.id, true);
+					activeGroup = group;
+				}
+			},
 			get hasDocumentEditors() { return documentGroup.inputs.length > 0; },
 			onDidCloseLastDocumentEditor: () => Disposable.None,
 			setDocumentGroupsVisible: (visible: boolean) => { if (!visible) fixture.groupVisibility.set(documentGroup.id, false); },
@@ -1318,7 +1381,6 @@ class EntryFixture extends Disposable {
 			focusDocuments: () => { fixture.focused = fixture.filesDetailsOpen ? 'files' : 'editor'; },
 
 			setGroupScope: () => Disposable.None,
-			saveWorkingSet: () => ({}),
 			restoreLayout() { },
 			restoreWorkingSetLayout() { },
 			get filesDetailsOpen() { return fixture.filesDetailsOpen; },
@@ -1332,17 +1394,6 @@ class EntryFixture extends Disposable {
 			openFiles: async () => { fixture.filesDetailsOpen = true; fixture.focused = 'files'; },
 			isGroupVisible: (id: string) => this.groupVisibility.get(id) ?? true,
 			filesPart: { isEditorVisible: false, onDidChangeDetailsVisibility: Event.None, setEditorVisible() { }, hideDetails() { fixture.filesDetailsOpen = false; }, toggleDetails() { fixture.filesDetailsOpen = !fixture.filesDetailsOpen; }, showDetails() { fixture.filesDetailsOpen = true; }, auxiliaryBar: { focus() { fixture.focused = 'files'; } }, fileGroups: [documentGroup] },
-			createRetainedGroup: () => {
-				const inputs: IResourceEditorInput[] = [];
-				const group = {
-					...documentGroup, id: 'chat-browser-' + groups.length, inputs, closeEditor: async (input: IResourceEditorInput) => {
-						inputs.splice(inputs.indexOf(input), 1);
-						return true;
-					}
-				};
-				groups.push(group);
-				return group;
-			},
 			artifactsGroup, artifactsPart: { saveWorkingSet: () => ({}) }, isProductGroup: (id: string) => id === pageGroup.id || id === artifactsGroup.id,
 			pageGroupId: pageGroup.id, groups, mainWindowGroups: groups, get activeGroup() { return activeGroup; },
 			onDidChangeEditors: this.editorChanged.event,
@@ -1373,7 +1424,7 @@ class EntryFixture extends Disposable {
 			get activeEditor() { return fixture.activeInput; }, visibleEditors: [],
 			focusActiveEditor: focusEditor,
 		} as unknown as IEditorService);
-		this.services.registerInstance(ISessionsService, { onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, activeSelection: undefined, getSelection: () => ({ activeSelection: undefined, visibleSelections: [] }) } as unknown as ISessionsService);
+		this.services.registerInstance(ISessionsService, { onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, activeSelection: undefined, getSelection: () => ({ activeSelection: undefined, visibleSelections: [] }), ...sessions } as unknown as ISessionsService);
 		this.services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, materializedSessions: observableValue('materialized', new Map()), state: 'loading' } as unknown as ISessionsManagementService);
 		this.services.registerInstance(ISessionChangesService, {} as ISessionChangesService);
 		this.services.registerInstance(INotificationService, { error: (message: string) => { this.errors.push(message); } } as unknown as INotificationService);
@@ -1440,7 +1491,7 @@ class EntryFixture extends Disposable {
 			setPartAvailable: (id: string, available: boolean) => { this.visible.set(id, available); this.partChanges.push('available:' + id); },
 			updateParts: (update: () => void) => update(), focus: () => { this.focused = 'conversation'; },
 		} as unknown as ILayoutService);
-		this.services.registerInstance(ISessionEditorWorkingSetService, this._register(this.services.createInstance(SessionEditorWorkingSetService)));
+		this.services.registerInstance(ISessionEditorWorkingSetService, this._register(this.services.createInstance(DesktopLayoutController)));
 		this.service = this._register(this.services.createInstance(AgentWindowService, undefined));
 	}
 }

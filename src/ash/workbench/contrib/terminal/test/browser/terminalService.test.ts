@@ -15,7 +15,7 @@ import type { ITerminalReloadState, ITerminalSerializedState } from '../../../..
 import { ISecretStorageService } from '../../../../../platform/secrets/common/secrets.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { TerminalStorageKeys } from '../../common/terminalStorageKeys.js';
-import { TerminalLocation, TERMINAL_REVIVE_STATE_KEY } from '../../../../../platform/terminal/common/terminal.js';
+import { TerminalLocation, TERMINAL_REVIVE_STATE_KEY, ProcessPropertyType } from '../../../../../platform/terminal/common/terminal.js';
 import { registerTestTerminalCreationServices } from '../../../../test/browser/workbenchTestServices.js';
 import { ShellEnvDetectionCapability } from '../../../../../platform/terminal/common/capabilities/shellEnvDetectionCapability.js';
 import { TerminalCapabilityStore, TerminalCapabilityStoreMultiplexer } from '../../../../../platform/terminal/common/capabilities/terminalCapabilityStore.js';
@@ -213,6 +213,24 @@ test('creating an editor terminal with preserveFocus never changes the selected 
 	const foreground = await terminals.createTerminal({ profile: { type: 'default' }, location: TerminalLocation.Editor });
 	assert.equal(terminals.activeInstance, foreground);
 	assert.deepEqual(changes, [foreground]);
+});
+
+test('editor terminal confirmation follows confirmOnKill and live child processes', async () => {
+	using workspace = folderWorkspaceContext();
+	using services = terminalServices(new TestTerminalProcessService([]), workspace);
+	services.registerInstance(IEditorGroupsService, { groups: [], onDidChangeGroups: Event.None } as unknown as IEditorGroupsService);
+	const terminals = services.get(ITerminalService);
+	const instance = await terminals.createTerminal({ profile: { type: 'default' }, location: TerminalLocation.Editor, deferStart: true });
+	for (const policy of ['never', 'panel', 'editor', 'always']) {
+		await services.get(IConfigurationService).updateValue('terminal.integrated.confirmOnKill', policy);
+		for (const children of [false, true]) {
+			const properties = { [ProcessPropertyType.Title]: 'Shell', [ProcessPropertyType.HasChildProcesses]: children };
+			instance.refreshProperty = async property => properties[property];
+			assert.equal(await terminals.shouldConfirmTerminalClose(instance), children && (policy === 'editor' || policy === 'always'));
+		}
+	}
+	await terminals.closeTerminal(instance);
+	assert.equal(await terminals.shouldConfirmTerminalClose(instance), false);
 });
 
 test('window active-terminal context remains true for editor terminals and resets after their final disposal', async () => {

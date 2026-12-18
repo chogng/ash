@@ -32,6 +32,7 @@ export const Menus = {
 	NewSessionChatInputToolbar: new MenuId('NewSessionChatInputToolbar'),
 	ArtifactToolbar: new MenuId('ArtifactToolbar'),
 	ArtifactContext: new MenuId('ArtifactContext'),
+	AddArtifactToChat: new MenuId('SessionsAddArtifactToChat'),
 	NewArtifact: new MenuId('SessionsNewArtifact'),
 	ArtifactTitleBar: new MenuId('ArtifactTitleBar'),
 	MenubarMainMenu: new MenuId('SessionsMenubarMainMenu'),

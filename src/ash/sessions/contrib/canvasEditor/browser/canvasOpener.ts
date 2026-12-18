@@ -10,6 +10,7 @@ import { ICanvasEditorService } from './canvasEditorService.js';
 import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
 import { boundArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
 import { getArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
+import { ArtifactEditor } from '../../artifact/browser/artifactEditor.js';
 import { activeModeKey } from '../../artifact/browser/artifactWorkspaceOpener.js';
 
 export const activeCanvasKey = 'sessions.artifacts.activeCanvas';
@@ -20,7 +21,7 @@ export function openCanvasDocument(accessor: ServicesAccessor, source: ArtifactW
 	return accessor.get(IAgentWindowService).openEntry(canvasEntry(accessor, document), undefined, options);
 }
 
-registerArtifactEditorRestorer('sessions.editor.artifacts', async (services, input) => {
+registerArtifactEditorRestorer(ArtifactEditor.ID, async (services, input) => {
 	const document = await resolveCanvasDocument(services.get(ICanvasEditorService), input.resource);
 	return document && services.invokeFunction(canvasEntry, document);
 });
@@ -44,7 +45,7 @@ function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy): I
 		restoreCommand: id ? restoreCanvasCommand : 'sessions.restore.artifacts',
 		detailsContainerId: artifactPropertiesContainerId(document.propertiesKind),
 		editorInput: {
-			resource: document.resource, editorId: 'sessions.editor.artifacts', showBreadcrumbs: false,
+			resource: document.resource, editorId: ArtifactEditor.ID, showBreadcrumbs: false,
 			get label() { return document.name; },
 			getIcon: () => document.artifactKind ? creationIcons[document.artifactKind] : getArtifactWorkspace(document.mode)?.icon,
 			onDidChangeLabel: Event.map(title.onDidChange, () => undefined),

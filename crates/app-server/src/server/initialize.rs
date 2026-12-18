@@ -140,7 +140,7 @@ impl AppServer {
         );
         // The built-in CLI clients expose Code conversations. This product scope is separate
         // from the transport authority that controls host capabilities.
-        super::connection_state(connection).code_sessions_only = matches!(
+        super::connection_state(connection).workspace_sessions_only = matches!(
             params.client_info.name.as_str(),
             "ash-cli" | "ash-cli-remote" | "ash-cli-management" | "ash-cli-exec"
         );
@@ -373,7 +373,7 @@ impl AppServer {
             );
         }
         if self.automation_processor.is_available() {
-            if !connection.code_sessions_only() {
+            if !connection.workspace_sessions_only() {
                 capabilities.contracts.insert(
                     "chatSchedules".into(),
                     ash_app_server_protocol::protocol::initialize::CapabilityContract {

@@ -292,7 +292,7 @@ test('Code folder migration waits for the primary catalog and retries when it re
 	using catalogChanged = new Emitter<void>();
 	const folder = URI.file('/workspace');
 	const session: ISession = {
-		sessionId: 'local', kind: 'code', title: 'Local', status: 'active', nextApprovalMode: 'manual',
+		sessionId: 'local', title: 'Local', status: 'active', nextApprovalMode: 'manual',
 		workspace: { authorityId: 'local', root: folder.fsPath },
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
 	};
@@ -428,7 +428,7 @@ test('Code sidebar groups and counts project conversations without reading proje
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'project-summary', flushInterval: 0 });
 	storage.store('sessions.code.folderProjectsMigrated', true, StorageScope.PROFILE, StorageTarget.MACHINE);
 	const session: ISession = {
-		sessionId: 'member', kind: 'code', title: 'Member', status: 'active', nextApprovalMode: 'manual',
+		sessionId: 'member', title: 'Member', status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
 	};
 	using sessionsChanged = new Emitter<void>();
@@ -525,7 +525,7 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 	using locale = toDisposable(resetNlsResolver);
 
 	const makeSession = (sessionId: string, needsInput = false): ISession => ({
-		sessionId, kind: 'code', title: sessionId, status: 'active', nextApprovalMode: 'manual',
+		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [
 			{ threadId: 'root', status: 'active', origin: { type: 'root' } },
 			{
@@ -537,7 +537,7 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 	const waiting = makeSession('waiting', true);
 	const ci = makeSession('ci');
 	const pinned = makeSession('pinned', true);
-	const chat = { ...makeSession('chat', true), kind: 'chat' } as const;
+	const chat = { ...makeSession('chat', true) } as const;
 	let sessions = [waiting, ci, pinned, chat];
 	const management = { pendingArchives: noPendingArchives, get sessions() { return sessions; }, untitledSessions: [], state: 'ready', onDidChange: catalogChanged.event } as unknown as ISessionsManagementService;
 	const opened: [string, string | undefined][] = [];
@@ -893,7 +893,7 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
 	const opened: string[] = [];
 	const forkSource = { sessionId: 'source', threadId: 'root' };
-	const source = { sessionId: 'source', kind: 'code', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
+	const source = { sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
 	let untitledSessions = [
 		{ untitledSessionId: 'first', title: 'First', forkSource },
 		{ untitledSessionId: 'second', title: 'Second', forkSource },
@@ -996,7 +996,7 @@ for (const mode of ['chat', 'code'] as const) {
 				const attachment = { untitledSessionId: 'attachment', title: 'Attachment' };
 				const corrupt = { untitledSessionId: 'corrupt', title: 'Unreadable' };
 				let drafts = [blank, attachment, corrupt];
-				const saved = { sessionId: 'saved', kind: 'code' as const, title: 'Saved conversation', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
+				const saved = { sessionId: 'saved', title: 'Saved conversation', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
 				const standalone = { ...saved, sessionId: 'standalone', title: 'Standalone conversation', workspace: undefined };
 				const sessions = mode === 'code' ? [saved, standalone] : [saved];
 				const management = { pendingArchives: noPendingArchives, get untitledSessions() { return drafts; }, sessions, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
@@ -1070,7 +1070,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	} as ICommandService;
 	const updatedAt = new Date(Date.now() - 3 * 60_000);
 	let session = {
-		sessionId: 'background', kind: 'code' as const, title: 'Background session', status: 'active' as const, nextApprovalMode: 'manual' as const,
+		sessionId: 'background', title: 'Background session', status: 'active' as const, nextApprovalMode: 'manual' as const,
 		workspace: { authorityId: 'local', root: '/work/fixture' },
 		chats: [
 			{ threadId: 'root', title: 'Background session', origin: { type: 'root' as const }, status: 'active' as const, updatedAt },
@@ -1220,7 +1220,7 @@ test('The keyboard menu uses project actions locally and targets the original ne
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'move-chat', flushInterval: 0 });
 	const chat = (threadId: string, title: string) => ({ threadId, title, status: 'active' as const, origin: { type: 'root' as const } });
 	const session = (sessionId: string, chats: ISession['chats']): ISession => ({
-		sessionId, kind: 'code' as const, title: sessionId, status: 'active', chats, nextApprovalMode: 'manual',
+		sessionId, title: sessionId, status: 'active', chats, nextApprovalMode: 'manual',
 		workspace: { authorityId: 'local', root: '/workspace' },
 	});
 	const source = session('source', [chat('source', 'Source root'), chat('original', 'Move me')]);
@@ -1337,7 +1337,7 @@ test('Session hover localizes the project folder independently of the thread dir
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
 		const session: ISession = {
-			sessionId: 'session', kind: 'code' as const, title: 'Session', status: 'active', nextApprovalMode: 'manual', chats: [],
+			sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', chats: [],
 			providerLabel: 'Provider name', workspace: { authorityId: 'local', root: '/workspace' },
 		};
 		assert.deepEqual(getSessionSummaryHoverData(session), ['项目文件夹：/workspace', '提供方：Provider name']);
@@ -1355,7 +1355,7 @@ test('Session hover localizes the project folder independently of the thread dir
 
 test('Session hover discards Git results after the session moves or disappears', async () => {
 	const session: ISession = {
-		sessionId: 'session', kind: 'code', title: 'Session', status: 'active', nextApprovalMode: 'manual',
+		sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual',
 		workspace: { authorityId: 'local', root: '/original' },
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
 	};
@@ -1396,7 +1396,7 @@ for (const outcome of ['confirmed', 'cancelled', 'failed', 'disposed'] as const)
 		}
 	});
 	let drafts = [{ untitledSessionId: 'feedback', title: 'Synthetic feedback', forkSource: { sessionId: 'source', threadId: 'root' } }];
-	const source = { sessionId: 'source', kind: 'code', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
+	const source = { sessionId: 'source', title: 'Source', status: 'active', chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }] };
 	const sessions = { pendingArchives: noPendingArchives, sessions: [source], get untitledSessions() { return drafts; }, state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 	const views = { onDidChange: changes.event, activeSelection: undefined, visibleSelections: [] } as unknown as ISessionsService;
 	let menu: IContextMenuDelegate | undefined;
@@ -1451,7 +1451,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 	using changed = new Emitter<void>();
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
 	const catalog = ['one', 'two', 'three'].map(sessionId => ({
-		sessionId, kind: 'code' as const, title: sessionId, status: 'active' as const, nextApprovalMode: 'manual' as const,
+		sessionId, title: sessionId, status: 'active' as const, nextApprovalMode: 'manual' as const,
 		workspace: { authorityId: 'local', root: '/workspace' },
 		chats: [{ threadId: 'root', status: 'active' as const, origin: { type: 'root' as const } }],
 	}));
@@ -1573,7 +1573,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	const remote = 'remote-agent-host';
 	const remoteId = sessionIdentity(remote, 'run', local);
 	const makeSession = (sessionId: string): ISession => ({
-		sessionId, kind: 'code' as const, title: sessionId, status: 'active', nextApprovalMode: 'manual',
+		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' }, workspace: { authorityId: 'local', root: '/workspace' } }],
 	});
 	const manual: ISession = {

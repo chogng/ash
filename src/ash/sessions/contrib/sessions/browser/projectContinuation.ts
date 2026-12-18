@@ -31,7 +31,7 @@ const title = localize2({ bundle: 'ash.sessions', key: 'sessions.projectContinua
 export function canContinueProjectConversation({ session, threadId }: IActiveSessionThread): boolean {
 	const chat = session.chats.find(chat => chat.threadId === threadId);
 	const execution = chatExecutionWorkspace(session, chat);
-	return session.kind === 'code' && session.status === 'active' && !session.backendSessionId
+	return session.status === 'active' && !session.backendSessionId
 		&& (!session.providerId || session.providerId === LOCAL_AGENT_HOST_PROVIDER_ID)
 		&& chat?.status === 'active' && execution?.authorityId === 'local' && !execution.runtime
 		&& session.workspace?.authorityId === 'local';
@@ -117,7 +117,7 @@ export class ContinueInPrimaryFolderAction extends Action2 {
 		const recap = current.session.chats.find(chat => chat.threadId === threadId)?.recap;
 		const text = continuationPrompt(snapshot, recap);
 		const draft = management.createUntitledSession(undefined, { type: 'local', root: folder.fsPath },
-			LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { kind: 'code', projectId: project.id });
+			LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'code', projectId: project.id });
 		try {
 			writeNewChatDraftState(storage, { text, contexts: [] }, `untitled:${draft.untitledSessionId}`);
 		} catch (error) {

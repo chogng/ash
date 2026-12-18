@@ -328,7 +328,7 @@ import { ILanguageDiagnosticsService } from '../services/language/common/languag
 import { LanguageDiagnosticsMarkerBridge } from '../services/language/browser/languageDiagnosticsMarkerBridge.js';
 import { IOutputService } from '../services/output/common/output.js';
 import { IWorkbenchHostService } from '../services/host/common/workbenchHostService.js';
-import { BrowserEditorService } from '../services/editor/browser/browserEditorService.js';
+import { EditorService } from '../services/editor/browser/editorService.js';
 import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '../services/editor/common/editorService.js';
 import type { StartupEditorRestoration, StartupEditorViewState } from '../services/editor/common/editorWorkingSet.js';
 import { IUriIdentityService } from '../../platform/uriIdentity/common/uriIdentity.js';
@@ -1288,7 +1288,7 @@ export class Workbench extends Disposable {
 					contextKeyService,
 				});
 				const windowServices = resources.add(services.createChild());
-				windowServices.registerSingleton(IEditorService, () => new BrowserEditorService(editorPart));
+				windowServices.registerSingleton(IEditorService, () => new EditorService(editorPart));
 				windowServices.registerInstance(IContextKeyService, contextKeyService);
 				const titlebar = services.get(ITitleService).createAuxiliaryTitlebarPart(container, editorPart, windowServices);
 				return {
@@ -1435,7 +1435,7 @@ export class Workbench extends Disposable {
 			hasOpened: () => openedStartupEditor,
 			ownsResource: key => ownedStartupResources.has(key),
 		};
-		const editorService = this._register(new BrowserEditorService(editorParts, editorRestoration.p, prepareUserOpen, openStartupEditor));
+		const editorService = this._register(new EditorService(editorParts, editorRestoration.p, prepareUserOpen, openStartupEditor));
 		void editorRestoration.p.then(() => {
 			ownedStartupResources.clear();
 			ownedStartupBackups.clear();

@@ -26,13 +26,6 @@
 	&[data-details-position="top"] {
 		border-bottom-width: var(--ash-strokeThickness);
 	}
-
-	&[data-details-position="floating"] {
-		z-index: 2;
-		border-width: var(--ash-strokeThickness);
-		border-radius: var(--ash-cornerRadius-medium);
-		box-shadow: 0 2px 8px var(--ash-widget-shadow);
-	}
 }
 
 .ash-sessions-window {

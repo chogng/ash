@@ -49,7 +49,7 @@ fn project_memory_from_message_keeps_verified_source_and_user_ownership() {
     let created = call(
         "session/create",
         json!({
-            "commandId":"create-session", "kind":"code", "title":"Project work", "executionTarget":null,
+            "commandId":"create-session", "access":"workspace", "title":"Project work", "executionTarget":null,
         }),
     );
     assert!(created.get("result").is_some(), "{created}");

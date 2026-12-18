@@ -385,7 +385,7 @@ test.describe('Settings in Simplified Chinese', () => {
 				materials: [{ kind: 'folder', name: projectName, path: pathToFileURL(root).toString() }],
 			});
 			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: randomUUID(), kind: 'code', title: sessionName, agent: { type: 'default' },
+				commandId: randomUUID(), access: 'workspace', title: sessionName, agent: { type: 'default' },
 				executionTarget: { type: 'local', root },
 			});
 			await client.request(APP_SERVER_METHODS['session/dirs/add'], {

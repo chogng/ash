@@ -8,7 +8,7 @@ import type { ConfirmResult } from '../../../platform/dialogs/common/dialogs.js'
 
 /** A custom resource can confirm closing without pretending to be a dirty file. */
 export interface IEditorCloseHandler {
-	showConfirm(): boolean;
+	showConfirm(): boolean | Promise<boolean>;
 	confirm(editors: ReadonlyArray<IEditorIdentifier>): Promise<ConfirmResult>;
 }
 

@@ -15,7 +15,7 @@ test('IDE archives and unarchives from History with the default labels and prese
 	const connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 	try {
 		const { client } = connection;
-		const created = await client.request(methods['session/create'], { commandId: 'archive-history-session', kind: 'code', title: 'Archive history fixture', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
+		const created = await client.request(methods['session/create'], { commandId: 'archive-history-session', access: 'workspace', title: 'Archive history fixture', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
 		const sessionId = created.session.sessionId;
 		const root = created.session.threads[0].threadId;
 		await workbench.quickaccess.runCommand('workbench.action.chat.open');

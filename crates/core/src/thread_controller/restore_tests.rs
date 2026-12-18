@@ -22,7 +22,7 @@ fn fixture() -> (Arc<InMemoryThreadStore>, ThreadController, ThreadSnapshot) {
         .start_thread(
             &NoThreadWorktreeBinder,
             StartThreadRequest {
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 execution_target: None,
                 branch_name: None,
                 worktree_start: None,

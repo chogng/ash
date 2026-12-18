@@ -17,7 +17,7 @@ import { IInstantiationService } from '../../../platform/instantiation/common/in
 import { WindowModeControl } from './titlebar/windowModeControl.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext } from '../../common/contextkeys.js';
-import { autorun, observableFromEvent } from '../../../base/common/observable.js';
+import { observableFromEvent } from '../../../base/common/observable.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { SideBarVisibleContext } from '../../../workbench/common/contextkeys.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
@@ -124,9 +124,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		});
 		const activeMode = observableFromEvent(this, modeChanged, (): AgentWindowMode =>
 			contextKeys.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : 'chat');
-		this._register(autorun(reader => {
-			this.domNode.classList.toggle('ash-sessions-titlebar-code', activeMode.read(reader) === 'code');
-		}));
 		const toggle = '[data-action-id="ash.sessions.toggleSidebar"]';
 		this.focusSidebarToggle = () => menubar.domNode.querySelector<HTMLElement>(`${toggle} button`)?.focus();
 		// Menu actions can re-render under a stationary pointer when the user collapses the sidebar.

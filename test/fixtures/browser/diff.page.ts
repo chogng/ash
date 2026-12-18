@@ -67,7 +67,7 @@ import { TextDiffEditor } from '../../../src/ash/workbench/browser/parts/editor/
 import { createDiffEditorInput, DIFF_EDITOR_ID, isDiffEditorInput } from '../../../src/ash/workbench/common/editor/diffEditorInput.js';
 import { registerDiffEditorCommands } from '../../../src/ash/workbench/browser/parts/editor/diffEditorCommands.js';
 import { DiffEditorCommandsService, IDiffEditorCommandsService } from '../../../src/ash/workbench/browser/parts/editor/diffEditorCommandsService.js';
-import { BrowserEditorService } from '../../../src/ash/workbench/services/editor/browser/browserEditorService.js';
+import { EditorService } from '../../../src/ash/workbench/services/editor/browser/editorService.js';
 import { IEditorService } from '../../../src/ash/workbench/services/editor/common/editorService.js';
 import type { DiffEditorSelectionHunkToolbarContext } from '../../../src/ash/editor/browser/widget/diffEditor/features/gutterFeature.js';
 import type { IDiffEditorOptions } from '../../../src/ash/editor/common/config/editorOptions.js';
@@ -459,7 +459,7 @@ const harness = {
 		services.registerSingleton(ICommandService, () => resources.add(new CommandService(services)));
 		services.registerSingleton(IMenuService, () => services.createInstance(MenuService));
 		services.registerSingleton(IEditorPart, () => titleEditor!);
-		services.registerSingleton(IEditorService, () => resources.add(new BrowserEditorService(titleEditor!)));
+		services.registerSingleton(IEditorService, () => resources.add(new EditorService(titleEditor!)));
 		services.registerSingleton(IDiffEditorCommandsService, () => services.createInstance(DiffEditorCommandsService));
 		const dialogs = resources.add(new DialogService());
 		services.registerInstance(IDialogService, dialogs);

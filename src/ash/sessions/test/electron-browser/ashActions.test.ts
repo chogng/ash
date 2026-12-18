@@ -31,7 +31,7 @@ const workspace: ISessionWorkspace = { authorityId: sshHost.authority, root: '/p
 
 function selection(directory: ISessionWorkspace | null = workspace): SessionsViewSelection {
 	const session: ISession = {
-		sessionId: 'window-session', kind: 'code', title: 'Conversation', status: 'active', nextApprovalMode: 'auto',
+		sessionId: 'window-session', title: 'Conversation', status: 'active', nextApprovalMode: 'auto',
 		workspace: { authorityId: 'ssh+first-host', root: '/project' },
 		chats: [{ threadId: 'window-thread', workspace: directory, origin: { type: 'root' }, status: 'active' }],
 	};

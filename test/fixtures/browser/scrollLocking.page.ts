@@ -25,7 +25,7 @@ import { StatusbarPart } from '../../../src/ash/workbench/browser/parts/statusba
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../src/ash/workbench/common/contributions.js';
 import { isEditorPaneWithScrolling } from '../../../src/ash/workbench/common/editor.js';
 import { createDiffEditorInput, DIFF_EDITOR_ID, isDiffEditorInput } from '../../../src/ash/workbench/common/editor/diffEditorInput.js';
-import { BrowserEditorService } from '../../../src/ash/workbench/services/editor/browser/browserEditorService.js';
+import { EditorService } from '../../../src/ash/workbench/services/editor/browser/editorService.js';
 import { IEditorService } from '../../../src/ash/workbench/services/editor/common/editorService.js';
 import { CommandService } from '../../../src/ash/workbench/services/commands/common/commandService.js';
 import { TestNotificationService } from './notificationFixture.js';
@@ -79,7 +79,7 @@ resources.add(panes.registerEditorPane({
 const part = resources.add(services.createInstance(EditorPart, root, { registry: panes }));
 part.domNode.style.flex = '0 0 420px';
 part.layout({ width: 1200, height: 420 });
-const editors = resources.add(new BrowserEditorService(part));
+const editors = resources.add(new EditorService(part));
 services.registerInstance(IEditorService, editors);
 const statusbar = services.get(IStatusbarService);
 resources.add(services.createInstance(StatusbarPart, root));

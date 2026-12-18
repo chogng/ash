@@ -857,7 +857,7 @@ fn active_session_app() -> App {
 
 fn session() -> Session {
     Session {
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         source: None,
         model: None,
         session_id: SessionId::new("current").unwrap(),

@@ -109,7 +109,7 @@ test('Reselecting a saved Worktree environment preserves the original Project th
 		await expect(selectedProject()).toHaveText(project.name);
 		const activeDraft = await active().getAttribute('data-untitled-session-id');
 		await expect.poll(async () => {
-			const stored = (await readStorageEntries(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' }))['sessions.viewState.code'];
+			const stored = (await readStorageEntries(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' }))['sessions.viewState'];
 			const state = stored && JSON.parse(stored.value);
 			return state?.drafts.find((draft: { untitledSessionId: string; }) => draft.untitledSessionId === activeDraft)?.workspace;
 		}).toEqual({ type: 'local', root: checkout });

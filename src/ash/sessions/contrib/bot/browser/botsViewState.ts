@@ -116,7 +116,7 @@ export function activeCodeThread(sessions: ISessionsManagementService): IActiveS
 		return undefined;
 	}
 	const active = sessions.active;
-	if (active?.session.kind !== 'code' || active.session.status !== 'active') {
+	if (active?.session.status !== 'active') {
 		return undefined;
 	}
 	return active.session.chats.some(chat => chat.threadId === active.threadId && chat.status === 'active') ? active : undefined;

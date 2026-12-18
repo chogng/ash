@@ -220,7 +220,7 @@ export class DocumentConnection extends Disposable {
 					const sessions = this.services.get(ISessionsManagementService);
 					const { session, threadId } = await sessions.startNewSession(name, {
 						workspace: { type: 'current' }, providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
-						creation: { kind: 'chat', catalogOnly: true, token: CancellationToken.None },
+						creation: { catalogOnly: true, token: CancellationToken.None },
 					});
 					const sessionId = session.sessionId;
 					await sessions.prepareThread(sessionId, threadId);

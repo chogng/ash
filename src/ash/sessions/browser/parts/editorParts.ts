@@ -1,6 +1,6 @@
 import '../../../workbench/contrib/modernUI/browser/media/tabs.css';
 import './media/editorPart.css';
-import { isEditorPaneWithSelection } from '../../../workbench/common/editor.js';
+import { EditorInputCapabilities, isEditorPaneWithSelection } from '../../../workbench/common/editor.js';
 import { isEditorPaneWithViewState } from '../../../workbench/browser/parts/editor/editorWithViewState.js';
 import { DockedEditorInput } from '../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import { TextEditorSelectionSource } from '../../../platform/editor/common/editor.js';
@@ -13,10 +13,11 @@ import type { SerializedGridDescriptor } from '../../../base/browser/ui/grid/gri
 import type { IDimension } from '../../../base/browser/dom.js';
 import { isRecord } from '../../../base/common/types.js';
 import { EditorParts as WorkbenchEditorParts } from '../../../workbench/browser/parts/editor/editorParts.js';
-import { IEditorPart, type EditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
+import { IEditorPart, EditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
 import type { IEditorGroupView } from '../../../workbench/browser/parts/editor/editor.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../workbench/common/editor.js';
 import { GroupDirection } from '../../../workbench/services/editor/common/editorGroupsService.js';
+import { findDefaultGroup, findGroup, type IEditorGroupScope } from '../../../workbench/services/editor/common/editorGroupFinder.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/services/editor/common/editorService.js';
 import { parseEditorWorkingSet, parseEditorWorkingSetLayout, type ApplyEditorWorkingSetOptions, type EditorWorkingSet, type EditorWorkingSetLayout, type EditorWorkingSetTarget, type EditorGroupWorkingSet } from '../../../workbench/services/editor/common/editorWorkingSet.js';
 import { WorkbenchEditorToolsAvailable } from '../../../workbench/common/contextkeys.js';
@@ -32,10 +33,10 @@ import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
-import { DesktopMainEditorPart, DesktopProductEditorPart } from './desktopEditorPart.js';
-import { DesktopToolEditorPart } from './desktopToolEditorPart.js';
+import { DesktopMainEditorPart, SESSIONS_FILES_CONTAINER_ID } from './desktopEditorPart.js';
 import { desktopEditorTools, SessionsEditorToolContext, type DesktopEditorTool } from '../../common/contextkeys.js';
-import { EditorArea, type ToolSlot } from './editorPart.js';
+import { Menus } from '../menus.js';
+import { desktopEditorGroupOptions, EditorArea, type ToolSlot } from './editorPart.js';
 
 /** Documents are serialized once. Sessions adds only their Part membership and geometry. */
 export interface DesktopEditorWorkingSet extends EditorWorkingSet {
@@ -144,18 +145,14 @@ export class EditorParts extends WorkbenchEditorParts {
 	private readonly revealed = this._register(new Emitter<void>());
 	public readonly onDidRevealActiveEditor = this.revealed.event;
 	private inWorkingSet: (id: number) => boolean = () => true;
-	private isEntryToolGroup: (id: number) => boolean = () => false;
-	private readonly retainedDocumentGroups = new Map<string, readonly number[]>();
-	private activeDocumentWorkingSet: string | undefined;
 	private documentGroupsVisible = true;
 	private coveredDocumentLayout: EditorWorkingSet | undefined;
 	private coveredActiveGroup: number | undefined;
-	private readonly pendingGroupOpens = new Map<number, number>();
 	private applying = false;
 	private waitForWorkingSet = () => Promise.resolve();
 	private readonly hosts: ReadonlyMap<DesktopEditorTool, EditorPart>;
 	public readonly filesPart: DesktopMainEditorPart;
-	public readonly artifactsPart: DesktopProductEditorPart;
+	public readonly artifactsPart: EditorPart;
 	public readonly area: EditorArea;
 
 	constructor(
@@ -184,12 +181,12 @@ export class EditorParts extends WorkbenchEditorParts {
 			context.createKey(SessionsEditorToolContext.key, tool);
 			const scope = services.createChild(undefined, resources);
 			scope.registerInstance(IContextKeyService, context);
-			// Chat and product pages reuse these hosts but own a single retained group.
 			const part = resources.add(scope.createInstance(ctor, container, {
 				supportsGroupSplitting: WorkbenchEditorToolsAvailable,
 				...partOptions,
+				floatingBorder: false,
 				contextKeyService: context,
-			}));
+			} satisfies IEditorPartOptions));
 			scope.registerInstance(IEditorPart, part);
 			return part;
 		};
@@ -210,14 +207,21 @@ export class EditorParts extends WorkbenchEditorParts {
 		try {
 			for (const tool of desktopEditorTools) {
 				if (tool === 'files' || tool === 'artifacts') continue;
-				hosts.set(tool, createTool(DesktopToolEditorPart, tool, {
+				hosts.set(tool, createTool(EditorPart, tool, {
 					...toolOptions,
+					groupViewOptions: desktopEditorGroupOptions,
 					canDropEditor: input => !isArtifactEditorInput(input) && (tool === 'search') === isSearchEditorInput(input),
 					titleActions,
 				}));
 			}
-			this.artifactsPart = createTool(DesktopProductEditorPart, 'artifacts', {
-				...toolOptions, titleActions, supportsGroupSplitting: false, canDropEditor: input => this.artifactsPart.activeGroup.inputs.includes(input),
+			this.artifactsPart = createTool(EditorPart, 'artifacts', {
+				...toolOptions,
+				groupViewOptions: {
+					...desktopEditorGroupOptions,
+					hostLayoutActionsWithTabs: true,
+					menuIds: { tabsBarAddTab: Menus.AddArtifactToChat, editorActions: Menus.SessionsEditorTitle, headerLayout: Menus.EditorPartLayout },
+				},
+				titleActions, supportsGroupSplitting: false, canDropEditor: input => this.artifactsPart.activeGroup.inputs.includes(input),
 			});
 			hosts.set('artifacts', this.artifactsPart);
 			for (const [tool, part] of hosts) {
@@ -287,26 +291,28 @@ export class EditorParts extends WorkbenchEditorParts {
 			throw error;
 		}
 	}
-	public createRetainedGroup(tool: 'browser' | 'files'): IEditorGroupView {
-		return tool === 'files' ? this.filesPart.createRetainedGroup() : (this.hosts.get('browser') as DesktopToolEditorPart).createRetainedGroup();
+	public getDocumentGroup(tool: 'browser' | 'files'): IEditorGroupView {
+		return findDefaultGroup(this.groupScope(this.hosts.get(tool)!));
 	}
-	public async restoreRetainedGroup(tool: DesktopEditorTool, saved: EditorWorkingSet): Promise<IEditorGroupView> {
-		if (saved.groups.length !== 1) {
-			throw new TypeError('Retained editor state must contain one group');
+
+	/** Legacy Chat saved one snapshot per tool. Preserve the owning Part even for mixed tabs. */
+	public mergeWorkingSets(first: EditorWorkingSet, second: EditorWorkingSet): DesktopEditorWorkingSet {
+		const left = this.readParts(first);
+		const right = this.readParts(second);
+		const groups = [...first.groups, ...second.groups].map((group, index) => ({ ...group, id: index + 1 }));
+		const merged = { id: first.id, groups, activeGroupIndex: first.activeGroupIndex };
+		if (!left || !right) return merged;
+		const parts = { ...left.parts };
+		for (const tool of desktopEditorTools) {
+			const useSecond = right.parts[tool].groups.length > 0;
+			const state = (useSecond ? right : left).parts[tool];
+			const saved = useSecond ? second : first;
+			const ids = new Map(saved.groups.map((group, index) => [group.id!, (useSecond ? first.groups.length : 0) + index + 1]));
+			parts[tool] = { groups: state.groups.map(id => ids.get(id)!), layout: state.layout && projectLayout(state.layout, new Set(state.groups), ids) };
 		}
-		// The conversation's retained group owns tabs moved into it from other tools.
-		const host = this.hosts.get(tool)!;
-		const previous = host.groups.map(group => group.id);
-		const active = this.activeGroup;
-		await host.applyWorkingSet({ ...saved, layout: undefined, groups: saved.groups.map(group => ({ ...group, id: undefined })) }, {
-			preserveGroups: previous, preserveFocus: true,
-		});
-		const restored = host.groups.find(group => !previous.includes(group.id))!;
-		host.setGroupVisible(restored.id, false);
-		if (this.groups.includes(active)) this.activateGroup(active.id);
-		this.syncArea();
-		return restored;
+		return { ...merged, toolParts: { ...left, parts } };
 	}
+
 	public get mainWindowGroups(): readonly IEditorGroupView[] { return [...this.hosts.values()].flatMap(part => part.groups); }
 	public get titlebarTabsGroup(): IEditorGroupView | undefined {
 		if (this.area.hasProductPage) {
@@ -325,40 +331,29 @@ export class EditorParts extends WorkbenchEditorParts {
 		return this.filesPart.fileGroups.some(group => group.inputs.length > 0 && this.filesPart.isGroupVisible(group.id));
 	}
 
-	public setGroupScope(contains: (id: number) => boolean, supportsFilesDetails: () => boolean = () => true, isEntryToolGroup: (id: number) => boolean = () => false): IDisposable {
+	public setGroupScope(contains: (id: number) => boolean, supportsFilesDetails: () => boolean = () => true): IDisposable {
 		this.inWorkingSet = contains;
-		this.isEntryToolGroup = isEntryToolGroup;
-		const filesScope = this.filesPart.setGroupScope(contains, supportsFilesDetails);
-		for (const part of this.hosts.values()) {
-			if (part instanceof DesktopToolEditorPart && part !== this.artifactsPart) { part.setGroupScope(contains); }
-		}
+		const files = this.filesPart.setGroupScope(contains, supportsFilesDetails);
 		return toDisposable(() => {
-			filesScope.dispose();
 			this.inWorkingSet = () => true;
-			this.isEntryToolGroup = () => false;
-			for (const part of this.hosts.values()) {
-				if (part instanceof DesktopToolEditorPart) { part.setGroupScope(() => true); }
-			}
+			files.dispose();
 		});
 	}
 
 	public get documentGroups(): readonly IEditorGroupView[] {
-		const inactiveGroups = new Set([...this.retainedDocumentGroups]
-			.filter(([key]) => key !== this.activeDocumentWorkingSet).flatMap(([, ids]) => ids));
-		return this.mainWindowGroups.filter(group => !this.isProductGroup(group.id)
-			&& !this.isEntryToolGroup(group.id) && !inactiveGroups.has(group.id));
+		return this.mainWindowGroups.filter(group => !this.isProductGroup(group.id));
 	}
 
 	public get hasDocumentEditors(): boolean {
 		return this.documentGroups.some(group => group.inputs.some(input => !(input instanceof DockedEditorInput)));
 	}
 
-	/** Keep Code's geometry while another entry covers its editor groups. */
+	/** Keep the active working set's geometry while another entry covers its editor groups. */
 	public setDocumentGroupsVisible(visible: boolean): void {
 		if (this.documentGroupsVisible === visible) return;
 		if (!visible) {
 			this.coveredActiveGroup = this.activeGroup.id;
-			this.coveredDocumentLayout = this.saveWorkingSet('code-entry', this.groups.filter(group => this.isEntryToolGroup(group.id)).map(group => group.id));
+			this.coveredDocumentLayout = this.saveWorkingSet('covered-entry');
 		}
 		this.documentGroupsVisible = visible;
 		if (visible && this.coveredDocumentLayout) {
@@ -366,7 +361,7 @@ export class EditorParts extends WorkbenchEditorParts {
 		}
 		const documents = this.documentGroups;
 		for (const group of this.mainWindowGroups) {
-			if (this.isProductGroup(group.id) || this.isEntryToolGroup(group.id)) continue;
+			if (this.isProductGroup(group.id)) continue;
 			if (!visible || !documents.includes(group)) this.setGroupVisible(group.id, false);
 			else if (!this.coveredDocumentLayout) this.setGroupVisible(group.id, true);
 		}
@@ -375,100 +370,6 @@ export class EditorParts extends WorkbenchEditorParts {
 			if (active !== undefined && documents.some(group => group.id === active) && this.isGroupVisible(active)) this.activateGroup(active);
 			this.coveredDocumentLayout = undefined;
 		}
-	}
-
-	public saveDocumentWorkingSet(key: string): EditorWorkingSet {
-		// A newly selected scope can adopt the current group composition.
-		if (this.activeDocumentWorkingSet && this.activeDocumentWorkingSet !== key) {
-			this.retainedDocumentGroups.delete(this.activeDocumentWorkingSet);
-		}
-		this.activeDocumentWorkingSet = key;
-		const groups = this.documentGroups;
-		this.retainedDocumentGroups.set(key, groups.map(group => group.id));
-		const snapshot = this.saveWorkingSet(key, this.mainWindowGroups.filter(group => !groups.includes(group)).map(group => group.id));
-		return !this.documentGroupsVisible && this.coveredDocumentLayout
-			? this.withWorkingSetLayout(snapshot, this.coveredDocumentLayout, this.coveredActiveGroup)
-			: snapshot;
-	}
-
-	/** Restore group membership and geometry, preserving live editors in the outgoing set. */
-	public async restoreDocumentWorkingSet(saved: EditorWorkingSetTarget, key: string): Promise<readonly string[]> {
-		if (saved !== 'empty') saved = this.migrateWorkingSet(saved);
-		const previous = new Set(this.mainWindowGroups.map(group => group.id));
-		let incoming: readonly number[] | undefined = this.retainedDocumentGroups.get(key)?.filter(id => previous.has(id));
-		if (!incoming?.length && saved !== 'empty' && this.activeDocumentWorkingSet) {
-			incoming = this.matchEmptyWorkingSetGroups(saved, this.retainedDocumentGroups.get(this.activeDocumentWorkingSet) ?? []);
-		}
-		const reused = !!incoming?.length;
-		if (!incoming?.length) {
-			await this.applyWorkingSet(saved, { preserveFocus: true, preserveGroups: [...previous] });
-			incoming = this.mainWindowGroups.filter(group => !previous.has(group.id)).map(group => group.id);
-		}
-		if (this.isDisposed) return [];
-		this.retainedDocumentGroups.set(key, incoming);
-		this.activeDocumentWorkingSet = key;
-		const released = await this.releaseEmptyDocumentWorkingSets(previous);
-		if (this.isDisposed) return [];
-		if (saved !== 'empty' && reused) {
-			const mapping = new Map<number, number>();
-			for (const [index, group] of saved.groups.entries()) {
-				const id = incoming[index];
-				if (group.id !== undefined && id !== undefined) mapping.set(group.id, id);
-			}
-			this.restoreWorkingSetLayout(saved, mapping);
-		}
-		for (const group of this.mainWindowGroups) {
-			if (!incoming.includes(group.id)) this.setGroupVisible(group.id, false);
-		}
-		if (!this.documentGroupsVisible) {
-			this.coveredDocumentLayout = this.saveWorkingSet('code-entry');
-			for (const id of incoming) this.setGroupVisible(id, false);
-		}
-		const active = !reused && incoming.includes(this.activeGroup.id)
-			? this.activeGroup.id
-			: incoming[saved === 'empty' ? 0 : saved.activeGroupIndex] ?? incoming[0];
-		if (active !== undefined) {
-			if (!this.documentGroupsVisible) this.coveredActiveGroup = active;
-			this.activateGroup(active);
-		}
-		return released;
-	}
-
-	private async releaseEmptyDocumentWorkingSets(previous: ReadonlySet<number>): Promise<readonly string[]> {
-		const groups = this.mainWindowGroups;
-		const existing = new Set(groups.map(group => group.id));
-		const released: string[] = [];
-		for (const [key, ids] of this.retainedDocumentGroups) {
-			// A live or opening editor keeps its group's geometry available for the next switch.
-			if (key !== this.activeDocumentWorkingSet && ids.every(id => !existing.has(id) || this.isGroupEmpty(id))) {
-				this.retainedDocumentGroups.delete(key);
-				released.push(key);
-			}
-		}
-		const owned = new Set([...this.retainedDocumentGroups.values()].flat());
-		for (const group of groups) {
-			if (this.isDisposed) break;
-			if (previous.has(group.id) && !owned.has(group.id) && !this.isProductGroup(group.id)
-				&& !this.isEntryToolGroup(group.id) && this.isGroupEmpty(group.id)) {
-				await this.removeGroup(group);
-			}
-		}
-		return released;
-	}
-
-	public renameDocumentWorkingSet(from: string, to: string): void {
-		const groups = this.retainedDocumentGroups.get(from);
-		if (groups) {
-			this.retainedDocumentGroups.delete(from);
-			this.retainedDocumentGroups.set(to, groups);
-		}
-		if (this.activeDocumentWorkingSet === from) this.activeDocumentWorkingSet = to;
-	}
-
-	public forgetDocumentWorkingSet(key: string): void {
-		// Editors remain live after their persisted owner is removed.
-		this.retainedDocumentGroups.delete(key);
-		if (this.activeDocumentWorkingSet === key) this.activeDocumentWorkingSet = undefined;
 	}
 
 	public activateDocumentGroup(): void {
@@ -538,27 +439,16 @@ export class EditorParts extends WorkbenchEditorParts {
 		this.area.syncVisible(tools, active, productPage, content);
 	}
 
-	private toolForGroup(groupId: number): DesktopEditorTool {
+	public toolForGroup(groupId: number): DesktopEditorTool {
 		const host = this.owner(groupId);
 		return [...this.hosts].find(([, part]) => part === host)![0];
 	}
 
 	public isGroupEmpty(id: number): boolean {
-		if (this.pendingGroupOpens.has(id)) return false;
 		for (const part of this.hosts.values()) {
 			if (part.isGroupEmpty(id)) return true;
 		}
 		return false;
-	}
-
-	/** An asynchronous tool open reserves its group until the editor can start opening. */
-	public retainGroupWhileOpening(id: number): IDisposable {
-		this.pendingGroupOpens.set(id, (this.pendingGroupOpens.get(id) ?? 0) + 1);
-		return toDisposable(() => {
-			const pending = this.pendingGroupOpens.get(id)! - 1;
-			if (pending) this.pendingGroupOpens.set(id, pending);
-			else this.pendingGroupOpens.delete(id);
-		});
 	}
 
 	public override setGroupVisible(id: number, visible: boolean): void {
@@ -572,9 +462,27 @@ export class EditorParts extends WorkbenchEditorParts {
 		return { ...super.getEditorState(), groups: this.groups.map(group => group.getEditorState()) };
 	}
 
+	private groupScope(part: EditorPart): IEditorGroupScope<IEditorGroupView> {
+		return {
+			groups: part === this.artifactsPart ? [this.artifactsGroup] : part.groups.filter(group => this.isWorkingSetGroup(group.id)),
+			activeGroup: part.activeGroup,
+			isGroupVisible: id => part.isGroupVisible(id),
+			createGroup: () => part.createHiddenGroup(),
+		};
+	}
+
+	public getEditorGroupScope(input: IResourceEditorInput): IEditorGroupScope<IEditorGroupView> | undefined {
+		if (this.isWindowEditorPart(this.activePart)) return undefined;
+		if ((input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton) {
+			const owner = this.findPartForInput(input);
+			if (owner) return owner instanceof EditorPart && !this.isWindowEditorPart(owner) ? this.groupScope(owner) : undefined;
+		}
+		return this.groupScope(this.hosts.get(editorTool(input))!);
+	}
+
 	public override getWindowEditorReturnGroup(input: IResourceEditorInput): IEditorGroupView {
 		const part = this.hosts.get(editorTool(input))!;
-		return part instanceof DesktopToolEditorPart ? part.resolveDefaultGroup(input) : this.filesPart.resolveDefaultGroup(input);
+		return findDefaultGroup(this.groupScope(part), input);
 	}
 
 	public override revealReturnedEditors(group: IEditorGroupView): void {
@@ -590,7 +498,7 @@ export class EditorParts extends WorkbenchEditorParts {
 
 	public override whenReadyForWindowEditorReturn(): Promise<void> { return this.waitForWorkingSet(); }
 
-	public showEmptyGroup(groupId = this.filesPart.resolveDefaultGroup().id): void {
+	public showEmptyGroup(groupId = findDefaultGroup(this.groupScope(this.filesPart)).id): void {
 		this.setGroupVisible(groupId, true);
 		this.activateGroup(groupId);
 	}
@@ -603,7 +511,7 @@ export class EditorParts extends WorkbenchEditorParts {
 	}
 
 	public resolveBrowserEditorTarget(): { readonly groupId: number; } {
-		const group = (this.hosts.get('browser') as DesktopToolEditorPart).resolveDefaultGroup();
+		const group = findDefaultGroup(this.groupScope(this.hosts.get('browser')!));
 		return { groupId: group.id };
 	}
 
@@ -617,6 +525,12 @@ export class EditorParts extends WorkbenchEditorParts {
 			? this.parts.find(part => part.groups.some(group => group.id === targetGroupId))
 			: this.activePart;
 		if (targetPart && this.isWindowEditorPart(targetPart)) return super.openEditor(input, options, target);
+		// Direct Part callers (including modal returns) use the same finder as EditorService.
+		target = findGroup(this, input, target);
+		if (typeof target === 'object' && !options.inactive) {
+			const id = target.groupId;
+			this.parts.find(part => part.groups.some(group => group.id === id))?.setGroupVisible(id, true);
+		}
 		const pane = await super.openEditor(input, options, target);
 		this.syncArea();
 		if (!options.inactive && !options.preserveFocus) {
@@ -628,11 +542,10 @@ export class EditorParts extends WorkbenchEditorParts {
 	public async moveModalEditorToMain(): Promise<void> {
 		const source = this.activePart;
 		const input = source.activeInput;
-		if (!source.isModalEditorVisible || !input
-			|| !(source instanceof DesktopMainEditorPart || source instanceof DesktopToolEditorPart)) return;
+		if (!source.isModalEditorVisible || !input || this.isWindowEditorPart(source) || !(source instanceof EditorPart)) return;
 		const host = this.hosts.get(editorTool(input));
-		if (!(host instanceof DesktopMainEditorPart || host instanceof DesktopToolEditorPart)) return;
-		const target = host.resolveDefaultGroup(input);
+		if (!host) return;
+		const target = findDefaultGroup(this.groupScope(host), input);
 		const moved = await source.moveModalEditorTo(target, () => {
 			this.setGroupVisible(target.id, true);
 			this.activateGroup(target.id);
@@ -660,11 +573,11 @@ export class EditorParts extends WorkbenchEditorParts {
 	}
 
 	public async openFiles(target?: { readonly groupId: number; }): Promise<void> {
-		if (target && this.owner(target.groupId) !== this.filesPart) {
-			await this.openEditor(new EmptyFileEditorInput(), { pinned: true }, target);
-		} else {
-			await this.filesPart.openFiles(target);
-			this.syncArea();
+		const showDetails = !target || this.owner(target.groupId) === this.filesPart;
+		await this.openEditor(new EmptyFileEditorInput(), { pinned: true }, target);
+		if (showDetails) {
+			this.filesPart.showDetails(SESSIONS_FILES_CONTAINER_ID);
+			this.filesPart.auxiliaryBar.focus();
 		}
 	}
 
@@ -708,7 +621,6 @@ export class EditorParts extends WorkbenchEditorParts {
 		const part = this.owner(groupId);
 		const focused = part.domNode.ownerDocument.activeElement;
 		const hadFocus = part.domNode.contains(focused) || part.groups.some(group => group.containsFocus(focused));
-		// A retained Chat group is a valid target outside the active Code working set.
 		for (const group of part.groups) {
 			if (!this.isProductGroup(group.id) && (group.id === groupId || this.inWorkingSet(group.id))) { this.setGroupVisible(group.id, false); }
 		}
@@ -719,20 +631,20 @@ export class EditorParts extends WorkbenchEditorParts {
 		}
 	}
 
-	public override saveWorkingSet(id: string, excludedGroups: readonly number[] = []): DesktopEditorWorkingSet {
+	public override saveWorkingSet(id: string, excludedGroups?: readonly number[]): DesktopEditorWorkingSet {
+		const excluded = new Set([...(excludedGroups ?? []), this.pageGroupId, this.artifactsGroup.id]);
 		const parts = {} as Record<DesktopEditorTool, { groups: readonly number[]; layout?: EditorWorkingSetLayout; }>;
 		const groups: EditorGroupWorkingSet[] = [];
 		for (const [tool, part] of this.hosts) {
-			const excluded = [...excludedGroups, this.pageGroupId, this.artifactsGroup.id];
-			if (part.groups.every(group => excluded.includes(group.id))) {
+			if (part.groups.every(group => excluded.has(group.id))) {
 				parts[tool] = { groups: [] };
 				continue;
 			}
-			const state = part.saveWorkingSet(id, excluded);
+			const state = part.saveWorkingSet(id, [...excluded]);
 			groups.push(...state.groups);
 			parts[tool] = { groups: state.groups.map(group => group.id!), layout: state.layout };
 		}
-		return {
+		const snapshot: DesktopEditorWorkingSet = {
 			id, groups, activeGroupIndex: Math.max(0, groups.findIndex(group => group.id === this.activeGroup.id)),
 			toolParts: {
 				version: 2, layout: this.area.saveLayout(), positioned: this.area.positionedTools,
@@ -740,6 +652,9 @@ export class EditorParts extends WorkbenchEditorParts {
 				parts,
 			},
 		};
+		return !excludedGroups && !this.documentGroupsVisible && this.coveredDocumentLayout
+			? this.withWorkingSetLayout(snapshot, this.coveredDocumentLayout, this.coveredActiveGroup)
+			: snapshot;
 	}
 
 	private readParts(saved: EditorWorkingSet): DesktopEditorWorkingSet['toolParts'] {
@@ -917,7 +832,7 @@ export class EditorParts extends WorkbenchEditorParts {
 	public override async applyWorkingSet(saved: EditorWorkingSetTarget, options: ApplyEditorWorkingSetOptions = {}): Promise<void> {
 		if (saved !== 'empty') saved = this.migrateWorkingSet(parseEditorWorkingSet(saved, Math.max(...this.groups.map(group => group.id))));
 		const metadata = saved === 'empty' ? undefined : this.readParts(saved);
-		const restored = new Map<number, number>();
+		let activeId: number | undefined;
 		const activeGroup = saved === 'empty' ? undefined : saved.groups[saved.activeGroupIndex];
 		const activeEntry = activeGroup?.editors[activeGroup.activeEditorIndex];
 		const activeTool = activeEntry ? serializedTool(activeEntry) : 'files';
@@ -940,33 +855,29 @@ export class EditorParts extends WorkbenchEditorParts {
 					layout = metadata ? metadata.parts[tool].layout : saved.layout && projectLayout(saved.layout, new Set(groups.map(group => group.id!)));
 				}
 				const previous = new Set(part.groups.map(group => group.id));
-				// Saved IDs can overlap another live Part or session. New groups always use the window allocator.
-				const state: EditorWorkingSetTarget = groups.length ? {
-					id: saved === 'empty' ? 'empty' : saved.id,
-					activeGroupIndex: Math.max(0, groups.findIndex(group => group.id === activeGroup?.id)),
-					groups: groups.map(group => ({ ...group, id: undefined })),
-				} : 'empty';
-				await part.applyWorkingSet(state, {
-					...options, preserveGroups: [...new Set([...(options.preserveGroups ?? []), this.pageGroupId])].filter(id => previous.has(id)),
+				const activeIndex = groups.findIndex(group => group.id === activeGroup?.id);
+				const preserved = new Set(options.preserveGroups);
+				preserved.add(this.pageGroupId);
+				await part.applyWorkingSet(saved !== 'empty' && groups.length ? {
+					id: saved.id, groups, layout, activeGroupIndex: Math.max(0, activeIndex),
+				} : 'empty', {
+					...options, allocateNewGroupIds: true,
+					preserveGroups: [...preserved].filter(id => previous.has(id)),
 				});
+				if (activeIndex >= 0 && (metadata || tool === activeTool || activeId === undefined)) activeId = part.activeGroup.id;
 				const created = part.groups.filter(group => !previous.has(group.id));
-				const included = options.excludeEmptyGroups && groups.some(group => group.editors.length) ? groups.filter(group => group.editors.length) : groups;
-				const mapping = new Map(included.flatMap((group, index) => group.id === undefined || !created[index] ? [] : [[group.id, created[index]!.id] as const]));
-				if (layout) { restorePartLayout(part, layout, mapping); }
-				for (const [from, to] of mapping) {
-					// A legacy mixed group becomes several tool groups. Its selected tab chooses the active Part.
-					if (metadata || tool === activeTool || !restored.has(from)) { restored.set(from, to); }
-				}
-				for (const group of created) { if (!group.inputs.length) { part.setGroupVisible(group.id, false); } }
+				for (const group of created) if (!group.inputs.length) part.setGroupVisible(group.id, false);
 			}
 			restoringTool = undefined;
 			const layout = metadata?.layout ?? (saved === 'empty' ? undefined : legacyToolLayout(saved));
 			if (layout) {
 				this.area.restoreLayout(layout, metadata ? metadata.positioned : desktopEditorTools, metadata ? metadata.manuallyArranged : true, metadata?.closedSlots);
 			}
-			if (saved !== 'empty') {
-				const activeId = restored.get(saved.groups[saved.activeGroupIndex]?.id ?? -1);
-				if (activeId !== undefined) { this.activateGroup(activeId); }
+			if (activeId !== undefined) this.activateGroup(activeId);
+			if (!this.documentGroupsVisible) {
+				this.coveredActiveGroup = this.activeGroup.id;
+				this.coveredDocumentLayout = this.saveWorkingSet('covered-entry', []);
+				for (const group of this.documentGroups) this.setGroupVisible(group.id, false);
 			}
 		} catch (error) {
 			if (!restoringTool || isCancellationError(error)) { throw error; }
@@ -975,33 +886,6 @@ export class EditorParts extends WorkbenchEditorParts {
 			this.applying = false;
 			this.syncArea();
 		}
-	}
-
-	/** Hidden, empty tool groups have no live state to transfer between working sets. */
-	public matchEmptyWorkingSetGroups(saved: EditorWorkingSet, outgoing: readonly number[]): readonly number[] | undefined {
-		const documentTools = desktopEditorTools.filter(tool => tool !== 'artifacts');
-		if (outgoing.length !== documentTools.length || saved.groups.length !== documentTools.length
-			|| saved.groups.some(group => group.locked || group.editors.length)) {
-			return undefined;
-		}
-		const metadata = this.readParts(saved);
-		if (metadata?.version !== 2) {
-			return undefined;
-		}
-		const ids = new Map<number, number>();
-		for (const tool of documentTools) {
-			const part = this.hosts.get(tool)!;
-			const state = metadata.parts[tool];
-			const groups = part.groups.filter(group => outgoing.includes(group.id));
-			const group = groups[0];
-			if (state.groups.length !== 1 || state.layout?.type !== 'leaf' || state.layout.visible
-				|| groups.length !== 1 || !group || group.isLocked || part.isGroupVisible(group.id)
-				|| part.isModalEditorVisible || !this.isGroupEmpty(group.id)) {
-				return undefined;
-			}
-			ids.set(state.groups[0]!, group.id);
-		}
-		return saved.groups.map(group => ids.get(group.id!)!);
 	}
 
 	public restoreWorkingSetLayout(saved: EditorWorkingSet, groupIds: ReadonlyMap<number, number>): void {
@@ -1040,7 +924,7 @@ export class EditorParts extends WorkbenchEditorParts {
 	private restoreLayout(layout: EditorWorkingSetLayout, groupIds: ReadonlyMap<number, number>): void {
 		for (const part of this.hosts.values()) { restorePartLayout(part, layout, groupIds); }
 		const originalIds = new Map([...groupIds].map(([saved, current]) => [current, saved]));
-		const groups = this.saveWorkingSet('legacy-tool-layout').groups.flatMap(group => {
+		const groups = this.saveWorkingSet('legacy-tool-layout', []).groups.flatMap(group => {
 			const id = originalIds.get(group.id!);
 			return id === undefined ? [] : [{ ...group, id }];
 		});

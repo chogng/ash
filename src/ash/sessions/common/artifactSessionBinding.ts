@@ -1,3 +1,4 @@
+import { extUri } from '../../base/common/resources.js';
 import { URI } from '../../base/common/uri.js';
 import { isRecord } from '../../base/common/types.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../platform/storage/common/storage.js';
@@ -24,22 +25,45 @@ export function isDocumentToolList(value: unknown): value is string[] {
 export function readArtifactSessionBindings(storage: IStorageService): readonly ArtifactSessionBinding[] {
 	return storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)
 		.filter(key => key.startsWith(artifactSessionBindingKeyPrefix))
-		.flatMap(key => readBinding(storage, key) ?? []);
+		.flatMap(key => readThreadBindings(storage, key));
 }
 
-export function getArtifactSessionBinding(storage: IStorageService, sessionId: string, threadId: string): ArtifactSessionBinding | undefined {
-	const binding = readBinding(storage, artifactSessionBindingKeyPrefix + threadId);
-	return binding?.sessionId === sessionId ? binding : undefined;
+function bindingKey(sessionId: string, threadId: string): string {
+	return artifactSessionBindingKeyPrefix + JSON.stringify([sessionId, threadId]);
 }
 
-function readBinding(storage: IStorageService, key: string): ArtifactSessionBinding | undefined {
+function selectionKey(sessionId: string, threadId: string): string {
+	return 'sessions.artifacts.activeResource.' + JSON.stringify([sessionId, threadId]);
+}
+
+export function getThreadArtifactBindings(storage: IStorageService, sessionId: string, threadId: string): readonly ArtifactSessionBinding[] {
+	return readThreadBindings(storage, bindingKey(sessionId, threadId));
+}
+
+export function getActiveArtifactBinding(storage: IStorageService, sessionId: string, threadId: string): ArtifactSessionBinding | undefined {
+	const bindings = getThreadArtifactBindings(storage, sessionId, threadId);
+	const selected = storage.get(selectionKey(sessionId, threadId), StorageScope.WORKSPACE);
+	return bindings.find(binding => binding.resource.toString() === selected) ?? bindings.at(-1);
+}
+
+export function selectArtifactBinding(storage: IStorageService, binding: ArtifactSessionBinding): void {
+	storage.store(selectionKey(binding.sessionId, binding.threadId), binding.resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+}
+
+function readThreadBindings(storage: IStorageService, key: string): ArtifactSessionBinding[] {
 	const serialized = storage.get(key, StorageScope.WORKSPACE);
-	if (!serialized) return undefined;
+	if (!serialized) return [];
 	try {
-		const binding: unknown = JSON.parse(serialized);
+		const value: unknown = JSON.parse(serialized);
+		return Array.isArray(value) ? value.flatMap(item => parseBinding(item, key) ?? []) : [];
+	} catch { return []; }
+}
+
+function parseBinding(binding: unknown, key: string): ArtifactSessionBinding | undefined {
+	try {
 		if (!isRecord(binding) || !isChatCreationKind(binding.kind) || typeof binding.resource !== 'string'
 			|| typeof binding.sessionId !== 'string' || !binding.sessionId || typeof binding.threadId !== 'string' || !binding.threadId
-			|| key !== artifactSessionBindingKeyPrefix + binding.threadId) return undefined;
+			|| key !== bindingKey(binding.sessionId, binding.threadId)) return undefined;
 		const resource = URI.parse(binding.resource);
 		return {
 			resource, kind: binding.kind, sessionId: binding.sessionId, threadId: binding.threadId,
@@ -49,8 +73,12 @@ function readBinding(storage: IStorageService, key: string): ArtifactSessionBind
 }
 
 export async function saveArtifactSessionBinding(storage: IStorageService, binding: ArtifactSessionBinding): Promise<void> {
-	storage.store(artifactSessionBindingKeyPrefix + binding.threadId, JSON.stringify({
-		...binding, resource: binding.resource.toString(),
-	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	const key = bindingKey(binding.sessionId, binding.threadId);
+	const bindings = readThreadBindings(storage, key).filter(item => !extUri.isEqual(item.resource, binding.resource));
+	bindings.push(binding);
+	storage.store(key, JSON.stringify(bindings.map(item => ({
+		...item, resource: item.resource.toString(),
+	}))), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	selectArtifactBinding(storage, binding);
 	await storage.flush();
 }

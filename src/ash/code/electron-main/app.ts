@@ -758,9 +758,9 @@ export class AshApplication extends Disposable {
 		this.windowServices.registerInstance(IBrowserDownloadService, browserDownloads);
 		this.mainProcessIpcServer.registerChannel(BrowserDownloadsChannel, browserDownloadsChannel(browserDownloads));
 		this.mainProcessIpcServer.registerChannel('storage', new StorageDatabaseChannel(storage));
-		const chatFolderKey = 'sessions.storage.chatFolder';
+		const sessionFolderKey = 'sessions.storage.chatFolder';
 		const chatFolderRoot = () => {
-			const root = this.services.state.getItem(chatFolderKey);
+			const root = this.services.state.getItem(sessionFolderKey);
 			return typeof root === 'string' && isAbsolute(root) ? root : join(app.getPath('documents'), 'Ash');
 		};
 		this.mainProcessIpcServer.registerChannel(desktopStorageChannelName, this._register(new DesktopStorageChannel(
@@ -781,7 +781,7 @@ export class AshApplication extends Disposable {
 					}, window);
 					const folder = result.filePaths[0];
 					if (result.canceled || !folder) return undefined;
-					this.services.state.setItem(chatFolderKey, folder);
+					this.services.state.setItem(sessionFolderKey, folder);
 					await this.services.state.flush();
 					return folder;
 				},

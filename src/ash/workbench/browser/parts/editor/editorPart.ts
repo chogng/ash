@@ -56,6 +56,7 @@ import { EditorDropTarget } from './editorDropTarget.js';
 import { EditorsObserver } from './editorsObserver.js';
 import { EditorTabDragAndDropController, type EditorTabDropEvent } from './editorTabDragAndDrop.js';
 import { editorGroupEvent, GroupDirection, GroupLocation, type IEditorGroup, type IEditorGroupsContainer, type IEditorGroupsService, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
+import type { IEditorGroupScopeProvider } from '../../../services/editor/common/editorGroupFinder.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 import type { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
@@ -89,7 +90,7 @@ const gridDirection = {
 };
 
 /** Editor-region operations available to Workbench contributions. */
-export interface IEditorPart extends IEditorStateSource, IDisposable, IEditorGroupsService {
+export interface IEditorPart extends IEditorGroupScopeProvider, IEditorStateSource, IDisposable, IEditorGroupsService {
 	readonly domNode: HTMLElement;
 	readonly onDidChangeEditors: Event<EditorPartChangeEvent>;
 	readonly groups: readonly IEditorGroupView[];
@@ -142,6 +143,9 @@ export const IEditorPart =
 
 /** Named collaborators used to construct the editor region. */
 export interface IEditorPartOptions {
+	readonly groupViewOptions?: IEditorGroupViewOptions;
+	/** An embedded host may own the surrounding frame. */
+	readonly floatingBorder?: boolean;
 	readonly headerRowHeight?: IEditorGroupViewOptions['headerRowHeight'];
 	readonly createEmptyState?: IEditorGroupViewOptions['createEmptyState'];
 	/** Minimum height in CSS pixels of an EditorPane's content toolbar row. */
@@ -395,6 +399,13 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return this.supportsGroupSplitting ? this.insertGroup(source, gridDirection[direction]).group : source;
 	}
 
+	/** Allocate a background group independently of interactive split permissions. */
+	public createHiddenGroup(viewOptions?: IEditorGroupViewOptions): IEditorGroupView {
+		const group = this.insertGroup(this.activeGroup, Direction.Right, viewOptions).group;
+		this.setGroupVisible(group.id, false);
+		return group;
+	}
+
 	public activateGroup(id: EditorGroupId): void {
 		this.setActiveGroup(this.groupHosts.get(id)!.group);
 	}
@@ -465,7 +476,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const host = this.groupHosts.get(typeof group === 'number' ? group : group.id);
 		if (!host || this._groups.length === 1) return true;
 		// Layout-only owners can replace this group synchronously in the same turn.
-		if (!this.beforeCloseEditor && host.group.editors.every(editor => !editor.isDirty && !editor.input.closeHandler?.showConfirm()
+		if (!this.beforeCloseEditor && host.group.editors.every(editor => !editor.isDirty && !editor.input.closeHandler
 			&& !host.group.getEditorPane(editor.input)?.confirmClose)) {
 			this.removeGroupHost(host);
 			return true;
@@ -962,7 +973,8 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			: this._activeGroup.reopenEditorWith(input, preferredEditorId, preserveFocus);
 	}
 
-	protected getFloatingBorderWidth(): number {
+	private getFloatingBorderWidth(): number {
+		if (this.options.floatingBorder === false) return 0;
 		return this.groupOptions.configurationService?.getValue(WorkbenchConfiguration.layoutStyle) === 'modern'
 			? computeScreenAwareSize(this.domNode.ownerDocument.defaultView!, EDITOR_FRAME_BORDER_WIDTH)
 			: 0;
@@ -973,6 +985,8 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this.doLayout(this.layoutContents(dimension.width, height).contentSize);
 	}
 
+	public get contentDimension(): IDimension { return this.dimension; }
+
 	public getTabsHeight(): number {
 		return this._activeGroup.titleHeight.offset;
 	}
@@ -981,7 +995,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this.setContentInsets({ ...NO_GRID_EDGE_INSETS, right: inset });
 	}
 
-	protected setContentInsets(insets: IGridEdgeInsets): void {
+	public setContentInsets(insets: IGridEdgeInsets): void {
 		const { top, right, bottom, left } = this.contentInsets;
 		if (top === insets.top && right === insets.right && bottom === insets.bottom && left === insets.left) {
 			return;
@@ -1056,9 +1070,9 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return await this.closeEditor(input);
 	}
 
-	private async confirmEditorClose(group: IEditorGroupView | undefined, input: IResourceEditorInput, pane: IEditorPane, closingGroups: readonly EditorGroupId[] = [], closingEditors: readonly IEditorIdentifier[] = [{ editor: input, groupId: group?.id ?? -1 }], discards?: EditorCloseDiscards): Promise<boolean> {
+	private async confirmEditorClose(group: IEditorGroupView | undefined, input: IResourceEditorInput, pane: IEditorPane, closingGroups: readonly EditorGroupId[] = [], closingEditors: readonly IEditorIdentifier[] = [{ editor: input, groupId: group?.id ?? -1 }], discards?: EditorCloseDiscards, checkedHandler = false): Promise<boolean> {
 		if (pane.confirmClose && !await pane.confirmClose()) return false;
-		if (input.closeHandler?.showConfirm()) {
+		if (!checkedHandler && input.closeHandler && await input.closeHandler.showConfirm()) {
 			const matches = (other: IResourceEditorInput): boolean => other.editorId === input.editorId && this.uriIdentity.extUri.isEqual(other.resource, input.resource);
 			// A custom resource remains live while any view is retained. Confirm once,
 			// at its final closing view, with the exact batch (including sticky exclusions).
@@ -1165,6 +1179,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		group = this.instantiationService.createInstance(EditorGroupView, this.contentDomNode, {
 			...this.groupOptions,
 			...this.getGroupViewOptions(),
+			...this.options.groupViewOptions,
 			...viewOptions,
 			...(id !== undefined ? { id } : {}),
 			onDidActivate: () => {
@@ -1429,7 +1444,9 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 				throw error;
 			}
 		}))).flat();
-		const restoredGroups = await Promise.all(target.groups.map(async group => ({ ...group, resolved: startup ? undefined : await resolveEditors(group) })));
+		const restoredGroups = await Promise.all(target.groups.map(async group => ({
+			...group, resolved: startup ? undefined : await resolveEditors(group),
+		})));
 		const savedActiveGroup = restoredGroups[target.activeGroupIndex]!;
 		const groups = options.excludeEmptyGroups ? restoredGroups.filter(group => (group.resolved?.length ?? group.editors.length) > 0) : restoredGroups;
 		if (groups.length === 0) {
@@ -1443,22 +1460,42 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		if (!await this.closeActiveModalEditor()) throw new CancellationError('Applying the editor working set was cancelled');
 		const preserved = new Set(options.preserveGroups);
 		const closing = this._groups.filter(({ group }) => !preserved.has(group.id));
+		// Keep editors that would require confirmation alive across a working-set switch.
+		// Ash panes own working copies, so retain the host until the user closes the tab.
+		const isDirty = (pane: IEditorPane) => getEditorWorkingCopies(pane).some(copy => copy.isDirty);
+		const candidates = closing.flatMap(({ group }) => group.inputs.map(input => ({ group, input, pane: group.getEditorPane(input) })));
+		const confirming = new Set<IResourceEditorInput>();
+		for (const { input } of candidates) {
+			if (input.closeHandler && await input.closeHandler.showConfirm()) confirming.add(input);
+		}
+		const closingEntries = candidates.filter(({ input, pane }) => pane && !isDirty(pane) && !confirming.has(input));
+		const closingEditors = closingEntries.map(({ group, input }) => ({ editor: input, groupId: group.id }));
 		const closingGroupIds = closing.map(({ group }) => group.id);
 		const discards = new EditorCloseDiscards();
-		const closingEntries = closing.flatMap(({ group }) => group.inputs.map(input => ({ group, input, pane: group.getEditorPane(input) })));
-		const closingEditors = closingEntries.map(({ group, input }) => ({ editor: input, groupId: group.id }));
 		for (const { group, input, pane } of closingEntries) {
-			if (pane && group.getEditorPane(input) === pane && !await group.confirmCloseEditor(input, closingGroupIds, closingEditors, discards)) {
+			if (pane && group.getEditorPane(input) === pane && !isDirty(pane) && !await this.confirmEditorClose(group, input, pane, closingGroupIds, closingEditors, discards, true)) {
 				throw new CancellationError('Applying the editor working set was cancelled');
 			}
 		}
 		for (const { group, input, pane } of closingEntries) {
-			if (pane && group.getEditorPane(input) === pane) await group.closeEditor(input, { reason: 'reset', skipConfirmation: true, discards });
+			if (pane && group.getEditorPane(input) === pane && !isDirty(pane)) await group.closeEditor(input, { reason: 'reset', skipConfirmation: true, discards });
 		}
 		// A tab opened or replaced during confirmation stays with its live pane and working copy.
-		const retained = this._groups.filter(({ group }) => preserved.has(group.id) || group.inputs.length > 0);
+		const survivors = this._groups.filter(({ group }) => !preserved.has(group.id) && group.inputs.length > 0);
+		const reused = new Map<number, EditorGroupHost>();
+		const inGrid = new Set<EditorGroupHost>();
+		for (const [index, state] of groups.entries()) {
+			const host = survivors.find(candidate =>
+				!inGrid.has(candidate) && (workingSet === 'empty' || state.resolved?.some(({ input }) =>
+					candidate.group.inputs.some(other => this.isSameEditor(other, input)))));
+			if (host) {
+				reused.set(index, host);
+				inGrid.add(host);
+			}
+		}
+		const retained = this._groups.filter(host => !inGrid.has(host) && (preserved.has(host.group.id) || host.group.inputs.length > 0));
 		const retainedLayout = retained.length ? filterWorkingSetLayout(this.editorGrid.serialize() as EditorWorkingSetLayout, new Set(retained.map(host => host.group.id))) : undefined;
-		this.changeGrid(() => this.rebuildGroups(groups, layout, activeGroupIndex, retained, retainedLayout));
+		this.changeGrid(() => this.rebuildGroups(groups, layout, activeGroupIndex, retained, retainedLayout, options.allocateNewGroupIds, reused));
 		const destinations = groups.map((state, index) => ({ state, group: this._groups[retained.length + index]!.group }));
 		if (startup) {
 			for (const { state, group } of destinations) {
@@ -1485,6 +1522,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		for (const { state, group } of destinations) {
 			const entries = state.resolved ?? await resolveEditors(state);
 			for (const [index, { editor, input, resolution }] of entries.entries()) {
+				if (survivors.some(host => host.group.inputs.some(other => this.isSameEditor(other, input)))) continue;
 				for (; ;) {
 					if (startup) {
 						await startup.waitForOpen();
@@ -1517,10 +1555,9 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 				}
 			}
 			if (this.groupHosts.get(group.id)?.group !== group) continue;
-			const activeInput = (entries.find(entry => entry.index === state.activeEditorIndex) ?? entries[0])?.input;
-			if (activeInput && !(startup?.hasOpened() && group === this._activeGroup) && group.inputs.some(input => this.isSameEditor(input, activeInput))) {
-				group.activateEditor(activeInput);
-			}
+			const requested = (entries.find(entry => entry.index === state.activeEditorIndex) ?? entries[0])?.input;
+			const activeInput = requested && group.inputs.find(input => this.isSameEditor(input, requested));
+			if (activeInput && !(startup?.hasOpened() && group === this._activeGroup)) group.activateEditor(activeInput);
 			if (!startup) group.setLocked(state.locked === true);
 		}
 		const activeGroup = destinations[activeGroupIndex]!.group;
@@ -1535,16 +1572,21 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		activeGroupIndex: number,
 		retained: readonly EditorGroupHost[] = [],
 		retainedLayout?: EditorWorkingSetLayout,
+		allocateNewGroupIds = false,
+		reused: ReadonlyMap<number, EditorGroupHost> = new Map(),
 	): void {
 		const previous = this._groups.splice(0);
 		this.gridSlot.clear();
+		const live = new Set([...retained, ...reused.values()]);
 		for (const host of previous) {
-			if (retained.includes(host)) continue;
+			if (live.has(host)) continue;
 			this.editorChangeEmitter.fire(Object.freeze({ kind: 'groupRemoved', groupId: host.group.id }));
 			this.groupHosts.deleteAndDispose(host.group.id);
 		}
-		const hosts = groups.map(group => {
-			const id = group.id !== undefined && !this.groupHosts.has(group.id) ? group.id : undefined;
+		const hosts = groups.map((group, index) => {
+			const existing = reused.get(index);
+			if (existing) return existing;
+			const id = !allocateNewGroupIds && group.id !== undefined && !this.groupHosts.has(group.id) ? group.id : undefined;
 			return this.createGroup(id);
 		});
 		// A retained product group can already own an ID from a previous process's document snapshot.
@@ -1571,7 +1613,8 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this.setActiveGroup(hosts[activeGroupIndex]!.group);
 		this.layoutEditorContent();
 		this.notifyConstraintsChanged();
-		for (const host of hosts) {
+		for (const [index, host] of hosts.entries()) {
+			if (reused.has(index)) continue;
 			this.editorChangeEmitter.fire(Object.freeze({ kind: 'groupAdded', group: host.group.getEditorState() }));
 		}
 	}

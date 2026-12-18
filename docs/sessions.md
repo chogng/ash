@@ -1,6 +1,6 @@
 # Sessions：布局、工作集与 Changes
 
-Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。Artifacts 聚合各贡献的创作入口；Library 是统一的分类文件和素材仓库，其分类、收藏、集合和搜索属于库内浏览状态。各功能向 Sessions 布局服务提供容器 ID 和中央内容，窗口布局负责共享宿主的尺寸与显隐。SessionEditorWorkingSetService 恢复工作集，EditorParts 管理编辑器组，DesktopMainEditorPart 管理 Files Details。窗口始终保留 SessionsPart，用于 Agent 对话和会话分屏。
+Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。Artifacts 聚合各贡献的创作入口；Library 是统一的分类文件和素材仓库，其分类、收藏、集合和搜索属于库内浏览状态。各功能向 Sessions 布局服务提供容器 ID 和中央内容，窗口布局负责共享宿主的尺寸与显隐。BaseLayoutController 协调 Chat 和 Code 的工作集恢复，EditorParts 提供可用组，EditorService 通过 findGroup 选择打开目标，DesktopMainEditorPart 持有共享的 DesktopAuxiliaryBarPart。窗口始终保留 SessionsPart，用于 Agent 对话和会话分屏。
 
 本文概括边界。完整契约见 [LAYOUT.md](../src/ash/sessions/LAYOUT.md)，会话工作集和入口存储见 [EDITOR_WORKING_SETS.md](../src/ash/sessions/EDITOR_WORKING_SETS.md)。
 
@@ -11,10 +11,10 @@ Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。Artifac
 | 窗口装配       | [workbench.ts](../src/ash/sessions/browser/workbench.ts)                                                                                                       | 创建服务、保留 Parts，管理窗口生命周期                                                                         |
 | 桌面布局       | [desktopWorkbench.ts](../src/ash/sessions/browser/desktopWorkbench.ts)                                                                                         | 拥有窗口 Grid、Part 位置、显隐映射、尺寸和存储                                                                 |
 | 窗口内容       | [agentWindowService.ts](../src/ash/sessions/contrib/agentWindow/browser/agentWindowService.ts)                                                                 | 在当前窗口打开 Chat 或 Code，应用并恢复功能页面                                                                |
-| 工作集恢复     | [SessionEditorWorkingSetService](../src/ash/sessions/services/editorWorkingSet/browser/sessionEditorWorkingSetService.ts)                                      | Code 按会话、Chat 按聊天保存和恢复文档与面板显隐                                                               |
+| 工作集恢复     | [BaseLayoutController](../src/ash/sessions/contrib/layout/browser/baseSessionLayoutController.ts)                                                              | Code 按会话和线程、Chat 按对话保存和恢复文档与面板显隐                                                         |
 | 编辑器组与详情 | [EditorParts](../src/ash/sessions/browser/parts/editorParts.ts) 和 [DesktopMainEditorPart](../src/ash/sessions/browser/parts/desktopEditorPart.ts)             | 保留编辑器组及几何，显示 Code 内容与 Files Details                                                             |
 | 对话区域       | [SessionsPart](../src/ash/workbench/browser/parts/sessions/sessionsPart.ts) 和 [SessionsGridContent](../src/ash/sessions/browser/parts/sessionsGridContent.ts) | Part 管理内容生命周期。SessionsGridContent 管理保留的会话视图，使用 Workbench SessionGridLayout 管理分屏几何。 |
-| 编辑区域       | [Sessions EditorArea](../src/ash/sessions/browser/parts/editorPart.ts)                                                                                         | 复用 Workbench EditorPart，保留产品页面编辑组。会话文档组独立恢复。                                            |
+| 编辑区域       | [EditorArea 和 MainEditorPart](../src/ash/sessions/browser/parts/editorPart.ts)                                                                                | EditorArea 排列工具区域。MainEditorPart 保留产品页面编辑组，支持独立恢复会话文档组。                           |
 | 底部工具       | [Workbench PanelPart](../src/ash/workbench/browser/parts/panel/panelPart.ts)                                                                                   | 使用共享 PanelPart 和工具 ViewContainer                                                                        |
 | 左侧区域       | [Sessions SidebarPart](../src/ash/sessions/browser/parts/sidebarPart.ts)                                                                                       | 使用共享 SidebarPart，挂载会话、团队、Library、Artifacts 的 ViewContainer                                      |
 | 会话身份       | [sessionsService.ts](../src/ash/sessions/services/sessions/browser/sessionsService.ts)                                                                         | 窗口唯一的活动会话、可见排列和导航历史                                                                         |
@@ -23,14 +23,15 @@ Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。Artifac
 
 ## 中间区域与模式
 
-| 模式                  | 左侧                         | 中间                              | 右侧                            |
-| --------------------- | ---------------------------- | --------------------------------- | ------------------------------- |
-| Chat                  | 会话 ViewContainer           | SessionsPart                      | 按该模式的显隐偏好              |
-| Code                  | 会话 ViewContainer           | SessionsPart 与文档 EditorPart    | Files / Changes，按活动文档选择 |
-| Collaboration         | 团队 ViewContainer           | SessionsPart                      | 按该模式的显隐偏好              |
-| Library               | 分类 ViewContainer           | LibraryEditorPane                 | 素材详情 ViewContainer          |
-| Artifacts 作品        | 会话，按需打开 Layers        | 当前活动作品标签对应的 EditorPane | 按类型切换属性 ViewContainer    |
-| Artifacts 首页 / Make | Artifacts 导航 ViewContainer | ArtifactEditor                    | 默认收起属性                    |
+| 模式           | 左侧                  | 中间                              | 右侧                            |
+| -------------- | --------------------- | --------------------------------- | ------------------------------- |
+| Chat           | 会话 ViewContainer    | SessionsPart                      | 按该模式的显隐偏好              |
+| Code           | 会话 ViewContainer    | SessionsPart 与文档 EditorPart    | Files / Changes，按活动文档选择 |
+| Collaboration  | 团队 ViewContainer    | SessionsPart                      | 按该模式的显隐偏好              |
+| Library        | 分类 ViewContainer    | LibraryEditorPane                 | 素材详情 ViewContainer          |
+| Artifacts 作品 | 会话，按需打开 Layers | 当前活动作品标签对应的 EditorPane | 按类型切换属性 ViewContainer    |
+| Projects       | Chat 侧栏             | ProjectsEditor                    | 默认收起                        |
+| Artifacts 首页 | Chat 侧栏             | ArtifactsView                     | 默认收起属性                    |
 
 Sidebar 在每种桌面模式中都可用。用户显隐偏好按入口保存。Code 的 Panel 在其他模式不可用，回到 Code 恢复原显隐及工具视图。聚焦 Code 内的对话不改变模式；激活已打开的产品标签时恢复其对应的入口布局。
 
@@ -40,7 +41,7 @@ Sidebar 在每种桌面模式中都可用。用户显隐偏好按入口保存。
 
 会话工作集只保存和恢复文档编辑组，产品页面编辑组排除在外且保持存活。隐藏编辑内容、收起整个 Code 侧面区域和切换模式都保留普通标签与未保存文档。实际关闭、文件替换和窗口退出继续检查保存、放弃或取消。
 
-`ArtifactEditor` 根据输入创建目录视图 `ArtifactCatalogView` 或工作区宿主 `ArtifactWorkspaceHost`。宿主持有工作区实例，各编辑器服务管理文档和工作副本。LibraryService 拥有共享的可观察浏览状态；LibraryEditorPane、分类 View 和详情 View 分别创建并管理自己的界面。容器与 View 在 contribution 中注册，不依赖编辑器先创建。各区域隐藏时释放自己持有的预览资源，返回时保留搜索、视图模式和选择。
+`ArtifactsView` 和 `ArtifactEditor` 分别注册为独立的 `EditorPane`。前者展示作品首页，后者为单个作品创建 `ArtifactWorkspaceHost`。宿主持有工作区实例，各编辑器服务管理文档和工作副本。LibraryService 拥有共享的可观察浏览状态；LibraryEditorPane、分类 View 和详情 View 分别创建并管理自己的界面。容器与 View 在 contribution 中注册，不依赖编辑器先创建。各区域隐藏时释放自己持有的预览资源，返回时保留搜索、视图模式和选择。
 
 窗口布局按顺序完成 Grid、Parts 和内部内容，再通知容器布局完成。隐藏区域保留 Grid 缓存尺寸。窗口关闭等待布局切换、会话工作集和草稿保存结束，再释放 Parts 和存储。
 
@@ -123,14 +124,14 @@ Provider 缺失时 probe 返回不可用，操作失败，不创建本地执行�
 
 ## 职责与调用链
 
-| 用户入口                           | 当前调用链与唯一 owner                                                                                                                                           | 对齐问题                                                                                |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| 点击 Add Tab 中的 Files 或 Changes | Files 或 Changes 注册命令与菜单，使用当前入口队列打开标签                                                                                                        | Files Details 由 DesktopMainEditorPart 管理，Changes 输入由 Changes 管理                |
-| 切换文件或比较标签                 | `IEditorService` / `EditorGroup` 管理活动输入；各工具的 `EditorPart` 管理内部组；`DesktopAuxiliaryBarPart` 承载 Files 详情，Changes 使用独立 Part 内的编辑器输入 | 活动编辑器和 Files Details 分别由原 owner 管理，不新增平行状态                          |
-| 在 Files 树中打开文件              | Sessions Files contribution → `SessionsExplorerView` → Workbench `ExplorerView` → `IEditorService`                                                               | Files 目录路径集合一致；此结论不代表整个 Explorer API 已审计                            |
-| 切换会话                           | SessionsService 更新选择，WorkspaceFolderManagementContribution 投影目录，SessionEditorWorkingSetService 恢复编辑器工作集                                        | EditorParts 恢复活动组及工具几何，保留页面组和未保存文件                                |
-| 拖动 Details 分隔线、隐藏编辑器    | `DesktopMainEditorPart` 管理 `DesktopAuxiliaryBarPart` 的停靠矩形、sash 和编辑器 inset；外层工具 Grid 管理各 Part 的位置和显隐                                   | 多个 EditorPart 各自管理内部组；Files Details 属于 Files Part，窗口属性侧栏保留独立实例 |
-| Changes 展示和提交                 | `SessionChangesEditor` / `ChangesViewPane` → 共享 Chat 服务的 Turn ledger                                                                                        | 保留 Ash 后端账本语义；PR checks、同步和创建 PR 已接入，边界见下方功能表                |
+| 用户入口                           | 当前调用链与唯一 owner                                                                                          | 对齐问题                                                                 |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 点击 Add Tab 中的 Files 或 Changes | Files 和 Changes 注册命令与菜单，使用当前入口队列打开标签                                                       | Files 和 Changes 共用编辑组，详情视图随活动标签切换                      |
+| 切换文件或比较标签                 | `IEditorService` 和 `EditorGroup` 管理活动输入，`DesktopDetailPanelCoordinator` 选择对应的视图容器              | Files、Changes 和作品属性复用同一个 `DesktopAuxiliaryBarPart`            |
+| 在 Files 树中打开文件              | Sessions Files contribution → `SessionsExplorerView` → Workbench `ExplorerView` → `IEditorService`              | Files 目录路径集合一致；此结论不代表整个 Explorer API 已审计             |
+| 切换会话                           | SessionsService 更新选择，WorkspaceFolderManagementContribution 投影目录，BaseLayoutController 恢复编辑器工作集 | EditorParts 恢复活动组及工具几何，保留页面组和未保存文件                 |
+| 拖动 Details 分隔线、隐藏编辑器    | `DockedAuxiliaryBarController` 管理停靠尺寸和编辑器边距，`FloatingAuxiliaryBarController` 管理浮动位置和尺寸    | 浮动面板覆盖编辑器内容，停靠面板为编辑器预留空间                         |
+| Changes 展示和提交                 | `SessionChangesEditor` / `ChangesViewPane` → 共享 Chat 服务的 Turn ledger                                       | 保留 Ash 后端账本语义；PR checks、同步和创建 PR 已接入，边界见下方功能表 |
 
 `registerAddTabActions` 的回调契约保留 Ash 既有命令 ID 和窗口生命周期，不伪造上游 `Action2` 类或宣称公开 API 已完全一致；后续 API 对齐须独立核对使用方和生命周期。
 

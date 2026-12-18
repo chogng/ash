@@ -59,7 +59,7 @@ SidebarPart | EditorPart | AuxiliaryBarPart
 
 `IWorkingCopyService` 只登记工作副本，不自动合并同一 URI 的内容，也不提供共享撤销。内容领域需要按资源取得和释放模型引用；同一资源的多个编辑器使用同一模型及保存状态。现有文本模型引用服务绑定 TextModel，空间文档不能直接冒用该类型。
 
-当前 ArtifactEditor 已在共享 EditorPart 的保留产品编辑组中承载 ArtifactCatalogView，各模式工作空间与其文档保持原有独立生命周期。图层与属性使用左右 ViewContainer；会话工作集恢复保留产品编辑组。按网站文件身份打开多个编辑器、共享同一网站文档模型和资源恢复仍属于 Sites 的目标能力。涉及的窗口契约见 [LAYOUT.md](LAYOUT.md) 和 [EDITOR_WORKING_SETS.md](EDITOR_WORKING_SETS.md)。
+`ArtifactsView` 在 `DesktopMainEditorPart` 的保留页面组中展示首页。`ArtifactEditor` 在 `EditorPart` 的作品编辑组中承载单个画布工作区。图层与属性使用左右 ViewContainer；会话工作集恢复保留产品编辑组。按网站文件身份打开多个编辑器、共享同一网站文档模型和资源恢复仍属于 Sites 的目标能力。涉及的窗口契约见 [LAYOUT.md](LAYOUT.md) 和 [EDITOR_WORKING_SETS.md](EDITOR_WORKING_SETS.md)。
 
 ## 职责与数据归属
 
@@ -165,7 +165,7 @@ Sessions 窗口核心和共享服务不导入 contrib 实现。Artifacts 使用 
 | 画布工作区         | [`canvasWorkspace.ts`](contrib/canvasEditor/browser/canvasWorkspace.ts) 组合共享画布编辑能力                                                                                                          | 区分公共画布机制与自由布局操作，接入网站布局结果                                     |
 | 文档、编辑和保存   | 已有 [模型](contrib/canvasEditor/common/model/canvasModel.ts)、[编辑命令](contrib/canvasEditor/common/commands/documentCommands.ts) 与[文件控制器](contrib/canvasEditor/browser/canvasWorkingCopy.ts) | 增加网站内容、断点与引用规则，保持提交和文件状态的唯一拥有者                         |
 | Sites 能力         | [SitesWorkspace](contrib/sites/browser/sites.contribution.ts) 已提供画板页面、预览和 SVG 内容的 HTML 导出                                                                                             | 网站元素布局、断点、独立路由、CMS 与发布仍待实现；已有导出不能证明网站排版能力已完成 |
-| 文档身份           | [CanvasEditorService](contrib/canvasEditor/browser/canvasEditorService.ts) 按模式保留一份文档，ArtifactCatalogView 按模式保留工作区                                                                   | 改为按资源共享文档引用，支持同模式多文件与同文件多视图                               |
+| 文档身份           | [CanvasEditorService](contrib/canvasEditor/browser/canvasEditorService.ts) 按模式保留一份文档，ArtifactEditor 按标签页持有工作区                                                                      | 改为按资源共享文档引用，支持同模式多文件与同文件多视图                               |
 | 现有测试           | [模型测试](contrib/canvasEditor/test/common/canvasModel.test.ts)与[编辑器测试](test/browser/canvasEditorWidget.test.ts)覆盖已有设计行为                                                               | 新增网站规则与完整用户流程覆盖；现有测试不能证明 Sites 可用                          |
 
 已有 [`contrib/artifact/DESIGN.md`](contrib/artifact/DESIGN.md) 讨论多种创作成果与媒体工作流。本文具体负责此次网站模式的拆分和启动；模型、文件与贡献职责实际变化时，在同一次实现中同步相关正文和调用点。

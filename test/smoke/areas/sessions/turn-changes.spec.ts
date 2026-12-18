@@ -87,7 +87,7 @@ test('Turn file selection commits a reviewed file and keeps another Session sepa
 		await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: provider, apiKey: 'isolated-turn-selection-key' });
 		const create = async (name: string, patch: string, paths: readonly string[]): Promise<{ sessionId: string; threadId: string; }> => {
 			patches.set(name, patch);
-			const { session } = await client.request(APP_SERVER_METHODS['session/create'], { commandId: `create-${name}`, kind: 'code', title: name, agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
+			const { session } = await client.request(APP_SERVER_METHODS['session/create'], { commandId: `create-${name}`, access: 'workspace', title: name, agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
 			const identity = { sessionId: session.sessionId, threadId: session.threads[0]!.threadId };
 			const { thread } = await client.request(APP_SERVER_METHODS['session/thread/read'], identity);
 			await client.request(APP_SERVER_METHODS['session/request'], { ...identity, commandId: `write-${name}`, request: { type: 'startTurn', threadId: identity.threadId, expectedSequence: thread.sequence, approvalMode: 'bypassPermissions', model, input: [{ type: 'text', text: name }] } });

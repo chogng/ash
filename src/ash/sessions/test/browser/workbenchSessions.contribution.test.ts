@@ -248,7 +248,7 @@ test('Agent Host retains a chat Git branch across catalog reads and retires it o
 	using services = new InstantiationService();
 	const disconnected = createDisconnectedRendererApi();
 	let session: AgentSession = {
-		kind: 'code', sessionId: 'session', title: 'Review', status: 'active', executionTarget: { type: 'local', root: '/project' },
+		access: 'workspace', sessionId: 'session', title: 'Review', status: 'active', executionTarget: { type: 'local', root: '/project' },
 		manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [{ threadId: 'thread', title: 'Review', status: 'active' }],
 	};
 	let directory = '/worktree';

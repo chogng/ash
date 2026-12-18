@@ -563,10 +563,14 @@ suite('sessions browser component', () => {
 		const sheet = grid.locator('.ash-artifacts-card.sheet');
 		await expect(sheet).toContainText('Mina');
 		expect(await sheet.evaluate(button => {
+			const table = button.querySelector('.ash-artifacts-table');
 			window.ashSessionsIntegration.setArtifactSheetCell(1, 1, 'Rui');
-			return button.isConnected;
+			return table?.isConnected;
 		})).toBe(true);
 		await expect(sheet).toContainText('Rui');
+		const table = await sheet.locator('.ash-artifacts-table').elementHandle();
+		await artifacts.getByRole('tab', { name: '我的', exact: true }).click();
+		expect(await table?.evaluate(element => element.isConnected)).toBe(true);
 	});
 
 	test('Artifacts ActionBar searches, sorts and switches the work results between grid and list', async function () {
@@ -3387,6 +3391,66 @@ suite('sessions browser component', () => {
 		await expect(tree).toBeFocused();
 	});
 
+	test('Desktop details follow Slides and Design tabs and retain the same host while floating', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?multiHost');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const commands = new QuickAccess(page);
+		const bar = page.locator('.ash-desktop-auxiliarybar');
+		await commands.runCommand('sessions.artifacts.open.slides');
+		await commands.runCommand('sessions.artifacts.toggleDetails');
+		const slides = bar.locator('[data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
+		await expect(slides).toBeVisible();
+		const owner = await bar.elementHandle();
+		await commands.runCommand('sessions.artifacts.open.design');
+		await expect(slides).toBeHidden();
+		await commands.runCommand('sessions.artifacts.toggleDetails');
+		await expect(bar.locator('[data-view-id="workbench.sessions.auxiliaryBar.designProperties.view"]')).toBeVisible();
+		await page.locator('[data-part="titlebar"]').getByRole('tab', { name: /slide/i }).click();
+		await expect(slides).toBeVisible();
+		const position = (value: string) => page.evaluate(value => window.ashSessionsIntegration.updateConfiguration('sessions.detailsPosition', value), value);
+		await position('floating');
+		const floating = page.locator('.ash-floating-details');
+		await expect(floating.locator('.ash-desktop-auxiliarybar')).toBeVisible();
+		const handle = floating.locator('.ash-floating-details-header > button').first();
+		const start = (await floating.boundingBox())!;
+		await handle.press('ArrowLeft');
+		expect((await floating.boundingBox())!.x).toBe(start.x - 10);
+		await handle.press('Home');
+		expect((await floating.boundingBox())!.x).toBe(start.x);
+		await page.mouse.move(start.x, start.y + 100);
+		await page.mouse.down();
+		await page.mouse.move(start.x - 40, start.y + 100, { steps: 4 });
+		await page.mouse.up();
+		const resized = (await floating.boundingBox())!;
+		expect(resized.width).toBe(start.width + 40);
+		expect(resized.x + resized.width).toBe(start.x + start.width);
+		const pin = floating.getByRole('button', { name: 'Keep panel expanded' });
+		await pin.click();
+		await page.mouse.move(0, 0);
+		await handle.evaluate(node => (node.ownerDocument.activeElement as HTMLElement)?.blur());
+		await expect(floating).toHaveCSS('height', '32px');
+		await pin.click();
+		await expect(pin).toHaveAttribute('aria-pressed', 'true');
+		await position('right');
+		await expect(floating).toHaveCount(0);
+		await expect(slides).toBeVisible();
+		expect(await bar.evaluate((node, previous) => node === previous, owner)).toBe(true);
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await expect(bar).toBeHidden();
+		const switcher = page.locator('.ash-window-mode-control');
+		await switcher.getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await commands.runCommand('workbench.action.agentSessions.newFileTab');
+		await expect(bar.locator('.ash-sessions-files-view')).toBeVisible();
+		expect(await bar.evaluate((node, previous) => node === previous, owner)).toBe(true);
+		await switcher.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await commands.runCommand('sessions.artifacts.open.slides');
+		await expect(slides).toBeVisible();
+		await expect(bar.locator('.ash-sessions-files-view')).toBeHidden();
+	});
+
 	test('Files and Changes share a titlebar tab list and keep their commands in the editor', async function () {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -3411,7 +3475,9 @@ suite('sessions browser component', () => {
 		const tabBounds = (await files.boundingBox())!;
 		expect(tabBounds.height).toBe(addBounds.height);
 		expect(tabBounds.y).toBe(addBounds.y);
-		await expect(editor.locator('.ash-sessions-files-view')).toBeVisible();
+		const details = page.locator('.ash-desktop-auxiliarybar');
+		await expect(details.locator('.ash-sessions-files-view')).toBeVisible();
+		const detailsOwner = await details.elementHandle();
 		await expect(editor).toHaveCSS('outline-style', 'none');
 		await expect(editor).toHaveCSS('border-radius', '0px');
 		const emptyFileEditor = editor.locator('.ash-empty-file-editor');
@@ -3455,6 +3521,9 @@ suite('sessions browser component', () => {
 		await expect(changes).toHaveAttribute('aria-selected', 'true');
 		await expect(files).toHaveAttribute('aria-selected', 'false');
 		await expect(group.locator('.ash-sessions-changes-editor')).toBeVisible();
+		await expect(details.locator('[data-view-container-id="workbench.sessions.auxiliaryBar.changesContainer"]')).toBeVisible();
+		await expect(details.locator('.ash-sessions-files-view')).toBeHidden();
+		expect(await details.evaluate((node, previous) => node === previous, detailsOwner)).toBe(true);
 		await expect(group.locator('[data-action-id="submenu.SessionsChangesScope"]')).toBeVisible();
 		await expect(titlebar.locator('[data-action-id="submenu.SessionsChangesScope"]')).toHaveCount(0);
 		const runReview = group.getByRole('button', { name: 'Run Code Review', exact: true });
@@ -3570,10 +3639,17 @@ suite('sessions browser component', () => {
 		const titlebar = page.locator('.ash-sessions-titlebar');
 		await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
 		await expect(page.locator('.ash-sessions-files-view')).toBeVisible();
+		const setBackground = (value: 'warm' | 'cool') => page.evaluate(value => window.ashSessionsIntegration.updateConfiguration('sessions.backgroundColor', value), value);
+		const files = page.locator('.ash-desktop-auxiliarybar .ash-sessions-files-view');
+		await setBackground('cool');
+		await expect(files).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+		await setBackground('warm');
+		await expect(files).toHaveCSS('background-color', 'rgb(253, 252, 251)');
 		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 		await titlebar.locator('[data-action-id="ash.sessions.toggleInfo"] button').click();
 		const changes = page.locator('[data-editor-tool="files"] [data-part="tool-editor"]');
-		const files = page.locator('.ash-sessions-files-view');
+		const details = page.locator('.ash-desktop-auxiliarybar');
+		await expect(details.locator('[data-view-container-id="workbench.sessions.auxiliaryBar.changesContainer"]')).toBeVisible();
 		const info = conversation.locator('.ash-session-info:visible');
 		const auxiliary = page.locator('.ash-sessions-auxiliarybar-frame');
 		const checkedTools = titlebar.locator('[data-action-id] button.checked');
@@ -3581,13 +3657,12 @@ suite('sessions browser component', () => {
 		await expect(info).toBeVisible();
 		const shellBackground = () => page.locator('#app').evaluate(element => getComputedStyle(element).getPropertyValue('--ash-titleBar-background').trim());
 		const setTheme = (theme: string) => page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-		const setBackground = (value: 'warm' | 'cool') => page.evaluate(value => window.ashSessionsIntegration.updateConfiguration('sessions.backgroundColor', value), value);
 		const expectBackground = async (color: string) => {
 			const rgb = Color.Format.CSS.formatRGB(Color.fromHex(color));
 			await expect(conversation).toHaveCSS('background-color', rgb);
 			await expect(changes).toHaveCSS('background-color', rgb);
 			await expect(changes).toHaveCSS('--ash-multiDiffEditor-background', color);
-			await expect(files).toHaveCSS('background-color', rgb);
+			await expect(details).toHaveCSS('background-color', rgb);
 			await expect(info).toHaveCSS('background-color', rgb);
 			await expect(auxiliary).toHaveCSS('background-color', rgb);
 			await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -3613,7 +3688,7 @@ suite('sessions browser component', () => {
 			const readColors = () => page.evaluate(() => ({
 				conversation: getComputedStyle(document.querySelector('[data-part="sessions"]')!).backgroundColor,
 				changes: getComputedStyle(document.querySelector('[data-editor-tool="files"] [data-part="tool-editor"]')!).backgroundColor,
-				files: getComputedStyle(document.querySelector('.ash-sessions-files-view')!).backgroundColor,
+				details: getComputedStyle(document.querySelector('.ash-desktop-auxiliarybar')!).backgroundColor,
 				info: getComputedStyle(document.querySelector('.ash-session-info')!).backgroundColor,
 				titlebar: getComputedStyle(document.querySelector('.ash-sessions-titlebar')!).backgroundColor,
 			}));

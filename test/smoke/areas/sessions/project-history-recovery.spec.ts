@@ -296,7 +296,7 @@ test('Project archive and repair preserve a matching Session through SSH reconne
 
 async function createCodeSession(client: AppServerProtocolClient, title: string, folder: string, commandId = randomUUID()) {
 	return (await client.request(APP_SERVER_METHODS['session/create'], {
-		commandId, kind: 'code', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: folder },
+		commandId, access: 'workspace', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: folder },
 	})).session;
 }
 

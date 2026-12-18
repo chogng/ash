@@ -29,7 +29,7 @@ test('Closing sessions releases empty editor groups and retains an unsaved tab',
 	try {
 		for (const title of ['Retained document', 'First empty session', 'Second empty session']) {
 			const { session } = await connection.client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: randomUUID(), kind: 'code', title, agent: { type: 'default' },
+				commandId: randomUUID(), access: 'workspace', title, agent: { type: 'default' },
 				executionTarget: { type: 'local', root: testWorkspace.directory },
 			});
 			sessions.push({ title, threadId: session.threads[0]!.threadId });
@@ -75,7 +75,7 @@ test('Closing sessions releases empty editor groups and retains an unsaved tab',
 		await expect.poll(() => groups.count()).toBeLessThanOrEqual(count);
 		await expect.poll(async () => {
 			const entries = await readStorageEntries(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' });
-			const state = JSON.parse(entries['sessions.viewState.code']?.value ?? '{}') as { drafts?: { untitledSessionId: string; }[]; };
+			const state = JSON.parse(entries['sessions.viewState']?.value ?? '{}') as { drafts?: { untitledSessionId: string; }[]; };
 			const drafts = new Set(state.drafts?.map(draft => draft.untitledSessionId));
 			const layout = JSON.parse(entries['sessions.singlePane.layoutState']?.value ?? '[]') as { sessionResource: string; }[];
 			const layouts = new Set(layout.map(item => item.sessionResource));

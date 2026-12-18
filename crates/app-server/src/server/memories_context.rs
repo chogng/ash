@@ -3,8 +3,8 @@ use super::session_execution_router::SessionExecutionRouter;
 use crate::dir_grants::DirGrants;
 use ash_file_access::Permission;
 use ash_projects::ProjectCoordinator;
+use ash_protocol::SessionAccess;
 use ash_protocol::SessionId;
-use ash_protocol::SessionKind;
 use ash_protocol::ThreadId;
 use ash_teams::TeamCoordinator;
 use memories::MemoryError;
@@ -31,9 +31,9 @@ impl AppServer {
         use ash_protocol::ThreadItem;
 
         let invalid = || super::RpcError::new(-32602, AppServerErrorName::InvalidParams);
-        let (project_id, kind) = match scope {
-            MemoryScope::Project { project_id } => (project_id, SessionKind::Code),
-            MemoryScope::ChatProject { project_id } => (project_id, SessionKind::Chat),
+        let (project_id, access) = match scope {
+            MemoryScope::Project { project_id } => (project_id, SessionAccess::Workspace),
+            MemoryScope::ChatProject { project_id } => (project_id, SessionAccess::Profile),
             _ => return Err(invalid()),
         };
         let project = self
@@ -48,7 +48,7 @@ impl AppServer {
                 .threads
                 .read_session_catalog(&origin.session_id)
                 .map_err(|_| invalid())?
-                .is_none_or(|session| session.kind != kind)
+                .is_none_or(|session| session.access != access)
         {
             return Err(invalid());
         }
@@ -78,12 +78,12 @@ impl AppServer {
             .threads
             .read_thread(thread_id)
             .map_err(|error| error.to_string())?;
-        let kind = self
+        let access = self
             .threads
             .read_session_catalog(&thread.session_id)
             .map_err(|error| error.to_string())?
             .ok_or("Session unavailable")?
-            .kind;
+            .access;
         let dirs = self
             .environment_runtime
             .read()
@@ -97,7 +97,7 @@ impl AppServer {
             teams: self.teams.clone(),
             dirs: dirs.clone(),
         }
-        .available_scopes(kind, &thread.session_id, thread_id)
+        .available_scopes(access, &thread.session_id, thread_id)
         .map_err(|error| error.to_string())?;
         let mut directory_labels = std::collections::BTreeMap::new();
         if let Some(scope) = dirs
@@ -202,11 +202,11 @@ impl MemoryScopeProvider for MemoryScopes {
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError> {
-        let kind = self.route(session_id)?.kind();
-        if !self.memory_enabled(kind)? {
+        let access = self.route(session_id)?.access();
+        if !self.memory_enabled(access)? {
             return Ok(Vec::new());
         }
-        self.model_scopes(kind, session_id, thread_id)
+        self.model_scopes(access, session_id, thread_id)
     }
 
     fn automatic_scopes(
@@ -215,11 +215,11 @@ impl MemoryScopeProvider for MemoryScopes {
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError> {
         let route = self.route(session_id)?;
-        if !self.memory_enabled(route.kind())? {
+        if !self.memory_enabled(route.access())? {
             return Ok(Vec::new());
         }
-        if route.kind() == SessionKind::Chat || route.allows_workspace() {
-            self.model_scopes(route.kind(), session_id, thread_id)
+        if route.access() == SessionAccess::Profile || route.allows_workspace() {
+            self.model_scopes(route.access(), session_id, thread_id)
         } else {
             Ok(vec![MemoryScope::Profile])
         }
@@ -236,10 +236,10 @@ impl MemoryScopes {
             .map_err(|error| MemoryError::Storage(error.to_string()))
     }
 
-    fn memory_enabled(&self, kind: SessionKind) -> Result<bool, MemoryError> {
-        let feature = match kind {
-            SessionKind::Chat => features::Feature::ChatMemories,
-            SessionKind::Code => features::Feature::Memories,
+    fn memory_enabled(&self, access: SessionAccess) -> Result<bool, MemoryError> {
+        let feature = match access {
+            SessionAccess::Profile => features::Feature::ChatMemories,
+            SessionAccess::Workspace => features::Feature::Memories,
         };
         self.config
             .as_ref()
@@ -257,14 +257,14 @@ impl MemoryScopes {
     // project memories can cross modes, and both model memory switches must be on.
     fn model_scopes(
         &self,
-        kind: SessionKind,
+        access: SessionAccess,
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError> {
-        let mut scopes = self.available_scopes(kind, session_id, thread_id)?;
-        let other = match kind {
-            SessionKind::Chat => SessionKind::Code,
-            SessionKind::Code => SessionKind::Chat,
+        let mut scopes = self.available_scopes(access, session_id, thread_id)?;
+        let other = match access {
+            SessionAccess::Profile => SessionAccess::Workspace,
+            SessionAccess::Workspace => SessionAccess::Profile,
         };
         if self.memory_enabled(other)? {
             for index in 0..scopes.len() {
@@ -287,12 +287,12 @@ impl MemoryScopes {
 
     fn available_scopes(
         &self,
-        kind: SessionKind,
+        access: SessionAccess,
         session_id: &SessionId,
         thread_id: &ThreadId,
     ) -> Result<Vec<MemoryScope>, MemoryError> {
         let mut scopes = Vec::new();
-        if kind == SessionKind::Code {
+        if access == SessionAccess::Workspace {
             scopes.push(MemoryScope::Profile);
         }
         if let Some(projects) = &self.projects {
@@ -303,17 +303,17 @@ impl MemoryScopes {
                 if !project.is_active() || !project.session_ids.contains(session_id) {
                     continue;
                 }
-                match kind {
-                    SessionKind::Chat => scopes.push(MemoryScope::ChatProject {
+                match access {
+                    SessionAccess::Profile => scopes.push(MemoryScope::ChatProject {
                         project_id: project.project_id,
                     }),
-                    SessionKind::Code => scopes.push(MemoryScope::Project {
+                    SessionAccess::Workspace => scopes.push(MemoryScope::Project {
                         project_id: project.project_id,
                     }),
                 }
             }
         }
-        if kind == SessionKind::Chat {
+        if access == SessionAccess::Profile {
             return Ok(scopes);
         }
         if let Some(teams) = &self.teams {

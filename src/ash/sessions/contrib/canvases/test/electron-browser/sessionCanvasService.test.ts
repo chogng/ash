@@ -34,7 +34,7 @@ suite('Sessions Canvas ownership', () => {
 		const registry = new ConfigurationRegistry();
 		registry.registerConfiguration({ key: CanvasesEnabledSettingId, defaultValue: true, parse: value => value as boolean });
 		const configuration = resources.add(new InMemoryConfigurationService(registry));
-		const selection = { kind: 'session', active: { session: { sessionId: 'source-session', kind: 'code' }, threadId: 'source-thread' } } as SessionsViewSelection;
+		const selection = { kind: 'session', active: { session: { sessionId: 'source-session' }, threadId: 'source-thread' } } as SessionsViewSelection;
 		const visibleSelections = [selection];
 		services.registerInstance(ISessionsService, {
 			onDidChange: changed.event, visibleSelections, get activeSelection() { return visibleSelections[0]; },
@@ -75,10 +75,10 @@ suite('Sessions Canvas ownership', () => {
 		const peer = { ...selection.active, threadId: 'peer' };
 		visibleSelections[0] = { kind: 'session', active: peer };
 		changed.fire();
-		assert.equal(context.isOwnerVisible(owner), true);
-		visibleSelections[0] = { kind: 'session', active: { ...peer, session: { ...peer.session, kind: 'chat' } } };
-		changed.fire();
 		assert.equal(context.isOwnerVisible(owner), false);
+		visibleSelections[0] = selection;
+		changed.fire();
+		assert.equal(context.isOwnerVisible(owner), true);
 		let notifications = 0;
 		resources.add(context.onDidChangeVisibility(() => notifications++));
 		visibleSelections.splice(0); changed.fire();

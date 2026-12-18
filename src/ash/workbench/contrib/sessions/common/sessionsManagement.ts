@@ -65,7 +65,7 @@ export interface ISessionsManagementService {
 	selectThread(sessionId: SessionId, threadId: ThreadId): void;
 	interruptThread(sessionId: SessionId, threadId: ThreadId): Promise<void>;
 	/** Background presentations can retain a draft without changing foreground selection. */
-	createUntitledSession(title?: string, workspace?: SessionWorkspaceSelection, providerId?: string, activate?: boolean, forkSource?: IUntitledChatSession['forkSource'], options?: { readonly kind?: IUntitledChatSession['kind']; readonly devContainer?: boolean; readonly projectId?: string; }): IUntitledChatSession;
+	createUntitledSession(title?: string, workspace?: SessionWorkspaceSelection, providerId?: string, activate?: boolean, forkSource?: IUntitledChatSession['forkSource'], options?: { readonly mode?: IUntitledChatSession['mode']; readonly devContainer?: boolean; readonly projectId?: string; }): IUntitledChatSession;
 	resolveNewSessionTarget(): Promise<{ readonly providerId: string; readonly workspace: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; }>;
 	restoreUntitledSession(session: IUntitledChatSession): void;
 	selectUntitledSession(untitledSessionId: string): void;
@@ -77,7 +77,7 @@ export interface ISessionsManagementService {
 	setUntitledSessionReasoningEffort(untitledSessionId: string, effort: NonNullable<IUntitledChatSession['reasoningEffortSelection']> | null): void;
 	setUntitledSessionAgent(untitledSessionId: string, agent: ChatAgent | undefined, taskCommand?: TaskSlashCommandName): void;
 	/** Updates an unsent Ash Chat's project membership independently of its execution workspace. */
-	setUntitledChatProject(untitledSessionId: string, projectId: string | undefined): boolean;
+	setUntitledSessionProject(untitledSessionId: string, projectId: string | undefined): boolean;
 	/** Resolves the draft's previous selection for an environment against its current provider. */
 	resolveUntitledSessionWorkspace(untitledSessionId: string, provider: ISessionsProvider, environmentId?: string): Promise<UntitledSessionWorkspace | undefined>;
 	setUntitledSessionWorkspace(untitledSessionId: string, workspace: SessionWorkspaceSelection | undefined, options?: { readonly devContainer?: boolean; readonly branchName?: string; readonly providerId?: string; readonly environment?: SessionEnvironmentSelection; readonly clearEnvironment?: boolean; readonly projectId?: string; }): void;
@@ -102,8 +102,8 @@ export interface ISessionsManagementService {
 	/** Ignore temporary activity when deciding whether to offer a disabled menu action. */
 	/** A host-owned directory picker, when the Session uses a provider filesystem. */
 	getDirectoryPicker?(sessionId: SessionId): (() => Promise<string | undefined>) | undefined;
-	readonly hasDefaultChatFolder?: boolean;
-	getPrivateChatFolder?(sessionId: SessionId): Promise<string | undefined>;
+	readonly hasDefaultSessionFolder?: boolean;
+	getPrivateSessionFolder?(sessionId: SessionId): Promise<string | undefined>;
 	canChangeDirectory?(sessionId: SessionId, options?: { readonly ignoreActivity?: true; }): boolean;
 	canClearDirectory?(sessionId: SessionId): boolean;
 	changeDirectory?(sessionId: SessionId, root: string | null, signal?: AbortSignal): Promise<void>;

@@ -54,7 +54,7 @@ Local project summaries carry membership identities and folder references. The s
 
 The Desktop Chat sidebar and Projects consume the conversation catalog contract owned by the Chat contribution. Sources supply opaque conversation and project identities, membership, paging state, and operations. The Desktop Chat sidebar shows pinned projects in Pinned and other active projects in Projects. Each project can expand to show its conversations. A conversation belongs to at most one project. Linking a local session or external conversation to another project transfers ownership atomically. Duplicating a project leaves its conversations in the original project. Pinning hides the conversation under its sidebar project until unpinned. Project details and counts keep the member throughout. A conversation with a known project links back to that project from its header. The views keep only their presentation state.
 
-The Projects sidebar and Chat sidebar share the Chat catalog model, conversation tree and profile collapse state. Chat, Code and Projects use the same list toolbar. Its expansion action controls the project rows in the Projects section of Chat and Code, or all active project rows in the Projects sidebar. The Projects filter menu sorts project headings. Activating a project heading selects its details and materials in the Projects editor.
+The Chat sidebar and `ProjectsEditor` share the Chat catalog. The sidebar toolbar expands and collapses project rows. Inside `ProjectsEditor`, `ProjectsList` displays searchable, sortable project cards. Selecting a card opens the project details and materials in the same editor.
 
 ### Catalog project ownership
 

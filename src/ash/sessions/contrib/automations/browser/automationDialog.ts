@@ -71,7 +71,7 @@ export class AutomationDialog extends Disposable {
 		super();
 		const document = parent.ownerDocument;
 		const initial = options.existing ?? options.initialValues;
-		const chat = initial?.target?.session.type === 'newChat' || options.sessionKind === 'chat';
+		const chat = initial?.target?.session.type === 'newChat' || options.sessionMode === 'chat';
 		this.form = h(document, 'form', { className: 'ash-automation-form' });
 		this.form.dataset.automationKind = chat ? 'chat' : 'code';
 		this.name = this.input(this.form, localize('automations.title', 'Title'));

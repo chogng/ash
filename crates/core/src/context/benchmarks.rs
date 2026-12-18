@@ -46,7 +46,7 @@ impl Fixture {
             .start_thread(
                 &crate::NoThreadWorktreeBinder,
                 StartThreadRequest {
-                    kind: ash_protocol::SessionKind::Code,
+                    access: ash_protocol::SessionAccess::Workspace,
                     execution_target: None,
                     branch_name: None,
                     worktree_start: None,

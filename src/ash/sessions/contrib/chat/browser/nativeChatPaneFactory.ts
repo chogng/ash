@@ -1,3 +1,4 @@
+import { SessionArtifacts } from '../../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ScopedSessionConversationPane } from '../../../browser/parts/scopedSessionConversationPane.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
@@ -32,6 +33,7 @@ export class NativeChatPaneFactory extends Disposable {
 			const inputs = scope.createInstance(ReplyChatInputFactory);
 			const pane = scope.createInstance<NativeChatWidget<AshChatModel>>(NativeChatWidget, container, panelId, model, createNewSession,
 				(inputContainer: HTMLElement, delegate: ChatInputDelegate) => inputs.createSessionInput(inputContainer, delegate, inputModel, owner));
+			owner.add(scope.createInstance(SessionArtifacts, pane, model));
 			return new ScopedSessionConversationPane(pane, owner, model);
 		} catch (error) { model?.dispose(); owner.dispose(); throw error; }
 	}

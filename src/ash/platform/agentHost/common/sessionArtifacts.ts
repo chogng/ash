@@ -14,6 +14,8 @@ export interface ISessionArtifact {
 	readonly id: string;
 	/** Owning chat; absence refers to the session's main chat. */
 	readonly chat?: string;
+	/** Response item that published this output, when known. */
+	readonly itemId?: string;
 	readonly type: SessionArtifactType;
 	readonly label: string;
 	/** Whether the chat produced the resource rather than recorded a reference. */
@@ -23,9 +25,4 @@ export interface ISessionArtifact {
 	readonly commitHash?: string;
 	readonly isGitHub?: boolean;
 	readonly origin?: ArtifactOrigin;
-}
-
-/** Native document creation publishes one Markdown document for a response. */
-export function agentHostResponseArtifactId(threadId: string, itemId: string): string {
-	return JSON.stringify([threadId, itemId, 'markdown']);
 }

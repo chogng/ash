@@ -658,7 +658,7 @@ fn test_environment(additional_root: PathBuf) -> AgentEnvironmentSnapshot {
 fn snapshot(turn_id: TurnId, items: Vec<ThreadItem>) -> ThreadSnapshot {
     ThreadSnapshot {
         recorded_at_floor: ash_history::Timestamp(0),
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         voice_transcripts: Vec::new(),
         execution_target: None,
         directory_configured: false,

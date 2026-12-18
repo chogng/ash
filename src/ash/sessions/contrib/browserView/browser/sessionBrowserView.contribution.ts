@@ -1,6 +1,5 @@
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { ChatBrowserView } from './chatBrowserView.js';
 import { SessionBrowserNetworkContribution } from './sessionBrowserNetwork.js';
 import { SessionBrowserViewController } from './sessionBrowserView.js';
 
@@ -10,6 +9,3 @@ registerWorkbenchContribution(SessionBrowserViewController.ID, WorkbenchPhase.Bl
 
 registerWorkbenchContribution(SessionBrowserNetworkContribution.ID, WorkbenchPhase.BlockRestore,
 	services => services.get(IInstantiationService).createInstance(SessionBrowserNetworkContribution));
-
-registerWorkbenchContribution(ChatBrowserView.ID, WorkbenchPhase.BlockRestore,
-	services => services.get(IInstantiationService).createInstance(ChatBrowserView));

@@ -697,7 +697,7 @@ test('Automations entry opens a Custom View and never registers a Panel in eithe
 		const created: string[] = [];
 		value.services.registerInstance(IAutomationDialogService, {
 			showAutomationDialog: async options => {
-				created.push(options.sessionKind ?? 'code');
+				created.push(options.sessionMode ?? 'code');
 				return undefined;
 			}
 		});

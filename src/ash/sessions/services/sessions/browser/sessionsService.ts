@@ -8,7 +8,7 @@ import { CommandsRegistry, ICommandService } from '../../../../platform/commands
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { SessionsNavigation } from '../../../../workbench/contrib/sessions/browser/sessionNavigation.js';
 import { chatDraftStorageKey, hasNewChatDraftState, hasPendingChatDraft, readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import { canOpenThreadInCode, type IUntitledChatSession, type ModelRef, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
+import { type IUntitledChatSession, type ModelRef, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { WELCOME_COMPLETE_KEY } from '../../../common/welcome.js';
@@ -65,14 +65,14 @@ export class SessionsService extends Disposable implements ISessionsService {
 	readonly onDidChange = this._onDidChange.event;
 
 	constructor(
-		private readonly storageMode: AgentWindowMode | undefined,
+		storageMode: AgentWindowMode | undefined,
 		@ISessionsManagementService sessionService: ISessionsManagementService,
 		@IStorageService private readonly storage: IStorageService,
 		@ICustomViewService private readonly customViews: ICustomViewService,
 		@ICommandService private readonly commands: ICommandService,
 	) {
 		// Validate persisted input before allocating subscriptions that a failed constructor cannot release.
-		const storedState = loadSessionGridState(storage, storageMode);
+		const storedState = loadSessionGridState(storage);
 		super();
 		this.sessionService = sessionService;
 		this.compactSelection.set(loadChatSelection(storage), undefined);
@@ -152,7 +152,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		if (reference?.kind === 'thread') {
 			const session = this.sessionService.getSession ? this.sessionService.getSession(reference.sessionId)
 				: this.sessionService.sessions.find(candidate => candidate.sessionId === reference.sessionId);
-			if (session?.kind === 'chat' && session.backendSessionId === undefined && session.status === 'active'
+			if (session && session.backendSessionId === undefined && session.status === 'active'
 				&& session.chats.some(chat => chat.threadId === reference.threadId && chat.status === 'active')) {
 				return { kind: 'session', active: { session, threadId: reference.threadId } };
 			}
@@ -173,9 +173,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 		if (this.getChatSelection()) return;
 		if (reference?.kind === 'draft') {
-			const stored = this.storedState?.drafts.find(draft => draft.untitledSessionId === reference.id && draft.kind === 'chat');
+			const stored = this.storedState?.drafts.find(draft => draft.untitledSessionId === reference.id && draft.mode === 'chat');
 			this.sessionService.restoreUntitledSession(stored ?? {
-				untitledSessionId: reference.id, title: '', kind: 'chat', providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
+				untitledSessionId: reference.id, title: '', mode: 'chat', providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
 				workspace: { type: 'current' }, model: reference.model, reasoningEffortSelection: reference.effort, agent: undefined,
 			});
 		} else {
@@ -189,7 +189,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 
 	private createChatDraft(model?: ModelRef, prepare?: (draftId: string) => void, recoverFrom?: ChatThreadSelection): void {
 		if (recoverFrom && this.chatSelection.get() !== recoverFrom) return;
-		const draft = this.sessionService.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { kind: 'chat' });
+		const draft = this.sessionService.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat' });
 		try {
 			if (model) this.sessionService.setUntitledSessionModel(draft.untitledSessionId, model);
 			if (recoverFrom?.effort) this.sessionService.setUntitledSessionReasoningEffort(draft.untitledSessionId, recoverFrom.effort);
@@ -311,7 +311,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 			preparedAt = performance.now();
 			if (this.isDisposed) throw canceled();
 			if (revision !== this._navigationRevision
-				|| !this.resolve({ kind: 'session', sessionId, threadId }, options?.reveal === 'code' || this.agentWindowMode.get() === 'code')) return;
+				|| !this.resolve({ kind: 'session', sessionId, threadId })) return;
 			const sideThread = sideBySide && this.slots.find(reference =>
 				reference.kind === 'session' && reference.sessionId === sessionId && reference.threadId !== threadId);
 			this.activate({ kind: 'session', sessionId, threadId, ...(sideThread ? { sideThread: true } : {}) }, sideBySide ? 'add' : 'open');
@@ -328,7 +328,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	async openUntitledSession(untitledSessionId: string, options?: IOpenSessionOptions): Promise<void> {
 		if (this.isDisposed) return;
 		if (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)
-			&& this.sessionService.untitledSessions.some(draft => draft.untitledSessionId === untitledSessionId && draft.kind === 'chat')) {
+			&& this.sessionService.untitledSessions.some(draft => draft.untitledSessionId === untitledSessionId && draft.mode === 'chat')) {
 			const current = this.chatSelection.get();
 			if (current?.kind !== 'draft' || current.id !== untitledSessionId) this.setChatSelection({ kind: 'draft', id: untitledSessionId });
 			await this.commands.executeCommand(SHOW_ASH_CHAT_COMMAND);
@@ -527,7 +527,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		if (!this.initialized) {
 			return;
 		}
-		saveSessionGridState(this.storage, this.slots.snapshot(), this.sessionService.untitledSessions, this.storageMode);
+		saveSessionGridState(this.storage, this.slots.snapshot(), this.sessionService.untitledSessions);
 	}
 
 	private materializedReference(reference: SessionsViewReference): SessionsViewReference {
@@ -591,7 +591,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 
 	private async openReference(reference: SessionsViewReference, options: IOpenSessionOptions | undefined): Promise<void> {
-		if (options?.reveal === 'code' && !this.resolve(reference, true)) return;
+		if (options?.reveal === 'code' && !this.resolve(reference)) return;
 		if (!this.isDisposed && this.activate(reference) && options?.reveal === 'code') {
 			await this.commands.executeCommand('sessions.open.code', 'conversation');
 		}
@@ -613,7 +613,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		else this.sessionService.selectUntitledSession(reference.untitledSessionId);
 	}
 
-	private resolve(reference: SessionsViewReference | undefined, requireCode = this.agentWindowMode.get() === 'code'): SessionsViewSelection | undefined {
+	private resolve(reference: SessionsViewReference | undefined): SessionsViewSelection | undefined {
 		if (!reference) return undefined;
 		if (reference.kind === 'untitled') {
 			const session = this.sessionService.untitledSessions.find(candidate => candidate.untitledSessionId === reference.untitledSessionId);
@@ -622,8 +622,6 @@ export class SessionsService extends Disposable implements ISessionsService {
 		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === reference.sessionId && candidate.status === 'active');
 		const thread = session?.chats.find(candidate => candidate.threadId === reference.threadId);
 		if (!session || !thread || thread.status !== 'active') return undefined;
-		// The Browser Agents window renders native Chat in the grid, including folderless Sessions.
-		if (requireCode && !canOpenThreadInCode(session, thread)) return undefined;
 		return { kind: 'session', active: { session, threadId: thread.threadId }, ...(reference.sideThread ? { sideThread: true } : {}) };
 	}
 }

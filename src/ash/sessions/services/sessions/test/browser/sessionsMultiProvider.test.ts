@@ -32,7 +32,7 @@ class Provider extends Disposable implements ISessionsProvider {
 	readonly onDidChangeCatalog = this.catalog.event;
 	readonly sessionChanges = this._register(new Emitter<{ readonly sessionId: string; readonly detailChanged: boolean; }>());
 	readonly onDidChangeSession = this.sessionChanges.event;
-	items: ISession[] = [{ sessionId: 'same', kind: 'code' as const, title: 'Same ID', status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'thread', status: 'active', origin: { type: 'root' } }], agentTree: [] }];
+	items: ISession[] = [{ sessionId: 'same', title: 'Same ID', status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'thread', status: 'active', origin: { type: 'root' } }], agentTree: [] }];
 	readonly calls: string[] = [];
 	pending: DeferredPromise<readonly ISession[]> | undefined;
 	listError: Error | undefined;
@@ -79,7 +79,7 @@ test('moving a task stays within Code sessions and skips unrelated providers', a
 	primary.items = [
 		{ ...source, chats: [{ ...source.chats[0]!, threadId: 'source' }, moving] },
 		{ ...source, sessionId: 'destination', chats: [{ ...source.chats[0]!, threadId: 'destination' }] },
-		{ ...source, kind: 'chat', sessionId: 'chat', chats: [{ ...moving, threadId: 'chat' }, { ...moving, threadId: 'chat-child' }] },
+		{ ...source, sessionId: 'chat', chats: [{ ...moving, threadId: 'chat' }, { ...moving, threadId: 'chat-child' }] },
 	];
 	using primaryRegistration = registry.registerProvider(primary);
 	using remoteRegistration = registry.registerProvider(remote);

@@ -357,7 +357,7 @@ test.describe('Localized Bots', () => {
 				await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
 				const sourceTitle = 'Review composer source';
 				const source = startFromSource ? (await client.request(APP_SERVER_METHODS['session/create'], {
-					commandId: 'review-composer-source', kind: 'code', title: sourceTitle, agent: { type: 'default' },
+					commandId: 'review-composer-source', access: 'workspace', title: sourceTitle, agent: { type: 'default' },
 					executionTarget: { type: 'local', root: testWorkspace.directory },
 				})).session : undefined;
 				if (source) {
@@ -800,7 +800,7 @@ test.describe('Localized Bots', () => {
 				advisor: { model, enabled: true, maxCalls: 3, maxOutputTokens: 2048 },
 			});
 			const created = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: 'bots-roles-source', kind: 'code', title: 'Bots fixture source', agent: { type: 'default' },
+				commandId: 'bots-roles-source', access: 'workspace', title: 'Bots fixture source', agent: { type: 'default' },
 				executionTarget: { type: 'local', root: testWorkspace.directory },
 			});
 			const sessionId = created.session.sessionId;
@@ -901,7 +901,7 @@ test.describe('Localized inline follow-ups', () => {
 		try {
 			await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: 'custom-bots-fixture', apiKey: 'isolated-bots-fixture-key' });
 			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: 'inline-follow-up-session', kind: 'code', title: 'Inline follow-up source', agent: { type: 'default' },
+				commandId: 'inline-follow-up-session', access: 'workspace', title: 'Inline follow-up source', agent: { type: 'default' },
 				executionTarget: { type: 'local', root: directory },
 			});
 			const threadId = session.threads[0]!.threadId;
@@ -1051,7 +1051,7 @@ test('Code Review opens its saved comparison and continues dedicated reviews in 
 	const { client } = connection;
 	try {
 		const created = await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: 'bots-fixture-session', kind: 'code', title: 'Code Review source', agent: { type: 'default' },
+			commandId: 'bots-fixture-session', access: 'workspace', title: 'Code Review source', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
 		const sessionId = created.session.sessionId;

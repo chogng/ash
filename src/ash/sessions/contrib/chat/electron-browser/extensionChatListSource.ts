@@ -81,7 +81,7 @@ class ExtensionChatSession extends Disposable {
 		const scope = this.provider.connection?.scope.read(reader) ?? catalog.sync?.scope;
 		// An import can replace a conversation with another one that reuses its ID.
 		const current = () => scope === (this.provider.connection?.scope.get() ?? this.provider.catalog.get().sync?.scope) && (!this.archive || this.provider.catalog.get() === catalog);
-		const selected = this.window.conversationBrowserContext.read(reader) === this.source ? this.selected.read(reader) : undefined;
+		const selected = this.window.conversationBrowserContext.read(reader)?.id === this.source ? this.selected.read(reader) : undefined;
 		const key = (kind: string, id: string) => JSON.stringify([this.source, scope, kind, id]);
 		return {
 			entries: this.provider.items.map(item => {
@@ -391,7 +391,7 @@ class ExtensionChatSession extends Disposable {
 			message: this.error ?? this.catalogError ?? localize('sessions.archive.snapshot', 'Imported history is a read-only copy.'),
 			action: !id || this.loading || this.error ? undefined : {
 				label: localize('sessions.archive.open', 'Open {0}', this.provider.title),
-				run: () => archive.open(id, () => this.generation === generation && this.window.conversationBrowserContext.get() === this.source),
+				run: () => archive.open(id, () => this.generation === generation && this.window.conversationBrowserContext.get()?.id === this.source),
 			},
 		};
 	}

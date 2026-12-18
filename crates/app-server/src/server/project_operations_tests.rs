@@ -558,7 +558,7 @@ impl Fixture {
     fn start_root(&self, command_id: &str) -> ash_core::ThreadSnapshot {
         self.server
             .start_thread(StartThreadRequest {
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 execution_target: None,
                 branch_name: None,
                 worktree_start: None,
@@ -771,7 +771,7 @@ fn project_context_follows_membership_without_reading_referenced_files() {
     let chat = fixture
         .server
         .start_thread(StartThreadRequest {
-            kind: ash_protocol::SessionKind::Chat,
+            access: ash_protocol::SessionAccess::Profile,
             execution_target: None,
             branch_name: None,
             worktree_start: None,

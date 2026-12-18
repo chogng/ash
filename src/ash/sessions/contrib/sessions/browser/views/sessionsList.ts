@@ -546,7 +546,7 @@ export class SessionsList extends DomWidget {
 
 	private async startLocalProjectChat(projectId: string): Promise<void> {
 		if (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
-			const draft = this.sessionService.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { kind: 'chat', projectId });
+			const draft = this.sessionService.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat', projectId });
 			await this.viewService.openUntitledSession(draft.untitledSessionId);
 		} else {
 			this.viewService.openNewSession('', { projectId, providerId: LOCAL_AGENT_HOST_PROVIDER_ID, workspace: { type: 'current' } });
@@ -1160,7 +1160,7 @@ export class SessionsList extends DomWidget {
 
 	private unlistedSessionId(selection: SessionsViewSelection | undefined): string | undefined {
 		const session = selection?.kind === 'session' ? selection.active.session : undefined;
-		return session?.kind === 'code' && session.status === 'active' && !this.listModel.isSessionListed(session)
+		return session && session.status === 'active' && !this.listModel.isSessionListed(session)
 			? session.sessionId : undefined;
 	}
 
@@ -1312,7 +1312,7 @@ export class SessionsList extends DomWidget {
 
 		const external = this.catalog?.snapshot.get();
 		const pendingArchives = this.sessionService.pendingArchives.get();
-		const catalog = getSessionsListEntries(this.catalog ? [] : this.sessionService.sessions.filter(session => session.kind === 'code' && !pendingArchives.has(session.sessionId)), this.listModel,
+		const catalog = getSessionsListEntries(this.catalog ? [] : this.sessionService.sessions.filter(session => !pendingArchives.has(session.sessionId)), this.listModel,
 			activeSelection?.kind === 'session' ? activeSelection.active.session.sessionId : undefined);
 		const groups = this.groups.getGroups().filter(group => group.kind !== 'comparison' || this.listModel.showComparisonGroups);
 		const sections = external?.sections ?? [];
@@ -1452,7 +1452,7 @@ export class SessionsList extends DomWidget {
 		// Only explicit forks need a draft row under their source conversation.
 		const nestedDrafts = new Map<string, HTMLElement[]>();
 		for (const session of this.catalog ? [] : this.sessionService.untitledSessions) {
-			if (session.kind === 'chat' || !session.forkSource) continue;
+			if (!session.forkSource) continue;
 			const selected = activeSelection?.kind === 'untitled' && activeSelection.session.untitledSessionId === session.untitledSessionId;
 			const item = itemFor(`untitled:${session.untitledSessionId}`, 'draft');
 			item.update(localize('sessions.list.draft', '{0} (draft)', session.title || localize('chat.sessions.new', 'New Session')), selected, () => this.openRow(options => this.viewService.openUntitledSession(session.untitledSessionId, options)));

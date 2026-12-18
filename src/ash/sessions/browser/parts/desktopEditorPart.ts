@@ -4,30 +4,22 @@ import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { IUriIdentityService } from '../../../platform/uriIdentity/common/uriIdentity.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
-import { IViewDescriptorService, WorkbenchViewRegistry } from '../../../workbench/common/views.js';
-import { ViewDescriptorService } from '../../../workbench/services/views/browser/viewDescriptorService.js';
-import { Direction } from '../../../base/browser/ui/grid/grid.js';
 import { computeScreenAwareSize, type IDimension } from '../../../base/browser/dom.js';
 import { MutableDisposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { Emitter } from '../../../base/common/event.js';
-import type { IResourceEditorInput, IEditorPane } from '../../../workbench/common/editor.js';
 import { SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import type { IEditorGroupView, IEditorGroupViewOptions } from '../../../workbench/browser/parts/editor/editor.js';
 import type { EditorGroupView } from '../../../workbench/browser/parts/editor/editorGroupView.js';
-import type { IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
-import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/services/editor/common/editorService.js';
-import { DesktopToolEditorPart } from './desktopToolEditorPart.js';
-import type { Part } from '../../../workbench/browser/part.js';
+import type { EditorPart, IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
+import { DesktopDetailPanelCoordinator, SESSIONS_FILES_CONTAINER_ID } from '../desktopDetailPanelCoordinator.js';
 import { DockedAuxiliaryBarController } from '../dockedAuxiliaryBarController.js';
-import { Menus } from '../menus.js';
-import { desktopEditorGroupOptions, EditorPart } from './editorPart.js';
+import { desktopEditorGroupOptions, MainEditorPart } from './editorPart.js';
 import { DesktopAuxiliaryBarPart } from './desktopAuxiliaryBarPart.js';
 import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
-import { COLLAB_CONTAINER_ID } from '../../../workbench/contrib/collab/common/collab.js';
 import { SessionsConfiguration, type SessionsDetailsPosition } from '../../common/configuration.js';
 
-export const SESSIONS_FILES_CONTAINER_ID = 'workbench.sessions.auxiliaryBar.filesContainer';
+export { SESSIONS_FILES_CONTAINER_ID };
 
 const DEFAULT_FILES_TREE_WIDTH = 300;
 const DEFAULT_FILES_TREE_HEIGHT = 240;
@@ -35,17 +27,21 @@ const MINIMUM_FILES_TREE_HEIGHT = 88;
 const MINIMUM_NARROW_EDITOR_WIDTH = 160;
 
 /** Owns the main editor groups and the geometry of their docked details. */
-export class DesktopMainEditorPart extends EditorPart {
-	private readonly auxiliary = this._register(new MutableDisposable<DesktopAuxiliaryBarPart>());
-	private inWorkingSet: (groupId: number) => boolean = () => true;
+export class DesktopMainEditorPart extends MainEditorPart {
+	private auxiliary: DesktopAuxiliaryBarPart | undefined;
+	private containsFileGroup: (id: number) => boolean = () => true;
 	private supportsFilesDetails: () => boolean = () => true;
-	private detailsDimension: IDimension = { width: 0, height: 0 };
+	private details: DesktopDetailPanelCoordinator | undefined;
+	private detailsHost: EditorPart | undefined = this;
+	private readonly detailsLayout = this._register(new MutableDisposable());
+	private propertiesContainer: string | undefined;
+	private productWidth: number | undefined;
+	private resizeProduct: ((width: number) => void) | undefined;
 	private detailsRequested = false;
 	private showEditors = true;
 	private hostVisible = true;
 	private preferredDetailsWidth: number;
 	private preferredDetailsHeight: number;
-	private dockedAuxiliaryBar: DockedAuxiliaryBarController | undefined;
 	private readonly detailsVisibility = this._register(new Emitter<void>());
 	public readonly onDidChangeDetailsVisibility = this.detailsVisibility.event;
 
@@ -67,10 +63,7 @@ export class DesktopMainEditorPart extends EditorPart {
 			if (event.affectsConfiguration(SessionsConfiguration.detailsPosition)) this.layoutDetails();
 		}));
 		storage.remove('sessions.code.filesGroup', StorageScope.WORKSPACE);
-		this._register(this.onDidLayout(dimension => {
-			this.detailsDimension = dimension;
-			this.layoutDetails();
-		}));
+		this._register(this.onDidLayout(() => this.layoutDetails()));
 		this._register(this.onDidChangeEditors(event => {
 			if (event.kind === 'groupChanged' && event.groupId !== this.pageGroupId && event.event.kind === 'activeEditorChanged') {
 				this.showEditors = this.fileGroups.some(group => !!group.activeInput);
@@ -81,40 +74,48 @@ export class DesktopMainEditorPart extends EditorPart {
 
 	/** Contributions and the editor layout use the same lazily created Part instance. */
 	public get auxiliaryBar(): DesktopAuxiliaryBarPart {
-		if (!this.auxiliary.value) {
-			const scope = this._register(this.services.createChild());
-			// Commands belong to the contribution once per realm, rather than to each retained Part instance.
-			const registry = this._register(new WorkbenchViewRegistry({ registerActions: false }));
-			const descriptors = this._register(scope.createInstance(ViewDescriptorService, {
-				registry, customizationsStorageKey: 'sessions.editorDetails.views',
+		if (!this.auxiliary) {
+			const container = this.domNode;
+			const part = this.services.createInstance(DesktopAuxiliaryBarPart, container);
+			this.auxiliary = part;
+			this.details = this._register(this.services.createInstance(DesktopDetailPanelCoordinator, part, {
+				setSize: (size: number, vertical: boolean) => this.resizeDetails(size, vertical),
+				commitSize: (size: number, vertical: boolean) => {
+					if (this.detailsHost === this || vertical) this.storage.store(vertical ? 'sessions.code.filesTreeHeight' : 'sessions.code.filesTreeWidth', size, StorageScope.PROFILE, StorageTarget.MACHINE);
+				},
+				resetSize: (vertical: boolean) => this.resizeDetails(vertical ? DEFAULT_FILES_TREE_HEIGHT : DEFAULT_FILES_TREE_WIDTH, vertical),
 			}));
-			scope.registerInstance(IViewDescriptorService, descriptors);
-			const container = this.domNode.ownerDocument.createElement('div');
-			container.className = 'ash-editor-details-host';
-			this.domNode.append(container);
-			this._register(toDisposable(() => container.remove()));
-			const context = this._register(this.services.get(IContextKeyService).createScoped(container));
-			scope.registerInstance(IContextKeyService, context);
-			const part = scope.createInstance(DesktopAuxiliaryBarPart, container, registry);
-			this.auxiliary.value = part;
-			this._register(part.onDidRequestClose(() => this.hideDetails()));
+			this._register(part);
+			if (this.detailsHost) this.details.attach(this.detailsHost, container);
 			this.layoutDetails();
 		}
-		return this.auxiliary.value;
+		return this.auxiliary;
 	}
 
-	private getDockedAuxiliaryBar(): DockedAuxiliaryBarController {
-		return this.dockedAuxiliaryBar ??= this._register(new DockedAuxiliaryBarController(this.domNode, {
-			// The local action row spans the dock even when the tabs move to the window title bar.
-			getTopInset: () => this.getTabsHeight(),
-			setEditorContentInsets: insets => this.setContentInsets(insets),
-			setEditorContentVisible: visible => this.setEditorContentVisible(visible),
-			setSize: (size, vertical) => this.resizeDetails(size, vertical),
-			commitSize: (size, vertical) => {
-				this.storage.store(vertical ? 'sessions.code.filesTreeHeight' : 'sessions.code.filesTreeWidth', size, StorageScope.PROFILE, StorageTarget.MACHINE);
-			},
-			resetSize: vertical => this.resizeDetails(vertical ? DEFAULT_FILES_TREE_HEIGHT : DEFAULT_FILES_TREE_WIDTH, vertical),
-		}));
+	public createWindowAuxiliaryBar(): DesktopAuxiliaryBarPart {
+		this.detailsHost = undefined;
+		return this.auxiliaryBar;
+	}
+
+	public setDetailsHost(host: EditorPart | undefined, home: HTMLElement, resize?: (width: number) => void): void {
+		this.detailsLayout.clear();
+		this.detailsHost = host;
+		this.resizeProduct = resize;
+		this.productWidth = undefined;
+		this.propertiesContainer = undefined;
+		this.details!.attach(host, home);
+		if (host && host !== this) this.detailsLayout.value = host.onDidLayout(() => this.layoutDetails());
+		this.layoutDetails();
+	}
+
+	public layoutProductDetails(width: number | undefined, containerId: string): void {
+		this.propertiesContainer = containerId;
+		this.productWidth = width;
+		this.layoutDetails();
+	}
+
+	public get dockedAuxiliaryBarSize(): IDimension {
+		return this.details?.size ?? { width: 0, height: 0 };
 	}
 
 	private readDetailsSize(vertical: boolean): number {
@@ -124,6 +125,10 @@ export class DesktopMainEditorPart extends EditorPart {
 	}
 
 	private resizeDetails(size: number, vertical: boolean): void {
+		if (!vertical && this.resizeProduct) {
+			this.resizeProduct(Math.max(DockedAuxiliaryBarController.MIN_WIDTH, size));
+			return;
+		}
 		if (vertical) this.preferredDetailsHeight = size;
 		else this.preferredDetailsWidth = size;
 		this.layoutDetails();
@@ -140,8 +145,7 @@ export class DesktopMainEditorPart extends EditorPart {
 		const group = this.activeGroup;
 		if (!this.supportsFilesDetails() || this.isGroupVisible(this.pageGroupId)
 			|| !this.fileGroups.includes(group) || !this.isGroupVisible(group.id)) return false;
-		return this.auxiliary.value?.activeCompositeId === COLLAB_CONTAINER_ID
-			|| (!!group.activeInput && group.activeInput.resource.scheme !== 'ash-session-changes');
+		return this.details?.collaboration === true || !!group.activeInput;
 	}
 
 	public get detailsVisible(): boolean {
@@ -150,23 +154,22 @@ export class DesktopMainEditorPart extends EditorPart {
 
 	public get isEditorVisible(): boolean { return this.showEditors; }
 	public get fileGroups(): readonly IEditorGroupView[] {
-		return this.groups.filter(group => this.inWorkingSet(group.id) && group.id !== this.pageGroupId);
+		return this.groups.filter(group => group.id !== this.pageGroupId && this.containsFileGroup(group.id));
 	}
 
-	public setGroupScope(contains: (groupId: number) => boolean, supportsFilesDetails: () => boolean): IDisposable {
-		this.inWorkingSet = contains;
+	public setGroupScope(contains: (groupId: number) => boolean, supportsFilesDetails: () => boolean = () => true): IDisposable {
+		this.containsFileGroup = contains;
 		this.supportsFilesDetails = supportsFilesDetails;
 		return toDisposable(() => {
-			this.inWorkingSet = () => true;
+			this.containsFileGroup = () => true;
 			this.supportsFilesDetails = () => true;
 		});
 	}
 
 	public showDetails(containerId?: string): void {
 		const changed = !this.detailsRequested || (containerId !== undefined && this.auxiliaryBar.activeCompositeId !== containerId);
-		const part = this.auxiliaryBar;
-		const composite = containerId ?? part.activeCompositeId ?? part.getCompositeIdToRestore();
-		if (composite) part.showComposite(composite);
+		const bar = this.auxiliaryBar;
+		this.details!.selectCodeContainer(containerId ?? bar.getCompositeIdToRestore());
 		this.detailsRequested = true;
 		this.showEditors = this.fileGroups.some(group => !!group.activeInput);
 		this.storage.store('sessions.code.filesVisible', true, StorageScope.PROFILE, StorageTarget.MACHINE);
@@ -199,39 +202,33 @@ export class DesktopMainEditorPart extends EditorPart {
 	}
 
 	private layoutDetails(): void {
-		// Working-set restoration temporarily detaches the entire group grid.
-		if (this.isDisposed || this.groups.length === 0) return;
-		const files = this.auxiliary.value;
-		if (files || this.dockedAuxiliaryBar) {
-			const minimumWidth = files?.minimumWidth ?? 0;
-			const minimumEditorWidth = Math.min(EDITOR_PART_MINIMUM_WIDTH, Math.max(MINIMUM_NARROW_EDITOR_WIDTH, this.detailsDimension.width - minimumWidth));
-			const position = files?.activeCompositeId === COLLAB_CONTAINER_ID ? 'right' : this.configuration.getValue<SessionsDetailsPosition>(SessionsConfiguration.detailsPosition);
-			const vertical = position === 'top' || position === 'bottom';
-			const preferredSize = vertical ? this.preferredDetailsHeight : this.preferredDetailsWidth;
-			this.getDockedAuxiliaryBar().layout(this.detailsDimension, {
-				part: files,
-				requestedSize: this.detailsVisible ? preferredSize : undefined,
-				minimumSize: vertical ? MINIMUM_FILES_TREE_HEIGHT : minimumWidth,
-				minimumEditorSize: vertical ? 120 : minimumEditorWidth,
-				position,
-				editorVisible: this.isEditorVisible && this.fileGroups.some(group => !!group.activeInput),
-				collapse: () => {
-					// A collapse gesture leaves the last saved width available when Files is reopened.
-					if (vertical) this.preferredDetailsHeight = this.readDetailsSize(true);
-					else this.preferredDetailsWidth = this.readDetailsSize(false);
-					this.hideDetails();
-					this.activeGroup.focus();
-				},
-			});
-		}
+		const host = this.detailsHost;
+		const bar = this.auxiliary;
+		if (this.isDisposed || !host || !bar || !this.details || !host.groups.length) return;
+		const code = host === this;
+		const position = code && this.details.collaboration ? 'right' : this.configuration.getValue<SessionsDetailsPosition>(SessionsConfiguration.detailsPosition);
+		const vertical = position === 'top' || position === 'bottom';
+		const minimumEditorWidth = Math.min(EDITOR_PART_MINIMUM_WIDTH, Math.max(MINIMUM_NARROW_EDITOR_WIDTH, host.contentDimension.width - bar.minimumWidth));
+		const visible = code ? this.detailsVisible : this.productWidth !== undefined && !host.domNode.hidden;
+		const preferred = vertical ? this.preferredDetailsHeight : this.productWidth ?? this.preferredDetailsWidth;
+		this.details.layout(host, {
+			requestedSize: visible ? preferred : undefined,
+			minimumSize: vertical ? MINIMUM_FILES_TREE_HEIGHT : bar.minimumWidth,
+			minimumEditorSize: vertical ? 120 : minimumEditorWidth,
+			position,
+			editorVisible: !code || (this.isEditorVisible && this.fileGroups.some(group => !!group.activeInput)),
+			hideWhenConstrained: !code,
+			collapse: code ? () => {
+				if (vertical) this.preferredDetailsHeight = this.readDetailsSize(true);
+				else this.preferredDetailsWidth = this.readDetailsSize(false);
+				this.hideDetails();
+				this.activeGroup.focus();
+			} : undefined,
+		}, this.propertiesContainer);
 	}
 
 	protected override getGroupInsets(group: IEditorGroupView): number {
 		return this.domNode.closest('.ash-desktop-editor-area') || group.id === this.pageGroupId ? 0 : computeScreenAwareSize(this.domNode.ownerDocument.defaultView!, 6);
-	}
-
-	protected override getFloatingBorderWidth(): number {
-		return this.domNode.closest('.ash-desktop-editor-area') ? 0 : super.getFloatingBorderWidth();
 	}
 
 	protected override getGroupViewOptions(): IEditorGroupViewOptions {
@@ -252,106 +249,5 @@ export class DesktopMainEditorPart extends EditorPart {
 		super.setVisible(visible);
 		this.hostVisible = visible;
 		this.layoutDetails();
-	}
-
-	public resolveDefaultGroup(input?: IResourceEditorInput) {
-		const groups = this.fileGroups;
-		const existing = input && groups.find(group => group.inputs.some(candidate => candidate.resource.toString() === input.resource.toString()));
-		return existing ?? groups.find(group => group === this.activeGroup) ?? groups[0]
-			?? this.insertGroup(this.activeGroup, Direction.Right).group;
-	}
-
-	public createRetainedGroup(): IEditorGroupView {
-		const group = this.insertGroup(this.activeGroup, Direction.Right).group;
-		this.setGroupVisible(group.id, false);
-		return group;
-	}
-
-	public override async openEditor(input: IResourceEditorInput, options: EditorOpenOptions = {}, target?: EditorOpenTarget): Promise<IEditorPane> {
-		// A first side open should reveal the tool's own group, even if its last active group is hidden.
-		if (target === undefined || (target === 'sideGroup' && (!this.isGroupVisible(this.activeGroup.id) || !this.activeGroup.inputs.length))) {
-			target = { groupId: this.resolveDefaultGroup(input).id };
-		}
-		if (typeof target === 'object' && !options.inactive) this.setGroupVisible(target.groupId, true);
-		return super.openEditor(input, options, target);
-	}
-}
-
-/** A retained tool group for product documents, independent of Code working sets. */
-export class DesktopProductEditorPart extends DesktopToolEditorPart {
-	private readonly productDock = this._register(new MutableDisposable());
-	private productDetails: { readonly part: Part; readonly home: HTMLElement; readonly resize: (width: number) => void; } | undefined;
-	private productDetailsWidth: number | undefined;
-	private dockedAuxiliaryBar: DockedAuxiliaryBarController | undefined;
-	private detailsDimension: IDimension = { width: 0, height: 0 };
-	private hostVisible = false;
-
-	protected override getGroupViewOptions(): IEditorGroupViewOptions {
-		return {
-			...desktopEditorGroupOptions,
-			hostLayoutActionsWithTabs: true,
-			menuIds: {
-				tabsBarAddTab: Menus.NewArtifact,
-				editorActions: Menus.SessionsEditorTitle,
-				headerLayout: Menus.EditorPartLayout,
-			},
-		};
-	}
-
-
-	public override layout(dimension: IDimension): void {
-		super.layout(dimension);
-		this.detailsDimension = dimension;
-		this.layoutDetails();
-	}
-
-	public override setVisible(visible: boolean): void {
-		super.setVisible(visible);
-		this.hostVisible = visible;
-		this.setEditorContentVisible(visible);
-		this.layoutDetails();
-	}
-
-	public setDockedAuxiliaryBar(details: typeof this.productDetails): void {
-		if (this.productDetails?.part === details?.part) return;
-		this.productDock.clear();
-		this.productDetails = details;
-		this.productDetailsWidth = undefined;
-		if (details) this.productDock.value = this.getDockedAuxiliaryBar().dock(details.part, details.home);
-		this.layoutDetails();
-	}
-
-	public layoutDockedAuxiliaryBar(width: number | undefined): void {
-		this.productDetailsWidth = width;
-		this.layoutDetails();
-	}
-
-	public get dockedAuxiliaryBarSize(): IDimension {
-		return this.dockedAuxiliaryBar?.size ?? { width: 0, height: 0 };
-	}
-
-	private getDockedAuxiliaryBar(): DockedAuxiliaryBarController {
-		return this.dockedAuxiliaryBar ??= this._register(new DockedAuxiliaryBarController(this.domNode, {
-			getTopInset: () => this.getTabsHeight(),
-			setEditorContentInsets: insets => this.setContentInsets(insets),
-			setEditorContentVisible: visible => this.setEditorContentVisible(visible && this.hostVisible),
-			setSize: width => this.productDetails?.resize(Math.max(DockedAuxiliaryBarController.MIN_WIDTH, width)),
-			commitSize: () => { /* The window owns the requested width. */ },
-			resetSize: () => this.productDetails?.resize(this.productDetails.part.preferredWidth ?? DockedAuxiliaryBarController.MIN_WIDTH),
-		}));
-	}
-
-	private layoutDetails(): void {
-		if (!this.dockedAuxiliaryBar || this.isDisposed) return;
-		const minimumWidth = DockedAuxiliaryBarController.MIN_WIDTH;
-		this.dockedAuxiliaryBar.layout(this.detailsDimension, {
-			part: this.productDetails?.part,
-			requestedSize: this.hostVisible ? this.productDetailsWidth : undefined,
-			minimumSize: minimumWidth,
-			minimumEditorSize: Math.min(EDITOR_PART_MINIMUM_WIDTH, Math.max(MINIMUM_NARROW_EDITOR_WIDTH, this.detailsDimension.width - minimumWidth)),
-			position: 'right',
-			editorVisible: true,
-			hideWhenConstrained: true,
-		});
 	}
 }

@@ -163,12 +163,6 @@
 	padding-inline-end: var(--ash-spacing-size80);
 }
 
-.ash-sessions-titlebar.has-editor-region:not(.ash-sessions-titlebar-code)
-	.ash-sessions-titlebar-session-content {
-	border-bottom: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-editorGroup-border));
-}
-
 .ash-sessions-titlebar-session-content {
 	display: flex;
 	flex: 1;

@@ -154,13 +154,10 @@ test('Both window hosts use one Workbench Sessions management chain', () => {
 	const taskModels = join(contributionRoot, 'tasks/common/tasks.ts');
 	const sessionGroups = join(sessionContribution, 'browser/sessionGroupsService.ts');
 	const sessionsListModel = join(sessionContribution, 'browser/sessionsListModelService.ts');
-	const workingSets = join(sessionsServicesRoot, 'editorWorkingSet/browser/sessionEditorWorkingSetService.ts');
-	const fileEditorContract = join(contributionRoot, 'files/common/files.ts');
 	const violations = productionTypeScriptFiles(sessionsServicesRoot).flatMap(file => localImportEdges(file)
 		.filter(({ target, typeOnly }) => target.startsWith(contributionRoot)
 			&& !publicSessionModules.has(target)
 			&& !(file === sessionsViewService && (target === sessionNavigation || target === closedItemHistory))
-			&& !(file === workingSets && target === fileEditorContract)
 			// App Tools shares data types without loading either contribution.
 			&& !(file === appToolsContract && typeOnly && (target === taskModels || target === sessionGroups || target === sessionsListModel)))
 		.map(({ target }) => `${sourceName(file)} -> ${sourceName(target)}`));

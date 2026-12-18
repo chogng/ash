@@ -102,12 +102,12 @@ class TestDesktopEditorPart extends DesktopMainEditorPart {
 
 test('opening Files creates one tab and reuses its owned AuxiliaryBarPart', async () => {
 	const { ViewPane } = await import('../../../workbench/browser/parts/views/viewPane.js');
-	const { ViewContainerLocation } = await import('../../../workbench/common/views.js');
+	const { IViewDescriptorService, ViewContainerLocation } = await import('../../../workbench/common/views.js');
 	const { SyncDescriptor } = await import('../../../platform/instantiation/common/descriptors.js');
 	const { ISessionFileSearchService } = await import('../../contrib/editor/browser/emptyFileEditorSearch.js');
 	using resources = new (await import('../../../base/common/lifecycle.js')).DisposableStore();
 	using services = registerTestComponentServices(createTestEditorServices(), browserEnvironment.window.document);
-	registerDesktopDetailsTestServices(resources, services);
+	const registry = registerDesktopDetailsTestServices(resources, services);
 	services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 	services.registerInstance(IOpenerService, { open: async () => false } as unknown as IOpenerService);
 	services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
@@ -124,9 +124,17 @@ test('opening Files creates one tab and reuses its owned AuxiliaryBarPart', asyn
 	const detailsStorage = services.get(IStorageService);
 	detailsStorage.store('workbench.auxiliarybar.activeViewContainer', 'window.properties', StorageScope.WORKSPACE,
 		(await import('../../../platform/storage/common/storage.js')).StorageTarget.MACHINE);
-	using registration = auxiliary.registerViewContainer({ id: SESSIONS_FILES_CONTAINER_ID, title: 'Details', location: ViewContainerLocation.AuxiliaryBar }, [
+	registry.registerStaticViewContainer({ id: SESSIONS_FILES_CONTAINER_ID, title: 'Details', location: ViewContainerLocation.AuxiliaryBar });
+	registry.registerStaticViews(SESSIONS_FILES_CONTAINER_ID, [
 		{ id: 'test.details.view', title: 'Details', ctorDescriptor: new SyncDescriptor(TestDetailsView) },
-	], async () => editor.openFiles());
+	]);
+	const { IPaneCompositePartService } = await import('../../../workbench/services/panecomposite/browser/panecomposite.js');
+	const { PaneCompositePartService } = await import('../../../workbench/browser/parts/paneCompositePartService.js');
+	services.registerInstance(IPaneCompositePartService, resources.add(new PaneCompositePartService(
+		new Map([[ViewContainerLocation.AuxiliaryBar, auxiliary]]),
+		{ showPart: () => assert.fail('Editor details must not reveal the outer grid leaf') } as unknown as import('../../../workbench/services/layout/browser/layoutService.js').IWorkbenchLayoutService,
+		services.get(IViewDescriptorService), services, { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback },
+	)));
 	assert.equal(created, 0);
 	const group = editor.activeGroup;
 	await editor.openFiles();
@@ -488,7 +496,7 @@ test('Browser and the empty group share the window split and inherit the previou
 		const resource = URI.parse('ash-browser:/fixture');
 		const browserPane = await editor.openEditor({ resource }, { pinned: true });
 		const browserGroup = editor.activeGroup;
-		const emptyGroup = editor.createRetainedGroup('files');
+		const emptyGroup = editor.filesPart.createHiddenGroup();
 		layout.showPart('editor');
 		const workspaceWidth = wide.width - layout.getPartSize('sidebar').width;
 		assert.equal(layout.getPartSize('editor').width, Math.round(workspaceWidth * 0.35));
@@ -1254,10 +1262,10 @@ test('Design keeps the editor primary beside Agent and preserves conversation wi
 });
 
 test('Sessions product page group survives legacy document group restoration', async () => {
-	const { EditorPart } = await import('../../browser/parts/editorPart.js');
+	const { MainEditorPart } = await import('../../browser/parts/editorPart.js');
 	const { createTestEditorServices } = await import('../../../workbench/test/common/testEditorServices.js');
 	using services = createTestEditorServices();
-	using editor = registerTestComponentServices(services).createInstance(EditorPart, browserEnvironment.window.document.body, {});
+	using editor = registerTestComponentServices(services).createInstance(MainEditorPart, browserEnvironment.window.document.body, {});
 	const pages = editor.groups.find(group => group.id === editor.pageGroupId)!;
 	await editor.applyWorkingSet({ id: 'legacy', activeGroupIndex: 1, groups: [1, 2].map(id => ({ id: 'editor-group-' + id, editors: [], activeEditorIndex: -1, size: 0.5 })) } as unknown as import('../../../workbench/services/editor/common/editorWorkingSet.js').EditorWorkingSet, { preserveGroups: [pages.id] });
 	assert.equal(editor.groups.find(group => group.id === pages.id), pages);
@@ -1277,10 +1285,10 @@ test('Sessions product page group survives legacy document group restoration', a
 });
 
 test('Sessions recreates its document host when the last document group closes', async () => {
-	const { EditorPart } = await import('../../browser/parts/editorPart.js');
+	const { MainEditorPart } = await import('../../browser/parts/editorPart.js');
 	const { createTestEditorServices } = await import('../../../workbench/test/common/testEditorServices.js');
 	using services = createTestEditorServices();
-	using editor = registerTestComponentServices(services).createInstance(EditorPart, browserEnvironment.window.document.body, {});
+	using editor = registerTestComponentServices(services).createInstance(MainEditorPart, browserEnvironment.window.document.body, {});
 	const pages = editor.groups.find(group => group.id === editor.pageGroupId)!;
 	const documents = editor.activeGroup;
 	await editor.removeGroup(documents);
@@ -1293,10 +1301,10 @@ test('Sessions recreates its document host when the last document group closes',
 });
 
 test('Sessions recreates a hidden document host without activating it over a product page', async () => {
-	const { EditorPart } = await import('../../browser/parts/editorPart.js');
+	const { MainEditorPart } = await import('../../browser/parts/editorPart.js');
 	const { createTestEditorServices } = await import('../../../workbench/test/common/testEditorServices.js');
 	using services = createTestEditorServices();
-	using editor = registerTestComponentServices(services).createInstance(EditorPart, browserEnvironment.window.document.body, {});
+	using editor = registerTestComponentServices(services).createInstance(MainEditorPart, browserEnvironment.window.document.body, {});
 	const documents = editor.activeGroup;
 	const pages = editor.groups.find(group => group.id === editor.pageGroupId)!;
 	editor.setGroupVisible(pages.id, true);
@@ -1412,7 +1420,7 @@ function registerAuxiliaryViewServices(services: import('../../../platform/insta
 	});
 }
 
-test('session working sets reuse live groups and preserve hidden entry geometry without crossing session scope', async () => {
+test('session working sets rebuild clean files and preserve live browser geometry without crossing session scope', async () => {
 	const { URI } = await import('../../../base/common/uri.js');
 	const { EditorPaneRegistry } = await import('../../../workbench/browser/editor.js');
 	const { EditorPane, EditorPaneMatch } = await import('../../../workbench/browser/parts/editor/editorPane.js');
@@ -1431,31 +1439,34 @@ test('session working sets reuse live groups and preserve hidden entry geometry 
 	using scope = editor.setGroupScope(id => editor.documentGroups.some(group => group.id === id));
 	const file = { resource: URI.file('/fixture/a.txt') };
 	await editor.openEditor(file, { pinned: true });
-	const first = editor.activeGroup, firstPane = first.activePane;
-	const savedA = editor.saveDocumentWorkingSet('session:a');
-	await editor.restoreDocumentWorkingSet('empty', 'session:b');
+	const first = editor.activeGroup;
+	const savedA = editor.saveWorkingSet('session:a');
+	await editor.applyWorkingSet('empty', { preserveFocus: true });
 	await editor.openEditor({ resource: URI.parse('ash-browser:/fixture/b') }, { pinned: true });
 	const second = editor.activeGroup, secondPane = second.activePane;
-	const savedB = editor.saveDocumentWorkingSet('session:b');
-	await editor.restoreDocumentWorkingSet(savedA, 'session:a');
-	assert.equal(editor.activeGroup, first);
-	assert.equal(first.activePane, firstPane);
-	assert.equal(editor.isGroupVisible(second.id), false);
+	const savedB = editor.saveWorkingSet('session:b');
+	await editor.applyWorkingSet(savedA, { preserveFocus: true });
+	assert.ok(!editor.groups.includes(first));
+	assert.equal(editor.activeGroup.activeInput?.resource.path, file.resource.path);
+	assert.ok(!editor.groups.includes(second));
 	editor.setDocumentGroupsVisible(false);
-	await editor.restoreDocumentWorkingSet(savedB, 'session:b');
+	await editor.applyWorkingSet(savedB, { preserveFocus: true });
 	assert.equal(editor.groups.some(group => editor.isGroupVisible(group.id)), false);
-	const hiddenSnapshot = editor.saveDocumentWorkingSet('session:b');
-	assert.deepEqual((hiddenSnapshot as import('../../browser/parts/editorParts.js').DesktopEditorWorkingSet).toolParts, (savedB as import('../../browser/parts/editorParts.js').DesktopEditorWorkingSet).toolParts);
+	const hiddenSnapshot = editor.saveWorkingSet('session:b');
+	assert.deepEqual(hiddenSnapshot.toolParts?.layout, savedB.toolParts?.layout);
+	assert.equal(hiddenSnapshot.toolParts?.parts.browser.layout?.type, savedB.toolParts?.parts.browser.layout?.type);
+	assert.deepEqual(hiddenSnapshot.groups.map(group => group.size), savedB.groups.map(group => group.size));
 	editor.setDocumentGroupsVisible(true);
-	assert.equal(editor.activeGroup, second);
-	assert.equal(second.activePane, secondPane);
-	assert.equal(editor.isGroupVisible(first.id), false);
+	assert.equal(editor.activeGroup.activeInput?.resource.path, '/fixture/b');
+	assert.notEqual(editor.activeGroup.activePane, secondPane);
+	const restoredBrowser = editor.activeGroup;
+	assert.ok(!editor.groups.includes(first));
 	const before = area.saveLayout();
 	editor.setDocumentGroupsVisible(false);
 	editor.setDocumentGroupsVisible(true);
 	assert.deepEqual(area.saveLayout(), before);
 	await editor.openEditor(file, { pinned: true });
 	assert.notEqual(editor.activeGroup, first, "opening a resource must not activate another session's cached group");
-	assert.notEqual(editor.activeGroup, second, 'Files uses its own group beside the retained Browser');
-	assert.equal(created, 3);
+	assert.notEqual(editor.activeGroup, restoredBrowser, 'Files uses its own group beside the restored Browser');
+	assert.equal(created, 5);
 });

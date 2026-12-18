@@ -12,7 +12,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { chatPillButtonClassName, chatPillsRowClassName } from '../../../../browser/chatPills.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import type { ISession, ThreadId } from '../../../../services/sessions/common/session.js';
+import { getChatSessionArtifacts, type ISession, type ThreadId } from '../../../../services/sessions/common/session.js';
 import type { ChatWidget } from '../../../chat/browser/widget/chatWidget.js';
 import { chatInputStackSlotClass, ChatInputStackSlot, setChatInputStackSlot } from '../../../chat/browser/widget/input/chatInputStack.js';
 import type { Event } from '../../../../../base/common/event.js';
@@ -86,10 +86,9 @@ export class SessionArtifacts extends Disposable {
 		const { session, threadId } = this.source;
 		const entries: ArtifactEntry[] = [];
 		if (this.host.visible && session && threadId) {
-			const mainThread = session.chats.find(chat => chat.origin.type === 'root')?.threadId;
-			for (const artifact of session.artifacts?.get() ?? []) {
+			for (const artifact of getChatSessionArtifacts(session, threadId)) {
 				const target = artifact.uri ?? artifact.link;
-				if (artifact.isArtifact && target && (artifact.chat ?? mainThread) === threadId) {
+				if (artifact.isArtifact && target) {
 					entries.push({ id: artifact.id, label: artifact.label, type: artifact.type, target });
 				}
 			}

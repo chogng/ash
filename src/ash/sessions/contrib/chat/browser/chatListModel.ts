@@ -5,7 +5,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { sessionCopyOperations, type ChatMenuEntry } from '../../../browser/agentSessionsModel.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { canOpenThreadInCode, isInlineFollowUp, type IChat, type ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { isInlineFollowUp, type IChat, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { sessionKey, type SessionGroupingContext } from '../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
 import { getSessionListStatus } from '../../../../workbench/contrib/sessions/browser/views/sessionsListHelpers.js';
 import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
@@ -319,7 +319,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 			const active = view.chatSelection.read(reader);
 			const selectedId = visible.read(reader) && active?.kind === 'thread' ? active.sessionId : undefined;
 			const selectedThread = selectedId && active?.kind === 'thread' ? active.threadId : undefined;
-			const sessions = catalog.read(reader).filter(session => session.kind === 'chat' && session.backendSessionId === undefined && session.status === 'active');
+			const sessions = catalog.read(reader).filter(session => session.backendSessionId === undefined && session.status === 'active');
 			const roots = new Map<string, IChat>();
 			const threads = new Map<string, { readonly session: ISession; readonly thread: IChat; readonly id: string; }>();
 			for (const session of sessions) {
@@ -411,7 +411,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 									run: () => open(signal, version.threadId, sidebarContainerId),
 								}))));
 						}
-						if (saved?.status === 'active' && codeThread && canOpenThreadInCode(saved, codeThread)) {
+						if (saved?.status === 'active' && codeThread?.status === 'active') {
 							navigation.push({
 								id: 'sessions.workspace.continueInCode',
 								label: localize({ bundle: 'ash.sessions', key: 'sessions.workspace.continueInCode' }, 'Continue in Code'),

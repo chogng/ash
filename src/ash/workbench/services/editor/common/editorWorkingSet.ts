@@ -97,6 +97,8 @@ export interface StartupEditorRestoration {
 export type StartupEditorViewState = (pane: IEditorPane, input: IResourceEditorInput) => void;
 
 export interface ApplyEditorWorkingSetOptions {
+	/** Allocate fresh IDs when a snapshot can overlap live groups in another Part. */
+	readonly allocateNewGroupIds?: boolean;
 	readonly preserveFocus?: boolean;
 	/** Session restoration omits empty groups before creating their Grid views. */
 	readonly excludeEmptyGroups?: boolean;

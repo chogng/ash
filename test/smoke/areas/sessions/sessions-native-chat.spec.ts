@@ -174,7 +174,7 @@ test.describe('Native Ash Chat lifecycle', () => {
 		const { client, close } = await connectProfile(electron, undefined, testWorkspace.directory, workbench.page);
 		try {
 			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: 'native-reply-queue', title: 'Native reply queue', kind: 'chat', executionTarget: null, agent: { type: 'default' },
+				commandId: 'native-reply-queue', title: 'Native reply queue', access: 'profile', executionTarget: null, agent: { type: 'default' },
 			});
 			const { sessionId } = session;
 			const { threadId } = session.threads[0];

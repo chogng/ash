@@ -249,7 +249,7 @@ impl ThreadStore for SqliteThreadStore {
     fn visit_model_usage(
         &self,
         range: std::ops::Range<u64>,
-        kind: Option<ash_protocol::SessionKind>,
+        access: Option<ash_protocol::SessionAccess>,
         visit: &mut dyn FnMut(ModelUsageEvent) -> Result<(), ThreadStoreError>,
     ) -> Result<(), ThreadStoreError> {
         let connection = self.catalog_connection()?;
@@ -259,19 +259,19 @@ impl ThreadStore for SqliteThreadStore {
                  WHERE completed_at_ms >= ?1 AND completed_at_ms < ?2
                  AND (?3 IS NULL OR EXISTS (
                     SELECT 1 FROM thread_catalog AS catalog WHERE catalog.thread_id = usage.thread_id
-                    AND json_extract(catalog.record_json, '$.kind') = ?3
+                    AND json_extract(catalog.record_json, '$.access') = ?3
                  ))",
             )
             .map_err(storage_error)?;
-        let kind = kind.map(|kind| match kind {
-            ash_protocol::SessionKind::Chat => "chat",
-            ash_protocol::SessionKind::Code => "code",
+        let access = access.map(|access| match access {
+            ash_protocol::SessionAccess::Profile => "profile",
+            ash_protocol::SessionAccess::Workspace => "workspace",
         });
         let mut rows = statement
             .query(params![
                 to_sql_integer(range.start).map_err(storage_error)?,
                 to_sql_integer(range.end).map_err(storage_error)?,
-                kind
+                access
             ])
             .map_err(storage_error)?;
         while let Some(row) = rows.next().map_err(storage_error)? {
@@ -710,9 +710,9 @@ impl ThreadStore for SqliteThreadStore {
         query: &ash_thread_store::SessionCatalogQuery,
     ) -> Result<ash_thread_store::SessionCatalogPage, ThreadStoreError> {
         let connection = self.catalog_connection()?;
-        let kind = query.kind.map(|kind| match kind {
-            ash_protocol::SessionKind::Chat => "chat",
-            ash_protocol::SessionKind::Code => "code",
+        let access = query.access.map(|access| match access {
+            ash_protocol::SessionAccess::Profile => "profile",
+            ash_protocol::SessionAccess::Workspace => "workspace",
         });
         // User text is data, including FTS operators and quotes. Match each term
         // as a literal prefix within one message, never across unrelated turns.
@@ -748,7 +748,7 @@ impl ThreadStore for SqliteThreadStore {
                 SELECT session_id, record_json, record_version, record_digest, status_changed_at_unix_ms
                 FROM session_catalog WHERE {LISTED_SESSION}
                 AND CASE WHEN json_valid(record_json) THEN
-                    (?1 IS NULL OR json_extract(record_json, '$.kind') = ?1)
+                    (?1 IS NULL OR json_extract(record_json, '$.access') = ?1)
                     AND (?2 IS NULL OR (json_extract(record_json, '$.status') = 'archived') = ?2)
                      AND (?6 IS NULL OR NOT EXISTS (
                          SELECT 1 FROM json_each(?6) AS term
@@ -779,7 +779,7 @@ impl ThreadStore for SqliteThreadStore {
         let rows = statement
             .query_map(
                 params![
-                    kind,
+                    access,
                     query.archived,
                     i64::from(query.limit.get()) + 1,
                     after.map(|key| key.0),
@@ -1465,21 +1465,7 @@ fn query_catalog(
 }
 
 fn decode_thread_catalog(json: &str) -> Result<ThreadCatalogRecord, serde_json::Error> {
-    serde_json::from_str(json).or_else(|error| {
-        // Recovery can write a new event while sibling catalog rows still use the old shape.
-        let mut value: serde_json::Value = serde_json::from_str(json)?;
-        let Some(fields) = value
-            .as_object_mut()
-            .filter(|fields| !fields.contains_key("kind"))
-        else {
-            return Err(error);
-        };
-        let kind = fields
-            .remove("surface")
-            .unwrap_or_else(|| serde_json::Value::String("code".into()));
-        fields.insert("kind".into(), kind);
-        serde_json::from_value(value)
-    })
+    serde_json::from_str(json)
 }
 
 fn write_catalog(

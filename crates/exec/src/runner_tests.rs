@@ -399,7 +399,7 @@ impl TestIds {
 
 fn session(ids: &TestIds) -> Session {
     Session {
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         source: None,
         session_id: ids.session_id.clone(),
         title: "test run".into(),

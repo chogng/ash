@@ -906,8 +906,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 }
                 let parent = self.read_session_thread_snapshot(&session_id, &parent_thread_id)?;
                 if parent.status != ThreadStatus::Active
-                    || !session
-                        .is_some_and(|session| session.kind == ash_protocol::SessionKind::Code)
+                    || !session.is_some_and(|session| {
+                        session.status == ash_protocol::SessionStatus::Active
+                    })
                 {
                     return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
                 }
@@ -1440,7 +1441,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     &mut input,
                     source_turn,
                     *command_interpretation,
-                    self.is_chat_session(&target.session_id)?,
+                    self.is_profile_session(&target.session_id)?,
                 )?;
                 let Some(turn) = self.replay_referenced_turn(
                     &branch,
@@ -1737,12 +1738,12 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         let source_turn = rewrite_source_turn(&source, &rewrite.before_turn_id)?;
         let mut normalized_input =
             self.normalize_input(Some(connection_id), &mutation.session_id, rewrite.input)?;
-        let is_chat = self.is_chat_session(&mutation.session_id)?;
+        let profile_access = self.is_profile_session(&mutation.session_id)?;
         let (mode, selection) = self.prepare_rewrite_request(
             &mut normalized_input,
             source_turn,
             rewrite.command_interpretation,
-            is_chat,
+            profile_access,
         )?;
         let rewound = self
             .context
@@ -1779,7 +1780,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             // Normalization releases host snapshot handles. Admit the captured input
             // directly so rewriting never tries to read those handles a second time.
             None => {
-                let (approval_mode, model_selection, reasoning_effort) = if is_chat {
+                let (approval_mode, model_selection, reasoning_effort) = if profile_access {
                     (
                         self.context.resolve_turn_approval_mode(
                             &mutation.session_id,
@@ -1841,13 +1842,13 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         })
     }
 
-    fn is_chat_session(&self, session_id: &ash_protocol::SessionId) -> Result<bool, RpcError> {
+    fn is_profile_session(&self, session_id: &ash_protocol::SessionId) -> Result<bool, RpcError> {
         Ok(self
             .context
             .agent_runtime()
             .read_session_catalog(session_id)
             .map_err(core_error)?
-            .is_some_and(|session| session.kind == ash_protocol::SessionKind::Chat))
+            .is_some_and(|session| session.access == ash_protocol::SessionAccess::Profile))
     }
 
     fn prepare_rewrite_request(
@@ -1855,7 +1856,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         input: &mut Vec<UserInput>,
         source: &TurnView,
         requested: Option<RewriteCommandInterpretation>,
-        is_chat: bool,
+        profile_access: bool,
     ) -> Result<(ash_protocol::TaskExecution, TurnInstructionSelection), RpcError> {
         use ash_protocol::CommandInterpretation::{Literal, Product};
         let interpretation = match requested {
@@ -1880,7 +1881,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             }
             Some(RewriteCommandInterpretation::Product) => Product,
             Some(RewriteCommandInterpretation::Literal) => Literal,
-            None if is_chat && resolve_task_command(input, Product).is_none() => Literal,
+            None if profile_access && resolve_task_command(input, Product).is_none() => Literal,
             None => Product,
         };
         self.prepare_coding_request(input, interpretation)

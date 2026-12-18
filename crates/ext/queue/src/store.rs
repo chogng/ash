@@ -184,7 +184,7 @@ impl QueueStore {
                     Ok(if row.get(0)? {
                         ReferenceReadScope::Profile
                     } else {
-                        ReferenceReadScope::CodeOnly
+                        ReferenceReadScope::Workspace
                     })
                 },
             )
@@ -206,7 +206,7 @@ impl QueueStore {
             id,
             expected_revision,
             edit,
-            ReferenceReadScope::CodeOnly,
+            ReferenceReadScope::Workspace,
         )
     }
 
@@ -357,7 +357,7 @@ impl QueueStore {
         // Replacements carry the editor's scope. Resuming or editing text can only
         // narrow the scope of retained references.
         if matches!(edit, crate::QueueEdit::Replace { .. })
-            || (matches!(scope, ReferenceReadScope::CodeOnly)
+            || (matches!(scope, ReferenceReadScope::Workspace)
                 && matches!(
                     edit,
                     crate::QueueEdit::Resume
@@ -407,7 +407,7 @@ impl QueueStore {
     }
 
     pub fn enqueue(&self, input: &QueueInput) -> Result<QueuedMessage, QueueError> {
-        self.enqueue_scoped(input, ReferenceReadScope::CodeOnly)
+        self.enqueue_scoped(input, ReferenceReadScope::Workspace)
     }
 
     pub fn enqueue_scoped(

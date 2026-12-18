@@ -58,7 +58,7 @@ test('Tunnel connects a real published Session through an HTTP forward, reconnec
 	try {
 		const grants = await seed.client.request(APP_SERVER_METHODS['config/directoryGrants/list'], {});
 		await seed.client.request(APP_SERVER_METHODS['config/directoryGrants/set'], { commandId: randomUUID(), expectedRevision: grants.revision, path: root, permissions: [...DEVELOPMENT_DIR_PERMISSIONS] });
-		const { session } = await test.step('Seed the published Session', () => seed.client.request(APP_SERVER_METHODS['session/create'], { commandId: randomUUID(), kind: 'code', title: 'Published Tunnel conversation', agent: { type: 'default' }, executionTarget: { type: 'local', root } }));
+		const { session } = await test.step('Seed the published Session', () => seed.client.request(APP_SERVER_METHODS['session/create'], { commandId: randomUUID(), access: 'workspace', title: 'Published Tunnel conversation', agent: { type: 'default' }, executionTarget: { type: 'local', root } }));
 		await seed.close();
 		await new Promise<void>(resolveListen => forward.listen(0, '127.0.0.1', resolveListen));
 		const endpoint = `http://127.0.0.1:${(forward.address() as { port: number; }).port}/`;

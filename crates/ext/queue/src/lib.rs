@@ -20,7 +20,7 @@ pub use contract::QueuedMessage;
 /// Session visibility of the caller that supplied the queued conversation references.
 #[derive(Clone, Copy)]
 pub enum ReferenceReadScope {
-    CodeOnly,
+    Workspace,
     Profile,
 }
 

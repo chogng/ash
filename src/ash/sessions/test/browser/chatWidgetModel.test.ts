@@ -35,13 +35,12 @@ import type { IAgentSkill, IPromptsService } from '../../../workbench/contrib/ch
 import type { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import type { INativeChatModelPreferencesService } from '../../contrib/chat/browser/nativeChatModelPreferencesService.js';
 import type { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { type ISession, type IUntitledChatSession, chatCreationKinds, isChatCreationKind, type ChatCreationKind } from '../../../workbench/services/sessions/common/session.js';
+import { type ISession, type IUntitledChatSession, getChatSessionArtifacts, chatCreationKinds, isChatCreationKind, type ChatCreationKind } from '../../../workbench/services/sessions/common/session.js';
 import { resolveChatContextAttachment, type ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import { URI } from '../../../base/common/uri.js';
 import { EXTERNAL_DOCUMENT_SCHEME, saveArtifactSessionBinding } from '../../common/artifactSessionBinding.js';
 import { SessionArtifactType, type ISessionArtifact } from '../../../platform/agentHost/common/sessionArtifacts.js';
-import { agentHostResponseArtifactId } from '../../../platform/agentHost/common/sessionArtifacts.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { getChatCreationContext } from '../../common/chatCreation.js';
 import { BotAgentRole, type RoleBot } from '../../../workbench/contrib/sessions/common/agentBot.js';
@@ -123,7 +122,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 		setModelVisible: async () => undefined,
 	};
 	const artifacts = observableValue<readonly ISessionArtifact[]>('session artifacts', []);
-	const session: ISession = { artifacts, sessionId: 'session', kind: 'code' as const, title: 'Session', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, nextApprovalMode: 'manual', chats: [{ threadId: 'A', origin: { type: 'root' }, status: 'active' }, { threadId: 'B', origin: { type: 'fork', parentThreadId: 'A', parentSequence: 1 }, status: 'active' }] };
+	const session: ISession = { artifacts, sessionId: 'session', title: 'Session', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, nextApprovalMode: 'manual', chats: [{ threadId: 'A', origin: { type: 'root' }, status: 'active' }, { threadId: 'B', origin: { type: 'fork', parentThreadId: 'A', parentSequence: 1 }, status: 'active' }] };
 	// Tests select a thread explicitly. An empty catalog keeps fork-version reads out of transcript tests.
 	const sessions = { onDidChange: Event.None, sessions: [], untitledSessions: [] } as unknown as ISessionsManagementService;
 	const selection = { kind: 'session' as const, active: { session, threadId: 'A' } };
@@ -340,7 +339,7 @@ test('context estimates coalesce submission snapshots and retire pending work wi
 function creationDraftFixture(kind: ChatCreationKind = 'docs') {
 	const f = fixture('Cowork');
 	f.model.dispose();
-	const draft: IUntitledChatSession = { untitledSessionId: 'creation-draft', kind: 'chat', title: 'New Chat', creationKind: kind, model: undefined, agent: undefined, workspace: { type: 'current' } };
+	const draft: IUntitledChatSession = { untitledSessionId: 'creation-draft', mode: 'chat', title: 'New Chat', creationKind: kind, model: undefined, agent: undefined, workspace: { type: 'current' } };
 	let drafts = [draft];
 	let backgroundSends = 0;
 	const materialized = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>('creation materialization', new Map());
@@ -408,7 +407,7 @@ test('Compact Ash Chat keeps project drafts ready and reuses catalog setup acros
 	f.models.listModelCatalog = () => { catalogReads++; return catalog.p; };
 	const execution: IAgentExecutionSettingsService = { ...f.execution, read: () => { approvalReads++; return f.execution.read(); } };
 	const entry: ModelCatalogEntry = { model: { provider: 'provider', model: 'chat' }, displayName: 'Chat', longContext: null };
-	const draft: IUntitledChatSession = { untitledSessionId: 'plain', kind: 'chat', title: '', workspace: { type: 'current' }, model: entry.model, agent: undefined };
+	const draft: IUntitledChatSession = { untitledSessionId: 'plain', mode: 'chat', title: '', workspace: { type: 'current' }, model: entry.model, agent: undefined };
 	class RetainedChat extends AshChatModel {
 		retarget(selection: ChatWidgetSelection): void { this.bindSelection(selection); }
 	}
@@ -742,8 +741,8 @@ test('Chat keeps the original artifact and shows the current workspace after swi
 	})); using resources = f.resources;
 	await f.model.initialize();
 	const uri = 'file:///old/plan.md';
-	f.artifacts.set([{ id: agentHostResponseArtifactId('A', 'document'), chat: 'A', type: SessionArtifactType.File, label: 'Plan', isArtifact: true, uri }]);
-	const session = { ...f.session, kind: 'chat' as const };
+	f.artifacts.set([{ id: 'plan', itemId: 'document', chat: 'A', type: SessionArtifactType.File, label: 'Plan', isArtifact: true, uri }]);
+	const session = f.session;
 	await f.model.selectThread({ session, threadId: 'A' });
 	assert.equal(f.model.items.at(-1)?.type, 'workspaceChange');
 	assert.equal(f.model.items.at(-1)?.text, '/workspace');
@@ -754,17 +753,22 @@ test('Chat keeps the original artifact and shows the current workspace after swi
 	assert.deepEqual(f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text), ['/old']);
 });
 
-test('Chat observes published response files through the session artifact contract', async () => {
-	const value = creationHistory();
-	const f = fixture('Cowork', async threadId => ({
+for (const mode of ['Code', 'Cowork'] as const) test(`${mode} observes multiple published files for one response`, async () => {
+	const value = creationHistory('completed', 'docs', [
+		{ type: 'agentMessage', itemId: 'document', turnId: 'shared-turn', text: 'Initial files', phase: 'commentary' },
+		{ type: 'agentMessage', itemId: 'updated', turnId: 'shared-turn', text: 'Updated file', phase: 'final_answer' },
+	]);
+	const f = fixture(mode, async threadId => ({
 		thread: { ...value.thread, threadId },
 		transcript: { ...value.transcript, threadId },
 		updates: [],
 	})); using resources = f.resources;
 	await f.model.initialize();
+	const session = f.session;
+	await f.model.selectThread({ session, threadId: 'A' });
 	assert.equal(f.model.items.some(item => item.files?.length), false);
 	const file: ISessionArtifact = {
-		id: agentHostResponseArtifactId('A', 'document'), chat: 'A',
+		id: 'plan', itemId: 'document', chat: 'A',
 		type: SessionArtifactType.File, label: 'Document', isArtifact: true, uri: 'file:///documents/plan.md',
 	};
 	f.artifacts.set([
@@ -775,15 +779,21 @@ test('Chat observes published response files through the session artifact contra
 	assert.equal(f.model.items.some(item => item.files?.length), false, 'References and other chats cannot become reply documents');
 	let notifications = 0;
 	using changed = f.model.onDidChange(() => notifications++);
-	f.artifacts.set([file]);
+	const script = { ...file, id: 'script', chat: undefined, label: 'Script', uri: 'file:///workspace/run.ts' };
+	const outputs = [{ ...file, isArtifact: false }, file, script, { ...script, id: 'duplicate' }, { ...script, id: 'updated', itemId: 'updated' }];
+	f.artifacts.set(outputs);
 	assert.equal(notifications, 1, 'Publication invalidates the retained transcript');
-	const card = f.model.items.find(item => item.files?.length)!;
+	assert.deepEqual(getChatSessionArtifacts(session, 'A'), [file, script]);
+	const cards = f.model.items.filter(item => item.files?.length);
+	assert.equal(cards.length, 2);
+	assert.deepEqual(cards[1].files, [{ resource: script.uri, label: script.label }]);
+	const card = cards[0];
 	assert.equal(card.feedbackSource?.itemId, 'document');
-	assert.deepEqual(card.files, [{ resource: file.uri, label: file.label }]);
+	assert.deepEqual(card.files, [{ resource: file.uri, label: file.label }, { resource: script.uri, label: script.label }]);
 	f.reconnect();
 	await f.model.pendingHistoryBinding;
-	assert.deepEqual(f.artifacts.get(), [file], 'History replay does not replace provider-owned artifacts');
-	await f.model.selectThread({ session: f.session, threadId: 'B' });
+	assert.deepEqual(f.artifacts.get(), outputs, 'History replay does not replace provider-owned artifacts');
+	await f.model.selectThread({ session, threadId: 'B' });
 	assert.equal(f.model.items.some(item => item.files?.length), false, 'A sibling conversation does not inherit the file');
 });
 
@@ -1533,7 +1543,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		await f.model.send('Acknowledged input');
 		assert.equal(f.starts.length, 1);
 		assert.equal(f.model.state, 'error');
-		assert.equal(f.model.error, 'Could not refresh this session: Error: Latest read failed');
+		assert.equal(f.model.error, `Could not refresh this ${kind === 'Cowork' ? 'chat' : 'session'}: Error: Latest read failed`);
 	});
 }
 
@@ -1543,7 +1553,7 @@ test('desktop Code can send without choosing a project when a private folder is 
 	IsSessionsWindowContext.bindTo(f.contextKeys).set(true);
 	const draft = { untitledSessionId: 'private', providerId: 'local-agent-host', title: 'New Chat', model: undefined, agent: undefined, workspace: { type: 'current' as const } };
 	const sessions = {
-		hasDefaultChatFolder: true, onDidChange: Event.None, untitledSessions: [draft],
+		hasDefaultSessionFolder: true, onDidChange: Event.None, untitledSessions: [draft],
 		materializeUntitledSession: async () => ({ session: f.session, threadId: 'A' }),
 		promoteUntitledSession: () => { },
 	} as unknown as ISessionsManagementService;

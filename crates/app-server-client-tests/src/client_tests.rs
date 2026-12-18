@@ -354,7 +354,7 @@ fn ephemeral_session_state_ignores_and_does_not_append_durable_history() {
     durable
         .create_session(SessionCreateParams {
             defer_catalog: false,
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             branch_name: None,
             worktree_start: None,
             environment_variables: None,
@@ -382,7 +382,7 @@ fn ephemeral_session_state_ignores_and_does_not_append_durable_history() {
     ephemeral
         .create_session(SessionCreateParams {
             defer_catalog: false,
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             branch_name: None,
             worktree_start: None,
             environment_variables: None,
@@ -482,7 +482,7 @@ fn in_process_client_uses_session_first_contract_and_canonical_updates() {
     let session = client
         .create_session(SessionCreateParams {
             defer_catalog: false,
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             branch_name: None,
             worktree_start: None,
             environment_variables: None,

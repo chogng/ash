@@ -48,7 +48,7 @@ function fixture() {
 		},
 	};
 	const session: ISession = {
-		sessionId: 'qualified-session', kind: 'code', title: 'Remote', status: 'active', nextApprovalMode: 'manual',
+		sessionId: 'qualified-session', title: 'Remote', status: 'active', nextApprovalMode: 'manual',
 		workspace: { authorityId: 'ssh+builder', root: '/source' },
 		chats: [
 			{ threadId: 'root', status: 'active', origin: { type: 'root' }, workspace: { authorityId: 'ssh+builder', root: '/root-worktree' } },

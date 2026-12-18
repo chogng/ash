@@ -36,7 +36,7 @@ export const desktopEditorGroupOptions: IEditorGroupViewOptions = {
 };
 
 /** Sessions keeps product pages alive independently of per-session document restoration. */
-export class EditorPart extends WorkbenchEditorPart {
+export class MainEditorPart extends WorkbenchEditorPart {
 	public readonly pageGroupId: number;
 	private readonly revealActiveEditor = this._register(new Emitter<void>());
 	public readonly onDidRevealActiveEditor = this.revealActiveEditor.event;
@@ -51,10 +51,9 @@ export class EditorPart extends WorkbenchEditorPart {
 	) {
 		super(container, options, instantiation, themeService, storageService, uriIdentity);
 		// The retained page group participates in the same window-local ID allocator.
-		const pages = this.insertGroup(this.activeGroup, Direction.Right, { lockIndicator: 'hidden' }).group;
+		const pages = this.createHiddenGroup({ lockIndicator: 'hidden' });
 		this.pageGroupId = pages.id;
 		pages.setLocked(true);
-		this.setGroupVisible(pages.id, false);
 		this._register(this.onDidChangeEditors(event => {
 			if (this.isDisposed || event.kind !== 'groupRemoved' || this.groups.length !== 1 || this.groups[0]!.id !== this.pageGroupId) { return; }
 			// Working-set restoration temporarily detaches every group. Recreate a document host only

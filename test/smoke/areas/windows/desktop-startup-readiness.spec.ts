@@ -101,7 +101,7 @@ test('Desktop startup readiness on Git and saved history', { tag: '@electron-app
 				const { session } = await connection.client.request(APP_SERVER_METHODS['session/create'], {
 					commandId: 'startup-readiness-history',
 					title: fixtureTitle,
-					kind: 'chat',
+					access: 'profile',
 					executionTarget: null,
 					agent: { type: 'default' },
 				});

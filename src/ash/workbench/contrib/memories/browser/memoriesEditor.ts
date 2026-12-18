@@ -428,7 +428,7 @@ class MemoriesEditor extends Disposable {
 				: localize('memories.chooseChatConversation', 'Choose a project chat')
 		});
 		for (const conversation of this.sessions.getConversations()) {
-			if (conversation.kind !== this.namespace || options.has(conversation.threadId)) { continue; }
+			if (conversation.memoryNamespace !== this.namespace || options.has(conversation.threadId)) { continue; }
 			options.set(conversation.threadId, { value: conversation.threadId, label: conversation.title });
 		}
 		this.context.setOptions([...options.values()]);

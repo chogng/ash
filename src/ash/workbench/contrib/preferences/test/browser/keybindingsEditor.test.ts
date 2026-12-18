@@ -56,7 +56,7 @@ const { EditorInput } = await import('../../../../common/editor/editorInput.js')
 const { emptyEditorServiceState } = await import('../../../../test/common/testEditorService.js');
 const { KeybindingsEditor } = await import('../../../../../workbench/contrib/preferences/browser/keybindingsEditor.js');
 const { CommandService } = await import('../../../../../workbench/services/commands/common/commandService.js');
-const { BrowserEditorService } = await import('../../../../../workbench/services/editor/browser/browserEditorService.js');
+const { EditorService } = await import('../../../../../workbench/services/editor/browser/editorService.js');
 const { BrowserKeyboardLayoutService } = await import('../../../../../workbench/services/keybinding/browser/keyboardLayoutService.js');
 const { WorkbenchKeybindingService } = await import('../../../../../workbench/services/keybinding/browser/keybindingService.js');
 const { IKeybindingEditingService } = await import('../../../../services/keybinding/common/keybindingEditing.js');
@@ -275,7 +275,7 @@ test('Keyboard Shortcuts reuses one modal and reconciles resource rows across ed
 		keybindingService: keybindings,
 		keyboardLayoutService: keyboardLayout,
 	}));
-	const editorService = new BrowserEditorService(editor);
+	const editorService = new EditorService(editor);
 	const preferences = disposables.add(new PreferencesService(editorService, editorServices.get(IFileTextModelService), resources.files, resources.profiles, editorServices, editorServices.get(IConfigurationService), editorServices.get(IWorkspaceContextService), editor));
 	await preferences.openSettings();
 	const modalHost = ownerDocument.querySelector<HTMLElement>('.ash-modal-editor-host');

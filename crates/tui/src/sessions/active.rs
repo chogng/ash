@@ -504,7 +504,7 @@ where
 {
     let session = client.create_session(SessionCreateParams {
         defer_catalog: false,
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         agent_id: None,
         agent: ash_protocol::AgentRoleSelection::Default,
         command_id: new_command_id("session"),

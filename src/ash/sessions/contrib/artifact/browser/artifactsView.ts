@@ -1,3 +1,7 @@
+import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
+import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
+import { IThemeService } from '../../../../platform/theme/common/themeService.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -8,7 +12,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
-import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, autorunWithStore } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -31,7 +35,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 
 type ArtifactFilter = 'all' | 'yours' | 'shared';
 
-const pages = new WeakMap<Element, ArtifactCatalogView>();
+const pages = new WeakMap<Element, ArtifactsView>();
 const artifactResultsIds = new IdGenerator('ash-artifacts-results-');
 
 class ArtifactToggleActionViewItem extends ButtonActionViewItem {
@@ -44,40 +48,42 @@ class ArtifactToggleActionViewItem extends ButtonActionViewItem {
 }
 
 /** The gallery stays in the navigation group while documents live in their own editor group. */
-export class ArtifactCatalogView extends Disposable {
-	public readonly domNode: HTMLElement;
-	public readonly titlebarContent = undefined;
+export class ArtifactsView extends EditorPane {
+	public static readonly ID = 'sessions.editor.artifactsHome';
+	public readonly id = ArtifactsView.ID;
+	public domNode!: HTMLElement;
 	private readonly catalogSources: readonly ArtifactCatalogSource[];
-	private readonly artifactsDomNode: HTMLElement;
+	private artifactsDomNode!: HTMLElement;
 	private readonly artifactCards = this._register(new DisposableStore());
 	private resultsDirty = true;
-	private readonly search: HTMLInputElement;
-	private readonly sortAction: Action;
+	private search!: HTMLInputElement;
+	private sortAction!: Action;
 	private readonly catalog: ArtifactCatalog;
-	private readonly filters: TabList<ArtifactFilter>;
-	private readonly tabs: readonly TabListItem<ArtifactFilter>[];
+	private filters!: TabList<ArtifactFilter>;
+	private tabs!: readonly TabListItem<ArtifactFilter>[];
 	private sort: ArtifactSort = 'modified';
 	private descending = true;
 	private owner: ArtifactOwner = 'anyone';
 	private kind: ArtifactCard['kind'] | 'any' = 'any';
 	private sortDropdown!: DropdownMenuActionViewItem;
 	private sortButton!: HTMLElement;
+	private readonly displayedPreviews = new Map<string, { content: Element; version: string | number | undefined; }>();
 	private readonly dateTimer = this._register(new IntervalTimer());
 	private dates: { element: HTMLTimeElement; timestamp: number | undefined; prefix: string; }[] = [];
 	private filter: ArtifactFilter = 'all';
-	private visible = false;
 	private returnToCard: string | undefined;
 
 	constructor(
-		ownerDocument: Document,
-		@IInstantiationService instantiation: IInstantiationService,
-		@IContextKeyService contextKeys: IContextKeyService,
-		@IAccessibleViewService accessibleViews: IAccessibleViewService,
+		@IThemeService themeService: IThemeService,
+		@IStorageService storageService: IStorageService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
+		@IAccessibleViewService private readonly accessibleViews: IAccessibleViewService,
 		@ICommandService private readonly commands: ICommandService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 	) {
-		super();
+		super(ArtifactsView.ID, themeService, storageService);
 		this.catalogSources = createArtifactCatalogSources(instantiation);
 		this._register(autorun(reader => {
 			for (const source of this.catalogSources) {
@@ -86,8 +92,15 @@ export class ArtifactCatalogView extends Disposable {
 			}
 		}));
 		this.catalog = this._register(instantiation.createInstance(ArtifactCatalog, this.catalogSources));
+	}
+
+	public override create(parent: HTMLElement): void {
+		super.create(parent);
+		const { ownerDocument } = parent;
+		const { instantiation, contextKeys, accessibleViews } = this;
 		const title = localize('sessions.artifacts.title', 'Artifacts');
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', tabindex: '-1', 'aria-label': title } });
+		parent.append(this.domNode);
 		pages.set(this.domNode, this);
 		this._register(contextKeys.createScoped(this.domNode)).createKey('sessionsArtifactsFocused', true);
 		const hint = accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.Artifacts);
@@ -251,19 +264,20 @@ export class ArtifactCatalogView extends Disposable {
 		const observer = new Observer(entries => {
 			if (visible.isDisposed) return;
 			for (const { target, isIntersecting } of entries) {
+				const card = covers.get(target)!;
+				const key = artifactCardId(card);
 				if (!isIntersecting) {
 					visible.deleteAndDispose(target);
+					this.displayedPreviews.delete(key);
+					target.replaceChildren();
 					continue;
 				}
-				const card = covers.get(target)!;
 				visible.set(target, autorunWithStore((reader, store) => {
-					card.previewVersion?.read(reader);
+					const version = card.previewVersion?.read(reader);
+					if (target.firstChild && this.displayedPreviews.get(key)?.version === version) return;
 					const controller = new AbortController();
-					store.add(toDisposable(() => {
-						controller.abort();
-						target.replaceChildren();
-					}));
-					void this.loadPreview(card, target, controller.signal);
+					store.add(toDisposable(() => controller.abort()));
+					void this.loadPreview(card, target, version, controller.signal);
 				}));
 			}
 		});
@@ -271,10 +285,18 @@ export class ArtifactCatalogView extends Disposable {
 		for (const cover of covers.keys()) observer.observe(cover);
 	}
 
-	private async loadPreview(card: ArtifactCard, cover: Element, signal: AbortSignal): Promise<void> {
+	private async loadPreview(card: ArtifactCard, cover: Element, version: string | number | undefined, signal: AbortSignal): Promise<void> {
 		try {
 			const content = await this.catalog.getPreview(card, cover.ownerDocument, signal);
-			if (content && !signal.aborted) cover.append(content);
+			if (signal.aborted) return;
+			const key = artifactCardId(card);
+			if (content) {
+				this.displayedPreviews.set(key, { content, version });
+				cover.replaceChildren(content);
+			} else {
+				this.displayedPreviews.delete(key);
+				cover.replaceChildren();
+			}
 		} catch {
 			// A missing or unsupported preview must not prevent opening the artifact.
 		}
@@ -287,7 +309,7 @@ export class ArtifactCatalogView extends Disposable {
 	}
 
 	private renderArtifacts(): void {
-		this.resultsDirty = !this.visible;
+		this.resultsDirty = !this.isVisible();
 		if (this.resultsDirty) return;
 		const focusedCard = this.artifactsDomNode.contains(this.domNode.ownerDocument.activeElement)
 			? (this.domNode.ownerDocument.activeElement as HTMLElement).closest<HTMLElement>('[data-artifact-id]')?.dataset.artifactId : undefined;
@@ -304,13 +326,23 @@ export class ArtifactCatalogView extends Disposable {
 			const error = source.error?.get();
 			if (error) this.artifactsDomNode.append(h(this.domNode.ownerDocument, 'p', { className: 'ash-artifacts-empty', attributes: { role: 'status' } }, error));
 		}
+		// Keep visible previews mounted through the next IntersectionObserver delivery.
+		const previous = new Map(this.displayedPreviews);
+		this.displayedPreviews.clear();
 		if (cards.length) {
 			const grid = h(this.domNode.ownerDocument, 'div', { className: 'ash-artifacts-work-grid' });
 			this.artifactsDomNode.append(grid);
 			const previews = new Map<Element, ArtifactCard>();
 			for (const card of cards) {
 				const cover = this.renderCard(card, grid);
-				if (card.createPreview) previews.set(cover, card);
+				if (!card.createPreview) continue;
+				const key = artifactCardId(card);
+				const preview = previous.get(key);
+				if (preview) {
+					cover.append(preview.content);
+					this.displayedPreviews.set(key, preview);
+				}
+				previews.set(cover, card);
 			}
 			this.observePreviews(previews);
 		} else {
@@ -365,13 +397,17 @@ export class ArtifactCatalogView extends Disposable {
 		return cover;
 	}
 
-	public static getFocused(element: HTMLElement): ArtifactCatalogView | undefined {
+	public static getFocused(element: HTMLElement): ArtifactsView | undefined {
 		const root = element.closest('.ash-artifacts');
 		return root ? pages.get(root) : undefined;
 	}
 
-	public setVisible(visible: boolean): void {
-		this.visible = visible;
+	// The gallery has one fixed input. Its filters and scroll position belong to the pane.
+	public override async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> { signal.throwIfAborted(); }
+	public override clearInput(): void { }
+
+	public override setVisible(visible: boolean): void {
+		super.setVisible(visible);
 		if (!visible) this.sortDropdown.hide();
 		this.dateTimer.cancel();
 		if (visible) {
@@ -380,11 +416,11 @@ export class ArtifactCatalogView extends Disposable {
 			this.dateTimer.cancelAndSet(() => this.updateDates(), 60_000);
 		}
 	}
-	public layout(dimension: IDimension): void {
+	public override layout(dimension: IDimension): void {
 		this.domNode.classList.toggle('narrow', dimension.width < 600);
 		this.domNode.classList.toggle('compact', dimension.width < 420);
 	}
-	public focus(): void {
+	public override focus(): void {
 		const key = this.returnToCard;
 		this.returnToCard = undefined;
 		const card = key ? Array.from(this.artifactsDomNode.querySelectorAll<HTMLElement>('[data-artifact-id]'))
@@ -396,5 +432,5 @@ export class ArtifactCatalogView extends Disposable {
 		const cards = this.filteredCards();
 		return [localize('sessions.artifacts.title', 'Artifacts'), ...chatCreationKinds.map(getArtifactTitle), ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
 	}
-	protected override disposeCore(): void { pages.delete(this.domNode); super.disposeCore(); this.domNode.remove(); }
+	protected override disposeCore(): void { pages.delete(this.domNode); super.disposeCore(); this.domNode?.remove(); }
 }

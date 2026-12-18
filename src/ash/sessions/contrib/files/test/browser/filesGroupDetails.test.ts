@@ -4,7 +4,7 @@ import { suite, test } from 'mocha';
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { createTestEditorServices } from '../../../../../workbench/test/common/testEditorServices.js';
-import { IEditorPartsService } from '../../../../../workbench/browser/parts/editor/editorParts.js';
+import { SessionsViewRegistry } from '../../../../common/views.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../workbench/common/contributions.js';
 import { DesktopMainEditorPart } from '../../../../browser/parts/desktopEditorPart.js';
 import '../../browser/files.contribution.js';
@@ -17,9 +17,8 @@ suite('Files Part Details contribution', () => {
 	test('registers Files as a normal view in the EditorPart-owned Auxiliary Bar', () => {
 		using resources = new DisposableStore();
 		using services = createTestEditorServices(undefined, undefined, browserEnvironment.window.document);
-		registerDesktopDetailsTestServices(resources, services);
+		registerDesktopDetailsTestServices(resources, services, SessionsViewRegistry);
 		using editor = services.createInstance(DesktopMainEditorPart, browserEnvironment.window.document.body, {});
-		services.registerInstance(IEditorPartsService, { mainPart: editor } as unknown as IEditorPartsService);
 		using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['sessions.contrib.filesView']);
 		host.advance(WorkbenchPhase.BlockStartup);
 		const auxiliary = editor.auxiliaryBar;
@@ -27,6 +26,6 @@ suite('Files Part Details contribution', () => {
 		assert.equal(auxiliary.getCompositeIdToRestore(), 'workbench.sessions.auxiliaryBar.filesContainer');
 		assert.deepEqual(editor.activeGroup.inputs, []);
 		host.dispose();
-		assert.equal(auxiliary.getCompositeIdToRestore(), undefined);
+		assert.equal(auxiliary.getCompositeIdToRestore(), 'workbench.sessions.auxiliaryBar.filesContainer');
 	});
 });

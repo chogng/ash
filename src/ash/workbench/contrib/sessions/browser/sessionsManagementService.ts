@@ -12,7 +12,7 @@ import { agentBotRole, agentRoleKey, chatAgentForRole, type AgentBot, type Proje
 import type { TeamMember } from '../../../services/teams/common/team.js';
 import { parseEnvFile } from '../../../../base/common/envfile.js';
 import { raceCancellationError, runWhenGlobalIdle } from '../../../../base/common/async.js';
-import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -377,7 +377,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const provider = this.creationProvider(workspace, providerId);
 		if (!workspace) {
 			const current = provider.currentWorkspace();
-			workspace = this.ensureChatFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && !forkSource
+			workspace = this.ensureSessionFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && !forkSource
 				&& (current.type === 'current' || current.type === 'local')
 				? { type: 'current' } : (activate && !forkSource ? this.recentWorkspaces?.getSelected(provider.id, current) : undefined) ?? current;
 		}
@@ -388,7 +388,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			model: undefined,
 			agent: undefined,
 			workspace,
-			...(options?.kind ? { kind: options.kind } : {}),
+			...(options?.mode ? { mode: options.mode } : {}),
 			...(options?.projectId ? { projectId: options.projectId } : {}),
 			...(title === undefined ? { automaticTitle: true } : {}),
 			...(forkSource ? { forkSource } : {}),
@@ -419,7 +419,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			let target = draft?.workspace ?? (source ? selectionFromResource(sessionWorkspaceUri(source)) : undefined);
 			const devContainer = draft?.devContainer === true || runtime?.providerId === 'ash.dev-containers';
 			let project: Project | undefined;
-			if (providerId === LOCAL_AGENT_HOST_PROVIDER_ID && (draft?.kind ?? session?.kind ?? 'code') === 'code') {
+			if (providerId === LOCAL_AGENT_HOST_PROVIDER_ID) {
 				if (draft?.projectId) {
 					project = await this.projects?.read(draft.projectId).catch(() => undefined);
 				} else if (session) {
@@ -427,7 +427,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				}
 			}
 			const projectId = project?.id ?? draft?.projectId;
-			if ((!projectId || project && !projectFolders(project).length && !project.primaryFolder) && this.ensureChatFolder && providerId === LOCAL_AGENT_HOST_PROVIDER_ID && !devContainer
+			if ((!projectId || project && !projectFolders(project).length && !project.primaryFolder) && this.ensureSessionFolder && providerId === LOCAL_AGENT_HOST_PROVIDER_ID && !devContainer
 				&& (!target || target.type === 'local' || target.type === 'current')) {
 				return { providerId, workspace: { type: 'current' }, projectId };
 			}
@@ -462,11 +462,11 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 
 	/** Only desktop Agent windows can allocate a local directory outside a project. */
-	ensureChatFolder?: (id: string) => Promise<string>;
+	ensureSessionFolder?: (id: string) => Promise<string>;
 
-	get hasDefaultChatFolder(): boolean { return !!this.ensureChatFolder; }
+	get hasDefaultSessionFolder(): boolean { return !!this.ensureSessionFolder; }
 
-	private chatFolderKey(id: SessionId): string {
+	private sessionFolderKey(id: SessionId): string {
 		return 'sessions.chatFolder.' + id;
 	}
 
@@ -586,9 +586,9 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
-	setUntitledChatProject(untitledSessionId: string, projectId: string | undefined): boolean {
+	setUntitledSessionProject(untitledSessionId: string, projectId: string | undefined): boolean {
 		const current = this._untitledSessions.find(draft => draft.untitledSessionId === untitledSessionId);
-		if (current?.kind !== 'chat' || current.forkSource || this.materializations.has(untitledSessionId) || this.materializedSessions.get().has(untitledSessionId)) return false;
+		if (!current || current.forkSource || this.materializations.has(untitledSessionId) || this.materializedSessions.get().has(untitledSessionId)) return false;
 		if (current.projectId !== projectId) {
 			this._untitledSessions = this._untitledSessions.map(draft => draft === current ? { ...draft, projectId } : draft);
 			this._onDidChange.fire();
@@ -666,7 +666,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.project.unavailable' }, 'This project is unavailable. Choose another project.'));
 				}
 				let coordinator: TeamMember | undefined;
-				if (project && project.defaultTeamId && session.kind !== 'chat' && !session.agent && !session.forkSource) {
+				if (project && project.defaultTeamId && !session.agent && !session.forkSource) {
 					const team = await this.teams?.read(project.defaultTeamId);
 					coordinator = team?.status === 'active' ? team.members.find(member => member.agentId === team.coordinatorId) : undefined;
 					const role = coordinator?.role;
@@ -697,7 +697,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				const localProject = project && session.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? project : undefined;
 				const folders = localProject ? projectFolders(localProject) : [];
 				const primaryFolder = localProject?.primaryFolder ?? folders[0];
-				const workspace = primaryFolder && (session.workspace.type === 'current' || session.kind === 'chat' && session.workspace.type === 'local')
+				const workspace = primaryFolder && session.workspace.type === 'current'
 					? selectionFromResource(primaryFolder) : session.workspace;
 				const additionalFolders = session.environment?.folders.filter(folder =>
 					!('root' in workspace) || workspace.type !== folder.type || workspace.root !== folder.root);
@@ -715,8 +715,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				const active = await this.createSession(session.title, workspace, agent, session.creationId ?? untitledSessionId, session.providerId, {
 					token: cancellation.token, devContainer: session.devContainer, branchName: session.branchName,
 					agentId: coordinator?.agentId,
-					additionalFolders, projectFiles, environmentVariables, automaticTitle: session.automaticTitle, kind: session.kind,
-					catalogOnly: session.kind === 'chat' ? true : undefined,
+					additionalFolders, projectFiles, environmentVariables, automaticTitle: session.automaticTitle,
+					catalogOnly: session.mode === 'chat' ? true : undefined,
 					deferCatalog: options?.deferCatalog,
 				}, session.forkSource);
 				if (project && !project.sessionIds.includes(active.session.sessionId)) {
@@ -769,7 +769,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		if (wasActive) this._activeUntitledSessionId = undefined;
 		this._sessions = [active.session, ...this._sessions.filter(session => session.sessionId !== active.session.sessionId)];
 		this.materializedSessions.set(new Map([...this.materializedSessions.get(), [untitledSessionId, { sessionId: active.session.sessionId, threadId: active.threadId, ...(nested ? { sideThread: true as const } : {}) }]]));
-		if (wasActive || active.session.kind !== 'chat' && !this._active && !this.activeUntitledSession) this._active = active;
+		if (wasActive || !this._active && !this.activeUntitledSession) this._active = active;
 		if (this.pendingCreations === 0) this.setState('ready');
 		else this._onDidChange.fire();
 	}
@@ -813,7 +813,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	async startNewSession(title = 'New Chat', background?: Parameters<ISessionsManagementService['startNewSession']>[1]): Promise<IActiveSessionThread> {
 		const revision = background ? undefined : ++this.selectionRevision;
-		const active = await this.createSession(title, background?.workspace ?? this.creationProvider().currentWorkspace(), background?.agent, background?.creationId ?? createUuid(), background?.providerId, background?.creation);
+		const provider = this.creationProvider(background?.workspace, background?.providerId);
+		const current = provider.currentWorkspace();
+		const workspace = background?.workspace ?? (this.ensureSessionFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && current.type === 'local' ? { type: 'current' } : current);
+		const active = await this.createSession(title, workspace, background?.agent, background?.creationId ?? createUuid(), background?.providerId, background?.creation);
 		this._sessions = [active.session, ...this._sessions.filter(session => session.sessionId !== active.session.sessionId)];
 		if (revision === this.selectionRevision) {
 			this._active = active;
@@ -835,11 +838,11 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		};
 	}
 
-	async getPrivateChatFolder(sessionId: SessionId): Promise<string | undefined> {
-		const key = this.chatFolderKey(sessionId);
+	async getPrivateSessionFolder(sessionId: SessionId): Promise<string | undefined> {
+		const key = this.sessionFolderKey(sessionId);
 		const saved = this.storage?.get(key, StorageScope.PROFILE);
 		if (saved) return saved;
-		const folder = await this.ensureChatFolder?.(sessionId);
+		const folder = await this.ensureSessionFolder?.(sessionId);
 		if (folder) this.storage?.store(key, folder, StorageScope.PROFILE, StorageTarget.MACHINE);
 		return folder;
 	}
@@ -867,6 +870,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		}
 		const provider = this.owner(sessionId);
 		const expectedRoot = this.byId.get(sessionId)?.workspace?.root;
+		if (root === null && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && this.ensureSessionFolder) {
+			root = await this.getPrivateSessionFolder(sessionId) ?? null;
+			if (root === expectedRoot) return;
+		}
 		await provider.changeDirectory!(parseSessionIdentity(sessionId, this.defaultProviderId).backendSessionId, root, createUuid(), signal, expectedRoot);
 		this.assertCurrentProvider(provider);
 		await this.refresh();
@@ -875,7 +882,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	getChatMoveDestinations(sessionId: SessionId, threadId: ThreadId): readonly ISession[] {
 		const source = this.byId.get(sessionId);
 		const thread = source?.chats.find(chat => chat.threadId === threadId);
-		if (!source || source.source || source.kind === 'chat' || source.status !== 'active' || !thread || threadId === sessionId
+		if (!source || source.source || source.status !== 'active' || !thread || threadId === sessionId
 			|| !source.chats.some(chat => chat.threadId === sessionId && chat.status === 'active')
 			|| thread.status !== 'active' || thread.origin.type !== 'root'
 			|| thread.executionStatus === 'queued' || thread.executionStatus === 'running' || thread.executionStatus === 'waiting'
@@ -887,7 +894,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const workspace = source.workspace;
 		if (workspace === undefined) return [];
 		return this._sessions.filter(session => session.sessionId !== sessionId && !session.source
-			&& session.status === 'active' && session.kind !== 'chat' && session.providerId === source.providerId
+			&& session.status === 'active' && session.providerId === source.providerId
 			&& session.chats.some(chat => chat.threadId === session.sessionId && chat.status === 'active')
 			&& (workspace === null ? session.workspace === null : session.workspace?.root === workspace.root
 				&& session.workspace.authorityId === workspace.authorityId
@@ -1020,11 +1027,14 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				created = await provider.forkChat(backendSession(source, this.defaultProviderId).sessionId,
 					parseSessionIdentity(forkSource.threadId, this.defaultProviderId).backendSessionId, title, creationId);
 			} else {
-				const folder = this.ensureChatFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && workspace.type === 'current'
-					? await this.ensureChatFolder(creationId) : undefined;
+				const folder = this.ensureSessionFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && workspace.type === 'current'
+					? await this.ensureSessionFolder(creationId) : undefined;
 				if (options?.token.isCancellationRequested) throw canceled();
-				created = await provider.create(title, folder ? { type: 'local', root: folder } : workspace, agent, creationId, options);
-				if (folder) this.storage?.store(this.chatFolderKey(created.session.sessionId), folder, StorageScope.PROFILE, StorageTarget.MACHINE);
+				created = await provider.create(title, folder ? { type: 'local', root: folder } : workspace, agent, creationId, {
+					token: CancellationToken.None, ...options,
+					access: this.ensureSessionFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID ? 'profile' : 'workspace',
+				});
+				if (folder) this.storage?.store(this.sessionFolderKey(created.session.sessionId), folder, StorageScope.PROFILE, StorageTarget.MACHINE);
 			}
 			this.assertCurrentProvider(provider);
 			const active = { session: this.project(created.session, provider), threadId: threadIdentity(provider.id, created.threadId, this.defaultProviderId) };
@@ -1325,7 +1335,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 
 	private removeSession(id: SessionId, reason: 'unlisted' | 'deleted'): void {
-		if (reason === 'deleted') this.storage?.remove(this.chatFolderKey(id), StorageScope.PROFILE);
+		if (reason === 'deleted') this.storage?.remove(this.sessionFolderKey(id), StorageScope.PROFILE);
 		this.removedFromGeneration.set(id, reason);
 		this.byId.delete(id);
 		this.snapshot = undefined;
@@ -1378,7 +1388,7 @@ function draftEnvironmentKey(providerId: string, environmentId: string | undefin
 
 function firstActiveThread(sessions: readonly ISession[]): IActiveSessionThread | undefined {
 	for (const session of sessions) {
-		if (session.status !== 'active' || session.kind === 'chat') continue;
+		if (session.status !== 'active') continue;
 		const thread = session.chats.find(candidate => candidate.status === 'active' && candidate.origin.type === 'root') ?? session.chats.find(candidate => candidate.status === 'active');
 		if (thread) return { session, threadId: thread.threadId };
 	}
@@ -1400,7 +1410,7 @@ function sameManagement(left: SessionManagementInfo | undefined, right: SessionM
 
 function sameSession(left: ISession | undefined, right: ISession | undefined): boolean {
 	if (!left || !right) return left === right;
-	if (left.title !== right.title || left.kind !== right.kind || left.status !== right.status || left.agentTree !== right.agentTree || left.chats.length !== right.chats.length) return false;
+	if (left.title !== right.title || left.status !== right.status || left.agentTree !== right.agentTree || left.chats.length !== right.chats.length) return false;
 	if (left.nextApprovalMode !== right.nextApprovalMode || !sameManagement(left.management, right.management) || !sameModel(left.model, right.model) || left.workspace?.authorityId !== right.workspace?.authorityId || left.workspace?.root !== right.workspace?.root) return false;
 	return left.chats.every((chat, index) => {
 		const next = right.chats[index];

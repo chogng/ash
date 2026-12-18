@@ -229,7 +229,7 @@ impl ExecConnection for ServerConnection {
         self.client
             .create_session(SessionCreateParams {
                 defer_catalog: false,
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 branch_name: None,
                 worktree_start: None,
                 environment_variables: None,

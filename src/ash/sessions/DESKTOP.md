@@ -6,7 +6,7 @@ The Agents window uses retained Workbench Parts. Session state and working-set r
 
 ## Code composition
 
-The window composes Sidebar, Conversation and a desktop editor area. Its outer Grid arranges tool panes, each with its own EditorPart. DesktopMainEditorPart owns a contextual DesktopAuxiliaryBarPart beside its Files groups, and Files contributes the Explorer view. Code hosts the shared terminal view in a docked bottom Panel. Product pages keep their independent Auxiliary Bar properties.
+The window composes Sidebar, Conversation and a desktop editor area. Its outer Grid arranges tool panes, each with its own EditorPart. DesktopMainEditorPart owns one DesktopAuxiliaryBarPart shared by Files, Changes, Collab and artifact properties. Code hosts the shared terminal view in a docked bottom Panel.
 
 | Surface                   | Owner                                           | Visibility behavior                                                                                                                 |
 | ------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,7 +41,7 @@ Environment shows the selected execution directory and available repository refe
 
 ## Session lifecycle
 
-SessionEditorWorkingSetService captures the outgoing editor working set. EditorParts reuses live groups when the user returns and routes file opens to the active set. Draft materialization transfers the binding to the created identity. Removing a Session releases the binding while retaining dirty documents and running tools.
+BaseLayoutController captures the outgoing editor working set. Workbench restores clean tabs from the snapshot and keeps editors that require confirmation open. EditorParts routes file opens to the active set. Draft materialization transfers the binding to the created identity. Removing a Session clears its snapshot. BrowserView handles the lifetime of background pages.
 
 Workspace selection changes Files content without replacing its Explorer View or group. No workspace displays an accessible empty message. A new draft follows the existing policy of adopting the current composition until it owns a saved working set. Multiple visible conversations continue to use SessionsPart's independent conversation grid.
 
@@ -51,4 +51,4 @@ Legacy Card trees are migration input only. Migration writes the owning editor w
 
 Layout and editor tests cover group transfer, maximization, cached session restoration, visibility and focus. Desktop scenarios exercise real shell retention, browser page identity, unsaved documents, native browser drop targets, keyboard resizing and mode restoration through Ash itself.
 
-DesktopWorkbenchLayout owns the outer Grid. EditorParts owns tool geometry and hides Code groups when an entry covers them. DesktopMainEditorPart hosts the Files Details view. Workbench EditorPart owns the group Grid and shared drag lifecycle. TerminalEditor and BrowserView own their live models.
+DesktopWorkbenchLayout owns the outer Grid. EditorParts owns tool geometry and hides Code groups when an entry covers them. DesktopDetailPanelCoordinator selects the active editor’s detail view. Workbench EditorPart owns the group Grid and shared drag lifecycle. TerminalEditor and BrowserView own their live models.

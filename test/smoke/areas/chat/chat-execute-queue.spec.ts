@@ -36,7 +36,7 @@ test('Agents Code reorders durable queued messages with the keyboard and by drag
 		});
 		await client.request(methods['provider/apiKey/set'], { connection: model.provider, apiKey: 'isolated-queue-key' });
 		const { session } = await client.request(methods['session/create'], {
-			commandId: 'reorder-queue-session', kind: 'code', title: 'Reorder queue fixture', agent: { type: 'default' },
+			commandId: 'reorder-queue-session', access: 'workspace', title: 'Reorder queue fixture', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
 		const sessionId = session.sessionId;
@@ -117,7 +117,7 @@ test('Agents Code sends Auto through the App Server and records the default fall
 		const configured = await client.request(methods['config/read'], {});
 		await client.request(methods['config/update'], { commandId: 'auto-routing-default', expectedRevision: configured.revision, model });
 		const created = await client.request(methods['session/create'], {
-			commandId: 'auto-routing-session', kind: 'code', title: 'Auto routing conversation', agent: { type: 'default' },
+			commandId: 'auto-routing-session', access: 'workspace', title: 'Auto routing conversation', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory }
 		});
 		const { sessionId, threads: [{ threadId }] } = created.session;
@@ -191,7 +191,7 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 			await client.request(methods['provider/apiKey/set'], { connection: provider, apiKey: 'isolated-execution-key' });
 			const configured = await client.request(methods['config/read'], {});
 			await client.request(methods['config/update'], { commandId: 'execution-default-model', expectedRevision: configured.revision, model });
-			const created = await client.request(methods['session/create'], { commandId: 'execution-session', kind: 'code', title: 'Execution queue conversation', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
+			const created = await client.request(methods['session/create'], { commandId: 'execution-session', access: 'workspace', title: 'Execution queue conversation', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
 			const sessionId = created.session.sessionId;
 			const threadId = created.session.threads[0].threadId;
 			const read = async () => (await client.request(methods['session/thread/read'], { sessionId, threadId })).thread;

@@ -59,7 +59,7 @@ class ProjectChatFixture extends Disposable {
 		super();
 		const active: IActiveSessionThread = {
 			session: {
-				sessionId: 'session', kind: 'chat' as const,
+				sessionId: 'session',
 				title: 'New Chat',
 				status: 'active',
 				nextApprovalMode: 'manual',
@@ -182,7 +182,7 @@ class ProjectChatFixture extends Disposable {
 			currentWorkspace: () => ({ type: 'current' }),
 			create: async (_title, workspace, _agent, creationId, options) => {
 				assert.deepEqual(workspace, { type: 'current' });
-				assert.equal(options?.kind, 'chat');
+				assert.equal(options?.catalogOnly, true);
 				this.creationIds.push(creationId);
 				if (this.creationIds.length === 1) this.calls.push('create');
 				return active;
@@ -191,7 +191,7 @@ class ProjectChatFixture extends Disposable {
 		this._register(providers.registerProvider(provider as ISessionsProvider));
 		const management = this._register(new SessionsManagementService('local', providers, undefined, undefined, undefined, projects));
 		this.services.registerInstance(ISessionsManagementService, management);
-		const draft = management.createUntitledSession(undefined, { type: 'current' }, 'local', false, undefined, { kind: 'chat', projectId: this.project.id });
+		const draft = management.createUntitledSession(undefined, { type: 'current' }, 'local', false, undefined, { mode: 'chat', projectId: this.project.id });
 		management.setUntitledSessionModel(draft.untitledSessionId, this.preferredModel);
 		this.services.registerInstance(ISessionsService, {} as ISessionsService);
 		this.services.registerInstance(ICommandService, {} as ICommandService);

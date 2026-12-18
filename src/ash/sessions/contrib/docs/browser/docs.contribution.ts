@@ -137,7 +137,7 @@ registerAction2(class ConnectLocalDocx extends Action2 {
 		if (!existing) {
 			const { session, threadId } = await sessions.startNewSession(title, {
 				workspace: { type: 'current' }, providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
-				creation: { kind: 'chat', catalogOnly: true, token: CancellationToken.None },
+				creation: { catalogOnly: true, token: CancellationToken.None },
 			});
 			await saveArtifactSessionBinding(storage, { resource, kind: 'docs', sessionId: session.sessionId, threadId });
 		}

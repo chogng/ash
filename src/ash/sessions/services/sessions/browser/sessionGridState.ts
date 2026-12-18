@@ -6,7 +6,6 @@ import { type IUntitledChatSession, type SessionEnvironmentSelection, isChatCrea
 import { isTaskSlashCommandName } from '../../../../workbench/services/chat/common/chatService.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { visibilityKey, type SessionsViewReference } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { agentWindowStateKey, type AgentWindowMode } from '../../agentWindow/common/agentWindowService.js';
 
 const storageKey = 'sessions.viewState';
 const chatSelectionKey = 'sessions.chat.ashSelection';
@@ -33,30 +32,21 @@ export function saveChatSelection(storage: IStorageService, selection: StoredCha
 	storage.store(chatSelectionKey, JSON.stringify(selection), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }
 
-export function loadSessionGridState(storage: IStorageService, mode?: AgentWindowMode): ISessionGridState | undefined {
-	const saved = storage.get(agentWindowStateKey(storageKey, mode), StorageScope.WORKSPACE);
-	const raw = saved ?? storage.get(storageKey, StorageScope.WORKSPACE);
-	if (raw === undefined) {
-		return undefined;
-	}
-	const preferCode = mode === 'code' || storage.get('sessions.activityBar.activePage', StorageScope.WORKSPACE) === 'code';
-	const restored = parseStoredSessionsViewState(JSON.parse(raw), preferCode);
-	if (saved !== undefined || !mode) return restored;
-	const selection = loadChatSelection(storage);
-	const compactDraftId = selection?.kind === 'draft' ? selection.id : undefined;
-	if (mode === 'chat') return { ...restored, drafts: restored.drafts.filter(draft => draft.untitledSessionId === compactDraftId), visible: [], active: -1 };
-	const visible = restored.visible.filter(reference => reference.kind === 'session' || reference.session.untitledSessionId !== compactDraftId);
-	const active = visible.indexOf(restored.visible[restored.active]!);
-	return { ...restored, drafts: restored.drafts.filter(draft => draft.untitledSessionId !== compactDraftId), visible, active: active < 0 && visible.length ? 0 : active };
+export function loadSessionGridState(storage: IStorageService): ISessionGridState | undefined {
+	const raw = storage.get(storageKey, StorageScope.WORKSPACE);
+	if (raw === undefined) return undefined;
+	const state: unknown = JSON.parse(raw);
+	if (!isRecord(state) || state.version !== 2) return undefined;
+	return parseStoredSessionsViewState(state);
 }
 
-export function saveSessionGridState(storage: IStorageService, snapshot: { readonly references: readonly SessionsViewReference[]; readonly active: number; }, drafts: readonly IUntitledChatSession[], mode?: AgentWindowMode): void {
+export function saveSessionGridState(storage: IStorageService, snapshot: { readonly references: readonly SessionsViewReference[]; readonly active: number; }, drafts: readonly IUntitledChatSession[]): void {
 	const visible = snapshot.references.map(reference => reference.kind === 'session' ? reference : {
 		kind: 'untitled' as const,
 		session: drafts.find(draft => draft.untitledSessionId === reference.untitledSessionId)!,
 	});
 	const state: ISessionGridState = { version: 2, drafts, visible, active: snapshot.active };
-	storage.store(agentWindowStateKey(storageKey, mode), JSON.stringify(state), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	storage.store(storageKey, JSON.stringify(state), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }
 
 type StoredSessionsViewReference = Extract<SessionsViewReference, { kind: 'session'; }> | { readonly kind: 'untitled'; readonly session: IUntitledChatSession; };
@@ -75,90 +65,62 @@ export function storedReference(reference: StoredSessionsViewReference): Session
 	return reference.kind === 'session' ? reference : { kind: 'untitled', untitledSessionId: reference.session.untitledSessionId };
 }
 
-function parseStoredSessionsViewState(value: unknown, preferCode: boolean): ISessionGridState {
-	if (!isRecord(value) || (value.version !== 1 && value.version !== 2)) { throw new TypeError('Invalid stored Sessions view state'); }
-	let states: unknown[];
-	if (value.version === 1) {
-		if (!isRecord(value.pages)) { throw new TypeError('Invalid stored Sessions view state'); }
-		states = preferCode ? [value.pages.code, value.pages.chat] : [value.pages.chat, value.pages.code];
-	} else {
-		states = [value];
+function parseStoredSessionsViewState(state: Record<string, unknown>): ISessionGridState {
+	if (!Array.isArray(state.visible) || !Number.isInteger(state.active)
+		|| (state.visible.length === 0 ? state.active !== -1 : (state.active as number) < 0 || (state.active as number) >= state.visible.length)) {
+		throw new TypeError('Invalid stored Sessions selection');
 	}
-	for (const state of states) {
-		if (!isRecord(state) || !Array.isArray(state.visible) || !Number.isInteger(state.active)
-			|| (state.visible.length === 0 ? state.active !== -1 : (state.active as number) < 0 || (state.active as number) >= state.visible.length)) {
-			throw new TypeError('Invalid stored Sessions selection');
-		}
-		const keys = new Set<string>();
-		for (const reference of state.visible) {
-			if (!isRecord(reference)) {
-				throw new TypeError('Invalid stored Sessions reference');
-			}
-			if (reference.kind === 'session') {
-				if (!nonEmptyString(reference.sessionId) || !nonEmptyString(reference.threadId) || reference.sideThread !== undefined && reference.sideThread !== true) {
-					throw new TypeError('Invalid stored Session identity');
-				}
-			} else if (reference.kind === 'untitled') {
-				const session = readUntitledSession(reference.session);
-				if (!session) {
-					throw new TypeError('Invalid stored untitled Session');
-				}
-				reference.session = session;
-			} else {
-				throw new TypeError('Invalid stored Sessions reference kind');
-			}
-			const key = visibilityKey(storedReference(reference as unknown as StoredSessionsViewReference))!;
-			if (keys.has(key)) {
-				throw new TypeError('Duplicate stored Sessions slot');
-			}
-			keys.add(key);
-		}
-	}
-	const selections = states as StoredSessionsSelection[];
-	const drafts = [...new Map(selections.flatMap(state => state.visible.flatMap(reference => reference.kind === 'untitled' ? [[reference.session.untitledSessionId, reference.session] as const] : []))).values()];
-	if (value.version === 2) {
-		if (!Array.isArray(value.drafts)) throw new TypeError('Invalid stored Sessions drafts');
-		const restored = value.drafts.map(value => {
-			const draft = readUntitledSession(value);
-			if (!draft) throw new TypeError('Invalid stored Sessions drafts');
-			return draft;
-		});
-		if (new Set(restored.map(draft => draft.untitledSessionId)).size !== restored.length) throw new TypeError('Invalid stored Sessions drafts');
-		for (const reference of selections[0]!.visible) {
-			if (reference.kind === 'untitled' && !restored.some(draft => draft.untitledSessionId === reference.session.untitledSessionId)) {
-				throw new TypeError('Stored visible draft is missing from the draft catalog');
-			}
-		}
-		drafts.splice(0, drafts.length, ...restored);
-	}
-	const visible: StoredSessionsViewReference[] = [];
 	const keys = new Set<string>();
-	for (const state of selections) {
-		for (const reference of state.visible) {
-			const key = visibilityKey(storedReference(reference))!;
-			if (!keys.has(key)) { visible.push(reference); keys.add(key); }
+	for (const reference of state.visible) {
+		if (!isRecord(reference)) {
+			throw new TypeError('Invalid stored Sessions reference');
 		}
+		if (reference.kind === 'session') {
+			if (!nonEmptyString(reference.sessionId) || !nonEmptyString(reference.threadId) || reference.sideThread !== undefined && reference.sideThread !== true) {
+				throw new TypeError('Invalid stored Session identity');
+			}
+		} else if (reference.kind === 'untitled') {
+			const session = readUntitledSession(reference.session);
+			if (!session) {
+				throw new TypeError('Invalid stored untitled Session');
+			}
+		} else {
+			throw new TypeError('Invalid stored Sessions reference kind');
+		}
+		const key = visibilityKey(storedReference(reference as unknown as StoredSessionsViewReference))!;
+		if (keys.has(key)) {
+			throw new TypeError('Duplicate stored Sessions slot');
+		}
+		keys.add(key);
 	}
-	const preferred = selections.find(state => state.active >= 0);
-	const activeKey = preferred && visibilityKey(storedReference(preferred.visible[preferred.active]!));
-	return { version: 2, drafts, visible, active: activeKey ? visible.findIndex(reference => visibilityKey(storedReference(reference)) === activeKey) : -1 };
+	if (!Array.isArray(state.drafts)) throw new TypeError('Invalid stored Sessions drafts');
+	const drafts = state.drafts.map(value => {
+		const draft = readUntitledSession(value);
+		if (!draft) throw new TypeError('Invalid stored Sessions drafts');
+		return draft;
+	});
+	const byId = new Map(drafts.map(draft => [draft.untitledSessionId, draft]));
+	if (byId.size !== drafts.length) throw new TypeError('Invalid stored Sessions drafts');
+	const visible = (state.visible as StoredSessionsViewReference[]).map(reference => {
+		if (reference.kind === 'session') return reference;
+		const session = byId.get(reference.session.untitledSessionId);
+		if (!session) throw new TypeError('Stored visible draft is missing from the draft catalog');
+		return { kind: 'untitled' as const, session };
+	});
+	return { version: 2, drafts, visible, active: state.active as number };
 }
 
 function nonEmptyString(value: unknown): value is string {
 	return typeof value === 'string' && value.length > 0;
 }
 
-/** Normalize the retired draft field only when reading persisted session state. */
 export function readUntitledSession(value: unknown): IUntitledChatSession | undefined {
-	if (!isRecord(value)) return undefined;
-	const { artifactKind, ...session } = value;
-	const normalized = { ...session, ...(session.creationKind === undefined && artifactKind !== undefined ? { creationKind: artifactKind } : {}) };
-	return isUntitledSession(normalized) ? normalized : undefined;
+	return isUntitledSession(value) ? value : undefined;
 }
 
 export function isUntitledSession(value: unknown): value is IUntitledChatSession {
 	return isRecord(value) && nonEmptyString(value.untitledSessionId) && typeof value.title === 'string'
-		&& (value.kind === undefined || value.kind === 'chat' || value.kind === 'code')
+		&& (value.mode === undefined || value.mode === 'chat' || value.mode === 'code')
 		&& (value.creationKind === undefined || isChatCreationKind(value.creationKind))
 		&& (value.creationId === undefined || nonEmptyString(value.creationId))
 		&& (value.model === undefined || isRecord(value.model) && nonEmptyString(value.model.provider) && nonEmptyString(value.model.model))

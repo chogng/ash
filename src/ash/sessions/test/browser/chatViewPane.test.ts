@@ -3688,7 +3688,7 @@ test('Chat and Code keep independent defaults and model choices for the same dra
 	await cowork.selectModel(codeModel.model);
 	assert.deepEqual([code.selectedReasoningEffort, cowork.selectedReasoningEffort], [undefined, 'high']);
 	await cowork.selectModel(coworkModel.model);
-	const compactDraft = sessions.createUntitledSession('', { type: 'current' }, undefined, false, undefined, { kind: 'chat' });
+	const compactDraft = sessions.createUntitledSession('', { type: 'current' }, undefined, false, undefined, { mode: 'chat' });
 	using compact = services.createInstance(AshChatModel, { kind: 'untitled', session: compactDraft }, 'compact');
 	await compact.initialize();
 	await compact.selectModel(codeModel.model);
@@ -4302,7 +4302,7 @@ test('Compact Chat restores the preferred effort when the connection supports it
 	const first = { provider: 'openai', model: 'gpt-6.1-sol' };
 	const second = { provider: 'openai', model: 'gpt-6-astra' };
 	const levels: { effort: 'low' | 'high'; }[] = [{ effort: 'low' }, { effort: 'high' }];
-	const active = { session: { ...session('session-1', 'thread-1'), kind: 'chat' as const }, threadId: 'thread-1' };
+	const active = { session: { ...session('session-1', 'thread-1') }, threadId: 'thread-1' };
 	const fake = fakeApi({
 		sessions: [active.session], models: [
 			{ model: first, displayName: 'First', supportedReasoningEfforts: levels },
@@ -5068,7 +5068,7 @@ function session(
 	title = `Session ${id}`,
 ): ISession {
 	return {
-		sessionId: id, kind: 'code' as const,
+		sessionId: id,
 		title,
 		status: 'active',
 		nextApprovalMode: 'manual',
@@ -5080,7 +5080,7 @@ function session(
 
 function sessionDto(value: ISession): SessionDto {
 	return {
-		sessionId: value.sessionId, kind: 'code' as const,
+		access: 'workspace', sessionId: value.sessionId,
 		title: value.title,
 		status: value.status,
 		model: value.model,

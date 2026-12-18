@@ -168,7 +168,7 @@ test('sidebar project menus share actions and retain appearance across window re
 		await expect(renamed.locator('[data-ash-icon-id="chat"]')).toHaveCount(1);
 		expect((await read(code.projectId)).icon).toBe('chat');
 		const createSession = async (title: string) => (await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: randomUUID(), kind: 'code', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory },
+			commandId: randomUUID(), access: 'workspace', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory },
 		})).session.sessionId;
 		const members = [await createSession('First project conversation'), await createSession('Second project conversation')];
 		const outside = await createSession('Unrelated conversation');
@@ -223,13 +223,13 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		const codeWorkspace = await createProject('Code project', 'code');
 		const title = 'Organize this conversation';
 		const { session: chatSession } = await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: randomUUID(), kind: 'chat', title: 'Organize this chat', agent: { type: 'default' }, executionTarget: null,
+			commandId: randomUUID(), access: 'profile', title: 'Organize this chat', agent: { type: 'default' }, executionTarget: null,
 		});
 		const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: randomUUID(), kind: 'code', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory },
+			commandId: randomUUID(), access: 'workspace', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
 		const { session: previous } = await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: randomUUID(), kind: 'code', title: 'Previous workspace conversation', agent: { type: 'default' },
+			commandId: randomUUID(), access: 'workspace', title: 'Previous workspace conversation', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
 		await client.request(APP_SERVER_METHODS['project/session/link'], {
@@ -648,7 +648,7 @@ test.describe('Code project removal in Simplified Chinese', () => {
 			const readProject = async () => (await client.request(APP_SERVER_METHODS['project/read'], { projectId: project.projectId })).project;
 			const createSession = async (title: string) => {
 				const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-					commandId: randomUUID(), kind: 'code', title, agent: { type: 'default' }, executionTarget: { type: 'local', root },
+					commandId: randomUUID(), access: 'workspace', title, agent: { type: 'default' }, executionTarget: { type: 'local', root },
 				});
 				const { directory } = await client.request(APP_SERVER_METHODS['session/thread/read'], {
 					sessionId: session.sessionId, threadId: session.threads[0]!.threadId,
@@ -742,7 +742,7 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 				path: folder, expectedRevision: config.revision, commandId: randomUUID(), permissions: [...RESTRICTED_DIR_PERMISSIONS],
 			});
 			const { session } = await connection.client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: randomUUID(), kind: 'code', title: 'Previous Code conversation',
+				commandId: randomUUID(), access: 'workspace', title: 'Previous Code conversation',
 				agent: { type: 'default' }, executionTarget: { type: 'local', root: directory },
 			});
 			await application.evaluate(({ dialog }, paths) => {
@@ -843,7 +843,7 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 			const sessionIds: string[] = [];
 			for (const title of ['First workspace conversation', 'Second workspace conversation']) {
 				const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-					commandId: randomUUID(), kind: 'code', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: directory },
+					commandId: randomUUID(), access: 'workspace', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: directory },
 				});
 				sessionIds.push(session.sessionId);
 			}
@@ -1390,7 +1390,7 @@ test('Sessions Projects card navigation and creation are localized in Chinese', 
 			});
 			if (name === '资料整理') {
 				const { session } = await connection.client.request(APP_SERVER_METHODS['session/create'], {
-					commandId: randomUUID(), kind: 'chat', title: '资料整理会话', executionTarget: null, agent: { type: 'default' },
+					commandId: randomUUID(), access: 'profile', title: '资料整理会话', executionTarget: null, agent: { type: 'default' },
 				});
 				await connection.client.request(APP_SERVER_METHODS['project/session/link'], {
 					commandId: randomUUID(), projectId: project.projectId, expectedRevision: project.revision, sessionId: session.sessionId,

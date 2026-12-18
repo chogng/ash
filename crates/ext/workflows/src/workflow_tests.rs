@@ -48,7 +48,7 @@ fn prepared_artifact_workflow_retains_its_authority_across_restart() {
             .start_thread(
                 &NoThreadWorktreeBinder,
                 StartThreadRequest {
-                    kind: protocol::SessionKind::Code,
+                    access: protocol::SessionAccess::Workspace,
                     execution_target: None,
                     branch_name: None,
                     worktree_start: None,
@@ -136,7 +136,7 @@ impl Fixture {
             .start_thread(
                 &NoThreadWorktreeBinder,
                 StartThreadRequest {
-                    kind: protocol::SessionKind::Code,
+                    access: protocol::SessionAccess::Workspace,
                     execution_target: None,
                     branch_name: None,
                     worktree_start: None,
@@ -459,7 +459,7 @@ fn prepared_and_accepted_commands_recover_once_with_core_and_workflow_in_the_sam
             .start_thread(
                 &NoThreadWorktreeBinder,
                 StartThreadRequest {
-                    kind: protocol::SessionKind::Code,
+                    access: protocol::SessionAccess::Workspace,
                     execution_target: None,
                     branch_name: None,
                     worktree_start: None,

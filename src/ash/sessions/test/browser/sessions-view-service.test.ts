@@ -118,7 +118,7 @@ test('a missing compact thread recovers its input and preferences once without t
 
 test('the compact Sessions slot restores a legacy Ash draft and persists its promoted Thread without moving Code', async () => {
 	const model = { provider: 'fixture', model: 'saved' };
-	const compact = { ...session('compact', 'root'), kind: 'chat' } as const;
+	const compact = { ...session('compact', 'root') } as const;
 	using sessions = new FakeSessionService([session('code', 'code-root')]);
 	using storage = createTestStorage();
 	storage.store('sessions.chat.ashSelection', JSON.stringify({ kind: 'draft', id: 'old-draft', model }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -129,7 +129,7 @@ test('the compact Sessions slot restores a legacy Ash draft and persists its pro
 	assert.ok(draft?.kind === 'untitled');
 	assert.equal(draft.session.untitledSessionId, 'old-draft');
 	assert.deepEqual(draft.session.model, model);
-	assert.equal(draft.session.kind, 'chat');
+	assert.equal(draft.session.mode, 'chat');
 	assert.equal(selectionId(view.activeSelection), 'session:code:code-root');
 
 	sessions.promoteUntitledSession('old-draft', { session: compact, threadId: 'root' });
@@ -480,7 +480,7 @@ test('deleting the last visible session opens a draft without uncovering a custo
 });
 
 test('confirmed compact deletion recovers the draft without a mounted chat or changing Code', async () => {
-	using sessions = new FakeSessionService([session('code', 'root'), { ...session('chat', 'message'), kind: 'chat' }]);
+	using sessions = new FakeSessionService([session('code', 'root'), { ...session('chat', 'message'), }]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -501,7 +501,7 @@ test('a late catalog miss cannot supersede another Chat selection', async () => 
 	const lookup = new DeferredPromise<void>();
 	using sessions = new class extends FakeSessionService {
 		async resolveSessions() { await lookup.complete(); await gate.p; }
-	}([{ ...session('old', 'first'), kind: 'chat' }, { ...session('new', 'second'), kind: 'chat' }]);
+	}([{ ...session('old', 'first'), }, { ...session('new', 'second'), }]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -517,7 +517,7 @@ test('a late catalog miss cannot supersede another Chat selection', async () => 
 });
 
 test('an offline compact catalog keeps the selected identity and the draft until reconnect', async () => {
-	using sessions = new FakeSessionService([{ ...session('chat', 'root'), kind: 'chat' }]);
+	using sessions = new FakeSessionService([{ ...session('chat', 'root'), }]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -608,14 +608,7 @@ test('new Sessions replace the active slot and preserve siblings across navigati
 	using storage = createTestStorage();
 	const visible = sessions.sessions.map(session => ({ kind: 'session', sessionId: session.sessionId, threadId: session.chats[0]!.threadId }));
 	storage.store('sessions.viewState', JSON.stringify({
-		version: 1,
-		pages: {
-			chat: { visible, active: 0 },
-			code: {
-				visible: [visible[1]],
-				active: 0
-			}
-		}
+		version: 2, drafts: [], visible, active: 0,
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -641,9 +634,7 @@ for (const target of ['active', 'inactive', 'untitled'] as const) {
 			{ kind: 'untitled', session: { untitledSessionId: 'saved-draft', title: 'Draft', workspace: { type: 'current' } } },
 		];
 		storage.store('sessions.viewState', JSON.stringify({
-			version: 1, pages: {
-				chat: { visible, active: 0 }, code: { visible: [visible[1]], active: 0 },
-			}
+			version: 2, drafts: [visible[2]!.session], visible, active: 0,
 		}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		using view = createView(sessions, storage);
 		await view.initialize();
@@ -672,9 +663,7 @@ test('pane focus and closing a pane preserve the remaining split while history n
 	using storage = createTestStorage();
 	const visible = sessions.sessions.map(session => ({ kind: 'session', sessionId: session.sessionId, threadId: session.chats[0]!.threadId }));
 	storage.store('sessions.viewState', JSON.stringify({
-		version: 1, pages: {
-			chat: { visible, active: 0 }, code: { visible: [], active: -1 },
-		}
+		version: 2, drafts: [], visible, active: 0,
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -1114,56 +1103,39 @@ test('catalog notifications do not replace the foreground draft', async () => {
 	assert.equal(selectionId(view.activeSelection), draft);
 });
 
-test('Sessions normalizes legacy creation fields on restore and only saves creationKind', () => {
-	const legacy = { untitledSessionId: 'saved-creation', title: 'Draft', workspace: { type: 'current' }, artifactKind: 'docs' };
-	const expected = { untitledSessionId: 'saved-creation', title: 'Draft', workspace: { type: 'current' }, creationKind: 'docs' };
-	for (const version of [1, 2]) {
-		using storage = createTestStorage();
-		const selection = { visible: [{ kind: 'untitled', session: legacy }], active: 0 };
-		storage.store('sessions.viewState', JSON.stringify(version === 1
-			? { version, pages: { chat: selection, code: { visible: [], active: -1 } } }
-			: { version, drafts: [legacy], ...selection }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		const restored = loadSessionGridState(storage)!;
-		assert.deepEqual(restored.drafts, [expected]);
-		assert.deepEqual(restored.visible, [{ kind: 'untitled', session: expected }]);
-		saveSessionGridState(storage, { references: restored.visible.map(storedReference), active: 0 }, restored.drafts);
-		const saved = storage.get('sessions.viewState', StorageScope.WORKSPACE)!;
-		assert.doesNotMatch(saved, /artifactKind/u);
-		assert.deepEqual(JSON.parse(saved).drafts, [expected]);
-	}
-	assert.equal(readUntitledSession({ ...legacy, creationKind: 'slides' })?.creationKind, 'slides');
-	assert.equal(readUntitledSession({ ...legacy, creationKind: 'unknown' }), undefined);
+test('Sessions reads the current creationKind field', () => {
+	const draft = { untitledSessionId: 'saved-creation', title: 'Draft', workspace: { type: 'current' } };
+	const session = readUntitledSession({ ...draft, creationKind: 'slides' })!;
+	assert.equal(session.creationKind, 'slides');
+	using storage = createTestStorage();
+	saveSessionGridState(storage, { references: [{ kind: 'untitled', untitledSessionId: session.untitledSessionId }], active: 0 }, [session]);
+	assert.deepEqual(loadSessionGridState(storage)?.drafts, [session]);
+	assert.equal(readUntitledSession({ ...draft, creationKind: 'unknown' }), undefined);
 });
 
-test('Desktop restores the legacy compact draft in Chat and the session grid in Code', () => {
+test('the session grid stores drafts from both composers together', () => {
 	using storage = createTestStorage();
-	const chatDraft = { untitledSessionId: 'chat-draft', title: 'Chat draft', kind: 'chat', workspace: { type: 'current' } } as const;
-	const codeDraft = { untitledSessionId: 'code-draft', title: 'Code draft', kind: 'code', workspace: { type: 'current' } } as const;
+	const chatDraft = { untitledSessionId: 'chat-draft', title: 'Chat draft', mode: 'chat', workspace: { type: 'current' } } as const;
+	const codeDraft = { untitledSessionId: 'code-draft', title: 'Code draft', mode: 'code', workspace: { type: 'current' } } as const;
 	storage.store('sessions.chat.ashSelection', JSON.stringify({ kind: 'draft', id: chatDraft.untitledSessionId }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	storage.store('sessions.viewState', JSON.stringify({
 		version: 2, drafts: [chatDraft, codeDraft], active: 0,
 		visible: [chatDraft, codeDraft].map(session => ({ kind: 'untitled', session })),
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-	const chat = loadSessionGridState(storage, 'chat')!;
-	assert.deepEqual(chat.drafts.map(draft => draft.untitledSessionId), [chatDraft.untitledSessionId]);
-	assert.deepEqual(chat.visible, []);
-	const code = loadSessionGridState(storage, 'code')!;
-	assert.deepEqual(code.drafts.map(draft => draft.untitledSessionId), [codeDraft.untitledSessionId]);
-	assert.deepEqual(code.visible.map(storedReference), [{ kind: 'untitled', untitledSessionId: codeDraft.untitledSessionId }]);
-	assert.equal(code.active, 0);
+	const grid = loadSessionGridState(storage)!;
+	assert.deepEqual(grid.drafts, [chatDraft, codeDraft]);
+	assert.deepEqual(grid.visible.map(storedReference), [chatDraft, codeDraft].map(draft => ({ kind: 'untitled', untitledSessionId: draft.untitledSessionId })));
+	assert.equal(grid.active, 0);
 });
 
-test('Sessions merges legacy selections and restores one order, active selection and draft identities after restart', async () => {
+test('Sessions restores one order, active selection and draft identities after restart', async () => {
 	using storage = createTestStorage();
 	using sessions = new FakeSessionService([session('session-1', 'thread-1'), session('session-2', 'thread-2')]);
 	const chatDraft = { kind: 'untitled', session: { untitledSessionId: 'saved-chat', title: 'Chat draft', workspace: { type: 'current' } } };
 	const firstCode = { kind: 'untitled', session: { untitledSessionId: 'saved-code-first', title: 'New code session', workspace: { type: 'current' }, automaticTitle: true, modelDefaults: { workspace: null, effort: 'high' } } };
 	const secondCode = { kind: 'untitled', session: { untitledSessionId: 'saved-code-second', title: 'Second Code draft', workspace: { type: 'current' } } };
 	storage.store('sessions.viewState', JSON.stringify({
-		version: 1, pages: {
-			chat: { visible: [{ kind: 'session', sessionId: 'session-1', threadId: 'thread-1' }, chatDraft, { kind: 'session', sessionId: 'session-2', threadId: 'thread-2' }], active: 1 },
-			code: { visible: [firstCode, { kind: 'session', sessionId: 'session-2', threadId: 'thread-2' }, secondCode, chatDraft], active: 0 },
-		}
+		version: 2, drafts: [chatDraft.session, firstCode.session, secondCode.session], visible: [{ kind: 'session', sessionId: 'session-1', threadId: 'thread-1' }, chatDraft, { kind: 'session', sessionId: 'session-2', threadId: 'thread-2' }, firstCode, secondCode], active: 1,
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -1185,10 +1157,7 @@ test('Sessions restoration prunes unavailable conversations and persists materia
 	using sessions = new FakeSessionService([session('session-1', 'thread-1'), session('session-2', 'thread-2')]);
 	const draft = { untitledSessionId: 'saved-draft', title: 'Send this', workspace: { type: 'current' as const } };
 	storage.store('sessions.viewState', JSON.stringify({
-		version: 1, pages: {
-			chat: { visible: [{ kind: 'session', sessionId: 'session-1', threadId: 'thread-1' }, { kind: 'session', sessionId: 'session-2', threadId: 'thread-2' }, { kind: 'untitled', session: draft }], active: 2 },
-			code: { visible: [], active: -1 },
-		}
+		version: 2, drafts: [draft], visible: [{ kind: 'session', sessionId: 'session-1', threadId: 'thread-1' }, { kind: 'session', sessionId: 'session-2', threadId: 'thread-2' }, { kind: 'untitled', session: draft }], active: 2,
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -1239,14 +1208,7 @@ test('invalid persisted Sessions arrangements are rejected at service creation',
 		{ kind: 'untitled', session: { ...draft, modelDefaults: { ...draft.modelDefaults, effort: 'invalid' } } },
 	]) {
 		storage.store('sessions.viewState', JSON.stringify({
-			version: 1,
-			pages: {
-				chat: { visible: [reference], active: 0 },
-				code: {
-					visible: [],
-					active: -1
-				}
-			}
+			version: 2, drafts: [], visible: [reference], active: 0,
 		}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		assert.throws(() => createView(sessions, storage), /Invalid stored/);
 	}
@@ -1257,10 +1219,7 @@ test('an unavailable catalog restores local drafts and preserves unresolved conv
 	using sessions = new FakeSessionService([session('session-1', 'thread-1')]);
 	const draft = { untitledSessionId: 'saved-local-draft', title: 'Local draft', workspace: { type: 'current' as const } };
 	storage.store('sessions.viewState', JSON.stringify({
-		version: 1, pages: {
-			chat: { visible: [{ kind: 'session', sessionId: 'session-1', threadId: 'thread-1' }, { kind: 'untitled', session: draft }], active: 1 },
-			code: { visible: [], active: -1 },
-		}
+		version: 2, drafts: [draft], visible: [{ kind: 'session', sessionId: 'session-1', threadId: 'thread-1' }, { kind: 'untitled', session: draft }], active: 1,
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = createView(sessions, storage);
 	await view.initialize();
@@ -1332,7 +1291,7 @@ class FakeSessionService implements ISessionsManagementService {
 	createUntitledSession(...[title, , , activate = true, forkSource, options]: Parameters<ISessionsManagementService['createUntitledSession']>): IUntitledChatSession {
 		const draft: IUntitledChatSession = {
 			untitledSessionId: generateUuid(), title: title ?? 'New session', automaticTitle: title === undefined ? true : undefined,
-			forkSource, projectId: options?.projectId, kind: options?.kind, model: undefined, agent: undefined, workspace: { type: 'current' },
+			forkSource, projectId: options?.projectId, mode: options?.mode, model: undefined, agent: undefined, workspace: { type: 'current' },
 		};
 		this._untitledSessions = [draft, ...this._untitledSessions];
 		if (activate) this.activeUntitledSessionId = draft.untitledSessionId;
@@ -1364,7 +1323,7 @@ class FakeSessionService implements ISessionsManagementService {
 	setUntitledSessionDefaultModel(_untitledSessionId: string, _model: ModelRef | undefined): void { }
 	setUntitledSessionReasoningEffort() { }
 	setUntitledSessionAgent(_untitledSessionId: string, _agent: import('../../../workbench/services/chat/common/chatService.js').ChatAgent | undefined): void { }
-	setUntitledChatProject(): never { throw new Error('Unexpected draft project edit'); }
+	setUntitledSessionProject(): never { throw new Error('Unexpected draft project edit'); }
 	setUntitledSessionWorkspace(): void { throw new Error('Unexpected workspace edit'); }
 	async resolveUntitledSessionWorkspace(): Promise<undefined> { return undefined; }
 	invalidatePreparedThread(): void { throw new Error('Unexpected missing thread'); }
@@ -1409,7 +1368,7 @@ class FakeSessionService implements ISessionsManagementService {
 
 function session(sessionId: SessionId, threadId: ThreadId): ISession {
 	return {
-		sessionId, kind: 'code' as const,
+		sessionId,
 		title: sessionId,
 		status: 'active',
 		nextApprovalMode: 'manual',

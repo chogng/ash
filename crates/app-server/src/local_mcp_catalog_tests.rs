@@ -108,7 +108,7 @@ fn mcp_session_enablement_isolated_and_restored_from_profile() {
             &server,
             &mut connection,
             "session/create",
-            json!({"commandId":id,"title":id,"kind":"code","executionTarget":null}),
+            json!({"commandId":id,"title":id,"access":"workspace","executionTarget":null}),
         )["session"]["sessionId"]
             .clone()
     };

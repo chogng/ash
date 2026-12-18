@@ -144,7 +144,7 @@ fn queue_uses_session_approval_defaults_and_replays_the_accepted_mode() {
     assert!(response.get("error").is_none(), "{response}");
     let mut accepted = Vec::new();
     for (id, kind, expected) in [(3, Some("chat"), "manual"), (5, None, "auto")] {
-        let mut create = json!({"commandId":format!("create-{id}"),"title":"Queue route","kind":"code", "executionTarget":null});
+        let mut create = json!({"commandId":format!("create-{id}"),"title":"Queue route","access":"workspace", "executionTarget":null});
         if let Some(kind) = kind {
             create["kind"] = json!(kind);
         }
@@ -247,7 +247,7 @@ fn code_only_clients_cannot_resolve_chat_references_through_code_turns_or_queue_
         &server,
         &mut desktop,
         json!({"jsonrpc":"2.0","id":4,"method":"session/create","params":{
-            "commandId":"chat-source","kind":"chat","title":"Chat source","executionTarget":null
+            "commandId":"chat-source","access":"profile","title":"Chat source","executionTarget":null
         }}),
     );
     let chat = chat["result"]["session"]["sessionId"].as_str().unwrap();
@@ -343,7 +343,7 @@ fn referenced_session_commands_replay_after_the_source_is_deleted() {
         &mut connection,
         json!({
             "jsonrpc":"2.0","id":4,"method":"session/create","params":{
-                "commandId":"chat-source","kind":"chat","title":"Chat source","executionTarget":null
+                "commandId":"chat-source","access":"profile","title":"Chat source","executionTarget":null
             }
         }),
     );
@@ -541,7 +541,7 @@ fn profile_chat_queue_delivers_without_a_directory() {
         &server,
         &mut connection,
         json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{
-            "commandId":"create-chat","title":"Profile Chat","kind":"chat","executionTarget":null
+            "commandId":"create-chat","title":"Profile Chat","access":"profile","executionTarget":null
         }}),
     );
     let session = created["result"]["session"]["sessionId"]
@@ -570,7 +570,7 @@ fn profile_chat_queue_delivers_without_a_directory() {
             core_api::StartThreadRequest {
                 command_id: ash_protocol::CommandId::new("bound-code").unwrap(),
                 title: "Directory-bound Code".into(),
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 execution_target: Some(ash_protocol::SessionExecutionTarget::Local {
                     root: root.path().to_owned(),
                 }),

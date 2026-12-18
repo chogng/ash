@@ -4267,7 +4267,7 @@ fn temporary_dir(label: &str) -> std::path::PathBuf {
 
 fn manager_state_session(id: &str) -> Session {
     Session {
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         source: None,
         model: None,
         session_id: SessionId::new(id).unwrap(),

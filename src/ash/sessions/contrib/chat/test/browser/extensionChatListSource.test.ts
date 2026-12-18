@@ -31,7 +31,7 @@ function fixture(services: InstantiationService) {
 	const active = observableValue<string | undefined>('active', undefined);
 	let entry: IAgentWindowEntry | undefined;
 	services.registerInstance(IAgentWindowService, {
-		conversationBrowserContext: active,
+		conversationBrowserContext: active.map(id => id === undefined ? undefined : { id }),
 		openEntry: async (value: IAgentWindowEntry) => { entry = value; active.set(value.id, undefined); },
 	} as unknown as IAgentWindowService);
 	services.registerInstance(IChatViewFactory, {

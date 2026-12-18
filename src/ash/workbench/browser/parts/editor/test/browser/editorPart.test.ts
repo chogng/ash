@@ -214,8 +214,8 @@ const { WorkbenchEditorContextKeysHandler } = await import('../../../../../../wo
 const { EditorGroupWatermarkEntries } =
 	await import('../../../../../../workbench/browser/parts/editor/editorGroupWatermark.js');
 const { SPLIT_EDITOR } = await import('../../../../../../workbench/browser/parts/editor/editorActions.js');
-const { BrowserEditorService } =
-	await import('../../../../../../workbench/services/editor/browser/browserEditorService.js');
+const { EditorService } =
+	await import('../../../../../../workbench/services/editor/browser/editorService.js');
 const { HistoryService } = await import('../../../../../../workbench/services/history/browser/historyService.js');
 const { GoFilter } = await import('../../../../../../workbench/services/history/common/history.js');
 const { EditorParts } = await import('../../../../../../workbench/browser/parts/editor/editorParts.js');
@@ -433,6 +433,29 @@ test('single-content limit preserves exempt tabs when ordinary documents are rep
 	assert.equal(panes[1]!.disposed, true);
 	assert.equal(panes[0]!.disposed, false);
 	assert.equal(panes[2]!.disposed, false);
+});
+
+test('working sets close clean tabs and keep dirty and confirming panes without prompting or duplicating them', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	const dirty = input('C:/project/dirty.ts');
+	using copy = new TestWorkingCopy(dirty.resource);
+	using registry = new EditorPaneRegistry();
+	const pane = new TestEditorPane('ash.test.dirty', copy);
+	registry.registerEditorPane(descriptor('ash.test.dirty', '.ts', () => pane));
+	registry.registerEditorPane(descriptor('ash.test.clean', '.js', () => new TestEditorPane('ash.test.clean')));
+	using editor = createEditorPart(dom.window.document.body, { registry });
+	const tool = { ...input('C:/project/tool.js'), closeHandler: { showConfirm: () => true, confirm: async () => assert.fail('Unexpected close prompt') } };
+	await editor.openEditor(dirty);
+	copy.markDirty();
+	await editor.openEditor(tool);
+	const saved = editor.saveWorkingSet('live');
+	await editor.openEditor(input('C:/project/clean.js'));
+	await editor.applyWorkingSet('empty', { preserveFocus: true });
+	assert.deepEqual(editor.groups.flatMap(group => group.inputs), [dirty, tool]);
+	await editor.applyWorkingSet(saved, { preserveFocus: true });
+	assert.deepEqual(editor.groups.flatMap(group => group.inputs), [dirty, tool]);
+	assert.ok(copy.isDirty && !pane.disposed);
+	dom.window.close();
 });
 
 test('single-content replacement retains a dirty editor when its close decision is cancelled', async () => {
@@ -828,6 +851,11 @@ test('EditorPart routes implicit opens away from automatically locked groups', a
 	const saved = editor.saveWorkingSet('locked-groups');
 	assert.equal(editor.toggleActiveGroupLock(), false);
 	await editor.applyWorkingSet(saved);
+	assert.equal(editor.activeGroup.isLocked, true);
+	assert.equal(editor.activeGroup.id, saved.groups[saved.activeGroupIndex]!.id);
+	await editor.applyWorkingSet(saved, { allocateNewGroupIds: true });
+	assert.ok(editor.groups.every(group => !saved.groups.some(previous => previous.id === group.id)));
+	assert.equal(editor.activeGroup.activeInput?.resource.path, next.resource.path);
 	assert.equal(editor.activeGroup.isLocked, true);
 	editor.dispose();
 	dom.window.close();
@@ -2473,7 +2501,7 @@ test('EditorPart opens beside the active group without stealing caller focus', a
 	const pinnedInput = input('C:\\project\\pinned.ts');
 	await editor.openEditor(sourceInput);
 	const sourceGroup = editor.activeGroup;
-	using service = new BrowserEditorService(editor);
+	using service = new EditorService(editor);
 	let groupChanges = 0;
 	let activeEditorChanges = 0;
 	let visibleEditorChanges = 0;
@@ -3569,7 +3597,7 @@ test('a file requested during startup opens after recovery and takes precedence 
 	using registration = registry.registerEditorPane(descriptor('ash.test.startup', '.ts', () => trackPane(panes, 'ash.test.startup')));
 	using editor = createEditorPart(dom.window.document.body, { registry });
 	const recovery = new DeferredPromise<void>();
-	using editors = new BrowserEditorService(editor, recovery.p);
+	using editors = new EditorService(editor, recovery.p);
 	const restored = input('C:/project/restored.ts');
 	const requested = input('C:/project/requested.ts');
 	await editor.openEditor(restored, { pinned: true });
@@ -3651,7 +3679,7 @@ test('working-set restoration retains excluded live groups and hidden pane state
 		descriptor('ash.test.retained', '.ts', () => trackPane(panes, 'ash.test.retained')),
 	);
 	using editor = createEditorPart(dom.window.document.body, { registry });
-	using editors = new BrowserEditorService(editor);
+	using editors = new EditorService(editor);
 	editor.layout(new Dimension(1000, 600));
 	const document = input('C:/project/document.ts');
 	await editors.openEditor(document);
@@ -3708,7 +3736,7 @@ test('editor commands share group state for keep open, selected pins and close o
 		registry,
 		contextKeyService: contextKeys,
 	});
-	using editors = new BrowserEditorService(editor);
+	using editors = new EditorService(editor);
 	services.registerInstance(IEditorPart, editor);
 	services.registerInstance(IEditorGroupsService, editor);
 	using commands = new CommandService(services);
@@ -4045,7 +4073,7 @@ test('closing a restored empty editor group preserves files and persists one gro
 		descriptor('test.closeGroup', '.ts', () => new TestEditorPane('test.closeGroup')),
 	);
 	using editor = createEditorPart(container, { registry }, services);
-	using editors = new BrowserEditorService(editor);
+	using editors = new EditorService(editor);
 	services.registerInstance(IEditorPart, editor);
 	services.registerInstance(IEditorGroupsService, editor);
 	using commands = new CommandService(services);
@@ -5176,7 +5204,7 @@ test('Editor title toolbar splits the active group and owns More Actions', async
 		[SPLIT_EDITOR, 'ash.toolbar.moreActions'],
 	);
 	assert.deepEqual(
-		[...(toolbar?.querySelectorAll<HTMLButtonElement>('button') ?? [])].map(button => button.title),
+		[...(toolbar?.querySelectorAll<HTMLButtonElement>('button') ?? [])].map(button => button.getAttribute('aria-label')),
 		['Split Right', 'More Actions'],
 	);
 
@@ -5244,7 +5272,7 @@ test('window editor context keys follow group switching, close and History reope
 		descriptor('ash.test.windowContexts', '.ts', () => new TestEditorPane('ash.test.windowContexts')),
 	);
 	using editor = createEditorPart(dom.window.document.body, { registry, contextKeyService: contextKeys }, services);
-	using editors = new BrowserEditorService(editor);
+	using editors = new EditorService(editor);
 	services.registerInstance(IEditorPart, editor);
 	using history = services.createInstance(HistoryService);
 	using bindings = new WorkbenchEditorContextKeysHandler(contextKeys, editor, editors);
@@ -5287,7 +5315,7 @@ test('window editor context keys exclude hidden groups and include a visible mod
 		descriptor('ash.test.visibleContexts', '.ts', () => new TestEditorPane('ash.test.visibleContexts')),
 	);
 	using editor = createEditorPart(dom.window.document.body, { registry, contextKeyService: contextKeys });
-	using editors = new BrowserEditorService(editor);
+	using editors = new EditorService(editor);
 	using bindings = new WorkbenchEditorContextKeysHandler(contextKeys, editor, editors);
 	const documents = editor.activeGroup;
 	const document = input('C:/project/document-context.ts');
@@ -5333,7 +5361,7 @@ test('window editor context keys release subscriptions and pending readiness on 
 		descriptor('ash.test.disposedContexts', '.ts', () => new TestEditorPane('ash.test.disposedContexts')),
 	);
 	using editor = createEditorPart(dom.window.document.body, { registry, contextKeyService: contextKeys });
-	using editors = new BrowserEditorService(editor);
+	using editors = new EditorService(editor);
 	const file = input('C:/project/disposed-context.ts');
 	await editor.openEditor(file, { pinned: true });
 	const bindings = new WorkbenchEditorContextKeysHandler(contextKeys, editor, editors);
@@ -5393,7 +5421,7 @@ test('editor context keys follow preview, readonly, dirty, and close transitions
 	assert.equal(contextKeys.getContext(editor.activeGroup.domNode).getValue('resourceSet'), false);
 	contextChanges.length = 0;
 	using editorContexts = new EditorContextKeyController(contextKeys, editor, registry, undefined);
-	using editorService = new BrowserEditorService(editor);
+	using editorService = new EditorService(editor);
 	using workbenchContexts = createTestWorkbenchContextKeysHandler(contextKeys, {
 		editorGroupsService: editor,
 		editorService,
@@ -6395,7 +6423,7 @@ test('saveAll saves retained inactive panes without changing selection and respe
 			copy.markDirty();
 		}
 		const active = part.activeInput;
-		const service = resources.add(new BrowserEditorService(part));
+		const service = resources.add(new EditorService(part));
 		assert.deepEqual(await service.saveAll({ reason: SaveReason.AUTO, excludeSticky: true }), {
 			success: true,
 			editors: [first],
@@ -6445,7 +6473,7 @@ test('saveAll returns the saved untitled replacement and reports a cancelled Sav
 			}),
 		);
 		await part.openEditor(untitled);
-		const service = resources.add(new BrowserEditorService(part));
+		const service = resources.add(new EditorService(part));
 		assert.deepEqual(await service.saveAll({ includeUntitled: true }), { success: false, editors: [] });
 		assert.equal(copy.isDirty, true);
 		target = destination;
@@ -6545,7 +6573,7 @@ test('saveAll reports a still-dirty pane and propagates pane save failures', asy
 		});
 		using part = createEditorPart(dom.window.document.body, { registry });
 		await part.openEditor({ resource: copy.resource });
-		using service = new BrowserEditorService(part);
+		using service = new EditorService(part);
 		assert.deepEqual(await service.saveAll(), { success: false, editors: [] });
 		pane.save = async () => {
 			throw new Error('Save failed');
@@ -7292,7 +7320,7 @@ for (const scenario of [
 				accessibility,
 				storage,
 			);
-			using editors = new BrowserEditorService(parts);
+			using editors = new EditorService(parts);
 			using codeEditors = new CodeEditorService(parts);
 			using workspace = new TestWorkspaceService({
 				id: 'execution-file',
@@ -7540,7 +7568,7 @@ for (const target of ['activeGroup', 'modalGroup'] as const) {
 			try {
 				using editor = createEditorPart(dom.window.document.body, { registry });
 				dom.window.document.body.append(editor.domNode);
-				using service = new BrowserEditorService(editor);
+				using service = new EditorService(editor);
 				await service.openEditor(input('C:/project/previous.ready'), undefined, target);
 				const opening = service.openEditor(
 					{ resource: URI.parse('ash-agent-trace:/import.slow') },
@@ -7592,7 +7620,7 @@ test('editor service keeps real failures and explicitly requested cancellation f
 	}
 	try {
 		using editor = createEditorPart(dom.window.document.body, { registry });
-		using service = new BrowserEditorService(editor);
+		using service = new EditorService(editor);
 		await assert.rejects(
 			service.openEditor(input('C:/project/document.bad'), { ignoreError: true }),
 			error => error === failure,

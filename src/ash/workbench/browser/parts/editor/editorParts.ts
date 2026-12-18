@@ -603,7 +603,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		if (publish) this.editorChangeEmitter.fire(Object.freeze({ kind: 'activeGroupChanged', groupId: part.activeGroup.id }));
 	}
 
-	private findPartForInput(input: IResourceEditorInput): IEditorPart | undefined {
+	protected findPartForInput(input: IResourceEditorInput): IEditorPart | undefined {
 		const key = editorInputKey(input);
 		return this.parts.find(part => part.groups.some(group => group.inputs.some(candidate => {
 			if (candidate instanceof EditorInput) return candidate.matches(input);

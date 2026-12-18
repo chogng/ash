@@ -65,7 +65,7 @@ fn artifact_revocation_and_turn_acceptance_have_one_order_across_connections() {
             .start_thread(
                 &ash_core::NoThreadWorktreeBinder,
                 core_api::StartThreadRequest {
-                    kind: ash_protocol::SessionKind::Code,
+                    access: ash_protocol::SessionAccess::Workspace,
                     execution_target: None,
                     branch_name: None,
                     worktree_start: None,

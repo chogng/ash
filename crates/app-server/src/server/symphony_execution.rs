@@ -414,7 +414,7 @@ impl AppServer {
                         .start_thread(
                             &binder,
                             StartThreadRequest {
-                                kind: ash_protocol::SessionKind::Code,
+                                access: ash_protocol::SessionAccess::Workspace,
                                 command_id: session_command.clone(),
                                 title: job.issue.title.clone(),
                                 branch_name: None,

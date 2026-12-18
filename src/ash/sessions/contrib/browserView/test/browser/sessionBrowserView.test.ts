@@ -32,7 +32,6 @@ import { IAgentHostConnectionsService } from '../../../../../platform/agentHost/
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { SessionBrowserViewController } from '../../browser/sessionBrowserView.js';
-import { ChatBrowserView } from '../../browser/chatBrowserView.js';
 import { IAgentWindowService } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 
@@ -66,12 +65,12 @@ suite('Session browser page policy', () => {
 		f.main.getBrowserViews = () => discovery.promise;
 		const pending = f.create();
 		f.chatGroupId.set(102, undefined);
+		f.groups.delete(101);
 		f.mode = 'code';
 		discovery.resolve([]);
 		const chat = await pending;
-		assert.deepEqual(f.groups.get(101)?.inputs, [chat]);
-		assert.equal(f.lastOpenOptions?.preserveFocus, true);
-		assert.equal(f.lastOpenOptions?.inactive, true);
+		assert.equal(f.groups.has(101), false);
+		assert.equal(f.views.getKnownBrowserViews().get(chat.id), chat);
 		assert.equal(f.views.getContextualBrowserViews().size, 0);
 		const code = await f.create();
 		assert.deepEqual([...f.views.getContextualBrowserViews().values()], [code]);
@@ -79,6 +78,42 @@ suite('Session browser page policy', () => {
 		assert.equal(f.views.getContextualBrowserViews().size, 0);
 		f.chatGroupId.set(101, undefined);
 		assert.deepEqual([...f.views.getContextualBrowserViews().values()], [chat]);
+	});
+
+	test('Chat draft promotion transfers pending pages without exposing them to Code tools', async () => {
+		using f = fixture();
+		f.mode = 'chat';
+		const discovery = promiseWithResolvers<IBrowserViewInfo[]>();
+		f.main.getBrowserViews = () => discovery.promise;
+		const pending = f.create();
+		f.promotedFrom.set('101', undefined);
+		f.chatGroupId.set(102, undefined);
+		f.groups.delete(101);
+		discovery.resolve([]);
+		const input = await pending;
+		assert.deepEqual(f.opened, []);
+		assert.deepEqual([...f.views.getContextualBrowserViews().values()], [input]);
+		assert.equal(f.views.getContextualBrowserViews({ activeSessionId: 'thread-one' }).size, 0);
+		f.promotedFrom.set(undefined, undefined);
+		f.chatGroupId.set(101, undefined);
+		assert.equal(f.views.getContextualBrowserViews().size, 0);
+	});
+
+	test('a late Code page stays available to its owner after working set replacement removes the group', async () => {
+		using f = fixture();
+		const discovery = promiseWithResolvers<IBrowserViewInfo[]>();
+		f.main.getBrowserViews = () => discovery.promise;
+		const pending = f.create();
+		f.selection.set(selected(second));
+		f.codeGroupId = 2;
+		f.groups.delete(1);
+		discovery.resolve([]);
+		const input = await pending;
+		assert.deepEqual(f.opened, []);
+		assert.equal(f.views.getContextualBrowserViews().size, 0);
+		f.selection.set(selected(first));
+		assert.equal(f.views.getContextualBrowserViews().get(input.id), input);
+		assert.deepEqual(f.destroyed, []);
 	});
 
 	test('Code tabs follow the current editor working set within the same Session', async () => {
@@ -377,7 +412,7 @@ function draft(id: string, host: string, root: string): IUntitledChatSession {
 function flush(): Promise<void> { return new Promise(resolve => setImmediate(resolve)); }
 
 function session(sessionId: string, threadId: string): ISession {
-	return { sessionId, kind: 'code' as const, title: sessionId, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId, origin: { type: 'root' }, status: 'active' }] };
+	return { sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId, origin: { type: 'root' }, status: 'active' }] };
 }
 
 function selected(session: ISession): SessionsViewSelection {
@@ -395,9 +430,10 @@ function fixture() {
 	const catalogChanged = resources.add(new Emitter<void>());
 	const selection = observableValue<SessionsViewSelection | undefined>('browser foreground', selected(first));
 	const materialized = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>('browser draft promotion', new Map());
+	const promotedFrom = observableValue<string | undefined>('Chat draft', undefined);
 	const chatGroupId = observableValue('Chat browser group', 101);
 	const f = {
-		mode: 'code' as 'chat' | 'code', codeGroupId: 1, chatGroupId, lastOpenOptions: undefined as EditorOpenOptions | undefined,
+		mode: 'code' as 'chat' | 'code', codeGroupId: 1, chatGroupId, promotedFrom, lastOpenOptions: undefined as EditorOpenOptions | undefined,
 		pages: new Map<string, IBrowserViewInfo>(), catalog: [first, second] as readonly ISession[], drafts: [] as readonly IUntitledChatSession[],
 		workbenchState: WorkbenchState.FOLDER, windowRemote: undefined as string | undefined, providerWorkspace: undefined as SessionWorkspaceSelection | undefined,
 		replacements: [] as { from: BrowserEditorInput; to: BrowserEditorInput; }[],
@@ -467,7 +503,6 @@ function fixture() {
 		get mainWindowGroups() { return [...groups.values()]; },
 		getToolGroups: (accepts: (input: IResourceEditorInput) => boolean) => [group(f.codeGroupId)].filter(group => group.inputs.some(accepts)),
 		isWorkingSetGroup: (id: number) => id === f.codeGroupId,
-		retainGroupWhileOpening: () => Disposable.None,
 		resolveBrowserEditorTarget: () => ({ groupId: group(f.codeGroupId).id }),
 	} as unknown as IEditorPart;
 	const dialogs = resources.add(new DialogsModel());
@@ -492,16 +527,12 @@ function fixture() {
 	)));
 	const views = resources.add(services.createInstance(BrowserViewWorkbenchService));
 	services.registerInstance(IAgentWindowService, {
-		conversationBrowserContext: chatGroupId.map(id => String(id)),
-		isConversationEditor: (resource, activeOnly) => [...groups.values()].some(group => group.id >= 101
-			&& (!activeOnly || (f.mode === 'chat' && group.id === chatGroupId.get()))
-			&& group.inputs.some(input => input.resource.toString() === resource.toString())),
+		conversationBrowserContext: chatGroupId.map((id, reader) => ({ id: String(id), draftId: promotedFrom.read(reader) })),
 		isConversationBrowserGroup: (id, activeOnly) => id >= 101 && (!activeOnly || (f.mode === 'chat' && id === chatGroupId.get())),
 		resolveConversationBrowserTarget: () => f.mode === 'chat' ? { groupId: group(chatGroupId.get()).id } : undefined,
 	} as IAgentWindowService);
 	services.registerInstance(IBrowserViewWorkbenchService, views);
 	const controller = resources.add(services.createInstance(SessionBrowserViewController));
-	resources.add(services.createInstance(ChatBrowserView));
 	resources.add(services.createInstance(SessionBrowserNetworkContribution));
 	return Object.assign(f, {
 		views, controller, groups, main: pages, configuration, [Symbol.dispose]: () => resources.dispose(),

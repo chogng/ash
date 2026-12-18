@@ -233,7 +233,7 @@ fn branch_persists_lineage_switches_threads_and_does_not_call_the_model() {
         .unwrap()
         .session;
     assert_eq!(fresh_session.title, "fresh task");
-    assert_eq!(fresh_session.kind, ash_protocol::SessionKind::Code);
+    assert_eq!(fresh_session.access, ash_protocol::SessionAccess::Workspace);
     assert_eq!(
         fresh_session.execution_target,
         Some(ash_protocol::SessionExecutionTarget::Local { root: workspace })
@@ -392,7 +392,7 @@ fn archive_persists_status_starts_a_new_session_and_does_not_call_the_model() {
         .unwrap()
         .session;
     assert_eq!(next.status, SessionStatus::Active);
-    assert_eq!(next.kind, ash_protocol::SessionKind::Code);
+    assert_eq!(next.access, ash_protocol::SessionAccess::Workspace);
     assert_eq!(
         app.messages().last().unwrap().text(),
         "Archived the previous session and started a new session."

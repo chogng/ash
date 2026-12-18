@@ -18,7 +18,7 @@ test('session artifact projection qualifies chat identities and leaves artifact 
 	};
 	const artifacts = observableValue<readonly ISessionArtifact[]>('artifacts', [file, reference]);
 	const session: ISession = {
-		sessionId: 'session', kind: 'code', title: 'Session', status: 'active', nextApprovalMode: 'manual', artifacts,
+		sessionId: 'session', title: 'Session', status: 'active', nextApprovalMode: 'manual', artifacts,
 		chats: [{ threadId: 'chat', origin: { type: 'root' }, status: 'active' }],
 	};
 	assert.equal(projectSession(session, 'primary', 'Primary', 'primary'), session);

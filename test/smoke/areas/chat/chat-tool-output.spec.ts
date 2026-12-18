@@ -20,7 +20,7 @@ test('Chat restores the selected thread and Chat visibility alongside Welcome', 
 	const connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 	try {
 		const { session } = await connection.client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: 'reload-chat-session', kind: 'code', title: 'Chat reload session', agent: { type: 'default' },
+			commandId: 'reload-chat-session', access: 'workspace', title: 'Chat reload session', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
 		const welcome = page.locator('.ash-agent-sessions-welcome');
@@ -67,7 +67,7 @@ for (const action of ['bypassPermissions', 'approve', 'decline', 'stop'] as cons
 	try {
 		const { client } = connection;
 		const created = await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: 'tool-output-session', kind: 'code', title: 'Tool output presentation', agent: { type: 'default' },
+			commandId: 'tool-output-session', access: 'workspace', title: 'Tool output presentation', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 			branchName: 'ash/tool-output',
 		});

@@ -17,7 +17,6 @@ fn batch(expected_sequence: u64, event_sequence: u64) -> ThreadEventBatch {
         expected_sequence,
         events: vec![StoredEvent {
             encoding: Default::default(),
-            thread_created_kind_encoding: Default::default(),
             time_context: None,
             schema_version: CURRENT_STORED_EVENT_SCHEMA_VERSION,
             event_id: EventId("event_1".into()),
@@ -26,7 +25,7 @@ fn batch(expected_sequence: u64, event_sequence: u64) -> ThreadEventBatch {
             recorded_at: Timestamp(1),
             command: None,
             event: ThreadEvent::ThreadCreated {
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 agent_id: Some(ash_protocol::AgentId::new("agent-test").unwrap()),
                 origin: Default::default(),
                 agent: None,
@@ -38,7 +37,7 @@ fn batch(expected_sequence: u64, event_sequence: u64) -> ThreadEventBatch {
             },
         }],
         catalog: ThreadCatalogRecord {
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             model: None,
             resumable_model_providers: Some(Default::default()),
             binding: agent_graph_store::ThreadBinding {

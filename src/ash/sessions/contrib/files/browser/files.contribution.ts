@@ -9,7 +9,7 @@ import { KeybindingsRegistry } from '../../../../platform/keybinding/common/keyb
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -22,33 +22,24 @@ import { IEditorGroupsService } from '../../../../workbench/services/editor/comm
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { SESSIONS_FILES_VIEW_ID, SessionsExplorerView } from './filesView.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
-import { DesktopMainEditorPart, SESSIONS_FILES_CONTAINER_ID } from '../../../browser/parts/desktopEditorPart.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { SessionsViewRegistry } from '../../../common/views.js';
+import { SESSIONS_FILES_CONTAINER_ID } from '../../../browser/parts/desktopEditorPart.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 
-/** Installs Files on the document host while window commands keep the multi-window coordinator. */
-class FilesViewContribution extends Disposable {
-	constructor(
-		@IEditorPartsService parts: IEditorPartsService,
-		@ICommandService commands: ICommandService,
-	) {
-		super();
-		const editor = parts.mainPart;
-		if (editor instanceof DesktopMainEditorPart) {
-			this._register(editor.auxiliaryBar.registerViewContainer({
-				id: SESSIONS_FILES_CONTAINER_ID, isDefault: true, title: localize('sessions.files.title', 'Files'), location: ViewContainerLocation.AuxiliaryBar,
-			}, [{
-				id: SESSIONS_FILES_VIEW_ID, title: localize('sessions.files.title', 'Files'), canMoveView: false,
-				ctorDescriptor: new SyncDescriptor(SessionsExplorerView),
-			}], () => commands.executeCommand(NEW_FILE_TAB_COMMAND_ID)));
-		}
-	}
-}
+SessionsViewRegistry.registerStaticViewContainer({
+	id: SESSIONS_FILES_CONTAINER_ID, isDefault: true, title: localize('sessions.files.title', 'Files'),
+	location: ViewContainerLocation.AuxiliaryBar, registerActions: false,
+});
+SessionsViewRegistry.registerStaticViews(SESSIONS_FILES_CONTAINER_ID, [{
+	id: SESSIONS_FILES_VIEW_ID, title: localize('sessions.files.title', 'Files'), canMoveView: false,
+	ctorDescriptor: new SyncDescriptor(SessionsExplorerView),
+}]);
 
-registerWorkbenchContribution('sessions.contrib.filesView', WorkbenchPhase.BlockStartup,
-	services => services.get(IInstantiationService).createInstance(FilesViewContribution));
+registerWorkbenchContribution('sessions.contrib.filesView', WorkbenchPhase.BlockStartup, services => {
+	const commands = services.get(ICommandService);
+	return services.get(IViewsService).registerViewOpener(SESSIONS_FILES_VIEW_ID, () => commands.executeCommand(NEW_FILE_TAB_COMMAND_ID));
+});
 
 const codeFiles = SessionsCodeEditorContext.isEqualTo(true);
 const canCollapseFolders = ContextKeyExpr.and(codeFiles, ContextKeyExpr.notEquals(WorkspaceFolderCountContext.key, 0));
@@ -63,7 +54,6 @@ registerAction2(class extends Action2 {
 	}
 });
 
-// Keep the existing Files shortcut while its View is scoped to the Files Part.
 KeybindingsRegistry.registerKeybindingRule({
 	command: SESSIONS_FILES_CONTAINER_ID,
 	keybinding: Keybinding.single(logicalKey('e', { primaryKey: true, shiftKey: true })),

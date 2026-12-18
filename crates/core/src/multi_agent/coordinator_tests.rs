@@ -170,7 +170,7 @@ fn spawn_reuses_an_explicit_agent_identity_across_sessions() {
         .start_thread(
             &crate::NoThreadWorktreeBinder,
             StartThreadRequest {
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 execution_target: None,
                 branch_name: None,
                 worktree_start: None,
@@ -1235,7 +1235,7 @@ fn fixture_with_profile(
         .start_thread(
             &crate::NoThreadWorktreeBinder,
             StartThreadRequest {
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 execution_target: None,
                 branch_name: None,
                 worktree_start: None,

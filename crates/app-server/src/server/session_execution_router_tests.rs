@@ -38,16 +38,27 @@ fn workspace_retrieval_follows_the_persisted_session_owner() {
             root: std::env::temp_dir(),
         })
     };
-    for (title, kind, target, expected_calls) in [
-        ("chat", SessionKind::Chat, workspace_target(), 0),
-        ("code", SessionKind::Code, workspace_target(), 1),
-        ("host-scoped-code", SessionKind::Code, None, 2),
+    for (title, access, target, expected_calls) in [
+        ("unbound-profile", SessionAccess::Profile, None, 0),
+        (
+            "bound-profile",
+            SessionAccess::Profile,
+            workspace_target(),
+            1,
+        ),
+        (
+            "bound-workspace",
+            SessionAccess::Workspace,
+            workspace_target(),
+            2,
+        ),
+        ("host-workspace", SessionAccess::Workspace, None, 3),
     ] {
         let root = threads
             .start_thread(
                 &ash_core::NoThreadWorktreeBinder,
                 core_api::StartThreadRequest {
-                    kind,
+                    access,
                     agent_id: None,
                     agent: None,
                     command_id: CommandId::new(title).unwrap(),
@@ -86,7 +97,7 @@ fn workspace_retrieval_follows_the_persisted_session_owner() {
 
 #[test]
 fn creation_and_approval_share_session_defaults() {
-    let chat = SessionExecutionRoute::new(SessionKind::Chat, None);
+    let chat = SessionExecutionRoute::new(SessionAccess::Profile, None);
     assert_eq!(
         chat.approval_mode(None, || Ok(ApprovalMode::Auto)).unwrap(),
         ApprovalMode::Manual
@@ -100,7 +111,7 @@ fn creation_and_approval_share_session_defaults() {
         SessionExecutionRoute::admit_creation(None, None).unwrap(),
         None
     );
-    let code = SessionExecutionRoute::new(SessionKind::Code, None);
+    let code = SessionExecutionRoute::new(SessionAccess::Workspace, None);
     assert_eq!(
         code.approval_mode(None, || Ok(ApprovalMode::Auto)).unwrap(),
         ApprovalMode::Auto
@@ -116,7 +127,7 @@ fn explicit_directory_binding_enables_and_clears_workspace_for_a_chat() {
         .start_thread(
             &ash_core::NoThreadWorktreeBinder,
             core_api::StartThreadRequest {
-                kind: SessionKind::Chat,
+                access: SessionAccess::Profile,
                 agent_id: None,
                 agent: None,
                 command_id: CommandId::new("chat-directory-toggle").unwrap(),
@@ -151,6 +162,6 @@ fn explicit_directory_binding_enables_and_clears_workspace_for_a_chat() {
     assert!(!router.allows_workspace(&chat.session_id).unwrap());
     let saved = threads.read_thread(&chat.thread_id).unwrap();
     assert_eq!(saved.session_id, chat.session_id);
-    assert_eq!(saved.kind, SessionKind::Chat);
+    assert_eq!(saved.access, SessionAccess::Profile);
     assert_eq!(saved.title, chat.title);
 }

@@ -26,7 +26,7 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 			throwIfCancelled(token);
 			if (command === 'chatFolderRoot' && value === undefined) return this.chatFolders.root() as T;
 			if (command === 'chooseChatFolder' && value === undefined) return await this.chatFolders.choose() as T;
-			if (command === 'ensureChatFolder' && typeof value === 'string' && value.length > 0 && value.length <= 512) {
+			if (command === 'ensureSessionFolder' && typeof value === 'string' && value.length > 0 && value.length <= 512) {
 				// Draft IDs can come from other hosts. Never interpret them as paths.
 				const name = 'Chat-' + createHash('sha256').update(value).digest('hex').slice(0, 32);
 				const folder = join(this.chatFolders.root(), name);

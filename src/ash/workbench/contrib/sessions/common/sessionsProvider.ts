@@ -6,7 +6,7 @@ import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../..
 import type { ChatAgent, DirectoryChatAgent } from '../../../services/chat/common/chatService.js';
 import type { IAutomationStore } from '../../../services/automation/common/automationService.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
-import type { AgentRoleCatalog, SessionCatalogCursor, SessionCatalogPage, SessionArchiveReason, SessionKind, SessionWorktreeStart } from '../../../../platform/agentHost/common/agent.js';
+import type { AgentRoleCatalog, SessionCatalogCursor, SessionCatalogPage, SessionArchiveReason, SessionAccess, SessionWorktreeStart } from '../../../../platform/agentHost/common/agent.js';
 import type { GitWorktreeWatchEvent } from '../../../../platform/git/common/localGitService.js';
 
 export interface ISessionWorktree {
@@ -21,7 +21,7 @@ export interface ISessionWorktreeQueryOptions {
 }
 
 export interface ISessionCreateOptions {
-	readonly kind?: SessionKind;
+	readonly access?: SessionAccess;
 	readonly agentId?: string;
 	/** The caller binds directly to the new thread and needs only its catalog record. */
 	readonly catalogOnly?: true;

@@ -436,7 +436,7 @@ async function exerciseDevelopmentTools(
 		});
 		await client.request(methods['provider/apiKey/set'], { connection: provider, apiKey: 'synthetic-rust-test' });
 		await client.request(methods['config/update'], { commandId: 'rust-model', expectedRevision: await revision(), model });
-		await client.request(methods['session/create'], { commandId: 'rust-session', kind: 'code', title: 'Rust tool test', agent: { type: 'default' }, executionTarget: { type: 'local', root } });
+		await client.request(methods['session/create'], { commandId: 'rust-session', access: 'workspace', title: 'Rust tool test', agent: { type: 'default' }, executionTarget: { type: 'local', root } });
 		if (window === 'agents') {
 			await page.locator('.ash-sessions-list-item').filter({ hasText: 'Rust tool test' }).click({ timeout: 10000 });
 		} else {

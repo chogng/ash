@@ -295,7 +295,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			this.assertCurrentConnection(generation, epoch);
 			if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
 		} else if ((needsFolders || next.fileFolders === undefined) && this.sessionApi.listWorkspaceFolders
-			&& next.kind === 'code' && next.workspace?.authorityId === 'local') {
+			&& next.workspace?.authorityId === 'local') {
 			const paths = await this.sessionApi.listWorkspaceFolders(session.sessionId).catch(() => undefined);
 			this.assertCurrentConnection(generation, epoch);
 			if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
@@ -509,7 +509,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			source: agent.builtIn ? { type: 'builtIn' as const }
 				: agent.userDefined ? { type: 'user' as const } : { type: 'directory' as const, id: agent.sourceId },
 		} : { type: 'default' as const };
-		const created = await this.sessionApi.create({ commandId: `desktop-session-${creationId}`, title: options?.automaticTitle ? '' : title, executionTarget, kind: options?.kind ?? 'code', branchName: options?.branchName, worktreeStart: options?.worktreeStart, environmentVariables: options?.environmentVariables, agentId: options?.agentId, agent: selection, deferCatalog: options?.deferCatalog });
+		const created = await this.sessionApi.create({ commandId: `desktop-session-${creationId}`, title: options?.automaticTitle ? '' : title, executionTarget, access: options?.access ?? 'workspace', branchName: options?.branchName, worktreeStart: options?.worktreeStart, environmentVariables: options?.environmentVariables, agentId: options?.agentId, agent: selection, deferCatalog: options?.deferCatalog });
 		// Creation also subscribes this connection to the new Session on the server.
 		if (this.isDisposed && generation === this.appServer.connectionGeneration && epoch === this.connectionEpoch) {
 			await this.sessionApi.unsubscribe({ sessionId: created.session.sessionId });
@@ -517,10 +517,6 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		this.assertCurrentConnection(generation, epoch);
 		const hadDetails = this.subscribed.has(created.session.sessionId) || this.subscriptions.has(created.session.sessionId);
 		this.subscribed.add(created.session.sessionId);
-		if (options?.kind === 'chat' && created.session.kind !== 'chat') {
-			await this.unsubscribe(created.session.sessionId);
-			throw new Error(localize('sessions.create.chatSurfaceUnavailable', 'This host cannot start a chat in Ash Chat.'));
-		}
 		// session/create already starts the root Thread atomically. A second createThread
 		// would add an unrelated peer chat and leave the root empty on every first send.
 		const root = created.session.threads.find(thread => thread.status === 'active' && !thread.parentThreadId && !thread.forkedFromId);
@@ -648,7 +644,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		const chats = session.chats.map(chat => {
 			const { threadId, workspace } = chat;
 			const existing = this.gitBranches.get(threadId);
-			if (session.kind !== 'code' || session.status !== 'active' || chat.status !== 'active' || workspace === null) {
+			if (session.status !== 'active' || chat.status !== 'active' || workspace === null) {
 				if (existing?.sessionId === sessionId) this.gitBranches.deleteAndDispose(threadId);
 				return chat;
 			}
@@ -757,8 +753,8 @@ function toSession(session: AgentSession, artifacts: IObservable<readonly ISessi
 	const directoryChanged = previous?.workspace?.authorityId !== workspace?.authorityId || previous?.workspace?.root !== workspace?.root;
 	return {
 		application: getSessionApplication('ash'),
+		memoryNamespace: session.access === 'profile' ? 'chat' : 'code',
 		sessionId: session.sessionId,
-		kind: session.kind,
 		...(session.source ? { source: session.source } : {}),
 		title: session.title || localize('chat.title.new', 'New Chat'),
 		status: session.status,

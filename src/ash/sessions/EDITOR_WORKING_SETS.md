@@ -1,37 +1,41 @@
 # Agent Window editor working sets
 
-`SessionEditorWorkingSetService` captures and restores Code editor working sets in the desktop Code window and the embedded workbench. `AgentWindowService` opens each entry and supplies its Code editor policy. A dedicated desktop Chat window restores its conversation-owned Browser and Files groups through its entry.
+`AgentWindowService` supplies the active entry and its conversation keys. `BaseLayoutController` coordinates Chat and Code restoration through one queue. Both modes call `saveWorkingSet` and `applyWorkingSet`. Saving captures the active groups without changing ownership. Workbench `EditorPart` closes clean tabs, keeps dirty working copies and inputs whose close handlers request confirmation, and rebuilds the split layout. It places surviving panes in matching grid slots without reopening their inputs.
 
-| Owner                                                                                                 | Responsibility                                                                                 |
-| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [SessionsService](services/sessions/browser/sessionsService.ts)                                       | Active Session, Thread and draft, including disposal of unused close-generated drafts          |
-| [WorkspaceFolderManagementContribution](contrib/workspace/browser/workspaceFolderManagement.ts)       | Explorer workspace for the selected Thread directory or draft folder                           |
-| [ConfigurationService](services/configuration/browser/configurationService.ts)                        | Completion of the current workspace projection                                                 |
-| [SessionEditorWorkingSetService](services/editorWorkingSet/browser/sessionEditorWorkingSetService.ts) | Code working-set ownership, restore queue, editor visibility policy and retained-editor leases |
-| [EditorParts](browser/parts/editorParts.ts)                                                           | Live editor group membership, tool geometry and the visible Code group projection              |
-| [DesktopMainEditorPart](browser/parts/desktopEditorPart.ts)                                           | Editor content and docked Files Details                                                        |
-| [DesktopWorkbenchLayout](browser/desktopWorkbench.ts)                                                 | Window Grid, Part sizes and visibility                                                         |
+| Owner                                                                                           | Responsibility                                                                        |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [SessionsService](services/sessions/browser/sessionsService.ts)                                 | Active Session, Thread and draft, including disposal of unused close-generated drafts |
+| [WorkspaceFolderManagementContribution](contrib/workspace/browser/workspaceFolderManagement.ts) | Explorer workspace for the selected Thread directory or draft folder                  |
+| [ConfigurationService](services/configuration/browser/configurationService.ts)                  | Completion of the current workspace projection                                        |
+| [BaseLayoutController](contrib/layout/browser/baseSessionLayoutController.ts)                   | Chat and Code snapshots, shared restore queue and retained-editor leases              |
+| [EditorParts](browser/parts/editorParts.ts)                                                     | Eligible groups in the current working set and tool geometry                          |
+| [DesktopMainEditorPart](browser/parts/desktopEditorPart.ts)                                     | Editor content and docked Files Details                                               |
+| [DesktopWorkbenchLayout](browser/desktopWorkbench.ts)                                           | Window Grid, Part sizes and visibility                                                |
+
+[DesktopLayoutController](contrib/layout/browser/desktopLayoutController.ts) restores desktop visibility after the working set is ready. Chat supplies a conversation key. Code supplies a session and thread selection and waits for workspace directories.
+
+[EditorService](../workbench/services/editor/browser/editorService.ts) uses [findGroup](../workbench/services/editor/common/editorGroupFinder.ts) to choose a destination within the scope supplied by Sessions. Direct opens use the same finder. Explicit group targets take precedence.
 
 ## Restore
 
-The service observes the active selection. Restoration needs a single visible selection and an entry that permits it. File editors deserialize after the workspace matches the selected Thread. Switching Thread within the same Session cancels the outgoing directory wait even when both Threads share a working set. A saved local draft waits for its workspace binding to complete. A covering entry or a multi-session layout retires the current restore request before it can publish Part visibility.
+The controller observes the active selection. Restoration needs a single visible selection and an entry that permits it. File editors deserialize after the workspace matches the selected Thread. Switching Thread within the same Session cancels the outgoing directory wait even when both Threads share a working set. A saved local draft waits for its workspace binding to complete. A covering entry or a multi-session layout retires the current restore request before it can publish Part visibility.
 
-Cold working sets restore with focus preserved. Returning to retained groups restores their tab visibility and geometry. Covering entries temporarily hide Code groups and keep their split sizes. Empty inactive groups can be released. Live editors, including dirty files and running tools, remain available. Changes rebinds open Changes tabs to the selected Thread through its editor input; opening an empty working set creates no Changes tab.
+Working sets restore with focus preserved. BrowserView and Canvas services keep live models across editor resets. A browser page that finishes opening after its group disappears remains available through the owning session’s contextual browser views. Restoring a tab reconnects it to the existing page. Covering entries temporarily hide Code groups and keep their split sizes. Workbench keeps dirty files and editors that require close confirmation. Terminal editors follow `terminal.integrated.confirmOnKill` and child process status. Changes rebinds open Changes tabs to the selected Thread through its editor input; opening an empty working set creates no Changes tab.
 
 ## Persistence
 
-Working sets use `sessions.singlePane.layoutState` in machine-targeted workspace storage. The keys are `session:<id>`, `chat:[sessionId,threadId]` and `untitled:<id>`. When a draft materializes, its serialized state and live group binding transfer to the created identity. Archive and close remove the stored binding after the local catalog is ready.
+Chat and Code save complete editor working sets in `sessions.singlePane.layoutState`. The owner keys are `chat:<conversationKey>`, `session:[sessionId,threadId]` and `untitled:<id>`. Draft promotion transfers the snapshot and keeps the current tabs. The Code catalog prunes only the owners it manages.
 
-Code saves documents and Editor and Details visibility per session. Chat saves them per chat. Switching threads within a Code session keeps the current documents and panel visibility.
+Startup merges legacy `sessions.layout.conversationEditors` entries by conversation. It restores the selected owner on demand and removes the old storage key after writing the unified state.
 
 The Artifacts group stores its tabs separately in `sessions.artifacts.editors`. Opening the first artifact restores tab order. Only the selected tab prepares its associated Chat.
 
 Legacy page editors are removed from Code snapshots. Browser imports its former standalone snapshot and Terminal reconnects visible tabs after startup resolves the workspace. The working-set service saves the restored editors before removing the legacy Browser snapshot.
 
-Desktop Chat keeps file groups and panel visibility per chat, including when browser tabs are shared. A new chat inherits its draft’s files and panel state. Browser tabs follow the active chat by default. Code Browser tabs follow the editor working set. Both use the shared BrowserView implementation.
+Chat and Code restore browser tabs and files from the same editor working set. Each conversation keeps its panel visibility. A new chat inherits the working set and visibility of its draft.
 
 ## Tests
 
-- [Working-set restoration](services/editorWorkingSet/test/browser/sessionEditorWorkingSetService.test.ts) covers capture, directory readiness, draft promotion, retained Canvas state and shutdown.
-- [Editor Parts](test/browser/sessions-layout.test.ts) covers live group reuse, hidden geometry and docked Details.
+- [Working-set restoration](contrib/layout/test/browser/desktopLayoutController.test.ts) covers capture, directory readiness, draft promotion, retained Canvas state and shutdown.
+- [Editor Parts](test/browser/sessions-layout.test.ts) covers group replacement, hidden geometry and docked Details.
 - [Changes tabs](contrib/changes/test/browser/sessionChangesEditorTabs.test.ts) covers rebinding and stale updates.

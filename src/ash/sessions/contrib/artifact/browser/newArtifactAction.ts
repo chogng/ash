@@ -1,3 +1,5 @@
+import { extUri } from '../../../../base/common/resources.js';
+import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { localize } from '../../../../nls.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -8,9 +10,10 @@ import { ISessionsService } from '../../../../workbench/contrib/sessions/browser
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { isChatCreationKind, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-import { getArtifactSessionBinding, saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
+import { getActiveArtifactBinding, saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import type { URI } from '../../../../base/common/uri.js';
+import { selectedArtifactChat } from './artifactSessionEntry.js';
 import { getArtifactTitle } from './artifactKindPresentation.js';
 
 export async function createArtifactSession(accessor: ServicesAccessor, kind: unknown): Promise<void> {
@@ -44,13 +47,28 @@ export function registerArtifactDraftProvider(kind: ChatCreationKind, provider: 
 
 /** Bind before the first turn chooses its tools. Open only after Chat accepts the turn. */
 export async function prepareChatArtifact(accessor: ServicesAccessor, kind: ChatCreationKind, sessionId: string, threadId: string): Promise<() => Promise<unknown>> {
+	const active = getActiveArtifactBinding(accessor.get(IStorageService), sessionId, threadId);
+	return prepareArtifact(accessor, kind, sessionId, threadId, active?.kind === kind ? active.resource : undefined);
+}
+
+/** The tab menu adds a distinct resource even when the same type is already open. */
+export async function addArtifactToChat(accessor: ServicesAccessor, kind: ChatCreationKind): Promise<void> {
+	const resource = accessor.get(IEditorService).activeEditor?.resource;
+	const active = selectedArtifactChat(accessor.get(ISessionsService));
+	if (!resource || !active) return createArtifactSession(accessor, kind);
+	const binding = getActiveArtifactBinding(accessor.get(IStorageService), active.sessionId, active.threadId);
+	if (!binding || !extUri.isEqual(binding.resource, resource)) return createArtifactSession(accessor, kind);
+	const open = await prepareArtifact(accessor, kind, active.sessionId, active.threadId);
+	await open();
+}
+
+async function prepareArtifact(accessor: ServicesAccessor, kind: ChatCreationKind, sessionId: string, threadId: string, existing?: URI): Promise<() => Promise<unknown>> {
 	const commands = accessor.get(ICommandService);
 	const storage = accessor.get(IStorageService);
-	const existing = getArtifactSessionBinding(storage, sessionId, threadId);
 	const title = localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle(kind));
 	const provider = drafts.get(kind);
 	if (!provider) throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.'));
-	const resource = existing?.resource ?? await provider.create(accessor);
+	const resource = existing ?? await provider.create(accessor);
 	if (!existing) await saveArtifactSessionBinding(storage, { resource, kind, sessionId, threadId });
 	return () => provider.open(commands, resource, title);
 }

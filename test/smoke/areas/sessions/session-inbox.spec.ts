@@ -32,7 +32,7 @@ test('Inbox triage keeps keyboard focus near the handled notification', { tag: [
 		});
 		await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: model.provider, apiKey: 'isolated-fixture-key' });
 		const create = async (title: string) => (await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: `create-${title}`, kind: 'code', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory },
+			commandId: `create-${title}`, access: 'workspace', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory },
 		})).session;
 		foregroundId = (await create('Foreground conversation')).sessionId;
 		await page.locator(`.ash-sessions-list [data-item="session:${foregroundId}"] .ash-sessions-list-item`).press('Enter');

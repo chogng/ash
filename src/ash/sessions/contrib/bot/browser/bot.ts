@@ -22,7 +22,7 @@ export function botDraftId(id: string): string { return botsResource.with({ frag
 export function botDraftSelection(id: string, title: string, providerId?: string): INewChatViewOptions['selection'] {
 	return {
 		kind: 'untitled', session: {
-			untitledSessionId: botDraftId(id), kind: 'code', title, providerId,
+			untitledSessionId: botDraftId(id), mode: 'code', title, providerId,
 			workspace: { type: 'current' }, model: undefined, agent: undefined,
 		}
 	};

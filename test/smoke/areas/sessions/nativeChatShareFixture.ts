@@ -34,7 +34,7 @@ export async function seedNativeChatShare(application: PlaywrightApplication, wo
 			}
 		});
 		await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: model.provider, apiKey: 'isolated-fixture-key' });
-		const { session } = await client.request(APP_SERVER_METHODS['session/create'], { commandId: 'native-share-session', title, kind: 'chat', executionTarget: { type: 'local', root: workspace }, agent: { type: 'default' } });
+		const { session } = await client.request(APP_SERVER_METHODS['session/create'], { commandId: 'native-share-session', title, access: 'profile', executionTarget: { type: 'local', root: workspace }, agent: { type: 'default' } });
 		sessionId = session.sessionId;
 		threadId = session.threads[0]!.threadId;
 		const read = () => client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId });

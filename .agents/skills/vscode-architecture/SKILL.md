@@ -56,8 +56,8 @@ description: 参照本地 VS Code 源码设计或审查 Ash TypeScript 功能架
 
 从注册入口确认谁创建并承载实例，再给具体类和文件命名。
 
-- **`Editor`**。通过 `registerEditorPane` 或 `EditorPaneDescriptor` 注册、由 `EditorPart` 根据编辑器输入打开的具体编辑器，用 `<feature>Editor`。`EditorPane` 是基类。`projectsEditor.ts` 的 `ProjectsEditor` 接收 `ash-projects:` 输入，展示项目详情或「未选择项目」空态。隐藏编辑器标签页时也沿用 `Editor`。上游同类命名可参照 `SessionChangesEditor`、`TextFileEditor`。
-- **`ViewPane`**。通过视图注册表挂进 `ViewContainer` 的具体窗格，可用 `<feature>ViewPane`。`views/projectsViewPane.ts` 的 `ProjectsViewPane` 由 `SessionsViewRegistry.registerViews` 注册到 Projects 侧栏容器，负责项目列表、搜索和侧栏空态。对照到已有上游实现时沿用其具体命名，例如 `SCMViewPane` 或 `ExplorerView`。
+- **`Editor`**。通过 `registerEditorPane` 或 `EditorPaneDescriptor` 注册、由 `EditorPart` 根据编辑器输入打开的具体编辑器，用 `<feature>Editor`。`EditorPane` 是基类。`projectsEditor.ts` 的 `ProjectsEditor` 接收 `ash-projects:` 输入，在项目列表和详情之间切换。隐藏编辑器标签页时也沿用 `Editor`。上游同类命名可参照 `SessionChangesEditor`、`TextFileEditor`。
+- **`ViewPane`**。通过视图注册表挂进 `ViewContainer` 的具体窗格，可用 `<feature>ViewPane`。`CanvasLayersViewPane` 通过 `SessionsViewRegistry.registerStaticViews` 注册到 Layers 侧栏容器。对照到已有上游实现时沿用其具体命名，例如 `SCMViewPane` 或 `ExplorerView`。
 
 ## Action 文件
 

@@ -2,8 +2,8 @@ use super::StorageWorktreeCleanupParams;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_async_utils::CancellationSource;
 use ash_protocol::CommandId;
+use ash_protocol::SessionAccess;
 use ash_protocol::SessionExecutionTarget;
-use ash_protocol::SessionKind;
 use ash_protocol::ThreadArchiveReason;
 use core_api::AgentRuntime;
 use core_api::StartThreadRequest;
@@ -107,7 +107,7 @@ fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() 
     let restore_host = open(other_directory.path());
     let thread = storage_host
         .start_thread(StartThreadRequest {
-            kind: SessionKind::Code,
+            access: SessionAccess::Workspace,
             execution_target: Some(SessionExecutionTarget::Local {
                 root: repo.path().to_path_buf(),
             }),
@@ -209,7 +209,7 @@ fn storage_cleanup_rechecks_archive_after_restore_from_another_directory_host() 
         .unwrap();
     storage_host
         .start_thread(StartThreadRequest {
-            kind: SessionKind::Code,
+            access: SessionAccess::Workspace,
             execution_target: Some(SessionExecutionTarget::Local {
                 root: repo.path().to_path_buf(),
             }),

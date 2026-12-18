@@ -477,7 +477,7 @@ test('Terminal View lends its actual title toolbar to Panel and retains it throu
 		createTerminal: async () => { throw new Error('Unexpected shell acquisition'); },
 		moveToEditor: async () => { throw new Error('Unexpected editor move'); },
 		moveToTerminalView: async () => { throw new Error('Unexpected panel move'); },
-		relaunchTerminal: async () => { }, setActiveInstance() { }, moveTerminal() { }, whenConnected: Promise.resolve(), importTerminalState: async () => { throw new Error('Transfer is not used in this fixture'); }, confirmTerminalClose: async () => true, safeDisposeTerminal: async () => { }, closeTerminal: async () => { },
+		relaunchTerminal: async () => { }, setActiveInstance() { }, moveTerminal() { }, whenConnected: Promise.resolve(), importTerminalState: async () => { throw new Error('Transfer is not used in this fixture'); }, shouldConfirmTerminalClose: async () => false, confirmTerminalClose: async () => true, safeDisposeTerminal: async () => { }, closeTerminal: async () => { },
 		...toDisposable(() => { }),
 	});
 	services.registerInstance(IConfigurationService, resources.add(new WorkbenchConfigurationService()));
@@ -576,7 +576,7 @@ suite('Terminal context command lifecycle', () => {
 			moveToEditor: async instance => { effects.push(['moveToEditor', instance.instanceId]); },
 			moveToTerminalView: async source => { effects.push(['moveToTerminalView', URI.isUri(source) ? source.toString() : source.instanceId]); },
 			setActiveInstance: instance => { active = instance; }, moveTerminal() { },
-			whenConnected: Promise.resolve(), importTerminalState: async () => { throw new Error('Transfer is not used in this fixture'); }, confirmTerminalClose: async () => true, safeDisposeTerminal: async instance => { effects.push(['close', instance.instanceId]); instances.splice(instances.indexOf(instance), 1); }, closeTerminal: async instance => { await instance.close(); },
+			whenConnected: Promise.resolve(), importTerminalState: async () => { throw new Error('Transfer is not used in this fixture'); }, shouldConfirmTerminalClose: async () => false, confirmTerminalClose: async () => true, safeDisposeTerminal: async instance => { effects.push(['close', instance.instanceId]); instances.splice(instances.indexOf(instance), 1); }, closeTerminal: async instance => { await instance.close(); },
 			relaunchTerminal: async (instance, dimensions) => { effects.push(['relaunch', instance.instanceId, dimensions]); },
 		});
 		using commands = new CommandService(services);

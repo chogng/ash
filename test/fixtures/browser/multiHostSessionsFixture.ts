@@ -167,7 +167,7 @@ export function installMultiHostSessionsFixture(): {
 				});
 				const protectionResult = (sessionId: string) => ({
 					resourceStops, agentTree: { roots: [] },
-					session: { sessionId, kind: 'code' as const, title: session.title, status: session.status, manager: { status: 'idle' as const, statusChangedAtUnixMs: 0 }, threads: [] },
+					session: { sessionId, access: 'workspace' as const, title: session.title, status: session.status, manager: { status: 'idle' as const, statusChangedAtUnixMs: 0 }, threads: [] },
 				});
 				child.registerInstance(IAgentConnection, {
 					...host,
@@ -241,7 +241,7 @@ export function installMultiHostSessionsFixture(): {
 				const automations = automation ? lifetime.add(child.createInstance(AgentHostAutomationStore, name, observableValue<'connected'>('searchFixtureConnection', 'connected'))) : undefined;
 				const title = comparisonPreview && name !== 'Judge' ? `Attempt ${name === 'Host A' ? 1 : 2} · ${name}` : `Task from ${name}`;
 				let failArchiveRestore = params.has('searchArchived') && name === 'Host B';
-				let session: ISession = { sessionId: 'same', kind: 'code' as const, title, model: model.model, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'same', status: 'active', origin: { type: 'root' } }, ...(sideThreads ? [{ threadId: 'side', title: 'Follow-up chat', status: 'active' as const, origin: { type: 'fork' as const, parentThreadId: 'same', parentSequence: 1 } }] : [])], agentTree: [] };
+				let session: ISession = { sessionId: 'same', title, model: model.model, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'same', status: 'active', origin: { type: 'root' } }, ...(sideThreads ? [{ threadId: 'side', title: 'Follow-up chat', status: 'active' as const, origin: { type: 'fork' as const, parentThreadId: 'same', parentSequence: 1 } }] : [])], agentTree: [] };
 				const backgroundAgent: AgentTreeNode = {
 					threadId: 'side', threadSequence: 1, title: 'Research worker',
 					origin: { type: 'agentSpawn', parentThreadId: 'same', parentSequence: 1, delegationId: 'delegate' },

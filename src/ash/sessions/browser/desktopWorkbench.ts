@@ -44,7 +44,6 @@ import {
 import { SidebarOverlay } from './sidebarOverlay.js';
 import { DockedAuxiliaryBarController } from './dockedAuxiliaryBarController.js';
 import { EditorArea } from './parts/editorPart.js';
-import type { DesktopProductEditorPart } from './parts/desktopEditorPart.js';
 import type { IEditorGroupView } from '../../workbench/browser/parts/editor/editor.js';
 import type { EditorParts } from './parts/editorParts.js';
 import { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPart.js';
@@ -407,8 +406,7 @@ export class DesktopWorkbenchLayout
 	private customEditorSidebar: { visible: boolean; width: number; } | undefined;
 	private editorParts: EditorParts | undefined;
 	private reopenFilesDetails = true;
-	private get productEditor(): DesktopProductEditorPart | undefined { return this.editorParts?.artifactsPart; }
-	private auxiliaryBarDocked = false;
+	private auxiliaryBarDocked: 'files' | { readonly containerId: string; } | undefined;
 	private readonly auxiliaryContainers = this._register(new DisposableMap<IAuxiliaryWindow, DisposableStore>());
 	private focusedContainer: HTMLElement | undefined;
 
@@ -765,10 +763,10 @@ export class DesktopWorkbenchLayout
 		}
 		// Lay out the Parts after the sizing pass, which defers their layout calls.
 		this.grid.layout(dimension.width, dimension.height);
-		if (this.auxiliaryBarDocked) {
+		if (typeof this.auxiliaryBarDocked === 'object') {
 			const width = this.isPartRequested('auxiliarybar') && this.isPartVisible('editor') && !this.customViewVisible
 				? this.detailsWidth : undefined;
-			this.productEditor!.layoutDockedAuxiliaryBar(width);
+			this.editorParts!.filesPart.layoutProductDetails(width, this.auxiliaryBarDocked.containerId);
 		}
 		this.updateLayoutChrome();
 		if (this.partUpdateDepth > 0) return;
@@ -792,7 +790,7 @@ export class DesktopWorkbenchLayout
 		if (this.compactTools || this.grid.hasMaximizedView()) return;
 		// Constraints may temporarily squeeze a Part. Only explicit resizes replace
 		// its requested width, so expanding the window restores the user's layout.
-		if (this.isPartVisible('auxiliarybar')) this.grid.resizeView(this.view('auxiliarybar'), { width: this.detailsWidth });
+		if (!this.auxiliaryBarDocked && this.isPartVisible('auxiliarybar')) this.grid.resizeView(this.view('auxiliarybar'), { width: this.detailsWidth });
 		if (this.isViewVisible(this.view('sidebar'))) this.grid.resizeView(this.view('sidebar'), { width: this.customEditorSidebar?.width ?? this.sidebarWidth });
 		if (!this.isPartVisible('sessions') || !this.isPartVisible('editor')) return;
 		if (this.primaryPart === 'editor') {
@@ -967,31 +965,27 @@ export class DesktopWorkbenchLayout
 		this.layout(dimension);
 	}
 
-	public setAuxiliaryBarDocked(docked: boolean): void {
-		if (docked === this.auxiliaryBarDocked) return;
-		const editor = this.productEditor;
-		if (!editor) throw new Error('Docking the Auxiliary Bar requires the product EditorPart.');
+	public setAuxiliaryBarDocked(target: typeof this.auxiliaryBarDocked): void {
+		const previous = this.auxiliaryBarDocked;
+		this.auxiliaryBarDocked = target;
+		if (target === 'files') this.desiredVisibility.auxiliarybar = false;
+		if (previous === target || (typeof previous === 'object' && typeof target === 'object')) return;
+		const editors = this.editorParts!;
 		const view = this.view('auxiliarybar');
-		this.auxiliaryBarDocked = docked;
-		if (docked) {
-			// The retained frame stays in the outer Grid as a hidden leaf. The same Part moves into the editor.
-			this.setViewVisible(view, false);
-			editor.setDockedAuxiliaryBar({
-				part: view.part,
-				home: view.frame,
-				resize: width => this.resizePart('auxiliarybar', { width, height: 0 }),
-			});
-		} else {
-			editor.setDockedAuxiliaryBar(undefined);
-			this.setViewVisible(view, this.isPartRequested('auxiliarybar') && !this.customViewVisible);
-		}
+		if (target) this.setViewVisible(view, false);
+		editors.filesPart.setDetailsHost(
+			typeof target === 'object' ? editors.artifactsPart : target === 'files' ? editors.filesPart : undefined,
+			view.frame,
+			typeof target === 'object' ? width => this.resizePart('auxiliarybar', { width, height: 0 }) : undefined,
+		);
+		if (!target) this.setViewVisible(view, this.isPartRequested('auxiliarybar') && !this.customViewVisible);
 	}
 
 	isPartVisible(partId: string): boolean {
 		if (!this.views.has(partId as SessionsPartId)) return false;
 		if (partId === 'titlebar') return true;
 		if (partId === 'sidebar' && this.sidebarOverlay?.pinned) return true;
-		if (partId === 'auxiliarybar' && this.auxiliaryBarDocked) return !this.view(partId).part.domNode.hidden;
+		if (partId === 'auxiliarybar' && this.auxiliaryBarDocked) return this.isPartVisible('editor') && !this.view(partId).part.domNode.hidden;
 		return this.isViewVisible(this.view(partId as SessionsPartId));
 	}
 
@@ -1089,7 +1083,7 @@ export class DesktopWorkbenchLayout
 		if (!view) return new Dimension(0, 0);
 		if (partId === 'titlebar') return new Dimension(Math.max(0, this.grid.width - this.trailingWidth), this.titlebarHeight);
 		if (partId === 'auxiliarybar' && this.auxiliaryBarDocked) {
-			const size = this.productEditor!.dockedAuxiliaryBarSize;
+			const size = this.editorParts!.filesPart.dockedAuxiliaryBarSize;
 			return this.isPartVisible(partId) ? new Dimension(size.width, size.height) : new Dimension(this.detailsWidth, 0);
 		}
 		const size = this.getViewSize(view);
@@ -1105,7 +1099,7 @@ export class DesktopWorkbenchLayout
 		if (partId === 'auxiliarybar') {
 			this.detailsWidth = dimension.width;
 			if (this.auxiliaryBarDocked) {
-				if (this.isPartVisible(partId)) this.productEditor!.layoutDockedAuxiliaryBar(this.detailsWidth);
+				if (typeof this.auxiliaryBarDocked === 'object' && this.isPartVisible(partId)) this.editorParts!.filesPart.layoutProductDetails(this.detailsWidth, this.auxiliaryBarDocked.containerId);
 				this.saveState();
 				return;
 			}
@@ -1122,7 +1116,7 @@ export class DesktopWorkbenchLayout
 		}
 		this.resizeView(this.view(partId as SessionsPartId), dimension);
 		if (partId === 'sidebar') this.rememberSidebarWidth();
-		if (partId === 'auxiliarybar' || this.isPartVisible('auxiliarybar')) this.detailsWidth = this.getPartSize('auxiliarybar').width;
+		if (!this.auxiliaryBarDocked && (partId === 'auxiliarybar' || this.isPartVisible('auxiliarybar'))) this.detailsWidth = this.getPartSize('auxiliarybar').width;
 		if (this.primaryPart === 'editor' && (partId === 'editor' || partId === 'sessions')
 			&& this.isPartVisible('sessions') && this.isPartVisible('editor')) {
 			this.conversationWidth = this.getViewSize(this.view('sessions')).width;
@@ -1137,6 +1131,12 @@ export class DesktopWorkbenchLayout
 	}
 
 	private updatePartVisibility(partId: SessionsPartId, visible: boolean): void {
+		if (partId === 'auxiliarybar' && this.auxiliaryBarDocked === 'files') {
+			const files = this.editorParts!.filesPart;
+			if (visible) files.showDetails();
+			else files.hideDetails();
+			return;
+		}
 		if (partId === 'customview') {
 			this.setCustomViewVisible(visible);
 			return;
@@ -1160,6 +1160,7 @@ export class DesktopWorkbenchLayout
 
 	/** Workspace preferences survive temporary visibility changes from the responsive layout. */
 	public isPartRequested(partId: 'sidebar' | 'editor' | 'auxiliarybar'): boolean {
+		if (partId === 'auxiliarybar' && this.auxiliaryBarDocked === 'files') return this.editorParts!.filesPart.detailsOpen && this.isPartAvailable(partId);
 		if (partId === 'sidebar' && this.customEditorSidebar) return this.customEditorSidebar.visible && this.isPartAvailable(partId);
 		return this.desiredVisibility[partId] && this.isPartAvailable(partId);
 	}

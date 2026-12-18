@@ -7,10 +7,11 @@ import { DeferredPromise } from '../../../../base/common/async.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import type { EditorOpenOptions, EditorOpenTarget, IEditorService, ISaveAllEditorsOptions, ISaveEditorsOptions, ISaveEditorsResult } from '../common/editorService.js';
+import { findGroup } from '../common/editorGroupFinder.js';
 import type { EditorPartChangeEvent, EditorPartState } from '../common/editorState.js';
 
 /** Projects the Editor Part into the resource-oriented Workbench editor contract. */
-export class BrowserEditorService extends Disposable implements IEditorService {
+export class EditorService extends Disposable implements IEditorService {
 	private readonly activeEditorChangeEmitter = this._register(new Emitter<void>());
 	private readonly visibleEditorsChangeEmitter = this._register(new Emitter<void>());
 	private activeEditorSignature: string;
@@ -88,7 +89,8 @@ export class BrowserEditorService extends Disposable implements IEditorService {
 					if (this.isDisposed) return;
 				}
 			}
-			await this.editorPart.openEditor(input, options, target);
+			const group = findGroup(this.editorPart, input, target);
+			await this.editorPart.openEditor(input, options, group);
 		} catch (error) {
 			// Resource navigation can be replaced or closed while its pane loads.
 			// The part retains its rejection contract; UI callers need no error or focus change.

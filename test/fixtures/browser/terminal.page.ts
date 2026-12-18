@@ -437,7 +437,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 		import('../../../src/ash/workbench/browser/parts/editor/editorParts.js'),
 		import('../../../src/ash/workbench/browser/parts/titlebar/titlebarPart.js'),
 		import('../../../src/ash/workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js'),
-		import('../../../src/ash/workbench/services/editor/browser/browserEditorService.js'),
+		import('../../../src/ash/workbench/services/editor/browser/editorService.js'),
 		import('../../../src/ash/workbench/contrib/terminal/browser/terminalEditorService.js'),
 		import('../../../src/ash/workbench/test/common/testEditorServices.js'),
 		import('../../../src/ash/platform/uriIdentity/common/uriIdentityService.js'),
@@ -499,6 +499,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 			importTerminalState: async () => { throw new Error('This fixture does not transfer terminals'); },
 			moveToEditor: async () => { throw new Error('This fixture does not open terminal editors'); },
 			moveToTerminalView: async () => { throw new Error('This fixture has only a terminal view'); },
+			shouldConfirmTerminalClose: async () => false,
 			confirmTerminalClose: async () => true,
 			get whenConnected() { return pending; },
 			safeDisposeTerminal: async instance => { await terminals.closeTerminal(instance); },
@@ -620,7 +621,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 			} as unknown as ITaskService);
 		}
 		if (windowModules) {
-			const [{ EditorPart }, { EditorParts, IEditorPartsService }, { AuxiliaryBrowserTitlebarPart }, { BrowserAuxiliaryWindowService }, { BrowserEditorService }, { TerminalEditorService }, { createTestEditorServices }, { UriIdentityService }] = windowModules;
+			const [{ EditorPart }, { EditorParts, IEditorPartsService }, { AuxiliaryBrowserTitlebarPart }, { BrowserAuxiliaryWindowService }, { EditorService }, { TerminalEditorService }, { createTestEditorServices }, { UriIdentityService }] = windowModules;
 			services.registerInstance(IUriIdentityService, lifetime.add(services.createInstance(UriIdentityService)));
 			const editorServices = lifetime.add(createTestEditorServices(services.get(IConfigurationService), services));
 			editorServices.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
@@ -635,7 +636,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 				container.prepend(titlebar.container);
 				return { titlebar, part };
 			}, editorServices.get(IAccessibilityService), editorServices.get(IStorageService)));
-			const editors = lifetime.add(new BrowserEditorService(parts));
+			const editors = lifetime.add(new EditorService(parts));
 			services.registerInstance(IEditorPartsService, parts);
 			services.registerInstance(IEditorService, editors);
 			services.registerInstance(IEditorGroupsService, parts);
@@ -1439,9 +1440,9 @@ if (new URLSearchParams(location.search).has('input')) {
 			if (new URLSearchParams(location.search).has('editor')) {
 				// Individual scenarios enable the shared confirmation policy when testing close preflight.
 				await services.get(IConfigurationService).updateValue('terminal.integrated.confirmOnKill', 'never');
-				const [{ EditorPart }, { BrowserEditorService }, { IEditorService }, { IEditorGroupsService }, { TestUriIdentityServices }, { IUriIdentityService }] = await Promise.all([
+				const [{ EditorPart }, { EditorService }, { IEditorService }, { IEditorGroupsService }, { TestUriIdentityServices }, { IUriIdentityService }] = await Promise.all([
 					import('../../../src/ash/workbench/browser/parts/editor/editorPart.js'),
-					import('../../../src/ash/workbench/services/editor/browser/browserEditorService.js'),
+					import('../../../src/ash/workbench/services/editor/browser/editorService.js'),
 					import('../../../src/ash/workbench/services/editor/common/editorService.js'),
 					import('../../../src/ash/workbench/services/editor/common/editorGroupsService.js'),
 					import('../../../src/ash/platform/uriIdentity/test/common/uriIdentityTestServices.js'),
@@ -1456,7 +1457,7 @@ if (new URLSearchParams(location.search).has('input')) {
 				const editorServices = store.add(createTestEditorServices(services.get(IConfigurationService), services));
 				const part = store.add(editorServices.createInstance(EditorPart, editorHost, { configurationService: services.get(IConfigurationService) }));
 				part.layout({ width: 900, height: 300 });
-				const editors = store.add(new BrowserEditorService(part));
+				const editors = store.add(new EditorService(part));
 				services.registerInstance(IEditorService, editors);
 				services.registerInstance(IEditorGroupsService, part);
 				const [{ ITerminalEditorService }, { TerminalEditorService }] = await Promise.all([

@@ -206,7 +206,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		setUntitledSessionDefaultModel() { },
 		setUntitledSessionReasoningEffort() { },
 		setUntitledSessionAgent() { },
-		setUntitledChatProject(): never { throw new Error('Unexpected draft project edit'); },
+		setUntitledSessionProject(): never { throw new Error('Unexpected draft project edit'); },
 		setUntitledSessionWorkspace() { throw new Error('Unexpected workspace edit'); },
 		async resolveUntitledSessionWorkspace() { return undefined; },
 		invalidatePreparedThread() { throw new Error('Unexpected missing thread'); },
@@ -411,10 +411,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	services.registerInstance(ISessionsRecentWorkspacesService, services.createInstance(SessionsRecentWorkspacesService));
 	const initialDrafts = ['saved-first', 'saved-second'].map(untitledSessionId => ({ untitledSessionId, title: 'New code session', workspace: { type: 'current' } }));
 	storage.store('sessions.viewState', JSON.stringify({
-		version: 1, pages: {
-			chat: { visible: initialDrafts.map(session => ({ kind: 'untitled', session })), active: 1 },
-			code: { visible: [], active: -1 },
-		}
+		version: 2, drafts: initialDrafts, visible: initialDrafts.map(session => ({ kind: 'untitled', session })), active: 1,
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	const customViews = resources.add(services.createInstance(CustomViewService, undefined));
 	services.registerInstance(ICustomViewService, customViews);
@@ -681,7 +678,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		active: {
 			threadId: 'unavailable-thread',
 			session: {
-				sessionId: 'unavailable-session', kind: 'code' as const,
+				sessionId: 'unavailable-session',
 				title: 'Unavailable Session',
 				status: 'active',
 				nextApprovalMode: 'manual',

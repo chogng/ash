@@ -23,7 +23,6 @@ import './browser/layoutActions.js';
 // Register this renderer's Sessions colors before Workbench theme initialization.
 import './common/theme.js';
 import './services/configuration/common/editorConfiguration.js';
-import './contrib/browserView/common/sessionBrowserConfiguration.js';
 import './browser/actions/devContainerActions.js';
 // The composer needs text input, completion, hover and paste. Text/diff panes
 // admit the complete editor on first use, including restored document tabs.
@@ -103,7 +102,7 @@ import './contrib/customize/browser/customize.contribution.js';
 import './contrib/symphony/browser/symphony.contribution.js';
 import './contrib/automations/browser/automations.contribution.js';
 import './contrib/sessions/browser/sessions.contribution.js';
-import './services/editorWorkingSet/browser/sessionEditorWorkingSet.contribution.js';
+import './contrib/layout/browser/layout.contribution.js';
 import './contrib/agentWindow/browser/agentWindow.contribution.js';
 import './contrib/pdf/browser/pdf.contribution.js';
 import '../workbench/contrib/codeEditor/browser/codeEditor.contribution.js';

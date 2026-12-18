@@ -114,7 +114,7 @@ export class SessionCanvasContextService extends Disposable implements ICanvasCo
 			&& this.configuration.getValue<boolean>(CanvasesEnabledSettingId) !== false
 			&& this.configuration.getValue<boolean>(ChatAIDisabledSettingId) !== true
 			&& this.sessions.visibleSelections.some(selection => selection.kind === 'session' && (selection.active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === owner.providerId && selection.active.session.sessionId === owner.session.path.slice(1)
-				&& (selection.active.session.kind === 'code' || selection.active.threadId === owner.chat.path.slice(1)));
+				&& selection.active.threadId === owner.chat.path.slice(1));
 	}
 
 	getEditorGroup(_owner: ICanvasOwner, input: CanvasInput, _restore: boolean): IEditorGroup | undefined {

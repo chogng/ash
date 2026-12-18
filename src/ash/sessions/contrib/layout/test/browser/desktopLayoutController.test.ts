@@ -1,6 +1,6 @@
-import { SessionEditorWorkingSetService } from '../../browser/sessionEditorWorkingSetService.js';
+import { DesktopLayoutController } from '../../browser/desktopLayoutController.js';
 import { DOCS_EDITOR_ID } from '../../../../contrib/docs/common/docs.js';
-import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../../contrib/browserView/common/sessionBrowserConfiguration.js';
+import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
@@ -18,7 +18,7 @@ import { ILayoutService } from '../../../../../platform/layout/browser/layoutSer
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { LogService } from '../../../../../platform/log/common/logServiceImpl.js';
-import { CustomViewService } from '../../../customView/browser/customViewService.js';
+import { CustomViewService } from '../../../../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
@@ -31,7 +31,7 @@ import { ILifecycleService, LifecyclePhase } from '../../../../../workbench/serv
 import { AbstractLifecycleService } from '../../../../../workbench/services/lifecycle/common/lifecycleService.js';
 import type { EditorWorkingSet, EditorWorkingSetTarget } from '../../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { SessionsService } from '../../../sessions/browser/sessionsService.js';
+import { SessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { FILE_EDITOR_INPUT_ID } from '../../../../../workbench/contrib/files/common/files.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
@@ -44,8 +44,38 @@ const { isSessionTerminal } = await import('../../../../contrib/terminal/browser
 const { IEditorPart } = await import('../../../../../workbench/browser/parts/editor/editorPart.js');
 const storageKey = 'sessions.singlePane.layoutState';
 
-suite('SessionEditorWorkingSetService', () => {
+suite('DesktopLayoutController', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('Chat groups wait for a pending Code restore and restore once per owner', async () => {
+		using fixture = new LayoutFixture();
+		fixture.storage.store('sessions.layout.conversationEditors', JSON.stringify({
+			'files:chat': workingSet('files:chat', 'one.txt'),
+			chat: workingSet('chat', 'two.txt'),
+		}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		await initializeFixture(fixture);
+		const pending = new DeferredPromise<void>();
+		fixture.editor.pending = pending.p;
+		const switching = fixture.open('b');
+		await fixture.editor.started.p;
+		fixture.conversation.set({ id: 'chat' }, undefined);
+		const restoring = fixture.workingSets.whenSettled();
+		await Promise.resolve();
+		assert.equal(fixture.editor.applied.length, 1);
+		await pending.complete();
+		await Promise.all([switching, restoring]);
+		fixture.conversation.set({ id: 'chat' }, undefined);
+		await fixture.workingSets.whenSettled();
+		assert.equal(fixture.editor.applied.length, 2);
+		const saved = fixture.editor.current;
+		assert.notEqual(saved, 'empty');
+		if (saved !== 'empty') {
+			assert.equal(saved.id, 'chat:chat');
+			assert.equal(saved.groups.length, 2);
+		}
+		await fixture.storage.flush();
+		assert.equal(fixture.storage.get('sessions.layout.conversationEditors', StorageScope.WORKSPACE), undefined);
+	});
 
 	test('hidden Canvas retention preserves split geometry while still capturing new tabs', async () => {
 		using fixture = await createFixture();
@@ -69,61 +99,59 @@ suite('SessionEditorWorkingSetService', () => {
 		assert.equal(restored.groups[0]!.editors.length, 2);
 	});
 
-	for (const kind of ['chat', 'code'] as const) {
-		test(`${kind} restores documents and panel visibility by its own owner`, async () => {
-			using fixture = await createFixture(undefined, kind);
-			fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a'
-				? { ...session, chats: [...session.chats, { threadId: 'peer', status: 'active', origin: { type: 'root' }, workspace: null }] }
-				: session);
-			fixture.editor.set(workingSet('main', 'main.ts'));
-			fixture.editorVisible = true;
-			fixture.auxiliaryVisible = false;
-			await fixture.sessions.openSession('a', 'peer');
-			await fixture.workingSets.whenSettled();
-			assert.deepEqual(fixture.editor.current, kind === 'chat' ? 'empty' : workingSet('main', 'main.ts'));
-			fixture.editor.set(workingSet('peer', 'peer.ts'));
-			fixture.editorVisible = false;
-			fixture.auxiliaryVisible = true;
-			await fixture.open('b');
-			fixture.editorVisible = true;
-			fixture.auxiliaryVisible = false;
-			await fixture.open('a');
-			const key = kind === 'chat' ? 'chat:["a","a-thread"]' : 'session:a';
-			assert.deepEqual(fixture.editor.current, workingSet(key, kind === 'chat' ? 'main.ts' : 'peer.ts'));
-			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], kind === 'chat' ? [true, false] : [false, true]);
-			assert.equal(fixture.workingSets.restoreState.get().owner?.chatResource?.path, kind === 'chat' ? '/a-thread' : undefined);
-			await fixture.sessions.openSession('a', 'peer');
-			await fixture.workingSets.whenSettled();
-			assert.deepEqual(fixture.editor.current, workingSet(kind === 'chat' ? 'chat:["a","peer"]' : 'session:a', 'peer.ts'));
-			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [false, true]);
-			await fixture.storage.flush();
-			const saved = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!);
-			using restored = await createFixture(saved, kind);
-			assert.deepEqual(restored.editor.current, workingSet(key, kind === 'chat' ? 'main.ts' : 'peer.ts'));
-			assert.deepEqual([restored.editorVisible, restored.auxiliaryVisible], kind === 'chat' ? [true, false] : [false, true]);
-		});
-	}
+	test(`session restores documents and panel visibility by its own owner`, async () => {
+		using fixture = await createFixture(undefined);
+		fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a'
+			? { ...session, chats: [...session.chats, { threadId: 'peer', status: 'active', origin: { type: 'root' }, workspace: null }] }
+			: session);
+		fixture.editor.set(workingSet('main', 'main.ts'));
+		fixture.editorVisible = true;
+		fixture.auxiliaryVisible = false;
+		await fixture.sessions.openSession('a', 'peer');
+		await fixture.workingSets.whenSettled();
+		assert.deepEqual(fixture.editor.current, 'empty');
+		fixture.editor.set(workingSet('peer', 'peer.ts'));
+		fixture.editorVisible = false;
+		fixture.auxiliaryVisible = true;
+		await fixture.open('b');
+		fixture.editorVisible = true;
+		fixture.auxiliaryVisible = false;
+		await fixture.open('a');
+		const key = 'session:["a","a-thread"]';
+		assert.deepEqual(fixture.editor.current, workingSet(key, 'main.ts'));
+		assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [true, false]);
+		assert.equal(fixture.workingSets.restoreState.get().owner?.chatResource?.path, '/a-thread');
+		await fixture.sessions.openSession('a', 'peer');
+		await fixture.workingSets.whenSettled();
+		assert.deepEqual(fixture.editor.current, workingSet('session:["a","peer"]', 'peer.ts'));
+		assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [false, true]);
+		await fixture.storage.flush();
+		const saved = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!);
+		using restored = await createFixture(saved);
+		assert.deepEqual(restored.editor.current, workingSet(key, 'main.ts'));
+		assert.deepEqual([restored.editorVisible, restored.auxiliaryVisible], [true, false]);
+	});
 
 	test('restoring an older Code working set removes page tabs and retains the selected file', async () => {
-		const saved = workingSet('session:b', 'retained.ts');
+		const saved = workingSet('session:["b","b-thread"]', 'retained.ts');
 		const file = saved.groups[0]!.editors[0]!;
 		const page = (resource: string): typeof file => ({ input: { typeId: 'workbench.editorInput.resource', value: { resource } }, preview: false });
 		const docsResource = { ...page('file:///old-docs.md'), input: { ...file.input, value: { resource: 'file:///old-docs.md', editorId: DOCS_EDITOR_ID } } };
 		const docsPane = { ...page('file:///other-docs.md'), paneId: DOCS_EDITOR_ID };
 		const wordPane = { ...page('file:///draft.docx'), paneId: DOCS_EDITOR_ID };
 		const mixed = { ...saved, groups: [{ ...saved.groups[0]!, editors: [page('ash-design:/canvas'), docsResource, file, docsPane, wordPane], activeEditorIndex: 2 }] };
-		using fixture = await createFixture([{ sessionResource: 'session:b', editorWorkingSet: mixed }]);
+		using fixture = await createFixture([{ sessionResource: 'session:["b","b-thread"]', editorWorkingSet: mixed }]);
 		await fixture.open('b');
 		assert.deepEqual(fixture.editor.current, saved);
 		await fixture.storage.flush();
 		const persisted = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!);
-		assert.deepEqual(persisted.find((entry: { sessionResource: string; }) => entry.sessionResource === 'session:b').editorWorkingSet, saved);
+		assert.deepEqual(persisted.find((entry: { sessionResource: string; }) => entry.sessionResource === 'session:["b","b-thread"]').editorWorkingSet, saved);
 	});
 
 
 	test('a new Code draft keeps files without adopting the previous session’s terminal', async () => {
 		using fixture = await createFixture();
-		const files = workingSet('session:a', 'a.ts');
+		const files = workingSet('session:["a","a-thread"]', 'a.ts');
 		const terminal = { input: { typeId: 'workbench.editor.terminal', value: { resource: 'vscode-terminal:/fixture/1#Shell' } }, preview: false };
 		const group = files.groups[0]!;
 		const original = { ...files, groups: [{ ...group, editors: [...group.editors, terminal], activeEditorIndex: 1 }] };
@@ -143,7 +171,7 @@ suite('SessionEditorWorkingSetService', () => {
 		assert.equal(fixture.editor.current, 'empty');
 		fixture.editor.set(workingSet('b', 'b.ts'));
 		await fixture.open('a');
-		assert.deepEqual(fixture.editor.current, workingSet('session:a', 'a.ts'));
+		assert.deepEqual(fixture.editor.current, workingSet('session:["a","a-thread"]', 'a.ts'));
 		const restores = fixture.editor.applied.length;
 		fixture.sessionsVisible = false;
 		fixture.partsChanged.fire();
@@ -161,7 +189,7 @@ suite('SessionEditorWorkingSetService', () => {
 		await fixture.workingSets.whenSettled();
 		assert.equal(fixture.editor.applied.length, 0);
 		await fixture.storage.flush();
-		assert.deepEqual(JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!).map((entry: { sessionResource: string; }) => entry.sessionResource), ['session:a']);
+		assert.deepEqual(JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!).map((entry: { sessionResource: string; }) => entry.sessionResource), ['session:["a","a-thread"]']);
 		fixture.workspace.updateWorkspace({ id: 'b', folders: [] });
 		await fixture.workingSets.whenSettled();
 		assert.equal(fixture.editor.current, 'empty');
@@ -194,7 +222,7 @@ suite('SessionEditorWorkingSetService', () => {
 	]) {
 		test(`restoring a working set with ${label} prepares the required directories`, async () => {
 			const saved = workingSet('saved', file, typeId);
-			using fixture = new LayoutFixture([{ sessionResource: 'session:a', editorWorkingSet: saved }]);
+			using fixture = new LayoutFixture([{ sessionResource: 'session:["a","a-thread"]', editorWorkingSet: saved }]);
 			fixture.followWorkspace = false;
 			fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a' ? {
 				...session, chats: session.chats.map(chat => ({ ...chat, workspace: { authorityId: 'local', root: '/workspace/a' } })),
@@ -225,9 +253,8 @@ suite('SessionEditorWorkingSetService', () => {
 	});
 
 	test('switching threads in one session during directory hydration restores the latest selection', async () => {
-		const saved = workingSet('session:b', 'retained.ts');
-		using fixture = await createFixture([{ sessionResource: 'session:b', editorWorkingSet: saved }]);
-		fixture.editor.set(workingSet('a', 'unsaved-source.ts'));
+		const saved = workingSet('session:["b","b-second"]', 'retained.ts');
+		using fixture = new LayoutFixture([{ sessionResource: saved.id, editorWorkingSet: saved }]);
 		fixture.followWorkspace = false;
 		fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'b' ? {
 			...session,
@@ -236,6 +263,8 @@ suite('SessionEditorWorkingSetService', () => {
 				{ threadId: 'b-second', status: 'active', origin: { type: 'root' }, workspace: { authorityId: 'local', root: '/managed/b/second' } },
 			],
 		} : session);
+		await initializeFixture(fixture);
+		fixture.editor.set(workingSet('a', 'unsaved-source.ts'));
 		const directory = new DeferredPromise<void>();
 		const started = new DeferredPromise<void>();
 		fixture.catalog.directoryReady = directory.p;
@@ -258,7 +287,7 @@ suite('SessionEditorWorkingSetService', () => {
 		assert.deepEqual(fixture.errors, []);
 		await fixture.storage.flush();
 		const persisted = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!) as { sessionResource: string; editorWorkingSet: EditorWorkingSet; }[];
-		assert.deepEqual(persisted.find(entry => entry.sessionResource === 'session:a')?.editorWorkingSet, workingSet('session:a', 'unsaved-source.ts'));
+		assert.deepEqual(persisted.find(entry => entry.sessionResource === 'session:["a","a-thread"]')?.editorWorkingSet, workingSet('session:["a","a-thread"]', 'unsaved-source.ts'));
 	});
 
 	test('serializes rapid switches without attributing partially restored editors to the next session', async () => {
@@ -272,13 +301,13 @@ suite('SessionEditorWorkingSetService', () => {
 		fixture.sessions.openSession('a', 'a-thread');
 		await pending.complete();
 		await fixture.workingSets.whenSettled();
-		assert.deepEqual(fixture.editor.applied, ['empty', workingSet('session:a', 'a.ts')]);
+		assert.deepEqual(fixture.editor.applied, ['empty', workingSet('session:["a","a-thread"]', 'a.ts')]);
 		assert.deepEqual(fixture.errors, []);
 	});
 
 	test('a covering entry retires an applying Thread restore before it can publish side-pane visibility', async () => {
-		const saved = workingSet('chat:["b","b-thread"]', 'b.ts');
-		using fixture = await createFixture([{ sessionResource: saved.id, editorWorkingSet: saved, partVisibility: { editor: true, auxiliarybar: true } }], 'chat');
+		const saved = workingSet('session:["b","b-thread"]', 'b.ts');
+		using fixture = await createFixture([{ sessionResource: saved.id, editorWorkingSet: saved, partVisibility: { editor: true, auxiliarybar: true } }]);
 		const appliedBeforeSwitch = fixture.editor.applied.length;
 		const pending = new DeferredPromise<void>();
 		fixture.editor.started = new DeferredPromise<void>();
@@ -322,10 +351,10 @@ suite('SessionEditorWorkingSetService', () => {
 	});
 
 	test('restores persisted tabs on startup without revealing a hidden editor', async () => {
-		using fixture = await createFixture([{ sessionResource: 'session:a', editorWorkingSet: workingSet('saved', 'saved.ts') }]);
+		using fixture = await createFixture([{ sessionResource: 'session:["a","a-thread"]', editorWorkingSet: workingSet('saved', 'saved.ts') }]);
 		assert.deepEqual({ editors: fixture.editor.current, visible: fixture.editorVisible }, { editors: workingSet('saved', 'saved.ts'), visible: false });
 		await fixture.storage.flush();
-		assert.deepEqual(JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!)[0].editorWorkingSet, workingSet('session:a', 'saved.ts'));
+		assert.deepEqual(JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!)[0].editorWorkingSet, workingSet('session:["a","a-thread"]', 'saved.ts'));
 	});
 
 	test('keeps the legacy Browser snapshot until it captures a document working set', async () => {
@@ -341,7 +370,7 @@ suite('SessionEditorWorkingSetService', () => {
 		await fixture.workingSets.checkpointEntry();
 		assert.equal(fixture.storage.get(LEGACY_CODE_BROWSER_STATE_KEY, StorageScope.WORKSPACE), undefined);
 		const [entry] = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!);
-		assert.deepEqual(entry.editorWorkingSet, workingSet('session:a', 'restored.ts'));
+		assert.deepEqual(entry.editorWorkingSet, workingSet('session:["a","a-thread"]', 'restored.ts'));
 	});
 
 	test('catalog readiness does not discard editor state before local Code drafts are restored', async () => {
@@ -388,23 +417,21 @@ suite('SessionEditorWorkingSetService', () => {
 		});
 	}
 
-	for (const kind of ['code', 'chat'] as const) {
-		test(`materializing a ${kind} draft carries live editors and panel visibility into the created owner`, async () => {
-			using fixture = await createFixture(undefined, kind);
-			const draft = fixture.sessions.openNewSession('Draft');
-			await fixture.workingSets.whenSettled();
-			fixture.editor.set(workingSet('draft', 'draft.ts'));
-			fixture.editorVisible = true;
-			fixture.catalog.promoteUntitledSession(draft.untitledSessionId, { session: fixture.catalog.sessions[1]!, threadId: 'b-thread' });
-			await fixture.workingSets.whenSettled();
-			assert.equal(fixture.editor.applied.length, 0);
-			await fixture.open('c');
-			fixture.editorVisible = false;
-			await fixture.open('b');
-			assert.deepEqual(fixture.editor.current, workingSet(kind === 'chat' ? 'chat:["b","b-thread"]' : 'session:b', 'draft.ts'));
-			assert.equal(fixture.editorVisible, true);
-		});
-	}
+	test(`materializing a session draft carries live editors and panel visibility into the created owner`, async () => {
+		using fixture = await createFixture(undefined);
+		const draft = fixture.sessions.openNewSession('Draft');
+		await fixture.workingSets.whenSettled();
+		fixture.editor.set(workingSet('draft', 'draft.ts'));
+		fixture.editorVisible = true;
+		fixture.catalog.promoteUntitledSession(draft.untitledSessionId, { session: fixture.catalog.sessions[1]!, threadId: 'b-thread' });
+		await fixture.workingSets.whenSettled();
+		assert.equal(fixture.editor.applied.length, 0);
+		await fixture.open('c');
+		fixture.editorVisible = false;
+		await fixture.open('b');
+		assert.deepEqual(fixture.editor.current, workingSet('session:["b","b-thread"]', 'draft.ts'));
+		assert.equal(fixture.editorVisible, true);
+	});
 
 	test('archiving a session removes its persisted editor state', async () => {
 		using fixture = await createFixture();
@@ -413,7 +440,7 @@ suite('SessionEditorWorkingSetService', () => {
 		fixture.catalog.remove('a');
 		await fixture.workingSets.whenSettled();
 		await fixture.storage.flush();
-		assert.deepEqual(JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!).map((entry: { sessionResource: string; }) => entry.sessionResource), ['session:b']);
+		assert.deepEqual(JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!).map((entry: { sessionResource: string; }) => entry.sessionResource), ['session:["b","b-thread"]']);
 	});
 
 	test('draft materialization during restoration preserves the created identity for later saves', async () => {
@@ -432,7 +459,7 @@ suite('SessionEditorWorkingSetService', () => {
 		await fixture.workingSets.whenSettled();
 		await fixture.open('a');
 		await fixture.open('b');
-		assert.deepEqual(fixture.editor.current, workingSet('session:b', 'draft.ts'));
+		assert.deepEqual(fixture.editor.current, workingSet('session:["b","b-thread"]', 'draft.ts'));
 	});
 
 	test('reports a failed restore and allows the next session switch to complete', async () => {
@@ -465,7 +492,7 @@ suite('SessionEditorWorkingSetService', () => {
 	});
 
 	test('reload waits for an in-flight editor restore before saving session state', async () => {
-		using fixture = await createFixture([{ sessionResource: 'session:b', editorWorkingSet: workingSet('saved', 'b.ts') }]);
+		using fixture = await createFixture([{ sessionResource: 'session:["b","b-thread"]', editorWorkingSet: workingSet('saved', 'b.ts') }]);
 		const pending = new DeferredPromise<void>();
 		fixture.editor.pending = pending.p;
 		fixture.sessions.openSession('b', 'b-thread');
@@ -479,23 +506,23 @@ suite('SessionEditorWorkingSetService', () => {
 		await pending.complete();
 		await closing;
 		const saved = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!) as { sessionResource: string; editorWorkingSet: EditorWorkingSet; }[];
-		assert.deepEqual(saved.find(entry => entry.sessionResource === 'session:b')?.editorWorkingSet, workingSet('session:b', 'b.ts'));
+		assert.deepEqual(saved.find(entry => entry.sessionResource === 'session:["b","b-thread"]')?.editorWorkingSet, workingSet('session:["b","b-thread"]', 'b.ts'));
 	});
 
 	test('completed shutdown stops storage refreshes from capturing released editor state', async () => {
 		using fixture = await createFixture();
-		fixture.editor.set(workingSet('session:a', 'saved.ts'));
+		fixture.editor.set(workingSet('session:["a","a-thread"]', 'saved.ts'));
 		await fixture.lifecycle.shutdown('pageHide');
 		const saved = fixture.storage.get(storageKey, StorageScope.WORKSPACE);
 		assert.equal(fixture.workingSets.isDisposed, true);
-		fixture.editor.set(workingSet('session:a', 'after-shutdown.ts'));
+		fixture.editor.set(workingSet('session:["a","a-thread"]', 'after-shutdown.ts'));
 		await fixture.storage.flush();
 		assert.equal(fixture.storage.get(storageKey, StorageScope.WORKSPACE), saved);
 	});
 
 	test('requires the Sessions dependency through the production creation path', () => {
 		using services = new InstantiationService();
-		assert.throws(() => services.createInstance(SessionEditorWorkingSetService), /sessionsService/);
+		assert.throws(() => services.createInstance(DesktopLayoutController), /sessionsService/);
 	});
 });
 
@@ -506,18 +533,19 @@ class TestEditors extends Disposable {
 	public started = new DeferredPromise<void>();
 	public current: EditorWorkingSetTarget = 'empty';
 	public readonly applied: EditorWorkingSetTarget[] = [];
+	public mergeWorkingSets(first: EditorWorkingSet, second: EditorWorkingSet) {
+		return { ...first, groups: [...first.groups, ...second.groups] };
+	}
 	public pending: Promise<void> | undefined;
 	public set(value: EditorWorkingSetTarget): void {
 		this.current = value;
 	}
-	public renameDocumentWorkingSet(): void { }
-	public forgetDocumentWorkingSet(): void { }
 	public activateDocumentGroup(): void { }
 	public onDidCloseLastDocumentEditor() { return Disposable.None; }
-	public saveDocumentWorkingSet(id: string): EditorWorkingSet {
+	public saveWorkingSet(id: string): EditorWorkingSet {
 		return this.current === 'empty' ? workingSet(id) : { ...this.current, id };
 	}
-	public async restoreDocumentWorkingSet(value: EditorWorkingSetTarget): Promise<readonly string[]> {
+	public async applyWorkingSet(value: EditorWorkingSetTarget): Promise<void> {
 		this.applied.push(value);
 		this.set('empty');
 		if (!this.started.isSettled) {
@@ -527,7 +555,6 @@ class TestEditors extends Disposable {
 		this.pending = undefined;
 		await pending;
 		this.set(value);
-		return [];
 	}
 }
 
@@ -536,7 +563,7 @@ class TestCatalog extends Disposable {
 	public readonly onDidChange = this.changed.event;
 	public readonly onDidDeleteSession = Event.None;
 	public readonly materializedSessions = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>(this, new Map());
-	public sessions: readonly ISession[] = ['a', 'b', 'c'].map(id => ({ sessionId: id, kind: 'code' as const, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, status: 'active', origin: { type: 'root' } }] }));
+	public sessions: readonly ISession[] = ['a', 'b', 'c'].map(id => ({ sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, status: 'active', origin: { type: 'root' } }] }));
 	public untitledSessions: readonly IUntitledChatSession[] = [];
 	public active: IActiveSessionThread | undefined = { session: this.sessions[0]!, threadId: 'a-thread' };
 	public activeUntitledSession: IUntitledChatSession | undefined;
@@ -599,7 +626,8 @@ class LayoutFixture extends Disposable {
 	public auxiliaryVisible = false;
 	public followWorkspace = true;
 	public readonly sessions: SessionsService;
-	public readonly workingSets: SessionEditorWorkingSetService;
+	public readonly workingSets: DesktopLayoutController;
+	public readonly conversation = observableValue<{ id: string; } | undefined>('conversation', undefined);
 	constructor(saved?: readonly unknown[]) {
 		super();
 		this._register(toDisposable(() => this.storageEnvironment.window.close()));
@@ -636,10 +664,11 @@ class LayoutFixture extends Disposable {
 				this.workspace.updateWorkspace({ id: selected.active.session.sessionId, folders: [] });
 			}
 		}));
-		this.workingSets = this._register(this.services.createInstance(SessionEditorWorkingSetService));
+		this.workingSets = this._register(this.services.createInstance(DesktopLayoutController));
 	}
 	public start(): void {
 		this.workingSets.start({
+			conversation: this.conversation,
 			restoreEnabled: this.restoreEnabled,
 			isSessionScopedEditor: isSessionTerminal,
 			canCapture: () => true,
@@ -654,9 +683,11 @@ class LayoutFixture extends Disposable {
 	}
 }
 
-async function createFixture(saved?: readonly unknown[], kind: ISession['kind'] = 'code'): Promise<LayoutFixture> {
-	const fixture = new LayoutFixture(saved);
-	fixture.catalog.sessions = fixture.catalog.sessions.map(session => ({ ...session, kind }));
+async function createFixture(saved?: readonly unknown[]): Promise<LayoutFixture> {
+	return initializeFixture(new LayoutFixture(saved));
+}
+
+async function initializeFixture(fixture: LayoutFixture): Promise<LayoutFixture> {
 	fixture.catalog.selectThread('a', 'a-thread');
 	await fixture.sessions.initialize();
 	fixture.sessions.openSession('a', 'a-thread');

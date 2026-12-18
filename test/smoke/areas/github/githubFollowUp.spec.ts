@@ -10,7 +10,7 @@ test('PR follow-up persists across Agents windows and can be disabled without dr
 	try {
 		expect(connection.client.capabilities?.contracts?.automationConditions?.version).toBe(1);
 		const source = await connection.client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: 'follow-up-source', kind: 'code', title: 'PR follow-up source', agent: { type: 'default' },
+			commandId: 'follow-up-source', access: 'workspace', title: 'PR follow-up source', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
 		const sessionId = source.session.sessionId;
@@ -53,7 +53,7 @@ test('removing and reattaching a PR artifact retires its pending follow-up in th
 	try {
 		const client = connection.client;
 		const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: 'artifact-source', kind: 'code', title: 'Artifact source', agent: { type: 'default' },
+			commandId: 'artifact-source', access: 'workspace', title: 'Artifact source', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
 		const sessionId = session.sessionId;

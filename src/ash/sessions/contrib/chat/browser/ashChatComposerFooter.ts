@@ -23,7 +23,7 @@ export class AshChatComposerFooter extends Disposable implements ReplyChatDraftP
 		super();
 		const state = observableFromEvent<ChatDraftProjectPickerState | undefined>(this, Event.any(model.onDidChange, sessions.onDidChange), () => {
 			const draft = model.untitledSessionId && sessions.untitledSessions.find(candidate => candidate.untitledSessionId === model.untitledSessionId);
-			if (!draft || draft.kind !== 'chat' || draft.forkSource || model.threadId) return undefined;
+			if (!draft || draft.mode !== 'chat' || draft.forkSource || model.threadId) return undefined;
 			const { aiDisabled, phase } = model.inputState;
 			return {
 				identity: draft.untitledSessionId,
@@ -36,7 +36,7 @@ export class AshChatComposerFooter extends Disposable implements ReplyChatDraftP
 			state,
 			setProject: project => {
 				const current = state.get();
-				return !!current?.enabled && project?.source !== 'provider' && sessions.setUntitledChatProject(current.identity, project?.id);
+				return !!current?.enabled && project?.source !== 'provider' && sessions.setUntitledSessionProject(current.identity, project?.id);
 			},
 		} satisfies ChatDraftProjectPickerSource));
 	}

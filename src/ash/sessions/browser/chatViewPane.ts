@@ -25,7 +25,7 @@ import { ICommandService } from '../../platform/commands/common/commands.js';
 import type { IViewPaneOptions } from '../../workbench/browser/parts/views/viewPane.js';
 import { IWorkbenchLayoutService } from '../../workbench/services/layout/browser/layoutService.js';
 import { IChatService } from '../../workbench/services/chat/common/chatService.js';
-import { canOpenThreadInCode, type IActiveSessionThread, type IChat, type ISession, type IUntitledChatSession, type ThreadId } from '../../workbench/services/sessions/common/session.js';
+import { type IActiveSessionThread, type IChat, type ISession, type IUntitledChatSession, type ThreadId } from '../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChatWidget, resolveMarkdownWorkspaceResource } from '../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { h } from '../../base/browser/dom.js';
@@ -133,7 +133,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				}
 				const session = this.sessionService.sessions.find(candidate => candidate.sessionId === target.sessionId && candidate.status === 'active');
 				const chat = session?.chats.find(candidate => candidate.threadId === target.threadId);
-				if (!session || !chat || !canOpenThreadInCode(session, chat)) return;
+				if (!session || !chat || chat.status !== 'active') return;
 				const id = sessionPaneIdFromId(target.sessionId);
 				const pane = this.panes.get(id);
 				// The IDE retains one conversation pane per session. A detached pane keeps its chosen thread.
@@ -603,7 +603,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		const pane = this.panes.get(sessionPaneId(session));
 		const retainedThreadId = pane?.threadId ?? this.restoredThreadIds.get(sessionPaneId(session));
 		const active = this.sessionService.activeUntitledSession ? undefined : this.sessionService.active;
-		const canOpen = (chat: IChat) => canOpenThreadInCode(session, chat);
+		const canOpen = (chat: IChat) => chat.status === 'active';
 		if (pane && this.detachedPanes.has(pane) && retainedThreadId && session.chats.some(chat => chat.threadId === retainedThreadId && canOpen(chat))) {
 			return { session, threadId: retainedThreadId };
 		}

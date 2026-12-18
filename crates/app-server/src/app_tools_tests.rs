@@ -73,21 +73,21 @@ impl ModelService for ApplicationModel {
     }
 }
 fn start(server: &AppServer, owner: &mut ConnectionState) -> (String, String) {
-    start_with_scope(server, owner, None, ash_protocol::SessionKind::Code)
+    start_with_scope(server, owner, None, ash_protocol::SessionAccess::Workspace)
 }
 
 fn start_with_scope(
     server: &AppServer,
     owner: &mut ConnectionState,
     scope: Option<&[&str]>,
-    kind: ash_protocol::SessionKind,
+    access: ash_protocol::SessionAccess,
 ) -> (String, String) {
     let session = super::call(
         server,
         owner,
         json!({
             "jsonrpc":"2.0","id":2,"method":"session/create",
-            "params":{"commandId":"app-test-session","title":"task","kind":kind,"executionTarget":null}
+            "params":{"commandId":"app-test-session","title":"task","access":access,"executionTarget":null}
         }),
     );
     let session_id = session["result"]["session"]["sessionId"]
@@ -130,8 +130,8 @@ fn scoped_model(
 #[test]
 fn chat_and_code_models_can_save_and_manage_chat_schedules() {
     for kind in [
-        ash_protocol::SessionKind::Chat,
-        ash_protocol::SessionKind::Code,
+        ash_protocol::SessionAccess::Profile,
+        ash_protocol::SessionAccess::Workspace,
     ] {
         let root = tempfile::tempdir().unwrap();
         let store =
@@ -247,7 +247,12 @@ fn read_only_automation_selection_reads_plans_and_runs_through_the_model() {
         .into_shared();
     let mut owner = server.connection();
     super::initialize(&server, &mut owner);
-    let (_, thread) = start_with_scope(&server, &mut owner, scope, ash_protocol::SessionKind::Code);
+    let (_, thread) = start_with_scope(
+        &server,
+        &mut owner,
+        scope,
+        ash_protocol::SessionAccess::Workspace,
+    );
     super::wait_for_latest_turn(&server, &thread, TurnStatus::Completed);
     let results = automation_results(&server, thread);
     assert_eq!(results.len(), 3);

@@ -262,7 +262,7 @@ function historical(service: InboxNotificationsService): string[] {
 
 function createSession(id: string, status: NonNullable<ISession['management']>['status'], timestamp: number): ISession {
 	return {
-		sessionId: id, title: id, kind: 'code', status: 'active', nextApprovalMode: 'manual',
+		sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: id, origin: { type: 'root' }, status: 'active', management: { status, statusChangedAtUnixMs: timestamp } }],
 	};
 }

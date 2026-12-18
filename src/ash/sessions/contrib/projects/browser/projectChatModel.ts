@@ -35,7 +35,7 @@ export class ProjectChatModel extends AshChatModel {
 		super({ kind: 'untitled', session: draft }, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, undefined, services);
 		// Let the shared input clear the accepted draft before navigation hides it.
 		this.reveal = this._register(new RunOnceScheduler(() => {
-			const open = draft.kind === 'chat'
+			const open = draft.mode === 'chat'
 				? opener.open(buildOpenSessionLinkUri(this.sessionId!, this.threadId!, 'local'))
 				: view.openSession(this.sessionId!, this.threadId!).then(() => commands.executeCommand('sessions.open.chat'));
 			void open.catch(error => notifications.error(error));

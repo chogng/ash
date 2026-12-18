@@ -24,7 +24,7 @@ const folderRepair = 'projects.repairCodeFolders';
 
 function session(id: string, root = '/workspace'): ISession {
 	return {
-		sessionId: id, kind: 'code', title: id, status: 'active', nextApprovalMode: 'manual',
+		sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual',
 		workspace: { authorityId: 'local', root }, chats: [],
 	};
 }

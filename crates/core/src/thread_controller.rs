@@ -43,8 +43,8 @@ use ash_protocol::ItemId;
 use ash_protocol::ModelRef;
 use ash_protocol::RequestId;
 use ash_protocol::Session;
+use ash_protocol::SessionAccess;
 use ash_protocol::SessionId;
-use ash_protocol::SessionKind;
 use ash_protocol::SessionManagerActivity;
 use ash_protocol::SessionManagerInfo;
 use ash_protocol::SessionManagerStatus;
@@ -236,12 +236,6 @@ pub struct CreateThreadRequest {
     pub thread_id: ThreadId,
     pub title: String,
     pub execution_target: Option<ash_protocol::SessionExecutionTarget>,
-}
-
-#[derive(Clone, Copy)]
-enum ThreadCreationKind {
-    Fixed(SessionKind),
-    SessionDefault(SessionKind),
 }
 
 enum ForkDestination {
@@ -718,24 +712,18 @@ impl ThreadController {
     /// Creates the child Thread already planned by its owning Session.
     ///
     /// Repeating the same request is safe when the durable Thread identity, owner, and title all
-    /// match. The Session kind is a default for new children, including in Sessions whose older
-    /// children have a different persisted kind.
+    /// match. Child threads inherit the access boundary of the owning Session.
     pub fn create_thread(&self, request: CreateThreadRequest) -> Result<ThreadSnapshot, CoreError> {
-        let kind = self
+        let access = self
             .read_session_catalog(&request.session_id)?
-            .map_or(SessionKind::Code, |session| session.kind);
-        self.create_thread_with_history(
-            request,
-            ThreadCreationKind::SessionDefault(kind),
-            Vec::new(),
-            Vec::new(),
-        )
+            .map_or(SessionAccess::Workspace, |session| session.access);
+        self.create_thread_with_history(request, access, Vec::new(), Vec::new())
     }
 
     fn create_thread_with_history(
         &self,
         request: CreateThreadRequest,
-        kind: ThreadCreationKind,
+        access: SessionAccess,
         initial_events: Vec<ThreadEvent>,
         history_prefixes: Vec<ash_history::HistoryPrefix>,
     ) -> Result<ThreadSnapshot, CoreError> {
@@ -752,13 +740,13 @@ impl ThreadController {
             .lock()
             .map_err(|_| CoreError::Journal("loaded Thread state lock poisoned".into()))?;
         if let Some(existing) = loaded.as_ref() {
-            return matching_created_thread(&existing.snapshot, &request, kind);
+            return matching_created_thread(&existing.snapshot, &request, access);
         }
         let durable = self.store.load(&request.thread_id)?;
         if !durable.is_empty() {
             let existing = crate::history::HistoryReader::new(self.store.as_ref(), &[])
                 .load_thread(&request.thread_id)?;
-            let existing = matching_created_thread(&existing, &request, kind)?;
+            let existing = matching_created_thread(&existing, &request, access)?;
             *loaded = Some(self.loaded_threads.install(existing.clone()));
             return Ok(existing);
         }
@@ -769,9 +757,7 @@ impl ThreadController {
             session_id: request.session_id,
             thread_id: request.thread_id.clone(),
             title: request.title,
-            kind: match kind {
-                ThreadCreationKind::Fixed(kind) | ThreadCreationKind::SessionDefault(kind) => kind,
-            },
+            access,
             execution_target: request.execution_target,
         }];
         events.extend(initial_events);
@@ -864,7 +850,7 @@ impl ThreadController {
                 title: request.title,
                 execution_target: request.execution_target,
             },
-            ThreadCreationKind::Fixed(request.kind),
+            request.access,
             initial_event.into_iter().collect(),
             Vec::new(),
         )
@@ -1028,7 +1014,7 @@ impl ThreadController {
                 title: request.title,
                 execution_target: source.execution_target,
             },
-            ThreadCreationKind::Fixed(source.kind),
+            source.access,
             vec![ThreadEvent::HistoryPrefixBound {
                 thread_id,
                 prefix: reference,
@@ -1282,7 +1268,7 @@ impl ThreadController {
                 title: request.title,
                 execution_target: source.execution_target.clone(),
             },
-            ThreadCreationKind::Fixed(source.kind),
+            source.access,
             vec![ThreadEvent::HistoryPrefixBound {
                 thread_id: request.thread_id,
                 prefix: reference,
@@ -1347,7 +1333,7 @@ impl ThreadController {
                 title: request.title,
                 execution_target: source.execution_target.clone(),
             },
-            ThreadCreationKind::Fixed(source.kind),
+            source.access,
             vec![ThreadEvent::HistoryPrefixBound {
                 thread_id: request.thread_id,
                 prefix: reference,
@@ -3300,7 +3286,7 @@ impl ThreadController {
     pub(crate) fn daily_model_usage(
         &self,
         boundaries: &[u64],
-        kind: Option<SessionKind>,
+        access: Option<SessionAccess>,
     ) -> Result<Vec<Vec<ash_protocol::ModelUsageGroup>>, CoreError> {
         // Use calendar boundaries supplied by the client, including 23- and 25-hour days.
         if !(2..=367).contains(&boundaries.len())
@@ -3318,7 +3304,7 @@ impl ThreadController {
         let mut days = vec![BTreeMap::new(); boundaries.len() - 1];
         self.store.visit_model_usage(
             boundaries[0]..boundaries[days.len()],
-            kind,
+            access,
             &mut |event| {
                 let index = boundaries.partition_point(|start| *start <= event.completed_at_ms) - 1;
                 let group = days[index]
@@ -4274,7 +4260,6 @@ impl ThreadController {
             );
             let envelope = StoredEvent {
                 encoding: Default::default(),
-                thread_created_kind_encoding: Default::default(),
                 time_context: if matches!(
                     &event,
                     ThreadEvent::ItemCompleted {
@@ -4680,14 +4665,10 @@ fn fork_origin(
 fn matching_created_thread(
     snapshot: &ThreadSnapshot,
     request: &CreateThreadRequest,
-    kind: ThreadCreationKind,
+    access: SessionAccess,
 ) -> Result<ThreadSnapshot, CoreError> {
-    let kind_matches = match kind {
-        ThreadCreationKind::Fixed(kind) => snapshot.kind == kind,
-        ThreadCreationKind::SessionDefault(_) => true,
-    };
     if snapshot.session_id == request.session_id
-        && kind_matches
+        && snapshot.access == access
         && snapshot.agent_id == request.agent_id
         && snapshot.origin == request.origin
         && snapshot.thread_id == request.thread_id
@@ -4710,7 +4691,7 @@ fn thread_catalog_record(snapshot: &ThreadSnapshot) -> ThreadCatalogRecord {
             origin: snapshot.origin.clone(),
         },
         session_id: snapshot.session_id.clone(),
-        kind: snapshot.kind,
+        access: snapshot.access,
         catalog_hidden: snapshot.catalog_hidden,
         preview: crate::thread_title::preview(snapshot),
         thread: SessionThread {

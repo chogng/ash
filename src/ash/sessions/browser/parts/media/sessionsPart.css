@@ -6,6 +6,21 @@
 	--ash-chat-transcript-surface: var(--ash-sessions-conversation-background);
 }
 
+.ash-sessions-workbench-layout:has(
+		> .ash-sessions-titlebar-frame
+			.ash-sessions-titlebar-widget.has-session-title
+	)
+	.ash-workbench-sessions::after {
+	position: absolute;
+	box-sizing: border-box;
+	inset: 0 0 auto;
+	height: var(--ash-sessions-titlebar-height);
+	border-bottom: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+	content: "";
+	pointer-events: none;
+}
+
 .ash-workbench-sessions .ash-sessions-chat-slot,
 .ash-workbench-sessions .ash-sessions-chat-content > .ash-chat,
 .ash-workbench-sessions .ash-session-pane > .ash-chat {

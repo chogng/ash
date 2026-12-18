@@ -6,7 +6,6 @@ import { Disposable, MutableDisposable, toDisposable } from '../../../../base/co
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { localize, localize2 } from '../../../../nls.js';
-import type { SessionKind } from '../../../../platform/agentHost/common/agent.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IProjectService, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
@@ -45,7 +44,6 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
-	private kind: SessionKind = 'chat';
 	private collection: 'sessions' | 'projects' = 'sessions';
 	private readonly watchingSymphony = this._register(new MutableDisposable());
 	private visible = false;
@@ -61,11 +59,6 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	private localError = '';
 	private externalError = '';
 	private actionError = '';
-	private readonly kinds = [
-		{ id: 'chat', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.chat' }, 'Chat') },
-		{ id: 'code', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.code' }, 'Code') },
-	] as const;
-
 	constructor(
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@ICommandService private readonly commands: ICommandService,
@@ -95,39 +88,25 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			}
 			if (current?.source === this.external?.source && current?.scope === this.external?.scope) return;
 			this.external = current;
-			if (this.kind === 'chat') this.bulkRequest?.abort();
+			this.bulkRequest?.abort();
 			this.resetExternal();
 		}));
 	}
 
 	get fields(): readonly ManagementFormField[] {
 		const loading = this.pending || !!this.externalRequest;
-		const kind = this.kind;
 		const collections = [
 			{
 				id: 'sessions',
-				label: kind === 'chat'
-					? localize({ bundle: 'ash.sessions', key: 'sessions.archive.chats' }, 'Chats')
-					: localize({ bundle: 'ash.sessions', key: 'sessions.archive.sessions' }, 'Sessions'),
+				label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.sessions' }, 'Sessions'),
 			},
 			{ id: 'projects', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.projects' }, 'Projects') },
 		] as const;
-		const external = kind === 'chat' ? this.external : undefined;
+		const external = this.external;
 		const moreLocal = this.sessions.hasMoreSessions?.(true) ?? false;
 		const showProjects = this.collection === 'projects';
 		const rows = showProjects ? this.projectRows() : this.rows;
 		return [
-			{
-				kind: 'tabs', id: 'kind', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.kind' }, 'Archive scope'),
-				value: this.kind, options: this.kinds,
-				setValue: value => {
-					if (value !== 'chat' && value !== 'code' || value === this.kind) return;
-					this.bulkRequest?.abort();
-					this.kind = value;
-					this.actionError = '';
-					this.updateSources();
-				},
-			},
 			{
 				kind: 'tabs', id: 'collection', placement: 'content',
 				label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.collection' }, 'Archived content'),
@@ -146,12 +125,10 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				hidden: showProjects,
 				actions: [{
 					id: 'archivedChats.deleteAll',
-					label: kind === 'chat'
-						? localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAll' }, 'Delete all chats')
-						: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllSessions' }, 'Delete all sessions'),
+					label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllSessions' }, 'Delete all sessions'),
 					tooltip: '', destructive: true,
 					enabled: !this.busy && !loading && (this.rows.length > 0 || this.nextOffset !== undefined || !!this.externalError),
-					run: () => this.deleteAll(kind, external),
+					run: () => this.deleteAll(external),
 				}],
 			},
 			{
@@ -181,7 +158,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 
 	private updateSources(): void {
 		this.projects.setVisible(this.visible);
-		if (this.visible && this.collection === 'projects' && this.kind === 'code' && this.symphony.available) {
+		if (this.visible && this.collection === 'projects' && this.symphony.available) {
 			this.watchingSymphony.value ??= this.symphony.watch();
 		} else {
 			this.watchingSymphony.clear();
@@ -191,17 +168,16 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	}
 
 	private projectRows(): readonly ManagementFormListRow[] {
-		const kind = this.kind;
 		const restore = (title: string, run: () => Promise<unknown>) => ({
 			label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.restoreProject' }, 'Restore'),
 			ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.archive.restoreNamedProject' }, 'Restore project {0}', title),
 			run: () => this.act(run),
 		});
 		const rows: ManagementFormListRow[] = this.projects.projects.filter(project => project.archived).map(project => ({
-			nodeId: `archivedProjects.${kind}.${encodeURIComponent(project.id)}`, label: project.name,
+			nodeId: `archivedProjects.${encodeURIComponent(project.id)}`, label: project.name,
 			actions: [restore(project.name, () => this.projectService.restore(project))],
 		}));
-		if (kind === 'code') {
+		if (this.symphony.available) {
 			const group = { id: 'archivedProjects.symphony', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.symphonyProjects' }, 'Symphony projects') };
 			for (const project of this.symphony.state.get().archivedProjects) {
 				rows.push({
@@ -217,7 +193,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 
 	private projectStatus(rows: readonly ManagementFormListRow[]): string {
 		if (this.actionError) return this.actionError;
-		const symphony = this.kind === 'code' && this.symphony.available ? this.symphony.state.get() : undefined;
+		const symphony = this.symphony.available ? this.symphony.state.get() : undefined;
 		const projects = this.projects;
 		if (projects.failed || symphony?.error) return localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsLoadFailed' }, 'Could not load archived projects.');
 		if (projects.loading || symphony && !symphony.loaded) return localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsLoading' }, 'Loading archived projects…');
@@ -226,19 +202,13 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 
 	private archiveStatus(loading: boolean): string {
 		if (this.bulkRequest) {
-			return this.kind === 'chat'
-				? localize({ bundle: 'ash.sessions', key: 'sessions.archive.updating' }, 'Updating archived chats…')
-				: localize({ bundle: 'ash.sessions', key: 'sessions.archive.updatingSessions' }, 'Updating archived sessions…');
+			return localize({ bundle: 'ash.sessions', key: 'sessions.archive.updatingSessions' }, 'Updating archived sessions…');
 		}
 		if (loading) {
-			return this.kind === 'chat'
-				? localize({ bundle: 'ash.sessions', key: 'sessions.archive.loading' }, 'Loading archived chats…')
-				: localize({ bundle: 'ash.sessions', key: 'sessions.archive.loadingSessions' }, 'Loading archived sessions…');
+			return localize({ bundle: 'ash.sessions', key: 'sessions.archive.loadingSessions' }, 'Loading archived sessions…');
 		}
 		if (this.rows.length) { return ''; }
-		return this.kind === 'chat'
-			? localize({ bundle: 'ash.sessions', key: 'sessions.archive.empty' }, 'No archived chats')
-			: localize({ bundle: 'ash.sessions', key: 'sessions.archive.emptySessions' }, 'No archived sessions');
+		return localize({ bundle: 'ash.sessions', key: 'sessions.archive.emptySessions' }, 'No archived sessions');
 	}
 
 	private async load(): Promise<void> {
@@ -268,7 +238,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			return;
 		}
 		this.updateRows();
-		if (this.collection === 'sessions' && this.kind === 'chat' && this.external) void this.loadExternal(0);
+		if (this.collection === 'sessions' && this.external) void this.loadExternal(0);
 	}
 
 	private async loadExternal(offset: number): Promise<void> {
@@ -310,7 +280,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			}
 		}
 		const unassigned = { id: 'archivedChats.unassigned', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.noProject' }, 'No project') };
-		const rows = this.archivedSessions(this.kind)
+		const rows = this.archivedSessions()
 			.map(session => this.row('local', session.sessionId, session.title, memberships.get(`local:${session.sessionId}`) ?? unassigned,
 				() => this.sessions.unarchiveSession(session.sessionId),
 				() => this.commands.executeCommand('agentSession.delete', session.sessionId)));
@@ -341,8 +311,8 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		this.changed.fire();
 	}
 
-	private archivedSessions(kind: SessionKind) {
-		return this.sessions.sessions.filter(session => session.status === 'archived' && session.kind === kind);
+	private archivedSessions() {
+		return this.sessions.sessions.filter(session => session.status === 'archived');
 	}
 
 	private row(source: 'local' | 'external', id: string, title: string, group: ManagementFormListRow['group'], restore: () => Promise<unknown>, remove: () => Promise<unknown>): ManagementFormListRow {
@@ -363,8 +333,8 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		};
 	}
 
-	private async deleteAll(kind: SessionKind, external: ArchivedChatsSettingsModel['external']): Promise<void> {
-		if (this.collection !== 'sessions' || this.kind !== kind || kind === 'chat' && this.external !== external) return;
+	private async deleteAll(external: ArchivedChatsSettingsModel['external']): Promise<void> {
+		if (this.collection !== 'sessions' || this.external !== external) return;
 		await this.act(async () => {
 			const request = this.bulkRequest = new AbortController();
 			this.changed.fire();
@@ -374,15 +344,12 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				while (!request.signal.aborted && this.sessions.hasMoreSessions?.(true)) await this.sessions.loadMoreSessions!(true);
 				if (request.signal.aborted) return;
 				if (!this.sessions.primaryCatalogReady) throw new Error('Archived session catalog unavailable');
-				const sessions = this.archivedSessions(kind);
+				const sessions = this.archivedSessions();
 				// Read every page before removing anything. Deleting shifts the provider's offset pagination.
 				const entries = external ? await this.readAllExternal(external, request.signal) : [];
 				if (request.signal.aborted || !sessions.length && !entries.length) return;
-				const tab = this.kinds.find(tab => tab.id === kind)!.label;
 				const confirmation = await this.dialogs.confirm({
-					message: kind === 'chat'
-						? localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllConfirm' }, 'Delete all archived chats in {0}?', tab)
-						: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllSessionsConfirm' }, 'Delete all archived sessions in {0}?', tab),
+					message: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllUnifiedConfirm' }, 'Delete all archived sessions?'),
 					detail: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllDetail' }, 'This permanently deletes the selected items and their history.'),
 					primaryButton: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deletePermanently' }, 'Delete permanently'),
 					destructive: true,
@@ -391,7 +358,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				let failures = 0;
 				for (const session of sessions) {
 					if (request.signal.aborted) return;
-					if (!this.sessions.sessions.some(current => current.sessionId === session.sessionId && current.status === 'archived' && current.kind === kind)) continue;
+					if (!this.sessions.sessions.some(current => current.sessionId === session.sessionId && current.status === 'archived')) continue;
 					try { await this.sessions.deleteSession(session.sessionId); }
 					catch { failures++; }
 				}
@@ -410,7 +377,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				}
 			} finally {
 				this.bulkRequest = undefined;
-				if (refreshExternal && !this.isDisposed && this.visible && this.kind === kind && this.external === external) this.resetExternal();
+				if (refreshExternal && !this.isDisposed && this.visible && this.external === external) this.resetExternal();
 			}
 		});
 	}

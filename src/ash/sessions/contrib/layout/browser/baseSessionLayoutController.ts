@@ -12,29 +12,29 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { DockedEditorInput } from '../../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { FILE_EDITOR_INPUT_ID } from '../../../../workbench/contrib/files/common/files.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import { DOCS_EDITOR_ID } from '../../../contrib/docs/common/docs.js';
-import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../contrib/browserView/common/sessionBrowserConfiguration.js';
-import type { EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
+import { DOCS_EDITOR_ID } from '../../docs/common/docs.js';
+import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { hasSessionWorkspaceProjection } from '../../workspace/browser/workspaceContextService.js';
+import { hasSessionWorkspaceProjection } from '../../../services/workspace/browser/workspaceContextService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { ISessionEditorWorkingSetHost, ISessionEditorWorkingSetRestoreState, ISessionEditorWorkingSetService } from '../common/sessionEditorWorkingSetService.js';
+import { LEGACY_CODE_BROWSER_STATE_KEY, conversationWorkingSetKey, isConversationWorkingSet, type ISessionEditorWorkingSetHost, type ISessionEditorWorkingSetRestoreState, type ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 
+const conversationEditorsKey = 'sessions.layout.conversationEditors';
+const emptyWindowKey = 'window:documents';
 const layoutStateKey = 'sessions.singlePane.layoutState';
 const resourceEditorInputType = 'workbench.editorInput.resource';
 
 /** Editor working sets follow the selected session, independently of window geometry. */
-export class SessionEditorWorkingSetService extends Disposable implements ISessionEditorWorkingSetService {
+export abstract class BaseLayoutController extends Disposable implements ISessionEditorWorkingSetService {
 	private readonly workingSets = new Map<string, EditorWorkingSet>();
 
 	private readonly partVisibility = new Map<string, { readonly editor: boolean; readonly auxiliarybar: boolean; }>();
@@ -58,9 +58,9 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		@ISessionsService private readonly sessions: ISessionsService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@IEditorPart private readonly editorPart: IEditorPart,
-		@IEditorService private readonly editors: IEditorService,
+		@IEditorService protected readonly editors: IEditorService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
-		@ILayoutService private readonly layout: IAgentWorkbenchLayoutService,
+		@ILayoutService protected readonly layout: IAgentWorkbenchLayoutService,
 		@IStorageService private readonly storage: IStorageService,
 		@INotificationService private readonly notifications: INotificationService,
 		@ILogService private readonly logService: ILogService,
@@ -69,11 +69,13 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		super();
 	}
 
+	public get activeWorkingSetId(): string | undefined { return this.activeWorkingSet; }
+
 	public get isRestoringEditors(): boolean {
 		return this.restoring || this.layout.isEditorPartAutoVisibilitySuppressed();
 	}
 
-	private get editor(): EditorParts { return this.editorPart as EditorParts; }
+	protected get editor(): EditorParts { return this.editorPart as EditorParts; }
 
 	public registerEditorToRetain(input: IResourceEditorInput): IDisposable {
 		this.retainedEditors.add(input);
@@ -103,7 +105,8 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 				}
 				// The editor owns validation and deserialization of its persisted working sets.
 				if (entry.editorWorkingSet) {
-					this.workingSets.set(entry.sessionResource, removeLegacyPageEditors(entry.editorWorkingSet as unknown as EditorWorkingSet));
+					const saved = entry.editorWorkingSet as unknown as EditorWorkingSet;
+					this.workingSets.set(entry.sessionResource, isConversationWorkingSet(entry.sessionResource) ? saved : removeLegacyPageEditors(saved));
 				}
 
 				if (entry.partVisibility !== undefined) {
@@ -114,27 +117,27 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 				}
 			}
 		}
+		const legacy = this.storage.get(conversationEditorsKey, StorageScope.WORKSPACE);
+		if (legacy !== undefined) {
+			const stored: unknown = JSON.parse(legacy);
+			if (!isRecord(stored)) throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
+			const migrated = new Map<string, EditorWorkingSet>();
+			for (const [id, state] of Object.entries(stored)) {
+				const key = conversationWorkingSetKey(id.startsWith('files:') ? id.slice(6) : id);
+				if (this.workingSets.has(key)) continue;
+				const saved = parseEditorWorkingSet(state as EditorWorkingSet, Math.max(0, ...this.editor.groups.map(group => group.id)));
+				const previous = migrated.get(key);
+				migrated.set(key, previous ? this.editor.mergeWorkingSets(previous, saved) : { ...saved, id: key });
+			}
+			for (const [key, saved] of migrated) this.workingSets.set(key, saved);
+		}
 	}
 
 	public start(host: ISessionEditorWorkingSetHost): void {
 		this.loadState();
 		this.host = host;
 		this._register(toDisposable(() => this.directoryRestore.abort()));
-		const canUpdateVisibility = () => host.isDocumentEntry() && host.canCapture() && !this.isRestoringEditors;
-		this._register(this.editors.onDidVisibleEditorsChange(() => {
-			if (!canUpdateVisibility()) return;
-			const hasVisibleTabs = this.editor.documentGroups.some(group => this.editor.isGroupVisible(group.id) && !!group.activeInput);
-			if (hasVisibleTabs && (this.layout.isPartRequested('editor') || !(this.editors.activeEditor instanceof DockedEditorInput))) {
-				this.layout.showPart('editor');
-			} else {
-				this.layout.hidePart('editor');
-			}
-		}));
-		this._register(this.editor.onDidCloseLastDocumentEditor(canUpdateVisibility, restoreFocus => {
-			this.layout.hidePart('editor');
-			if (restoreFocus) this.layout.focus();
-		}));
-
+		this.registerEditorVisibility(host);
 		this._register(this.storage.onWillSaveState(() => this.saveState()));
 		this._register(this.lifecycle.onWillShutdown(event => event.join(this.whenSettled().then(() => this.saveState()), 'session editor layout')));
 		// The service scope outlives editor Parts; stop capturing state before those Parts are released.
@@ -154,7 +157,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 				if (!to) continue;
 				const saved = this.workingSets.get(from);
 				if (saved) {
-					this.workingSets.set(to, saved);
+					this.workingSets.set(to, { ...saved, id: to });
 					this.workingSets.delete(from);
 				}
 
@@ -167,16 +170,27 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 					this.activeWorkingSet = to;
 					this.revision++;
 				}
-				this.editor.renameDocumentWorkingSet(from, to);
 				if (this.requestedWorkingSet === from) {
 					this.requestedWorkingSet = to;
 				}
 			}
-			const selected = this.sessions.getSelection(reader);
-			const selection = selected.activeSelection;
-			const key = selection ? this.sessionKey(selection) : undefined;
-			const owner = selection && referenceKey(referenceForSelection(selection));
-			const restoreAllowed = host.restoreEnabled.read(reader) && selected.visibleSelections.length === 1;
+			const conversation = host.conversation?.read(reader);
+			const selected = conversation ? undefined : this.sessions.getSelection(reader);
+			const selection = selected?.activeSelection;
+			const key = conversation ? conversationWorkingSetKey(conversation.id) : selection ? this.sessionKey(selection)
+				: isConversationWorkingSet(this.activeWorkingSet) ? emptyWindowKey : undefined;
+			const owner = selection ? referenceKey(referenceForSelection(selection)) : key;
+			const restoreAllowed = host.restoreEnabled.read(reader) && (!!conversation || selected?.visibleSelections.length === 1 || key === emptyWindowKey);
+			if (conversation?.draftId && key) {
+				const from = conversationWorkingSetKey(conversation.draftId);
+				if (from !== key && !this.workingSets.has(key) && (this.activeWorkingSet === from || this.workingSets.has(from))) {
+					const saved = this.workingSets.get(from);
+					if (saved) this.workingSets.set(key, { ...saved, id: key });
+					this.workingSets.delete(from);
+					this.partVisibility.delete(from);
+					if (this.activeWorkingSet === from) this.activeWorkingSet = key;
+				}
+			}
 			const draftRoot = selection?.kind === 'untitled' && selection.session.workspace.type === 'local' ? selection.session.workspace.root : undefined;
 			// Directory readiness follows the selected Thread or draft folder, even when the working set owner stays the same.
 			const draftFolderChanged = key !== this.activeWorkingSet && draftRoot !== this.requestedDraftRoot;
@@ -196,14 +210,14 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 				this.directoryRestore.abort();
 				this.directoryRestore = new AbortController();
 				this.revision += 1;
-				this.state.set({ ...this.state.get(), restoring: !!selection, applying: false }, undefined);
+				this.state.set({ ...this.state.get(), restoring: !!key && restoreAllowed, applying: false }, undefined);
 			}
 			if (selection?.kind === 'session') {
 				workspaceChanged.read(reader);
-			} else {
+			} else if (selection) {
 				workspaceFolders.read(reader);
 			}
-			if (!restoreAllowed || !selection || !key) {
+			if (!restoreAllowed || !key) {
 				this.state.set({ ...this.state.get(), restoring: false, applying: false }, undefined);
 				return;
 			}
@@ -211,7 +225,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 				return;
 			}
 			// Workspace switching precedes editor deserialization; file inputs must use the incoming directory.
-			if (selection.kind === 'session' && this.workspace.getWorkspace().id !== selection.active.session.sessionId) {
+			if (selection?.kind === 'session' && this.workspace.getWorkspace().id !== selection.active.session.sessionId) {
 				return;
 			}
 			const revision = this.revision;
@@ -221,7 +235,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 				if (this.isDisposed || revision !== this.revision) {
 					return;
 				}
-				if (selection.kind === 'session') {
+				if (selection?.kind === 'session') {
 					const saved = key === this.activeWorkingSet || !key ? undefined : this.workingSets.get(key);
 					const folders = this.workspace.getWorkspace().folders;
 					const needsOtherDirectories = saved?.groups.some(group => group.editors.some(({ input }) => {
@@ -258,22 +272,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 				}
 				this.restoring = true;
 				try {
-					const visibility = this.partVisibility.get(key);
-					if (visibility) {
-						this.layout.updateParts(() => {
-							for (const part of ['editor', 'auxiliarybar'] as const) {
-								if (visibility[part]) this.layout.showPart(part);
-								else this.layout.hidePart(part);
-							}
-						});
-					}
-					if (signal.aborted || this.isDisposed) return;
-					this.editor.activateDocumentGroup();
-					await host.onRestored(signal);
-					if (!signal.aborted && !this.isDisposed && host.isDocumentEntry() && this.editor.filesDetailsOpen && this.layout.isPartVisible('editor')
-						&& this.editor.filesPart.fileGroups.some(group => this.editor.isGroupVisible(group.id))) {
-						this.editor.filesPart.showDetails();
-					}
+					await this.applyEditorVisibility(host, signal, this.partVisibility.get(key));
 				} finally {
 					this.restoring = false;
 				}
@@ -283,15 +282,18 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 				}
 			}).finally(() => {
 				if (revision === this.revision && !this.isDisposed) {
-					const selectedOwner = selection.kind === 'session' ? {
+					const selectedOwner = selection?.kind === 'session' ? {
 						sessionResource: URI.from({ scheme: 'ash-session', path: '/' + selection.active.session.sessionId }),
-						chatResource: selection.active.session.kind === 'chat' ? URI.from({ scheme: 'ash-thread', path: '/' + selection.active.threadId }) : undefined,
+						chatResource: URI.from({ scheme: 'ash-thread', path: '/' + selection.active.threadId }),
 					} : undefined;
 					this.state.set({ owner: selectedOwner, restoring: false, applying: false }, undefined);
 				}
 			});
 		}));
 	}
+
+	protected abstract registerEditorVisibility(host: ISessionEditorWorkingSetHost): void;
+	protected abstract applyEditorVisibility(host: ISessionEditorWorkingSetHost, signal: AbortSignal, visibility: { readonly editor: boolean; readonly auxiliarybar: boolean; } | undefined): Promise<void>;
 
 	public async whenSettled(): Promise<void> {
 		let pending: Promise<void>;
@@ -310,7 +312,8 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		await this.whenSettled();
 		if (this.isDisposed || !this.host) return;
 		this.startupCheckpointReached = true;
-		if (this.host.isDocumentEntry() && this.saveState(true)) {
+		const captured = this.saveState(true);
+		if (this.host.isDocumentEntry() && captured) {
 			this.storage.remove(LEGACY_CODE_BROWSER_STATE_KEY, StorageScope.WORKSPACE);
 		}
 	}
@@ -321,7 +324,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 
 	private captureEditors(force = false): boolean {
 		if (this.activeWorkingSet && this.host?.restoreEnabled.get() && (force || (!this.isRestoringEditors && this.host.canCapture()))) {
-			let snapshot = this.editor.saveDocumentWorkingSet(this.activeWorkingSet);
+			let snapshot = this.editor.saveWorkingSet(this.activeWorkingSet);
 			const previous = this.workingSets.get(this.activeWorkingSet);
 			if (previous && !this.layout.isPartVisible('editor') && this.editor.groups.some(group => group.inputs.some(input => this.shouldRetainEditor(input)))
 				&& snapshot.groups.length === previous.groups.length && snapshot.groups.every(group => group.id !== undefined && previous.groups.some(saved => saved.id === group.id))) {
@@ -329,7 +332,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 				snapshot = { ...snapshot, ...(previous.layout ? { layout: previous.layout } : {}), groups: snapshot.groups.map(group => ({ ...group, size: previous.groups.find(saved => saved.id === group.id)!.size })) };
 			}
 			this.workingSets.set(this.activeWorkingSet, snapshot);
-			this.partVisibility.set(this.activeWorkingSet, { editor: this.layout.isPartRequested('editor'), auxiliarybar: this.layout.isPartRequested('auxiliarybar') });
+			if (!isConversationWorkingSet(this.activeWorkingSet)) this.partVisibility.set(this.activeWorkingSet, { editor: this.layout.isPartRequested('editor'), auxiliarybar: this.layout.isPartRequested('auxiliarybar') });
 			return true;
 		}
 		return false;
@@ -340,13 +343,19 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		this.notifications.error(localize('sessions.layout.restoreFailed', 'Could not restore the editors for this session. See the Window log for details.'));
 	}
 
-	private async restoreEditors(selection: SessionsViewSelection, key: string, host: ISessionEditorWorkingSetHost): Promise<void> {
+	private async restoreEditors(selection: SessionsViewSelection | undefined, key: string, host: ISessionEditorWorkingSetHost): Promise<void> {
 		if (this.activeWorkingSet === key) {
 			return;
 		}
 		this.captureEditors();
+		let from = this.activeWorkingSet;
+		if (isConversationWorkingSet(key) && !from && this.editor.documentGroups.some(group => group.inputs.length > 0)) {
+			// A window can have live documents before its first Code selection.
+			from = this.activeWorkingSet = emptyWindowKey;
+			this.workingSets.set(from, this.editor.saveWorkingSet(from));
+		}
 		let saved = this.workingSets.get(key);
-		if (!saved && (selection.kind === 'untitled' || this.activeWorkingSet === undefined)) {
+		if (!saved && selection && !isConversationWorkingSet(this.activeWorkingSet) && (selection.kind === 'untitled' || this.activeWorkingSet === undefined)) {
 			// Reuse the live groups when all their tabs can move to the draft.
 			const outgoing = this.activeWorkingSet ? this.workingSets.get(this.activeWorkingSet) : undefined;
 			saved = outgoing && createDraftWorkingSet(outgoing, key, host.isSessionScopedEditor);
@@ -358,14 +367,13 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		this.restoring = true;
 		this.state.set({ ...this.state.get(), applying: true }, undefined);
 		try {
-			const released = await this.editor.restoreDocumentWorkingSet(saved ?? 'empty', key);
+			await this.editor.applyWorkingSet(saved ?? 'empty', { preserveFocus: true });
 			if (this.isDisposed) return;
 			// The live groups still belong to the applied working set if a newer request has queued.
-			this.activeWorkingSet = this.sessionKey(selection);
-			if (host.isDocumentEntry()) {
-				for (const owner of released) {
-					if (owner.startsWith('untitled:')) host.onEmptyDraftReleased(owner.slice('untitled:'.length));
-				}
+			this.activeWorkingSet = selection ? this.sessionKey(selection) : key;
+			if (from?.startsWith('untitled:') && host.isDocumentEntry()) {
+				const draft = from.slice('untitled:'.length);
+				if (!this.hasDraftEditors(draft)) host.onEmptyDraftReleased(draft);
 			}
 		} finally {
 			this.restoring = false;
@@ -377,7 +385,9 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		this.pruneWorkingSets();
 		const captured = this.captureEditors(forceCapture);
 		const keys = new Set([...this.workingSets.keys(), ...this.partVisibility.keys()]);
+		keys.delete(emptyWindowKey);
 		this.storage.store(layoutStateKey, JSON.stringify([...keys].map(sessionResource => ({ sessionResource, editorWorkingSet: this.workingSets.get(sessionResource), partVisibility: this.partVisibility.get(sessionResource) }))), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.storage.remove(conversationEditorsKey, StorageScope.WORKSPACE);
 		return captured;
 	}
 
@@ -387,22 +397,21 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 			return;
 		}
 		const live = new Set([
-			...this.management.sessions.filter(session => session.status === 'active').flatMap(session => session.kind === 'code'
-				? [`session:${session.sessionId}`]
-				: session.chats.filter(chat => chat.status === 'active').map(chat => this.persistedSessionKey(session, chat.threadId))),
+			...this.management.sessions.filter(session => session.status === 'active').flatMap(session => session.chats.filter(chat => chat.status === 'active').map(chat => this.persistedSessionKey(session, chat.threadId))),
 			...this.management.untitledSessions.map(session => `untitled:${session.untitledSessionId}`),
 		]);
+		// The Code catalog cannot determine whether an external Chat owner was deleted.
+		const expired = (key: string) => !isConversationWorkingSet(key) && key !== emptyWindowKey && !live.has(key);
 		for (const key of this.workingSets.keys()) {
-			if (!live.has(key)) {
+			if (expired(key)) {
 				this.workingSets.delete(key);
-				this.editor.forgetDocumentWorkingSet(key);
 			}
 		}
 
 		for (const key of this.partVisibility.keys()) {
-			if (!live.has(key)) { this.partVisibility.delete(key); }
+			if (expired(key)) this.partVisibility.delete(key);
 		}
-		if (this.activeWorkingSet && !live.has(this.activeWorkingSet)) {
+		if (this.activeWorkingSet && expired(this.activeWorkingSet)) {
 			this.activeWorkingSet = undefined;
 		}
 	}
@@ -422,7 +431,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 	}
 
 	private persistedSessionKey(session: ISession, threadId: string): string {
-		return session.kind === 'chat' ? `chat:${JSON.stringify([session.sessionId, threadId])}` : `session:${session.sessionId}`;
+		return `session:${JSON.stringify([session.sessionId, threadId])}`;
 	}
 }
 

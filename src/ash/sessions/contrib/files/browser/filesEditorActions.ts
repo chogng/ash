@@ -7,7 +7,7 @@ import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actio
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { Menus, SessionActivityBarVisibleContext } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
@@ -20,10 +20,7 @@ const editorVisibleContext = new RawContextKey<boolean>('sessions.editorContentV
 const detailsVisibleContext = new RawContextKey<boolean>('sessions.detailsVisible', false);
 const filesVisibleContext = new RawContextKey<boolean>('sessions.filesVisible', false);
 const supportedDetailsContext = new RawContextKey<boolean>('sessions.supportedDetails', false);
-const filesTool = ContextKeyExpr.and(
-	SessionsEditorToolContext.isEqualTo('files'),
-	ContextKeyExpr.notEquals(ResourceSchemeContext.key, 'ash-session-changes'),
-);
+const filesTool = SessionsEditorToolContext.isEqualTo('files');
 
 export function registerFilesEditorActions(
 	editor: EditorParts,

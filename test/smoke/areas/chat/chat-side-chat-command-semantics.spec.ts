@@ -59,7 +59,7 @@ for (const surface of ['Code', 'native Chat'] as const) {
 				await draft.press('Enter');
 			} else {
 				const { session } = await client.request(methods['session/create'], {
-					commandId: 'side-chat-semantics-session', kind: 'code', title: 'Side Chat command semantics', agent: { type: 'default' },
+					commandId: 'side-chat-semantics-session', access: 'workspace', title: 'Side Chat command semantics', agent: { type: 'default' },
 					executionTarget: { type: 'local', root: testWorkspace.directory },
 				});
 				const { sessionId, threads: [{ threadId }] } = session;

@@ -19,10 +19,10 @@ import '../../contrib/sessions/browser/sessionDetailsAction.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { NEW_SESSION_ACTION_ID } from '../../../workbench/contrib/sessions/common/chatConstants.js';
 import { ICanvasEditorService } from '../../contrib/canvasEditor/browser/canvasEditorService.js';
-import { createArtifactSession, prepareChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';
+import { addArtifactToChat, createArtifactSession, prepareChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';
 import { IArtifactTableService } from '../../contrib/table/common/artifactTableService.js';
 import { openArtifactCommands } from '../../contrib/artifact/common/artifactWorkspace.js';
-import { readArtifactSessionBindings } from '../../common/artifactSessionBinding.js';
+import { artifactSessionBindingKeyPrefix, getActiveArtifactBinding, readArtifactSessionBindings, saveArtifactSessionBinding, selectArtifactBinding } from '../../common/artifactSessionBinding.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { URI } from '../../../base/common/uri.js';
@@ -147,6 +147,40 @@ test('navigation New uses the active entry owner before the default Chat entry',
 	assert.deepEqual(calls, ['native', 'defaultChat']);
 });
 
+test('same-kind artifacts are selected independently by session, thread and resource', async () => {
+	using services = new InstantiationService();
+	const first = URI.parse('ash-artifacts:/sheet/first');
+	const second = URI.parse('ash-artifacts:/sheet/second');
+	const owner = { sessionId: 'session', threadId: 'thread' };
+	const values = new Map([[artifactSessionBindingKeyPrefix + owner.threadId, JSON.stringify({ ...owner, kind: 'sheet', resource: first.toString() })]]);
+	const storage = { get: values.get.bind(values), store: values.set.bind(values), keys: () => [...values.keys()], flush: async () => { } } as unknown as IStorageService;
+	services.registerInstance(IStorageService, storage);
+	services.registerInstance(IEditorService, { activeEditor: { resource: first } } as IEditorService);
+	services.registerInstance(ISessionsService, { chatSelection: constObservable({ kind: 'thread', ...owner }) } as unknown as ISessionsService);
+	services.registerInstance(IArtifactTableService, { create: async () => ({}), resource: () => second } as unknown as IArtifactTableService);
+	using chat = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => undefined);
+	const opened: unknown[] = [];
+	using open = CommandsRegistry.register(openArtifactCommands.table, (_accessor, target) => opened.push(target));
+	using commands = new CommandService(services);
+	services.registerInstance(ICommandService, commands);
+	const active = () => getActiveArtifactBinding(storage, owner.sessionId, owner.threadId)!;
+	assert.equal(active(), undefined);
+	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: first });
+	assert.deepEqual(active().resource, first);
+	await services.invokeFunction(addArtifactToChat, 'sheet');
+	assert.deepEqual(opened, [second.toString()]);
+	assert.deepEqual(active().resource, second);
+	await saveArtifactSessionBinding(storage, active());
+	const bindings = readArtifactSessionBindings(storage);
+	assert.deepEqual(bindings.map(item => item.resource), [first, second]);
+	selectArtifactBinding(storage, bindings[0]);
+	assert.deepEqual(active().resource, first);
+	assert.equal(getActiveArtifactBinding(storage, 'other', owner.threadId), undefined);
+	await saveArtifactSessionBinding(storage, { sessionId: 'other', threadId: owner.threadId, kind: 'data', resource: URI.file('/other.csv') });
+	assert.equal(getActiveArtifactBinding(storage, 'other', owner.threadId)?.kind, 'data');
+	assert.deepEqual(active().resource, first);
+});
+
 for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds only on submission`, async () => {
 	using services = new InstantiationService();
 	const values = new Map<string, string>();
@@ -265,8 +299,8 @@ test('shared Chat commands coexist with Sessions actions and delegate to the win
 	services.registerInstance(ISessionsManagementService, {
 		resolveNewSessionTarget: async () => ({ providerId: 'test', workspace: { type: 'current' } }),
 		sessions: [
-			{ sessionId: 'session', kind: 'code' as const, title: 'Session', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'thread', status: 'active', origin: { type: 'root' } }] },
-			{ sessionId: 'legacy', kind: 'code' as const, title: 'Legacy session', status: 'active', chats: [{ threadId: 'legacy', status: 'active', origin: { type: 'root' } }] },
+			{ sessionId: 'session', title: 'Session', status: 'active', workspace: { authorityId: 'local', root: '/workspace' }, chats: [{ threadId: 'thread', status: 'active', origin: { type: 'root' } }] },
+			{ sessionId: 'legacy', title: 'Legacy session', status: 'active', chats: [{ threadId: 'legacy', status: 'active', origin: { type: 'root' } }] },
 		],
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(IConfigurationService, { getValue: () => false } as unknown as IConfigurationService);
@@ -297,7 +331,7 @@ test('Sessions History ranks recent active chats ahead of unvisited chats', asyn
 	const quickInput = new TestQuickInputService();
 	const sessions: readonly ISession[] = [
 		{
-			sessionId: 'session-1', kind: 'code' as const,
+			sessionId: 'session-1',
 			title: 'First Session',
 			status: 'active',
 			nextApprovalMode: 'manual',
@@ -307,14 +341,14 @@ test('Sessions History ranks recent active chats ahead of unvisited chats', asyn
 			],
 		},
 		{
-			sessionId: 'recent', kind: 'code' as const,
+			sessionId: 'recent',
 			title: 'Recent Session',
 			status: 'active',
 			nextApprovalMode: 'manual',
 			chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }],
 		},
 		{
-			sessionId: 'session-2', kind: 'code' as const,
+			sessionId: 'session-2',
 			title: 'Archived Session',
 			status: 'archived',
 			nextApprovalMode: 'manual',
@@ -351,7 +385,7 @@ test('Chat history lists Ash Chat threads and opens them without revealing Code'
 	const input = new TestQuickInputService();
 	const calls: string[] = [];
 	const chat: ISession = {
-		sessionId: 'chat', kind: 'chat', title: 'Ash conversation', status: 'active', nextApprovalMode: 'manual',
+		sessionId: 'chat', title: 'Ash conversation', status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }],
 	};
 	contexts.setContext('sessions.agentWindowMode', 'chat');
@@ -359,7 +393,7 @@ test('Chat history lists Ash Chat threads and opens them without revealing Code'
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IQuickInputService, input);
 	services.registerInstance(ISessionsManagementService, {
-		sessions: [chat, { ...chat, kind: 'code', sessionId: 'code', title: 'Code session' },
+		sessions: [chat, { ...chat, sessionId: 'code', title: 'Code session' },
 			{ ...chat, sessionId: 'mirror', backendSessionId: 'remote', title: 'Contributed chat' }],
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionsService, {
@@ -369,7 +403,7 @@ test('Chat history lists Ash Chat threads and opens them without revealing Code'
 	} as unknown as ISessionsService);
 	using openChat = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => { calls.push('Ash Chat'); });
 	await commands.executeCommand(SHOW_SESSIONS_PICKER_COMMAND_ID);
-	assert.deepEqual(input.picker?.items.map(item => item.label), ['Ash conversation']);
+	assert.deepEqual(input.picker?.items.map(item => item.label), ['Ash conversation', 'Code session']);
 	input.picker?.acceptFirst();
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.deepEqual(calls, ['Ash Chat', 'chat/root']);
@@ -383,7 +417,7 @@ test('Session History shows each branch management state in Chinese before openi
 	const opened: string[] = [];
 	services.registerInstance(ISessionsManagementService, {
 		sessions: [{
-			sessionId: 'branch-session', kind: 'code' as const, title: 'Branch session', status: 'active', nextApprovalMode: 'manual',
+			sessionId: 'branch-session', title: 'Branch session', status: 'active', nextApprovalMode: 'manual',
 			chats: [
 				{ threadId: 'root', origin: { type: 'root' }, status: 'active', management: { status: 'readyForReview', statusChangedAtUnixMs: 10 } },
 				{ threadId: 'fork', title: '独立分支名称', origin: { type: 'fork', parentThreadId: 'root', parentSequence: 1 }, status: 'active', management: { status: 'needsInput', statusChangedAtUnixMs: 20, activity: { type: 'question', text: 'Choose a path' } } },
@@ -412,7 +446,7 @@ test('Session History has an unread group for new background activity since the 
 	using commands = new CommandService(services);
 	const quickInput = new TestQuickInputService();
 	const catalog: ISession[] = ['unread', 'read', 'working'].map(sessionId => ({
-		sessionId, kind: 'code' as const, title: sessionId, status: 'active', nextApprovalMode: 'manual',
+		sessionId, title: sessionId, status: 'active', nextApprovalMode: 'manual',
 		chats: [{
 			threadId: 'root', origin: { type: 'root' }, status: 'active',
 			updatedAt: new Date(200), executionStatus: sessionId === 'working' ? 'running' : 'completed'
@@ -440,7 +474,7 @@ test('Session Details opens a localized read-only snapshot of active user sessio
 		using commands = new CommandService(services);
 		const opened: Parameters<IEditorService['openEditor']>[] = [];
 		const local: ISession = {
-			sessionId: 'local', kind: 'code' as const, title: 'Local\nTask', status: 'active', nextApprovalMode: 'manual', chats: [],
+			sessionId: 'local', title: 'Local\nTask', status: 'active', nextApprovalMode: 'manual', chats: [],
 			workspace: { authorityId: 'local', root: 'C:\\work' },
 		};
 		services.registerInstance(ISessionsManagementService, {
@@ -473,7 +507,7 @@ test('Show Conversation Recap opens the latest saved text for the selected branc
 	using commands = new CommandService(services);
 	const opened: Parameters<IEditorService['openEditor']>[] = [];
 	const session: ISession = {
-		sessionId: 'session', kind: 'code' as const, title: 'Task', status: 'active', nextApprovalMode: 'manual',
+		sessionId: 'session', title: 'Task', status: 'active', nextApprovalMode: 'manual',
 		chats: [
 			{ threadId: 'root', origin: { type: 'root' }, status: 'active', recap: 'Root recap' },
 			{ threadId: 'branch', origin: { type: 'root' }, status: 'active', recap: 'Branch recap' },
@@ -502,7 +536,7 @@ test('Show Conversation Recap opens the latest saved text for the selected branc
 test('Moving a conversation follows its destination only if navigation stayed on the original conversation', async () => {
 	using services = new InstantiationService();
 	using commands = new CommandService(services);
-	const source: ISession = { sessionId: 'source', kind: 'code' as const, title: 'Source', status: 'active', nextApprovalMode: 'manual', chats: [] };
+	const source: ISession = { sessionId: 'source', title: 'Source', status: 'active', nextApprovalMode: 'manual', chats: [] };
 	const destination: ISession = { ...source, sessionId: 'destination', title: 'Destination' };
 	const calls: string[][] = [];
 	let navigationRevision = 0;

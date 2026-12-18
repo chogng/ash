@@ -1,3 +1,5 @@
+import { SessionArtifacts } from '../../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.js';
+import { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { isAllInterfacesAuthority, isLocalhostAuthority } from '../../../../platform/url/common/trustedDomains.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
@@ -29,13 +31,13 @@ import { NewChatView } from './chatView.js';
 import { normalizeBrowserViewUrl, BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { openChatBrowserTab } from '../../browserView/browser/chatBrowserView.js';
+import { openChatBrowserTab } from '../../browserView/browser/sessionBrowserView.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from '../../../browser/chatPresentation.js';
 
 export function getChatBrowserAccessibilityHelp(): string {
-	return localize({ bundle: 'ash', key: 'sessions.chat.browserHelp' }, 'Press Enter on a web link to open it in the browser beside Chat. Each chat keeps its own browser tabs by default. Close the last browser tab to return to the full chat. The browser toolbar also offers Open in External Browser. In Settings > Browser, turn off Browser follows session to share tabs across chats.');
+	return localize({ bundle: 'ash', key: 'sessions.chat.browserHelp' }, 'Press Enter on a web link to open it in the browser beside Chat. Each chat keeps its own browser tabs. Close the last browser tab to return to the full chat. The browser toolbar also offers Open in External Browser.');
 }
 
 export interface ICompactChatModel extends IChatWidgetModel, ChatCreationModel {
@@ -177,6 +179,7 @@ class CompactChatWidgetFactory {
 						})),
 						virtualizeHistoryFrom: constObservable(CHAT_HISTORY_VIRTUALIZE_FROM),
 					} satisfies IChatWidgetViewOptions);
+				if (model instanceof ChatWidgetModel) owner.add(instantiation.createInstance(SessionArtifacts, widget, model));
 				const starters = owner.add(new ChatPromptStarters(widget.element, input));
 				const canShowStarters = observableFromEvent(owner, model.onDidChange, () => {
 					const { aiDisabled, interaction, phase } = model.inputState;

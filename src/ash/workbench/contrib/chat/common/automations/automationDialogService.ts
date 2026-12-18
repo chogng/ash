@@ -5,8 +5,8 @@ import type { ICreateAutomationOptions, IUpdateAutomationOptions } from '../../.
 export type AutomationDialogCreateInitialValues = Partial<ICreateAutomationOptions>;
 
 export type IShowAutomationDialogOptions = (
-	| { readonly existing: IAutomationDescriptor; readonly initialValues?: never; readonly sessionKind?: never; }
-	| { readonly existing?: never; readonly initialValues?: AutomationDialogCreateInitialValues; readonly sessionKind?: 'chat'; }
+	| { readonly existing: IAutomationDescriptor; readonly initialValues?: never; readonly sessionMode?: never; }
+	| { readonly existing?: never; readonly initialValues?: AutomationDialogCreateInitialValues; readonly sessionMode?: 'chat'; }
 ) & { readonly commit?: (result: IAutomationDialogResult) => Promise<void>; };
 
 export type IAutomationDialogResult =

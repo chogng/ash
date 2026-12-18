@@ -66,8 +66,9 @@ for (const kind of ['chat', 'code'] as const) {
 				if (to) memberships.add(to);
 			},
 		};
-		fake.host.session.create = async ({ executionTarget }) => {
-			const created = { ...session('root', 'root'), kind, executionTarget };
+		fake.host.session.create = async ({ access, executionTarget }) => {
+			assert.equal(access, 'profile');
+			const created = { ...session('root', 'root'), access, executionTarget };
 			fake.sessions.push(created);
 			return { session: created, agentTree: { roots: [] } };
 		};
@@ -83,12 +84,12 @@ for (const kind of ['chat', 'code'] as const) {
 		services.registerInstance(IWorkingCopyService, { dirtyWorkingCopies: [] } as unknown as IWorkingCopyService);
 		services.registerInstance(IDialogService, { confirm: assert.fail } as unknown as IDialogService);
 		const move = (from: string | undefined, to: string | undefined) => services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeProject')!, 'root', from, to) as Promise<void>;
-		management.ensureChatFolder = async id => '/original/' + id;
-		const draft = management.createUntitledSession('Test', { type: 'current' }, undefined, true, undefined, { kind });
+		management.ensureSessionFolder = async id => '/original/' + id;
+		const draft = management.createUntitledSession('Test', { type: 'current' }, undefined, true, undefined, { mode: kind });
 		const created = await management.ensureActiveThread();
 		const folder = '/original/' + draft.untitledSessionId;
 		assert.equal(created.session.workspace?.root, folder);
-		management.ensureChatFolder = async id => '/changed/' + id;
+		management.ensureSessionFolder = async id => '/changed/' + id;
 		const root = () => management.sessions.find(item => item.sessionId === 'root')?.workspace?.root;
 		await move(undefined, 'one');
 		assert.equal(root(), URI.file('/one').fsPath);
@@ -238,11 +239,11 @@ test('only the missing prepared thread is retired and retry retains the original
 	const commands: string[] = [];
 	fake.host.session.create = async request => {
 		commands.push(request.commandId);
-		return { session: { ...session(request.commandId, request.commandId), kind: 'chat' }, agentTree: { roots: [] } };
+		return { session: { ...session(request.commandId, request.commandId) }, agentTree: { roots: [] } };
 	};
 	using management = createManagement(fake);
 	await management.initialize();
-	const draft = management.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { kind: 'chat' });
+	const draft = management.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat' });
 	const id = draft.untitledSessionId;
 	const prepare = () => management.materializeUntitledSession(id, undefined, { deferCatalog: true });
 	const first = await prepare();
@@ -257,7 +258,7 @@ test('only the missing prepared thread is retired and retry retains the original
 });
 
 test('native Chat retries a saved draft through the shared catalog without changing Code selection', async () => {
-	const chat = { ...session('saved-chat', 'saved-root'), kind: 'chat' } as const;
+	const chat = { ...session('saved-chat', 'saved-root') } as const;
 	const fake = sessionHost([session('code', 'code-root'), chat]);
 	const requests: Parameters<IAgentSessionService['create']>[0][] = [];
 	const released: string[] = [];
@@ -272,7 +273,7 @@ test('native Chat retries a saved draft through the shared catalog without chang
 	const revision = management.navigationRevision;
 	assert.equal(management.active?.session.sessionId, 'code');
 	management.restoreUntitledSession({
-		untitledSessionId: 'saved-draft', title: '', kind: 'chat', workspace: { type: 'current' },
+		untitledSessionId: 'saved-draft', title: '', mode: 'chat', workspace: { type: 'current' },
 		providerId: LOCAL_AGENT_HOST_PROVIDER_ID, model: undefined, agent: undefined,
 	});
 	await assert.rejects(management.materializeUntitledSession('saved-draft'), /Lost creation response/);
@@ -281,15 +282,15 @@ test('native Chat retries a saved draft through the shared catalog without chang
 	assert.equal(result.threadId, 'saved-root');
 	assert.equal(result.session.agentTree, undefined);
 	management.promoteUntitledSession('saved-draft', result);
-	assert.deepEqual(requests.map(({ commandId, title, kind, executionTarget, agent }) => ({ commandId, title, kind, executionTarget, agent })),
-		Array.from({ length: 2 }, () => ({ commandId: 'desktop-session-saved-draft', title: '', kind: 'chat', executionTarget: null, agent: { type: 'default' } })));
+	assert.deepEqual(requests.map(({ commandId, title, access, executionTarget, agent }) => ({ commandId, title, access, executionTarget, agent })),
+		Array.from({ length: 2 }, () => ({ commandId: 'desktop-session-saved-draft', title: '', access: 'workspace', executionTarget: null, agent: { type: 'default' } })));
 	assert.equal(management.active?.session.sessionId, 'code');
 	assert.equal(management.active?.threadId, 'code-root');
 	assert.equal(management.navigationRevision, revision);
 	assert.deepEqual(released, ['saved-chat']);
 	assert.equal(management.sessions.filter(entry => entry.sessionId === 'saved-chat').length, 1);
-	assert.equal((await management.readCatalog('saved-chat'))?.kind, 'chat');
-	assert.equal((await management.readCatalog('code'))?.kind, 'code');
+	assert.equal((await management.readCatalog('saved-chat'))?.sessionId, 'saved-chat');
+	assert.equal((await management.readCatalog('code'))?.sessionId, 'code');
 });
 
 test('refresh reloads the catalog while retaining the selected unsent draft', async () => {
@@ -439,7 +440,7 @@ test('Ash Chat project selection preserves draft execution settings and locks du
 	fake.host.session.create = async ({ executionTarget, branchName }) => {
 		assert.deepEqual(executionTarget, workspace);
 		assert.equal(branchName, 'review/topic');
-		const created = { ...session('new-chat', 'new-chat-root'), kind: 'chat' as const, executionTarget };
+		const created = { ...session('new-chat', 'new-chat-root'), executionTarget };
 		fake.sessions.push(created);
 		return { session: created, agentTree: { roots: [] } };
 	};
@@ -452,16 +453,16 @@ test('Ash Chat project selection preserves draft execution settings and locks du
 		addSession: async (_project, id) => project = { ...project, sessionIds: [id] },
 	});
 	const code = management.createUntitledSession('Code');
-	const draft = management.createUntitledSession('Chat', workspace, undefined, true, undefined, { kind: 'chat', projectId: 'old-project' });
+	const draft = management.createUntitledSession('Chat', workspace, undefined, true, undefined, { mode: 'chat', projectId: 'old-project' });
 	const id = draft.untitledSessionId;
 	management.setUntitledSessionWorkspace(id, workspace, { branchName: 'review/topic' });
-	assert.equal(management.setUntitledChatProject(code.untitledSessionId, project.id), false);
-	assert.equal(management.setUntitledChatProject(id, undefined), true);
+	assert.equal(management.setUntitledSessionProject(code.untitledSessionId, project.id), true);
+	assert.equal(management.setUntitledSessionProject(id, undefined), true);
 	assert.equal(management.activeUntitledSession?.projectId, undefined);
 	assert.equal(management.activeUntitledSession?.workspace, workspace);
-	assert.equal(management.setUntitledChatProject(id, project.id), true);
+	assert.equal(management.setUntitledSessionProject(id, project.id), true);
 	const creation = management.materializeUntitledSession(id);
-	assert.equal(management.setUntitledChatProject(id, undefined), false);
+	assert.equal(management.setUntitledSessionProject(id, undefined), false);
 	const active = await creation;
 	assert.deepEqual(project.sessionIds, [active.session.sessionId]);
 });
@@ -740,12 +741,15 @@ test('the local provider projects live published artifacts without importing ano
 			{ ...file, source: { ...file.source, providerId: 'another-provider' } },
 			{ ...file, source: { ...file.source, accountId: 'another-account' } },
 			{ ...file, source: { ...file.source, sessionId: 'another-session' } },
-			{ ...file, source: { ...file.source, partId: 'another-part' } },
+			{ ...file, id: 'build', title: 'Build', resource: URI.file('/workspace/build.js'), contentType: 'text/javascript', source: { ...file.source, partId: 'build' } },
 		];
 		changes.fire();
 		const expected = [{
-			id: '["root","reply","markdown"]', chat: 'root', type: SessionArtifactType.File,
+			id: file.id, chat: 'root', itemId: 'reply', type: SessionArtifactType.File,
 			label: file.title, isArtifact: true, uri: file.resource.toString()
+		}, {
+			id: 'build', chat: 'root', itemId: 'reply', type: SessionArtifactType.File,
+			label: 'Build', isArtifact: true, uri: URI.file('/workspace/build.js').toString()
 		}];
 		assert.deepEqual(first.artifacts!.get(), expected);
 		assert.deepEqual(notifications, [expected]);
@@ -1777,7 +1781,7 @@ test('interrupt reads the current Thread sequence before sending the command', a
 
 function session(sessionId: string, threadId: string): SessionDto {
 	return {
-		sessionId, kind: 'code' as const,
+		sessionId, access: 'workspace',
 		title: `Session ${sessionId}`,
 		status: 'active',
 		manager: { status: 'idle', statusChangedAtUnixMs: 0 },

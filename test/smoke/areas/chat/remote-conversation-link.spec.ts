@@ -43,7 +43,7 @@ test('The first Agents window returns ambient SSH threads to their original IDE 
 			permissions: ['readFiles', 'writeFiles', 'executeCommands', 'watchFiles', 'browseFiles', 'searchFiles', 'inspectRepository', 'mutateRepository', 'discoverPlugins'],
 		});
 		const { session } = await client.request(methods['session/create'], {
-			commandId: 'ambient-ssh-session', kind: 'code', title: 'Ambient SSH conversation', agent: { type: 'default' }, executionTarget: { type: 'local', root: remoteRoot },
+			commandId: 'ambient-ssh-session', access: 'workspace', title: 'Ambient SSH conversation', agent: { type: 'default' }, executionTarget: { type: 'local', root: remoteRoot },
 		});
 		const branch = await client.request(methods['session/request'], {
 			commandId: 'ambient-ssh-fork', sessionId: session.sessionId,
@@ -196,7 +196,7 @@ test('Open Conversation in IDE hands off the selected SSH project and worktree t
 			permissions: ['readFiles', 'writeFiles', 'executeCommands', 'watchFiles', 'browseFiles', 'searchFiles', 'inspectRepository', 'mutateRepository', 'discoverPlugins'],
 		});
 		const { session } = await client.request(methods['session/create'], {
-			commandId: 'ssh-ide-session', kind: 'code', title: 'SSH project conversation', agent: { type: 'default' },
+			commandId: 'ssh-ide-session', access: 'workspace', title: 'SSH project conversation', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: remoteRoot },
 		});
 		const rootThread = session.threads[0]!.threadId;
@@ -359,7 +359,7 @@ test('IDE opens an SSH conversation link and sends the first turn after SSH reco
 		});
 		const title = 'SSH link fixture';
 		const { session } = await client.request(methods['session/create'], {
-			commandId: 'remote-link-session', kind: 'code', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: remoteRoot },
+			commandId: 'remote-link-session', access: 'workspace', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: remoteRoot },
 		});
 		const sessionId = session.sessionId;
 		const threadId = session.threads[0].threadId;

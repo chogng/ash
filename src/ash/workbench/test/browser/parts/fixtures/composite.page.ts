@@ -93,7 +93,7 @@ import { IViewsService } from '../../../../services/views/common/viewsService.js
 import { EditorPaneRegistry } from '../../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../../browser/parts/editor/editorPane.js';
 import { EditorPart, IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
-import { BrowserEditorService } from '../../../../services/editor/browser/browserEditorService.js';
+import { EditorService } from '../../../../services/editor/browser/editorService.js';
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { WorkbenchEditorContextKeysHandler } from '../../../../browser/contextkeys.js';
 import { WorkbenchKeybindingService } from '../../../../services/keybinding/browser/keybindingService.js';
@@ -292,7 +292,7 @@ if (new URLSearchParams(location.search).has('output')) {
 		services.registerInstance(IChatDebugService, {
 		onDidChangeAvailableSessionResources: Event.None,
 		getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
-		readSession: async sessionId => ({ sessionId, kind: 'code' as const, title: 'Catalog fixture', status: 'active', manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [{ threadId: 'root', title: 'Root', status: 'active' }] }),
+		readSession: async sessionId => ({ sessionId, access: 'workspace' as const, title: 'Catalog fixture', status: 'active', manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [{ threadId: 'root', title: 'Root', status: 'active' }] }),
 		exportWireLog: async () => { throw new Error('Fixture must not export Wire capture'); },
 		startWireLog: async () => { throw new Error('Fixture must not start Wire capture'); },
 		stopWireLog: async () => { },
@@ -653,7 +653,7 @@ if (editorMenu) {
 const editor = resources.add(editorServices.createInstance(EditorPart, editorHost, { registry: editorRegistry, configurationService: editorServices.get(IConfigurationService), keybindingService: watermarkKeybindings, ...(editorMenu ? { contextKeyService: editorServices.get(IContextKeyService), titleActions: editorTitleActions } : {}) }));
 if (editorMenu) {
 	editorServices.registerInstance(IEditorPart, editor);
-	const editors = resources.add(new BrowserEditorService(editor));
+	const editors = resources.add(new EditorService(editor));
 	editorServices.registerInstance(IEditorGroupsService, editor);
 	resources.add(new WorkbenchEditorContextKeysHandler(editorServices.get(IContextKeyService), editor, editors));
 	window.ashEditorTitleIntegration = {

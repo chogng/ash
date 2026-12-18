@@ -142,7 +142,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             }
             Ok(message)
         };
-        if matches!(scope, ReferenceReadScope::CodeOnly)
+        if matches!(scope, ReferenceReadScope::Workspace)
             && matches!(
                 &action,
                 QueueEditAction::Resume

@@ -11,9 +11,16 @@ export interface ISessionEditorWorkingSetRestoreState {
 	readonly applying: boolean;
 }
 
-/** Entry composition supplied by the Code or embedded window. */
+/** Browser-only snapshots written before Code browser tabs joined editor working sets. */
+export const LEGACY_CODE_BROWSER_STATE_KEY = 'sessions.browser.editorState';
+
+export const conversationWorkingSetKey = (id: string): string => 'chat:' + id;
+export const isConversationWorkingSet = (key: string | undefined): boolean => key?.startsWith('chat:') === true;
+
+/** Both entry types supply an owner to the same restoration queue. */
 export interface ISessionEditorWorkingSetHost {
 	readonly restoreEnabled: IObservable<boolean>;
+	readonly conversation?: IObservable<{ readonly id: string; readonly draftId?: string; } | undefined>;
 	/** These editors stay with their owner when a new draft adopts the other tabs. */
 	readonly isSessionScopedEditor: (input: IResourceEditorInput | SerializedEditorInput) => boolean;
 	canCapture(): boolean;
@@ -28,6 +35,7 @@ export const ISessionEditorWorkingSetService = createServiceIdentifier<ISessionE
 export interface ISessionEditorWorkingSetService {
 	readonly restoreState: IObservable<ISessionEditorWorkingSetRestoreState>;
 	readonly isRestoringEditors: boolean;
+	readonly activeWorkingSetId?: string;
 	start(host: ISessionEditorWorkingSetHost): void;
 	whenSettled(): Promise<void>;
 	captureOutgoingEditors(): Promise<void>;

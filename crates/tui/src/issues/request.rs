@@ -182,7 +182,7 @@ fn start_session<T: ash_app_server_client::JsonRpcTransport>(
         .create_session(
             ash_app_server_protocol::protocol::session::SessionCreateParams {
                 defer_catalog: false,
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 branch_name: None,
                 worktree_start: None,
                 environment_variables: None,

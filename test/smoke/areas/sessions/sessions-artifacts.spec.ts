@@ -35,7 +35,7 @@ test.describe('Artifacts conversation ownership', () => {
 		const connection = await connectProfile(application, undefined, testWorkspace.directory, ide);
 		try {
 			const { session } = await connection.client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: 'session-artifacts-fixture', title, kind: 'code', agent: { type: 'default' },
+				commandId: 'session-artifacts-fixture', title, access: 'workspace', agent: { type: 'default' },
 				executionTarget: { type: 'local', root: testWorkspace.directory },
 			});
 			if (!await ide.locator('.ash-chat-sessions-sidebar').isVisible()) {
@@ -94,7 +94,7 @@ test.describe('Artifacts conversation ownership', () => {
 		let sessionId: string;
 		try {
 			const { session } = await connection.client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: 'artifact-chat-composer-fixture', title: 'Retained Ash Chat', kind: 'chat',
+				commandId: 'artifact-chat-composer-fixture', title: 'Retained Ash Chat', access: 'profile',
 				executionTarget: null, agent: { type: 'default' },
 			});
 			sessionId = session.sessionId;
@@ -183,7 +183,7 @@ test.describe('Artifacts conversation ownership', () => {
 			});
 			await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: provider, apiKey: 'isolated-fixture-key' });
 			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: 'artifact-draft-chat', title: 'Artifact draft Chat', kind: 'chat',
+				commandId: 'artifact-draft-chat', title: 'Artifact draft Chat', access: 'profile',
 				executionTarget: null, agent: { type: 'default' },
 			});
 			sessionId = session.sessionId;
@@ -326,7 +326,7 @@ test('Sessions mode and page-tab activation reuse Parts while retaining the conv
 	await document.waitForTypeInEditor('Retained dirty document');
 	const page = await new Workbench(codePage).switchAgentWindowMode('chat');
 	const navigation = page.locator('.ash-sessions-activity-content');
-	const selectors = ['[data-part="sidebar"]', '[data-part="sessions"]', '[data-part="editor"]:not(.ash-sessions-chat-grid)', '[data-part="auxiliarybar"]:not(.ash-desktop-auxiliarybar)'];
+	const selectors = ['[data-part="sidebar"]', '[data-part="sessions"]', '[data-part="editor"]:not(.ash-sessions-chat-grid)', '[data-part="auxiliarybar"].ash-desktop-auxiliarybar'];
 	const parts = await Promise.all(selectors.map(selector => page.locator(selector).elementHandle()));
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
 	const creatorNavigation = page.locator('.ash-artifacts-home');

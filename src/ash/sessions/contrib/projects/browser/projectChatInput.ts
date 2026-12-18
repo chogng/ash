@@ -53,7 +53,7 @@ export class ProjectChatInput extends Disposable {
 			scope = this._register(scopes.createScope(undefined, LOCAL_AGENT_HOST_PROVIDER_ID));
 			// Local Chat Projects provide membership while the Chat draft keeps its usual workspace.
 			const draft = sessions.createUntitledSession(undefined, { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, {
-				kind: isWeb ? undefined : 'chat',
+				mode: isWeb ? undefined : 'chat',
 				projectId: target.projectId,
 			});
 			this._register(toDisposable(() => sessions.discardUntitledSession(draft.untitledSessionId)));

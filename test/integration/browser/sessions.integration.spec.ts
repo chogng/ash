@@ -1652,20 +1652,19 @@ test.describe('Sessions settings components', () => {
 		await expect(chat).toHaveAttribute('aria-current', 'page');
 	});
 
-	test('Browser settings retain the session preference when switching categories', async ({ page }) => {
+	test('Web settings omit the empty browser category and retain preferences across navigation', async ({ page }) => {
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		const navigation = sessionsSettingsNavigation(settings);
-		const browser = navigation.locator('[data-settings-category-id="browser"]');
-		await browser.click();
-		const follow = settings.getByRole('switch', { name: 'Browser follows session', exact: true });
-		await expect(follow).toBeChecked();
-		await follow.press('Space');
-		await expect(follow).not.toBeChecked();
+		const tips = settings.getByRole('switch', { name: 'Show Chat tips', exact: true });
+		await expect(tips).toBeChecked();
+		await expect(navigation.locator('[data-settings-category-id="browser"]')).toHaveCount(0);
+		await tips.press('Space');
+		await expect(tips).not.toBeChecked();
+		await navigation.locator('[data-settings-category-id="appearance"]').click();
 		await navigation.locator('[data-settings-category-id="general"]').click();
-		await browser.click();
-		await expect(follow).not.toBeChecked();
-		await follow.press('Space');
-		await expect(follow).toBeChecked();
+		await expect(tips).not.toBeChecked();
+		await tips.press('Space');
+		await expect(tips).toBeChecked();
 	});
 
 	test('Code Intelligence and Environment show their settings in the Agent Window', async ({ page }) => {

@@ -288,7 +288,7 @@ test('Sessions layout commands resolve the current window and release its contex
 
 		hosts.editor.setGroupVisible(pageGroupId, false);
 		const browserInput = { resource: URI.parse('ash-browser:/retained-reference'), editorId: 'test.retainedLayout' };
-		const browserGroup = hosts.editor.createRetainedGroup('browser');
+		const browserGroup = hosts.tools.get('browser')!.createHiddenGroup();
 		await hosts.editor.openEditor(browserInput, { pinned: true }, { groupId: browserGroup.id });
 		SessionsEditorPageHasConversationContext.bindTo(contextKeys).set(false);
 		assert.deepEqual(fileTools(), []);

@@ -28,7 +28,7 @@ export class AutomationDialogService extends Disposable implements IAutomationDi
 	}
 
 	private async open(options: IShowAutomationDialogOptions): Promise<IAutomationDialogResult | undefined> {
-		const chat = (options.existing?.target ?? options.initialValues?.target)?.session.type === 'newChat' || options.sessionKind === 'chat';
+		const chat = (options.existing?.target ?? options.initialValues?.target)?.session.type === 'newChat' || options.sessionMode === 'chat';
 		const available = this.automations.availableProviders.get();
 		const providers = chat ? available.filter(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && provider.supportsChatSchedules) : available;
 		const requested = options.existing?.target.providerId ?? options.initialValues?.target?.providerId;
@@ -43,7 +43,7 @@ export class AutomationDialogService extends Disposable implements IAutomationDi
 				if (updated.kind === 'conflict') throw new Error(localize('automations.editConflict', 'This task changed. Refresh it before saving.'));
 			}
 		});
-		const conversations = chat ? [] : this.navigation.getConversations().filter(conversation => conversation.kind !== 'chat');
+		const conversations = chat ? [] : this.navigation.getConversations();
 		const dialog = this.instantiation.createInstance(AutomationDialog, this.layout.activeContainer, { ...options, commit }, providers, conversations, directory);
 		this.active.value = dialog;
 		try { return await dialog.show(); }

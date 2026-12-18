@@ -46,7 +46,7 @@ test('version pairs follow an exact rewind and accepted request from either repl
 		branch('running', turn('running-turn', 'Same request', 'running')),
 	];
 	const session: ISession = {
-		sessionId: original.sessionId, kind: 'code', title: 'Session', status: 'active', nextApprovalMode: 'manual',
+		sessionId: original.sessionId, title: 'Session', status: 'active', nextApprovalMode: 'manual',
 		chats: threads.map(thread => ({
 			threadId: thread.threadId, status: 'active',
 			origin: thread.origin.type === 'rewind' ? { type: 'fork', parentThreadId: thread.origin.parentThreadId, parentSequence: 1 } : { type: 'root' },

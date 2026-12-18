@@ -177,7 +177,7 @@ for (const chatSurface of ['code', 'chat'] as const) {
 				chat.setVisible(true);
 				const storage = services.get(IStorageService);
 				const drafts = Array.from({ length: 40 }, (_, index): IUntitledChatSession => ({
-					untitledSessionId: `draft-${index}`, kind: 'code', title: `Draft ${index}`, model: undefined, agent: undefined, workspace: { type: 'current' },
+					untitledSessionId: `draft-${index}`, mode: 'code', title: `Draft ${index}`, model: undefined, agent: undefined, workspace: { type: 'current' },
 				}));
 				for (const draft of drafts) {
 					writeNewChatDraftState(storage, { text: draft.title, contexts: [] }, `untitled:${draft.untitledSessionId}`);

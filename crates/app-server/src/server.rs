@@ -519,7 +519,7 @@ struct ConnectionMutableState {
     extension_packages_leases: BTreeSet<String>,
     directory_grants_host: bool,
     file_uploads: ash_file_system::FileImports<fs_operations::FileImportScope>,
-    code_sessions_only: bool,
+    workspace_sessions_only: bool,
     window: Option<ash_protocol::WorkbenchWindow>,
 }
 
@@ -596,12 +596,12 @@ impl ConnectionState {
         connection_state(self).window
     }
 
-    fn code_sessions_only(&self) -> bool {
-        connection_state(self).code_sessions_only
+    fn workspace_sessions_only(&self) -> bool {
+        connection_state(self).workspace_sessions_only
     }
 
     fn automation_scope(&self) -> ash_automation::AutomationScope {
-        if self.code_sessions_only() {
+        if self.workspace_sessions_only() {
             ash_automation::AutomationScope::CodeOnly
         } else {
             ash_automation::AutomationScope::Profile
@@ -609,8 +609,8 @@ impl ConnectionState {
     }
 
     fn reference_read_scope(&self) -> queue::ReferenceReadScope {
-        if self.code_sessions_only() {
-            queue::ReferenceReadScope::CodeOnly
+        if self.workspace_sessions_only() {
+            queue::ReferenceReadScope::Workspace
         } else {
             queue::ReferenceReadScope::Profile
         }
@@ -625,7 +625,7 @@ impl ConnectionState {
     }
 
     fn allows_chat_project_memories(&self) -> bool {
-        self.chat_project_memories && !self.code_sessions_only()
+        self.chat_project_memories && !self.workspace_sessions_only()
     }
 
     fn allows_product_host_capabilities(&self) -> bool {
@@ -3628,13 +3628,13 @@ impl AppServer {
         self.dispatch_request(connection, request, cancellation, admitted_git_runtime)
     }
 
-    fn check_code_session_access(&self, params: &Value) -> Result<(), RpcError> {
+    fn check_workspace_session_access(&self, params: &Value) -> Result<(), RpcError> {
         let check_session = |id: &str| {
             let id = SessionId::new(id)
                 .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
             read_scoped_session(
                 &self.agent_runtime(),
-                queue::ReferenceReadScope::CodeOnly,
+                queue::ReferenceReadScope::Workspace,
                 &id,
             )
         };
@@ -3692,8 +3692,8 @@ impl AppServer {
         if !connection.is_initialized() {
             return Err(RpcError::new(-32001, AppServerErrorName::NotInitialized));
         }
-        if connection.code_sessions_only() {
-            self.check_code_session_access(&request.params)?;
+        if connection.workspace_sessions_only() {
+            self.check_workspace_session_access(&request.params)?;
         }
         let git = || {
             self.git_processor(
@@ -5744,10 +5744,10 @@ fn read_scoped_session(
     id: &SessionId,
 ) -> Result<Option<ash_protocol::Session>, RpcError> {
     let session = runtime.read_session_catalog(id).map_err(core_error)?;
-    if matches!(scope, queue::ReferenceReadScope::CodeOnly)
+    if matches!(scope, queue::ReferenceReadScope::Workspace)
         && session
             .as_ref()
-            .is_some_and(|session| session.kind == ash_protocol::SessionKind::Chat)
+            .is_some_and(|session| session.access == ash_protocol::SessionAccess::Profile)
     {
         return Err(core_error(CoreError::NotFound(id.to_string())));
     }

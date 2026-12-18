@@ -11,9 +11,9 @@ use ash_core::HarnessContextRequest;
 use ash_core::ThreadController;
 use ash_home::AshHome;
 use ash_protocol::ApprovalMode;
+use ash_protocol::SessionAccess;
 use ash_protocol::SessionExecutionTarget;
 use ash_protocol::SessionId;
-use ash_protocol::SessionKind;
 use ash_skills_extension::DynamicSkillSourceSnapshot;
 use ash_skills_extension::SessionSkillSourceProvider;
 use core_api::CoreError;
@@ -31,19 +31,19 @@ pub(super) struct SessionExecutionRouter {
 /// Durable routing facts shared by admission and model context. Live grants remain with their
 /// owners and are checked again whenever a source or tool uses them.
 pub(super) struct SessionExecutionRoute {
-    kind: SessionKind,
+    access: SessionAccess,
     target: Option<SessionExecutionTarget>,
     directory_configured: bool,
 }
 
 impl SessionExecutionRoute {
-    pub(super) fn kind(&self) -> SessionKind {
-        self.kind
+    pub(super) fn access(&self) -> SessionAccess {
+        self.access
     }
 
-    pub(super) fn new(kind: SessionKind, target: Option<SessionExecutionTarget>) -> Self {
+    pub(super) fn new(access: SessionAccess, target: Option<SessionExecutionTarget>) -> Self {
         Self {
-            kind,
+            access,
             target,
             directory_configured: false,
         }
@@ -85,19 +85,18 @@ impl SessionExecutionRoute {
         requested: Option<ApprovalMode>,
         configured: impl FnOnce() -> Result<ApprovalMode, super::RpcError>,
     ) -> Result<ApprovalMode, super::RpcError> {
-        match (requested, self.kind) {
+        match (requested, self.access) {
             (Some(mode), _) => Ok(mode),
-            (None, SessionKind::Chat) => Ok(ApprovalMode::Manual),
-            (None, SessionKind::Code) => configured(),
+            (None, SessionAccess::Profile) => Ok(ApprovalMode::Manual),
+            (None, SessionAccess::Workspace) => configured(),
         }
     }
 
     pub(super) fn allows_workspace(&self) -> bool {
-        if self.directory_configured {
-            return self.target.is_some();
-        }
-        // Code can use a workspace supplied by its execution host. Chat requires an explicit binding.
-        self.kind == SessionKind::Code
+        // A bound target applies to both access scopes. Only workspace clients can
+        // inherit a host grant when no directory was explicitly configured.
+        self.target.is_some()
+            || (!self.directory_configured && self.access == SessionAccess::Workspace)
     }
 
     pub(super) fn uses_profile_host(&self, thread_target: Option<&SessionExecutionTarget>) -> bool {
@@ -140,16 +139,12 @@ impl SessionExecutionRouter {
             .threads
             .upgrade()
             .ok_or_else(|| CoreError::Context("Session execution router is unavailable".into()))?;
-        // Read the owning Session, including for a branch whose original kind can differ.
+        // Read the owning Session so every thread resolves the same access boundary.
         let session = threads
             .read_session_catalog(session_id)?
             .ok_or_else(|| CoreError::NotFound(session_id.to_string()))?;
-        let mut route = SessionExecutionRoute::new(session.kind, session.execution_target);
-        let needs_directory_binding = match route.kind {
-            SessionKind::Chat => route.target.is_some(),
-            SessionKind::Code => route.target.is_none(),
-        };
-        if needs_directory_binding {
+        let mut route = SessionExecutionRoute::new(session.access, session.execution_target);
+        if route.target.is_none() {
             let root = threads
                 .session_thread_catalog(session_id)?
                 .into_iter()

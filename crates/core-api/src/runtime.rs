@@ -248,7 +248,7 @@ pub trait AgentRuntime {
     fn daily_model_usage(
         &self,
         boundaries: &[u64],
-        kind: Option<ash_protocol::SessionKind>,
+        access: Option<ash_protocol::SessionAccess>,
     ) -> Result<Vec<Vec<ash_protocol::ModelUsageGroup>>, CoreError>;
     fn list_sessions_page(
         &self,

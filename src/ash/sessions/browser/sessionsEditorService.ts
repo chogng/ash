@@ -11,12 +11,12 @@ import { INotificationService } from '../../platform/notification/common/notific
 import { isResourceDiffEditorInput, type IResourceEditorInput } from '../../workbench/common/editor.js';
 import { ImagePreviewPopup } from '../../workbench/contrib/mediaPreview/browser/imagePreviewPopup.js';
 import { getImageResourceMime, IMAGE_PREVIEW_EDITOR_ID, isGitLfsPointer } from '../../workbench/contrib/mediaPreview/common/mediaPreview.js';
-import { BrowserEditorService } from '../../workbench/services/editor/browser/browserEditorService.js';
+import { EditorService } from '../../workbench/services/editor/browser/editorService.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../workbench/services/editor/common/editorService.js';
 import type { EditorParts } from './parts/editorParts.js';
 
 /** Agent Window resource navigation uses the shared popup for ordinary images. */
-export class SessionsEditorService extends BrowserEditorService {
+export class SessionsEditorService extends EditorService {
 	private readonly preview = this._register(new MutableDisposable<DisposableStore>());
 
 	constructor(

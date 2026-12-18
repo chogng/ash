@@ -376,6 +376,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				: count === 0 && (codeMode ? selection?.kind === 'session' : !!selection);
 			showConversationTitle = !!entry || hasActions;
 			element.hidden = covered || (useDesktopCatalog && !entry) || (codeMode && !hasActions && count === 0);
+			const sessionTitle = entry ? entry.title : selection?.kind === 'session' ? selection.active.session.title : undefined;
+			element.classList.toggle('has-session-title', !element.hidden && showConversationTitle && !!sessionTitle?.trim());
 			moreButton.hidden = !hasActions;
 			moreButton.enabled = !entry || canAct(entry);
 			conversationTitle.classList.toggle('editable', entry ? !!entry.rename && canAct(entry) : hasActions);

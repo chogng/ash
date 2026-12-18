@@ -94,7 +94,9 @@ const { DesignPropertiesViewPane } = await import('../../contrib/design/browser/
 const { SlidesPropertiesViewPane } = await import('../../contrib/slides/browser/slidesPropertiesView.js');
 const { SessionsViewRegistry } = await import('../../common/views.js');
 const { ArtifactWorkspaceId, artifactPropertiesContainerId } = await import('../../contrib/artifact/common/artifactWorkspace.js');
-const { ArtifactCatalogView } = await import('../../contrib/artifact/browser/artifactCatalogView.js');
+const { EditorPanes } = await import('../../../workbench/browser/editor.js');
+const { ArtifactEditor } = await import('../../contrib/artifact/browser/artifactEditor.js');
+const { ArtifactsView } = await import('../../contrib/artifact/browser/artifactsView.js');
 const { ArtifactWorkspaceHost } = await import('../../contrib/artifact/browser/artifactWorkspaceHost.js');
 const { ArtifactPinService, IArtifactPinService } = await import('../../contrib/artifact/browser/artifactPinService.js');
 const { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } = await import('../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js');
@@ -1421,10 +1423,10 @@ test('Design reuses the exact Library version without importing again or duplica
 });
 
 class ArtifactFixture extends Disposable {
-	private readonly home: InstanceType<typeof ArtifactCatalogView>;
+	private readonly home: InstanceType<typeof ArtifactsView>;
 	private readonly child: InstantiationService;
 	private readonly workspaces = new Map<string, InstanceType<typeof ArtifactWorkspaceHost>>();
-	page: InstanceType<typeof ArtifactCatalogView> | InstanceType<typeof ArtifactWorkspaceHost>;
+	page: InstanceType<typeof ArtifactsView> | InstanceType<typeof ArtifactWorkspaceHost>;
 	private readonly commands: CommandService;
 	readonly editors: InstanceType<typeof CanvasEditorService>;
 	constructor(parent = services) {
@@ -1470,8 +1472,10 @@ class ArtifactFixture extends Disposable {
 		child.registerInstance(IAuxiliaryWindowService, this._register(child.createInstance(BrowserAuxiliaryWindowService, browser.window as unknown as Window, root)));
 		child.registerInstance(IArtifactPinService, this._register(child.createInstance(ArtifactPinService)));
 		this.commands = this._register(new CommandService(child));
-		this.page = this.home = this._register(child.createInstance(ArtifactCatalogView, browser.window.document));
-		browser.window.document.body.append(this.page.domNode);
+		this.page = this.home = this._register(child.createInstance(ArtifactsView));
+		const homeHost = root.appendChild(root.ownerDocument.createElement('div'));
+		this._register(toDisposable(() => homeHost.remove()));
+		this.home.create(homeHost);
 		this.page.layout({ width: 1000, height: 720 });
 		this.page.setVisible(true);
 	}
@@ -1488,7 +1492,7 @@ class ArtifactFixture extends Disposable {
 			browser.window.document.body.append(workspace.domNode);
 		}
 		this.page.setVisible(false);
-		this.page.titlebarContent?.remove();
+		if (this.page instanceof ArtifactWorkspaceHost) this.page.titlebarContent.remove();
 		this.page = workspace;
 		browser.window.document.body.prepend(workspace.titlebarContent);
 		workspace.setVisible(true);
@@ -1497,7 +1501,7 @@ class ArtifactFixture extends Disposable {
 
 	showHome(): void {
 		this.page.setVisible(false);
-		this.page.titlebarContent?.remove();
+		if (this.page instanceof ArtifactWorkspaceHost) this.page.titlebarContent.remove();
 		this.page = this.home;
 		this.page.setVisible(true);
 	}
@@ -1507,12 +1511,21 @@ class ArtifactFixture extends Disposable {
 	}
 
 	click(label: string): void {
-		const buttons = [this.page.domNode, this.page.titlebarContent!].flatMap(root => Array.from(root.querySelectorAll<HTMLElement>('button, [role="button"]')));
+		const roots = this.page instanceof ArtifactWorkspaceHost ? [this.page.domNode, this.page.titlebarContent] : [this.page.domNode];
+		const buttons = roots.flatMap(root => Array.from(root.querySelectorAll<HTMLElement>('button, [role="button"]')));
 		const button = buttons.find(element => element.getAttribute('aria-label') === label && !element.closest('[hidden]'));
 		assert.ok(button, label);
 		button.click();
 	}
 }
+
+test('Artifacts home and individual canvases resolve to separate editor panes', () => {
+	const home = { resource: URI.parse('ash-artifacts:/page') };
+	const canvas = { resource: DESIGN_EDITOR_RESOURCE, editorId: ArtifactEditor.ID };
+	assert.equal(EditorPanes.getEditorPane(home)?.id, ArtifactsView.ID);
+	assert.equal(EditorPanes.getEditorPane(canvas)?.id, ArtifactEditor.ID);
+	assert.notEqual(ArtifactsView.ID, ArtifactEditor.ID);
+});
 
 test('switching Artifacts content leaves focus with the invoking control until the window requests it', () => {
 	using fixture = new ArtifactFixture();
@@ -1535,7 +1548,7 @@ test('switching Artifacts content leaves focus with the invoking control until t
 test('Artifacts offers Chat creation choices and retains each canvas document, selection and camera', () => {
 	using fixture = new ArtifactFixture();
 	assert.equal(fixture.page.domNode.querySelectorAll('.ash-new-artifact-button').length, 7);
-	assert.equal(fixture.page instanceof ArtifactCatalogView, true);
+	assert.equal(fixture.page instanceof ArtifactsView, true);
 	fixture.openMode(ArtifactWorkspaceId.Design);
 	const design = fixture.editors.activeEditor.get()!;
 	pressCanvas(design, 'r');
@@ -3384,6 +3397,15 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; content: string; };
 	const first = await read();
 	assert.equal(first.content, '[[""]]');
+	const sameTurn = () => tools.execute({ ...caller, turnId: 'first-turn' }, { type: 'readBoundArtifact' }, signal);
+	assert.deepEqual(await sameTurn(), first);
+	const other = await tables.create('sheet');
+	await saveArtifactSessionBinding(fixture.storage, { ...caller, resource: tables.resource(other), kind: 'sheet' });
+	assert.notEqual((await read()).revision, first.revision);
+	assert.deepEqual(await sameTurn(), first);
+	await assert.rejects(tools.execute(caller, { type: 'editBoundTable', revision: first.revision, edits: [{ type: 'cells', row: 1, column: 1, rows: [['Wrong tab']] }] }, signal), /changed/u);
+	assert.deepEqual(other.rows, [['']]);
+	await saveArtifactSessionBinding(fixture.storage, { ...caller, resource, kind: 'sheet' });
 	await tools.execute(caller, { type: 'editBoundTable', revision: first.revision, edits: [{ type: 'cells', row: 1, column: 1, rows: [['Generated']] }] }, signal);
 	assert.deepEqual(draft.rows, [['Generated']]);
 	const second = await read();

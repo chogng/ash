@@ -95,7 +95,7 @@ test('Windows Computer Use authorizes a window only for the current Ash turn', {
 		await client.request(methods['provider/apiKey/set'], { connection: provider, apiKey: 'synthetic-computer-use-key' });
 		config = await client.request(methods['config/read'], {});
 		await client.request(methods['config/update'], { commandId: 'computer-use-default-model', expectedRevision: config.revision, model });
-		await client.request(methods['session/create'], { commandId: 'computer-use-session', kind: 'code', title: 'Computer Use scope fixture', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
+		await client.request(methods['session/create'], { commandId: 'computer-use-session', access: 'workspace', title: 'Computer Use scope fixture', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Computer Use scope fixture' }).click();
 		const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		const input = chat.locator('.ash-chat-input-part .stanza-editor-input');

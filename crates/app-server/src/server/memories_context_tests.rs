@@ -30,12 +30,12 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
     )));
     let work = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(work.path()).unwrap();
-    let create = |title: &str, kind, execution_target| {
+    let create = |title: &str, access, execution_target| {
         threads
             .start_thread(
                 &ash_core::NoThreadWorktreeBinder,
                 core_api::StartThreadRequest {
-                    kind,
+                    access,
                     agent_id: None,
                     agent: None,
                     command_id: CommandId::new(title).unwrap(),
@@ -47,19 +47,19 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
             )
             .unwrap()
     };
-    let chat = create("memory-chat", ash_protocol::SessionKind::Chat, None);
+    let chat = create("memory-chat", ash_protocol::SessionAccess::Profile, None);
     let code = create(
         "memory-code",
-        ash_protocol::SessionKind::Code,
+        ash_protocol::SessionAccess::Workspace,
         Some(ash_protocol::SessionExecutionTarget::Local {
             root: work.path().to_str().unwrap().into(),
         }),
     );
-    let separate = create("memory-other", ash_protocol::SessionKind::Code, None);
+    let separate = create("memory-other", ash_protocol::SessionAccess::Workspace, None);
     let second_work = tempfile::tempdir().unwrap();
     let linked = create(
         "memory-linked",
-        ash_protocol::SessionKind::Code,
+        ash_protocol::SessionAccess::Workspace,
         Some(ash_protocol::SessionExecutionTarget::Local {
             root: second_work.path().to_str().unwrap().into(),
         }),
@@ -415,7 +415,7 @@ fn memories_are_recollected_after_preflight_compaction_and_revocation() {
         .start_thread(
             &ash_core::NoThreadWorktreeBinder,
             core_api::StartThreadRequest {
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 execution_target: None,
                 branch_name: None,
                 worktree_start: None,
@@ -569,7 +569,7 @@ fn config_master_switch_stops_model_access_and_keeps_scope_permissions() {
         .start_thread(
             &ash_core::NoThreadWorktreeBinder,
             core_api::StartThreadRequest {
-                kind: SessionKind::Code,
+                access: SessionAccess::Workspace,
                 agent_id: None,
                 agent: None,
                 command_id: CommandId::new("create-code").unwrap(),
@@ -609,7 +609,7 @@ fn config_master_switch_stops_model_access_and_keeps_scope_permissions() {
         );
         assert_eq!(
             scopes
-                .available_scopes(SessionKind::Code, &session, &thread)
+                .available_scopes(SessionAccess::Workspace, &session, &thread)
                 .unwrap(),
             [MemoryScope::Profile]
         );

@@ -329,7 +329,7 @@ def verify(
                             {
                                 "commandId": "release-create",
                                 "title": "Release validation",
-                                "kind": "code",
+                                "access": "workspace",
                                 "executionTarget": None,
                             },
                         )

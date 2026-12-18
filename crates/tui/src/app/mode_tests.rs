@@ -438,7 +438,7 @@ fn session_catalog() -> Vec<ash_protocol::Session> {
     ["first", "second"]
         .into_iter()
         .map(|name| ash_protocol::Session {
-            kind: ash_protocol::SessionKind::Code,
+            access: ash_protocol::SessionAccess::Workspace,
             source: None,
             model: None,
             session_id: ash_protocol::SessionId::new(name).unwrap(),

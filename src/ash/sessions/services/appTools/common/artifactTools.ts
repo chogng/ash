@@ -46,7 +46,7 @@ export type ArtifactToolOperation =
 	| { readonly type: 'editBoundCanvas'; readonly revision: string; readonly edits: readonly ArtifactCanvasEdit[]; };
 
 export interface IArtifactTools {
-	execute(caller: { readonly sessionId: string; readonly threadId: string; }, operation: ArtifactToolOperation, signal: AbortSignal): Promise<unknown>;
+	execute(caller: { readonly sessionId: string; readonly threadId: string; readonly turnId?: string; }, operation: ArtifactToolOperation, signal: AbortSignal): Promise<unknown>;
 }
 
 export const IArtifactTools = createServiceIdentifier<IArtifactTools>('artifactTools');

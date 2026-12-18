@@ -118,7 +118,7 @@ export class RoleConversation extends Disposable {
 		const { providerId } = target;
 		return this.sessions.startNewSession(title, {
 			providerId, workspace: target.workspace,
-			agent, creationId, creation: { kind: 'code', devContainer: target.devContainer, token },
+			agent, creationId, creation: { devContainer: target.devContainer, token },
 		});
 	}
 

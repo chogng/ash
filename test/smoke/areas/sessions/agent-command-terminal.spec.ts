@@ -88,7 +88,7 @@ test('Manually approved Agent terminal keeps the original command across handoff
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.setViewportSize({ width: 1440, height: 1000 });
 		const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: randomUUID(), kind: 'code', title: 'Agent command terminal fixture', agent: { type: 'default' },
+			commandId: randomUUID(), access: 'workspace', title: 'Agent command terminal fixture', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
 		const { sessionId, threads: [thread] } = session;
@@ -174,7 +174,7 @@ test('Manually approved Agent terminal keeps the original command across handoff
 		const operation = (action: TerminalCommandSessionAction, commandTarget = command) => client.request(APP_SERVER_METHODS['terminal/commandSession'], { ...commandTarget, action });
 		const write = (line: string): TerminalCommandSessionAction => ({ type: 'write', dataBase64: Buffer.from(`${line}\r`).toString('base64') });
 		const take = { type: 'takeInput' } as const;
-		const foreign = await client.request(APP_SERVER_METHODS['session/create'], { commandId: randomUUID(), kind: 'code', title: 'Unrelated terminal fixture session', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
+		const foreign = await client.request(APP_SERVER_METHODS['session/create'], { commandId: randomUUID(), access: 'workspace', title: 'Unrelated terminal fixture session', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
 		const foreignTarget = { ...command, sessionId: foreign.session.sessionId, threadId: foreign.session.threads[0]!.threadId };
 		for (const action of [{ type: 'attach' }, { type: 'read', cursor: 0 }, take, write('foreign')] as const) {
 			await expect(operation(action, foreignTarget)).rejects.toMatchObject({ code: -32011 });

@@ -52,7 +52,7 @@ import { DialogService } from '../../../src/ash/workbench/services/dialogs/commo
 import { EditorPart, IEditorPart } from '../../../src/ash/workbench/browser/parts/editor/editorPart.js';
 import { EditorParts, IEditorPartsService } from '../../../src/ash/workbench/browser/parts/editor/editorParts.js';
 import { IEditorService } from '../../../src/ash/workbench/services/editor/common/editorService.js';
-import { BrowserEditorService } from '../../../src/ash/workbench/services/editor/browser/browserEditorService.js';
+import { EditorService } from '../../../src/ash/workbench/services/editor/browser/editorService.js';
 import { BrowserAuxiliaryWindowService } from '../../../src/ash/workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { CommandsRegistry } from '../../../src/ash/platform/commands/common/commands.js';
 import { ThemeEditor } from '../../../src/ash/workbench/contrib/themeEditor/browser/themeEditor.js';
@@ -211,7 +211,7 @@ const parts = resources.add(services.createInstance(EditorParts, main, windows, 
 }, services.get(IAccessibilityService), services.get(IStorageService)));
 services.registerInstance(IEditorPartsService, parts);
 services.registerInstance(IEditorPart, parts);
-services.registerInstance(IEditorService, resources.add(new BrowserEditorService(parts)));
+services.registerInstance(IEditorService, resources.add(new EditorService(parts)));
 root.style.height = '100vh';
 root.style.background = 'var(--ash-editor-background)';
 root.style.color = 'var(--ash-foreground)';

@@ -11,7 +11,7 @@ use core_api::StartThreadRequest;
 use protocol::AgentCapabilityScope;
 use protocol::AgentRoleSnapshot;
 use protocol::CommandId;
-use protocol::SessionKind;
+use protocol::SessionAccess;
 use protocol::ToolCallId;
 use protocol::UserInput;
 
@@ -216,7 +216,7 @@ fn spawn_tool_uses_frozen_team_coordinator_to_launch_reviewer() {
             .start_thread(
                 &ash_core::NoThreadWorktreeBinder,
                 StartThreadRequest {
-                    kind: SessionKind::Code,
+                    access: SessionAccess::Workspace,
                     execution_target: None,
                     branch_name: None,
                     worktree_start: None,
@@ -429,7 +429,7 @@ fn wait_timeout_returns_a_durable_waiting_join_without_losing_the_delegation() {
         .start_thread(
             &ash_core::NoThreadWorktreeBinder,
             StartThreadRequest {
-                kind: SessionKind::Code,
+                access: SessionAccess::Workspace,
                 execution_target: None,
                 branch_name: None,
                 worktree_start: None,

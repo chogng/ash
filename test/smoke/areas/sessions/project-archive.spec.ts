@@ -14,7 +14,7 @@ test('Code project removal runs member archives concurrently and retries a parti
 	const { client, close } = await connectProfile(application, undefined, root, workbench.page);
 	try {
 		const createSession = async (title: string) => (await client.request(APP_SERVER_METHODS['session/create'], {
-			commandId: randomUUID(), kind: 'code', title, agent: { type: 'default' }, executionTarget: { type: 'local', root },
+			commandId: randomUUID(), access: 'workspace', title, agent: { type: 'default' }, executionTarget: { type: 'local', root },
 		})).session.sessionId;
 		const { project } = await client.request(APP_SERVER_METHODS['project/create'], {
 			commandId: randomUUID(), projectId: randomUUID(), name: 'Archive test project', description: '', scope: 'code', materials: [],

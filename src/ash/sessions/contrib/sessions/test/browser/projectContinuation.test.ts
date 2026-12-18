@@ -33,7 +33,7 @@ test('project continuation seeds a separate Code draft and preserves the source 
 		const second = URI.file('/workspace/second');
 		const third = URI.file('/workspace/third');
 		const session: ISession = {
-			sessionId: 'source', kind: 'code', title: 'Original task', status: 'active', nextApprovalMode: 'manual',
+			sessionId: 'source', title: 'Original task', status: 'active', nextApprovalMode: 'manual',
 			workspace: { authorityId: 'local', root: first.fsPath },
 			chats: [{ threadId: 'thread', origin: { type: 'root' }, status: 'active', workspace: { authorityId: 'local', root: '/worktrees/original' } }],
 		};
@@ -67,10 +67,10 @@ test('project continuation seeds a separate Code draft and preserves the source 
 				assert.equal(providerId, LOCAL_AGENT_HOST_PROVIDER_ID);
 				assert.equal(activate, false);
 				assert.equal(forkSource, undefined);
-				assert.deepEqual(options, { kind: 'code', projectId: initial.id });
+				assert.deepEqual(options, { mode: 'code', projectId: initial.id });
 				return {
 					untitledSessionId: 'continuation-' + ++drafts, providerId, title: 'New chat', model: undefined,
-					agent: undefined, workspace: workspace ?? { type: 'current' }, kind: 'code'
+					agent: undefined, workspace: workspace ?? { type: 'current' }, mode: 'code'
 				};
 			},
 		};

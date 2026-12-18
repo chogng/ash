@@ -583,7 +583,9 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: SessionCreateParams = decode(params)?;
-        if connection.code_sessions_only() && params.kind == ash_protocol::SessionKind::Chat {
+        if connection.workspace_sessions_only()
+            && params.access == ash_protocol::SessionAccess::Profile
+        {
             return Err(RpcError::new(
                 -32073,
                 AppServerErrorName::PermissionRequired,
@@ -654,11 +656,11 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                 .agent_runtime()
                 .read_session_catalog(&existing.session_id)
                 .map_err(core_error)?;
-            let existing_kind = existing_session.as_ref().map(|session| session.kind);
+            let existing_access = existing_session.as_ref().map(|session| session.access);
             let existing_execution_target =
                 existing_session.and_then(|session| session.execution_target);
             if !matches
-                || Some(params.kind) != existing_kind
+                || Some(params.access) != existing_access
                 || params.title != existing.creation_title
                 || existing_execution_target != execution_target
                 || (expected_agent_id != existing.agent_id && !legacy_creation)
@@ -692,7 +694,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     response
                 })?;
             let request = StartThreadRequest {
-                kind: params.kind,
+                access: params.access,
                 agent_id: params.agent_id,
                 command_id: params.command_id,
                 title: params.title,
@@ -921,8 +923,8 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .daily_model_usage(
                 &params.day_boundaries_unix_ms,
                 connection
-                    .code_sessions_only()
-                    .then_some(ash_protocol::SessionKind::Code),
+                    .workspace_sessions_only()
+                    .then_some(ash_protocol::SessionAccess::Workspace),
             )
             .map_err(|error| match error {
                 core_api::CoreError::InvalidInput(_) => {
@@ -978,9 +980,9 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     search: params.search,
                     after: page.after,
                     limit,
-                    kind: connection
-                        .code_sessions_only()
-                        .then_some(ash_protocol::SessionKind::Code),
+                    access: connection
+                        .workspace_sessions_only()
+                        .then_some(ash_protocol::SessionAccess::Workspace),
                     archived: params.archived,
                 })
                 .map_err(core_error)?;
@@ -1008,8 +1010,8 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     (session.status == ash_protocol::SessionStatus::Archived) == archived
                 })
         });
-        if connection.code_sessions_only() {
-            sessions.retain(|session| session.kind == ash_protocol::SessionKind::Code);
+        if connection.workspace_sessions_only() {
+            sessions.retain(|session| session.access == ash_protocol::SessionAccess::Workspace);
         }
         result(&SessionListResult {
             sessions,

@@ -194,7 +194,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 				return getSessionChatResource(selection);
 			},
 			// Detached grid views cannot restore the compact Chat input scope.
-			() => getSessionChatWindowChoices(this.sessionService, true, services.get(ISessionsService).savedDrafts.get().filter(draft => draft.kind !== 'chat')),
+			() => getSessionChatWindowChoices(this.sessionService, true, services.get(ISessionsService).savedDrafts.get().filter(draft => draft.mode !== 'chat')),
 		)));
 		if (options.createComparisonControls) {
 			this._register(options.createComparisonControls(host.contentArea));

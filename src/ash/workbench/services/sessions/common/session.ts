@@ -1,5 +1,4 @@
 import type { SessionExecutionTarget, SessionWorkspaceSelection } from './workspaceSelection.js';
-import type { SessionKind } from '../../../../platform/agentHost/common/agent.js';
 import type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
 export type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
 import type { ApprovalMode, ChatAgent, ModelRef, SessionId, TaskSlashCommandName, ThreadId } from '../../chat/common/chatService.js';
@@ -173,11 +172,6 @@ export function sessionExecutionWorkspace(session: ISession): ISessionWorkspace 
 	return chatExecutionWorkspace(session, session.chats.find(chat => chat.origin.type === 'root'));
 }
 
-/** Native Chat can enter Code once its Thread has a bound execution workspace. */
-export function canOpenThreadInCode(session: ISession, chat: IChat): boolean {
-	return chat.status === 'active' && (session.kind !== 'chat' || !!chatExecutionWorkspace(session, chat));
-}
-
 export type SessionStatus = 'active' | 'archived';
 /** Execution directory supplied by the Session or hydrated Thread domain snapshot. */
 export interface ISessionWorkspace {
@@ -230,6 +224,8 @@ export interface ISessionApplication {
 
 /** Frontend product model for one App Server Session tree. */
 export interface ISession {
+	/** Memory storage is determined by server access and stays fixed across work modes. */
+	readonly memoryNamespace?: 'chat' | 'code';
 	/** Provenance belongs to the provider registry; sessionId is the window identity. */
 	readonly providerId?: string;
 	readonly providerLabel?: string;
@@ -237,7 +233,6 @@ export interface ISession {
 	readonly application?: ISessionApplication;
 	readonly sessionId: SessionId;
 	readonly source?: 'automation';
-	readonly kind: SessionKind;
 	readonly title: string;
 	readonly status: SessionStatus;
 	readonly model?: ModelRef | null;
@@ -251,6 +246,20 @@ export interface ISession {
 	readonly artifacts?: IObservable<readonly ISessionArtifact[]>;
 	/** Server-owned projection; absent only before an active Session has been subscribed. */
 	readonly agentTree?: readonly AgentTreeNode[];
+}
+
+/** Both Chat and Code attribute unscoped outputs to the main thread. */
+export function getChatSessionArtifacts(session: ISession, threadId: ThreadId, scope: 'thread' | 'reply' = 'thread'): readonly ISessionArtifact[] {
+	const main = session.chats.find(chat => chat.origin.type === 'root')?.threadId;
+	const entries = new Map<string, ISessionArtifact>();
+	for (const artifact of session.artifacts?.get() ?? []) {
+		if ((artifact.chat ?? main) !== threadId) continue;
+		// The picker lists a resource once. The transcript keeps every reply that published it.
+		const key = JSON.stringify([scope === 'reply' ? artifact.itemId : undefined, artifact.type, artifact.uri ?? artifact.link ?? artifact.commitHash ?? artifact.id]);
+		const previous = entries.get(key);
+		if (!previous || (!previous.isArtifact && artifact.isArtifact)) entries.set(key, artifact);
+	}
+	return [...entries.values()];
 }
 
 /** Selected Session and Thread shared by session navigation and features. */
@@ -279,7 +288,8 @@ export interface IUntitledChatSession {
 	readonly providerId?: string;
 	readonly untitledSessionId: string;
 	readonly creationKind?: ChatCreationKind;
-	readonly kind?: SessionKind;
+	/** Composer placement for this draft only. Never sent to session/create. */
+	readonly mode?: 'chat' | 'code';
 	/** A reusable composer rotates this backend creation identity after a background send. */
 	readonly creationId?: string;
 	/** The draft label is provisional until the backend receives the first message. */

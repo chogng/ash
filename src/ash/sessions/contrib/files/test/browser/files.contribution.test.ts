@@ -19,10 +19,10 @@ import { DownloadRemoteFileAction, SESSIONS_FILES_CONTAINER_ID } from '../../bro
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
 
-test('Files command opens group navigation without registering a competing Part container', async () => {
+test('Files command opens group navigation through the shared Sessions container', async () => {
 	using contexts = new ContextKeyService();
 	using descriptors = new TestViewDescriptorService({ registry: SessionsViewRegistry }, contexts);
-	assert.equal(descriptors.getViewContainerById(SESSIONS_FILES_CONTAINER_ID), null);
+	assert.equal(descriptors.getViewContainerForView('ash.explorer')?.id, SESSIONS_FILES_CONTAINER_ID);
 	using services = new InstantiationService();
 	services.registerInstance(IContextKeyService, contexts);
 	const opened: string[] = [];

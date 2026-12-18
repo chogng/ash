@@ -88,7 +88,7 @@ test('opens chats and Code sessions from the same project by project name', { ta
 		});
 		for (const kind of ['chat', 'code'] as const) {
 			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: randomUUID(), kind, title: kind === 'chat' ? 'Review search behavior' : 'Implement search filters',
+				commandId: randomUUID(), access: 'profile', title: kind === 'chat' ? 'Review search behavior' : 'Implement search filters',
 				agent: { type: 'default' }, executionTarget: kind === 'chat' ? null : { type: 'local', root: testWorkspace.directory },
 			});
 			const { projectId } = project;

@@ -675,7 +675,7 @@ impl GitTurnChangesRuntime {
                 .map(|sequence| (parent_id.clone(), *sequence)),
             None => None,
         };
-        if snapshot.kind == ash_protocol::SessionKind::Chat
+        if snapshot.access == ash_protocol::SessionAccess::Profile
             && let Some((thread_id, sequence)) = location
             && self
                 .threads

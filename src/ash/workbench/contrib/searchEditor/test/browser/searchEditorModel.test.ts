@@ -23,7 +23,7 @@ import { EditorPaneMatch } from '../../../../browser/parts/editor/editorPane.js'
 import { EditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { IEditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
 import { CODE_EDITOR_ID, TextResourceEditor } from '../../../../browser/parts/editor/textResourceEditor.js';
-import { BrowserEditorService } from '../../../../services/editor/browser/browserEditorService.js';
+import { EditorService } from '../../../../services/editor/browser/editorService.js';
 import { ISearchService } from '../../../../services/search/common/search.js';
 import { BrowserTextModelService } from '../../../../services/textmodelResolver/browser/browserTextModelService.js';
 import { IFileTextModelService, ITextModelResourceService, type ITextResourceStore } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
@@ -125,7 +125,7 @@ test('generated Search Editor content stays clean, while manual edits and saved 
 		}),
 	});
 	using part = services.createInstance(EditorPart, container, { fileDialogService: fileDialogs, workingCopyService: workingCopies });
-	using editors = new BrowserEditorService(part);
+	using editors = new EditorService(part);
 	services.registerInstance(IEditorService, editors);
 	services.registerInstance(IEditorPartsService, {
 		groups: part.groups,

@@ -56,7 +56,7 @@ test('Real streamed Chat responses retain code selection, focus and reading posi
 		await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: provider, apiKey: 'synthetic-fixture-key' });
 		const configured = await client.request(APP_SERVER_METHODS['config/read'], {});
 		await client.request(APP_SERVER_METHODS['config/update'], { commandId: 'response-default', expectedRevision: configured.revision, model });
-		const created = await client.request(APP_SERVER_METHODS['session/create'], { commandId: 'response-session', kind: 'code', title: 'Controlled Chat response', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
+		const created = await client.request(APP_SERVER_METHODS['session/create'], { commandId: 'response-session', access: 'workspace', title: 'Controlled Chat response', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
 		const sessionId = created.session.sessionId;
 		const threadId = created.session.threads[0]!.threadId;
 		const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread;

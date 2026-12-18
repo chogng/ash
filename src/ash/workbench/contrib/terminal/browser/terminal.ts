@@ -266,6 +266,7 @@ export interface ITerminalService extends IDisposable {
 	setActiveInstance(instance: ITerminalInstance | undefined): void;
 	moveTerminal(instance: ITerminalInstance, targetIndex: number): void;
 	closeTerminal(instance: ITerminalInstance): Promise<void>;
+	shouldConfirmTerminalClose(instance: ITerminalInstance): Promise<boolean>;
 	confirmTerminalClose(instance: ITerminalInstance): Promise<boolean>;
 	safeDisposeTerminal(instance: ITerminalInstance): Promise<void>;
 }

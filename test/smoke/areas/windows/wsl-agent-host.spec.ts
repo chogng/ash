@@ -71,7 +71,7 @@ entry.chmod(0o755)
 		await client.connect();
 		const grants = await client.request(APP_SERVER_METHODS['config/directoryGrants/list'], {});
 		await client.request(APP_SERVER_METHODS['config/directoryGrants/set'], { commandId: randomUUID(), expectedRevision: grants.revision, path: fixture.workspace, permissions: [...DEVELOPMENT_DIR_PERMISSIONS] });
-		const { session } = await client.request(APP_SERVER_METHODS['session/create'], { commandId: randomUUID(), kind: 'code', title: 'Independent WSL conversation', agent: { type: 'default' }, executionTarget: { type: 'local', root: fixture.workspace } });
+		const { session } = await client.request(APP_SERVER_METHODS['session/create'], { commandId: randomUUID(), access: 'workspace', title: 'Independent WSL conversation', agent: { type: 'default' }, executionTarget: { type: 'local', root: fixture.workspace } });
 		const savedThread = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: session.sessionId, threadId: session.threads[0]!.threadId });
 		if (savedThread.directory?.type !== 'local') throw new Error('Expected the WSL-owned Thread directory');
 		const threadRoot = savedThread.directory.root;

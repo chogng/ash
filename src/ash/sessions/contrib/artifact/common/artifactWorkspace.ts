@@ -35,7 +35,7 @@ export const artifactDetailEntry = {
 	agentWindowMode: 'chat',
 	activityContext: 'sessions.activity.artifactsSelected',
 	content: 'editor',
-	conversation: 'visible',
+	sessionsVisibility: 'visible',
 	editorTool: 'artifacts',
 	showDetailsByDefault: false,
 	focus: 'editor',

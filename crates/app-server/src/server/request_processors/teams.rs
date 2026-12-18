@@ -228,7 +228,7 @@ impl<'ctx, C: TeamRequestProcessorContext + ?Sized> TeamRequestProcessor<'ctx, C
                 self.context
                     .agent_runtime()
                     .start_thread(StartThreadRequest {
-                        kind: ash_protocol::SessionKind::Code,
+                        access: ash_protocol::SessionAccess::Workspace,
                         agent_id: Some(team.coordinator_id.clone()),
                         command_id: thread_command_id,
                         title,

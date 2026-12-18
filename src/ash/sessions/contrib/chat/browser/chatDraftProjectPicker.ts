@@ -149,7 +149,7 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 		}));
 		super.render(container);
 		this.element.classList.add('ash-chat-input-workspace-picker');
-		// The composer can mount before the project sidebar loads its catalog.
+		// The composer can mount before the project catalog loads.
 		const catalog = this.projects.state.get();
 		if (!catalog.loading && !catalog.projects.length) void this.projects.reload();
 		let previousIdentity: string | undefined;

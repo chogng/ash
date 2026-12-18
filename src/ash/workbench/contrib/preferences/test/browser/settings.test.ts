@@ -234,7 +234,7 @@ const { languageModelSettings } = await import('../../../chat/browser/chatManage
 const { createContributedSettingsSection, SettingsRenderer, SettingsTree } = await import('../../browser/settingsTree.js');
 const { localDictationModelsSection } = await import('../../browser/preferences.contribution.js');
 const { PreferencesService } = await import('../../../../services/preferences/browser/preferencesService.js');
-const { BrowserEditorService } = await import('../../../../services/editor/browser/browserEditorService.js');
+const { EditorService } = await import('../../../../services/editor/browser/editorService.js');
 const { ILocalizationService: LocalizationServiceId } = await import('../../../../services/localization/common/localizationService.js');
 const { createSettingWidget: instantiateSettingWidget } = await import('../../browser/settingsWidgets.js');
 const { DefaultSettings, SettingsEditorModel } = await import('../../../../services/preferences/common/preferencesModels.js');
@@ -3456,7 +3456,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	editorServices.registerInstance(IEditorPart, editor);
 	editorServices.registerInstance(ICommandService, disposables.add(new CommandService(editorServices)));
 	editorServices.registerSingleton(IMenuService, () => editorServices.createInstance(MenuService));
-	const editorService = disposables.add(new BrowserEditorService(editor));
+	const editorService = disposables.add(new EditorService(editor));
 	editorServices.registerInstance(IEditorService, editorService);
 	const openEditor = editorService.openEditor.bind(editorService);
 	mock.method(editorService, 'openEditor', (...args: Parameters<typeof editorService.openEditor>) => {

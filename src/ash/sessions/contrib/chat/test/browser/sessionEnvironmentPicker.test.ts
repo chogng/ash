@@ -83,7 +83,7 @@ function environmentHarness(remoteHosts?: IRemoteAgentHostService) {
 		create: async (_title: string, workspace: SessionWorkspaceSelection) => {
 			created.push(workspace);
 			const id = `session-${created.length}`;
-			return { session: { sessionId: id, title: id, status: 'active', kind: 'code', nextApprovalMode: 'manual', chats: [{ threadId: id, status: 'active', origin: { type: 'root' } }] }, threadId: id };
+			return { session: { sessionId: id, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: id, status: 'active', origin: { type: 'root' } }] }, threadId: id };
 		},
 	} as unknown as ISessionsProvider;
 	lifetime.add(providers.registerProvider(provider));

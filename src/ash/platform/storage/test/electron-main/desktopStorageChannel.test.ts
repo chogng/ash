@@ -13,8 +13,8 @@ test('desktop chats get isolated directories and changing the parent leaves exis
 		using channel = new DesktopStorageChannel(directory, '', async () => [], context => context === 'agent', undefined, {
 			root: () => parent, choose: async () => parent = join(directory, 'changed'),
 		});
-		const ensure = (id: string) => channel.call<string>('agent', 'ensureChatFolder', id);
-		await assert.rejects(channel.call('other', 'ensureChatFolder', 'chat'), TypeError);
+		const ensure = (id: string) => channel.call<string>('agent', 'ensureSessionFolder', id);
+		await assert.rejects(channel.call('other', 'ensureSessionFolder', 'chat'), TypeError);
 		assert.equal(await channel.call('agent', 'chatFolderRoot', undefined), parent);
 		const first = await ensure('../outside');
 		assert.ok(first.startsWith(join(parent, 'Chat-')));

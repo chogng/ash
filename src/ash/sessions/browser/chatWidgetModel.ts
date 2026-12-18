@@ -28,7 +28,7 @@ import type { SkillReference } from '../../platform/agentHost/common/appServerAp
 import type { ResolvedChatContext } from '../../workbench/services/chat/common/chatContextService.js';
 import type { SessionHistoryBindingDiagnostic } from '../services/sessions/browser/sessionOpenTelemetryService.js';
 import {
-	chatExecutionWorkspace, findAgentNode, parseSessionIdentity, type ChatCreationKind,
+	chatExecutionWorkspace, findAgentNode, getChatSessionArtifacts, type ChatCreationKind,
 	type IActiveSessionThread, type ISession, type IUntitledChatSession, type ModelRef, type SessionId, type ThreadId,
 } from '../../workbench/services/sessions/common/session.js';
 import { type ISessionsManagementService, hasSelectedCodeWorkspace } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -56,11 +56,10 @@ import { AgentWindowModeContext } from '../common/contextkeys.js';
 import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../base/common/platform.js';
 import { getChatCreationContext } from '../common/chatCreation.js';
-import { getArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME } from '../common/artifactSessionBinding.js';
+import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME } from '../common/artifactSessionBinding.js';
 import { artifactToolScope } from '../services/appTools/common/artifactTools.js';
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { SessionArtifactType } from '../../platform/agentHost/common/sessionArtifacts.js';
-import { agentHostResponseArtifactId } from '../../platform/agentHost/common/sessionArtifacts.js';
 import { IsSessionsWindowContext } from '../../workbench/common/contextkeys.js';
 import type { AgentBot } from '../../workbench/contrib/sessions/common/agentBot.js';
 import { agentDelegationContext, resolveAgentBotMention } from '../services/bot/browser/agentBotRequest.js';
@@ -357,7 +356,7 @@ export class ChatWidgetModel extends Disposable {
 			return !session || !chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === forkSource.threadId));
 		}
 		const { providerId, workspace } = this.selection.session;
-		if (this.sessionService.hasDefaultChatFolder && providerId === LOCAL_AGENT_HOST_PROVIDER_ID && workspace.type === 'current') return false;
+		if (this.sessionService.hasDefaultSessionFolder && providerId === LOCAL_AGENT_HOST_PROVIDER_ID && workspace.type === 'current') return false;
 		return !hasSelectedCodeWorkspace(this.selection.session);
 	}
 
@@ -451,6 +450,10 @@ export class ChatWidgetModel extends Disposable {
 
 	get canRestoreArchivedSession(): boolean {
 		return this.activeSession?.session.status === 'archived';
+	}
+
+	get memoryNamespace(): 'chat' | 'code' {
+		return this.session?.memoryNamespace ?? (this.supportsChatCreation ? 'chat' : 'code');
 	}
 
 	get session(): ISession | undefined {
@@ -578,17 +581,20 @@ export class ChatWidgetModel extends Disposable {
 		let transcript = withSessionSubagentActivities(chatTranscriptListItems(this.transcriptEntries, latestTurnId, thread?.turns, source, {
 			archived: thread?.status === 'archived', hasOlderTurns: this.historyBoundary?.hasOlderTurns,
 		}, this.supportsConversationChangeReview ? this._changeSets : undefined), this.session, thread?.threadId);
-		if (thread) {
-			const files = new Map((this.session?.artifacts?.get() ?? [])
-				.filter(artifact => artifact.type === SessionArtifactType.File && artifact.isArtifact && artifact.chat === thread.threadId && artifact.uri)
-				.map(artifact => [artifact.id, artifact]));
-			const threadId = parseSessionIdentity(thread.threadId, LOCAL_AGENT_HOST_PROVIDER_ID).backendSessionId;
-			transcript = transcript.map(item => {
-				const file = item.feedbackSource && files.get(agentHostResponseArtifactId(threadId, item.feedbackSource.itemId));
-				return file ? { ...item, files: [{ resource: file.uri!, label: file.label }] } : item;
+		if (thread && this.session) {
+			const files = new Map<string, { resource: string; label: string; }[]>();
+			for (const artifact of getChatSessionArtifacts(this.session, thread.threadId, 'reply')) {
+				if (!artifact.isArtifact || artifact.type !== SessionArtifactType.File || !artifact.uri || !artifact.itemId) continue;
+				const group = files.get(artifact.itemId) ?? [];
+				group.push({ resource: artifact.uri, label: artifact.label });
+				files.set(artifact.itemId, group);
+			}
+			if (files.size) transcript = transcript.map(item => {
+				const outputs = item.feedbackSource && files.get(item.feedbackSource.itemId);
+				return outputs ? { ...item, files: outputs } : item;
 			});
 		}
-		if (thread && this.session?.kind === 'chat' && thread.turns.length) {
+		if (thread && this.session && thread.turns.some(turn => turn.directory)) {
 			const current = chatExecutionWorkspace(this.session, this.session.chats.find(chat => chat.threadId === thread.threadId));
 			if (!current || current.authorityId === 'local') {
 				transcript = withWorkspaceChanges(transcript, thread.turns, current?.root);
@@ -989,7 +995,7 @@ export class ChatWidgetModel extends Disposable {
 			this.requireCurrentOperation(operation);
 			if (this.historyStatus) throw new Error(this.historyStatus.message);
 			if (this._thread?.status === 'archived') {
-				throw new Error(this.session?.kind === 'chat'
+				throw new Error(this.supportsChatCreation
 					? localize('chatReadOnlyBanner.archivedMessage', 'This chat is archived.')
 					: localize('chatReadOnlyBanner.archivedSession', 'This session is archived.'));
 			}
@@ -2017,7 +2023,7 @@ export class ChatWidgetModel extends Disposable {
 		if (error instanceof ChatThreadNotFoundError && this.recoverMissingThread()) return;
 		const generation = this.generation;
 		let recovery: Promise<void> | undefined;
-		const chat = active.session.kind === 'chat';
+		const chat = this.supportsChatCreation;
 		const status: IChatSessionHistoryStatus = {
 			kind,
 			message: kind === 'history'
@@ -2149,7 +2155,7 @@ export class ChatWidgetModel extends Disposable {
 		if ((session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) !== LOCAL_AGENT_HOST_PROVIDER_ID) {
 			return {};
 		}
-		const boundArtifact = getArtifactSessionBinding(this.storage, session.sessionId, threadId);
+		const boundArtifact = getActiveArtifactBinding(this.storage, session.sessionId, threadId);
 		const toolScope = boundArtifact?.resource.scheme === EXTERNAL_DOCUMENT_SCHEME
 			? { allowed: boundArtifact.documentTools ?? [], disabled: ['tool_search'] }
 			: artifactToolScope(boundArtifact?.kind);
@@ -2209,7 +2215,7 @@ export class ChatWidgetModel extends Disposable {
 				// Voice needs a durable Thread before listening, even though the composer is still empty.
 				if (forVoice) this.voiceDraft = { id: untitledSession.untitledSessionId, generation };
 				// Catalog notifications may create a durable pane before the create response.
-				const composer = untitledSession.kind === 'chat' || this.sessionService.activeUntitledSession?.untitledSessionId === untitledSession.untitledSessionId
+				const composer = untitledSession.mode === 'chat' || this.sessionService.activeUntitledSession?.untitledSessionId === untitledSession.untitledSessionId
 					? { untitledSessionId: untitledSession.untitledSessionId, generation, threadId: created.threadId }
 					: undefined;
 				this.materializingComposer = composer;

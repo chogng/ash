@@ -8,7 +8,7 @@ pub(super) fn session(
     activity: Option<SessionManagerActivity>,
 ) -> Session {
     Session {
-        kind: ash_protocol::SessionKind::Code,
+        access: ash_protocol::SessionAccess::Workspace,
         source: None,
         model: None,
         session_id: SessionId::new(id).unwrap(),

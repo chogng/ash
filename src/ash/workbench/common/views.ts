@@ -100,6 +100,8 @@ export enum ViewContainerLocation {
 
 /** Static declaration of a named workbench view container. */
 export interface IViewContainerDescriptor {
+	/** Hosts with their own open commands can opt out of generated container and view commands. */
+	readonly registerActions?: boolean;
 	readonly id: string;
 	readonly title: string;
 	readonly localizationKey?: LocalizationKey;
@@ -330,7 +332,7 @@ export class WorkbenchViewRegistry extends Disposable {
 			descriptor: Object.freeze({ ...descriptor }),
 			registrationOrder: this.nextOrder++,
 		};
-		if (this.options.registerActions !== false) {
+		if (this.options.registerActions !== false && descriptor.registerActions !== false) {
 			this.containerActions.set(descriptor.id, registerAction2(class extends Action2 {
 				constructor() {
 					super({
@@ -446,7 +448,7 @@ export class WorkbenchViewRegistry extends Disposable {
 	}
 
 	private registerViewActions(container: IViewContainerDescriptor): void {
-		if (this.options.registerActions === false) return;
+		if (this.options.registerActions === false || container.registerActions === false) return;
 		const actions = new DisposableStore();
 		this.viewActions.set(container.id, actions);
 		const views = this.getViews(container.id);

@@ -194,7 +194,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                         search: None,
                         after: cursor,
                         limit,
-                        kind: None,
+                        access: None,
                         archived: Some(archived),
                     })?;
                 return Ok(json!({"sessions": page.sessions, "next_cursor": page.next_cursor}));
@@ -219,7 +219,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     self.context
                         .create_session(SessionCreateParams {
                             defer_catalog: false,
-                            kind: caller.kind,
+                            access: caller.access,
                             agent_id: None,
                             agent: Default::default(),
                             command_id,

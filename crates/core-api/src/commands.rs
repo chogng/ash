@@ -16,7 +16,7 @@ pub enum SequenceExpectation {
 }
 
 pub struct StartThreadRequest {
-    pub kind: ash_protocol::SessionKind,
+    pub access: ash_protocol::SessionAccess,
     pub agent_id: Option<ash_protocol::AgentId>,
     pub agent: Option<ash_protocol::AgentConfiguration>,
     pub command_id: CommandId,

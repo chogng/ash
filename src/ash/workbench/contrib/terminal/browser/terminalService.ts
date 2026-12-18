@@ -608,11 +608,15 @@ export class TerminalService extends Disposable implements ITerminalService {
 		await instance.close();
 	}
 
-	async confirmTerminalClose(instance: ITerminalInstance): Promise<boolean> {
-		if (!this._instances.includes(instance as TerminalInstance)) return true;
+	async shouldConfirmTerminalClose(instance: ITerminalInstance): Promise<boolean> {
+		if (!this._instances.includes(instance as TerminalInstance)) return false;
 		const policy = this.configuration.getValue<string>('terminal.integrated.confirmOnKill') ?? 'editor';
 		const confirm = policy === 'always' || policy === (instance.target === TerminalLocation.Editor ? 'editor' : 'panel');
-		if (confirm && await instance.refreshProperty(ProcessPropertyType.HasChildProcesses).catch(() => true)) {
+		return confirm && instance.refreshProperty(ProcessPropertyType.HasChildProcesses).catch(() => true);
+	}
+
+	async confirmTerminalClose(instance: ITerminalInstance): Promise<boolean> {
+		if (await this.shouldConfirmTerminalClose(instance)) {
 			const result = await this.dialogs.confirm({
 				message: localize('terminal.confirmKill', 'Terminate the running processes in “{0}”?', instance.title),
 				detail: localize('terminal.confirmKillDetail', 'Closing this terminal will stop its shell and child processes.'),

@@ -37,7 +37,8 @@ import { DOCX_CONTENT_TYPE, DOCS_EDITOR_ID } from '../../common/docs.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../../common/sessionCommands.js';
-import { readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../../common/artifactSessionBinding.js';
+import { ASH_CHAT_SELECTED_CONTEXT, SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
+import { getActiveArtifactBinding, readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../../common/artifactSessionBinding.js';
 import { createDocsOpener, newDocsResource, restoredDocsResource } from '../../browser/documentActions.js';
 import { createDocsInput } from '../../browser/docsEditorInput.js';
 import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
@@ -236,8 +237,16 @@ test('Chat creation binds a real DOCX draft and opens that same document', async
 	const entries: IAgentWindowEntry[] = [];
 	services.registerInstance(IAgentWindowService, { openEntry: async (entry: IAgentWindowEntry) => { entries.push(entry); } } as unknown as IAgentWindowService);
 	const persisted = draftPersistence(services);
-	services.registerInstance(ISessionsManagementService, {} as ISessionsManagementService);
-	services.registerInstance(ISessionsService, {} as ISessionsService);
+	using chat = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => undefined);
+	const selected: string[][] = [];
+	services.registerInstance(ISessionsManagementService, {
+		readCatalog: async () => ({ status: 'active', chats: [{ threadId: 'thread', status: 'active' }] }),
+		prepareThread: async () => undefined,
+	} as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsService, {
+		chatSelection: { get: () => selected.length ? { kind: 'thread', sessionId: 'session', threadId: 'thread' } : undefined },
+		selectChatThread: (sessionId: string, threadId: string) => selected.push([sessionId, threadId]),
+	} as unknown as ISessionsService);
 	const resource = await services.invokeFunction(accessor => CommandsRegistry.getCommand('sessions.docs.createArtifactDraft')!(accessor)) as URI;
 	assert.ok(resource.path.endsWith('/document.docx'));
 	assert.equal(await documentText(persisted.get(resource.toString())!), '');
@@ -246,6 +255,13 @@ test('Chat creation binds a real DOCX draft and opens that same document', async
 	assert.equal(entries[0].editorInput?.resource.toString(), resource.toString());
 	assert.equal(entries[0].editorInput?.editorId, DOCS_EDITOR_ID);
 	assert.equal(entries[0].editorInput?.label, 'Draft');
+	assert.equal(await entries[0].prepareSession?.(), ASH_CHAT_SELECTED_CONTEXT);
+	const other = URI.parse('ash-artifacts:/sheet/second');
+	await saveArtifactSessionBinding(storage, { resource: other, kind: 'sheet', sessionId: 'session', threadId: 'thread' });
+	assert.equal(await entries[0].prepareSession?.(), ASH_CHAT_SELECTED_CONTEXT);
+	assert.deepEqual(getActiveArtifactBinding(storage, 'session', 'thread')?.resource, resource);
+	assert.equal(readArtifactSessionBindings(storage).length, 2);
+	assert.deepEqual(selected, [['session', 'thread']]);
 	assert.equal(persisted.size, 1);
 });
 

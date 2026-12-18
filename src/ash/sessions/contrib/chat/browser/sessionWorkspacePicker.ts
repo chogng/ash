@@ -363,7 +363,7 @@ export class SessionWorkspacePicker extends Disposable {
 		const projectId = localProjects ? draft.projectId : undefined;
 		const project = projectId ? this.projectChoices.get().find(choice => choice.id === projectId) : undefined;
 		const name = localProjects
-			? !projectId && this.sessions.hasDefaultChatFolder && selection?.type === 'current' ? this.noProjectLabel
+			? !projectId && this.sessions.hasDefaultSessionFolder && selection?.type === 'current' ? this.noProjectLabel
 				: (projectId && (project?.name || folderName)) || chooseProject
 			: folderName || (this.isCode ? chooseProject : localize('sessions.workspace.select', 'Choose folder'));
 		const label = draft?.devContainer || session?.workspace?.runtime?.providerId === 'ash.dev-containers'
@@ -394,7 +394,7 @@ export class SessionWorkspacePicker extends Disposable {
 	}
 
 	private workspaceSource(draft: IUntitledChatSession): SessionExecutionTarget | undefined {
-		if (draft.workspace.type === 'current' && this.sessions.hasDefaultChatFolder && this.usesLocalProjects(draft)) return undefined;
+		if (draft.workspace.type === 'current' && this.sessions.hasDefaultSessionFolder && this.usesLocalProjects(draft)) return undefined;
 		const selected = draft.workspace.type === 'current' ? selectionFromWorkspace(this.workspace.getWorkspace()) : draft.workspace;
 		return selected.type === 'local' || selected.type === 'ssh' || selected.type === 'remote' ? selected : undefined;
 	}
@@ -650,7 +650,7 @@ export class SessionWorkspacePicker extends Disposable {
 				run: () => {
 					if (!isCurrent()) return;
 					if (folder) return this.selectWorkspace(draft, 'folder', selectionFromResource(folder), project.id);
-					if (this.sessions.hasDefaultChatFolder) {
+					if (this.sessions.hasDefaultSessionFolder) {
 						this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, { type: 'current' }, { projectId: project.id });
 						return;
 					}
@@ -672,7 +672,7 @@ export class SessionWorkspacePicker extends Disposable {
 			},
 		};
 		const actions: IWorkspacePickerAction[] = [];
-		if (usesProjects && this.sessions.hasDefaultChatFolder) {
+		if (usesProjects && this.sessions.hasDefaultSessionFolder) {
 			actions.push({
 				id: 'sessions.project.none', label: this.noProjectLabel, tooltip: '', enabled: true, icon: Lxicon.folder,
 				checked: !draft.projectId && draft.workspace.type === 'current',

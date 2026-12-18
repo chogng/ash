@@ -33,8 +33,8 @@ pub use thread_origin::{SideChatPresentation, ThreadOrigin};
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     pub session_id: SessionId,
-    /// Creation kind of this conversation.
-    pub kind: SessionKind,
+    /// Access boundary, independent of the active workbench mode.
+    pub access: SessionAccess,
     pub title: String,
     pub status: SessionStatus,
     /// How this Session was created, when it has a non-interactive source.
@@ -71,12 +71,12 @@ impl From<&Session> for SessionCatalogCursor {
     }
 }
 
-/// Creation kind that owns the conversation rooted at this Session.
+/// Profile sessions stay private to the profile. Workspace sessions are also available to workspace clients.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub enum SessionKind {
-    Chat,
-    Code,
+pub enum SessionAccess {
+    Profile,
+    Workspace,
 }
 
 /// Durable provenance for Sessions created outside the interactive workflow.

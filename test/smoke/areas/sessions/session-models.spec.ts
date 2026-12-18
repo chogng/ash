@@ -195,7 +195,7 @@ for (const scenario of [
 				model: defaultModel,
 			});
 			const created = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: 'models-session', kind: 'code',
+				commandId: 'models-session', access: 'workspace',
 				title: 'Persisted model choices',
 				agent: { type: 'default' },
 				executionTarget: { type: 'local', root: testWorkspace.directory },
@@ -254,7 +254,7 @@ for (const scenario of [
 			).toEqual(childModel);
 
 			const empty = await client.request(APP_SERVER_METHODS['session/create'], {
-				commandId: 'models-empty', kind: 'code',
+				commandId: 'models-empty', access: 'workspace',
 				title: 'No persisted model',
 				agent: { type: 'default' },
 				executionTarget: { type: 'local', root: testWorkspace.directory },

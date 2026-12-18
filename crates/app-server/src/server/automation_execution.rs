@@ -13,8 +13,8 @@ use ash_protocol::AutomationRunStatus;
 use ash_protocol::AutomationSession;
 use ash_protocol::CommandId;
 use ash_protocol::ContentDigest;
+use ash_protocol::SessionAccess;
 use ash_protocol::SessionId;
-use ash_protocol::SessionKind;
 use ash_protocol::ThreadId;
 use ash_protocol::TurnStatus;
 use ash_protocol::UnixMillis;
@@ -205,10 +205,10 @@ impl AppServer {
                             return Ok(observed);
                         }
                         None => match self.agent_runtime().start_thread(StartThreadRequest {
-                            kind: if chat {
-                                SessionKind::Chat
+                            access: if chat {
+                                SessionAccess::Profile
                             } else {
-                                SessionKind::Code
+                                SessionAccess::Workspace
                             },
                             branch_name: None,
                             worktree_start: None,

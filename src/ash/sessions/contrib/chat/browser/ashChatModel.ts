@@ -26,7 +26,6 @@ export class AshChatModel extends ChatWidgetModel {
 	private sessionDraftEffort: ModelReasoningEffort | undefined;
 	private preferredDraftModel: ModelRef | undefined;
 
-	get memoryNamespace() { return this.presentation === 'session' ? this.session?.kind : 'chat'; }
 	protected override get useCodeModelDefaults(): boolean { return false; }
 	protected override get initializeInConstructor(): boolean { return false; }
 	protected override get supportsConversationChangeReview(): boolean { return false; }

@@ -51,18 +51,18 @@ fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
     );
     let mut visible = Vec::new();
     let mut code = Vec::new();
-    for (id, kind, hidden) in [
-        ("one", "code", false),
-        ("two", "chat", false),
-        ("three", "code", false),
-        ("four", "chat", true),
+    for (id, access, hidden) in [
+        ("one", "workspace", false),
+        ("two", "profile", false),
+        ("three", "workspace", false),
+        ("four", "profile", true),
     ] {
         let created = call(
             &server,
             &mut desktop,
             "session/create",
             serde_json::json!({
-                "commandId": id, "kind": kind, "title": id, "executionTarget": null, "deferCatalog": hidden,
+                "commandId": id, "access": access, "title": id, "executionTarget": null, "deferCatalog": hidden,
             }),
         );
         let session = created["result"]["session"]["sessionId"]
@@ -72,7 +72,7 @@ fn catalog_pages_keep_visible_sessions_and_filter_before_the_cursor() {
         if !hidden {
             visible.push(session.clone());
         }
-        if kind == "code" {
+        if access == "workspace" {
             code.push(session);
         }
     }
@@ -129,13 +129,13 @@ fn first_accepted_turn_publishes_prepared_chat_and_code_sessions() {
         );
     }
 
-    for kind in ["chat", "code"] {
+    for access in ["profile", "workspace"] {
         let created = call(
             &server,
             &mut composer,
             "session/create",
             serde_json::json!({
-                "commandId": format!("new-{kind}"), "kind": kind, "title": "", "executionTarget": null, "deferCatalog": true,
+                "commandId": format!("new-{access}"), "access": access, "title": "", "executionTarget": null, "deferCatalog": true,
             }),
         );
         let id = created["result"]["session"]["sessionId"]
@@ -613,14 +613,14 @@ fn workflow_commands_run_the_team_coordinator_through_rpc_and_replay_the_receipt
         &server,
         &mut connection,
         "session/create",
-        serde_json::json!({"commandId":"forbidden-role", "title":"No workflow bypass", "kind":"code", "executionTarget":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"team/coordinator"}}),
+        serde_json::json!({"commandId":"forbidden-role", "title":"No workflow bypass", "access":"workspace", "executionTarget":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"team/coordinator"}}),
     );
     assert!(rejected.get("error").is_some(), "{rejected}");
     let created = call(
         &server,
         &mut connection,
         "session/create",
-        serde_json::json!({"commandId":"workflow-root", "title":"Workflow", "kind":"code", "executionTarget":null}),
+        serde_json::json!({"commandId":"workflow-root", "title":"Workflow", "access":"workspace", "executionTarget":null}),
     );
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let root = ThreadId::new(session).unwrap();
@@ -1027,7 +1027,7 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
         source: AgentRoleSource::BuiltIn,
         name: "issue".into(),
     };
-    let params = serde_json::json!({"commandId":"root-issue", "title":"Selected issues", "kind":"code", "executionTarget":null, "agent":agent});
+    let params = serde_json::json!({"commandId":"root-issue", "title":"Selected issues", "access":"workspace", "executionTarget":null, "agent":agent});
     let created = call(&server, &mut connection, "session/create", params.clone());
     assert!(created.get("result").is_some(), "{created}");
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
@@ -1124,7 +1124,7 @@ fn session_role_is_atomic_replayable_and_applied_to_real_model_input() {
         &server,
         &mut connection,
         "session/create",
-        serde_json::json!({"commandId":"root-issue", "title":"Selected issues", "kind":"code", "executionTarget":null, "agent":{"type":"default"}}),
+        serde_json::json!({"commandId":"root-issue", "title":"Selected issues", "access":"workspace", "executionTarget":null, "agent":{"type":"default"}}),
     );
     assert!(conflict.get("error").is_some());
     let restored = ThreadController::with_store(store)
@@ -1163,7 +1163,7 @@ fn missing_role_fails_before_a_session_is_created_and_default_never_routes_by_ti
         &server,
         &mut connection,
         "session/create",
-        serde_json::json!({"commandId":"missing-role", "title":"Issue work", "kind":"code", "executionTarget":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"missing"}}),
+        serde_json::json!({"commandId":"missing-role", "title":"Issue work", "access":"workspace", "executionTarget":null, "agent":{"type":"exact","source":{"type":"builtIn"},"name":"missing"}}),
     );
     assert!(rejected.get("error").is_some());
     assert!(
@@ -1176,7 +1176,7 @@ fn missing_role_fails_before_a_session_is_created_and_default_never_routes_by_ti
         &server,
         &mut connection,
         "session/create",
-        serde_json::json!({"commandId":"default-role", "title":"issue coordinator implementation", "kind":"code", "executionTarget":null}),
+        serde_json::json!({"commandId":"default-role", "title":"issue coordinator implementation", "access":"workspace", "executionTarget":null}),
     );
     assert!(created.get("result").is_some(), "{created}");
     assert!(
@@ -1231,7 +1231,7 @@ fn fork_session_binds_extensions_and_delivers_approval_after_subscription() {
         &server,
         &mut connection,
         "session/create",
-        serde_json::json!({"commandId":"source", "title":"Source", "kind":"code", "executionTarget":null}),
+        serde_json::json!({"commandId":"source", "title":"Source", "access":"workspace", "executionTarget":null}),
     );
     let source_id = created["result"]["session"]["sessionId"].as_str().unwrap();
     let params = serde_json::json!({"commandId":"copy", "sessionId":source_id,
@@ -1343,9 +1343,9 @@ fn workbench_window_follows_the_sender_on_each_turn() {
         Arc::new(CaptureModel(sender)),
         ash_app_server_diff::compute,
     );
-    for (kind, provider, model) in [
-        ("code", "openai", "gpt-6-astra"),
-        ("chat", "anthropic", "claude-sonnet-5-5"),
+    for (access, provider, model) in [
+        ("workspace", "openai", "gpt-6-astra"),
+        ("profile", "anthropic", "claude-sonnet-5-5"),
     ] {
         let mut creator = server.connection();
         call(
@@ -1361,8 +1361,8 @@ fn workbench_window_follows_the_sender_on_each_turn() {
             &mut creator,
             "session/create",
             serde_json::json!({
-                "commandId": format!("create-{kind}"), "title": "Window prompts",
-                "kind": kind, "executionTarget": null
+                "commandId": format!("create-{access}"), "title": "Window prompts",
+                "access": access, "executionTarget": null
             }),
         );
         let id = created["result"]["session"]["sessionId"].as_str().unwrap();
@@ -1388,7 +1388,7 @@ fn workbench_window_follows_the_sender_on_each_turn() {
                 &mut connection,
                 "session/request",
                 serde_json::json!({
-                    "commandId": format!("turn-{kind}-{index}"), "sessionId": id,
+                    "commandId": format!("turn-{access}-{index}"), "sessionId": id,
                     "request": {"type": "startTurn", "threadId": id, "expectedSequence": sequence,
                         "model": {"provider": provider, "model": model},
                         "input": [{"type": "text", "text": "What window am I using?"}]}
@@ -1467,7 +1467,7 @@ fn task_commands_preserve_the_selected_base_in_rpc_turns_and_init() {
                 &server,
                 &mut connection,
                 "session/create",
-                serde_json::json!({"commandId":"task-command-root","title":"Task execution","kind":"code", "executionTarget":null}),
+                serde_json::json!({"commandId":"task-command-root","title":"Task execution","access":"workspace", "executionTarget":null}),
             );
             let id = created["result"]["session"]["sessionId"].as_str().unwrap();
             let mut start = serde_json::json!({"type":"startTurn","threadId":id,"expectedSequence":1,
@@ -1571,7 +1571,7 @@ fn analysis_modes_inspect_workflow_commands_without_launching_workflow_agents() 
             &server,
             &mut connection,
             "session/create",
-            serde_json::json!({"commandId":"analysis-root","title":"Analysis","kind":"code", "executionTarget":null}),
+            serde_json::json!({"commandId":"analysis-root","title":"Analysis","access":"workspace", "executionTarget":null}),
         );
         let id = created["result"]["session"]["sessionId"].as_str().unwrap();
         let response = call(
@@ -1726,7 +1726,7 @@ fn subscription_test_thread(
         connection,
         serde_json::json!({
             "jsonrpc":"2.0","id":2,"method":"session/create",
-            "params":{"commandId":"subscription-session","title":"task","kind":"code", "executionTarget":null}
+            "params":{"commandId":"subscription-session","title":"task","access":"workspace", "executionTarget":null}
         }),
     );
     let session_id = created["result"]["session"]["sessionId"].as_str().unwrap();
@@ -2763,7 +2763,7 @@ fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
             serde_json::json!({}),
         );
     }
-    let params = serde_json::json!({"commandId":"unnamed", "title":"", "kind":"code", "executionTarget":null});
+    let params = serde_json::json!({"commandId":"unnamed", "title":"", "access":"workspace", "executionTarget":null});
     let created = call(&server, &mut first, "session/create", params.clone());
     let session = created["result"]["session"]["sessionId"]
         .as_str()
@@ -2834,14 +2834,14 @@ fn unnamed_thread_projects_preview_then_persists_the_generated_title() {
 }
 
 #[test]
-fn chat_session_kind_survives_replay_and_rejects_a_conflicting_creation() {
+fn chat_session_access_survives_replay_and_rejects_a_conflicting_creation() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("chat-kind.sqlite3");
+    let path = directory.path().join("chat-access.sqlite3");
     let params = serde_json::json!({
         "commandId": "ash-chat-root",
         "title": "Ash Chat",
         "executionTarget": null,
-        "kind": "chat",
+        "access": "profile",
     });
     let session_id;
     {
@@ -2859,10 +2859,13 @@ fn chat_session_kind_survives_replay_and_rejects_a_conflicting_creation() {
             &server,
             &mut connection,
             "initialize",
-            serde_json::json!({"clientInfo":{"name":"chat-kind","version":"1"}}),
+            serde_json::json!({"clientInfo":{"name":"chat-access","version":"1"}}),
         );
         let created = call(&server, &mut connection, "session/create", params.clone());
-        assert_eq!(created["result"]["session"]["kind"], "chat", "{created}");
+        assert_eq!(
+            created["result"]["session"]["access"], "profile",
+            "{created}"
+        );
         session_id = ash_protocol::SessionId::new(
             created["result"]["session"]["sessionId"].as_str().unwrap(),
         )
@@ -2870,7 +2873,7 @@ fn chat_session_kind_survives_replay_and_rejects_a_conflicting_creation() {
         let replayed = call(&server, &mut connection, "session/create", params.clone());
         assert_eq!(replayed["result"]["session"], created["result"]["session"]);
         let mut conflicting = params;
-        conflicting["kind"] = serde_json::json!("code");
+        conflicting["access"] = serde_json::json!("workspace");
         let rejected = call(&server, &mut connection, "session/create", conflicting);
         assert!(rejected.get("error").is_some(), "{rejected}");
     }
@@ -2878,16 +2881,16 @@ fn chat_session_kind_survives_replay_and_rejects_a_conflicting_creation() {
         ThreadController::with_store(Arc::new(ash_state::SqliteThreadStore::open(&path).unwrap()));
     let root = ThreadId::new(session_id.as_str()).unwrap();
     assert_eq!(
-        reopened.read_thread(&root).unwrap().kind,
-        ash_protocol::SessionKind::Chat
+        reopened.read_thread(&root).unwrap().access,
+        ash_protocol::SessionAccess::Profile
     );
     assert_eq!(
         reopened
             .read_session_catalog(&session_id)
             .unwrap()
             .unwrap()
-            .kind,
-        ash_protocol::SessionKind::Chat
+            .access,
+        ash_protocol::SessionAccess::Profile
     );
 }
 
@@ -2901,7 +2904,7 @@ fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
             core_api::StartThreadRequest {
                 command_id: CommandId::new("shared-code").unwrap(),
                 title: "Shared Code".into(),
-                kind: ash_protocol::SessionKind::Code,
+                access: ash_protocol::SessionAccess::Workspace,
                 execution_target: None,
                 branch_name: None,
                 worktree_start: None,
@@ -2934,7 +2937,7 @@ fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
         &mut desktop,
         "session/create",
         serde_json::json!({
-            "commandId":"private-chat","title":"Desktop Chat","kind":"chat","executionTarget":null
+            "commandId":"private-chat","title":"Desktop Chat","access":"profile","executionTarget":null
         }),
     );
     let chat_id = chat["result"]["session"]["sessionId"]
@@ -3033,13 +3036,13 @@ fn resource_protection_is_scoped_and_reports_memory_to_session_observers() {
         "session/catalog/subscribe",
         serde_json::json!({}),
     );
-    let [chat, code] = ["chat", "code"].map(|kind| {
+    let [chat, code] = ["profile", "workspace"].map(|access| {
         let created = call(
             &server,
             &mut desktop,
             "session/create",
             serde_json::json!({
-                "commandId": kind, "kind":kind, "title":kind, "executionTarget":null,
+                "commandId": access, "access":access, "title":access, "executionTarget":null,
             }),
         );
         created["result"]["session"]["sessionId"]

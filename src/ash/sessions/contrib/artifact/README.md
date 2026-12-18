@@ -1,16 +1,16 @@
 # Artifacts
 
-Artifacts 是 Sessions 的创作主页。七项新建入口在新聊天中选中作品类型。输入框左侧工具栏在项目选择器后显示类型图标。移除图标会保留文字和附件。带类型发送首条消息时创建作品并关联当前对话，发送成功后打开作品。Chat 生成的 DOCX 卡片返回来源聊天，文件可从该对话用 Ash Docs 打开。其他已有作品卡片打开对应编辑器。首页和作品编辑器保留 Chat 侧栏。首页可在“排序和筛选”菜单中按类型筛选作品。作品页面隐藏编辑器标签栏。作品列表从生成文件目录、已有文档编辑器、画布文档和表格草稿派生，不持久化第二份目录。
+Artifacts 是 Sessions 的创作主页。七项新建入口在新聊天中选中作品类型。输入框左侧工具栏在项目选择器后显示类型图标。移除图标会保留文字和附件。带类型发送首条消息时创建作品并关联当前对话，发送成功后打开作品。Chat 生成的 DOCX 卡片返回来源聊天，文件可从该对话用 Ash Docs 打开。其他已有作品卡片打开对应编辑器。首页和作品编辑器保留 Chat 侧栏。首页可在“排序和筛选”菜单中按类型筛选作品。作品首页隐藏编辑器标签栏。作品列表从生成文件目录、已有文档编辑器、画布文档和表格草稿派生，不持久化第二份目录。
 
 ## 会话产物
 
-IDE Chat 和 Agent Window Code 在输入框上方使用共享的 [`SessionArtifacts`](../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.ts)。列表按当前 Thread 读取提供方登记的产物，选择条目会打开原资源。Agent Window Chat 的活动栏打开创作主页。作品目录可以收录同一个生成文件，卡片链接到来源对话。
+Agent Window 的 Chat 和 Code 在输入框上方使用共享的 [`SessionArtifacts`](../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.ts)。列表按当前 Session 和 Thread 读取提供方登记的产物。同一资源在列表中只出现一次，每条发布过它的回复保留文件入口。Code 的工作区改动由变更视图管理，只有明确发布的文件才进入产物列表。Agent Window Chat 的活动栏打开创作主页。作品目录可以收录同一个生成文件，卡片链接到来源对话。
 
 ## 作品页的承载关系
 
 作品按资源 URI 打开。Docs 和表格各自注册 `EditorPane`，共用作品标题栏和版本对比弹窗。Docs 在分页视图中编辑正文，Sheet 和 Data 在可滚动的表格中编辑单元格，都不创建无限画布。需要平移、缩放和对象定位的编辑器使用 `canvasEditor`。
 
-作品目录和 Projects 共用产品页面组。七类作品使用 [`EditorParts`](../../browser/parts/editorParts.ts) 中独立的 Artifacts 编辑组。每份作品按资源 URI 打开一个标签，重复打开会选中已有标签。从第一份作品开始，编辑组就和 Code 一样将标准标签栏挂到窗口顶栏。点击加号可选择作品类型。切换标签时，标题、操作、属性和关联对话跟随当前作品。
+作品目录和 Projects 共用产品页面组。七类作品使用 [`EditorParts`](../../browser/parts/editorParts.ts) 中独立的 Artifacts 编辑组。每份作品按资源 URI 打开一个标签，重复打开会选中已有标签。从第一份作品开始，编辑组就和 Code 一样将标准标签栏挂到窗口顶栏。已绑定聊天的作品通过标签栏加号在同一线程中新建作品，允许重复选择同一类型。每个线程保留全部作品的资源 URI，单独记录当前作品。同一线程内切换标签只更新编辑目标，跨线程切换时恢复对应聊天。
 
 | 作品类型                   | `EditorPane`                                          | 正文                                                                                                                                                                                                                                            |
 | -------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,7 +19,7 @@ IDE Chat 和 Agent Window Code 在输入框上方使用共享的 [`SessionArtifa
 | Motion                     | `ArtifactEditor`                                      | 复用共享的 `CanvasEditorView`，以 Motion 模式打开，由 Motion contribution 提供时间线和关键帧编辑。                                                                                                                                              |
 | Sheet、Data                | `ArtifactTableEditor`                                 | [`ArtifactTableEditor`](../table/browser/artifactTableEditor.ts) 按文件 URI 解析 `ArtifactTableModel`，以 `ArtifactTableEditorWidget` 复用基础 `Table` 编辑单元格。Sheets 和 Data 各注册入口和属性视图，共用 `table` 的模型、文件服务和编辑器。 |
 
-窗口顶栏显示标签、加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactTitleBarWidget`](browser/artifactTitleBarWidget.ts) 交给编辑组，在标签下方显示当前作品的标题和菜单。导出操作位于标题旁的「作品菜单」中。左侧 `SessionsPart` 保留对话，所有作品共用停靠在 `EditorPart` 右侧的 `AuxiliaryBarPart`。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
+窗口顶栏显示标签、加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactTitleBarWidget`](browser/artifactTitleBarWidget.ts) 交给编辑组，在标签下方显示当前作品的标题和菜单。导出操作位于标题旁的「作品菜单」中。左侧 `SessionsPart` 保留对话，作品属性与 Files、Changes 共用 `DesktopAuxiliaryBarPart`，面板随活动标签切换，支持停靠和浮动。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
 
 每种作品在自己的 `browser/xxxPropertiesView.ts` 中实现 `XxxPropertiesViewPane`，由同目录的 `*.contribution.ts` 注册。静态 `properties` 只声明类型、标题和本地化键。具体视图负责选择和排列属性组件，处理专属交互，并提供对应的键盘帮助。打开或恢复标签时，作品入口用 `detailsContainerId` 指定容器。标题栏的属性按钮控制当前容器。同类型标签共用视图，视图只绑定当前编辑器。
 
@@ -99,7 +99,7 @@ Design 的标题和作品操作位于标签下方，编辑工具位于画布工�
 | [browser/canvasWorkingCopy.ts](../canvasEditor/browser/canvasWorkingCopy.ts)                                                                                             | `CanvasWorkingCopy`，文件身份、读取版本、保存基准、异步文件操作和共享 `IWorkingCopy` 契约                                        |
 | [browser/canvasEditorHost.ts](../canvasEditor/browser/canvasEditorHost.ts)                                                                                               | `CanvasEditorHost`，借用窗口文档，拥有编辑器装配、布局、焦点和浏览器关闭检查                                                     |
 | [browser/canvasEditorService.ts](../canvasEditor/browser/canvasEditorService.ts)、[canvasLayersView.ts](../canvasEditor/browser/canvasLayersView.ts)                     | 编辑器服务按模式管理窗口文档、注册工作副本，并提供当前编辑器的可观察引用。共享图层视图按绘制顺序列出对象，并与活动画布同步选区。 |
-| [artifactEditor.ts](browser/artifactEditor.ts)、[artifactCatalogView.ts](browser/artifactCatalogView.ts)、[artifactWorkspaceHost.ts](browser/artifactWorkspaceHost.ts)   | `ArtifactEditor` 按输入显示目录或挂载工作区，目录视图和工作区宿主各自管理界面和订阅                                              |
+| [artifactEditor.ts](browser/artifactEditor.ts)、[artifactsView.ts](browser/artifactsView.ts)、[artifactWorkspaceHost.ts](browser/artifactWorkspaceHost.ts)               | `ArtifactsView` 和 `ArtifactEditor` 分别注册为首页和单个作品的编辑器，后者通过 `ArtifactWorkspaceHost` 挂载工作区                |
 | [browser/artifact.contribution.ts](browser/artifact.contribution.ts)、[canvasEditor.contribution.ts](../canvasEditor/browser/canvasEditor.contribution.ts)               | 前者注册 Artifacts 导航、属性开关及帮助，后者注册共享图层视图、画布快捷键和帮助                                                  |
 
 一个文件可以承接紧密相关的完整职责。几何和文档序列化目前各自保持在小模块中；新增能力时按实际职责拆分。

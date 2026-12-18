@@ -21,7 +21,7 @@ function fixture(drafts: readonly IUntitledChatSession[] = [], view?: Pick<ISess
 	const groupChanged = resources.add(new Emitter<void>());
 	const services = resources.add(new InstantiationService());
 	let sessions: ISession[] = [{
-		sessionId: 'session', kind: 'code' as const, providerId: 'provider', title: 'Review', status: 'active', nextApprovalMode: 'manual',
+		sessionId: 'session', providerId: 'provider', title: 'Review', status: 'active', nextApprovalMode: 'manual',
 		workspace: { root: '/workspace', authorityId: 'local' },
 		chats: [
 			{ threadId: 'root', status: 'active', origin: { type: 'root' }, management: { status: 'working', statusChangedAtUnixMs: 0, activity: { type: 'operation', text: 'Reading files' } } },
@@ -58,7 +58,7 @@ function fixture(drafts: readonly IUntitledChatSession[] = [], view?: Pick<ISess
 
 suite('Shared Agent Sessions catalog', () => {
 	test('Agent Window history lists and reopens saved drafts while IDE history keeps its own composers', async () => {
-		const draft: IUntitledChatSession = { untitledSessionId: 'chat', kind: 'chat', title: '', workspace: { type: 'current' }, model: undefined, agent: undefined };
+		const draft: IUntitledChatSession = { untitledSessionId: 'chat', mode: 'chat', title: '', workspace: { type: 'current' }, model: undefined, agent: undefined };
 		const savedDrafts = observableValue<readonly IUntitledChatSession[]>('saved drafts', []);
 		const opened: string[] = [];
 		using agent = fixture([draft], { savedDrafts, openUntitledSession: async id => { opened.push(id); } });
@@ -101,7 +101,7 @@ suite('Shared Agent Sessions catalog', () => {
 	test('same-title conversations expose distinct hosts and open the selected host identity', () => {
 		using f = fixture();
 		const remote = (host: string): ISession => ({
-			sessionId: `${host}/session`, kind: 'code' as const, providerId: host, providerLabel: host, title: 'Review', status: 'active', nextApprovalMode: 'manual',
+			sessionId: `${host}/session`, providerId: host, providerLabel: host, title: 'Review', status: 'active', nextApprovalMode: 'manual',
 			workspace: { root: '/workspace', authorityId: host },
 			chats: [{ threadId: `${host}/root`, status: 'active', origin: { type: 'root' } }],
 		});
