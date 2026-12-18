@@ -117,7 +117,7 @@ import { HooksSettings } from '../../../../workbench/contrib/chat/browser/aiCust
 import { projectFolders, IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { ArtifactCanvasConfiguration } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
+import { CanvasConfiguration } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
 
 Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.SessionsSettings,
@@ -956,7 +956,7 @@ export class SessionsPreferences extends Disposable {
 		const registeredSettings = defaults.all;
 		const notificationSettings = notificationSettingIds.flatMap(id => registeredSettings.filter(setting => setting.id === id));
 		const designSettings: readonly ISetting[] = [
-			ArtifactCanvasConfiguration.usePointerCursor,
+			CanvasConfiguration.usePointerCursor,
 			AccessibilityVerbositySettingId.DesignCanvas
 		].map(id => defaults.get(id));
 		const localLinks = defaults.all.find(setting => setting.id === BrowserOpenLocalhostLinksSettingId);

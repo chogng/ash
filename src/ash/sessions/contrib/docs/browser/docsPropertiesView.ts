@@ -5,12 +5,12 @@ import { defaultSelectBoxStyles } from '../../../../platform/theme/browser/defau
 import { localize } from '../../../../nls.js';
 import type { IEditorPane } from '../../../../workbench/common/editor.js';
 import type { DocsTypography } from '../../../../workbench/contrib/markdown/common/arkdownTypography.js';
-import { EditorPropertiesViewPane } from '../../artifact/browser/editorPropertiesView.js';
+import { ArtifactPropertiesViewPane } from '../../artifact/browser/artifactPropertiesView.js';
 import { DOCS_EDITOR_ID } from '../common/docs.js';
 import type { DocsEditorPane } from './docsEditorPane.js';
 import { docsFontOptions, docsPageWidthLabel, docsTypographyLabel } from './docsPropertyOptions.js';
 
-export class DocsPropertiesViewPane extends EditorPropertiesViewPane {
+export class DocsPropertiesViewPane extends ArtifactPropertiesViewPane {
 	public static readonly properties = {
 		kind: 'docs',
 		title: 'Document properties', localizationKey: { bundle: 'ash', key: 'sessions.artifacts.docs.properties' },

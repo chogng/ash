@@ -187,7 +187,6 @@ import { mainWindow } from '../../base/browser/window.js';
 import { Event } from '../../base/common/event.js';
 import { SessionsViewRegistry } from '../common/views.js';
 import { ViewContainerLocation } from '../../workbench/common/views.js';
-import { ArtifactCanvasEditorService, IArtifactCanvasEditorService } from '../contrib/artifact/browser/artifactCanvasEditorService.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { ILanguageService } from '../../editor/common/languages/language.js';
 import { LanguageService } from '../../editor/common/services/languageService.js';
@@ -379,7 +378,7 @@ import { AGENT_WINDOW_MODE_STORAGE_KEY, IAgentWindowService, type AgentWindowMod
 import { sessionDraftInputId, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../common/chatWorkspace.js';
 import { isRecord } from '../../base/common/types.js';
 import { handoffArtifactToCodeCommand, openLinkedArtifactCommand } from '../contrib/artifact/common/artifactWorkspace.js';
-import { IArtifactPins } from '../contrib/artifact/browser/artifactPins.js';
+import { IArtifactPinService } from '../contrib/artifact/browser/artifactPinService.js';
 import { isArtifactLink } from '../../platform/artifactIntegrations/common/artifactLink.js';
 import { ChatAIDisabledSettingId } from '../../platform/chat/common/chatSettings.js';
 import { registerSessionsTerminalContribution } from '../contrib/terminal/browser/sessionsTerminalContribution.js';
@@ -1228,7 +1227,6 @@ export abstract class Workbench extends Disposable {
 		const viewDescriptors = this._register(services.createInstance(ViewDescriptorService, { registry: SessionsViewRegistry }));
 		services.registerInstance(IViewDescriptorService, viewDescriptors);
 		services.registerSingleton(IActivityService, () => services.createInstance(ActivityService));
-		services.registerSingleton(IArtifactCanvasEditorService, () => services.createInstance(ArtifactCanvasEditorService));
 		this._register(registerSessionsNavigation());
 		const sidebar = this._register(services.createInstance(SidebarPart, this.domNode));
 		return { titlebar, sidebar };
@@ -1797,7 +1795,7 @@ export abstract class Workbench extends Disposable {
 		const configurationService = this.configurationService;
 		// Browser integration resolves editor and view services; install it after the window graph is complete.
 		if (options.createAppToolsHost) this._register(options.createAppToolsHost(services));
-		services.get(IArtifactPins);
+		services.get(IArtifactPinService);
 		this._register(registerSessionSelectionActions(this.sessionsView, contextKeys, layout, configurationService, this.sessionsPart.content.hasDesktopChatSource));
 		this._register(registerSideChatAction(editor, contextKeys));
 		this._register(registerAddFileAsContextAction(this.sessionsPart.content));

@@ -1,19 +1,20 @@
+import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvasDocumentOptions.js';
 import { SlidesPropertiesViewPane } from './slidesPropertiesView.js';
-import { registerArtifactCanvasProperties } from '../../artifact/browser/artifactCanvasProperties.js';
-import { registerArtifactCanvasDocument } from '../../artifact/browser/artifactCanvasCatalog.js';
+import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
+import { registerCanvasDocument } from '../../canvasEditor/browser/canvasCatalog.js';
 import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { ArtifactWorkspace, registerArtifactWorkspaceMode } from '../../artifact/browser/artifactWorkspace.js';
-import { ArtifactFrameNavigator } from '../../artifact/browser/artifactFrameNavigator.js';
+import { CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
 
 const CanMoveSlideEarlier = new RawContextKey<boolean>('sessions.artifacts.slides.canMoveEarlier', false);
 const CanMoveSlideLater = new RawContextKey<boolean>('sessions.artifacts.slides.canMoveLater', false);
 const HasSlides = new RawContextKey<boolean>('sessions.artifacts.slides.hasSlides', false);
 
-class SlidesWorkspace extends ArtifactWorkspace {
-	private pages!: ArtifactFrameNavigator;
+class SlidesWorkspace extends CanvasWorkspace {
+	private pages!: CanvasFrameNavigator;
 	public static registerToolbarActions(): void {
 		this.registerWorkspaceActions(ArtifactWorkspaceId.Slides, [
 			{ id: 'add', title: localize2('sessions.artifacts.slides.add', 'Add slide'), run: workspace => workspace.pages.select(workspace.addFrame(1280, 720)) },
@@ -23,7 +24,7 @@ class SlidesWorkspace extends ArtifactWorkspace {
 		]);
 	}
 	protected override createModeContent(): void {
-		this.pages = this._register(new ArtifactFrameNavigator(this.createPageNavigation(), this.contentDomNode, this.document, id => this.editor.revealShape(id)));
+		this.pages = this._register(new CanvasFrameNavigator(this.createPageNavigation(), this.contentDomNode, this.document, id => this.editor.revealShape(id)));
 	}
 	private reorder(offset: number): void {
 		const shapes = [...this.document.model.value.shapes];
@@ -54,10 +55,20 @@ class SlidesWorkspace extends ArtifactWorkspace {
 	public override setVisible(visible: boolean): void { super.setVisible(visible); this.pages.setVisible(visible); }
 }
 
-SlidesWorkspace.registerToolbarActions();
-registerArtifactCanvasProperties(SlidesPropertiesViewPane);
+registerCanvasDocumentOptions('slides', {
+	suggestTitle: document => document.shapes.find(shape => shape.kind === 'frame' && shape.name?.trim())?.name,
+	packageRequiredMessage: localize2('sessions.artifacts.slides.openPackage', 'Choose an Ash Slides file package (.ash-design).'),
+	copy: {
+		title: localize2('sessions.artifacts.slides.exportCopy', 'Export editable copy'),
+		filename: 'slides.ash-design',
+		message: name => localize('sessions.design.exported', 'Exported {0}', name),
+	},
+});
 
-registerArtifactWorkspaceMode({
+SlidesWorkspace.registerToolbarActions();
+registerCanvasProperties(SlidesPropertiesViewPane);
+
+registerCanvasWorkspace({
 	id: ArtifactWorkspaceId.Slides,
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides),
 	description: localize('sessions.artifacts.slides.description', 'Build a slide deck, arrange pages and present your work.'),
@@ -65,4 +76,4 @@ registerArtifactWorkspaceMode({
 	help: localize('sessions.artifacts.slides.help', 'Add slide creates a 16:9 slide. Pages selects a slide for editing. Move slide earlier and Move slide later change presentation order and support Undo. Present plays the deck; use Left and Right on the preview to change pages and Escape to return to editing.'),
 }, (instantiation, ownerDocument) => instantiation.createInstance(SlidesWorkspace, ownerDocument, ArtifactWorkspaceId.Slides));
 
-registerArtifactCanvasDocument('slides', () => getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides));
+registerCanvasDocument('slides', () => getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides));

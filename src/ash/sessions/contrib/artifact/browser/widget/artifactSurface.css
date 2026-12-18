@@ -41,8 +41,7 @@
 }
 
 /* Canvas tools float above the shared edge treatment. */
-.ash-artifact-surface > .ash-artifact-toolbar,
-.ash-artifact-surface > .ash-design-motion-widget {
+.ash-artifact-surface > .ash-artifact-toolbar {
 	z-index: 2;
 }
 

@@ -8,7 +8,7 @@ import { Keybinding, logicalKey } from '../../../src/ash/base/common/keybindings
 import { DisposableStore } from '../../../src/ash/base/common/lifecycle.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { FileNotFoundError, IFileService } from '../../../src/ash/platform/files/common/files.js';
-import { IArtifactTableService } from '../../../src/ash/sessions/contrib/artifact/common/artifactTableService.js';
+import { IArtifactTableService } from '../../../src/ash/sessions/contrib/table/common/artifactTableService.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { IWorkspacesService } from '../../../src/ash/platform/workspaces/common/workspaces.js';
 import { createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';

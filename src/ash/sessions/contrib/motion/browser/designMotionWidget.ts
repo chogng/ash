@@ -5,17 +5,23 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import type { DocumentCommands } from '../../artifact/common/commands/documentCommands.js';
-import type { ArtifactCanvasModel } from '../../artifact/common/model/artifactCanvasModel.js';
-import type { ArtifactCanvasKeyframe, ArtifactCanvasMotion, ArtifactCanvasShape } from '../../artifact/common/model/artifactCanvasDocument.js';
+import type { DocumentCommands } from '../../canvasEditor/common/commands/documentCommands.js';
+import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
+import type { CanvasKeyframe, CanvasMotion, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { designMotionDuration, sampleDesignMotion } from '../common/motion.js';
-import type { ArtifactCanvasScene } from '../../artifact/browser/artifactCanvasEditorBrowser.js';
+import type { CanvasScene } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 
 /** The document owns keyframes; this contribution owns only playback time and timeline DOM. */
 export class DesignMotionWidget extends Disposable {
+	public static readonly ID = 'canvas.motion';
 	public readonly domNode: HTMLElement;
+	public get layer(): HTMLElement { return this.domNode; }
+	public get modeProperties() { return this; }
+	public describeShape(shape: CanvasShape): string | undefined {
+		return shape.motion ? localize('sessions.design.motionDescription', '{0} keyframes, duration {1} ms, loop: {2}', shape.motion.keyframes.length, shape.motion.duration, shape.motion.loop ? localize('sessions.design.yes', 'Yes') : localize('sessions.design.no', 'No')) : undefined;
+	}
 	private readonly changeEmitter = this._register(new Emitter<void>());
-	public readonly onDidChangeTime = this.changeEmitter.event;
+	public readonly onDidChangeScene = this.changeEmitter.event;
 	private readonly properties: HTMLElement;
 	private readonly playButton: Button;
 	private readonly addButton: Button;
@@ -27,14 +33,14 @@ export class DesignMotionWidget extends Disposable {
 	private readonly frameSelect: HTMLSelectElement;
 	private readonly fields = new Map<'x' | 'y' | 'rotation' | 'opacity', HTMLInputElement>();
 	private readonly timeLabel: HTMLElement;
-	private shape: ArtifactCanvasShape | undefined;
+	private shape: CanvasShape | undefined;
 	private frameIndex = 0;
 	private time = 0;
 	private animationFrame: number | undefined;
 	private isActive = false;
 	private isBusy = false;
 
-	constructor(ownerDocument: Document, private readonly model: ArtifactCanvasModel, private readonly commands: DocumentCommands) {
+	constructor(ownerDocument: Document, private readonly model: CanvasModel, private readonly commands: DocumentCommands) {
 		super();
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-design-motion-widget', attributes: { 'aria-label': localize('sessions.design.motionTimeline', 'Animation timeline') } });
 		const playback = h(ownerDocument, 'div', { className: 'ash-design-motion-row' });
@@ -68,7 +74,7 @@ export class DesignMotionWidget extends Disposable {
 			properties.append(h(ownerDocument, 'label', {}, label, input));
 			this.fields.set(field, input);
 			this._register(addDisposableListener(input, 'change', () => {
-				if (!input.checkValidity() || !Number.isFinite(input.valueAsNumber)) { this.update(this.shape, this.isBusy); return; }
+				if (!input.checkValidity() || !Number.isFinite(input.valueAsNumber)) { this.updateSelection(this.shape, this.isBusy); return; }
 				const motion = this.shape!.motion!;
 				this.commit({ ...motion, keyframes: motion.keyframes.map((frame, index) => index === this.frameIndex ? { ...frame, [field]: input.valueAsNumber } : frame) });
 			}));
@@ -101,7 +107,7 @@ export class DesignMotionWidget extends Disposable {
 		this.domNode.append(hint, playback, properties);
 		this._register(addDisposableListener(this.timeline, 'input', () => { this.stop(); this.setTime(this.timeline.valueAsNumber); }));
 		this._register(addDisposableListener(this.durationInput, 'change', () => {
-			if (!this.durationInput.checkValidity() || !Number.isFinite(this.durationInput.valueAsNumber)) { this.update(this.shape, this.isBusy); return; }
+			if (!this.durationInput.checkValidity() || !Number.isFinite(this.durationInput.valueAsNumber)) { this.updateSelection(this.shape, this.isBusy); return; }
 			this.commit({ ...this.shape!.motion!, duration: this.durationInput.valueAsNumber });
 		}));
 		this._register(addDisposableListener(this.loopInput, 'change', () => this.commit({ ...this.shape!.motion!, loop: this.loopInput.checked })));
@@ -110,7 +116,7 @@ export class DesignMotionWidget extends Disposable {
 			this.frameIndex = Number(this.frameSelect.value);
 			const motion = this.shape!.motion!;
 			this.setTime(motion.keyframes[this.frameIndex].offset * motion.duration);
-			this.update(this.shape, this.isBusy);
+			this.updateSelection(this.shape, this.isBusy);
 		}));
 		this._register(toDisposable(() => this.stop()));
 	}
@@ -122,9 +128,9 @@ export class DesignMotionWidget extends Disposable {
 		return toDisposable(() => this.domNode.append(this.properties));
 	}
 
-	public getScene(): ArtifactCanvasScene {
+	public getScene(): CanvasScene {
 		const opacity = new Map<string, number>();
-		const sample = (shape: ArtifactCanvasShape): ArtifactCanvasShape => {
+		const sample = (shape: CanvasShape): CanvasShape => {
 			const frame = sampleDesignMotion(shape, this.time);
 			opacity.set(shape.id, frame.opacity);
 			const geometry = { ...shape, x: frame.x, y: frame.y, rotation: frame.rotation };
@@ -139,7 +145,7 @@ export class DesignMotionWidget extends Disposable {
 		if (!isActive) { this.stop(); this.setTime(0); }
 	}
 
-	public update(shape: ArtifactCanvasShape | undefined, isBusy: boolean): void {
+	public updateSelection(shape: CanvasShape | undefined, isBusy: boolean): void {
 		if (this.shape?.id !== shape?.id) { this.frameIndex = 0; }
 		this.shape = shape;
 		this.isBusy = isBusy;
@@ -163,11 +169,11 @@ export class DesignMotionWidget extends Disposable {
 		this.timeLabel.textContent = localize('sessions.design.motionTimeValue', '{0} ms', Math.round(this.time));
 	}
 
-	private hasMotion(shapes: readonly ArtifactCanvasShape[]): boolean {
+	private hasMotion(shapes: readonly CanvasShape[]): boolean {
 		return shapes.some(shape => !!shape.motion || ((shape.kind === 'group' || shape.kind === 'frame') && this.hasMotion(shape.children)));
 	}
 
-	private hasLoop(shapes: readonly ArtifactCanvasShape[]): boolean {
+	private hasLoop(shapes: readonly CanvasShape[]): boolean {
 		return shapes.some(shape => shape.motion?.loop || ((shape.kind === 'group' || shape.kind === 'frame') && this.hasLoop(shape.children)));
 	}
 
@@ -179,7 +185,7 @@ export class DesignMotionWidget extends Disposable {
 			motion = { duration: 1000, loop: false, keyframes: [{ ...frame, offset: 0 }, { ...frame, offset: 1 }] };
 			this.frameIndex = 1;
 		} else {
-			const frame: ArtifactCanvasKeyframe = { ...sampleDesignMotion({ ...shape, motion: { ...motion, loop: false } }, this.time), offset: Math.min(1, this.time / motion.duration) };
+			const frame: CanvasKeyframe = { ...sampleDesignMotion({ ...shape, motion: { ...motion, loop: false } }, this.time), offset: Math.min(1, this.time / motion.duration) };
 			const keyframes = [...motion.keyframes.filter(current => current.offset !== frame.offset), frame].sort((a, b) => a.offset - b.offset);
 			this.frameIndex = keyframes.indexOf(frame);
 			motion = { ...motion, keyframes };
@@ -188,7 +194,7 @@ export class DesignMotionWidget extends Disposable {
 		this.commit(motion);
 	}
 
-	private commit(motion: ArtifactCanvasMotion): void {
+	private commit(motion: CanvasMotion): void {
 		this.stop();
 		this.commands.updateShape({ ...this.shape!, motion });
 	}

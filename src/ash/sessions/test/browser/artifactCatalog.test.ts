@@ -7,7 +7,7 @@ import { URI } from '../../../base/common/uri.js';
 import { InMemoryFileSystemProvider } from '../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { createTestFileService } from '../../../workbench/test/common/testEditorServices.js';
 import { ArtifactCatalog } from '../../contrib/artifact/browser/artifactCatalog.js';
-import { artifactDate, selectArtifactCards, type ArtifactCatalogOptions } from '../../contrib/artifact/browser/artifactCatalogView.js';
+import { artifactDate, selectArtifactCards, type ArtifactCatalogOptions } from '../../contrib/artifact/browser/artifactCatalogFilter.js';
 import type { ArtifactCard } from '../../contrib/artifact/browser/artifactWorkspaceRegistry.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { setNlsMessages, resetNlsResolver } from '../../../nls.js';
@@ -86,7 +86,7 @@ test('Artifact previews share work, survive title changes and refresh on same-ti
 		await files.writeFile({ resource, content: 'original' });
 		let reads = 0;
 		const draft = card('Draft', {
-			resource, async createPreview(owner) {
+			resource, watchPreviewResource: true, async createPreview(owner) {
 				reads++;
 				const result = owner.createElement('span');
 				result.textContent = (await files.readFile(resource)).content;

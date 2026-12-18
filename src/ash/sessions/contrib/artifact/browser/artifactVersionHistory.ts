@@ -12,7 +12,7 @@ export interface ArtifactVersion {
 
 export interface ArtifactVersionTarget {
 	readonly resource: URI;
-	readonly format: 'document' | 'table' | 'canvas';
+	lines?(content: string): string[];
 	capture(): {
 		readonly content: string;
 		check(): void;

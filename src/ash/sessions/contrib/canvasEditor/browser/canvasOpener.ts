@@ -1,0 +1,54 @@
+import { Event } from '../../../../base/common/event.js';
+import { derived, observableFromEvent } from '../../../../base/common/observable.js';
+import { URI } from '../../../../base/common/uri.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
+import { artifactDetailEntry, artifactPropertiesContainerId, registerArtifactEditorRestorer, type ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
+import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
+import { ICanvasEditorService } from './canvasEditorService.js';
+import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
+import { boundArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
+import { getArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
+import { activeModeKey } from '../../artifact/browser/artifactWorkspaceOpener.js';
+
+export const activeCanvasKey = 'sessions.artifacts.activeCanvas';
+export const restoreCanvasCommand = 'sessions.restore.artifactsCanvas';
+
+export function openCanvasDocument(accessor: ServicesAccessor, source: ArtifactWorkspaceId | CanvasWorkingCopy, options?: IAgentWindowEntryOpenOptions): Promise<void> {
+	const document = typeof source === 'string' ? accessor.get(ICanvasEditorService).getDocument(source) : source;
+	return accessor.get(IAgentWindowService).openEntry(canvasEntry(accessor, document), undefined, options);
+}
+
+registerArtifactEditorRestorer('sessions.editor.artifacts', async (services, input) => {
+	const document = await resolveCanvasDocument(services.get(ICanvasEditorService), input.resource);
+	return document && services.invokeFunction(canvasEntry, document);
+});
+
+export async function resolveCanvasDocument(canvases: ICanvasEditorService, resource: URI): Promise<CanvasWorkingCopy | undefined> {
+	const [, kind, id] = resource.path.split('/');
+	const mode = getArtifactWorkspace(kind);
+	if (id) await canvases.loadArtifactDocuments();
+	const document = id ? canvases.artifactDocuments.get().get(id) : mode && canvases.getDocument(mode.id);
+	return document?.resource.toString() === resource.toString() ? document : undefined;
+}
+
+function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy): IAgentWindowEntry {
+	const storage = accessor.get(IStorageService);
+	const id = document.artifactKind ? document.model.value.documentId : undefined;
+	const labels = observableFromEvent(document, Event.any(document.onDidChangeLabel, document.onDidChangeContent), () => document.name);
+	const title = derived(reader => labels.read(reader));
+	return {
+		...artifactDetailEntry, ...boundArtifactSessionEntry(accessor, document.resource),
+		id: `artifacts.workspace.${id ?? document.mode}`,
+		restoreCommand: id ? restoreCanvasCommand : 'sessions.restore.artifacts',
+		detailsContainerId: artifactPropertiesContainerId(document.propertiesKind),
+		editorInput: {
+			resource: document.resource, editorId: 'sessions.editor.artifacts', showBreadcrumbs: false,
+			get label() { return document.name; },
+			getIcon: () => document.artifactKind ? creationIcons[document.artifactKind] : getArtifactWorkspace(document.mode)?.icon,
+			onDidChangeLabel: Event.map(title.onDidChange, () => undefined),
+		},
+		onDidActivateEditor: () => storage.store(id ? activeCanvasKey : activeModeKey, id ?? document.mode, StorageScope.WORKSPACE, StorageTarget.MACHINE),
+	};
+}

@@ -1,5 +1,5 @@
 import { QuickAccess } from '../../automation/quickaccess.js';
-import { parseArtifactCanvasDocument } from '../../../src/ash/sessions/contrib/artifact/common/model/artifactCanvasDocument.js';
+import { parseCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
 import { expect, test as base, type Page, type Locator } from '@playwright/test';
 import { paintColor, paintPixel, clickCanvasMenu, inspectCanvasMenu, drawBezierPath, rightClickCanvasShape } from '../../automation/design.js';
 
@@ -47,6 +47,7 @@ test('The sample Docs editor stays in Chat when Code opens or restores its side 
 	await expect(docs.getByText('Studio launch brief', { exact: true })).toBeVisible();
 	await expect(docs).toContainText('guide the public release.');
 	await expect(docs.locator('table')).toBeVisible();
+	await expect(docs.locator('.ash-canvas-viewport')).toHaveCount(0);
 	await expect(docs).toContainText('Review the visual direction');
 	const body = docs.locator('.stanza-arkdown-prose');
 	await expect(body).toHaveAttribute('data-arkdown-engine', 'wasm');
@@ -217,6 +218,8 @@ for (const kind of ['sheet', 'data'] as const) {
 			await card.click();
 			const editor = page.locator('.ash-table-editor-pane:visible');
 			const cell = editor.getByRole('textbox', { name: chinese ? '单元格 A1' : 'Cell A1', exact: true });
+			await expect(editor).toBeVisible();
+			await expect(editor.locator('.ash-canvas-viewport')).toHaveCount(0);
 			await cell.focus();
 			await page.keyboard.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /修改会自动保存/u : /Changes save automatically/u);
@@ -1576,7 +1579,7 @@ design('Sessions Design color picker preserves formats, previews gestures and ex
 	const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
 	expect(code).toContain(`background: ${changedFill}`);
 	const saved = code.match(/<script type="application\/json" id="ash-design-document">([\s\S]*?)<\/script>/u)![1];
-	expect(parseArtifactCanvasDocument(saved).shapes[0].fill).toBe(changedFill);
+	expect(parseCanvasDocument(saved).shapes[0].fill).toBe(changedFill);
 	{
 		const preview = await page.context().newPage();
 		try {
@@ -2017,7 +2020,7 @@ design('Sessions Design floating tools draw, edit motion and expose reusable cod
 		await expect(exported).toHaveCSS('opacity', '0.75');
 		await expect(exported).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 50, 0)');
 		const document = await preview.locator('#ash-design-document').textContent();
-		expect(parseArtifactCanvasDocument(document!).shapes[0].motion!.keyframes).toHaveLength(3);
+		expect(parseCanvasDocument(document!).shapes[0].motion!.keyframes).toHaveLength(3);
 	} finally { await preview.close(); }
 	await tools.getByRole('button', { name: 'Design', exact: true }).click();
 	await expect(rectangle).toHaveAttribute('x', '120');

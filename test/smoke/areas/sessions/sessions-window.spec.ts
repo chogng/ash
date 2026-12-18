@@ -20,7 +20,7 @@ import {
 	drawImageAnnotation,
 	rightClickCanvasShape,
 } from '../../../automation/design.js';
-import { parseArtifactCanvasDocument } from '../../../../src/ash/sessions/contrib/artifact/common/model/artifactCanvasDocument.js';
+import { parseCanvasDocument } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { captureElectronMenu } from '../../../automation/menus.js';
 import type { IKeyboardLayoutDefinition } from '../../../../src/ash/platform/keyboardLayout/common/keyboardLayout.js';
@@ -776,9 +776,9 @@ test(
 		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash-design');
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
 		const saved = await readFile(join(directory, 'design.ash-design/manifest.json'), 'utf8');
-		const artifactCanvasDocument = parseArtifactCanvasDocument(saved);
-		expect(artifactCanvasDocument.assets).toHaveLength(1);
-		const asset = artifactCanvasDocument.assets[0];
+		const canvasDocument = parseCanvasDocument(saved);
+		expect(canvasDocument.assets).toHaveLength(1);
+		const asset = canvasDocument.assets[0];
 		expect(asset.versions).toHaveLength(1);
 		const originalBytes = await readFile(join(directory, 'design.ash-design', asset.versions[0].path));
 		expect(originalBytes).toEqual(Buffer.from(encoded, 'base64'));
@@ -869,7 +869,7 @@ test(
 		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash-design');
 		const saved = JSON.parse(await readFile(filePath, 'utf8'));
 		expect(saved.schemaVersion).toBe(2);
-		expect(parseArtifactCanvasDocument(JSON.stringify(saved)).shapes).toMatchObject([
+		expect(parseCanvasDocument(JSON.stringify(saved)).shapes).toMatchObject([
 			{ kind: 'rectangle', width: 120.5, fill: '#2670ee80' },
 		]);
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
@@ -888,7 +888,7 @@ test(
 		await canvas.focus();
 		await page.keyboard.press('ControlOrMeta+s');
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
-		expect(parseArtifactCanvasDocument(await readFile(filePath, 'utf8')).shapes[0].width).toBe(240.5);
+		expect(parseCanvasDocument(await readFile(filePath, 'utf8')).shapes[0].width).toBe(240.5);
 		await writeFile(filePath, JSON.stringify(saved));
 		await width.fill('360.5');
 		await width.press('Tab');
@@ -951,7 +951,7 @@ test(
 			return JSON.parse(await (await (await design.getFileHandle('manifest.json')).getFile()).text());
 		}, folderName);
 		expect(saved.schemaVersion).toBe(2);
-		expect(parseArtifactCanvasDocument(JSON.stringify(saved)).shapes).toMatchObject([
+		expect(parseCanvasDocument(JSON.stringify(saved)).shapes).toMatchObject([
 			{ kind: 'ellipse', width: 120, height: 80 },
 		]);
 		await canvas.focus();
@@ -1014,7 +1014,7 @@ test(
 			};
 		}, folderName);
 		expect(migrated.legacy).toBe(legacy);
-		expect(parseArtifactCanvasDocument(migrated.manifest).shapes).toEqual(JSON.parse(legacy).shapes);
+		expect(parseCanvasDocument(migrated.manifest).shapes).toEqual(JSON.parse(legacy).shapes);
 	},
 );
 
@@ -1105,7 +1105,7 @@ test(
 					{ folderName, filename },
 				);
 		const svg = await read('design.svg');
-		const saved = parseArtifactCanvasDocument(await read('design.ash-design/manifest.json'));
+		const saved = parseCanvasDocument(await read('design.ash-design/manifest.json'));
 		expect(saved.shapes[0]).toMatchObject({
 			kind: 'group',
 			children: [{ kind: 'text', text: '中文 <script>' }, { kind: 'path' }],

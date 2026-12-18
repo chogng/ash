@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import '../../contrib/artifact/electron-browser/artifactProjects.contribution.js';
+import '../../contrib/artifactProjects/electron-browser/artifactProjects.contribution.js';
 import '../../contrib/terminal/electron-browser/projectTasks.contribution.js';
-import { ProjectArtifacts, IProjectArtifacts } from '../../contrib/artifact/electron-browser/projectArtifacts.js';
+import { ArtifactProjectService, IArtifactProjectService } from '../../contrib/artifactProjects/electron-browser/artifactProjectService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { URI } from '../../../base/common/uri.js';
@@ -74,8 +74,8 @@ test('Code links the active folder and Chat hands off to Code Tasks before openi
 			return services.invokeFunction(CommandsRegistry.getCommand(command)!, value);
 		}
 	} as unknown as ICommandService);
-	services.registerInstance(IProjectArtifacts, services.createInstance(ProjectArtifacts));
-	const source = createArtifactCatalogSources(services).find(item => item.projectCatalog);
+	services.registerInstance(IArtifactProjectService, services.createInstance(ArtifactProjectService));
+	const source = createArtifactCatalogSources(services).find(item => item.filterKind === 'project');
 	assert.ok(source);
 	await Promise.resolve();
 	const link = (resource?: URI) => services.invokeFunction(CommandsRegistry.getCommand('sessions.artifacts.linkProject')!, resource);
@@ -88,7 +88,9 @@ test('Code links the active folder and Chat hands off to Code Tasks before openi
 	const [card] = source.cards.get();
 	assert.equal(card?.detail, '关联目录');
 	assert.equal(card.command.id, 'sessions.artifacts.openProjectInCode');
-	assert.ok(card.taskCommand);
+	const taskAction = card.contextActions?.[0];
+	assert.ok(taskAction);
+	assert.equal(taskAction.id, 'sessions.artifacts.runProjectTask');
 	const task = { id: 'web', dirId: 'folder', label: 'Preview', command: 'python -m http.server', source: 'vscode', group: 'run' } as const;
 	using closed = new Emitter<void>();
 	const ready = new DeferredPromise<void>();
@@ -116,7 +118,7 @@ test('Code links the active folder and Chat hands off to Code Tasks before openi
 	const pick = mock.method(TaskQuickPick.prototype, 'show', async () => task);
 	using restore = toDisposable(() => pick.mock.restore());
 	mode.set('chat');
-	await services.invokeFunction(CommandsRegistry.getCommand(card.taskCommand.id)!, id);
+	await services.invokeFunction(CommandsRegistry.getCommand(taskAction.id)!, ...taskAction.args);
 	await ready.p;
 	assert.equal(mode.get(), 'code');
 	closed.fire();

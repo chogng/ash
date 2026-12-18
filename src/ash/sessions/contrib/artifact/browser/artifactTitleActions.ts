@@ -13,7 +13,7 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
 import { buildArtifactLink, type ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
-import { IArtifactPins } from './artifactPins.js';
+import { IArtifactPinService } from './artifactPinService.js';
 
 export interface ArtifactTitleTarget {
 	readonly title: string;
@@ -38,7 +38,7 @@ export class ArtifactTitleActions {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
-		@IArtifactPins private readonly pins: IArtifactPins,
+		@IArtifactPinService private readonly pins: IArtifactPinService,
 	) {
 		this.onDidChangeHandoffAvailability = Event.any(
 			listener => contextKeys.onDidChangeContext(event => {

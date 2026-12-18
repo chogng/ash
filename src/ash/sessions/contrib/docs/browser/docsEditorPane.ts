@@ -1,5 +1,6 @@
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
-import { ArtifactVersions, markdownVersions } from '../../artifact/browser/artifactVersions.js';
+import { ArtifactVersionController } from '../../artifact/browser/artifactVersionController.js';
+import { DocsVersions, markdownVersions } from './docsVersions.js';
 import { matchesWorkingCopyBackup } from '../../../../workbench/services/workingCopy/common/workingCopyBackupTracker.js';
 import './docsEditorPane.css';
 import { ArkdownEditorPane } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.js';
@@ -232,12 +233,12 @@ export class DocsEditorPane extends EditorPane {
 		if (!copy || this.editor.isReadonly) return undefined;
 		const canEdit = () => this.workingCopy === copy && !this.editor.isReadonly;
 		if (copy instanceof DocsWorkingCopy) {
-			return copy.supportsVersions ? () => this.instantiation.createInstance(ArtifactVersions).showDocument(title, copy, canEdit) : undefined;
+			return copy.supportsVersions ? () => this.instantiation.createInstance(DocsVersions).showDocument(title, copy, canEdit) : undefined;
 		}
 		const home = getArtifactDraftHome(this.profiles.currentProfile.location).joinPathSegment('docs');
 		if (!extUri.isEqualOrParent(copy.resource, home) || !/\.md$/iu.test(copy.resource.path)) return undefined;
 		const model = this.models.getModel(copy.resource);
-		return model ? () => this.instantiation.createInstance(ArtifactVersions).show(title, markdownVersions(copy, model, canEdit)) : undefined;
+		return model ? () => this.instantiation.createInstance(ArtifactVersionController).show(title, markdownVersions(copy, model, canEdit)) : undefined;
 	}
 
 	private refreshActions(): void {

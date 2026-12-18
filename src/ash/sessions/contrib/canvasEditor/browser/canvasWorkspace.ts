@@ -1,0 +1,236 @@
+import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
+import { canvasModes } from '../common/canvasKinds.js';
+import { openCanvasDocument, resolveCanvasDocument } from './canvasOpener.js';
+import { canvasVersions } from './canvasVersions.js';
+import { ArtifactVersionController } from '../../artifact/browser/artifactVersionController.js';
+import './canvasWorkspace.css';
+import { h, type IDimension } from '../../../../base/browser/dom.js';
+import { Action } from '../../../../base/common/actions.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Event } from '../../../../base/common/event.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { ContextKeyExpr, RawContextKey, type ContextKeyExpression, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
+import { localize2, onDidChangeLanguage, type ILocalizedString } from '../../../../nls.js';
+import { Menus } from '../../../browser/menus.js';
+import { ArtifactKindContext } from '../../../common/contextkeys.js';
+import { isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+
+import { CanvasEditorHost } from './canvasEditorHost.js';
+import { DocumentCommands } from '../common/commands/documentCommands.js';
+import { flattenCanvasShapes, type CanvasShape } from '../common/model/canvasDocument.js';
+import { CanvasEditorMode } from '../common/config/canvasEditorConfiguration.js';
+import type { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
+import { registerArtifactWorkspace, type ArtifactWorkspaceContribution, type IArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
+import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
+import { CanvasWorkingCopy } from './canvasWorkingCopy.js';
+import { ICanvasEditorService } from './canvasEditorService.js';
+
+export function registerCanvasWorkspace(
+	mode: Omit<ArtifactWorkspaceContribution, 'open' | 'resolve' | 'mount' | 'resourceKinds'>,
+	create: (instantiation: IInstantiationService, document: Document) => CanvasWorkspace,
+): void {
+	const mount: ArtifactWorkspaceContribution['mount'] = (instantiation, container, document) => {
+		if (!(document instanceof CanvasWorkingCopy)) throw new TypeError('Expected a canvas document');
+		const workspace = create(instantiation, container.ownerDocument);
+		try {
+			workspace.create(container, document.artifactKind ? document : undefined);
+			return workspace;
+		} catch (error) {
+			workspace.dispose();
+			throw error;
+		}
+	};
+	registerArtifactWorkspace({
+		...mode, mount,
+		resourceKinds: Object.entries(canvasModes).filter(([, id]) => id === mode.id).map(([kind]) => kind),
+		open: (accessor, options) => openCanvasDocument(accessor, mode.id, options),
+		resolve: (services, resource) => resolveCanvasDocument(services.get(ICanvasEditorService), resource),
+	});
+}
+
+const ActiveArtifactWorkspace = new RawContextKey<ArtifactWorkspaceId | undefined>('sessions.artifacts.activeCanvasWorkspace', undefined);
+const ArtifactWorkspaceCanEdit = new RawContextKey<boolean>('sessions.artifacts.canvasWorkspaceCanEdit', false);
+const CanvasWorkspaceOffersOpen = new RawContextKey<boolean>('sessions.artifacts.canvasWorkspaceOffersOpen', false);
+const ArtifactWorkspaceHasManagedDocument = new RawContextKey<boolean>('sessions.artifacts.canvasWorkspaceHasManagedDocument', false);
+
+interface ArtifactWorkspaceAction<T> {
+	readonly id: string;
+	readonly title: ILocalizedString;
+	readonly precondition?: ContextKeyExpression;
+	readonly when?: ContextKeyExpression;
+	run(workspace: T): unknown;
+}
+
+/** Canvas modes borrow document lifecycle and geometry; their contribution owns all mode-specific controls. */
+export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
+	public domNode!: HTMLElement;
+	protected editorHost!: CanvasEditorHost;
+	protected contentDomNode!: HTMLElement;
+	private toolbarContext: IContextKeyService | undefined;
+	private activeWorkspace: IContextKey<ArtifactWorkspaceId | undefined> | undefined;
+	private initialFrame: string | undefined;
+	protected get editor(): CanvasEditorWidget { return this.editorHost.editor; }
+	protected get document(): CanvasWorkingCopy { return this.editorHost.workingCopy; }
+	public get title(): string { return this.document.name; }
+	public get onDidChangeTitle() { return Event.any(this.document.onDidChangeLabel, this.document.onDidChangeContent); }
+	public get artifactKind() {
+		return this.document.artifactKind ?? (isChatCreationKind(this.mode) ? this.mode : undefined);
+	}
+
+	public get rename(): ((title: string) => Promise<void>) | undefined {
+		return this.document.artifactKind && !this.document.isBusy ? title => this.document.rename(title) : undefined;
+	}
+	public get delete(): (() => Promise<void>) | undefined {
+		return this.document.artifactKind && !this.document.isBusy ? () => this.canvasEditors.deleteArtifactDocument(this.document) : undefined;
+	}
+	public get showVersions(): (() => Promise<void>) | undefined {
+		return this.document.artifactKind ? () => this.instantiation.createInstance(ArtifactVersionController).show(this.title, canvasVersions(this.document)) : undefined;
+	}
+	public getCodeAttachment(): { readonly name: string; readonly content: string; } {
+		return { name: `${this.title}.ash-design.json`, content: this.document.backup() };
+	}
+	public exportActions: readonly Action[] = [];
+	protected get commands(): DocumentCommands { return new DocumentCommands(this.document.model); }
+
+	constructor(
+		protected readonly ownerDocument: Document,
+		public readonly mode: ArtifactWorkspaceId,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
+		@ICanvasEditorService private readonly canvasEditors: ICanvasEditorService,
+	) { super(); }
+
+	protected static registerWorkspaceActions<T extends CanvasWorkspace>(
+		this: new (...args: never[]) => T,
+		mode: ArtifactWorkspaceId,
+		actions: readonly ArtifactWorkspaceAction<T>[],
+	): void {
+		CanvasWorkspace.registerActions(this, `sessions.artifacts.${mode}`, 'navigation', ActiveArtifactWorkspace.isEqualTo(mode), actions);
+	}
+
+	public static registerFileActions(): void {
+		const when = ContextKeyExpr.and(
+			ContextKeyExpr.has(ActiveArtifactWorkspace.key),
+			CanvasWorkspaceOffersOpen.isEqualTo(true),
+		);
+		CanvasWorkspace.registerActions(CanvasWorkspace, 'sessions.artifacts.canvas', 'file', when, [
+			{ id: 'open', title: localize2('sessions.artifacts.open', 'Open document'), when: ArtifactWorkspaceHasManagedDocument.isEqualTo(false), run: workspace => workspace.document.openDocument() },
+		]);
+	}
+
+	private static registerActions<T extends CanvasWorkspace>(
+		workspaceType: new (...args: never[]) => T,
+		idPrefix: string,
+		group: string,
+		when: ContextKeyExpression | undefined,
+		actions: readonly ArtifactWorkspaceAction<T>[],
+	): void {
+		actions.forEach((action, order) => {
+			const precondition = ContextKeyExpr.and(ArtifactWorkspaceCanEdit.isEqualTo(true), action.precondition);
+			const visible = ContextKeyExpr.and(when, action.when);
+			const canRun = ContextKeyExpr.and(visible, precondition);
+			registerAction2(class extends Action2 {
+				constructor() {
+					super({
+						id: `${idPrefix}.${action.id}`,
+						title: action.title,
+						precondition,
+						menu: { id: Menus.ArtifactToolbar, when: visible, group, order },
+					});
+				}
+				override run(_accessor: ServicesAccessor, workspace: unknown): unknown {
+					// Menu actions forward their originating workspace, including from the overflow menu.
+					if (workspace instanceof workspaceType && !workspace.isDisposed && workspace.toolbarContext?.contextMatchesRules(canRun)) {
+						return action.run(workspace);
+					}
+				}
+			});
+		});
+	}
+
+	public create(container: HTMLElement, document?: CanvasWorkingCopy): void {
+		this.domNode = h(this.ownerDocument, 'section', { className: 'ash-artifacts-workspace', attributes: { 'data-artifact-mode': this.mode } });
+		this.contentDomNode = h(this.ownerDocument, 'div', { className: 'ash-artifacts-workspace-content' });
+		this.domNode.append(this.contentDomNode);
+		container.append(this.domNode);
+		const scope = this._register(this.contextKeys.createScoped(this.domNode));
+		this.toolbarContext = scope;
+		this.activeWorkspace = ActiveArtifactWorkspace.bindTo(scope);
+		const canEdit = ArtifactWorkspaceCanEdit.bindTo(scope);
+		const scopedInstantiation = this._register(this.instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
+		this.editorHost = this._register(scopedInstantiation.createInstance(CanvasEditorHost, this.mode));
+		this.editorHost.create(this.contentDomNode, document);
+		ArtifactKindContext.bindTo(scope).set(this.artifactKind);
+		const exportAction = (id: string, title: ILocalizedString, run: () => Promise<void>) => {
+			const action = this._register(new Action(id, title.value, '', true, run));
+			this._register(onDidChangeLanguage(() => { action.label = title.value; }));
+			return action;
+		};
+		const exportSvg = exportAction('sessions.artifacts.canvas.exportSvg', localize2('sessions.design.export', 'Export SVG'), () => this.document.exportDocument());
+		const offerCopy = getCanvasDocumentOptions(this.mode)?.standaloneFileAction === 'saveCopy';
+		CanvasWorkspaceOffersOpen.bindTo(scope).set(!offerCopy);
+		this.exportActions = offerCopy || this.document.artifactKind !== undefined
+			? [exportAction('sessions.artifacts.canvas.exportCopy', this.document.copyTitle, () => this.document.saveCopy()), exportSvg]
+			: [exportSvg];
+		ArtifactWorkspaceHasManagedDocument.bindTo(scope).set(this.document.artifactKind !== undefined);
+		this.editor.setWorkspaceToolbarContext(this);
+		this.createModeContent();
+		if (document) { this.initialFrame = this.document.model.value.shapes[0]?.id; }
+		const editorMode = document?.initialMode;
+		if (editorMode) { this.editor.setMode(editorMode); }
+		const updateModeContext = this.bindToolbarContext?.(scope);
+		const updateContext = () => scope.bufferChangeEvents(() => {
+			canEdit.set(!this.document.isBusy);
+			for (const action of this.exportActions) action.enabled = !this.document.isBusy;
+			updateModeContext?.();
+		});
+		this._register(this.document.onDidChange(updateContext));
+		if (updateModeContext) {
+			this._register(this.document.model.onDidChange(updateContext));
+			this._register(this.editor.onDidChangeView(updateContext));
+		}
+		updateContext();
+	}
+
+	protected createPageNavigation(): HTMLElement {
+		const navigation = h(this.ownerDocument, 'div', { className: 'ash-artifacts-workspace-navigation' });
+		this.editor.prependToolbarControl(navigation);
+		return navigation;
+	}
+
+	protected createModeContent(): void { }
+	protected bindToolbarContext?(contextKeys: IContextKeyService): () => void;
+	protected addFrame(width: number, height: number): string {
+		this.editor.setMode(CanvasEditorMode.Design);
+		const frames = this.document.model.value.shapes;
+		const x = Math.max(0, ...frames.map(shape => shape.x + shape.width + 40));
+		const frame: CanvasShape = { id: generateUuid(), kind: 'frame', x, y: 0, width, height, rotation: 0, fill: '#ffffff', clip: true, children: [] };
+		this.commands.insertShape(frame);
+		this.editor.revealShape(frame.id);
+		return frame.id;
+	}
+	public setVisible(visible: boolean): void {
+		this.activeWorkspace?.set(visible ? this.mode : undefined);
+		this.editorHost.setVisible(visible);
+	}
+	public layout(dimension: IDimension): void {
+		this.domNode.classList.toggle('narrow', dimension.width < 600);
+		this.editorHost.layout(dimension);
+	}
+	public revealInitialContent(): void {
+		const { clientWidth, clientHeight } = this.contentDomNode;
+		if (this.initialFrame && clientWidth > 0 && clientHeight > 0) {
+			this.editorHost.layout({ width: clientWidth, height: clientHeight });
+			this.editor.revealShape(this.initialFrame);
+			this.initialFrame = undefined;
+			const animatedShape = flattenCanvasShapes(this.document.model.value.shapes).find(shape => shape.motion);
+			if (animatedShape) { this.editor.selectShape(animatedShape.id); }
+		}
+	}
+	public focus(): void { this.editorHost.focus(); }
+	public getAccessibleContent(): string { return this.editor.getAccessibleContent(); }
+}

@@ -8,9 +8,9 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { createDocsInput } from '../../../contrib/docs/browser/docsEditorInput.js';
-import { artifactCanvasModes } from '../../../contrib/artifact/common/artifactWorkspace.js';
+import { canvasModes } from '../../../contrib/canvasEditor/common/canvasKinds.js';
 import { getArtifactDraftHome } from '../../../contrib/artifact/browser/artifactStorage.js';
-import { documentFromShapes, serializeArtifactCanvasDocument, type ArtifactCanvasShape } from '../../../contrib/artifact/common/model/artifactCanvasDocument.js';
+import { documentFromShapes, serializeCanvasDocument, type CanvasShape } from '../../../contrib/canvasEditor/common/model/canvasDocument.js';
 import { createSlides, frame, geometry, text } from './artifactExampleShapes.js';
 import { getArtifactTitle } from '../../../contrib/artifact/browser/artifactKindPresentation.js';
 import { exampleText } from './artifactExampleText.js';
@@ -47,8 +47,8 @@ export async function prepareArtifactFixtures(files: IFileService, profile: URI)
 		const id = fixtureCanvasIds[kind];
 		const resource = home.joinPathSegment(kind).joinPathSegment(`${id}.ash-design`);
 		await files.createDirectory(resource);
-		await writeMissing(files, resource.joinPathSegment('manifest.json'), serializeArtifactCanvasDocument(documentFromShapes(shapes, {
-			documentId: id, artifactId: generateUuid(), mode: artifactCanvasModes[kind], title: shapes[0].name, createdAt: Date.now(),
+		await writeMissing(files, resource.joinPathSegment('manifest.json'), serializeCanvasDocument(documentFromShapes(shapes, {
+			documentId: id, artifactId: generateUuid(), mode: canvasModes[kind], title: shapes[0].name, createdAt: Date.now(),
 		})));
 	}
 	const tables = home.joinPathSegment('tables');
@@ -81,7 +81,7 @@ const fixtureCanvasIds = {
 };
 const fixtureTableIds = { sheet: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc05', data: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc06' };
 
-function createDesign(): readonly ArtifactCanvasShape[] {
+function createDesign(): readonly CanvasShape[] {
 	return [frame(0, 960, 560, '#f3efe7', exampleText('exampleLandingPage', 'Landing page'), [
 		text(56, 38, 600, 'STUDIO / 01', 22, '#434434', 700),
 		{ ...geometry(547, 88, 356, 394, '#dfecb5'), kind: 'rectangle' },
@@ -94,7 +94,7 @@ function createDesign(): readonly ArtifactCanvasShape[] {
 	])];
 }
 
-function createWhiteboard(): readonly ArtifactCanvasShape[] {
+function createWhiteboard(): readonly CanvasShape[] {
 	const stages = [
 		[exampleText('examplePilot', 'Pilot'), exampleText('exampleInvite', 'Invite five teammates'), '#fff0a6'],
 		[exampleText('exampleFeedback', 'Review feedback'), exampleText('exampleDiscuss', 'Discuss the pilot notes'), '#d8edc2'],
@@ -104,7 +104,7 @@ function createWhiteboard(): readonly ArtifactCanvasShape[] {
 		text(16, 22, 189, name, 22, '#33342b', 700),
 		text(16, 90, 189, body, 18, '#33342b'),
 	]));
-	const connectors = [0, 1].map((index): ArtifactCanvasShape => {
+	const connectors = [0, 1].map((index): CanvasShape => {
 		const a = { x: 0, y: 0 }, b = { x: 1, y: 0 };
 		return {
 			...geometry(255 + index * 280, 86, 60, 1, '#687461'), kind: 'path', closed: false, strokeWidth: 2,
@@ -114,7 +114,7 @@ function createWhiteboard(): readonly ArtifactCanvasShape[] {
 	return [frame(0, 860, 204, '#f8f8f3', exampleText('exampleSchedule', 'Launch schedule'), [...connectors, ...notes])];
 }
 
-function createMotion(): readonly ArtifactCanvasShape[] {
+function createMotion(): readonly CanvasShape[] {
 	return [frame(0, 660, 360, '#191e33', exampleText('exampleLaunch', 'Studio launch'), [
 		text(44, 32, 530, exampleText('exampleLaunch', 'Studio launch'), 34, '#ffffff', 600),
 		{ ...geometry(44, 245, 560, 3, '#596484'), kind: 'rectangle' },

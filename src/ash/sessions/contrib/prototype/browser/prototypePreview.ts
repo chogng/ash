@@ -1,14 +1,14 @@
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { prototypeScrollRange, type PrototypeScrollPositions } from '../../artifact/common/model/prototypeScroll.js';
+import { prototypeScrollRange, type PrototypeScrollPositions } from '../common/prototypeScroll.js';
 import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import { renderArtifactCanvasShape } from '../../artifact/browser/rendering/artifactCanvasSvgRenderer.js';
-import type { ArtifactCanvasEditorContributionContext } from '../../artifact/browser/artifactCanvasEditorBrowser.js';
-import { defaultPrototypeTransition, prototypeFrames, prototypeOwner, type PrototypeFrame, type PrototypeInteraction, type PrototypeTransition, type PrototypeTrigger } from '../../artifact/common/model/prototype.js';
-import { PrototypePlayback, samplePrototypeTransition, prototypeTransitionDuration, prototypeProgress, springProgress, type PrototypeEffect, type PrototypeSnapshot } from '../../artifact/common/model/prototypePlayback.js';
+import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
+import type { CanvasEditorContributionContext } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import { defaultPrototypeTransition, prototypeFrames, prototypeOwner, type PrototypeFrame, type PrototypeInteraction, type PrototypeTransition, type PrototypeTrigger } from '../../canvasEditor/common/model/prototype.js';
+import { PrototypePlayback, samplePrototypeTransition, prototypeTransitionDuration, prototypeProgress, springProgress, type PrototypeEffect, type PrototypeSnapshot } from '../common/prototypePlayback.js';
 import { actionLabels, triggerLabels } from './prototypeLabels.js';
 
 /** Playback input, timers and animation frames have the lifetime of one preview, never of the file. */
@@ -32,7 +32,7 @@ export class PrototypePreview extends Disposable {
 	private pointer: { id: string; sourceId: string; x: number; y: number; pointerId: number; } | undefined;
 	private suppressClick = false;
 	private pan: { id: string; pointerId: number; x: number; y: number; moved: boolean; } | undefined;
-	constructor(private readonly context: ArtifactCanvasEditorContributionContext, private readonly openExternal: (url: string) => void) {
+	constructor(private readonly context: CanvasEditorContributionContext, private readonly openExternal: (url: string) => void) {
 		super();
 		const doc = context.ownerDocument;
 		this.domNode = h(doc, 'section', { className: 'ash-prototype-preview', attributes: { role: 'region', 'aria-label': localize('sessions.design.prototype.preview', 'Prototype preview'), tabindex: '0' } });
@@ -133,12 +133,12 @@ export class PrototypePreview extends Disposable {
 		}
 		this._register(addDisposableListener(this.domNode, 'pointerleave', () => { if (this.temporary?.trigger === 'hover') { this.revert(); } }));
 		this._register(addDisposableListener(doc.defaultView!, 'blur', () => { this.pointer = undefined; this.cancelPan(); this.revert(); }));
-		this._register(context.documentController.model.onDidChange(() => { if (this.isOpen) { this.close(this.domNode.contains(this.context.ownerDocument.activeElement)); } }));
+		this._register(context.workingCopy.model.onDidChange(() => { if (this.isOpen) { this.close(this.domNode.contains(this.context.ownerDocument.activeElement)); } }));
 	}
 	public get isOpen(): boolean { return !this.domNode.hidden; }
 	public show(): void {
 		if (this.isOpen) { this.focus(); return; }
-		const shapes = this.context.documentController.model.value.shapes;
+		const shapes = this.context.workingCopy.model.value.shapes;
 		const frames = prototypeFrames(shapes);
 		if (!frames.length) { return; }
 		this.returnFocus = this.context.ownerDocument.activeElement as HTMLElement;
@@ -154,7 +154,7 @@ export class PrototypePreview extends Disposable {
 	private restart(id: string): void {
 		this.cancelPan(); this.pointer = undefined;
 		this.chain = undefined; this.failure = ''; this.firedDelays.clear(); this.pending.clear(); this.temporary = undefined; this.animating = false; this.start = id;
-		this.playback = new PrototypePlayback(this.context.documentController.model.value.shapes, id, this.context.documentController.model.value.resources, this.context.documentController.model.measureText);
+		this.playback = new PrototypePlayback(this.context.workingCopy.model.value.shapes, id, this.context.workingCopy.model.value.resources, this.context.workingCopy.model.measureText);
 		if (![...this.flow.options].some(option => option.value === id)) { const frame = this.playback.state.frame; this.flow.append(h(this.context.ownerDocument, 'option', { properties: { value: id } }, frame.name || localize('sessions.design.prototype.selectedScreen', 'Selected screen'))); }
 		this.flow.value = id;
 		this.finish();
@@ -226,8 +226,8 @@ export class PrototypePreview extends Disposable {
 		const element = this.scene.querySelector<SVGGraphicsElement>(`[data-shape-id="${this.playback?.activeFrame.id}"]`), matrix = element?.getScreenCTM?.()?.inverse();
 		return matrix ? { x: matrix.a * x + matrix.c * y, y: matrix.b * x + matrix.d * y } : { x, y };
 	}
-	private renderShape(shape: PrototypeFrame | import('../../artifact/common/model/artifactCanvasDocument.js').ArtifactCanvasShape): SVGGraphicsElement {
-		const element = renderArtifactCanvasShape(shape, undefined, this.context.documentController.getEmbeddedImageSources());
+	private renderShape(shape: PrototypeFrame | import('../../canvasEditor/common/model/canvasDocument.js').CanvasShape): SVGGraphicsElement {
+		const element = renderCanvasShape(shape, undefined, this.context.workingCopy.getEmbeddedImageSources());
 		for (const guide of element.querySelectorAll('[data-layout-guide]')) { guide.remove(); }
 		return element;
 	}
@@ -242,7 +242,7 @@ export class PrototypePreview extends Disposable {
 		this.scene.replaceChildren(this.renderShape(scene));
 		this.scene.dataset.screenId = playback.activeFrame.id;
 		this.back.enabled = playback.canBack;
-		this.status.textContent = playback.activeFrame.name || localize('sessions.design.prototype.screenNumber', 'Screen {0}', prototypeFrames(this.context.documentController.model.value.shapes).findIndex(frame => frame.id === playback.activeFrame.id) + 1);
+		this.status.textContent = playback.activeFrame.name || localize('sessions.design.prototype.screenNumber', 'Screen {0}', prototypeFrames(this.context.workingCopy.model.value.shapes).findIndex(frame => frame.id === playback.activeFrame.id) + 1);
 		if (this.failure) { this.status.textContent += ' — ' + this.failure; }
 		if (this.delayFrame !== playback.activeFrame.id) { this.delayFrame = playback.activeFrame.id; this.firedDelays.clear(); }
 		for (const frame of playback.scrollRegions) {

@@ -1,24 +1,24 @@
 import { WhiteboardPropertiesViewPane } from './whiteboardPropertiesView.js';
-import { registerArtifactCanvasProperties } from '../../artifact/browser/artifactCanvasProperties.js';
+import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
 import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { ArtifactWorkspace, registerArtifactWorkspaceMode } from '../../artifact/browser/artifactWorkspace.js';
+import { CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
-import { ArtifactCanvasMode } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
-import { getArtifactCanvasShapeEntries } from '../../artifact/common/model/hitTest.js';
+import { CanvasEditorMode } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
+import { getCanvasShapeEntries } from '../../canvasEditor/common/model/hitTest.js';
 
 const CanConnectSelection = new RawContextKey<boolean>('sessions.artifacts.whiteboard.canConnectSelection', false);
 
-class WhiteboardWorkspace extends ArtifactWorkspace {
+class WhiteboardWorkspace extends CanvasWorkspace {
 	public static registerToolbarActions(): void {
 		this.registerWorkspaceActions(ArtifactWorkspaceId.Whiteboard, [
 			{ id: 'note', title: localize2('sessions.artifacts.whiteboard.addNote', 'Add note'), run: workspace => workspace.addNote() },
 			{ id: 'connect', title: localize2('sessions.artifacts.whiteboard.connect', 'Connect selection'), precondition: CanConnectSelection.isEqualTo(true), run: workspace => workspace.connect() },
 		]);
 	}
-	protected override createModeContent(): void { this.editor.setMode(ArtifactCanvasMode.Draw); }
+	protected override createModeContent(): void { this.editor.setMode(CanvasEditorMode.Draw); }
 	private addNote(): void {
 		const index = this.document.model.value.shapes.filter(shape => shape.kind === 'group').length;
 		const note = {
@@ -31,7 +31,7 @@ class WhiteboardWorkspace extends ArtifactWorkspace {
 		this.editor.revealShape(note.children[1].id);
 	}
 	private connect(): void {
-		const selected = getArtifactCanvasShapeEntries(this.document.model.value.shapes).filter(entry => this.editor.selection.ids.has(entry.shape.id));
+		const selected = getCanvasShapeEntries(this.document.model.value.shapes).filter(entry => this.editor.selection.ids.has(entry.shape.id));
 		if (selected.length !== 2) { return; }
 		const points = selected.map(entry => ({ x: entry.world.x + entry.world.width / 2, y: entry.world.y + entry.world.height / 2 }));
 		const x = Math.min(points[0].x, points[1].x);
@@ -48,9 +48,9 @@ class WhiteboardWorkspace extends ArtifactWorkspace {
 }
 
 WhiteboardWorkspace.registerToolbarActions();
-registerArtifactCanvasProperties(WhiteboardPropertiesViewPane);
+registerCanvasProperties(WhiteboardPropertiesViewPane);
 
-registerArtifactWorkspaceMode({
+registerCanvasWorkspace({
 	id: ArtifactWorkspaceId.Whiteboard,
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Whiteboard),
 	description: localize('sessions.artifacts.whiteboard.description', 'Sketch ideas, arrange notes and connect your thinking.'),

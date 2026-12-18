@@ -304,7 +304,7 @@ Agent Window 与 IDE 共用通知组件的结构和交互。窗口专属的 toas
 
 Design 画布与工具菜单使用 `ash-canvas-editor-menu`。普通主题以 `sessions.design.chromeBackground`（默认 `#181818`）和 `sessions.design.chromeForeground` 配色，高对比度保留可读文字和轮廓。共享浮层容器通过该专属标识识别归属，其他菜单不复用其标识或颜色。
 
-实现入口：[artifactEditorWidget.ts](contrib/artifact/browser/widget/artifactEditorWidget.ts)、[artifactToolbar.ts](contrib/artifact/browser/widget/artifactToolbar.ts)、[artifactToolbar.css](contrib/artifact/browser/widget/artifactToolbar.css)。
+实现入口：[canvasEditorWidget.ts](contrib/canvasEditor/browser/widget/canvasEditorWidget.ts)、[artifactToolbar.ts](contrib/artifact/browser/widget/artifactToolbar.ts)、[artifactToolbar.css](contrib/artifact/browser/widget/artifactToolbar.css)。
 
 ### 键帽与快捷键提示
 

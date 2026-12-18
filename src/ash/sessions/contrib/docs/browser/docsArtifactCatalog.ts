@@ -104,7 +104,7 @@ registerArtifactCatalogSource(accessor => {
 					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});
 			}
-			return cards.map(card => ({ ...card, createPreview }));
+			return cards.map(card => ({ ...card, watchPreviewResource: true, createPreview }));
 		}),
 	};
 });

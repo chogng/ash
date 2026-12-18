@@ -300,10 +300,11 @@ function sourceName(file: string): string {
 }
 
 
-test('Design editor stays within its Sessions contribution and keeps document code independent from the page', () => {
-	const designRoot = join(sourceRoot, 'sessions/contrib/artifact');
+test('The canvas editor keeps document code independent from the page', () => {
+	const editorRoot = join(sourceRoot, 'sessions/contrib/canvasEditor');
+	const widgets = join(sourceRoot, 'sessions/contrib/artifact/browser/widget');
 	const canvasRoot = join(sourceRoot, 'sessions/contrib/canvas');
-	const commonRoot = join(designRoot, 'common');
+	const commonRoot = join(editorRoot, 'common');
 	const coreRoot = join(commonRoot, 'core');
 	const violations: string[] = [];
 	for (const file of productionTypeScriptFiles(commonRoot)) {
@@ -311,26 +312,26 @@ test('Design editor stays within its Sessions contribution and keeps document co
 			if (target.includes(`${sep}browser${sep}`) || target.startsWith(join(sourceRoot, 'workbench')) || target.startsWith(join(sourceRoot, 'editor'))) {
 				violations.push(`${sourceName(file)} -> ${sourceName(target)}`);
 			}
-			if (file.startsWith(`${coreRoot}${sep}`) && target.startsWith(designRoot) && !target.startsWith(`${coreRoot}${sep}`)) {
+			if (file.startsWith(`${coreRoot}${sep}`) && target.startsWith(editorRoot) && !target.startsWith(`${coreRoot}${sep}`)) {
 				violations.push(`${sourceName(file)} -> ${sourceName(target)}`);
 			}
 		}
 	}
-	const widget = join(designRoot, 'browser/widget/artifactEditorWidget.ts');
+	const widget = join(editorRoot, 'browser/widget/canvasEditorWidget.ts');
 	for (const target of localImports(widget)) {
-		if (target.startsWith(join(sourceRoot, 'sessions')) && !target.startsWith(`${designRoot}${sep}`) && !target.startsWith(`${canvasRoot}${sep}`)) {
+		if (target.startsWith(join(sourceRoot, 'sessions')) && !target.startsWith(`${editorRoot}${sep}`) && !target.startsWith(`${canvasRoot}${sep}`) && !target.startsWith(`${widgets}${sep}`)) {
 			violations.push(`${sourceName(widget)} -> ${sourceName(target)}`);
 		}
 	}
 	const sharedBrowserFiles = [
-		...productionTypeScriptFiles(join(designRoot, 'browser/widget')),
-		...productionTypeScriptFiles(join(designRoot, 'browser/controller')),
-		join(designRoot, 'browser/view/artifactCanvasView.ts'),
-		join(designRoot, 'browser/artifactCanvasEditorBrowser.ts'),
+		...productionTypeScriptFiles(join(editorRoot, 'browser/widget')),
+		...productionTypeScriptFiles(join(editorRoot, 'browser/controller')),
+		join(editorRoot, 'browser/view/canvasEditorView.ts'),
+		join(editorRoot, 'browser/canvasEditorBrowser.ts'),
 	];
 	for (const file of sharedBrowserFiles) {
 		for (const target of localImports(file)) {
-			if (target === join(designRoot, 'browser/artifactCanvasEditorContributions.ts')) {
+			if (target === join(editorRoot, 'browser/canvasEditorExtensions.ts')) {
 				violations.push(`${sourceName(file)} -> ${sourceName(target)}`);
 			}
 		}
@@ -355,15 +356,32 @@ test('Shared canvas does not depend on Artifacts modes or Sessions composition',
 });
 
 
+test('The Artifacts catalog, documents and tables are independent of the canvas', () => {
+	const contributions = join(sourceRoot, 'sessions/contrib');
+	const canvas = ['canvas', 'canvasEditor'].map(name => join(contributions, name) + sep);
+	const violations: string[] = [];
+	for (const name of ['artifact', 'artifactProjects', 'docs', 'table', 'sheets', 'data']) {
+		for (const file of productionTypeScriptFiles(join(contributions, name))) {
+			for (const target of localImports(file)) {
+				if (canvas.some(root => target.startsWith(root))) violations.push(sourceName(file) + ' -> ' + sourceName(target));
+			}
+		}
+	}
+	assert.deepEqual(violations, []);
+});
+
 test("Artifacts host consumes mode contracts and modes do not import each other's implementations", () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
-	const root = join(contributions, 'artifact');
-	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'brand', 'sites', 'prototype'];
+	const shared = ['artifact', 'canvasEditor', 'table'].map(name => join(contributions, name));
+	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'brand', 'sites', 'prototype', 'artifactProjects'];
 	const roots = modes.map(mode => join(contributions, mode));
 	const violations: string[] = [];
-	for (const file of productionTypeScriptFiles(root)) {
-		for (const target of localImports(file)) {
-			if (roots.some(modeRoot => target.startsWith(modeRoot + sep))) violations.push(sourceName(file) + ' -> ' + sourceName(target));
+	for (const root of shared) {
+		const forbidden = [...roots, ...shared.filter(other => other !== root && other !== shared[0])];
+		for (const file of productionTypeScriptFiles(root)) {
+			for (const target of localImports(file)) {
+				if (forbidden.some(other => target.startsWith(other + sep))) violations.push(sourceName(file) + ' -> ' + sourceName(target));
+			}
 		}
 	}
 	for (const modeRoot of roots) {

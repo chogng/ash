@@ -4,14 +4,14 @@ import { localize, localize2 } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { ArtifactWorkspace } from '../../artifact/browser/artifactWorkspace.js';
+import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
-import { ArtifactCanvasMode } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
+import { CanvasEditorMode } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
 import { generateDesignCode } from './code/designCodeGenerator.js';
-import { IArtifactCanvasEditorService } from '../../artifact/browser/artifactCanvasEditorService.js';
+import { ICanvasEditorService } from '../../canvasEditor/browser/canvasEditorService.js';
 
 /** Visual editing, generated source and HTML preview share the same Design document. */
-export class DesignWorkspace extends ArtifactWorkspace {
+export class DesignWorkspace extends CanvasWorkspace {
 	private previewDomNode!: HTMLIFrameElement;
 	private visible = false;
 	private previewVisible = false;
@@ -21,7 +21,7 @@ export class DesignWorkspace extends ArtifactWorkspace {
 		mode: ArtifactWorkspaceId,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@IArtifactCanvasEditorService editors: IArtifactCanvasEditorService,
+		@ICanvasEditorService editors: ICanvasEditorService,
 		@ICommandService private readonly commandService: ICommandService,
 	) { super(ownerDocument, mode, instantiation, contextKeys, editors); }
 
@@ -46,7 +46,7 @@ export class DesignWorkspace extends ArtifactWorkspace {
 	private togglePreview(): void {
 		this.previewVisible = !this.previewVisible;
 		this.previewDomNode.hidden = !this.previewVisible;
-		this.editor.setMode(this.previewVisible ? ArtifactCanvasMode.Code : ArtifactCanvasMode.Design);
+		this.editor.setMode(this.previewVisible ? CanvasEditorMode.Code : CanvasEditorMode.Design);
 		this.refreshPreview();
 	}
 

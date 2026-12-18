@@ -1,5 +1,5 @@
-import type { ArtifactEditorWidget } from '../../artifact/browser/widget/artifactEditorWidget.js';
-import { CanvasPropertiesViewPane } from '../../artifact/browser/canvasPropertiesView.js';
+import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
+import { CanvasPropertiesViewPane } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
 
 export class SlidesPropertiesViewPane extends CanvasPropertiesViewPane {
@@ -8,7 +8,7 @@ export class SlidesPropertiesViewPane extends CanvasPropertiesViewPane {
 		title: 'Slide properties', localizationKey: { bundle: 'ash', key: 'sessions.artifacts.slides.properties' },
 	} as const;
 
-	protected override renderProperties(editor: ArtifactEditorWidget): void {
+	protected override renderProperties(editor: CanvasEditorWidget): void {
 		const { properties } = editor;
 		properties.domNode.append(properties.page, ...properties.shapeSections, properties.getExportSection());
 	}

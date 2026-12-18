@@ -1,3 +1,4 @@
+import '../../../contrib/design/browser/code/designCode.contribution.js';
 import { registerTestComponentServices } from '../../../../workbench/test/common/testEditorServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import '../../../../base/browser/ui/styles.css';
@@ -24,8 +25,8 @@ import { ArtifactToolbar } from '../../../contrib/artifact/browser/widget/artifa
 import { ArtifactContextMenu } from '../../../contrib/artifact/browser/widget/artifactContextMenu.js';
 import { ArtifactKindContext } from '../../../common/contextkeys.js';
 import { Menus } from '../../../browser/menus.js';
-import { ArtifactEditorActions } from '../../../contrib/artifact/browser/artifactEditorActions.js';
-import { ArtifactCanvasMode, ArtifactCanvasTool } from '../../../contrib/artifact/common/config/artifactCanvasEditorConfiguration.js';
+import { CanvasEditorActions } from '../../../contrib/canvasEditor/browser/canvasEditorActions.js';
+import { CanvasEditorMode, CanvasTool } from '../../../contrib/canvasEditor/common/config/canvasEditorConfiguration.js';
 
 declare global {
 	interface Window {
@@ -61,17 +62,17 @@ services.registerInstance(IKeybindingService, {
 	resolveUserBinding: () => undefined, lookupKeybindings: () => [], lookupKeybinding: () => undefined,
 });
 services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
-let tool = ArtifactCanvasTool.Select;
-let mode = ArtifactCanvasMode.Design;
+let tool = CanvasTool.Select;
+let mode = CanvasEditorMode.Design;
 let busy = false;
 const update = (): void => {
 	const actions = editorActions.update(tool, mode, busy);
 	if (actions) { tools.setActions(actions.tools); modes.setActions(actions.modes); }
 	document.querySelector('output')!.textContent = `${tool}/${mode}`;
 };
-const editorActions = new ArtifactEditorActions(
-	(selected: ArtifactCanvasTool) => { tool = selected; update(); },
-	(selected: ArtifactCanvasMode) => { mode = selected; update(); },
+const editorActions = new CanvasEditorActions(
+	(selected: CanvasTool) => { tool = selected; update(); },
+	(selected: CanvasEditorMode) => { mode = selected; update(); },
 	() => { },
 );
 const widget = resources.add(services.createInstance(ArtifactToolbar, document, query.has('document') ? {} : { appearance: 'canvas' }));
@@ -113,7 +114,7 @@ document.querySelector('main')!.append(widget.domNode);
 update();
 window.ashArtifactEditorToolbarFixture = {
 	setBusy(value) { busy = value; update(); },
-	setCodeMode(value) { mode = value ? ArtifactCanvasMode.Code : ArtifactCanvasMode.Design; update(); },
+	setCodeMode(value) { mode = value ? CanvasEditorMode.Code : CanvasEditorMode.Design; update(); },
 	setKind(value) { kind.set(value); },
 	hideMenu() { contextMenu.hide(); },
 	dispose() { resources.dispose(); },

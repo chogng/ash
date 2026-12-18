@@ -68,7 +68,7 @@ export class ArtifactCatalog extends Disposable {
 			if (existing) return existing;
 			const template = await card.createPreview?.(owner, signal);
 			if (!template || canceled()) return undefined;
-			if (card.kind === 'docs' && card.resource && !this.watches.has(key)) {
+			if (card.watchPreviewResource && card.resource && !this.watches.has(key)) {
 				try {
 					this.watches.set(key, this.files.watch(card.resource));
 				} catch {

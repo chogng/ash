@@ -1,6 +1,6 @@
 import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
 import { DataPropertiesViewPane } from './dataPropertiesView.js';
-import { registerArtifactTableCatalog } from '../../artifact/browser/artifactTableCatalog.js';
+import { registerArtifactTableCatalog } from '../../table/browser/artifactTableCatalog.js';
 
 registerArtifactProperties(DataPropertiesViewPane);
 

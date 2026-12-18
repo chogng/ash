@@ -1,6 +1,6 @@
-import type { IArtifactCanvasModeProperties } from '../../artifact/browser/artifactCanvasEditorBrowser.js';
-import type { ArtifactEditorWidget } from '../../artifact/browser/widget/artifactEditorWidget.js';
-import { CanvasPropertiesViewPane } from '../../artifact/browser/canvasPropertiesView.js';
+import type { ICanvasModeProperties } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
+import { CanvasPropertiesViewPane } from '../../canvasEditor/browser/canvasPropertiesView.js';
 
 export class MotionPropertiesViewPane extends CanvasPropertiesViewPane {
 	public static readonly properties = {
@@ -8,12 +8,12 @@ export class MotionPropertiesViewPane extends CanvasPropertiesViewPane {
 		title: 'Motion properties', localizationKey: { bundle: 'ash', key: 'sessions.artifacts.motion.properties' },
 	} as const;
 
-	protected override renderProperties(editor: ArtifactEditorWidget): void {
+	protected override renderProperties(editor: CanvasEditorWidget): void {
 		const { properties } = editor;
 		properties.domNode.append(properties.page, ...properties.shapeSections, properties.getExportSection());
 	}
 
-	protected override getModeProperties(editor: ArtifactEditorWidget): IArtifactCanvasModeProperties | undefined {
-		return editor.activeMotion;
+	protected override getModeProperties(editor: CanvasEditorWidget): ICanvasModeProperties | undefined {
+		return editor.modeProperties;
 	}
 }

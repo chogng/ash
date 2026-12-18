@@ -1,3 +1,6 @@
+import '../../contrib/docs/browser/docsDrafts.js';
+import '../../contrib/canvasEditor/browser/canvasDrafts.js';
+import '../../contrib/table/browser/tableDrafts.js';
 import { constObservable } from '../../../base/common/observable.js';
 import { quickInputServiceTestControls } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { QuickInputType, QuickInputHideReason, type IQuickInput, type IQuickInputHideEvent, type IQuickPickDidAcceptEvent } from '../../../platform/quickinput/common/quickInput.js';
@@ -15,9 +18,9 @@ import '../../browser/actions/sessionsChatActions.js';
 import '../../contrib/sessions/browser/sessionDetailsAction.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { NEW_SESSION_ACTION_ID } from '../../../workbench/contrib/sessions/common/chatConstants.js';
-import { IArtifactCanvasEditorService } from '../../contrib/artifact/browser/artifactCanvasEditorService.js';
+import { ICanvasEditorService } from '../../contrib/canvasEditor/browser/canvasEditorService.js';
 import { createArtifactSession, prepareChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';
-import { IArtifactTableService } from '../../contrib/artifact/common/artifactTableService.js';
+import { IArtifactTableService } from '../../contrib/table/common/artifactTableService.js';
 import { openArtifactCommands } from '../../contrib/artifact/common/artifactWorkspace.js';
 import { readArtifactSessionBindings } from '../../common/artifactSessionBinding.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
@@ -158,14 +161,14 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 		async create(kind: string) { calls.push(kind); return {}; },
 		resource: () => resource,
 	} as unknown as IArtifactTableService);
-	services.registerInstance(IArtifactCanvasEditorService, {
+	services.registerInstance(ICanvasEditorService, {
 		createArtifactDocument(kind: string) {
 			return {
 				resource, model: { value: { documentId: 'canvas-id' } },
 				async flushAutoSave() { calls.push(kind); return true; },
 			};
 		},
-	} as unknown as IArtifactCanvasEditorService);
+	} as unknown as ICanvasEditorService);
 	services.registerInstance(ISessionsManagementService, {
 		setUntitledSessionCreationKind(id: string, selected: string) {
 			assert.equal(id, 'draft');

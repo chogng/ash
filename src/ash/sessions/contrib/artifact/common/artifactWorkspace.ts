@@ -56,15 +56,6 @@ export function artifactPropertiesContainerId(kind: ArtifactPropertiesKind): str
 	return `workbench.sessions.auxiliaryBar.${kind}Properties`;
 }
 
-export const artifactCanvasModes = {
-	slides: ArtifactWorkspaceId.Slides,
-	design: ArtifactWorkspaceId.Design,
-	whiteboard: ArtifactWorkspaceId.Whiteboard,
-	motion: ArtifactWorkspaceId.Design,
-} as const;
-
-export type ArtifactCanvasKind = keyof typeof artifactCanvasModes;
-
 export function getArtifactWorkspaceTitle(mode: ArtifactWorkspaceId): string {
 	switch (mode) {
 		case ArtifactWorkspaceId.Design: return localize('sessions.artifacts.design.title', 'Design');

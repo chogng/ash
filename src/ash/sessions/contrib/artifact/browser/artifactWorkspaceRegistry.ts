@@ -7,7 +7,7 @@ import type { IObservable } from '../../../../base/common/observable.js';
 import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-import type { ArtifactCanvasDocumentController } from './artifactCanvasDocumentController.js';
+import type { IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import type { ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
 import { localize2 } from '../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -33,13 +33,23 @@ export interface IArtifactWorkspace extends IDisposable {
 	getAccessibleContent(): string;
 }
 
+export interface IArtifactWorkspaceDocument {
+	readonly name: string;
+	readonly mode: ArtifactWorkspaceId;
+	readonly workspaceKey?: string;
+	confirmDiscard(): Promise<boolean>;
+}
+
 export interface ArtifactWorkspaceContribution {
 	readonly id: ArtifactWorkspaceId;
 	readonly title: string;
 	readonly description: string;
 	readonly icon: Icon;
 	readonly help: string;
-	mount(instantiation: IInstantiationService, container: HTMLElement, document?: ArtifactCanvasDocumentController): IArtifactWorkspace;
+	readonly resourceKinds?: readonly string[];
+	open(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions): Promise<void>;
+	resolve(services: IInstantiationService, resource: URI): Promise<IArtifactWorkspaceDocument | undefined>;
+	mount(instantiation: IInstantiationService, container: HTMLElement, document: IArtifactWorkspaceDocument): IArtifactWorkspace;
 }
 
 export interface ArtifactCard {
@@ -48,6 +58,8 @@ export interface ArtifactCard {
 	readonly detail: string;
 	/** Build a read-only cover only when the card is visible in the grid. */
 	readonly createPreview?: (owner: Document, signal: AbortSignal) => Element | undefined | Promise<Element | undefined>;
+	/** File-backed covers need a watch while the preview is cached. */
+	readonly watchPreviewResource?: boolean;
 	/** Only visible covers subscribe to edits that don't affect catalog metadata. */
 	readonly previewVersion?: IObservable<string | number>;
 	/** Ownership relative to the current user. Missing ownership stays unknown. */
@@ -58,13 +70,15 @@ export interface ArtifactCard {
 	readonly modifiedAt?: number;
 	readonly workspaceKey?: string;
 	readonly artifactResource?: string;
-	readonly taskCommand?: { readonly id: string; readonly args: readonly unknown[]; };
+	readonly showDetailWithDate?: boolean;
+	readonly contextActions?: readonly { readonly id: string; readonly label: string; readonly icon: Icon; readonly args: readonly unknown[]; }[];
 	readonly command: { readonly id: string; readonly args: readonly unknown[]; };
 }
 
 export interface ArtifactCatalogSource {
-	readonly projectCatalog?: boolean;
+	readonly filterKind?: ArtifactCard['kind'];
 	readonly cards: IObservable<readonly ArtifactCard[]>;
+	readonly activeWorkspaceKey?: IObservable<string | undefined>;
 	readonly isRestoring?: IObservable<boolean>;
 	readonly error?: IObservable<string | undefined>;
 }
@@ -84,6 +98,12 @@ const artifactWorkspaces = new Map<ArtifactWorkspaceId, ArtifactWorkspaceContrib
 
 export function getArtifactWorkspace(mode: string): ArtifactWorkspaceContribution | undefined {
 	return artifactWorkspaces.get(mode as ArtifactWorkspaceId);
+}
+
+export async function resolveArtifactWorkspaceDocument(services: IInstantiationService, resource: URI): Promise<IArtifactWorkspaceDocument | undefined> {
+	const kind = resource.path.split('/')[1];
+	const workspace = getArtifactWorkspace(kind) ?? [...artifactWorkspaces.values()].find(entry => entry.resourceKinds?.includes(kind));
+	return workspace?.resolve(services, resource);
 }
 
 export function registerArtifactWorkspace(contribution: ArtifactWorkspaceContribution): void {

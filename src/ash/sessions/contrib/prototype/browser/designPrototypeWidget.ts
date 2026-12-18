@@ -1,5 +1,8 @@
+import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
+import { CanvasEditorMode } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
+import { PrototypeCommands } from '../common/prototypeCommands.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { prototypePath, prototypeScrollRange, prototypeScrollTargets } from '../../artifact/common/model/prototypeScroll.js';
+import { prototypePath, prototypeScrollRange, prototypeScrollTargets } from '../common/prototypeScroll.js';
 import './prototype.css';
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
@@ -9,24 +12,33 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { localize } from '../../../../nls.js';
-import type { ArtifactCanvasEditorContributionContext, IArtifactCanvasPrototypeContribution } from '../../artifact/browser/artifactCanvasEditorBrowser.js';
+import type { CanvasEditorContributionContext, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
-import { flattenArtifactCanvasShapes, type ArtifactCanvasShape } from '../../artifact/common/model/artifactCanvasDocument.js';
-import { getArtifactCanvasLibraryShapes, getArtifactCanvasResourceCatalog } from '../../artifact/common/model/artifactCanvasResources.js';
-import { defaultPrototypeSpring, defaultPrototypeTransition, flattenPrototypeActions, prototypeVariants, isPrototypeUrl, prototypeFrames, prototypeOwner, type PrototypeInteraction, type PrototypeStep } from '../../artifact/common/model/prototype.js';
-import { parsePrototypeExpression, formatPrototypeExpression, prototypeExpressionType, type PrototypeExpression } from '../../artifact/common/model/prototypeExpression.js';
-import { springProgress, prototypeTransitionDuration } from '../../artifact/common/model/prototypePlayback.js';
+import { flattenCanvasShapes, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { getCanvasLibraryShapes, getCanvasResourceCatalog } from '../../canvasEditor/common/model/canvasResources.js';
+import { defaultPrototypeSpring, defaultPrototypeTransition, flattenPrototypeActions, prototypeVariants, isPrototypeUrl, prototypeFrames, prototypeOwner, type PrototypeInteraction, type PrototypeStep } from '../../canvasEditor/common/model/prototype.js';
+import { parsePrototypeExpression, formatPrototypeExpression } from '../common/prototypeExpression.js';
+import { prototypeExpressionType, type PrototypeExpression } from '../../canvasEditor/common/model/prototypeExpression.js';
+import { springProgress, prototypeTransitionDuration } from '../common/prototypePlayback.js';
 import { PrototypeConnections } from './prototypeConnections.js';
 import { PrototypePreview } from './prototypePreview.js';
 import { actionLabels, transitionLabels, triggerLabels } from './prototypeLabels.js';
 
 /** Authoring UI stores only choices and focus. Settings are written through PrototypeCommands. */
-export class DesignPrototypeWidget extends Disposable implements IArtifactCanvasPrototypeContribution {
+export class DesignPrototypeWidget extends Disposable implements ICanvasEditorContribution {
+	public static readonly ID = 'canvas.prototype';
+	public static get(editor: CanvasEditorWidget): DesignPrototypeWidget | undefined {
+		return editor.getContribution<DesignPrototypeWidget>(this.ID);
+	}
 	public readonly domNode: HTMLDetailsElement;
+	public get overlay(): HTMLElement { return this.previewDomNode; }
+	public get propertySection(): HTMLElement { return this.domNode; }
+	public afterRender(scale: number): void { this.update(scale, this.context.getMode() === CanvasEditorMode.Design); }
 	public readonly previewDomNode: HTMLElement;
 	private readonly fields: HTMLElement;
 	private parent: HTMLElement | undefined;
 	private readonly controls = this._register(new DisposableStore());
+	private readonly commands: PrototypeCommands;
 	private readonly connections: PrototypeConnections;
 	private readonly preview: PrototypePreview;
 	private revision = '';
@@ -34,13 +46,14 @@ export class DesignPrototypeWidget extends Disposable implements IArtifactCanvas
 	private showConnections = false;
 	private scale = 1;
 	private active = true;
-	constructor(private readonly context: ArtifactCanvasEditorContributionContext, @IOpenerService opener: IOpenerService) {
+	constructor(private readonly context: CanvasEditorContributionContext, @IOpenerService opener: IOpenerService) {
 		super();
+		this.commands = new PrototypeCommands(context.workingCopy.model);
 		this.fields = h(context.ownerDocument, 'div', { className: 'ash-prototype-fields' });
 		this.domNode = h(context.ownerDocument, 'details', { className: 'ash-design-property-section ash-prototype-properties' }, h(context.ownerDocument, 'summary', {}, localize('sessions.design.prototype.title', 'Prototype'), h(context.ownerDocument, 'span', { className: 'ash-design-property-disclosure', attributes: { 'aria-hidden': 'true' } })), this.fields);
-		this.domNode.open = context.documentController.mode === ArtifactWorkspaceId.Prototype;
+		this.domNode.open = context.workingCopy.mode === ArtifactWorkspaceId.Prototype;
 		this.showConnections = this.domNode.open;
-		this.connections = this._register(new PrototypeConnections(context, interactionId => { if (interactionId) { this.interactionId = interactionId; } this.domNode.open = true; this.update(this.scale, this.active, true); this.fields.querySelector<HTMLElement>('select')?.focus(); }));
+		this.connections = this._register(new PrototypeConnections(context, this.commands, interactionId => { if (interactionId) { this.interactionId = interactionId; } this.domNode.open = true; this.update(this.scale, this.active, true); this.fields.querySelector<HTMLElement>('select')?.focus(); }));
 		this.preview = this._register(new PrototypePreview(context, url => { void opener.open(URI.parse(url), { openExternal: true, allowCommands: false }).catch(error => status(String(error))); }));
 		this.previewDomNode = this.preview.domNode;
 		this._register(addDisposableListener(this.domNode, 'toggle', () => { if (this.domNode.open) { this.showConnections = true; this.update(this.scale, this.active, true); } }));
@@ -48,56 +61,56 @@ export class DesignPrototypeWidget extends Disposable implements IArtifactCanvas
 	public update(scale: number, active: boolean, force = false): void {
 		this.scale = scale; this.active = active;
 		if (!active && this.preview.isOpen) { this.preview.close(); }
-		this.connections.update(scale, active && this.showConnections && !this.context.documentController.isBusy);
-		const revision = `${this.context.documentController.model.version}:${[...this.context.selection.ids].join(',')}:${this.context.documentController.isBusy}`;
+		this.connections.update(scale, active && this.showConnections && !this.context.workingCopy.isBusy);
+		const revision = `${this.context.workingCopy.model.version}:${[...this.context.selection.ids].join(',')}:${this.context.workingCopy.isBusy}`;
 		if (!force && this.revision === revision) { return; }
 		this.revision = revision;
 		const focused = this.context.ownerDocument.activeElement as HTMLElement | null;
 		const focusKey = this.domNode.contains(focused) ? focused?.dataset.prototypeControl : undefined;
 		this.controls.clear(); this.parent = undefined; this.fields.replaceChildren();
-		const doc = this.context.documentController.model.value;
+		const doc = this.context.workingCopy.model.value;
 		const frames = prototypeFrames(doc.shapes);
 		const selected = this.context.selection.ids;
-		const shape = selected.size === 1 ? flattenArtifactCanvasShapes(doc.shapes).find(shape => selected.has(shape.id)) : undefined;
+		const shape = selected.size === 1 ? flattenCanvasShapes(doc.shapes).find(shape => selected.has(shape.id)) : undefined;
 		this.button('preview', localize('sessions.design.prototype.preview', 'Prototype preview'), () => this.showPreview(), !!frames.length);
 		this.check('connections', localize('sessions.design.prototype.connections', 'Show connections'), this.showConnections, value => { this.showConnections = value; this.connections.update(this.scale, this.active && value); });
 		if (shape && frames.some(frame => frame.id === shape.id)) {
-			this.check('startingPoint', localize('sessions.design.prototype.startingPoint', 'Flow starting point'), !!shape.flowStart, value => this.context.commands.prototype.setFlow(shape.id, value ? localize('sessions.design.prototype.defaultFlow', 'Flow 1') : undefined));
-			if (shape.flowStart) { this.input('flowName', localize('sessions.design.prototype.flowName', 'Flow name'), shape.flowStart, value => this.context.commands.prototype.setFlow(shape.id, value)); }
+			this.check('startingPoint', localize('sessions.design.prototype.startingPoint', 'Flow starting point'), !!shape.flowStart, value => this.commands.setFlow(shape.id, value ? localize('sessions.design.prototype.defaultFlow', 'Flow 1') : undefined));
+			if (shape.flowStart) { this.input('flowName', localize('sessions.design.prototype.flowName', 'Flow name'), shape.flowStart, value => this.commands.setFlow(shape.id, value)); }
 		}
 		if (!shape) { this.fields.append(h(this.context.ownerDocument, 'p', {}, localize('sessions.design.prototype.selectHotspot', 'Select a layer to add an interaction. Drag its connection handle to a destination screen, or use the fields below.'))); return; }
 		this.renderScroll(shape);
-		const variants = prototypeVariants([...doc.shapes, ...getArtifactCanvasLibraryShapes(doc.resources)], shape.id);
+		const variants = prototypeVariants([...doc.shapes, ...getCanvasLibraryShapes(doc.resources)], shape.id);
 		this.button('add', localize('sessions.design.prototype.add', 'Add interaction'), () => {
 			const owner = prototypeOwner(doc.shapes, shape.id);
 			const destination = (owner ? frames.find(frame => frame.id !== owner.id) : undefined) ?? variants[0];
-			if (destination) { this.context.commands.prototype.connect(new Set([shape.id]), destination.id); }
-			else { this.context.commands.prototype.setInteractions(shape.id, [...shape.interactions ?? [], { id: generateUuid(), trigger: 'click', actions: [{ action: 'back', transition: defaultPrototypeTransition }] }]); }
-			this.interactionId = flattenArtifactCanvasShapes(this.context.documentController.model.value.shapes).find(item => item.id === shape.id)?.interactions?.at(-1)?.id ?? ''; this.update(this.scale, this.active, true);
+			if (destination) { this.commands.connect(new Set([shape.id]), destination.id); }
+			else { this.commands.setInteractions(shape.id, [...shape.interactions ?? [], { id: generateUuid(), trigger: 'click', actions: [{ action: 'back', transition: defaultPrototypeTransition }] }]); }
+			this.interactionId = flattenCanvasShapes(this.context.workingCopy.model.value.shapes).find(item => item.id === shape.id)?.interactions?.at(-1)?.id ?? ''; this.update(this.scale, this.active, true);
 		}, (shape.interactions?.length ?? 0) < 100);
 		const interactions = shape.interactions ?? [];
 		const interaction = interactions.find(item => item.id === this.interactionId) ?? interactions[0];
 		if (interaction) {
 			this.interactionId = interaction.id;
-			const edit = (changes: Partial<PrototypeInteraction>): void => this.context.commands.prototype.setInteractions(shape.id, interactions.map(item => item.id === interaction.id ? { ...item, ...changes } : item));
+			const edit = (changes: Partial<PrototypeInteraction>): void => this.commands.setInteractions(shape.id, interactions.map(item => item.id === interaction.id ? { ...item, ...changes } : item));
 			this.select('interaction', localize('sessions.design.prototype.interaction', 'Interaction'), interaction.id, interactions.map((item, index) => [item.id, `${index + 1}. ${triggerLabels()[item.trigger]} · ${item.actions.map(action => actionLabels()[action.action]).join(' → ')}`]), value => { this.interactionId = value; this.update(this.scale, this.active, true); });
 			this.select('trigger', localize('sessions.design.prototype.trigger', 'Trigger'), interaction.trigger, Object.entries(triggerLabels()), value => edit({ trigger: value as PrototypeInteraction['trigger'], ...(value === 'delay' ? { delay: interaction.delay ?? 800 } : {}), ...(value === 'key' ? { key: interaction.key ?? 'Enter' } : {}) }));
 			if (interaction.trigger === 'delay') { this.number('delay', localize('sessions.design.prototype.delayMs', 'Delay (ms)'), interaction.delay ?? 800, 1, 60000, value => edit({ delay: value })); }
 			if (interaction.trigger === 'key') { this.input('key', localize('sessions.design.prototype.keyName', 'Key'), interaction.key ?? 'Enter', value => { if (value && value.length <= 64) { edit({ key: value }); } }); }
 			this.renderActions(interaction.actions, actions => edit({ actions }), shape.id, 'actions', 0);
-			this.button('remove', localize('sessions.design.prototype.remove', 'Remove interaction'), () => this.context.commands.prototype.setInteractions(shape.id, interactions.filter(item => item.id !== interaction.id)));
+			this.button('remove', localize('sessions.design.prototype.remove', 'Remove interaction'), () => this.commands.setInteractions(shape.id, interactions.filter(item => item.id !== interaction.id)));
 		}
 		if (focusKey) { this.fields.querySelector<HTMLElement>(`[data-prototype-control="${focusKey}"]`)?.focus(); }
 	}
 	private createAction(type: PrototypeStep['action'], shapeId: string): PrototypeStep {
-		const doc = this.context.documentController.model.value;
-		const catalog = getArtifactCanvasResourceCatalog(doc.resources);
+		const doc = this.context.workingCopy.model.value;
+		const catalog = getCanvasResourceCatalog(doc.resources);
 		const variable = catalog.variables[0];
 		return {
 			action: type, transition: defaultPrototypeTransition,
 			...(['navigate', 'overlay', 'swap'].includes(type) ? { destination: prototypeFrames(doc.shapes)[0]?.id } : {}),
 			...(type === 'scrollTo' ? { destination: prototypeScrollTargets(doc.shapes, shapeId)[0]?.id } : {}),
-			...(type === 'changeTo' ? { destination: prototypeVariants([...doc.shapes, ...getArtifactCanvasLibraryShapes(doc.resources)], shapeId)[0]?.id } : {}),
+			...(type === 'changeTo' ? { destination: prototypeVariants([...doc.shapes, ...getCanvasLibraryShapes(doc.resources)], shapeId)[0]?.id } : {}),
 			...(type === 'url' ? { url: '' } : {}),
 			...(type === 'setVariable' ? { variableId: variable.id, value: { kind: 'literal', value: variable.type === 'number' ? 0 : variable.type === 'boolean' ? false : variable.type === 'color' ? '#000000' : '' } as const } : {}),
 			...(type === 'setMode' ? { collectionId: catalog.collections[0].id, modeId: catalog.collections[0].defaultMode } : {}),
@@ -106,9 +119,9 @@ export class DesignPrototypeWidget extends Disposable implements IArtifactCanvas
 	}
 	private renderActions(actions: readonly PrototypeStep[], change: (actions: readonly PrototypeStep[]) => void, shapeId: string, prefix: string, depth: number): void {
 		const parent = this.parent;
-		const doc = this.context.documentController.model.value;
-		const frames = prototypeFrames(doc.shapes), variants = prototypeVariants([...doc.shapes, ...getArtifactCanvasLibraryShapes(doc.resources)], shapeId);
-		const { variables, collections } = getArtifactCanvasResourceCatalog(doc.resources);
+		const doc = this.context.workingCopy.model.value;
+		const frames = prototypeFrames(doc.shapes), variants = prototypeVariants([...doc.shapes, ...getCanvasLibraryShapes(doc.resources)], shapeId);
+		const { variables, collections } = getCanvasResourceCatalog(doc.resources);
 		for (const [index, action] of actions.entries()) {
 			const path = `${prefix}.${index}`;
 			const group = h(this.context.ownerDocument, 'fieldset', { className: 'ash-prototype-action', attributes: { 'data-prototype-action': path } }, h(this.context.ownerDocument, 'legend', {}, localize('sessions.design.prototype.actionNumber', '{0}. {1}', index + 1, actionLabels()[action.action])));
@@ -172,14 +185,14 @@ export class DesignPrototypeWidget extends Disposable implements IArtifactCanvas
 			this.parent = parent;
 		}
 		this.parent = parent;
-		const total = flattenArtifactCanvasShapes(doc.shapes).find(shape => shape.id === shapeId)?.interactions?.find(item => item.id === this.interactionId)?.actions ?? [];
+		const total = flattenCanvasShapes(doc.shapes).find(shape => shape.id === shapeId)?.interactions?.find(item => item.id === this.interactionId)?.actions ?? [];
 		this.button(`${prefix}.add`, localize('sessions.design.prototype.addAction', 'Add action'), () => change([...actions, this.createAction('back', shapeId)]), flattenPrototypeActions(total).length < 1000);
 	}
-	private renderScroll(shape: ArtifactCanvasShape): void {
-		const path = prototypePath(this.context.documentController.model.value.shapes, shape.id), parent = path.at(-2);
-		const edit = (settings: Pick<Partial<ArtifactCanvasShape>, 'overflowDirection' | 'scrollPosition' | 'layoutPositioning'>): void => this.context.commands.prototype.setScroll(shape.id, settings);
+	private renderScroll(shape: CanvasShape): void {
+		const path = prototypePath(this.context.workingCopy.model.value.shapes, shape.id), parent = path.at(-2);
+		const edit = (settings: Pick<Partial<CanvasShape>, 'overflowDirection' | 'scrollPosition' | 'layoutPositioning'>): void => this.commands.setScroll(shape.id, settings);
 		if (shape.kind === 'frame') {
-			this.select('overflow', localize('sessions.design.prototype.overflow', 'Overflow scrolling'), shape.overflowDirection ?? 'none', [['none', localize('sessions.design.prototype.noScrolling', 'No scrolling')], ['horizontal', localize('sessions.design.prototype.horizontalScroll', 'Horizontal')], ['vertical', localize('sessions.design.prototype.verticalScroll', 'Vertical')], ['both', localize('sessions.design.prototype.bothScroll', 'Horizontal and vertical')]], value => edit({ overflowDirection: value as ArtifactCanvasShape['overflowDirection'] }));
+			this.select('overflow', localize('sessions.design.prototype.overflow', 'Overflow scrolling'), shape.overflowDirection ?? 'none', [['none', localize('sessions.design.prototype.noScrolling', 'No scrolling')], ['horizontal', localize('sessions.design.prototype.horizontalScroll', 'Horizontal')], ['vertical', localize('sessions.design.prototype.verticalScroll', 'Vertical')], ['both', localize('sessions.design.prototype.bothScroll', 'Horizontal and vertical')]], value => edit({ overflowDirection: value as CanvasShape['overflowDirection'] }));
 			const range = prototypeScrollRange(shape);
 			if (shape.overflowDirection && shape.overflowDirection !== 'none' && !range.x && !range.y) { this.fields.append(h(this.context.ownerDocument, 'p', {}, localize('sessions.design.prototype.noOverflow', 'Content must extend beyond the frame to scroll.'))); }
 		}
@@ -189,12 +202,12 @@ export class DesignPrototypeWidget extends Disposable implements IArtifactCanvas
 			const options: [string, string][] = [['scroll', localize('sessions.design.prototype.scrollWithParent', 'Scroll with parent')]];
 			if (!(parent?.kind === 'frame' && parent.autoLayout) || shape.layoutPositioning === 'absolute') { options.push(['fixed', localize('sessions.design.prototype.fixed', 'Fixed')]); }
 			if (owner?.overflowDirection !== 'horizontal') { options.push(['sticky', localize('sessions.design.prototype.sticky', 'Sticky')]); }
-			this.select('scrollPosition', localize('sessions.design.prototype.scrollPosition', 'Scroll position'), shape.scrollPosition ?? 'scroll', options, value => edit({ scrollPosition: value as ArtifactCanvasShape['scrollPosition'] }));
+			this.select('scrollPosition', localize('sessions.design.prototype.scrollPosition', 'Scroll position'), shape.scrollPosition ?? 'scroll', options, value => edit({ scrollPosition: value as CanvasShape['scrollPosition'] }));
 			if (parent?.kind === 'frame' && parent.autoLayout && shape.layoutPositioning !== 'absolute') { this.fields.append(h(this.context.ownerDocument, 'p', {}, localize('sessions.design.prototype.fixedRequiresAbsolute', 'Enable Ignore auto layout to use fixed positioning.'))); }
 		}
 	}
 	private expression(key: string, label: string, value: PrototypeExpression, expected: string | undefined, change: (value: PrototypeExpression) => void): void {
-		const variables = getArtifactCanvasResourceCatalog(this.context.documentController.model.value.resources).variables;
+		const variables = getCanvasResourceCatalog(this.context.workingCopy.model.value.resources).variables;
 		const input = h(this.context.ownerDocument, 'input', { properties: { type: 'text', value: formatPrototypeExpression(value, variables), maxLength: 8192 } });
 		const error = h(this.context.ownerDocument, 'span', { className: 'ash-prototype-error', attributes: { id: `prototype-expression-${generateUuid()}`, role: 'alert' } });
 		input.setAttribute('aria-describedby', error.id);
@@ -223,27 +236,30 @@ export class DesignPrototypeWidget extends Disposable implements IArtifactCanvas
 		graph.append(svg(this.context.ownerDocument, 'path', { className: 'ash-prototype-spring-target', attributes: { d: `M 0 ${y(1)} H 100` } }), svg(this.context.ownerDocument, 'path', { attributes: { d: values.map((value, index) => `${index ? 'L' : 'M'} ${index} ${y(value)}`).join(' ') } }));
 		(this.parent ?? this.fields).append(graph, h(this.context.ownerDocument, 'span', {}, localize('sessions.design.prototype.settlingDuration', 'Settling duration: {0} ms', duration)));
 	}
-	public showPreview(): void { this.connections.cancel(); this.preview.show(); }
+	public showPreview(): void { this.context.finishEditing(); this.connections.cancel(); this.preview.show(); }
 	public setVisible(visible: boolean): void { if (!visible) { this.connections.cancel(); if (this.preview.isOpen) { this.preview.close(false); } } }
-	public focusPreview(): boolean { if (this.preview.isOpen) { this.preview.focus(); return true; } return false; }
+	public focus(): boolean { if (this.preview.isOpen) { this.preview.focus(); return true; } return false; }
+	public get sectionHelp(): string {
+		return localize('sessions.design.prototype.scrollHelp', 'Overflow scrolling supports horizontal, vertical and nested frames. Preview scrolls with the wheel or a drag; explicit On drag interactions take priority. Focus a scrolling region and use arrow keys, Page Up, Page Down, Home or End. Scroll to targets layers in the same screen with an instant or animated transition. Fixed layers stay above scrolling content; in Auto Layout, first enable Ignore auto layout. Sticky layers stop at the top and remain within their direct parent. Scroll positions are remembered when navigating; Reset scroll position clears the destination and its nested frames. Restart flow clears all scroll positions.') + '\n\n' + localize('sessions.design.prototype.help', 'Prototype properties add interactions to layers. Choose a trigger, action, destination, transition, easing and duration. Drag a connection handle to a top-level screen, or use Destination with the keyboard. Flow starting points define named journeys. Prototype preview follows hotspots instead of screen order. Tab focuses hotspots; Enter or Space activates them. Back follows navigation history. Change to switches the triggered instance to a variant in the same component set, preserving its overrides. Escape closes the top overlay, then returns to editing. While hovering and While pressing revert when released. Smart animate matches layer names and hierarchy; unmatched layers dissolve. Reduced motion uses instant transitions. Playback never changes the saved document. Add action creates an ordered chain; Move action up and Move action down reorder it. Set variable accepts arithmetic, comparisons, and, or, not, quoted text, and parentheses. Insert variable adds a stable variable reference; press Enter to apply an expression. Conditional runs the first matching If or Else if branch, otherwise Else. Later actions read earlier writes, and animations run in sequence. Custom spring exposes mass, stiffness, damping and initial velocity with a curve preview and automatic settling duration. Restart flow resets runtime variables and modes.');
+	}
 	public getAccessibleContent(): string {
 		if (this.preview.isOpen) { return this.preview.getAccessibleContent(); }
-		const doc = this.context.documentController.model.value;
-		const variables = getArtifactCanvasResourceCatalog(doc.resources).variables;
-		return flattenArtifactCanvasShapes(doc.shapes).flatMap(shape => [shape.flowStart ? localize('sessions.design.prototype.flowDescription', 'Flow: {0}', shape.flowStart) : '', ...(shape.interactions ?? []).map(item => localize('sessions.design.prototype.connectionDescription', '{0}: {1}, {2}, {3}', shape.name || localize('sessions.design.prototype.hotspot', 'Hotspot'), triggerLabels()[item.trigger], flattenPrototypeActions(item.actions).map(action => actionLabels()[action.action]).join(' → '), flattenPrototypeActions(item.actions).map(action => action.value ? formatPrototypeExpression(action.value, variables) : action.branches ? action.branches.map(branch => branch.condition ? formatPrototypeExpression(branch.condition, variables) : localize('sessions.design.prototype.else', 'Else')).join(', ') : prototypeFrames(doc.shapes).find(frame => frame.id === action.destination)?.name || transitionLabels()[action.transition.type]).join(', ')))]).filter(Boolean).join('\n');
+		const doc = this.context.workingCopy.model.value;
+		const variables = getCanvasResourceCatalog(doc.resources).variables;
+		return flattenCanvasShapes(doc.shapes).flatMap(shape => [shape.flowStart ? localize('sessions.design.prototype.flowDescription', 'Flow: {0}', shape.flowStart) : '', ...(shape.interactions ?? []).map(item => localize('sessions.design.prototype.connectionDescription', '{0}: {1}, {2}, {3}', shape.name || localize('sessions.design.prototype.hotspot', 'Hotspot'), triggerLabels()[item.trigger], flattenPrototypeActions(item.actions).map(action => actionLabels()[action.action]).join(' → '), flattenPrototypeActions(item.actions).map(action => action.value ? formatPrototypeExpression(action.value, variables) : action.branches ? action.branches.map(branch => branch.condition ? formatPrototypeExpression(branch.condition, variables) : localize('sessions.design.prototype.else', 'Else')).join(', ') : prototypeFrames(doc.shapes).find(frame => frame.id === action.destination)?.name || transitionLabels()[action.transition.type]).join(', ')))]).filter(Boolean).join('\n');
 	}
 	private button(key: string, label: string, run: () => void, enabled = true): void {
 		const button = this.controls.add(new Button(this.parent ?? this.fields, {
 			...defaultButtonStyles,
 			presentation: 'secondary',
 			label,
-			onClick: () => { if (!this.context.documentController.isBusy) { run(); } },
-		})); button.enabled = enabled && !this.context.documentController.isBusy; button.element.dataset.prototypeControl = key;
+			onClick: () => { if (!this.context.workingCopy.isBusy) { run(); } },
+		})); button.enabled = enabled && !this.context.workingCopy.isBusy; button.element.dataset.prototypeControl = key;
 	}
 	private control<T extends HTMLInputElement | HTMLSelectElement>(key: string, label: string, input: T, run: () => void): T {
-		input.dataset.prototypeControl = key; input.setAttribute('aria-label', label); input.disabled = this.context.documentController.isBusy;
+		input.dataset.prototypeControl = key; input.setAttribute('aria-label', label); input.disabled = this.context.workingCopy.isBusy;
 		(this.parent ?? this.fields).append(h(this.context.ownerDocument, 'label', { className: input instanceof this.context.ownerDocument.defaultView!.HTMLInputElement && input.type === 'checkbox' ? 'ash-prototype-checkbox' : 'ash-prototype-field' }, label, input));
-		this.controls.add(addDisposableListener(input, 'change', () => { if (!this.context.documentController.isBusy) { run(); } })); return input;
+		this.controls.add(addDisposableListener(input, 'change', () => { if (!this.context.workingCopy.isBusy) { run(); } })); return input;
 	}
 	private select(key: string, label: string, value: string, options: readonly (readonly [string, string])[], change: (value: string) => void): void {
 		const input = h(this.context.ownerDocument, 'select'); input.replaceChildren(...options.map(([id, text]) => h(this.context.ownerDocument, 'option', { properties: { value: id } }, text))); input.value = value; this.control(key, label, input, () => change(input.value));

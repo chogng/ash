@@ -1,10 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { openArtifactExportMenu } from '../../../automation/artifacts.js';
-import { clickCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
+import { clickCanvasMenu, inspectCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { Menus } from '../../../automation/menus.js';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
 import type { Page } from '@playwright/test';
 import { Workbench } from '../../../automation/workbench.js';
@@ -15,7 +14,7 @@ import { readUserSettings, writeUserSettings } from '../../../automation/setting
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { getSingleFolderWorkspaceIdentifier } from '../../../../src/ash/platform/workspaces/node/workspaces.js';
 import { ArtifactWorkspaceId } from '../../../../src/ash/sessions/contrib/artifact/common/artifactWorkspace.js';
-import { documentFromShapes, parseArtifactCanvasDocument, serializeArtifactCanvasDocument } from '../../../../src/ash/sessions/contrib/artifact/common/model/artifactCanvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
 import { createSlides } from '../../../../src/ash/sessions/test/browser/fixtures/artifactExampleShapes.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from './sessionProfileFixture.js';
@@ -1293,7 +1292,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 	const deckDirectory = join(profile, 'creator', workspaceId, 'slides', `${id}.ash-design`);
 	await mkdir(deckDirectory, { recursive: true });
 	const deck = documentFromShapes(createSlides(), { documentId: id, artifactId: randomUUID(), mode: ArtifactWorkspaceId.Slides });
-	await writeFile(join(deckDirectory, 'manifest.json'), serializeArtifactCanvasDocument(deck));
+	await writeFile(join(deckDirectory, 'manifest.json'), serializeCanvasDocument(deck));
 	const original = await application.evaluateHandle(({ dialog }) => dialog.showSaveDialog);
 	try {
 		await application.evaluate(({ dialog }, path) => {
@@ -1346,7 +1345,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await expect(page.getByRole('menuitem', { name: 'Open document', exact: true })).toHaveCount(0);
 		await page.getByRole('menuitem', { name: 'Export editable copy', exact: true }).click();
 		await expect(workspace.locator('.ash-sessions-design-message')).toHaveText('Exported slides.ash-design');
-		const exported = () => readFile(join(path, 'manifest.json'), 'utf8').then(parseArtifactCanvasDocument);
+		const exported = () => readFile(join(path, 'manifest.json'), 'utf8').then(parseCanvasDocument);
 		const snapshot = await exported();
 		expect(snapshot.shapes).toHaveLength(2);
 
@@ -1406,9 +1405,9 @@ test('Sessions Design automatically retains an untitled draft across window reop
 	let canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	await expect(page.locator('.ash-artifact-editor-header:visible h1')).toHaveText('Untitled design');
 	await expect(page.locator('[data-artifact-mode="design"] .ash-artifacts-workspace-navigation')).toHaveCount(0);
-	// Removed tabs, controls and the footer reserve no space around the canvas.
+	// The canvas fills the editor body below the tabs and title bar.
 	await expect.poll(async () => {
-		const editor = await page.locator('[data-part="editor"]').boundingBox();
+		const editor = await page.locator('.ash-artifacts:visible').boundingBox();
 		const canvasBounds = await canvas.locator('.ash-canvas-viewport').boundingBox();
 		return Math.max(Math.abs(canvasBounds!.y - editor!.y), Math.abs(canvasBounds!.y + canvasBounds!.height - editor!.y - editor!.height));
 	}).toBeLessThanOrEqual(2);
@@ -1419,7 +1418,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 	await expect(canvas).not.toHaveClass(/\bdirty\b/u);
 	await canvas.press('ControlOrMeta+s');
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	const menu = await new Menus(page).inspect(application, () => canvas.press('Shift+F10'));
+	const menu = await inspectCanvasMenu(canvas);
 	expect(menu).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Save a copy', enabled: true }), expect.objectContaining({ label: 'Export SVG', enabled: true })]));
 	await page.screenshot({ path: testInfo.outputPath('design-autosaved-draft.png') });
 	page = await workbench.reopenAgentsWindow(application, page);
@@ -1439,7 +1438,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	if ('windows' in application) {
 		const profile = await application.evaluate(() => process.env.ASH_HOME!);
-		const drafts = join(profile, 'creator');
+		const drafts = join(profile, 'Artifacts');
 		const manifests = (await readdir(drafts, { recursive: true })).filter(path => path.endsWith('manifest.json'));
 		expect(manifests).toHaveLength(1);
 		const saved = JSON.parse(await readFile(join(drafts, manifests[0]), 'utf8')) as { artifacts: Record<string, { objects: Record<string, { x: number; }>; }>; };
@@ -1452,6 +1451,7 @@ test('Sessions Design color widgets edit page backgrounds and fills and restore 
 	let page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true }).click();
 	let properties = page.locator('[data-part="auxiliarybar"]');
 	let canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	await expect(properties.locator('.ash-design-page-name, .ash-design-page-summary')).toHaveCount(0);

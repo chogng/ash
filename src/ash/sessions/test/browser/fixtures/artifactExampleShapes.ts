@@ -1,20 +1,20 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
-import type { ArtifactCanvasShape, ArtifactCanvasShapeGeometry } from '../../../contrib/artifact/common/model/artifactCanvasDocument.js';
+import type { CanvasShape, CanvasShapeGeometry } from '../../../contrib/canvasEditor/common/model/canvasDocument.js';
 import { exampleText } from './artifactExampleText.js';
 
-export function geometry(x: number, y: number, width: number, height: number, fill: string): ArtifactCanvasShapeGeometry {
+export function geometry(x: number, y: number, width: number, height: number, fill: string): CanvasShapeGeometry {
 	return { id: generateUuid(), x, y, width, height, fill, rotation: 0 };
 }
 
-export function text(x: number, y: number, width: number, value: string, fontSize: number, fill: string, fontWeight = 400): ArtifactCanvasShape {
+export function text(x: number, y: number, width: number, value: string, fontSize: number, fill: string, fontWeight = 400): CanvasShape {
 	return { ...geometry(x, y, width, value.split('\n').length * fontSize * 1.3, fill), kind: 'text', text: value, fontSize, fontWeight };
 }
 
-export function frame(x: number, width: number, height: number, fill: string, name: string, children: readonly ArtifactCanvasShape[]): ArtifactCanvasShape {
+export function frame(x: number, width: number, height: number, fill: string, name: string, children: readonly CanvasShape[]): CanvasShape {
 	return { ...geometry(x, 0, width, height, fill), kind: 'frame', name, clip: true, children };
 }
 
-export function createSlides(): readonly ArtifactCanvasShape[] {
+export function createSlides(): readonly CanvasShape[] {
 	const launch = exampleText('exampleLaunch', 'Studio launch');
 	return [
 		frame(0, 1280, 720, '#191e33', launch, [

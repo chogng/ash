@@ -1,22 +1,22 @@
 import { PrototypePropertiesViewPane } from './prototypePropertiesView.js';
-import { registerArtifactCanvasProperties } from '../../artifact/browser/artifactCanvasProperties.js';
+import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { ArtifactWorkspace, registerArtifactWorkspaceMode } from '../../artifact/browser/artifactWorkspace.js';
-import { registerArtifactCanvasPrototypeContribution } from '../../artifact/browser/artifactCanvasEditorContributions.js';
+import { CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorExtensions.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
-import { ArtifactCanvasMode } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
+import { CanvasEditorMode } from '../../canvasEditor/common/config/canvasEditorConfiguration.js';
 import { DesignPrototypeWidget } from './designPrototypeWidget.js';
 
 const HasPrototypeScreens = new RawContextKey<boolean>('sessions.artifacts.prototype.hasScreens', false);
 
-class PrototypeWorkspace extends ArtifactWorkspace {
+class PrototypeWorkspace extends CanvasWorkspace {
 	public static registerToolbarActions(): void {
 		this.registerWorkspaceActions(ArtifactWorkspaceId.Prototype, [
 			{ id: 'screen', title: localize2('sessions.artifacts.prototype.addScreen', 'Add screen'), run: workspace => workspace.addFrame(390, 844) },
-			{ id: 'preview', title: localize2('sessions.artifacts.prototype.preview', 'Preview flow'), precondition: HasPrototypeScreens.isEqualTo(true), run: workspace => workspace.editor.previewPrototype() },
-			{ id: 'motion', title: localize2('sessions.artifacts.prototype.motion', 'Edit animation'), run: workspace => workspace.editor.setMode(ArtifactCanvasMode.Motion) },
+			{ id: 'preview', title: localize2('sessions.artifacts.prototype.preview', 'Preview flow'), precondition: HasPrototypeScreens.isEqualTo(true), run: workspace => DesignPrototypeWidget.get(workspace.editor)?.showPreview() },
+			{ id: 'motion', title: localize2('sessions.artifacts.prototype.motion', 'Edit animation'), run: workspace => workspace.editor.setMode(CanvasEditorMode.Motion) },
 		]);
 	}
 
@@ -27,17 +27,19 @@ class PrototypeWorkspace extends ArtifactWorkspace {
 }
 
 // The preview and connections also run when the properties pane is closed.
-registerArtifactCanvasPrototypeContribution((context, instantiation) => {
-	const kind = context.documentController.propertiesKind;
-	if (kind === ArtifactWorkspaceId.Prototype || kind === ArtifactWorkspaceId.Design) {
-		return instantiation.createInstance(DesignPrototypeWidget, context);
-	}
-	return undefined;
+registerCanvasEditorContribution(DesignPrototypeWidget.ID, {
+	create(context, instantiation) {
+		const kind = context.workingCopy.propertiesKind;
+		if (kind === ArtifactWorkspaceId.Prototype || kind === ArtifactWorkspaceId.Design) {
+			return instantiation.createInstance(DesignPrototypeWidget, context);
+		}
+		return undefined;
+	},
 });
 PrototypeWorkspace.registerToolbarActions();
-registerArtifactCanvasProperties(PrototypePropertiesViewPane);
+registerCanvasProperties(PrototypePropertiesViewPane);
 
-registerArtifactWorkspaceMode({
+registerCanvasWorkspace({
 	id: ArtifactWorkspaceId.Prototype,
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Prototype),
 	description: localize('sessions.artifacts.prototype.description', 'Connect screens, define interactions and preview animated flows.'),

@@ -131,7 +131,7 @@ Library 是收集和复用素材的地方，Design 是将素材组织成作品�
 
 | 内容                                            | 所属位置与职责                                                           | 当前状态                                     |
 | ----------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------- |
-| Design 文档、对象、画板、图片使用方式与撤销历史 | `sessions/contrib/artifact/common`；属于设计编辑器，不属于 Session 对话  | 已实现二维排版及图片引用                     |
+| Design 文档、对象、画板、图片使用方式与撤销历史 | `sessions/contrib/canvasEditor/common` 持有画布文档及历史                | 已实现二维排版及图片引用                     |
 | Library 素材目录、集合、标签与检索              | Library 管理界面消费跨产品素材领域契约                                   | 已实现图片目录、导入、搜索、收藏、集合与预览 |
 | 素材原件、不可变版本、来源与正式元数据          | Rust `assets` 领域；State 提供事务存储，通过现有 app-server 链路提供能力 | 已接入 Design 图片入库与确切版本读取         |
 | 缩略图、音视频处理与素材删除回收                | 所属 Rust 素材与媒体领域                                                 | 尚未实现                                     |
@@ -230,7 +230,7 @@ VS Code 的图片、音频和视频查看来自内置 `media-preview` 扩展，�
 
 ### 编辑提交与异步候选
 
-[ArtifactCanvasModel](common/model/artifactCanvasModel.ts) 继续拥有唯一已提交文档和撤销历史；[DocumentCommands](common/commands/documentCommands.ts) 负责操作语义；[文件控制器](browser/artifactCanvasDocumentController.ts) 拥有资源、磁盘版本、保存基准与工作副本生命周期。把素材登记与引用纳入文档快照，不另建一套图片编辑历史。
+[CanvasModel](../canvasEditor/common/model/canvasModel.ts) 继续拥有唯一已提交文档和撤销历史；[DocumentCommands](../canvasEditor/common/commands/documentCommands.ts) 负责操作语义；[CanvasWorkingCopy](../canvasEditor/browser/canvasWorkingCopy.ts) 管理资源、磁盘版本和保存基准。把素材登记与引用纳入文档快照，不另建一套图片编辑历史。
 
 | 修改                       | 提交范围                               | 撤销结果                                     |
 | -------------------------- | -------------------------------------- | -------------------------------------------- |
@@ -310,7 +310,7 @@ Agent 请求固定版本令牌、目标对象身份、选区或裁切范围、�
 
 | 能力        | 当前状态与源码依据                                                                                                                                     | 目标需要补齐                                                                     |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| 画布文档    | [artifactCanvasDocument.ts](common/model/artifactCanvasDocument.ts) 支持版本 2 身份与对象表、画板、图片引用、矩形、椭圆、文字、路径和分组              | 品牌样式、来源记录、组件、布局与多种成果组织                                     |
+| 画布文档    | [canvasDocument.ts](../canvasEditor/common/model/canvasDocument.ts) 支持版本 2 身份与对象表、画板、图片引用、矩形、椭圆、文字、路径和分组              | 品牌样式、来源记录、组件、布局与多种成果组织                                     |
 | Design 对话 | [Design contribution](../design/browser/design.contribution.ts) 打开共享 SessionsPart，保留 Artifacts 入口与画布，向当前对话草稿添加固定文档与选区快照 | 文档与任务绑定、素材字节上下文、候选修改预览、版本检查与采用；目前不自动编辑设计 |
 | 编辑与文件  | [README](README.md) 描述统一历史、素材包保存重开、图片备份、保存冲突与实例生命周期                                                                     | Library 接入、素材版本替换及多成果编辑                                           |
 | Library     | [Artifacts README](README.md#依赖与状态归属) 说明已提供图片目录、导入、搜索、收藏、集合与采用入口                                                      | Design 内的素材选择器、版本替换与删除回收；不复制 Design 编辑模型                |

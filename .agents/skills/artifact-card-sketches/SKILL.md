@@ -76,4 +76,4 @@ description: 为 Ash Artifacts 首页的「创建新作品」卡片设计中心�
 - 在浅色和深色主题下按实际尺寸看整组。第一眼若看到底纹，先检查图标大小和中心留白。字体图标的 `--ash-icon-font-size` 优先于 `--ash-lxiconFontSize`。高对比度主题与系统强制颜色下应隐藏底纹。
 - 在实际窗口移开指针，直接测量 `.ash-new-artifact-illustration` 的宽高与相邻色块的间距。外层按钮的宽度包含边框和内边距，通用按钮样式可能把色块挤成方形。空间不足时优先换行，检查最后一张仍保持横向比例、标签完整且页面无横向溢出。
 - 检查悬停、减少动态效果和键盘焦点，确认图标和底纹都不截获点击或进入可访问名称。有定稿时逐个对比中心 40 × 40 区域，注意折角、开口、实心点和视觉重心。
-- 增加类型时查找 [组件测试](../../../src/ash/sessions/test/browser/artifactEditorWidget.test.ts) 和 [桌面测试](../../../test/smoke/areas/sessions/sessions-navigation.spec.ts) 中固定的数量、顺序与名称。按实际创建流程验证新入口。交付时附上整组截图，说明图案取自哪个创作动作。
+- 增加类型时查找 [组件测试](../../../src/ash/sessions/test/browser/canvasEditorWidget.test.ts) 和 [桌面测试](../../../test/smoke/areas/sessions/sessions-navigation.spec.ts) 中固定的数量、顺序与名称。按实际创建流程验证新入口。交付时附上整组截图，说明图案取自哪个创作动作。

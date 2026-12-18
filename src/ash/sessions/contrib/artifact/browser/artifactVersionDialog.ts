@@ -8,8 +8,7 @@ import { localize } from '../../../../nls.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { invalidVersion, type ArtifactVersion, type ArtifactVersionHistory, type ArtifactVersionTarget } from './artifactVersionHistory.js';
-import { isTableRows } from './artifactTableService.js';
+import type { ArtifactVersion, ArtifactVersionHistory, ArtifactVersionTarget } from './artifactVersionHistory.js';
 
 const origins = {
 	published: localize({ bundle: 'ash.sessions', key: 'sessions.artifacts.versions.published' }, 'Original reply'),
@@ -20,21 +19,14 @@ const origins = {
 	restore: localize({ bundle: 'ash.sessions', key: 'sessions.artifacts.versions.restore' }, 'Restored'),
 };
 
-function lines(content: string, format: ArtifactVersionTarget['format']): string[] {
-	if (format === 'document') return content.split(/\r?\n/u);
-	const data: unknown = JSON.parse(content);
-	if (format === 'canvas') return JSON.stringify(data, undefined, 2).split('\n');
-	if (!isTableRows(data)) throw invalidVersion();
-	return data.map(row => row.map(cell => JSON.stringify(cell)).join('  |  '));
-}
-
-async function renderDiff(output: HTMLElement, format: ArtifactVersionTarget['format'], before: string, after: string, signal: AbortSignal): Promise<void> {
+async function renderDiff(output: HTMLElement, target: ArtifactVersionTarget, before: string, after: string, signal: AbortSignal): Promise<void> {
 	if (before === after) {
 		output.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.artifacts.versions.same' }, 'No changes between these versions.');
 		return;
 	}
-	const original = lines(before, format);
-	const modified = lines(after, format);
+	const lines = target.lines ?? ((content: string) => content.split(/\r?\n/u));
+	const original = lines(before);
+	const modified = lines(after);
 	const diff = await new DefaultLinesDiffComputer().computeDiffAsync(original, modified, {
 		computeMoves: false, ignoreTrimWhitespace: false, maxComputationTimeMs: 500,
 	}, signal);
@@ -168,7 +160,7 @@ export class ArtifactVersionDialog extends Disposable {
 			try {
 				const [before, after] = await Promise.all([read(base), read(target)]);
 				signal.throwIfAborted();
-				await renderDiff(this.output, this.target.format, before, after, signal);
+				await renderDiff(this.output, this.target, before, after, signal);
 				signal.throwIfAborted();
 				if (after !== this.current.content && target !== base) {
 					this.selection = { label: labels[target], content: after };

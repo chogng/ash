@@ -1,24 +1,24 @@
-import { artifactCanvasEffectPadding } from '../../../artifact/common/model/artifactCanvasEffects.js';
-import { artifactCanvasPaintBackground } from '../../../artifact/browser/rendering/artifactCanvasPaintRendering.js';
-import { renderArtifactCanvasTextFrame } from '../../../artifact/browser/rendering/artifactCanvasTextRendering.js';
+import { canvasEffectPadding } from '../../../canvasEditor/common/model/canvasEffects.js';
+import { canvasPaintBackground } from '../../../canvasEditor/browser/rendering/canvasPaintRendering.js';
+import { renderCanvasTextFrame } from '../../../canvasEditor/browser/rendering/canvasTextRendering.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { localize } from '../../../../../nls.js';
-import { flattenArtifactCanvasShapes, serializeArtifactCanvasDocument, type ArtifactCanvasDocument, type ArtifactCanvasGridTrack, type ArtifactCanvasShape } from '../../../artifact/common/model/artifactCanvasDocument.js';
-import { getArtifactCanvasGridCells } from '../../../artifact/common/model/layout.js';
-import type { ArtifactCanvasImageSource } from '../../../artifact/browser/rendering/artifactCanvasMedia.js';
-import { getArtifactCanvasRenderBounds, renderArtifactCanvasShape } from '../../../artifact/browser/rendering/artifactCanvasSvgRenderer.js';
+import { flattenCanvasShapes, serializeCanvasDocument, type CanvasDocument, type CanvasGridTrack, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
+import { getCanvasGridCells } from '../../../canvasEditor/common/model/layout.js';
+import type { CanvasImageSource } from '../../../canvasEditor/browser/rendering/canvasMedia.js';
+import { getCanvasRenderBounds, renderCanvasShape } from '../../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 
 /** Generates runnable source from committed data, retaining IDs and JSON for agent edits. */
-export function generateDesignCode(document: ArtifactCanvasDocument, images: ReadonlyMap<string, ArtifactCanvasImageSource> = new Map()): string {
+export function generateDesignCode(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map()): string {
 	const ownerDocument = mainWindow.document;
 	const scene = ownerDocument.createElement('div');
 	scene.className = 'ash-design-scene';
 	const rules = ['body { margin: 0; }', '.ash-design-scene { position: relative; overflow: visible; }', '.ash-design-object { position: absolute; transform-origin: center; }'];
 	const frames = document.shapes.flatMap(shape => [shape, ...(shape.motion?.keyframes.map(frame => ({ ...shape, ...frame })) ?? [])]);
-	const bounds = getArtifactCanvasRenderBounds(frames);
-	const padding = strokePadding(document.shapes) + Math.max(0, ...document.shapes.map(artifactCanvasEffectPadding));
+	const bounds = getCanvasRenderBounds(frames);
+	const padding = strokePadding(document.shapes) + Math.max(0, ...document.shapes.map(canvasEffectPadding));
 	rules.push(`.ash-design-scene { width: ${bounds.width + padding * 2}px; height: ${bounds.height + padding * 2}px; }`);
-	function render(shape: ArtifactCanvasShape, originX: number, originY: number, parent?: Extract<ArtifactCanvasShape, { kind: 'frame'; }>, backdrop: readonly SVGGraphicsElement[] = []): HTMLElement {
+	function render(shape: CanvasShape, originX: number, originY: number, parent?: Extract<CanvasShape, { kind: 'frame'; }>, backdrop: readonly SVGGraphicsElement[] = []): HTMLElement {
 		const node = ownerDocument.createElement('div');
 		const className = `ash-design-object-${shape.id}`;
 		node.className = `ash-design-object ${className}`;
@@ -27,7 +27,7 @@ export function generateDesignCode(document: ArtifactCanvasDocument, images: Rea
 		if (shape.name) { node.setAttribute('aria-label', shape.name); }
 		const geometry = `left: ${shape.x - originX}px; top: ${shape.y - originY}px; width: ${shape.width}px; height: ${shape.height}px; transform: rotate(${shape.rotation}deg);`;
 		let appearance = '';
-		const stackedEffects = flattenArtifactCanvasShapes([shape]).some(layer => Array.isArray(layer.effects) && layer.effects.length > 0);
+		const stackedEffects = flattenCanvasShapes([shape]).some(layer => Array.isArray(layer.effects) && layer.effects.length > 0);
 		if (stackedEffects) {
 			const svg = ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
 			svg.setAttribute('width', '100%'); svg.setAttribute('height', '100%');
@@ -35,10 +35,10 @@ export function generateDesignCode(document: ArtifactCanvasDocument, images: Rea
 			const behind = ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'g');
 			behind.setAttribute('transform', `translate(${-shape.x} ${-shape.y})`);
 			behind.append(...backdrop.map(element => element.cloneNode(true)));
-			svg.append(renderArtifactCanvasShape({ ...shape, x: 0, y: 0, rotation: 0, opacity: 1 }, undefined, images, [behind]));
+			svg.append(renderCanvasShape({ ...shape, x: 0, y: 0, rotation: 0, opacity: 1 }, undefined, images, [behind]));
 			node.append(svg);
 		} else if (shape.blendMode === 'plus-darker') {
-			const svg = ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('width', '100%'); svg.setAttribute('height', '100%'); svg.setAttribute('viewBox', `0 0 ${shape.width} ${shape.height}`); svg.setAttribute('overflow', 'visible'); svg.append(renderArtifactCanvasShape({ ...shape, x: 0, y: 0, rotation: 0, opacity: 1, effects: undefined }, undefined, images)); node.append(svg);
+			const svg = ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('width', '100%'); svg.setAttribute('height', '100%'); svg.setAttribute('viewBox', `0 0 ${shape.width} ${shape.height}`); svg.setAttribute('overflow', 'visible'); svg.append(renderCanvasShape({ ...shape, x: 0, y: 0, rotation: 0, opacity: 1, effects: undefined }, undefined, images)); node.append(svg);
 		} else if (shape.kind === 'rectangle' || shape.kind === 'ellipse') {
 			appearance = ` background: ${shape.fills !== undefined ? 'transparent' : shape.fill};${shape.kind === 'ellipse' ? ' border-radius: 50%;' : ''}`;
 		} else if (shape.kind === 'frame') {
@@ -49,7 +49,7 @@ export function generateDesignCode(document: ArtifactCanvasDocument, images: Rea
 				appearance += ` box-sizing: border-box; padding: ${layout.padding.top}px ${layout.padding.right}px ${layout.padding.bottom}px ${layout.padding.left}px;`;
 				if (layout.direction === 'grid' && layout.grid) {
 					const grid = layout.grid;
-					const cells = getArtifactCanvasGridCells(shape.children.filter(child => child.visible !== false && child.layoutPositioning !== 'absolute'), grid);
+					const cells = getCanvasGridCells(shape.children.filter(child => child.visible !== false && child.layoutPositioning !== 'absolute'), grid);
 					const rowCount = Math.max(grid.autoRows ? 0 : grid.rows.length, ...cells.map(cell => cell.row + cell.rowSpan));
 					const rows = Array.from({ length: rowCount }, (_, index) => grid.rows[index] ?? { sizing: 'fill', value: 1 } as const);
 					appearance += ` display: grid; grid-template-columns: ${grid.columns.map(trackCss).join(' ')}; grid-template-rows: ${rows.map(trackCss).join(' ') || 'none'}; grid-auto-rows: minmax(0, 1fr); column-gap: ${layout.gap}px; row-gap: ${layout.crossGap ?? layout.gap}px; justify-items: start; align-items: start;`;
@@ -69,7 +69,7 @@ export function generateDesignCode(document: ArtifactCanvasDocument, images: Rea
 			content.append(...shape.children.map(child => render(child, 0, 0)));
 			node.append(content);
 		} else if (shape.kind === 'text' && shape.fills === undefined) {
-			node.append(renderArtifactCanvasTextFrame(ownerDocument, shape));
+			node.append(renderCanvasTextFrame(ownerDocument, shape));
 			if (shape.textAutoResize === 'width' && shape.sizing?.width !== 'fill') { appearance += ' width: max-content;'; }
 			if (shape.textAutoResize && shape.textAutoResize !== 'none' && shape.sizing?.height !== 'fill') { appearance += ' height: auto;'; }
 			appearance += ` overflow: ${shape.textTruncate ? 'hidden' : 'visible'};`;
@@ -79,7 +79,7 @@ export function generateDesignCode(document: ArtifactCanvasDocument, images: Rea
 			svg.setAttribute('height', `${shape.height}`);
 			svg.setAttribute('viewBox', `0 0 ${shape.width} ${shape.height}`);
 			svg.setAttribute('overflow', 'visible');
-			svg.append(renderArtifactCanvasShape({ ...shape, x: 0, y: 0, rotation: 0, opacity: 1, effects: undefined, blendMode: undefined }, undefined, images));
+			svg.append(renderCanvasShape({ ...shape, x: 0, y: 0, rotation: 0, opacity: 1, effects: undefined, blendMode: undefined }, undefined, images));
 			svg.querySelector('[data-shape-id]')!.removeAttribute('data-shape-id');
 			if (shape.sizing?.width === 'fill') { svg.setAttribute('width', '100%'); }
 			if (shape.sizing?.height === 'fill') { svg.setAttribute('height', '100%'); }
@@ -91,8 +91,8 @@ export function generateDesignCode(document: ArtifactCanvasDocument, images: Rea
 				if (paint.visible === false) { continue; }
 				if (paint.blendMode === 'plus-darker') {
 					const svg = ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('width', '100%'); svg.setAttribute('height', '100%'); svg.setAttribute('viewBox', `0 0 ${shape.width} ${shape.height}`); svg.style.position = 'absolute'; svg.style.inset = '0';
-					svg.append(renderArtifactCanvasShape({ id: shape.id, kind: shape.kind === 'ellipse' ? 'ellipse' : 'rectangle', x: 0, y: 0, width: shape.width, height: shape.height, rotation: 0, fill: shape.fill, fills: [paint] }, undefined, images)); backdrop.append(svg);
-				} else { const layer = ownerDocument.createElement('div'); Object.assign(layer.style, { position: 'absolute', inset: '0', borderRadius: 'inherit', backgroundImage: artifactCanvasPaintBackground(ownerDocument, paint, shape.width, shape.height), backgroundSize: '100% 100%', opacity: String(paint.opacity ?? 1), mixBlendMode: paint.blendMode ?? 'normal' }); backdrop.append(layer); }
+					svg.append(renderCanvasShape({ id: shape.id, kind: shape.kind === 'ellipse' ? 'ellipse' : 'rectangle', x: 0, y: 0, width: shape.width, height: shape.height, rotation: 0, fill: shape.fill, fills: [paint] }, undefined, images)); backdrop.append(svg);
+				} else { const layer = ownerDocument.createElement('div'); Object.assign(layer.style, { position: 'absolute', inset: '0', borderRadius: 'inherit', backgroundImage: canvasPaintBackground(ownerDocument, paint, shape.width, shape.height), backgroundSize: '100% 100%', opacity: String(paint.opacity ?? 1), mixBlendMode: paint.blendMode ?? 'normal' }); backdrop.append(layer); }
 			}
 			node.prepend(backdrop);
 		}
@@ -102,7 +102,7 @@ export function generateDesignCode(document: ArtifactCanvasDocument, images: Rea
 			const layout = parent.autoLayout;
 			if (layout.direction === 'grid' && layout.grid) {
 				const grid = layout.grid;
-				const cell = getArtifactCanvasGridCells(parent.children.filter(child => child.visible !== false && child.layoutPositioning !== 'absolute'), grid)[parent.children.filter(child => child.visible !== false && child.layoutPositioning !== 'absolute').findIndex(child => child.id === shape.id)];
+				const cell = getCanvasGridCells(parent.children.filter(child => child.visible !== false && child.layoutPositioning !== 'absolute'), grid)[parent.children.filter(child => child.visible !== false && child.layoutPositioning !== 'absolute').findIndex(child => child.id === shape.id)];
 				appearance += ` grid-column: ${grid.positioning === 'manual' ? cell.column + 1 + ' / ' : ''}span ${cell.columnSpan}; grid-row: ${grid.positioning === 'manual' ? cell.row + 1 + ' / ' : ''}span ${cell.rowSpan}; justify-self: ${shape.gridCell?.horizontal ?? 'start'}; align-self: ${shape.gridCell?.vertical ?? 'start'};`;
 				for (const axis of ['width', 'height'] as const) {
 					if (shape.kind !== 'group' && shape.sizing?.[axis] === 'fill') { appearance += ` ${axis}: 100%; min-${axis}: 0.001px;`; }
@@ -142,16 +142,16 @@ export function generateDesignCode(document: ArtifactCanvasDocument, images: Rea
 	const backdrop: SVGGraphicsElement[] = [];
 	for (const shape of document.shapes) {
 		scene.append(render(shape, bounds.x - padding, bounds.y - padding, undefined, backdrop));
-		backdrop.push(renderArtifactCanvasShape(shape, undefined, images, backdrop));
+		backdrop.push(renderCanvasShape(shape, undefined, images, backdrop));
 	}
 	const title = ownerDocument.createElement('title');
 	title.textContent = localize('sessions.design.codeTitle', 'Ash design');
 	// A raw-text script cannot contain a literal closing tag, even for inert JSON.
-	const data = serializeArtifactCanvasDocument(document).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026');
+	const data = serializeCanvasDocument(document).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026');
 	return `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n${title.outerHTML}\n<style>\n${rules.join('\n')}\n@media (prefers-reduced-motion: reduce) { .ash-design-object { animation: none; } }\n</style>\n</head>\n<body>\n${scene.outerHTML}\n<script type="application/json" id="ash-design-document">\n${data}</script>\n</body>\n</html>\n`;
 }
 
-function strokePadding(shapes: readonly ArtifactCanvasShape[]): number {
+function strokePadding(shapes: readonly CanvasShape[]): number {
 	return Math.max(0, ...shapes.map(shape => {
 		if (shape.kind === 'path') { return shape.strokeWidth; }
 		if (shape.kind === 'frame') { return shape.clip ? 0 : strokePadding(shape.children); }
@@ -160,6 +160,6 @@ function strokePadding(shapes: readonly ArtifactCanvasShape[]): number {
 	}));
 }
 
-function trackCss(track: ArtifactCanvasGridTrack): string {
+function trackCss(track: CanvasGridTrack): string {
 	return track.sizing === 'hug' ? 'max-content' : track.sizing === 'fixed' ? `${track.value}px` : `minmax(0, ${track.value}fr)`;
 }

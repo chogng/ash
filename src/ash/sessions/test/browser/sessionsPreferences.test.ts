@@ -229,7 +229,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		this.dispatchEvent(new window.Event('close'));
 	};
 	await import('../../browser/activityBarAccessibility.js');
-	await import('../../contrib/artifact/browser/artifactCanvasEditor.contribution.js');
+	await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
 	await import('../../../workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.js');
 	await import('../../../workbench/contrib/preferences/browser/preferences.contribution.js');
 	await import('../../../workbench/contrib/preferences/browser/preferencesActions.js');

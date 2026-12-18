@@ -3,7 +3,7 @@ import '../workbench/contrib/debug/electron-browser/extensionHostDebugService.js
 import { registerDevelopmentProject } from '../workbench/contrib/extensions/electron-browser/developmentProject.contribution.js';
 import { ISessionsWorkspaceContextService } from './services/workspace/browser/workspaceContextService.js';
 import './contrib/terminal/electron-browser/projectTasks.contribution.js';
-import './contrib/artifact/electron-browser/artifactProjects.contribution.js';
+import './contrib/artifactProjects/electron-browser/artifactProjects.contribution.js';
 import './contrib/projects/electron-browser/projectMaterialFiles.contribution.js';
 import './contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import './contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';

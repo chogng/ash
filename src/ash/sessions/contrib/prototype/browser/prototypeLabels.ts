@@ -1,5 +1,5 @@
 import { localize } from '../../../../nls.js';
-import type { PrototypeAction, PrototypeTransition, PrototypeTrigger } from '../../artifact/common/model/prototype.js';
+import type { PrototypeAction, PrototypeTransition, PrototypeTrigger } from '../../canvasEditor/common/model/prototype.js';
 export function triggerLabels(): Record<PrototypeTrigger, string> {
 	return { click: localize('sessions.design.prototype.click', 'On click / tap'), hover: localize('sessions.design.prototype.hover', 'While hovering'), press: localize('sessions.design.prototype.press', 'While pressing'), drag: localize('sessions.design.prototype.drag', 'On drag'), enter: localize('sessions.design.prototype.enter', 'Mouse enter'), leave: localize('sessions.design.prototype.leave', 'Mouse leave'), down: localize('sessions.design.prototype.down', 'Mouse down'), up: localize('sessions.design.prototype.up', 'Mouse up'), key: localize('sessions.design.prototype.key', 'Key press'), delay: localize('sessions.design.prototype.delay', 'After delay') };
 }

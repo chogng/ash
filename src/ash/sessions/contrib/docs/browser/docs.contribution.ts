@@ -1,3 +1,4 @@
+import './docsDrafts.js';
 import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
 import { DocsPropertiesViewPane } from './docsPropertiesView.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';

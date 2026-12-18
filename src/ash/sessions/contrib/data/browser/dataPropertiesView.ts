@@ -1,6 +1,6 @@
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
-import type { ArtifactTableEditorWidget } from '../../artifact/browser/artifactTableEditorWidget.js';
-import { TablePropertiesViewPane } from '../../artifact/browser/tablePropertiesView.js';
+import type { ArtifactTableEditorWidget } from '../../table/browser/artifactTableEditorWidget.js';
+import { TablePropertiesViewPane } from '../../table/browser/tablePropertiesView.js';
 
 export class DataPropertiesViewPane extends TablePropertiesViewPane {
 	public static readonly properties = {

@@ -128,7 +128,7 @@ Object.defineProperty(browserEnvironment.window, 'ResizeObserver', { configurabl
 const { SessionsPart } = await import('../../../workbench/browser/parts/sessions/sessionsPart.js');
 const { SessionsGridContent } = await import('../../browser/parts/sessionsGridContent.js');
 const { registerTitleService } = await import('../../services/title/browser/titleService.js');
-await import('../../contrib/artifact/browser/artifactCanvasEditor.contribution.js');
+await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
 await import('../../../workbench/contrib/chat/browser/chat.shared.contribution.js');
 await import('../../../workbench/contrib/chatWindow/browser/chatWindow.contribution.js');
 await import('../../contrib/sessions/browser/views/sessionsViewActions.js');

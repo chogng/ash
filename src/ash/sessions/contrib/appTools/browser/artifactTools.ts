@@ -4,18 +4,18 @@ import { extUri } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
-import { DOCS_EDITOR_ID, isLocalDocx } from '../../docs/common/docs.js';
+import { DOCS_EDITOR_ID, isBoundDocsDraft, isLocalDocx } from '../../docs/common/docs.js';
 import { DocsWorkingCopy } from '../../docs/browser/docsWorkingCopy.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { getArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import type { ArtifactToolOperation, IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
-import { IArtifactTableService } from '../../artifact/common/artifactTableService.js';
-import { serializeArtifactCanvasDocument } from '../../artifact/common/model/artifactCanvasDocument.js';
-import { IArtifactCanvasEditorService } from '../../artifact/browser/artifactCanvasEditorService.js';
-import { getArtifactDraftHome, isBoundDocsDraft } from '../../artifact/browser/artifactStorage.js';
+import { IArtifactTableService } from '../../table/common/artifactTableService.js';
+import { serializeCanvasDocument } from '../../canvasEditor/common/model/canvasDocument.js';
+import { ICanvasEditorService } from '../../canvasEditor/browser/canvasEditorService.js';
+import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
-import { canvasEdits } from '../../artifact/browser/tools/canvasEdits.js';
-import { tableEdits } from '../../artifact/browser/tools/tableEdits.js';
+import { canvasEdits } from '../../canvasEditor/browser/tools/canvasEdits.js';
+import { tableEdits } from '../../table/browser/tools/tableEdits.js';
 
 const maxContentBytes = 512 * 1024;
 
@@ -34,7 +34,7 @@ export class ArtifactTools implements IArtifactTools {
 		@INotificationService private readonly notifications: INotificationService,
 		@IStorageService private readonly storage: IStorageService,
 		@IArtifactTableService private readonly tables: IArtifactTableService,
-		@IArtifactCanvasEditorService private readonly canvases: IArtifactCanvasEditorService,
+		@ICanvasEditorService private readonly canvases: ICanvasEditorService,
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
 		@IWorkingCopyService private readonly copies: IWorkingCopyService,
 	) { }
@@ -98,7 +98,7 @@ export class ArtifactTools implements IArtifactTools {
 				if (!document) throw artifactUnavailable();
 				await document.ready;
 				const current = document.model.value;
-				const content = serializeArtifactCanvasDocument(current);
+				const content = serializeCanvasDocument(current);
 				return applyArtifactOperation(kind, operation, {
 					content, format: 'ash-canvas-json',
 					instructions: 'Use object IDs to address edits. For text sizes use font. Add a frame with a null parent for each slide, conventionally 1920 by 1080. To add text to a slide, use its frame ID as parent. For motion, duration is in milliseconds, keyframes include offset, x, y, rotation and opacity, and repeat controls looping.',
@@ -111,7 +111,7 @@ export class ArtifactTools implements IArtifactTools {
 						signal.throwIfAborted();
 						if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.value !== current) throw revisionConflict();
 						document.model.applyEdit(next.shapes, current.assets, current.resources);
-						const saved = serializeArtifactCanvasDocument(document.model.value);
+						const saved = serializeCanvasDocument(document.model.value);
 						if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
 						await recordSaved(saved);
 					},

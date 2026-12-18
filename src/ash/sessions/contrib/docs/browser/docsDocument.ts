@@ -3,7 +3,7 @@ import { createZip } from '../../../../base/common/zip.js';
 import { localize } from '../../../../nls.js';
 import { readArkdownImage } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownImages.js';
 import type { ArtifactDocumentEdit } from '../../../services/appTools/common/artifactTools.js';
-import { documentEditRanges } from '../../artifact/browser/tools/documentEdits.js';
+import { documentEditRanges } from './documentEdits.js';
 import { type DocxPackage, office, readDocxPackage, unsupportedDocxImport, word } from './docsPackage.js';
 
 export function children(node: Element | undefined, name: string): Element[] {
