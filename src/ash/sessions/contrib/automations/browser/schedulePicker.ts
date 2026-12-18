@@ -9,6 +9,11 @@ import { getNLSLanguage, localize } from '../../../../nls.js';
 
 const digits = (value: number) => String(value).padStart(2, '0');
 
+function setSelected(button: HTMLButtonElement, selected: boolean): void {
+	button.classList.toggle('selected', selected);
+	button.setAttribute('aria-pressed', String(selected));
+}
+
 export class SchedulePicker extends Disposable {
 	private readonly listeners = this._register(new DisposableStore());
 	private view?: ContextView;
@@ -168,7 +173,7 @@ export class SchedulePicker extends Disposable {
 					button.tabIndex = day.getTime() === cursor.getTime() ? 0 : -1;
 					button.classList.toggle('outside', day.getUTCMonth() !== cursor.getUTCMonth());
 					button.setAttribute('aria-label', full.format(day));
-					button.setAttribute('aria-pressed', String(value === date && (combined || input.validity.valid && !!input.value)));
+					setSelected(button, value === date && (combined || input.validity.valid && !!input.value));
 					button.setAttribute('aria-current', value === today ? 'date' : 'false');
 					day.setUTCDate(day.getUTCDate() + 1);
 				}
@@ -217,12 +222,12 @@ export class SchedulePicker extends Disposable {
 						time[index] = digits(value);
 						centerTime(button);
 						for (const item of options) {
-							item.setAttribute('aria-pressed', String(item === button));
+							setSelected(item, item === button);
 							item.tabIndex = item === button ? 0 : -1;
 						}
 					});
 					option.tabIndex = value === Number(time[index]) ? 0 : -1;
-					option.setAttribute('aria-pressed', String(option.tabIndex === 0));
+					setSelected(option, option.tabIndex === 0);
 					options.push(option);
 				}
 				this.listeners.add(addDisposableListener(list, 'keydown', event => {

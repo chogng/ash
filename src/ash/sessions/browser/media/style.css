@@ -76,9 +76,14 @@
 	--ash-switch-inset: var(--ash-strokeThickness);
 }
 
-.ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
-	.ash-sessions-window
-	.ash-action-widget-switch:not(.checked)
+:where(
+		.ash-workbench:is(
+				[data-color-scheme="light"],
+				[data-color-scheme="dark"]
+			)
+			.ash-sessions-window
+	)
+	.ash-action-widget-switch
 	> .ash-switch-track {
 	background: color-mix(in srgb, var(--ash-foreground) 35%, transparent);
 }

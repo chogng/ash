@@ -5,9 +5,9 @@
 	display: none !important;
 }
 html {
-	color: var(--foreground);
-	background: var(--background);
-	font: var(--body, 14px)/1.5 var(--font, system-ui);
+	color: var(--science-foreground);
+	background: var(--science-background);
+	font: var(--science-body, 14px)/1.5 var(--science-font, system-ui);
 	overflow-wrap: anywhere;
 }
 body {
@@ -23,7 +23,7 @@ p {
 }
 header,
 main > * {
-	width: min(960px, 100% - 2 * var(--gutter, 20px));
+	width: min(960px, 100% - 2 * var(--science-gutter, 20px));
 	margin-inline: auto;
 }
 header {
@@ -36,16 +36,16 @@ header {
 }
 h1,
 .intro h2 {
-	font-family: var(--titleFont, serif);
+	font-family: var(--science-titleFont, serif);
 	font-weight: 500;
 }
 h1 {
-	font-size: var(--title, 24px);
+	font-size: var(--science-title, 24px);
 	line-height: 32px;
 }
 .badge {
-	border-radius: var(--radius);
-	background: var(--secondary);
+	border-radius: var(--science-radius);
+	background: var(--science-secondary);
 	padding: 2px 8px;
 }
 main {
@@ -63,7 +63,7 @@ main {
 	padding-block: clamp(12px, 4vh, 48px) clamp(24px, 5vh, 56px);
 }
 .intro h2 {
-	font-size: clamp(var(--heading, 20px), 5.2cqi, 40px);
+	font-size: clamp(var(--science-heading, 20px), 5.2cqi, 40px);
 	line-height: 1.2;
 	text-wrap: balance;
 	max-width: 22em;
@@ -74,7 +74,7 @@ p,
 .service,
 .detail,
 .status {
-	color: var(--muted);
+	color: var(--science-muted);
 }
 .badge,
 .pages,
@@ -82,7 +82,7 @@ p,
 .detail,
 .status,
 .query p {
-	font-size: var(--label);
+	font-size: var(--science-label);
 }
 .intro p {
 	max-width: 38em;
@@ -93,8 +93,8 @@ button,
 input {
 	font: inherit;
 	color: inherit;
-	border: 1px solid var(--border);
-	border-radius: var(--radius);
+	border: 1px solid var(--science-border);
+	border-radius: var(--science-radius);
 	padding: 6px 12px;
 	background: transparent;
 }
@@ -106,14 +106,14 @@ button {
 	cursor: pointer;
 }
 button:hover {
-	background: var(--hover);
+	background: var(--science-hover);
 }
 button:disabled {
 	opacity: 0.5;
 	cursor: default;
 }
 :focus-visible {
-	outline: 2px solid var(--focus);
+	outline: 2px solid var(--science-focus);
 	outline-offset: 2px;
 }
 svg {
@@ -127,12 +127,16 @@ svg {
 }
 .primary {
 	padding: 8px 16px;
-	background: var(--foreground);
-	color: var(--background);
+	background: var(--science-foreground);
+	color: var(--science-background);
 	border-color: transparent;
 }
 .primary:hover {
-	background: color-mix(in srgb, var(--foreground) 90%, var(--background));
+	background: color-mix(
+		in srgb,
+		var(--science-foreground) 90%,
+		var(--science-background)
+	);
 }
 .tasks,
 .plugins {
@@ -150,26 +154,38 @@ svg {
 	gap: 12px;
 }
 .drawing {
-	--tint: var(--purple);
+	--science-tint: var(--science-purple);
 	display: grid;
 	place-items: center;
 	aspect-ratio: 5 / 4;
 	max-height: 184px;
-	border-radius: var(--radius);
-	color: color-mix(in srgb, var(--tint) 45%, var(--foreground));
-	background: color-mix(in srgb, var(--tint) 16%, var(--background));
+	border-radius: var(--science-radius);
+	color: color-mix(
+		in srgb,
+		var(--science-tint) 45%,
+		var(--science-foreground)
+	);
+	background: color-mix(
+		in srgb,
+		var(--science-tint) 16%,
+		var(--science-background)
+	);
 }
 .card:nth-child(4n + 2) .drawing {
-	--tint: var(--green);
+	--science-tint: var(--science-green);
 }
 .card:nth-child(4n + 3) .drawing {
-	--tint: var(--blue);
+	--science-tint: var(--science-blue);
 }
 .card:nth-child(4n) .drawing {
-	--tint: var(--orange);
+	--science-tint: var(--science-orange);
 }
 .card:is(:hover, :focus-visible) .drawing {
-	background: color-mix(in srgb, var(--tint) 26%, var(--background));
+	background: color-mix(
+		in srgb,
+		var(--science-tint) 26%,
+		var(--science-background)
+	);
 }
 .drawing svg {
 	width: 70%;
@@ -180,7 +196,7 @@ svg {
 .quiet {
 	border: 0;
 	padding: 6px;
-	color: var(--foreground);
+	color: var(--science-foreground);
 }
 .pages,
 .field,
@@ -250,11 +266,11 @@ input {
 	}
 }
 .high-contrast button {
-	border: 1px solid var(--contrast);
+	border: 1px solid var(--science-contrast);
 }
 .high-contrast .card {
 	padding: 4px 4px 8px;
 }
 .high-contrast .drawing {
-	color: var(--foreground);
+	color: var(--science-foreground);
 }

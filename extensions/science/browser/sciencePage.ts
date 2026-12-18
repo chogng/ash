@@ -164,7 +164,7 @@ window.addEventListener('message', (event: MessageEvent<WorkbenchEvent>) => {
 	switch (data.type) {
 		case 'initialize': page ??= render(data); break;
 		case 'theme':
-			for (const [key, value] of Object.entries(data.tokens)) document.documentElement.style.setProperty('--' + key, value);
+			for (const [key, value] of Object.entries(data.tokens)) document.documentElement.style.setProperty('--science-' + key, value);
 			document.documentElement.classList.toggle('high-contrast', data.highContrast);
 			break;
 		case 'status': page?.update(data); break;

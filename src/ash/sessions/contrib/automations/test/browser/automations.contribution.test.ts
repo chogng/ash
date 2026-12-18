@@ -1473,6 +1473,11 @@ suite('automations browser component', () => {
 		await page.getByRole('button', { name: 'Choose Time' }).click();
 		await picker.getByRole('group', { name: 'Hour' }).getByText('11').click();
 		await picker.getByRole('group', { name: 'Minute' }).getByText('37').click();
+		const selectedTime = picker.getByRole('button', { pressed: true });
+		await expect(selectedTime).toHaveText(['11', '37']);
+		const selectionColor = await selectedTime.first().evaluate(button => getComputedStyle(button).backgroundColor);
+		expect(selectionColor).not.toBe('rgba(0, 0, 0, 0)');
+		await expect(selectedTime.last()).toHaveCSS('background-color', selectionColor);
 		await picker.screenshot({ path: browserTests.info.outputPath('schedule-time.png') });
 		await picker.getByText('Done').click();
 		await expect(time).toHaveValue('11:37');
@@ -1482,11 +1487,15 @@ suite('automations browser component', () => {
 		await end.fill('02/29/2028');
 		await end.press('Space');
 		await expect(picker.locator('[value="2028-02-27"]')).toBeDisabled();
+		const selectedDate = picker.getByRole('button', { pressed: true });
+		await expect(selectedDate).toHaveAttribute('value', '2028-02-29');
+		await expect(selectedDate).toHaveCSS('background-color', selectionColor);
 		await picker.screenshot({ path: browserTests.info.outputPath('schedule-calendar.png') });
 		const bounds = (await picker.boundingBox())!;
 		expect(bounds.x + bounds.width).toBeLessThanOrEqual(400);
 		expect(bounds.y + bounds.height).toBeLessThanOrEqual(610);
 		await page.keyboard.press('ArrowRight');
+		await expect(selectedDate).toHaveCSS('background-color', selectionColor);
 		await page.keyboard.press('Enter');
 		await expect(end).toHaveValue('03/01/2028');
 		await start.press('Space');

@@ -67,6 +67,8 @@ for (const theme of ['ash-dark', 'ash-high-contrast-dark']) {
 			await expect(science.getByRole('button', { name: '三维可视化' })).toHaveAccessibleDescription('用三个数值列生成可旋转的三维散点图。');
 			await expect(science.locator('html')).toHaveClass(theme.includes('contrast') ? 'high-contrast' : '');
 			await expect(science.locator('html')).toHaveAttribute('lang', 'zh-CN');
+			await expect(science.locator('html')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(science.locator('.drawing:visible').first()).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await page.screenshot({ scale: 'css', path: test.info().outputPath(`science-${theme}.png`) });
 		});
 	});

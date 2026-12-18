@@ -73,7 +73,7 @@
 }
 
 .ash-sessions-window
-	.ash-button.ash-sessions-activity-item:is(.selected, .active):enabled {
+	.ash-sessions-activity-item:is(.selected, .active):enabled {
 	--ash-popup-trigger-background: var(--ash-sessions-selectionBackground);
 	background: var(--ash-sessions-selectionBackground);
 }

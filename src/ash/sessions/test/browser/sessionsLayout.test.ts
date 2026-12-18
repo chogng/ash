@@ -1887,6 +1887,9 @@ suite('sessions browser component', () => {
 		await category.focus();
 		await expect(reset).toBeVisible();
 		await expect(shortcutTools).toHaveCSS('opacity', '1');
+		await expect(reset).toHaveCSS('opacity', '0.65');
+		await expect(edit.locator('..')).toHaveCSS('opacity', '0');
+		await expect(more.locator('..')).toHaveCSS('opacity', '0');
 		await expect(shortcutRow.locator('.ash-settings-shortcut-modified')).toHaveCount(0);
 		expect((await keycap.boundingBox())!.x).toBe(column);
 		await page.screenshot({ path: info.outputPath('sessions-shortcut-modified.png') });

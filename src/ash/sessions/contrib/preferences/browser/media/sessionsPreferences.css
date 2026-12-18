@@ -719,21 +719,17 @@
 
 @media (hover: hover) and (pointer: fine) {
 	.ash-settings-shortcut-row:not(:hover, :focus-within)
-		[data-action-id="shortcuts.reset"] {
+		.ash-settings-shortcut-reset {
 		opacity: 0.65;
 	}
 
 	.ash-settings-shortcut-row:not(:hover, :focus-within)
-		.ash-toolbar:not(.ash-toolbar-menu-visible):not(
-			:has([data-action-id="shortcuts.reset"])
-		),
-	.ash-settings-shortcut-row:not(:hover, :focus-within)
-		.ash-toolbar:not(.ash-toolbar-menu-visible):has(
-			[data-action-id="shortcuts.reset"]
-		)
-		[data-action-id]:not([data-action-id="shortcuts.reset"]) {
-		opacity: 0;
-		pointer-events: none;
+		.ash-toolbar:not(.ash-toolbar-menu-visible) {
+		&:not(:has(.ash-settings-shortcut-reset)),
+		& > .ash-action-view-item:not(:has(.ash-settings-shortcut-reset)) {
+			opacity: 0;
+			pointer-events: none;
+		}
 	}
 }
 

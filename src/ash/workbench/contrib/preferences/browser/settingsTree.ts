@@ -34,6 +34,7 @@ import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js
 import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { HelpIcon } from '../../../../base/browser/ui/button/helpIcon.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dialog.js';
@@ -2336,6 +2337,7 @@ class SettingsSectionListRow extends Disposable {
 	private createToolbar(): WorkbenchToolBar {
 		const toolbar = this.controls.add(new WorkbenchToolBar(this.actions, this.contextMenu, {
 			actionViewItemProvider: (action, options) => {
+				if (action.class) return new ButtonActionViewItem(action, { ...options, buttonClassName: action.class });
 				if (action.id !== 'settings.row.more') return undefined;
 				return this.more = new DropdownMenuActionViewItem(action, () => this.data.toolbar?.menu ?? [],
 					this.contextMenu, options, () => ({ anchorAlignment: AnchorAlignment.Right }));

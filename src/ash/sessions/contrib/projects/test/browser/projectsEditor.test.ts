@@ -1003,6 +1003,10 @@ suite('Projects toolbar', () => {
 			await expect(buttons.last()).toHaveAttribute('aria-pressed', 'true');
 			await expect(buttons.last()).toBeFocused();
 			await expect(more).toHaveCSS('opacity', '1');
+			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').focus();
+			await expect(more).toHaveCSS('opacity', '0');
+			await expect(buttons.last()).toHaveCSS('opacity', '1');
+			await expect(buttons.last()).toHaveCSS('pointer-events', 'auto');
 			await card.press('Shift+F10');
 			await expect(unpin).toBeFocused();
 			await unpin.press('p');

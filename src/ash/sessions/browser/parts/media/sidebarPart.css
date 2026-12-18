@@ -67,8 +67,9 @@
 }
 
 .ash-sessions-activity-host.top .ash-sessions-activity-item,
-.ash-sessions-settings-sidebar
-	.ash-button.ash-sessions-settings-navigation-item {
+.ash-sessions-window
+	.ash-sessions-settings-sidebar
+	.ash-sessions-settings-navigation-item {
 	--ash-icon-label-icon-slot-size: var(--ash-toolbar-actionSize);
 	display: flex;
 	min-width: 0;

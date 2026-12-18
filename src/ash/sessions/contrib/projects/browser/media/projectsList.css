@@ -131,11 +131,12 @@
 	.ash-project-card-actions {
 	pointer-events: none;
 
-	& button:not([aria-pressed="true"]) {
+	& button {
 		opacity: 0;
 	}
 
-	& button[aria-pressed="true"] {
+	& button.checked {
+		opacity: 1;
 		color: var(--ash-description-foreground);
 		pointer-events: auto;
 	}

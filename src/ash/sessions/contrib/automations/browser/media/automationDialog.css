@@ -140,8 +140,12 @@
 	font: inherit;
 	cursor: pointer;
 
-	&:enabled:hover:not([aria-pressed="true"]) {
+	&:where(:enabled:hover) {
 		background: var(--ash-list-hoverBackground);
+	}
+
+	&:where(.outside:enabled) {
+		color: var(--ash-description-foreground);
 	}
 
 	&:focus-visible {
@@ -154,7 +158,7 @@
 		cursor: default;
 	}
 
-	&[aria-pressed="true"] {
+	&.selected {
 		background: var(--ash-foreground);
 		color: var(--ash-editor-background);
 	}
@@ -169,8 +173,7 @@
 		height: var(--ash-spacing-size280);
 	}
 
-	& :is(.ash-schedule-calendar, .ash-schedule-clock) span,
-	& .outside:not(:disabled, [aria-pressed="true"]) {
+	& :is(.ash-schedule-calendar, .ash-schedule-clock) span {
 		color: var(--ash-description-foreground);
 	}
 }
@@ -183,7 +186,7 @@
 
 	& strong {
 		margin-inline: var(--ash-spacing-size80) auto;
-		font-weight: 600;
+		font-weight: var(--ash-fontWeight-semiBold);
 	}
 
 	& button:not(.ash-button) {

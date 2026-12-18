@@ -224,7 +224,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 				const original = id === 'reset' ? (removal ?? item).userBinding?.entry : undefined;
 				const key = original?.command?.startsWith('-') && original.key && this.keybindings.resolveUserBinding(original.key);
 				const tooltip = key ? localize('sessions.shortcuts.resetDefault', 'Reset to Default ({0})', getKeybindingLabel(key)) : label;
-				primary.push({ ...action, label: inlineLabel, tooltip });
+				primary.push({ ...action, label: inlineLabel, tooltip, class: id === 'reset' ? 'ash-settings-shortcut-reset' : undefined });
 			}
 		};
 		if (editable) {
