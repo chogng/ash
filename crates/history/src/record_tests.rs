@@ -387,3 +387,36 @@ fn imported_turns_preserve_legacy_approval_bytes() {
         }
     }
 }
+
+#[test]
+fn legacy_session_access_preserves_creation_bytes() {
+    use ash_protocol::SessionAccess;
+    for (version, field, expected) in [
+        (42, r#","kind":"chat""#, SessionAccess::Profile),
+        (42, r#","kind":"code""#, SessionAccess::Workspace),
+        (32, r#","surface":"chat""#, SessionAccess::Profile),
+        (20, "", SessionAccess::Workspace),
+    ] {
+        let json = format!(
+            r#"{{"schemaVersion":{version},"eventId":"created","sequence":1,"threadId":"old","recordedAt":1,"event":{{"type":"threadCreated","agentId":"agent","sessionId":"session","threadId":"old","title":"Old"{field}}}}}"#
+        );
+        let mut record: StoredEvent = serde_json::from_str(&json).unwrap();
+        assert!(
+            matches!(record.event, ThreadEvent::ThreadCreated { access, .. } if access == expected)
+        );
+        assert_eq!(serde_json::to_string(&record).unwrap(), json);
+        record.schema_version = CURRENT_STORED_EVENT_SCHEMA_VERSION;
+        let current = serde_json::to_value(&record).unwrap();
+        assert_eq!(
+            current["event"]["access"],
+            serde_json::to_value(expected).unwrap()
+        );
+        assert!(current["event"].get("kind").is_none());
+        assert!(
+            serde_json::from_str::<StoredEvent>(
+                &json.replace(&format!("Version\":{version}"), "Version\":43")
+            )
+            .is_err()
+        );
+    }
+}

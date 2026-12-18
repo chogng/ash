@@ -78,3 +78,33 @@ fn discard_retired_agent_fields(agent: &mut Value) -> bool {
         .get_mut("baseInstructions")
         .is_some_and(strip_instructions)
 }
+
+pub(super) fn project_session_access(event: &mut Value, version: u32) -> Result<(), &'static str> {
+    let fields = event.as_object_mut().ok_or("Invalid Thread creation")?;
+    if version < 21
+        && let Some(target) = fields.remove("workspace")
+        && fields.insert("executionTarget".into(), target).is_some()
+    {
+        return Err("Thread creation has two execution targets");
+    }
+    if fields.contains_key("access") {
+        // Leave conflicting fields for the strict protocol decoder to reject.
+        return Ok(());
+    }
+    let kind = fields.remove("kind").or_else(|| {
+        if version < 33 {
+            fields.remove("surface")
+        } else {
+            None
+        }
+    });
+    let access = match kind {
+        Some(Value::String(kind)) if kind == "chat" => "profile",
+        Some(Value::String(kind)) if kind == "code" => "workspace",
+        // Before v33 an omitted classification meant Code.
+        None if version < 33 => "workspace",
+        _ => return Err("Invalid legacy Session kind"),
+    };
+    fields.insert("access".into(), access.into());
+    Ok(())
+}

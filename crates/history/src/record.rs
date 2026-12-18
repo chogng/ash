@@ -34,6 +34,7 @@ use std::sync::Arc;
 /// Supported older records retain their hashed byte representation.
 pub const CURRENT_STORED_EVENT_SCHEMA_VERSION: u32 = 43;
 
+const SESSION_ACCESS_SCHEMA_VERSION: u32 = 43;
 const TASK_INSTRUCTIONS_SCHEMA_VERSION: u32 = 39;
 
 /// Resolves the identity at the history-version boundary. Legacy branches each receive one
@@ -210,7 +211,7 @@ impl Serialize for StoredEvent {
                 &StoredCommandReceipt(command, self.schema_version),
             )?;
         }
-        if self.schema_version < TASK_INSTRUCTIONS_SCHEMA_VERSION
+        if self.schema_version < SESSION_ACCESS_SCHEMA_VERSION
             && let Some(original) = self.encoding.event.as_deref()
         {
             record.serialize_field("event", original)?;
@@ -547,7 +548,17 @@ impl<'de> Deserialize<'de> for StoredEvent {
         let mut encoding = StoredEventEncoding::default();
         // Project retired fields only for replay. History prefixes and checkpoints still hash
         // the original payload, which can be shared by several conversations.
-        let event = if record.schema_version < TASK_INSTRUCTIONS_SCHEMA_VERSION {
+        let event = if record.schema_version < SESSION_ACCESS_SCHEMA_VERSION
+            && event["type"] == "threadCreated"
+        {
+            retired_fields::project_session_access(&mut event, record.schema_version)
+                .map_err(D::Error::custom)?;
+            if record.schema_version < TASK_INSTRUCTIONS_SCHEMA_VERSION {
+                retired_fields::strip_event(&mut event);
+            }
+            encoding.event = Some(Arc::from(record.event));
+            serde_json::from_value(event).map_err(D::Error::custom)?
+        } else if record.schema_version < TASK_INSTRUCTIONS_SCHEMA_VERSION {
             let event_type = event.get("type").and_then(Value::as_str);
             if let Some(start) = command.as_mut().and_then(retired_fields::start_command) {
                 encoding.restart_turn = retired_fields::used_retired_execution(start);
