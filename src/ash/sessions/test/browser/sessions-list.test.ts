@@ -145,31 +145,31 @@ test('Chat and Code use the same project actions for an unbound local conversati
 	using context = new ContextKeyService();
 	using configuration = new InMemoryConfigurationService();
 	const calls: unknown[][] = [];
-	const projects = { ...emptyProjects, moveSession: async (...args: Parameters<IProjectService['moveSession']>) => { calls.push(args); } };
+	const commands = { executeCommand: async (...args: unknown[]) => { calls.push(args); } } as ICommandService;
 	const menus = new MenuService(listCommands, context);
 	const sessions = { sessions: [{ sessionId: 'root' }], canChangeDirectory: () => true } as unknown as ISessionsManagementService;
 	for (const mode of ['chat', 'code'] as const) {
 		const target = { sessionId: 'root', threadId: 'root' };
-		const organization = sessionProjectOrganization(projects, 'root', undefined, [{ id: 'shared', name: 'Shared' }]);
+		const organization = sessionProjectOrganization(commands, 'root', undefined, [{ id: 'shared', name: 'Shared' }]);
 		const projectMenu = sessionListProjectActions(listCommands, organization, run => run());
 		const actions = conversationMenuActions(mode, menus, listCommands, context, sessions, configuration, { target, projectMenu });
 		const project = actions.filter(action => action.id === 'agentSession.addToProject');
 		assert.equal(project.length, 1);
 		assert.equal(actions.some(action => action.id === 'agentSession.changeDirectory' || action.id === 'sessions.list.moveToProject'), false);
 		assert.ok(project[0] instanceof SubmenuAction);
-		assert.deepEqual(project[0].actions.filter(item => item.label).map(item => item.label), ['Shared', 'New project', 'Create project from folder…']);
+		assert.deepEqual(project[0].actions.filter(item => item.label).map(item => item.label), ['Shared', 'New project']);
 		await project[0].actions[0]!.run();
 	}
-	assert.deepEqual(calls, [['root', undefined, 'shared'], ['root', undefined, 'shared']]);
+	assert.deepEqual(calls, [['agentSession.changeProject', 'root', undefined, 'shared'], ['agentSession.changeProject', 'root', undefined, 'shared']]);
 });
 
-test('Chat and Code resolve workspace actions from the same placement for the captured root', async () => {
+test('Chat and Code keep working directory actions for remote hosts', async () => {
 	using context = new ContextKeyService();
 	using configuration = new InMemoryConfigurationService();
 	const calls: unknown[][] = [];
 	const commands = { executeCommand: async (...args: unknown[]) => { calls.push(args); } } as ICommandService;
 	const menus = new MenuService(commands, context);
-	const sessions = { sessions: [{ sessionId: 'root', workspace: { root: '/repo' } }], canChangeDirectory: () => true, canClearDirectory: () => true } as unknown as ISessionsManagementService;
+	const sessions = { sessions: [{ sessionId: 'root', backendSessionId: 'remote', workspace: { root: '/repo' } }], canChangeDirectory: () => true, canClearDirectory: () => true } as unknown as ISessionsManagementService;
 	for (const mode of ['chat', 'code'] as const) {
 		const options = mode === 'chat'
 			? { target: { sessionId: 'root' }, catalog: { rootThreadId: 'root', rename: async () => { } } }
@@ -1087,7 +1087,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	assert.deepEqual(actions.filter(action => action.destructive).map(action => action.id), ['agentSession.delete']);
 	const projectMenu = actions.find(action => action.id === 'agentSession.addToProject');
 	assert.ok(projectMenu instanceof SubmenuAction);
-	assert.deepEqual(projectMenu.actions.map(action => action.label), ['New project', 'Create project from folder…']);
+	assert.deepEqual(projectMenu.actions.map(action => action.label), ['New project']);
 	await projectMenu.actions[0]!.run();
 	await actions.find(action => action.id === 'agentSession.rename')!.run();
 	assert.deepEqual(executed, [
@@ -1149,7 +1149,7 @@ test('resetting Code list preferences preserves Chat grouping and intervening ed
 	assert.equal(model.showComparisonGroups, false);
 });
 
-test('The keyboard menu changes a bound workspace, binds an empty Session and targets the original nested Thread', async () => {
+test('The keyboard menu uses project actions locally and targets the original nested Thread', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using aria = setARIAContainer(dom.window.document.body);
@@ -1226,8 +1226,8 @@ test('The keyboard menu changes a bound workspace, binds an empty Session and ta
 	const target = [...list.domNode.querySelectorAll<HTMLButtonElement>('.ash-sessions-list-item')].find(button => button.textContent === 'target')!;
 	target.focus();
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-	assert.equal(menu?.getActions().find(action => action.id === 'agentSession.changeDirectory')?.label, '更改工作目录…');
-	assert.equal(menu?.getActions().find(action => action.id === 'agentSession.clearDirectory')?.label, '移除工作目录');
+	assert.equal(menu?.getActions().some(action => action.id === 'agentSession.changeDirectory'), false);
+	assert.equal(menu?.getActions().some(action => action.id === 'agentSession.clearDirectory'), false);
 	const artifact = { id: 'file', type: SessionArtifactType.File, label: 'Plan', isArtifact: true, uri: URI.file('/workspace-other/plan.md').toString() };
 	menu?.onHide?.(true);
 	destination = { ...destination, artifacts: constObservable([artifact]) };
@@ -1258,24 +1258,14 @@ test('The keyboard menu changes a bound workspace, binds an empty Session and ta
 	assert.deepEqual(createSessionWorkspaceActions('target', 'target', management, commands).map(action => action.label), ['设置工作目录…']);
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	assert.equal(menu?.getActions().some(action => action.id === 'agentSession.addToProject'), false);
-	assert.equal(menu?.getActions().find(action => action.id === 'sessions.list.moveToProject')?.label, '移至其他项目');
+	assert.equal(menu?.getActions().find(action => action.id === 'sessions.list.moveToProject')?.label, '更改项目');
 	assert.equal(menu?.getActions().find(action => action.id === 'sessions.list.removeFromProject')?.label, '从项目中移除');
-	const disabled = menu?.getActions().find(action => action.id === 'agentSession.changeDirectory');
-	assert.equal(disabled?.enabled, false, disabled?.label);
-	assert.equal(disabled?.badge, '空闲时可用');
+	assert.equal(menu?.getActions().some(action => action.id === 'agentSession.changeDirectory'), false);
 	menu?.onHide?.(true);
 	busy = false;
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-	const setWorkspace = menu?.getActions().find(action => action.id === 'agentSession.changeDirectory');
-	assert.ok(setWorkspace);
-	assert.equal(setWorkspace.label, '设置工作目录…');
-	assert.equal(setWorkspace.enabled, true);
-	await setWorkspace.run();
-	assert.deepEqual(workspaceChanges, [['target', URI.file('/new-workspace').fsPath]]);
-	assert.deepEqual(invoked, [
-		['sessions.list.moveChatToSession', { sessionId: 'source', threadId: 'original' }],
-		['agentSession.changeDirectory', { sessionId: 'target', threadId: 'target' }],
-	]);
+	assert.equal(menu?.getActions().some(action => action.id === 'agentSession.changeDirectory'), false);
+	assert.deepEqual(invoked, [['sessions.list.moveChatToSession', { sessionId: 'source', threadId: 'original' }]]);
 });
 
 test('Session hover localizes the project folder independently of the thread directory', () => {

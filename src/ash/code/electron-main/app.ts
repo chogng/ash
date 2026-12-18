@@ -758,6 +758,11 @@ export class AshApplication extends Disposable {
 		this.windowServices.registerInstance(IBrowserDownloadService, browserDownloads);
 		this.mainProcessIpcServer.registerChannel(BrowserDownloadsChannel, browserDownloadsChannel(browserDownloads));
 		this.mainProcessIpcServer.registerChannel('storage', new StorageDatabaseChannel(storage));
+		const chatFolderKey = 'sessions.storage.chatFolder';
+		const chatFolderRoot = () => {
+			const root = this.services.state.getItem(chatFolderKey);
+			return typeof root === 'string' && isAbsolute(root) ? root : join(app.getPath('documents'), 'Ash');
+		};
 		this.mainProcessIpcServer.registerChannel(desktopStorageChannelName, this._register(new DesktopStorageChannel(
 			app.getPath('userData'), this.profileRoot, workbenchStatePath,
 			async () => [
@@ -767,6 +772,21 @@ export class AshApplication extends Disposable {
 			context => this.isSessionsWindowContext(context),
 			error => this.logService.warn('files', 'Failed to watch desktop storage', error),
 			() => artifactFiles.directory,
+			{
+				root: chatFolderRoot,
+				choose: async () => {
+					const window = this.sessionsWindow.value?.windowState?.window;
+					if (!window || window.isDestroyed()) return undefined;
+					const result = await this.dialogs.showOpenDialog({
+						defaultPath: chatFolderRoot(), properties: ['openDirectory', 'createDirectory'],
+					}, window);
+					const folder = result.filePaths[0];
+					if (result.canceled || !folder) return undefined;
+					this.services.state.setItem(chatFolderKey, folder);
+					await this.services.state.flush();
+					return folder;
+				},
+			},
 		)));
 		const launchServices = this._register(new InstantiationService());
 		launchServices.registerInstance(IStateService, this.services.state);

@@ -267,26 +267,13 @@ test('Choose project authorizes its folder and binds only the current Code draft
 	assert.match(f.button.textContent ?? '', /Choose project/);
 	await f.open();
 	assert.deepEqual(f.items.slice(0, 5).map(item => item.kind === ActionListItemKind.Separator ? null : item.label), [
-		'Saved Project', null, 'Clone Repository…', 'New project', 'Create project from folder…',
+		'Saved Project', null, 'Clone Repository…', 'New project', null,
 	]);
 	await f.choose('Saved Project');
 	assert.deepEqual(grants, [resource.fsPath]);
 	assert.equal(f.drafts[0]!.projectId, 'saved');
 	assert.deepEqual(f.drafts[0]!.workspace, { type: 'local', root: resource.fsPath });
 	assert.equal(f.drafts[1]!.projectId, undefined);
-
-	await f.open();
-	const folder = f.choose('Create project from folder…');
-	await f.dialog.complete([URI.file('/recent')]);
-	await folder;
-	const folderProject = f.projects.find(project => project.id === f.drafts[0]!.projectId);
-	assert.equal(folderProject?.materials.find(material => material.kind === 'folder')?.resource.fsPath, URI.file('/recent').fsPath);
-	await f.open();
-	assert.equal(f.labels.filter(label => label === 'recent').length, 1);
-	assert.equal(f.items.find(item => item.label === 'recent')?.checked, true);
-	await f.choose('Create project from folder…');
-	assert.equal(f.drafts[0]!.projectId, folderProject?.id);
-	assert.equal(f.projects.length, 2);
 });
 
 test('Code project choices are available on open and refresh while the menu is visible', async () => {
@@ -599,13 +586,11 @@ test('Retrying trust reopens the declined folder and completes the original proj
 			return false;
 		}, undefined, {
 		id: 'saved', name: 'Saved Project', description: '', archived: false, revision: 1, sessionIds: [], createdAtMs: 1, updatedAtMs: 1, sessionCount: 0,
-		materials: [{ kind: 'folder', name: 'ash', resource: URI.file('/ash') }],
+		materials: [{ kind: 'folder', name: 'ash-docs', resource: folder }],
 	});
 
 	await f.open();
-	const selection = f.choose('Create project from folder…');
-	await f.dialog.complete([folder]);
-	await selection;
+	await f.choose('Saved Project');
 	assert.equal(f.drafts[0]?.projectId, undefined);
 	assert.equal(f.folderTrustRetry.pending.get()?.path, folder.fsPath);
 	await f.folderTrustRetry.pending.get()!.run();

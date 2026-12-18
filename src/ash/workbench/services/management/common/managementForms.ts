@@ -179,6 +179,7 @@ export type ManagementFormField = {
 			readonly kind: 'action';
 			readonly label: string;
 			readonly actionLabel?: string;
+			readonly valueLabel?: string;
 			readonly ariaLabel?: string;
 			readonly ariaDescription?: string;
 			readonly hasPopup?: 'dialog';

@@ -478,6 +478,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 					return lifecycleService;
 				},
 				nativeHostApi: api.nativeHost,
+				ensureChatFolder: id => desktopStorage.call<string>('ensureChatFolder', id),
 				createAuxiliaryWindowService: (opener, root, services) =>
 					services.createInstance(ElectronAuxiliaryWindowService, opener, root),
 				keyboardLayoutProvider: api.keyboardLayout,

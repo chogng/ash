@@ -110,9 +110,8 @@ export function conversationMenuActions(
 	const draft = 'untitledSessionId' in target;
 	const threadId = saved && (target.threadId ?? catalog?.rootThreadId);
 	const thread = threadId ? { sessionId: target.sessionId, threadId } : undefined;
-	const workspace = thread && getSessionWorkspaceMenuState(thread.sessionId, thread.threadId, sessions);
 	const local = saved && !sessions.sessions.find(session => session.sessionId === target.sessionId)?.backendSessionId;
-	const canSetDirectory = !!workspace && (workspace.bound || !local || !projectMenu || !!projectMenu.current);
+	const workspace = thread && !local ? getSessionWorkspaceMenuState(thread.sessionId, thread.threadId, sessions) : undefined;
 	context.bufferChangeEvents(() => {
 		SessionsMenuActiveConversationContext.bindTo(context).set(saved);
 		SessionsMenuDraftContext.bindTo(context).set(draft);
@@ -121,7 +120,7 @@ export function conversationMenuActions(
 		SessionMenuCanRename.bindTo(context).set(!catalog || !!catalog.rename);
 		SessionMenuCanArchive.bindTo(context).set(saved || draft || !!catalog?.archive);
 		SessionMenuCanDelete.bindTo(context).set(saved || !draft && !!catalog?.remove);
-		SessionsMenuCanSetFolderContext.bindTo(context).set(canSetDirectory);
+		SessionsMenuCanSetFolderContext.bindTo(context).set(!!workspace);
 		SessionsMenuCanClearFolderContext.bindTo(context).set(!!workspace?.clearLabel);
 		SessionsMenuWorkspaceIdleContext.bindTo(context).set(workspace?.enabled === true);
 		SessionsMenuCanMoveConversationContext.bindTo(context).set(mode === 'code' && !!thread && !!sessions.getChatMoveDestinations?.(thread.sessionId, thread.threadId).length);
@@ -166,7 +165,7 @@ function getSessionWorkspaceMenuState(sessionId: string, threadId: string, sessi
 	const enabled = sessions.canChangeDirectory?.(sessionId) === true;
 	if (!enabled && !sessions.canChangeDirectory?.(sessionId, { ignoreActivity: true })) return undefined;
 	return {
-		enabled, bound: !!session.workspace,
+		enabled,
 		clearLabel: session.workspace && sessions.canClearDirectory?.(sessionId)
 			? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Working Directory') : undefined,
 		label: session.workspace ? localize('sessions.directory.change', 'Change Working Directory…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Working Directory…'),

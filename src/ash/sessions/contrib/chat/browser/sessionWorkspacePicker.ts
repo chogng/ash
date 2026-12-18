@@ -7,7 +7,7 @@ import { SessionWorkspaceFolderPicker } from '../../../../workbench/contrib/sess
 import { ISessionsRecentWorkspacesService } from '../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { SessionWorkspaceFallback } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspaceFallback.js';
 import { createProjectForSelection } from '../../projects/browser/projectsActions.js';
-import { newProjectLabel, projectForFolder, projectFromFolderLabel, readLocalProjects } from './sessionWorkspaceProjects.js';
+import { newProjectLabel, projectForFolder, readLocalProjects } from './sessionWorkspaceProjects.js';
 import { URI } from '../../../../base/common/uri.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
@@ -195,6 +195,10 @@ export class SessionWorkspacePicker extends Disposable {
 
 	private get isCode(): boolean { return this.contextKeys.getValue(AgentWindowModeContext.key) === 'code'; }
 
+	private get noProjectLabel(): string {
+		return localize({ bundle: 'ash.sessions', key: 'sessions.project.none' }, 'No project');
+	}
+
 	private usesLocalProjects(draft: IUntitledChatSession): boolean {
 		return this.isCode && (!draft.providerId || draft.providerId === LOCAL_AGENT_HOST_PROVIDER_ID);
 	}
@@ -359,7 +363,8 @@ export class SessionWorkspacePicker extends Disposable {
 		const projectId = localProjects ? draft.projectId : undefined;
 		const project = projectId ? this.projectChoices.get().find(choice => choice.id === projectId) : undefined;
 		const name = localProjects
-			? (projectId && (project?.name || folderName)) || chooseProject
+			? !projectId && this.sessions.hasDefaultChatFolder && selection?.type === 'current' ? this.noProjectLabel
+				: (projectId && (project?.name || folderName)) || chooseProject
 			: folderName || (this.isCode ? chooseProject : localize('sessions.workspace.select', 'Choose folder'));
 		const label = draft?.devContainer || session?.workspace?.runtime?.providerId === 'ash.dev-containers'
 			? localize('sessions.workspace.containerLabel', 'Dev Container · {0}', name) : name;
@@ -389,6 +394,7 @@ export class SessionWorkspacePicker extends Disposable {
 	}
 
 	private workspaceSource(draft: IUntitledChatSession): SessionExecutionTarget | undefined {
+		if (draft.workspace.type === 'current' && this.sessions.hasDefaultChatFolder && this.usesLocalProjects(draft)) return undefined;
 		const selected = draft.workspace.type === 'current' ? selectionFromWorkspace(this.workspace.getWorkspace()) : draft.workspace;
 		return selected.type === 'local' || selected.type === 'ssh' || selected.type === 'remote' ? selected : undefined;
 	}
@@ -644,11 +650,15 @@ export class SessionWorkspacePicker extends Disposable {
 				run: () => {
 					if (!isCurrent()) return;
 					if (folder) return this.selectWorkspace(draft, 'folder', selectionFromResource(folder), project.id);
+					if (this.sessions.hasDefaultChatFolder) {
+						this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, { type: 'current' }, { projectId: project.id });
+						return;
+					}
 					return this.selectWorkspace(draft, 'browse', source, project.id);
 				},
 			};
 		};
-		const openFolder = toAction({ label: usesProjects ? projectFromFolderLabel() : localize('sessions.workspace.changeFolder', 'Open Folder…'), mode: 'browse' });
+		const openFolder = toAction({ label: localize('sessions.workspace.changeFolder', 'Open Folder…'), mode: 'browse' });
 		const newProject: IWorkspacePickerAction = {
 			id: 'sessions.project.new', label: newProjectLabel(), tooltip: newProjectLabel(), icon: Lxicon.add, enabled: true,
 			run: async () => {
@@ -662,6 +672,15 @@ export class SessionWorkspacePicker extends Disposable {
 			},
 		};
 		const actions: IWorkspacePickerAction[] = [];
+		if (usesProjects && this.sessions.hasDefaultChatFolder) {
+			actions.push({
+				id: 'sessions.project.none', label: this.noProjectLabel, tooltip: '', enabled: true, icon: Lxicon.folder,
+				checked: !draft.projectId && draft.workspace.type === 'current',
+				run: () => {
+					if (isCurrent()) this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, { type: 'current' });
+				},
+			});
+		}
 		if ((!draft.providerId || draft.providerId === LOCAL_AGENT_HOST_PROVIDER_ID) && (!source || source.type === 'local')) {
 			actions.push(toAction({ label: localize('sessions.workspace.cloneRepository', 'Clone Repository…'), mode: 'clone' }));
 		}
@@ -766,7 +785,7 @@ export class SessionWorkspacePicker extends Disposable {
 			];
 			return Separator.join(
 				[...projectChoices.flatMap(project => project.folders ? [toProjectAction(project, project.folders)] : []), ...folderActions, ...environmentItems.map(toAction)],
-				[...actions, ...usesProjects ? [newProject, openFolder] : [openFolder]],
+				[...actions, usesProjects ? newProject : openFolder],
 				worktreeActions,
 			);
 		};

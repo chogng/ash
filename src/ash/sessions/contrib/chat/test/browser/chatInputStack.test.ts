@@ -11,6 +11,7 @@ suite('Sessions input stack browser layout', () => {
 		const { page } = browserTests;
 		await page.goto('/chatInput.html?compact&agentScreenshot&draftProject');
 		await page.getByRole('button', { name: 'Project', exact: true }).click();
+		await expect(page.getByText('Create project from folder…', { exact: true })).toHaveCount(0);
 		await page.getByText('New project', { exact: true }).click();
 		await expect.poll(async () => JSON.parse(await page.getByLabel('Opened sources').innerText())).toContainEqual({
 			command: 'sessions.createProject', resource: { behavior: 'select', mode: 'chat' },
@@ -26,6 +27,7 @@ suite('Sessions input stack browser layout', () => {
 		await page.getByRole('menuitem', { name: 'Add to project' }).hover();
 		await page.getByRole('menuitem', { name: 'New project…' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Create a project' });
+		await expect(dialog.getByRole('button', { name: 'Use a folder', exact: true })).toBeVisible();
 		await expect(dialog.getByRole('textbox', { name: 'What are you working on?' })).toBeFocused();
 	});
 
@@ -38,8 +40,10 @@ suite('Sessions input stack browser layout', () => {
 		const chat = page.locator('.ash-sessions-chat-slot.active');
 		const picker = chat.locator('.ash-sessions-workspace-picker');
 		await picker.click();
+		await expect(page.getByText('Create project from folder…', { exact: true })).toHaveCount(0);
 		await page.getByText('New project', { exact: true }).filter({ visible: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Create a project' });
+		await expect(dialog.getByRole('button', { name: 'Add folder', exact: true })).toBeVisible();
 		await dialog.getByRole('textbox', { name: 'What are you working on?' }).fill('Research');
 		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(dialog).toBeHidden();

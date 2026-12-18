@@ -1,5 +1,6 @@
 import type { Session } from 'electron/main';
-import { lstat, opendir, realpath, statfs } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, opendir, realpath, statfs } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { RunOnceScheduler } from '../../../base/common/async.js';
 import { CancellationToken, throwIfCancelled } from '../../../base/common/cancellation.js';
@@ -24,9 +25,23 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 		private readonly canWatch: (context: string) => boolean,
 		private readonly onWatchError: (error: string) => void,
 		private readonly artifactRoot?: () => string,
+		private readonly chatFolders?: { root(): string; choose(): Promise<string | undefined>; },
 	) { super(); }
 
 	async call<T>(context: string, command: string, value: unknown, token = CancellationToken.None): Promise<T> {
+		if (this.chatFolders && this.canWatch(context)) {
+			throwIfCancelled(token);
+			if (command === 'chatFolderRoot' && value === undefined) return this.chatFolders.root() as T;
+			if (command === 'chooseChatFolder' && value === undefined) return await this.chatFolders.choose() as T;
+			if (command === 'ensureChatFolder' && typeof value === 'string' && value.length > 0 && value.length <= 512) {
+				// Draft IDs can come from other hosts. Never interpret them as paths.
+				const name = 'Chat-' + createHash('sha256').update(value).digest('hex').slice(0, 32);
+				const folder = join(this.chatFolders.root(), name);
+				await mkdir(folder, { recursive: true });
+				if (!(await lstat(folder)).isDirectory()) throw new Error('Invalid chat folder');
+				return folder as T;
+			}
+		}
 		if (command === 'measure' && this.canWatch(context) && isRecord(value) && isStorageRoot(value.worktreeRoot)
 			&& (value.projectFilesRoot === undefined || isStorageRoot(value.projectFilesRoot))) {
 			return await this.measure(context, { worktreeRoot: value.worktreeRoot, projectFilesRoot: value.projectFilesRoot }, token) as T;

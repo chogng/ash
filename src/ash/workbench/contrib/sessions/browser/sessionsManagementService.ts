@@ -1,4 +1,4 @@
-import { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ISessionsRecentWorkspacesService } from './sessionsRecentWorkspacesService.js';
 import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
 import { findAgentRoleDefinition, type AgentRoleDefinition, type SessionCatalogCursor, type SessionArchiveReason } from '../../../../platform/agentHost/common/agent.js';
@@ -377,7 +377,9 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const provider = this.creationProvider(workspace, providerId);
 		if (!workspace) {
 			const current = provider.currentWorkspace();
-			workspace = (activate && !forkSource ? this.recentWorkspaces?.getSelected(provider.id, current) : undefined) ?? current;
+			workspace = this.ensureChatFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && !forkSource
+				&& (current.type === 'current' || current.type === 'local')
+				? { type: 'current' } : (activate && !forkSource ? this.recentWorkspaces?.getSelected(provider.id, current) : undefined) ?? current;
 		}
 		const session: IUntitledChatSession = {
 			untitledSessionId: createUuid(),
@@ -425,6 +427,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				}
 			}
 			const projectId = project?.id ?? draft?.projectId;
+			if ((!projectId || project && !projectFolders(project).length && !project.primaryFolder) && this.ensureChatFolder && providerId === LOCAL_AGENT_HOST_PROVIDER_ID && !devContainer
+				&& (!target || target.type === 'local' || target.type === 'current')) {
+				return { providerId, workspace: { type: 'current' }, projectId };
+			}
 			const primaryFolder = project && !project.archived ? project.primaryFolder ?? projectFolders(project)[0] : undefined;
 			if (primaryFolder && (!target || target.type === 'current' || target.type === 'local')) {
 				target = selectionFromResource(primaryFolder);
@@ -453,6 +459,15 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			}
 		}
 		return { providerId: this.isAvailableForNewSession(fallback) ? fallback.id : this.defaultProviderId, workspace: { type: 'current' } };
+	}
+
+	/** Only desktop Agent windows can allocate a local directory outside a project. */
+	ensureChatFolder?: (id: string) => Promise<string>;
+
+	get hasDefaultChatFolder(): boolean { return !!this.ensureChatFolder; }
+
+	private chatFolderKey(id: SessionId): string {
+		return 'sessions.chatFolder.' + id;
 	}
 
 	private async findSessionProject(sessionId: SessionId): Promise<Project | undefined> {
@@ -679,10 +694,11 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					}
 				}
 				if (cancellation.token.isCancellationRequested) throw canceled();
-				const localProject = project && session.kind !== 'chat' && session.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? project : undefined;
+				const localProject = project && session.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? project : undefined;
 				const folders = localProject ? projectFolders(localProject) : [];
 				const primaryFolder = localProject?.primaryFolder ?? folders[0];
-				const workspace = session.workspace.type === 'current' && primaryFolder ? selectionFromResource(primaryFolder) : session.workspace;
+				const workspace = primaryFolder && (session.workspace.type === 'current' || session.kind === 'chat' && session.workspace.type === 'local')
+					? selectionFromResource(primaryFolder) : session.workspace;
 				const additionalFolders = session.environment?.folders.filter(folder =>
 					!('root' in workspace) || workspace.type !== folder.type || workspace.root !== folder.root);
 				let projectFiles: SessionExecutionTarget[] | undefined;
@@ -817,6 +833,15 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			this.assertCurrentProvider(provider);
 			return path;
 		};
+	}
+
+	async getPrivateChatFolder(sessionId: SessionId): Promise<string | undefined> {
+		const key = this.chatFolderKey(sessionId);
+		const saved = this.storage?.get(key, StorageScope.PROFILE);
+		if (saved) return saved;
+		const folder = await this.ensureChatFolder?.(sessionId);
+		if (folder) this.storage?.store(key, folder, StorageScope.PROFILE, StorageTarget.MACHINE);
+		return folder;
 	}
 
 	canChangeDirectory(sessionId: SessionId, options?: { readonly ignoreActivity?: true; }): boolean {
@@ -995,7 +1020,11 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				created = await provider.forkChat(backendSession(source, this.defaultProviderId).sessionId,
 					parseSessionIdentity(forkSource.threadId, this.defaultProviderId).backendSessionId, title, creationId);
 			} else {
-				created = await provider.create(title, workspace, agent, creationId, options);
+				const folder = this.ensureChatFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && workspace.type === 'current'
+					? await this.ensureChatFolder(creationId) : undefined;
+				if (options?.token.isCancellationRequested) throw canceled();
+				created = await provider.create(title, folder ? { type: 'local', root: folder } : workspace, agent, creationId, options);
+				if (folder) this.storage?.store(this.chatFolderKey(created.session.sessionId), folder, StorageScope.PROFILE, StorageTarget.MACHINE);
 			}
 			this.assertCurrentProvider(provider);
 			const active = { session: this.project(created.session, provider), threadId: threadIdentity(provider.id, created.threadId, this.defaultProviderId) };
@@ -1296,6 +1325,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 
 	private removeSession(id: SessionId, reason: 'unlisted' | 'deleted'): void {
+		if (reason === 'deleted') this.storage?.remove(this.chatFolderKey(id), StorageScope.PROFILE);
 		this.removedFromGeneration.set(id, reason);
 		this.byId.delete(id);
 		this.snapshot = undefined;

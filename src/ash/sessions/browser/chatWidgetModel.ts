@@ -356,6 +356,8 @@ export class ChatWidgetModel extends Disposable {
 			const session = this.sessionService.sessions.find(candidate => candidate.sessionId === forkSource.sessionId);
 			return !session || !chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === forkSource.threadId));
 		}
+		const { providerId, workspace } = this.selection.session;
+		if (this.sessionService.hasDefaultChatFolder && providerId === LOCAL_AGENT_HOST_PROVIDER_ID && workspace.type === 'current') return false;
 		return !hasSelectedCodeWorkspace(this.selection.session);
 	}
 

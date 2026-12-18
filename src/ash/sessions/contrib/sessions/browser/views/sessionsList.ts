@@ -786,7 +786,7 @@ export class SessionsList extends DomWidget {
 			pinned: this.listModel.isSessionPinned(session),
 			setPinned: pinned => pinned ? this.listModel.pinSession(session) : this.listModel.unpinSession(session),
 			moveToGroup: group => this.groups.move(id, group),
-			project: session.backendSessionId ? undefined : sessionProjectOrganization(this.projectService, id, current, this.projects),
+			project: session.backendSessionId ? undefined : sessionProjectOrganization(this.commands, id, current, this.projects),
 		};
 	}
 

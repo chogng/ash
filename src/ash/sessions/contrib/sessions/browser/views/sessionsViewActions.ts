@@ -1,6 +1,6 @@
 import { isRecord } from '../../../../../base/common/types.js';
 import { getAgentSessionId } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { newProjectLabel, projectFromFolderLabel, promptForLocalProject } from '../../../chat/browser/sessionWorkspaceProjects.js';
+import { newProjectLabel } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import { captureSessionActionTarget, resolveSessionThreadSelection } from '../../../../browser/sessionActionsService.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
@@ -32,10 +32,10 @@ import { sessionWorkspaceUri, type ISession } from '../../../../../workbench/ser
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { NEW_CODE_SESSION_IN_PROJECT_COMMAND } from '../../../projects/browser/projectsActions.js';
+import { createProjectForSelection, NEW_CODE_SESSION_IN_PROJECT_COMMAND } from '../../../projects/browser/projectsActions.js';
 import { ContinueInPrimaryFolderAction } from '../projectContinuation.js';
 
 const canCloseSession = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
@@ -138,42 +138,69 @@ registerAction2(class AddSessionToProjectAction extends Action2 {
 		const projects = accessor.get(IProjectService);
 		const input = accessor.get(IQuickInputService);
 		const commands = accessor.get(ICommandService);
-		const files = accessor.getOptional(IFileDialogService);
 		const id = isRecord(argument) && 'untitledSessionId' in argument ? undefined : getAgentSessionId(argument);
 		const current = () => !id || sessions.sessions.some(item => item.sessionId === id && item.status === 'active' && !item.backendSessionId);
 		if (!current()) return;
 		const from = isRecord(creation) && typeof creation.from === 'string' ? creation.from : undefined;
-		let choice = isRecord(creation) ? creation.choice : undefined;
+		let create = isRecord(creation) && creation.choice === 'new';
 		let destination: string | undefined;
-		if (choice !== 'new' && choice !== 'folder') {
+		if (!create) {
 			const available = (await projects.list()).filter(project => !project.archived && !project.sessionIds?.includes(id ?? ''));
 			const selected = await pickSessionDestination(input, localize('sessions.list.addToProject', 'Add to project'), [
 				...available.map(project => ({ label: project.name, id: project.id })),
 				{ label: newProjectLabel(), id: 'new', create: true },
-				...files ? [{ label: projectFromFolderLabel(), id: 'folder', create: true }] : [],
 			]);
 			if (!selected || !current()) return;
-			if (selected.create) choice = selected.id;
+			if (selected.create) create = true;
 			else destination = selected.id;
 		}
-		const created = choice === 'new' || choice === 'folder'
-			? await promptForLocalProject(choice, projects, commands, files, current) : undefined;
-		destination ??= created?.projectId;
+		if (create) destination = (await createProjectForSelection(commands, current))?.projectId;
 		if (!destination || !current()) return;
 		const session = await target.resolve();
 		if (session.backendSessionId) throw new Error(localize('sessions.list.projectHost', 'Projects can only include chats from this host.'));
-		if (from) {
-			await projects.moveSession(session.sessionId, from, destination);
-		} else {
-			const project = await projects.read(destination);
-			if (project.archived || !current()) return;
-			if (!project.sessionIds.includes(session.sessionId)) await projects.addSession(project, session.sessionId);
+		await commands.executeCommand('agentSession.changeProject', session.sessionId, from, destination);
+	}
+});
+
+CommandsRegistry.register('agentSession.changeProject', async (accessor, id, from, to) => {
+	if (typeof id !== 'string' || from !== undefined && typeof from !== 'string' || to !== undefined && typeof to !== 'string') return;
+
+	if (from === to) return;
+	const projects = accessor.get(IProjectService);
+	const sessions = accessor.get(ISessionsManagementService);
+	const current = () => sessions.sessions.find(item => item.sessionId === id && item.status === 'active' && !item.backendSessionId);
+	const session = current();
+	if (!session) return;
+	const services = session.workspace ? workspaceServices(accessor) : undefined;
+	const destination = to ? await projects.read(to) : undefined;
+	if (destination?.archived || from && !(await projects.read(from)).sessionIds.includes(id)) {
+		throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.project.unavailable' }, 'This project is unavailable. Choose another project.'));
+	}
+	const primary = destination && (destination.primaryFolder ?? projectFolders(destination)[0]);
+	const previous = session.workspace?.root;
+	const root = primary?.fsPath ?? await sessions.getPrivateChatFolder?.(id);
+	const change = root !== undefined && (!previous || !extUriBiasedIgnorePathCase.isEqual(URI.file(previous), URI.file(root)));
+	if (change) {
+		if (!sessions.canChangeDirectory?.(id) || !sessions.changeDirectory) {
+			throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.directory.changeUnavailable' }, 'This session cannot change directories right now.'));
 		}
-		// Only an explicit folder selection can bind a previously unbound conversation.
-		const saved = sessions.sessions.find(item => item.sessionId === session.sessionId);
-		if (created?.folder && saved && !saved.workspace && !saved.backendSessionId && sessions.canChangeDirectory?.(saved.sessionId)) {
-			await sessions.changeDirectory?.(saved.sessionId, created.folder.fsPath);
+		if (services && !await confirmWorkspaceChange(services, session, root)) return;
+		if (!current() || current()?.workspace?.root !== previous) return;
+		await sessions.changeDirectory(id, root);
+	}
+	try {
+		if (from) await projects.moveSession(id, from, to);
+		else if (destination && !destination.sessionIds.includes(id)) await projects.addSession(destination, id);
+	} catch (error) {
+		// A transfer links before unlinking. Undo only a new link, never a pre-existing one.
+		try {
+			if (from && destination && !destination.sessionIds.includes(id) && (await projects.read(destination.id)).sessionIds.includes(id)) {
+				await projects.moveSession(id, destination.id, from);
+			}
+		} finally {
+			if (change && current()?.workspace?.root === root) await sessions.changeDirectory!(id, previous ?? null);
 		}
+		throw error;
 	}
 });
 
@@ -240,6 +267,18 @@ async function workspaceImpact(session: ISession, { copies, terminals }: ReturnT
 	return undefined;
 }
 
+async function confirmWorkspaceChange(services: ReturnType<typeof workspaceServices>, session: ISession, path: string | null): Promise<boolean> {
+	const message = await workspaceImpact(session, services);
+	if (!message) return true;
+	const { confirmed } = await services.dialogs.confirm({
+		message,
+		detail: localize({ bundle: 'ash.sessions', key: 'sessions.directory.artifactsDetail' }, 'Files will stay in {0}. Switching does not save edits or restart previews. Chat history and artifact links will be kept.', session.workspace!.root),
+		primaryButton: path === null ? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Working Directory')
+			: localize({ bundle: 'ash.sessions', key: 'sessions.directory.switch' }, 'Change Working Directory'),
+	});
+	return confirmed;
+}
+
 async function updateWorkspace(sessions: ISessionsManagementService, services: ReturnType<typeof workspaceServices>, session: ISession, path: string | null): Promise<void> {
 	const id = session.sessionId;
 	const current = () => {
@@ -251,17 +290,7 @@ async function updateWorkspace(sessions: ISessionsManagementService, services: R
 	if (!saved || !sessions.changeDirectory) return;
 	if (saved.workspace) {
 		if (path !== null && extUriBiasedIgnorePathCase.isEqual(sessionWorkspaceUri(saved.workspace), URI.file(path))) return;
-		const message = await workspaceImpact(saved, services);
-		if (!current()) return;
-		if (message) {
-			const { confirmed } = await services.dialogs.confirm({
-				message,
-				detail: localize({ bundle: 'ash.sessions', key: 'sessions.directory.artifactsDetail' }, 'Files will stay in {0}. Switching does not save edits or restart previews. Chat history and artifact links will be kept.', saved.workspace.root),
-				primaryButton: path === null ? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Working Directory')
-					: localize({ bundle: 'ash.sessions', key: 'sessions.directory.switch' }, 'Change Working Directory'),
-			});
-			if (!confirmed || !current()) return;
-		}
+		if (!await confirmWorkspaceChange(services, saved, path) || !current()) return;
 	}
 	try {
 		await sessions.changeDirectory(id, path);

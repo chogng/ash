@@ -1,11 +1,34 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'mocha';
 import { DeferredPromise, timeout } from '../../../../base/common/async.js';
 import type { DesktopStorageUsage, DesktopStorageWatchEvent } from '../../common/profileStorageService.js';
 import { DesktopStorageChannel } from '../../electron-main/desktopStorageChannel.js';
+
+test('desktop chats get isolated directories and changing the parent leaves existing files intact', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'ash-chat-folders-'));
+	try {
+		let parent = join(directory, 'original');
+		using channel = new DesktopStorageChannel(directory, directory, '', async () => [], context => context === 'agent', assert.fail, undefined, {
+			root: () => parent, choose: async () => parent = join(directory, 'changed'),
+		});
+		const ensure = (id: string) => channel.call<string>('agent', 'ensureChatFolder', id);
+		await assert.rejects(channel.call('other', 'ensureChatFolder', 'chat'), TypeError);
+		assert.equal(await channel.call('agent', 'chatFolderRoot', undefined), parent);
+		const first = await ensure('../outside');
+		assert.ok(first.startsWith(join(parent, 'Chat-')));
+		await writeFile(join(first, 'note'), 'saved');
+		assert.equal(await ensure('../outside'), first);
+		assert.notEqual(await ensure('code'), first);
+		await channel.call('agent', 'chooseChatFolder', undefined);
+		assert.ok((await ensure('another')).startsWith(join(parent, 'Chat-')));
+		assert.equal(await readFile(join(first, 'note'), 'utf8'), 'saved');
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
 
 test('desktop cleanup clears only HTTP and code caches, joins concurrent requests, and can be retried', async () => {
 	let failCodeCache = true;

@@ -101,7 +101,7 @@ import { ISessionsService } from '../../../workbench/contrib/sessions/browser/se
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { IFileService } from '../../../platform/files/common/files.js';
-import { IProfileStorageService, type ProfileStorageOverview, type WorktreePreferences } from '../../../platform/storage/common/profileStorageService.js';
+import { desktopStorageChannelName, IProfileStorageService, type ProfileStorageOverview, type WorktreePreferences } from '../../../platform/storage/common/profileStorageService.js';
 import { Severity, type INotification, type INotificationService } from '../../../platform/notification/common/notification.js';
 import { TestConfigurationService as SuggestionConfiguration } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { SessionsConfiguration } from '../../common/configuration.js';
@@ -632,6 +632,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		_serviceBrand: undefined,
 		registerChannel: () => assert.fail('Unexpected Main channel registration'),
 		getChannel: name => {
+			if (name === desktopStorageChannelName) return {
+				listen: () => Event.None,
+				call: async <T>(command: string): Promise<T> => (command === 'chatFolderRoot' ? '/Documents/Ash' : '/Chats') as T,
+			};
 			assert.equal(name, projectMaterialFilesChannel);
 			return {
 				listen: () => Event.None,
@@ -1870,6 +1874,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		]);
 		assert.equal(settingsPage()?.querySelector(startupWindow), null);
 		const management = storagePanel.querySelector('.ash-settings-card')!;
+		const chatFolder = management.querySelector<HTMLElement>('[data-settings-tree-item-id="deviceStorage.chatFolder"]')!;
+		assert.equal(chatFolder.querySelector('bdi')?.textContent, '/Documents/Ash');
+		chatFolder.querySelector<HTMLButtonElement>('button[aria-label="更改项目外聊天文件夹"]')!.click();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(chatFolder.querySelector('bdi')?.textContent, '/Chats');
 		const projectFiles = management.querySelector<HTMLElement>(projectFilesItem)!;
 		assert.ok(projectFiles.matches('.ash-settings-action-row'));
 		const changeProjectFilesFolder = projectFiles.querySelector<HTMLButtonElement>('button[aria-label="更改项目文件副本目录"]')!;
@@ -1919,7 +1928,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		desktopLocation.click();
 		assert.deepEqual(revealedStoragePaths, ['/profile', '/desktop']);
 		assert.equal(storagePanel.querySelector('[role="tablist"]'), null);
-		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录', 'Artifact 存储位置', 'Artifact 目录', '项目文件副本']);
+		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录', '项目外聊天文件夹', 'Artifact 存储位置', 'Artifact 目录', '项目文件副本']);
 		assert.deepEqual([...management.querySelectorAll('.ash-settings-action-row > button')].map(button => button.textContent), ['配置', '管理', '清理缓存', '打开位置', '打开位置', '更改', '打开位置', '更改']);
 		const clearCache = [...management.querySelectorAll('button')].find(button => button.textContent === '清理缓存')!;
 		clearCache.click();

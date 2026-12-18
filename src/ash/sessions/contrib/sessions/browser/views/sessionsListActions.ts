@@ -5,12 +5,11 @@ import type { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import type { IProjectService } from '../../../../../platform/projects/common/projectService.js';
 import { menuDeleteKey } from '../../../../browser/menus.js';
 import { renderInlineRenameInput, showInlineRenameInput } from '../../../../browser/parts/titlebar/inlineRenameInput.js';
 import { getProjectMenuHelp } from '../../../projects/browser/projectsActions.js';
 import type { ICommandService } from '../../../../../platform/commands/common/commands.js';
-import { newProjectLabel, projectFromFolderLabel } from '../../../chat/browser/sessionWorkspaceProjects.js';
+import { newProjectLabel } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import type { CatalogProjectCreator } from './sessionsCatalogList.js';
 
 export function startRowRename(row: HTMLElement, store: DisposableStore, notifications: INotificationService, options: {
@@ -89,7 +88,7 @@ export interface SessionListOrganization {
 }
 
 export function sessionProjectOrganization(
-	projects: IProjectService,
+	commands: ICommandService,
 	sessionId: string,
 	current: string | undefined,
 	destinations: readonly { readonly id: string; readonly name: string; }[],
@@ -97,7 +96,7 @@ export function sessionProjectOrganization(
 	return {
 		localSessionId: sessionId, current,
 		destinations: destinations.map(({ id, name }) => ({ id, title: name })),
-		move: destination => projects.moveSession(sessionId, current, destination),
+		move: destination => commands.executeCommand<void>('agentSession.changeProject', sessionId, current, destination),
 	};
 }
 
@@ -114,13 +113,11 @@ export function sessionListProjectActions(
 	}));
 	const create: IAction[] = [];
 	if (project.localSessionId) {
-		for (const choice of ['new', 'folder'] as const) {
-			const label = choice === 'new' ? newProjectLabel() : projectFromFolderLabel();
-			create.push({
-				id: `sessions.list.createProject.${choice}`, label, tooltip: label, icon: choice === 'new' ? Lxicon.add : Lxicon.newFolder, enabled: true,
-				run: () => run(() => commands.executeCommand<void>('agentSession.addToProject', project.localSessionId, { choice, from: project.current })),
-			});
-		}
+		const label = newProjectLabel();
+		create.push({
+			id: 'sessions.list.createProject.new', label, tooltip: label, icon: Lxicon.add, enabled: true,
+			run: () => run(() => commands.executeCommand<void>('agentSession.addToProject', project.localSessionId, { choice: 'new', from: project.current })),
+		});
 	} else if (createProject) {
 		create.push({
 			id: 'sessions.list.createProjectAndMove', label: newProjectLabel(), tooltip: newProjectLabel(), icon: Lxicon.add, enabled: true,
@@ -130,7 +127,7 @@ export function sessionListProjectActions(
 	const destinations = Separator.join(targets, create);
 	const actions: IAction[] = [];
 	if (destinations.length) actions.push(project.current
-		? new SubmenuAction('sessions.list.moveToProject', localize('sessions.list.moveToOtherProject', 'Move to another project'), destinations, projectIcon)
+		? new SubmenuAction('sessions.list.moveToProject', localize('sessions.list.moveToOtherProject', 'Change project'), destinations, projectIcon)
 		: new SubmenuAction('agentSession.addToProject', localize('sessions.list.addToProject', 'Add to project'), destinations, projectIcon));
 	if (project.current) actions.push({
 		id: 'sessions.list.removeFromProject', label: localize('sessions.list.removeFromProject', 'Remove from project'),

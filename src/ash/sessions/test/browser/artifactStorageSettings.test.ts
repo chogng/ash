@@ -16,7 +16,7 @@ import { InstantiationService } from '../../../platform/instantiation/common/ins
 import { IMainProcessService } from '../../../platform/ipc/common/mainProcessService.js';
 import type { INativeHostApi } from '../../../platform/native/common/nativeHost.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
-import { IProfileStorageService } from '../../../platform/storage/common/profileStorageService.js';
+import { desktopStorageChannelName, IProfileStorageService } from '../../../platform/storage/common/profileStorageService.js';
 import { INativeHostService } from '../../../workbench/common/services.js';
 import { getSettingsSections } from '../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import { IWorkbenchEnvironmentService } from '../../../workbench/services/environment/common/environmentService.js';
@@ -47,6 +47,12 @@ test('Device Storage shows the active Artifact directory and switches it from th
 	services.registerInstance(IMainProcessService, {
 		_serviceBrand: undefined, registerChannel: () => assert.fail(),
 		getChannel: name => {
+			if (name === desktopStorageChannelName) return {
+				listen: () => Event.None, call: async <T>(method: string) => {
+					assert.equal(method, 'chooseChatFolder');
+					return (selected ? '/chats' : undefined) as T;
+				},
+			};
 			assert.equal(name, artifactFilesChannel);
 			return {
 				listen: () => Event.None, call: async <T>(method: string) => {
@@ -68,6 +74,13 @@ test('Device Storage shows the active Artifact directory and switches it from th
 	assert.equal(field('artifact-files').label, 'Artifact 存储位置');
 	await field('artifact-files').run();
 	assert.equal(field('artifactLocation').description, URI.file('/profile/Artifacts').fsPath);
+	selected = true;
+	await field('chat-folder').run();
+	assert.equal(field('chat-folder').label, '项目外聊天文件夹');
+	assert.equal(field('chat-folder').valueLabel, '/chats');
+	selected = false;
+	await field('chat-folder').run();
+	assert.equal(field('chat-folder').valueLabel, '/chats');
 	selected = true;
 	await field('artifact-files').run();
 	await field('artifactLocation').run();

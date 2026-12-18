@@ -7,7 +7,7 @@ import { artifactFilesChannel, artifactFilesLocation, artifactFilesRoot } from '
 import { IMainProcessService } from '../../../../platform/ipc/common/mainProcessService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { projectMaterialFilesChannel, projectMaterialFilesLocation, projectMaterialFilesSetting, resolveProjectMaterialFilesDirectory, type ProjectMaterialFilesConfiguration, type ProjectMaterialFilesRelocationResult } from '../../../../platform/projects/common/projectMaterialFiles.js';
-import { IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
+import { desktopStorageChannelName, IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
 import { localize } from '../../../../nls.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { autorun } from '../../../../base/common/observable.js';
@@ -40,6 +40,8 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 	private cacheStatus = '';
 	private isChangingProjectFilesFolder = false;
 	private changingArtifacts = false;
+	private chatFolder = '';
+	private choosingChatFolder = false;
 
 	constructor(
 		@IProfileStorageService private readonly storage: IProfileStorageService,
@@ -133,6 +135,15 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			this.location('profileLocation', localize({ bundle: 'ash.sessions', key: 'sessions.storage.profileRoot' }, 'Ash profile directory'), overview?.profileRoot),
 			this.location('desktopLocation', localize({ bundle: 'ash.sessions', key: 'sessions.storage.desktopRoot' }, 'Desktop app data directory'), overview?.desktop?.root),
 			{
+				kind: 'action', id: 'chat-folder', nodeId: 'deviceStorage.chatFolder', presentation: 'setting',
+				label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolder' }, 'Chats outside projects'),
+				description: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderDescription' }, 'Each new chat outside a project gets its own folder here. Existing files stay in place.'),
+				valueLabel: this.chatFolder,
+				actionLabel: localize('projects.localFilesChange', 'Change'),
+				ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderChange' }, 'Change the folder for chats outside projects'),
+				hasPopup: 'dialog', enabled: !this.choosingChatFolder, run: () => this.updateChatFolder(true),
+			},
+			{
 				kind: 'action', id: 'artifact-files', nodeId: artifactFilesLocation, presentation: 'setting',
 				label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifacts' }, 'Artifact storage'),
 				description: localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifactsDescription' }, 'Copies the library to a new Artifacts folder in the selected location. The original files remain as a backup.'),
@@ -152,6 +163,23 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 				run: () => this.changeProjectFilesFolder(),
 			},
 		];
+	}
+
+	private async updateChatFolder(choose: boolean): Promise<void> {
+		if (this.choosingChatFolder) return;
+		if (choose) {
+			this.choosingChatFolder = true;
+			this.changed.fire();
+		}
+		try {
+			const path = await this.mainProcess.getChannel(desktopStorageChannelName).call<string | undefined>(choose ? 'chooseChatFolder' : 'chatFolderRoot');
+			if (path && (choose || !this.choosingChatFolder)) this.chatFolder = path;
+		} catch {
+			if (!this.isDisposed) this.notifications.error(localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderFailed' }, 'Could not access the folder for chats outside projects.'));
+		} finally {
+			if (choose) this.choosingChatFolder = false;
+			if (!this.isDisposed) this.changed.fire();
+		}
 	}
 
 	private async changeArtifacts(): Promise<void> {
@@ -229,7 +257,10 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 	setVisible(visible: boolean): void {
 		if (visible === this.visible) return;
 		this.visible = visible;
-		if (visible) void this.readOverview();
+		if (visible) {
+			void this.updateChatFolder(false);
+			void this.readOverview();
+		}
 		else {
 			this.read?.abort();
 			this.read = undefined;

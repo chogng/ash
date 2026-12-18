@@ -36,7 +36,7 @@ suite('Sessions Chat accessibility help', () => {
 			const worktreeHelp = locale === 'en' ? /Use Enter or Space on New worktree to toggle it/ : /在“新建工作树”上按 Enter 或空格可切换开关/;
 			expect(text).toMatch(worktreeHelp);
 			expect(text).toMatch(locale === 'en' ? /Use Search in the top navigation or Global Search in the title bar. With focus in the sidebar, press Control\+F or Command\+F to open Search/ : /使用顶部导航中的「搜索」或标题栏中的「全局搜索」。焦点位于侧栏时，可按 Ctrl\+F 或 Command\+F/);
-			expect(text).toMatch(locale === 'en' ? /Choose Add to project.*working directory/ : /选择「添加到项目」.*工作目录/);
+			expect(text).toMatch(locale === 'en' ? /Choose Add to project.*primary folder/ : /选择「添加到项目」.*项目主文件夹/);
 			expect(text).toMatch(locale === 'en' ? /Focus Project Picker or Focus Environment Picker/ : /聚焦项目选择器.*聚焦环境选择器/);
 			expect(text.match(locale === 'en' ? /Chat: Configure Tools/g : /聊天：配置工具/g)).toHaveLength(1);
 			await page.keyboard.press('Escape');

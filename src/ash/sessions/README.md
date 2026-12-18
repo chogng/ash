@@ -118,9 +118,8 @@ the shared permission menu, keyboard interaction and popup lifetime.
 ### Projects and drafts
 
 A Project is the workspace shared by Chat and Code. **Add to project**
-offers existing projects, **New project** and **Create project from folder**.
-The folder action reuses a matching active project. A project can start without
-a folder. Code uses the primary folder by default and asks for a folder when
+offers existing projects and **New project**. The creation form lets users
+choose a folder or start without one. Code uses the primary folder by default and asks for a folder when
 a new task needs one. Each conversation keeps its own working directory.
 
 The draft keeps the Project ID for conversation membership and the selected

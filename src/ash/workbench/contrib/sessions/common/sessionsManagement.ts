@@ -102,6 +102,8 @@ export interface ISessionsManagementService {
 	/** Ignore temporary activity when deciding whether to offer a disabled menu action. */
 	/** A host-owned directory picker, when the Session uses a provider filesystem. */
 	getDirectoryPicker?(sessionId: SessionId): (() => Promise<string | undefined>) | undefined;
+	readonly hasDefaultChatFolder?: boolean;
+	getPrivateChatFolder?(sessionId: SessionId): Promise<string | undefined>;
 	canChangeDirectory?(sessionId: SessionId, options?: { readonly ignoreActivity?: true; }): boolean;
 	canClearDirectory?(sessionId: SessionId): boolean;
 	changeDirectory?(sessionId: SessionId, root: string | null, signal?: AbortSignal): Promise<void>;
@@ -111,7 +113,7 @@ export interface ISessionsManagementService {
 
 export const ISessionsManagementService = createServiceIdentifier<ISessionsManagementService>('sessionsManagementService');
 
-/** Desktop local Code drafts need a project. Web uses the execution directory authorized by its host. */
+/** A folder allocated at first send is unavailable to pre-send file tools. */
 export function hasSelectedCodeWorkspace({ providerId, projectId, workspace }: IUntitledChatSession): boolean {
 	return (isWeb || !!projectId || (!!providerId && providerId !== LOCAL_AGENT_HOST_PROVIDER_ID))
 		&& workspace.type !== 'current'

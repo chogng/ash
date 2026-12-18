@@ -1,3 +1,10 @@
+import '../../../../contrib/sessions/browser/views/sessionsViewActions.js';
+import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { IProjectService } from '../../../../../platform/projects/common/projectService.js';
+import type { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { IAgentConnection } from '../../../../../platform/agentHost/common/agentService.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -37,6 +44,65 @@ import type { Project } from '../../../../../platform/projects/common/projectSer
 type SessionDto = Omit<BackendSession, 'executionTarget'> & Pick<import('../../../../../platform/agentHost/common/agent.js').AgentSession, 'executionTarget'>;
 
 ensureNoDisposablesAreLeakedInTestSuite();
+
+for (const kind of ['chat', 'code'] as const) {
+	test(`${kind} uses its own folder, switches projects, and restores the original directory after a storage change`, async () => {
+		const fake = sessionHost([]);
+		const stored = new Map<string, string>();
+		const storage = { get: (key: string) => stored.get(key), store: (key: string, value: string) => stored.set(key, value) } as unknown as IStorageService;
+		const memberships = new Set<string>();
+		let fail = false;
+		const projects = {
+			...createDisconnectedRendererApi().projects,
+			read: async (id: string): Promise<Project> => ({
+				id, name: id, revision: 1, archived: false, description: '', materials: [], primaryFolder: URI.file('/' + id),
+				sessionIds: memberships.has(id) ? ['root'] : [], sessionCount: Number(memberships.has(id)),
+			}),
+			addSession: async (project: Project) => { memberships.add(project.id); return project; },
+			moveSession: async (id: string, from: string | undefined, to: string | undefined) => {
+				assert.equal(id, 'root');
+				if (fail) throw new Error('link failed');
+				if (from) memberships.delete(from);
+				if (to) memberships.add(to);
+			},
+		};
+		fake.host.session.create = async ({ executionTarget }) => {
+			const created = { ...session('root', 'root'), kind, executionTarget };
+			fake.sessions.push(created);
+			return { session: created, agentTree: { roots: [] } };
+		};
+		fake.host.session.canChangeDirectory = () => true;
+		fake.host.session.changeDirectory = async ({ root }) => {
+			fake.sessions[0] = { ...fake.sessions[0]!, executionTarget: root ? { type: 'local', root } : null };
+		};
+		using management = new SessionsManagementService(createProvider(fake), projects, storage);
+		await management.initialize();
+		using services = new InstantiationService();
+		services.registerInstance(ISessionsManagementService, management);
+		services.registerInstance(IProjectService, projects);
+		services.registerInstance(IWorkingCopyService, { dirtyWorkingCopies: [] } as unknown as IWorkingCopyService);
+		services.registerInstance(IDialogService, { confirm: assert.fail } as unknown as IDialogService);
+		const move = (from: string | undefined, to: string | undefined) => services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeProject')!, 'root', from, to) as Promise<void>;
+		management.ensureChatFolder = async id => '/original/' + id;
+		const draft = management.createUntitledSession('Test', { type: 'current' }, undefined, true, undefined, { kind });
+		const created = await management.ensureActiveThread();
+		const folder = '/original/' + draft.untitledSessionId;
+		assert.equal(created.session.workspace?.root, folder);
+		management.ensureChatFolder = async id => '/changed/' + id;
+		const root = () => management.sessions.find(item => item.sessionId === 'root')?.workspace?.root;
+		await move(undefined, 'one');
+		assert.equal(root(), URI.file('/one').fsPath);
+		fail = true;
+		await assert.rejects(move('one', 'two'), /link failed/);
+		assert.equal(root(), URI.file('/one').fsPath);
+		fail = false;
+		await move('one', 'two');
+		assert.equal(root(), URI.file('/two').fsPath);
+		await move('two', undefined);
+		assert.equal(root(), folder);
+		assert.equal(memberships.size, 0);
+	});
+}
 
 test('a new Code Project session uses its saved primary folder and attaches the others for file access', async () => {
 	const source = URI.file('/project/source');

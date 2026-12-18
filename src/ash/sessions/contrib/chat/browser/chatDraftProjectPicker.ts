@@ -3,7 +3,6 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
@@ -11,15 +10,15 @@ import { basename } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import { newProjectLabel, projectFromFolderLabel, promptForLocalProject } from './sessionWorkspaceProjects.js';
-import { IProjectService, type ProjectAppearance } from '../../../../platform/projects/common/projectService.js';
+import { newProjectLabel } from './sessionWorkspaceProjects.js';
+import { type ProjectAppearance } from '../../../../platform/projects/common/projectService.js';
 import { ChatInputPickerActionViewItem } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPickerActionItem.js';
 import { ChatInputProjectPill } from '../../projects/browser/chatInputProjectPill.js';
+import { createProjectForSelection } from '../../projects/browser/projectsActions.js';
 import { resolveProjectAppearance } from '../../projects/browser/projectAppearance.js';
 import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 
@@ -103,8 +102,6 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IInstantiationService instantiation: IInstantiationService,
 		@ICommandService private readonly commands: ICommandService,
-		@IFileDialogService private readonly files: IFileDialogService,
-		@IProjectService private readonly localProjects: IProjectService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		const label = () => source.folderActions
@@ -137,7 +134,6 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 			tabLeavesPopup: true,
 			listOptions: {
 				get ariaLabel() { return label(); },
-				anchorPosition: AnchorPosition.Below,
 				menuIconPlacement: 'leading-with-trailing-check',
 				showFilter: true,
 				focusFilterOnOpen: true,
@@ -213,22 +209,20 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 				},
 			};
 		});
-		const create = (['new', 'folder'] as const).map((choice): IAction => {
-			const label = choice === 'new' ? newProjectLabel() : projectFromFolderLabel();
-			return {
-				id: `ash-project.create.${choice}`, label, tooltip: label, enabled: true, icon: choice === 'new' ? Lxicon.add : Lxicon.newFolder,
-				run: async () => {
-					if (!isCurrent()) return;
-					try {
-						const result = await promptForLocalProject(choice, this.localProjects, this.commands, this.files, isCurrent, 'chat');
-						if (result && isCurrent()) this.choose({ source: 'ash', id: result.projectId });
-					} catch (error) {
-						if (!isCancellationError(error)) this.notifications.error(toErrorMessage(error));
-					}
-				},
-			};
-		});
-		return Separator.join(existing, create);
+		const label = newProjectLabel();
+		const create: IAction = {
+			id: 'ash-project.create.new', label, tooltip: label, enabled: true, icon: Lxicon.add,
+			run: async () => {
+				if (!isCurrent()) return;
+				try {
+					const result = await createProjectForSelection(this.commands, isCurrent, 'chat');
+					if (result && isCurrent()) this.choose({ source: 'ash', id: result.projectId });
+				} catch (error) {
+					if (!isCancellationError(error)) this.notifications.error(toErrorMessage(error));
+				}
+			},
+		};
+		return Separator.join(existing, [create]);
 	}
 
 	private getActions(): readonly IAction[] {

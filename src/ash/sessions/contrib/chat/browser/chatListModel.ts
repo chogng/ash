@@ -96,9 +96,9 @@ export async function showChatListConversation(commands: ICommandService, agentW
 
 export function getChatListEntryProject(
 	entry: ChatListEntry, destinations: readonly { readonly id: string; readonly name: string; }[],
-	projects: IProjectService, localProjectId?: string,
+	projects: IProjectService, commands: ICommandService, localProjectId?: string,
 ): SessionListProjectOrganization | undefined {
-	if (entry.sessionId) return sessionProjectOrganization(projects, entry.sessionId, localProjectId, destinations);
+	if (entry.sessionId) return sessionProjectOrganization(commands, entry.sessionId, localProjectId, destinations);
 	const externalId = entry.externalConversationId;
 	if (!externalId) return entry.project;
 	const ashDestinations = destinations.map(({ id, name }) => ({ id, title: name }));
@@ -539,6 +539,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		@IProjectService private readonly projectService: IProjectService,
 		@INotificationService private readonly notifications: INotificationService,
 		@ISessionsListModelService private readonly list: ISessionsListModelService,
+		@ICommandService private readonly commands: ICommandService,
 	) {
 		super();
 		const listChanged = observableSignalFromEvent(this, list.onDidChange);
@@ -692,7 +693,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			});
 			const current = (sessionId ? parentProject : memberships.find(item => item.id === parentProject)?.id)
 				?? (memberships.length === 1 && (!parentProject || parentProject !== entry.projectId) ? memberships[0]!.id : undefined);
-			return getChatListEntryProject(entry, destinations, this.projectService, current);
+			return getChatListEntryProject(entry, destinations, this.projectService, this.commands, current);
 		};
 		return {
 			id: entry.id,

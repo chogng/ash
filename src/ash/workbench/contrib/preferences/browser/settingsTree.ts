@@ -1307,7 +1307,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				)].join('\n') : '';
 				case 'details': return [field.label, ...field.lines].join('\n');
 				case 'breakdown': return [field.label, field.total, ...field.entries.map(entry => this.breakdownValue(entry))].filter(Boolean).join('\n');
-				case 'action': return field.hidden ? '' : [field.label, field.description, field.actionLabel].filter(Boolean).join(': ');
+				case 'action': return field.hidden ? '' : [field.label, field.description, field.valueLabel, field.actionLabel].filter(Boolean).join(': ');
 				case 'text': return [`${field.label}: ${field.value}`, field.help?.content, field.validationMessage].filter(Boolean).join('\n');
 				case 'select': return `${field.label}: ${field.options.find(option => option.value === field.value)?.label ?? ''}`;
 				case 'tabs': return `${field.label}: ${field.options.find(option => option.id === field.value)?.label ?? ''}`;
@@ -1682,8 +1682,14 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						parent.append(container);
 					}
 					if (projectsField) this.settingRows.set(field.id, container);
-					const target = (field.presentation === 'heading' ? this.headingActions : undefined)
+					let target = (field.presentation === 'heading' ? this.headingActions : undefined)
 						?? (settingAction || inline ? container : this.actionContainer(field.parent, parent));
+					if (settingAction && field.valueLabel !== undefined) {
+						const actions = h(target.ownerDocument, 'div', { className: 'ash-settings-action-value' });
+						actions.append(h(target.ownerDocument, 'bdi'));
+						target.append(actions);
+						target = actions;
+					}
 					const button = this._register(new Button(target, {
 						...defaultButtonStyles,
 						label: field.actionLabel ?? field.label,
@@ -1803,6 +1809,13 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			}
 			else if (field.kind === 'action' && control instanceof Button) {
 				const label = field.actionLabel ?? field.label;
+				if (field.valueLabel !== undefined) {
+					const value = control.element.parentElement?.querySelector('bdi');
+					if (value && value.textContent !== field.valueLabel) {
+						value.textContent = field.valueLabel;
+						value.title = field.valueLabel;
+					}
+				}
 				if (control.icon !== field.icon) control.icon = field.icon;
 				if (control.label !== label) control.label = label;
 				if (field.tone !== (previous?.kind === 'action' ? previous.tone : undefined)) control.presentation = field.tone ?? 'secondary';

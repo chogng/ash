@@ -1537,6 +1537,23 @@ for (const kind of ['Code', 'Cowork'] as const) {
 	});
 }
 
+test('desktop Code can send without choosing a project when a private folder is available', async () => {
+	const f = fixture('Code');
+	using resources = f.resources;
+	IsSessionsWindowContext.bindTo(f.contextKeys).set(true);
+	const draft = { untitledSessionId: 'private', providerId: 'local-agent-host', title: 'New Chat', model: undefined, agent: undefined, workspace: { type: 'current' as const } };
+	const sessions = {
+		hasDefaultChatFolder: true, onDidChange: Event.None, untitledSessions: [draft],
+		materializeUntitledSession: async () => ({ session: f.session, threadId: 'A' }),
+		promoteUntitledSession: () => { },
+	} as unknown as ISessionsManagementService;
+	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: draft } }, sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
+	await model.initialize();
+	assert.notEqual(model.inputState.inputBlocked, true);
+	await model.send('Draft text');
+	assert.equal(f.starts.length, 1);
+});
+
 test('Code keeps a directoryless draft editable and blocks sending and voice until a workspace is selected', async () => {
 	const f = fixture('Code');
 	using resources = f.resources;

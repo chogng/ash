@@ -3,6 +3,7 @@ import { ISessionProviderScopeService } from '../../../../../workbench/contrib/s
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
+import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { IProjectService, type Project } from '../../../../../platform/projects/common/projectService.js';
 import { ISessionGroupsService, SessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import assert from 'node:assert/strict';
@@ -23,7 +24,7 @@ import { ContextKeyService, IContextKeyService } from '../../../../../platform/c
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
-import { IDialogService, IFileDialogService, type IConfirmationDialogResult } from '../../../../../platform/dialogs/common/dialogs.js';
+import { IDialogService, type IConfirmationDialogResult } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IAgentSessionActionsService, IAgentSessionsService } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -488,7 +489,7 @@ test('Session naming retains its captured Session across navigation and cancella
 });
 
 
-test('a folder project reuses the shared project and never switches an existing checkout', async () => {
+test('a folder project reuses the shared project and switches the working folder after confirmation', async () => {
 	using current = await fixture('archive');
 	const folder = URI.file('/selected');
 	const project: Project = {
@@ -502,20 +503,33 @@ test('a folder project reuses the shared project and never switches an existing 
 		list: async () => [project], read: async () => project,
 		addSession: async (destination, id) => { assert.equal(destination.id, project.id); linked.push(id); return destination; },
 	});
-	let picked: URI[] | undefined;
-	current.services.registerInstance(IFileDialogService, { showOpenDialog: async () => picked } as unknown as IFileDialogService);
+	let confirmed = false;
+	current.services.registerInstance(IDialogService, { confirm: async () => ({ confirmed }) } as unknown as IDialogService);
+	current.services.registerInstance(IWorkingCopyService, { dirtyWorkingCopies: [{ resource: URI.file('/checkout/dirty') }] } as unknown as IWorkingCopyService);
 	current.sessions.canChangeDirectory = () => true;
 	current.sessions.changeDirectory = async (id, root) => { bound.push([id, root]); };
-	const add = (id: string) => current.commands.executeCommand('agentSession.addToProject', id, { choice: 'folder' });
-	await add('first');
+	const add = async (id: string, cancel = false) => {
+		const action = current.commands.executeCommand('agentSession.addToProject', id);
+		const picker = await pickerFor(current.quickInput);
+		assert.deepEqual(picker.items.map(item => item.label), ['Existing', 'New project']);
+		if (cancel) picker.hide();
+		else {
+			picker.activeItems = [picker.items[0] as IQuickPickItem];
+			picker.accept();
+		}
+		await action;
+	};
+	await add('first', true);
 	assert.deepEqual(linked, []);
-	picked = [folder];
 	await add('first');
 	current.provider.items[1] = { ...current.provider.items[1]!, workspace: { authorityId: 'local', root: '/checkout' } };
 	await current.sessions.refresh();
 	await add('second');
+	assert.deepEqual(linked, ['first']);
+	confirmed = true;
+	await add('second');
 	assert.deepEqual(linked, ['first', 'second']);
-	assert.deepEqual(bound, [['first', folder.fsPath]]);
+	assert.deepEqual(bound, [['first', folder.fsPath], ['second', folder.fsPath]]);
 });
 
 test('a conversation can create a folderless project with an empty catalog', async () => {

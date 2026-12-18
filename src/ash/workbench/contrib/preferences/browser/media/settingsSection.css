@@ -182,6 +182,33 @@
 	display: none;
 }
 
+.ash-settings-action-row:has(> .ash-settings-action-value) {
+	grid-template-columns: minmax(0, 1fr) minmax(0, 45%);
+}
+
+.ash-settings-action-value {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--ash-spacing-size120);
+	min-width: 0;
+}
+
+.ash-settings-action-value > bdi {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	direction: rtl;
+	unicode-bidi: plaintext;
+	text-align: end;
+	color: var(--ash-description-foreground);
+	font-family: var(--ash-font-family-monospace);
+}
+
+.ash-settings-action-value > .ash-button {
+	flex: none;
+}
+
 .ash-settings-action-row > .ash-button {
 	justify-self: end;
 	max-width: 100%;

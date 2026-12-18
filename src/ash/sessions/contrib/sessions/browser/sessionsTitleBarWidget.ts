@@ -244,7 +244,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 						const local = available.filter(project => !project.archived);
 						const members = local.filter(project => project.sessionIds?.includes(sessionId));
 						const current = members.length === 1 ? members[0]!.id : undefined;
-						projectMenu = sessionListProjectActions(commands, sessionProjectOrganization(projects, sessionId, current, local), async run => {
+						projectMenu = sessionListProjectActions(commands, sessionProjectOrganization(commands, sessionId, current, local), async run => {
 							try { await run(); } catch (error) { if (!isCancellationError(error)) notifications.error(toErrorMessage(error)); }
 						});
 						if (surface === 'code' && active && canContinueProjectConversation(active)) {
