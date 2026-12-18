@@ -145,6 +145,8 @@ CLI 等待最终快照后输出。省略查询词时列出文件，默认最多 
 
 文件清单还可以包含隐藏文件、二进制文件和超出内容索引大小上限的文件。即使两者都已就绪，按文件名能找到的文件也未必能按内容搜到。
 
+单目录服务会跳过无法无损表示的文件名，例如 Unix 上含反斜杠的文件名。这样可以避免将它误认为子目录路径。共享工作树仍要求完整遍历，防止遗漏会覆盖基础索引的文件。
+
 `search` 首次等待内容就绪最多 10 分钟，随后另有 30 秒执行查询。会话观察到内容就绪后，后续核对和查询共用 30 秒。查询期间索引失效时，重试沿用原截止时间。
 
 ### 写入何时可见
@@ -160,6 +162,8 @@ Ash 文件工具写入后，`ash-search` 通过 `Session::paths_changed` 通知�
 `ash-search` 按 `DirId` 复用会话。已有提交的 Git 仓库按工作树根目录注册。同一仓库的工作树共享服务，可以复用同一份基础索引，各自记录文件增删改和忽略规则变化。普通目录、尚无提交的仓库和工作树内的子目录使用单目录服务。
 
 每次打开只解析一次目录身份，存储租约和会话注册使用同一份结果。共享服务在注册时固定起始提交。后续提交不会自动切换基础索引。宿主调用 `rebuild_index` 时，[`Session::rebuild`](../crates/tgrep/src/managed.rs) 读取当前 `HEAD`。提交变化时更新基础索引，提交相同时刷新检查点。
+
+共享会话复用已校验的视图版本和基础索引标识。每次查询仍由引擎核对版本并返回最新的就绪状态。其他会话切换基础索引后，引擎会拒绝旧版本请求，当前会话在原截止时间内重新查询版本并重试。
 
 ### 释放目录与删除索引
 
@@ -195,5 +199,10 @@ Ash 使用包内的 `ash-resources/tgrep/tgrep[.exe]`，不会下载引擎或搜
 | 工作区聚合、编辑器模型、搜索视图和替换 | `pnpm test:unit --runGlob 'src/ash/**/search/test/**/*.test.js'` |
 
 Windows 的[长路径测试](../crates/tgrep/src/managed_tests.rs)检查缓存子目录超过 `MAX_PATH` 后的启动和搜索。[进程回收测试](../crates/tgrep/src/process_tests.rs)检查启动器先退出、后代仍持有输出管道时，读取线程能否读到 EOF 并保留未换行的末行。
+
+共享索引的性能测试使用真实引擎和临时 Git 仓库，按需单独运行。
+
+- `just test ash-tgrep managed_cold_benchmark -- --ignored --nocapture` 测量 1 万个文件的首次查询、内容就绪时间，以及状态读取、重复查询和轮换查询的延迟分位数。
+- `just test ash-tgrep managed_collection_benchmark -- --ignored --nocapture` 将单轮回收上限收紧到 8 MiB，触发大文件分段回收。测试记录回收轮次、校验页数、校验字节数和回收字节数，并检查其他工作树仍可查询。
 
 修改打包或进程管理时，`just test-search-package --package-dir /absolute/path/to/assembled-package` 使用指定安装包启动 App Server，检查包内引擎、索引查询、分页和宿主退出后的进程回收。

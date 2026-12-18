@@ -2609,11 +2609,17 @@ fn managed_cold_benchmark() {
     assert_eq!(result.matches.len(), 64);
     eprintln!("ready_ms={}", ready.as_millis());
     let mut lookups = [0; 200];
+    let mut statuses = [0; 200];
     let mut queries = [0; 200];
-    for (lookup, query) in lookups.iter_mut().zip(&mut queries) {
+    for ((lookup, status), query) in lookups.iter_mut().zip(&mut statuses).zip(&mut queries) {
         let now = Instant::now();
         managed.lookup(&token, now + TIMEOUT).unwrap();
         *lookup = now.elapsed().as_micros();
+        let now = Instant::now();
+        let current = session.status(&token).unwrap();
+        *status = now.elapsed().as_micros();
+        assert!(current.ready);
+        assert_eq!(current.indexed_file_count, 10_000);
         let now = Instant::now();
         let again = session.file_fuzzy("main", 100, &token).unwrap();
         *query = now.elapsed().as_micros();
@@ -2636,6 +2642,7 @@ fn managed_cold_benchmark() {
     }
     for (name, samples) in [
         ("lookup", &mut lookups),
+        ("status", &mut statuses),
         ("file_fuzzy", &mut queries),
         ("file_fuzzy_rotating", &mut rotating),
     ] {
@@ -2650,6 +2657,48 @@ fn managed_cold_benchmark() {
         .rpc("status", json!({}), &token, Instant::now() + TIMEOUT)
         .unwrap();
     eprintln!("timings={}", status["status"]["last_reconcile"]["timings"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn ordinary_directory_skips_unrepresentable_names_without_aliasing_valid_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    let wrapper = tempfile::tempdir().unwrap();
+    let engine = Executable::resolve(&InstallContext::current()).unwrap();
+    let engine = unwatched_engine(wrapper.path(), &engine);
+    let token = CancellationSource::new().token();
+    let open = || Session::open(engine.clone(), root.path(), index.path(), &token).unwrap();
+    fs::create_dir(root.path().join("src")).unwrap();
+    fs::write(root.path().join("src/main.rs"), "valid_marker\n").unwrap();
+    fs::write(root.path().join(r"src\main.rs"), "other_marker\n").unwrap();
+
+    let session = open();
+    assert_eq!(
+        session.files(&token).unwrap(),
+        [PathBuf::from("src/main.rs")]
+    );
+    assert_eq!(search(&session, "valid_marker").matches.len(), 1);
+    assert!(search(&session, "other_marker").matches.is_empty());
+
+    // An invalid ignore rule inside a skipped directory cannot affect its siblings.
+    let omitted = root.path().join(r"src/bad\dir");
+    fs::create_dir(&omitted).unwrap();
+    fs::write(omitted.join(".ignore"), "a[z-a]\n").unwrap();
+    fs::write(omitted.join("file.rs"), "other_marker\n").unwrap();
+    fs::write(root.path().join("src/new.rs"), "valid_marker\n").unwrap();
+    session.paths_changed(&[session.root.join("src")]);
+    let expected = [PathBuf::from("src/main.rs"), PathBuf::from("src/new.rs")];
+    assert_eq!(session.files(&token).unwrap(), expected);
+    drop(session);
+    let reopened = open();
+    assert_eq!(search(&reopened, "valid_marker").matches.len(), 2);
+    assert_eq!(reopened.files(&token).unwrap(), expected);
+
+    fs::write(root.path().join("src/.ignore"), "a[z-a]\n").unwrap();
+    reopened.paths_changed(&[reopened.root.join("src/.ignore")]);
+    let error = reopened.files(&token).unwrap_err();
+    assert!(error.to_string().contains("incomplete filename discovery"));
 }
 
 #[test]

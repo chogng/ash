@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 8095d98..464502e 100644
+index 3aac563..5f55046 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -922,6 +922,15 @@ dependencies = [
@@ -22,8 +22,8 @@ index 8095d98..464502e 100644
 
  [[package]]
  name = "tgrep-cli"
--version = "1.3.0"
-+version = "1.3.0-ash.2cae6ca.2"
+-version = "1.3.2"
++version = "1.3.2-ash.145ef72.1"
  dependencies = [
   "anyhow",
   "assert_cmd",
@@ -39,8 +39,8 @@ index 8095d98..464502e 100644
 
  [[package]]
  name = "tgrep-core"
--version = "1.3.0"
-+version = "1.3.0-ash.2cae6ca.2"
+-version = "1.3.2"
++version = "1.3.2-ash.145ef72.1"
  dependencies = [
   "anyhow",
   "blake3",
@@ -58,15 +58,15 @@ index 8095d98..464502e 100644
  name = "unicode-xid"
  version = "0.2.6"
 diff --git a/Cargo.toml b/Cargo.toml
-index 85b09ea..e1f0c84 100644
+index 6759755..a654c6c 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -4,7 +4,7 @@ exclude = ["vendor/ignore"]
  resolver = "2"
 
  [workspace.package]
--version = "1.3.0"
-+version = "1.3.0-ash.2cae6ca.2"
+-version = "1.3.2"
++version = "1.3.2-ash.145ef72.1"
  edition = "2024"
  rust-version = "1.88"
  license = "MIT"
@@ -94,7 +94,7 @@ index 8a81e09..c317c0b 100644
 
 diff --git a/tgrep-cli/src/ash.rs b/tgrep-cli/src/ash.rs
 new file mode 100644
-index 0000000..b624b96
+index 0000000..4270dd4
 --- /dev/null
 +++ b/tgrep-cli/src/ash.rs
 @@ -0,0 +1,126 @@
@@ -201,7 +201,7 @@ index 0000000..b624b96
 +                Ok(_) => {}
 +                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
 +                Err(error) => {
-+                    eprintln!("supervised host input failed without EOF: {error}");
++                    tgrep_core::diagnostic!("supervised host input failed without EOF: {error}");
 +                    return;
 +                }
 +            }
@@ -226,10 +226,10 @@ index 0000000..b624b96
 +}
 diff --git a/tgrep-cli/src/ash_files.rs b/tgrep-cli/src/ash_files.rs
 new file mode 100644
-index 0000000..63a0954
+index 0000000..1477b65
 --- /dev/null
 +++ b/tgrep-cli/src/ash_files.rs
-@@ -0,0 +1,583 @@
+@@ -0,0 +1,593 @@
 +//! Metadata-only file membership owned by each serving root.
 +
 +use crate::ash_ranking::Ranking;
@@ -249,6 +249,7 @@ index 0000000..63a0954
 +use std::time::Instant;
 +use tgrep_core::gitignore::IgnoreMatcher;
 +use tgrep_core::walker::MetaWalkOptions;
++use tgrep_core::walker::MetaWalkResult;
 +use tgrep_core::worktrees::WorktreeError;
 +
 +const PAGE_LIMIT: usize = 1024;
@@ -299,7 +300,13 @@ index 0000000..63a0954
 +    paths_checked: u64,
 +}
 +
++pub enum RootKind {
++    Directory,
++    Worktree,
++}
++
 +pub struct Catalog {
++    kind: RootKind,
 +    root: PathBuf,
 +    options: MetaWalkOptions,
 +    pending: Mutex<Pending>,
@@ -308,7 +315,7 @@ index 0000000..63a0954
 +}
 +
 +impl Catalog {
-+    pub fn new(root: &Path, mut options: MetaWalkOptions) -> Self {
++    pub fn new(kind: RootKind, root: &Path, mut options: MetaWalkOptions) -> Self {
 +        // File membership includes binaries and large files without reading their bytes.
 +        options.max_file_size = None;
 +        for name in crate::ash_discovery::EXCLUDED_DIRECTORIES {
@@ -317,6 +324,7 @@ index 0000000..63a0954
 +            }
 +        }
 +        Self {
++            kind,
 +            root: root.to_path_buf(),
 +            options,
 +            pending: Mutex::new(Pending {
@@ -348,7 +356,7 @@ index 0000000..63a0954
 +        (pending.revision, snapshot.observed)
 +    }
 +
-+    pub fn seed(&self, walk: &tgrep_core::walker::MetaWalkResult, revision: (u64, u64)) {
++    pub fn seed(&self, walk: &MetaWalkResult, revision: (u64, u64)) {
 +        let Ok(_refresh) = self.refresh.try_lock() else {
 +            // A racing filename walk may have begun before native subscription.
 +            self.invalidate();
@@ -463,6 +471,25 @@ index 0000000..63a0954
 +            "path_reconciliations": snapshot.path_reconciliations, "paths_checked": snapshot.paths_checked})
 +    }
 +
++    fn discover(
++        &self,
++        scope: Option<&Path>,
++        cancellation: &Cancellation<'_>,
++    ) -> Result<MetaWalkResult> {
++        let walk = tgrep_core::walker::walk_file_names(&self.root, &self.options, scope, &|| {
++            cancellation.check().is_err()
++        });
++        cancellation.check()?;
++        // Ordinary indexes omit names without a lossless key. Worktrees require
++        // a complete walk, including every path that could shadow a base file.
++        let errors = match self.kind {
++            RootKind::Directory => walk.skipped_error - walk.skipped_unrepresentable,
++            RootKind::Worktree => walk.skipped_error,
++        };
++        ensure!(errors == 0, "incomplete filename discovery");
++        Ok(walk)
++    }
++
 +    fn reconcile(&self, cancellation: &Cancellation<'_>) -> Result<u64> {
 +        let _refresh = loop {
 +            cancellation.check()?;
@@ -548,17 +575,7 @@ index 0000000..63a0954
 +                    .as_ref()
 +                    .is_some_and(|metadata| metadata.file_type().is_dir())
 +                {
-+                    let walk = tgrep_core::walker::walk_file_names(
-+                        &self.root,
-+                        &self.options,
-+                        Some(&absolute),
-+                        &|| cancellation.check().is_err(),
-+                    );
-+                    cancellation.check()?;
-+                    ensure!(
-+                        walk.skipped_error == 0,
-+                        "incomplete filename subtree discovery"
-+                    );
++                    let walk = self.discover(Some(&absolute), cancellation)?;
 +                    if walk
 +                        .gitignore_files
 +                        .iter()
@@ -604,14 +621,7 @@ index 0000000..63a0954
 +            }
 +        }
 +        let walked = if full {
-+            let walk = tgrep_core::walker::walk_file_names(
-+                &self.root,
-+                &self.options,
-+                None,
-+                &|| cancellation.check().is_err(),
-+            );
-+            cancellation.check()?;
-+            ensure!(walk.skipped_error == 0, "incomplete filename discovery");
++            let walk = self.discover(None, cancellation)?;
 +            let ignore = if self.options.no_ignore {
 +                None
 +            } else {
@@ -965,7 +975,7 @@ index 8cc0db1..232012a 100644
                  .map(|mb| mb.saturating_mul(1024 * 1024))
                  .unwrap_or_else(mem::default_memory_cap_bytes);
 diff --git a/tgrep-cli/src/serve.rs b/tgrep-cli/src/serve.rs
-index 725544c..17537ed 100644
+index 99a627f..842efea 100644
 --- a/tgrep-cli/src/serve.rs
 +++ b/tgrep-cli/src/serve.rs
 @@ -220,10 +220,14 @@ impl ServerInfo {
@@ -1030,12 +1040,13 @@ index 725544c..17537ed 100644
  struct SearchOpts {
      files_only: bool,
      invert_match: bool,
-@@ -1004,6 +1012,17 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1004,6 +1012,18 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
      );
 
      let state = Arc::new(ServerState {
 +        warm_open: std::sync::atomic::AtomicBool::new(crate::ash::parent_watched() && !needs_build),
 +        filename_catalog: crate::ash_files::Catalog::new(
++            crate::ash_files::RootKind::Directory,
 +            &root,
 +            tgrep_core::walker::MetaWalkOptions {
 +                exclude_dirs: builder::index_exclude_dirs(exclude_dirs, no_ignore),
@@ -1048,7 +1059,7 @@ index 725544c..17537ed 100644
          index: RwLock::new(hybrid),
          visibility: RwLock::new(discovery.visibility),
          hidden_complete: std::sync::atomic::AtomicBool::new(discovery.hidden_complete),
-@@ -1050,9 +1069,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1050,9 +1070,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
          index_dir: index_dir.clone(),
          publish_lock: Mutex::new(()),
          publication_recovery_required: std::sync::atomic::AtomicBool::new(false),
@@ -1059,7 +1070,7 @@ index 725544c..17537ed 100644
          snapshot_gate: RwLock::new(()),
          stale_refresh_lock: Mutex::new(()),
          gitignore: RwLock::new(None),
-@@ -1066,6 +1083,36 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1066,6 +1084,36 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
          stale_refresh_hook: Mutex::new(build_tests::startup_hook()),
      });
 
@@ -1096,7 +1107,7 @@ index 725544c..17537ed 100644
      // Bind TCP listener on a random port
      let listener = TcpListener::bind("127.0.0.1:0")?;
      let port = listener.local_addr()?.port();
-@@ -1098,6 +1145,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1098,6 +1146,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
          watcher_queue_cap,
      );
 
@@ -1104,7 +1115,7 @@ index 725544c..17537ed 100644
      // If no pre-existing index, build into the LiveIndex in background
      if needs_build {
          let build_state = Arc::clone(&state);
-@@ -1128,7 +1176,23 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1128,7 +1177,23 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
              // during the gap: it compares the whole tree against the index,
              // so any edit that landed while the matcher was still building is
              // picked up here.
@@ -1128,7 +1139,7 @@ index 725544c..17537ed 100644
          });
      }
 
-@@ -1139,14 +1203,29 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1139,14 +1204,29 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
          eprintln!("[trace] refresh mode: poll (no native watcher), interval={poll_interval:?}");
      } else {
          eprintln!("[trace] refresh mode: auto, native watch budget={watch_budget}");
@@ -1162,7 +1173,7 @@ index 725544c..17537ed 100644
 
      // Bound how long a change the watcher never heard about can stay wrong.
      // Pointless without a watcher: `--no-watch` means the index is only ever
-@@ -1165,7 +1244,6 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1165,7 +1245,6 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
      // `MAX_CONNECTIONS` at once: past that the accept loop waits for a slot,
      // and further clients queue in the listen backlog rather than each
      // costing the server a thread and a search's worth of memory.
@@ -1170,7 +1181,7 @@ index 725544c..17537ed 100644
      for stream in listener.incoming() {
          match stream {
              Ok(stream) => {
-@@ -1700,7 +1778,6 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
+@@ -1700,7 +1779,6 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
          let line = match read_bounded_line(&mut reader) {
              Ok(Some(line)) => line,
              Ok(None) => break,
@@ -1178,7 +1189,7 @@ index 725544c..17537ed 100644
              Err(error) if is_timeout(&error) => break,
              Err(error) => return Err(error),
          };
-@@ -1713,7 +1790,20 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
+@@ -1713,7 +1791,20 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
              part_lost.set(!sent);
              sent
          };
@@ -1200,7 +1211,7 @@ index 725544c..17537ed 100644
          if part_lost.get() {
              // Nobody is left to read the rest of the reply.
              break;
-@@ -1753,7 +1843,12 @@ fn with_instance<'a>(response: &'a str, instance: &str) -> std::borrow::Cow<'a,
+@@ -1753,7 +1844,12 @@ fn with_instance<'a>(response: &'a str, instance: &str) -> std::borrow::Cow<'a,
 
  #[cfg(test)]
  fn process_request(request: &str, state: &Arc<ServerState>) -> String {
@@ -1214,7 +1225,7 @@ index 725544c..17537ed 100644
  }
 
  /// Serve one request. `send_part` sends an early part of a reply that the
-@@ -1764,6 +1859,7 @@ fn process_request_streaming(
+@@ -1764,6 +1860,7 @@ fn process_request_streaming(
      request: &str,
      state: &Arc<ServerState>,
      send_part: &dyn Fn(&str) -> bool,
@@ -1222,7 +1233,7 @@ index 725544c..17537ed 100644
  ) -> String {
      let req: serde_json::Value = match serde_json::from_str(request) {
          Ok(v) => v,
-@@ -1782,12 +1878,59 @@ fn process_request_streaming(
+@@ -1782,12 +1879,59 @@ fn process_request_streaming(
      match method {
          "search" => handle_search_streaming(id, &params, state, send_part),
          "files" => handle_files(id, &params, state),
@@ -1282,7 +1293,7 @@ index 725544c..17537ed 100644
  fn handle_files(
      id: Option<serde_json::Value>,
      params: &serde_json::Value,
-@@ -1888,6 +2031,8 @@ struct SearchRequest {
+@@ -1888,6 +2032,8 @@ struct SearchRequest {
      scope: SearchScope,
      /// Stop after the file in which this many matching lines have been found.
      max_results: Option<u64>,
@@ -1291,7 +1302,7 @@ index 725544c..17537ed 100644
      /// Send the rows of each chunk of candidates as soon as it is searched,
      /// as `partial` replies ahead of the final one.
      stream: bool,
-@@ -2145,6 +2290,20 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
+@@ -2145,6 +2291,20 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
                  .ok_or_else(|| "max_results must be a non-negative integer".to_string())?,
          ),
      };
@@ -1312,7 +1323,7 @@ index 725544c..17537ed 100644
      let stream = match params.get("stream") {
          None | Some(serde_json::Value::Null) => false,
          Some(value) => value
-@@ -2163,6 +2322,7 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
+@@ -2163,6 +2323,7 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
          encoding,
          scope: SearchScope::parse(params)?,
          max_results,
@@ -1320,7 +1331,7 @@ index 725544c..17537ed 100644
          stream,
          opts: SearchOpts {
              files_only,
-@@ -2264,13 +2424,14 @@ fn search_with_budget(
+@@ -2264,13 +2425,14 @@ fn search_with_budget(
          Err(e) => return json_rpc_error(id, -32602, &e),
      };
 
@@ -1336,7 +1347,7 @@ index 725544c..17537ed 100644
      let pattern = req.pattern;
      let case_insensitive = req.case_insensitive;
      let scope = req.scope;
-@@ -2285,13 +2446,14 @@ fn search_with_budget(
+@@ -2285,13 +2447,14 @@ fn search_with_budget(
          (query, _) => query,
      };
 
@@ -1354,7 +1365,7 @@ index 725544c..17537ed 100644
          }
          let visibility = state.visibility.read().unwrap();
 
-@@ -2311,7 +2473,7 @@ fn search_with_budget(
+@@ -2311,7 +2474,7 @@ fn search_with_budget(
          let mut first_glob_rejected: Option<String> = None;
          let mut filtered_count: usize = 0;
 
@@ -1363,7 +1374,7 @@ index 725544c..17537ed 100644
              .iter()
              .filter_map(|&fid| {
                  let rel_path = match index.resolve_path(fid, &reader_snapshot) {
-@@ -2347,8 +2509,8 @@ fn search_with_budget(
+@@ -2347,8 +2510,8 @@ fn search_with_budget(
                  // Match local-index stats: count after path filters, before
                  // size checks or reads can discard candidates.
                  filtered_count += 1;
@@ -1373,7 +1384,7 @@ index 725544c..17537ed 100644
                      match open_within_root(state, &full_path).and_then(|file| file.metadata()) {
                          Ok(metadata) if metadata.len() <= limit => {}
                          Ok(_) => return None,
-@@ -2358,7 +2520,7 @@ fn search_with_budget(
+@@ -2358,7 +2521,7 @@ fn search_with_budget(
                          }
                      }
                  }
@@ -1382,7 +1393,7 @@ index 725544c..17537ed 100644
              })
              .collect();
 
-@@ -2381,19 +2543,20 @@ fn search_with_budget(
+@@ -2381,19 +2544,20 @@ fn search_with_budget(
      // Resolve file contents from cache (LRU) or disk.
      // Two-phase approach: read-lock for cache hits, then disk I/O outside the
      // lock, then a single write-lock to promote hits and insert misses.
@@ -1406,7 +1417,7 @@ index 725544c..17537ed 100644
                  && file.metadata()?.len() > limit
              {
                  return Ok(None);
-@@ -2468,31 +2631,31 @@ fn search_with_budget(
+@@ -2468,31 +2632,31 @@ fn search_with_budget(
              .filter_map(|(rel_path, file)| Some((rel_path, file?)))
              .collect()
      };
@@ -1450,7 +1461,7 @@ index 725544c..17537ed 100644
                      misses.push(rel_path.clone());
                  }
              }
-@@ -2506,21 +2669,14 @@ fn search_with_budget(
+@@ -2506,21 +2670,14 @@ fn search_with_budget(
              update_content_cache(state, cache_generation, &hit_keys, &disk_results);
          }
 
@@ -1478,7 +1489,7 @@ index 725544c..17537ed 100644
              })
              .collect()
      };
-@@ -2540,11 +2696,20 @@ fn search_with_budget(
+@@ -2540,11 +2697,20 @@ fn search_with_budget(
      let mut search_stats = Vec::new();
      let mut matched_lines = 0u64;
      let mut truncated = false;
@@ -1500,7 +1511,7 @@ index 725544c..17537ed 100644
          STREAM_FIRST_CHUNK_FILES
      } else {
          SEARCH_CHUNK_FILES
-@@ -2584,6 +2749,7 @@ fn search_with_budget(
+@@ -2584,6 +2750,7 @@ fn search_with_budget(
                  return json_rpc_error(id, -32000, "search abandoned: the client stopped reading");
              }
              remaining.store(reply_budget, Ordering::Release);
@@ -1508,7 +1519,7 @@ index 725544c..17537ed 100644
          }
          let (chunk, later) = unsearched.split_at(chunk_files.min(unsearched.len()));
          unsearched = later;
-@@ -2592,39 +2758,64 @@ fn search_with_budget(
+@@ -2592,39 +2759,64 @@ fn search_with_budget(
          let candidate_contents = resolve_chunk(chunk);
          resolve_time += t_resolve.elapsed();
 
@@ -1603,7 +1614,7 @@ index 725544c..17537ed 100644
          search_time += t_search.elapsed();
          let per_file = match per_file {
              Ok(per_file) => per_file,
-@@ -2638,6 +2829,7 @@ fn search_with_budget(
+@@ -2638,6 +2830,7 @@ fn search_with_budget(
                  unsearched = &candidate_info[searched..];
                  chunk_files = chunk.len() / 2;
                  remaining.store(reply_budget, Ordering::Release);
@@ -1611,7 +1622,7 @@ index 725544c..17537ed 100644
                  continue;
              }
              Err(e) => return json_rpc_error(id, -32603, &format!("{e}")),
-@@ -2657,8 +2849,11 @@ fn search_with_budget(
+@@ -2657,8 +2850,11 @@ fn search_with_budget(
              file_stats.extend(file.stats);
              search_stats.extend(file.search_stats);
          }
@@ -1625,7 +1636,7 @@ index 725544c..17537ed 100644
              chunk_files = (chunk_files * 4).min(SEARCH_CHUNK_FILES);
          }
      }
-@@ -2681,7 +2876,6 @@ fn search_with_budget(
+@@ -2681,7 +2877,6 @@ fn search_with_budget(
      );
 
      let mut result = serde_json::json!({
@@ -1633,7 +1644,7 @@ index 725544c..17537ed 100644
          // The number of rows in `matches`, which is not a ripgrep-style match
          // count: it spans the whole indexed tree (the client applies any
          // subdirectory argument to the reply) and includes context rows.
-@@ -2697,6 +2891,7 @@ fn search_with_budget(
+@@ -2697,6 +2892,7 @@ fn search_with_budget(
          "match_context": true,
          "report_replacements": true,
      });
@@ -1641,7 +1652,7 @@ index 725544c..17537ed 100644
      if truncated {
          // `max_results` ended the search before every candidate was searched.
          result["truncated"] = serde_json::json!(true);
-@@ -2722,7 +2917,7 @@ fn search_with_budget(
+@@ -2722,7 +2918,7 @@ fn search_with_budget(
  fn update_content_cache(
      state: &ServerState,
      expected_generation: u64,
@@ -1650,7 +1661,7 @@ index 725544c..17537ed 100644
      disk_results: &[(String, Arc<DecodedFile>)],
  ) {
      let mut cache = state.cache.write().unwrap();
-@@ -3106,12 +3301,15 @@ fn collect_match_rows_bounded(
+@@ -3106,12 +3302,15 @@ fn collect_match_rows_bounded(
  }
 
  fn handle_status(id: Option<serde_json::Value>, state: &ServerState) -> String {
@@ -1666,7 +1677,7 @@ index 725544c..17537ed 100644
          "num_files": index.num_files(),
          "num_trigrams": index.num_trigrams(),
          "cache_size": cache.len(),
-@@ -3684,6 +3882,17 @@ fn start_file_watcher_using(
+@@ -3684,6 +3883,17 @@ fn start_file_watcher_using(
                          .paths
                          .retain(|path| !path.starts_with(&callback_state.index_dir));
                      if !event.paths.is_empty() || event.need_rescan() {
@@ -1684,7 +1695,7 @@ index 725544c..17537ed 100644
                          enqueue_watcher_event(
                              &tx,
                              &callback_overflow,
-@@ -3699,6 +3908,7 @@ fn start_file_watcher_using(
+@@ -3699,6 +3909,7 @@ fn start_file_watcher_using(
                  // watcher stopped working" from the outside, and silence makes it
                  // impossible to tell apart from a bug in our own filtering.
                  Err(e) => {
@@ -1692,7 +1703,7 @@ index 725544c..17537ed 100644
                      eprintln!("[trace] warning: file watcher error: {e}");
                      if native_capacity_error(&e) {
                          request_polling(&callback_state, watch_failure_reason(&e));
-@@ -6503,7 +6713,38 @@ fn persist_pending_index_changes(state: &Arc<ServerState>) -> bool {
+@@ -6503,7 +6714,38 @@ fn persist_pending_index_changes(state: &Arc<ServerState>) -> bool {
      true
  }
 
@@ -1732,7 +1743,7 @@ index 725544c..17537ed 100644
      let mut last_save = Instant::now();
 
      loop {
-@@ -6522,6 +6763,7 @@ fn auto_save_loop(state: Arc<ServerState>) {
+@@ -6522,6 +6764,7 @@ fn auto_save_loop(state: Arc<ServerState>) {
              continue;
          }
 
@@ -1740,7 +1751,7 @@ index 725544c..17537ed 100644
          let dirty = {
              let index = state.index.read().unwrap();
              index.live.dirty_count()
-@@ -6551,12 +6793,9 @@ fn auto_save_loop(state: Arc<ServerState>) {
+@@ -6551,12 +6794,9 @@ fn auto_save_loop(state: Arc<ServerState>) {
  }
 
  fn json_rpc_result(id: Option<serde_json::Value>, result: serde_json::Value) -> String {
@@ -1756,7 +1767,7 @@ index 725544c..17537ed 100644
  }
 
  fn json_rpc_error(id: Option<serde_json::Value>, code: i32, message: &str) -> String {
-@@ -7509,6 +7748,8 @@ fn refresh_stale_locked(
+@@ -7509,6 +7749,8 @@ fn refresh_stale_locked(
      // Walk first. This single traversal feeds both the stale diff and the
      // watcher's ignore matcher, and it must run before the early returns below
      // so the matcher can be published on every path out of this function.
@@ -1765,14 +1776,15 @@ index 725544c..17537ed 100644
      let walk = walker::walk_file_metadata_with_ignorecase(
          root,
          &walker::MetaWalkOptions {
-@@ -7522,6 +7763,18 @@ fn refresh_stale_locked(
+@@ -7522,6 +7764,19 @@ fn refresh_stale_locked(
      );
      let walk_ms = start.elapsed().as_millis();
 
 +    // Only a full, unbounded walk with the same ignore semantics can supply
 +    // the initial name catalog. Git and restricted walks use normal discovery.
 +    if let Some(catalog_revision) = catalog_revision {
-+        if !walk.skipped_large && walk.skipped_error == 0 && ignorecase.is_none()
++        if !walk.skipped_large && walk.skipped_error == walk.skipped_unrepresentable
++            && ignorecase.is_none()
 +            && !root.ancestors().any(|p| p.join(".git").exists())
 +        {
 +            state.filename_catalog.seed(&walk, catalog_revision);
@@ -1784,7 +1796,7 @@ index 725544c..17537ed 100644
      // Publish the matcher immediately, before any early return can skip it.
      // Every exit below is a decision about the *index*; none of them is a
      // reason to leave the watcher gated. `gitignore_pending` is what keeps the
-@@ -7576,12 +7829,22 @@ fn refresh_stale_locked(
+@@ -7584,12 +7839,22 @@ fn refresh_stale_locked(
          }
      }
 
@@ -1813,12 +1825,13 @@ index 725544c..17537ed 100644
          }
      };
 
-@@ -10180,6 +10443,14 @@ mod tests {
+@@ -10188,6 +10453,15 @@ mod tests {
      fn test_server_state_from_index(root: &Path, index_dir: &Path) -> Arc<ServerState> {
          let hybrid = HybridIndex::open(index_dir, root).expect("open index");
          Arc::new(ServerState {
 +            warm_open: std::sync::atomic::AtomicBool::new(false),
 +            filename_catalog: crate::ash_files::Catalog::new(
++                crate::ash_files::RootKind::Directory,
 +                root,
 +                tgrep_core::walker::MetaWalkOptions {
 +                    exclude_paths: vec![index_dir.to_path_buf()],
@@ -1828,7 +1841,7 @@ index 725544c..17537ed 100644
              index: RwLock::new(hybrid),
              visibility: RwLock::new(Default::default()),
              hidden_complete: std::sync::atomic::AtomicBool::new(true),
-@@ -10334,6 +10605,67 @@ mod tests {
+@@ -10342,6 +10616,67 @@ mod tests {
          assert_eq!(row_files(&tight), expected);
      }
 
@@ -1897,10 +1910,10 @@ index 725544c..17537ed 100644
      /// ends with an error, after parts with every file ahead of it.
      #[test]
 diff --git a/tgrep-cli/src/serve/shared/managed.rs b/tgrep-cli/src/serve/shared/managed.rs
-index b048044..8b9d824 100644
+index 13de3dd..ec39a4c 100644
 --- a/tgrep-cli/src/serve/shared/managed.rs
 +++ b/tgrep-cli/src/serve/shared/managed.rs
-@@ -111,7 +111,8 @@ fn hello(namespace: &Namespace) -> Result<Value> {
+@@ -114,7 +114,8 @@ fn hello(namespace: &Namespace) -> Result<Value> {
              "bounded-storage-inventory","namespace-discovery","maintenance-diagnostics",
              "private-rpc-authentication","bounded-reconciliation","reconciliation-phase-metrics",
              "event-driven-native-reconciliation","serving-native-periodic-verification",
@@ -1910,7 +1923,7 @@ index b048044..8b9d824 100644
          ],
          "profile":IndexingProfile::default(),
          "policy":namespace.policy()?,"allocation":namespace.allocation()?,
-@@ -329,6 +330,7 @@ fn content_verification_due(
+@@ -332,6 +333,7 @@ fn content_verification_due(
  }
 
  struct Monitor {
@@ -1918,7 +1931,7 @@ index b048044..8b9d824 100644
      watcher: Option<notify::RecommendedWatcher>,
      watched: HashSet<PathBuf>,
      fallback: Option<String>,
-@@ -819,6 +821,8 @@ struct State {
+@@ -827,6 +829,8 @@ struct State {
      jobs: JobQueue,
      queued: Mutex<HashMap<Id, managed::OperationReadGuard>>,
      admission: Mutex<bool>,
@@ -1927,7 +1940,7 @@ index b048044..8b9d824 100644
      requests: AtomicU64,
      queries: AtomicU64,
      background_batches: AtomicU64,
-@@ -1360,6 +1364,7 @@ fn sync_monitor(
+@@ -1378,6 +1382,7 @@ fn sync_monitor(
          let storage = storage.to_path_buf();
          #[cfg(feature = "managed-test-hooks")]
          let suppress = Arc::clone(&monitor.suppress_events);
@@ -1935,7 +1948,7 @@ index b048044..8b9d824 100644
          let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
              #[cfg(feature = "managed-test-hooks")]
              if suppress.load(Ordering::Acquire) {
-@@ -1368,13 +1373,37 @@ fn sync_monitor(
+@@ -1386,13 +1391,37 @@ fn sync_monitor(
              let Some(slot) = weak.upgrade() else {
                  return;
              };
@@ -1978,8 +1991,8 @@ index b048044..8b9d824 100644
 +                &slot, &metadata, &storage, &watch_failure, &watch_counters, event,
              );
              if let Err(error) = result {
-                 eprintln!("managed watcher invalidation {}: {error}", slot.id());
-@@ -1493,6 +1522,52 @@ impl State {
+                 tgrep_core::diagnostic!("managed watcher invalidation {}: {error}", slot.id());
+@@ -1511,6 +1540,52 @@ impl State {
          Ok(status)
      }
 
@@ -2032,7 +2045,7 @@ index b048044..8b9d824 100644
      fn legacy_registration(&self) -> super::protocol::Registration {
          super::protocol::Registration {
              protocol: 1,
-@@ -1676,7 +1751,7 @@ impl State {
+@@ -1694,7 +1769,7 @@ impl State {
                      namespace: request.namespace.clone(), instance: request.instance.clone(),
                      repository: request.repository.clone(), id: request.id.clone(), method: request.method.clone(),
                      params: json!({"root":input.root,"view":input.view,"expected_version":record.version,"query":input.query}),
@@ -2041,7 +2054,7 @@ index b048044..8b9d824 100644
              }
              _ => Err(Error::invalid("unknown legacy management method").into()),
          }
-@@ -1985,7 +2060,7 @@ impl State {
+@@ -2003,7 +2078,7 @@ impl State {
                      .and_then(|pin| pin.incarnation.as_ref());
                  Ok(
                      json!({"root":input.root,"view":view.id,"generation":intent.key,"version":view.version,
@@ -2050,7 +2063,7 @@ index b048044..8b9d824 100644
                  )
              }
              "stop-if-idle" => {
-@@ -2046,16 +2121,49 @@ impl State {
+@@ -2064,16 +2139,49 @@ impl State {
                      )
                      .into());
                  }
@@ -2106,7 +2119,7 @@ index b048044..8b9d824 100644
                      self.views
                          .drain_released()
                          .map_err(|error| error.committed(managed::CommitState::Committed))?;
-@@ -2081,7 +2189,11 @@ impl State {
+@@ -2099,7 +2207,11 @@ impl State {
          }
      }
 
@@ -2119,7 +2132,7 @@ index b048044..8b9d824 100644
          #[derive(Deserialize)]
          #[serde(deny_unknown_fields)]
          struct Query {
-@@ -2100,14 +2212,88 @@ impl State {
+@@ -2118,14 +2230,88 @@ impl State {
              )
              .into());
          }
@@ -2192,7 +2205,7 @@ index b048044..8b9d824 100644
 +                .map_or((false, 0), |m| m.filenames.status());
 +            let num_files = if status.ready {
 +                match slot.query(input.expected_version) {
-+                    Ok(query) => query.with_snapshot(|snapshot| snapshot.files("", true).len())?,
++                    Ok(query) => query.with_snapshot(|snapshot| snapshot.file_count())?,
 +                    Err(error) if error.category == tgrep_core::managed::ErrorCategory::Busy => {
 +                        // An input invalidation can race the status read. Keep status usable
 +                        // during reconciliation; the next read captures the newer epoch.
@@ -2210,7 +2223,7 @@ index b048044..8b9d824 100644
                  "root":slot.root(),"view":slot.id(),"generation":pin.key,"version":status.authoritative.version,
                  "ready":status.ready,"serving":status.serving,"epoch":status.input_epoch,"backend":"shared-v2","status":status,
                  "watch_mode":watch["watch_mode"],
-@@ -2527,6 +2713,9 @@ impl State {
+@@ -2545,6 +2731,9 @@ impl State {
  fn failure(error: anyhow::Error) -> Value {
      let failure = match error.downcast::<Error>() {
          Ok(error) => error,
@@ -2220,7 +2233,7 @@ index b048044..8b9d824 100644
          Err(error) => match error.downcast::<std::io::Error>() {
              Ok(error) => Error::io(error),
              Err(error) => match error.downcast::<tgrep_core::Error>() {
-@@ -2547,9 +2736,13 @@ fn respond(mut stream: TcpStream, request: Option<&Request>, state: &State, resu
+@@ -2565,9 +2754,13 @@ fn respond(mut stream: TcpStream, request: Option<&Request>, state: &State, resu
              data["repository"] = json!(state.registration.repository);
              json!({"jsonrpc":"2.0","id":id,"result":data})
          }
@@ -2237,11 +2250,12 @@ index b048044..8b9d824 100644
          Err(error) => json!({"jsonrpc":"2.0","id":id,"error":failure(error)}),
      };
      let result = (|| -> Result<()> {
-@@ -2679,6 +2872,13 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2697,6 +2890,14 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
          };
          let sentinel_identity = managed::publish_private_control_file(&sentinel, &sentinel_value)?;
          let monitor = Arc::new(Mutex::new(Monitor {
 +            filenames: Arc::new(crate::ash_files::Catalog::new(
++                crate::ash_files::RootKind::Worktree,
 +                slot.root(),
 +                tgrep_core::walker::MetaWalkOptions {
 +                    exclude_paths: vec![observer_storage.clone()],
@@ -2251,7 +2265,7 @@ index b048044..8b9d824 100644
              watcher: None,
              watched: HashSet::new(),
              fallback: None,
-@@ -2754,6 +2954,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2772,6 +2973,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
          jobs: JobQueue::new(policy.work.queue_items as usize),
          queued: Mutex::new(HashMap::new()),
          admission: Mutex::new(true),
@@ -2259,7 +2273,7 @@ index b048044..8b9d824 100644
          requests: AtomicU64::new(0),
          queries: AtomicU64::new(0),
          background_batches: AtomicU64::new(0),
-@@ -2861,7 +3062,11 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2880,7 +3082,11 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                              let result = if request.protocol == 1 {
                                  query_state.legacy(&request)
                              } else {
@@ -2272,7 +2286,7 @@ index b048044..8b9d824 100644
                              };
                              respond(stream, Some(&request), &query_state, result);
                          }
-@@ -2954,7 +3159,15 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2973,7 +3179,15 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                          }
                      };
                      if request.protocol == 1
@@ -2289,7 +2303,7 @@ index b048044..8b9d824 100644
                      {
                          let sender = if request.protocol == 1
                              && matches!(request.method.as_str(), "attach" | "detach" | "refresh")
-@@ -3005,6 +3218,16 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -3024,6 +3238,16 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
              let mut pacer = IdlePacer::default();
              while !scheduler.stopping.load(Ordering::Acquire) {
                  thread::sleep(SCHEDULER_TICK);
@@ -2297,7 +2311,7 @@ index b048044..8b9d824 100644
 +                // A refused stop still needs the scheduler to drain accepted work.
 +                if crate::ash::parent_ended() {
 +                    if let Err(error) = scheduler.stop_after_parent() {
-+                        eprintln!("managed parent retirement deferred: {error}");
++                        tgrep_core::diagnostic!("managed parent retirement deferred: {error}");
 +                    }
 +                    if scheduler.stopping.load(Ordering::Acquire) {
 +                        break;
@@ -2306,7 +2320,7 @@ index b048044..8b9d824 100644
                  let signature = (|| -> Result<(u64, u64, usize, usize)> {
                      let slots = scheduler.views.slots()?;
                      let epochs = slots.iter().fold(0_u64, |sum, slot| sum.wrapping_add(slot.input_epoch()));
-@@ -3041,6 +3264,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -3060,6 +3284,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                      // Each phase fails independently: unproductive or failing
                      // maintenance must never stop view reconciliation.
                      let mut failures = PhaseFailures::default();
@@ -2314,7 +2328,7 @@ index b048044..8b9d824 100644
                      if recovery_schedule.due(now, retry) {
                          match scheduler.namespace.recover_pass(recovery.clone()) {
                              Ok(progress) => {
-@@ -3309,6 +3533,20 @@ mod watch_tests {
+@@ -3332,6 +3557,20 @@ mod watch_tests {
      use super::*;
      use std::fs;
 
@@ -2336,7 +2350,7 @@ index b048044..8b9d824 100644
          let temp = tempfile::tempdir().unwrap();
          let root = temp.path().join("repository");
 diff --git a/tgrep-cli/src/serve/shared/mod.rs b/tgrep-cli/src/serve/shared/mod.rs
-index 8bccc7a..a1da9a7 100644
+index 81bff8b..afef6b3 100644
 --- a/tgrep-cli/src/serve/shared/mod.rs
 +++ b/tgrep-cli/src/serve/shared/mod.rs
 @@ -132,3 +132,17 @@ mod accept_tests {
@@ -2371,7 +2385,7 @@ index 3931c4c..c56e0a7 100644
 
  #[derive(Clone, Debug, Deserialize)]
 diff --git a/tgrep-cli/src/serve/shared/server.rs b/tgrep-cli/src/serve/shared/server.rs
-index da53cdd..367f110 100644
+index 50bedd6..f589955 100644
 --- a/tgrep-cli/src/serve/shared/server.rs
 +++ b/tgrep-cli/src/serve/shared/server.rs
 @@ -3,6 +3,8 @@ use std::fs::{self, File, OpenOptions};
@@ -2541,7 +2555,7 @@ index da53cdd..367f110 100644
 +                                && !entry.ready()
 +                                && let Err(error) = worker_state.reconcile(&entry)
 +                            {
-+                                eprintln!("shared reconcile {}: {error}", entry.root().display());
++                                tgrep_core::diagnostic!("shared reconcile {}: {error}", entry.root().display());
 +                            }
 +                            entry.queued.store(false, Ordering::SeqCst);
                          }
@@ -2854,7 +2868,7 @@ index da53cdd..367f110 100644
                  self.publish_view(entry)?;
                  return self.attach_result(entry, &params.lease, &lease);
              }
-@@ -706,63 +882,43 @@ impl State {
+@@ -706,63 +882,47 @@ impl State {
              total_leases < self.policy.max_leases,
              "shared lease limit reached"
          );
@@ -2938,12 +2952,16 @@ index da53cdd..367f110 100644
 +                initialization: Mutex::new(()),
 +                reconciliation: Mutex::new(()),
 +                watch_dirty: AtomicBool::new(true),
-+                filenames: crate::ash_files::Catalog::new(&root, walk),
++                filenames: crate::ash_files::Catalog::new(
++                    crate::ash_files::RootKind::Worktree,
++                    &root,
++                    walk,
++                ),
 +                access: RwLock::new(()),
                  leases: Mutex::new(HashMap::new()),
                  queued: AtomicBool::new(false),
                  running: AtomicBool::new(false),
-@@ -779,20 +935,20 @@ impl State {
+@@ -779,20 +939,20 @@ impl State {
                      last: None,
                      total_reads: 0,
                      total_extractions: 0,
@@ -2968,7 +2986,7 @@ index da53cdd..367f110 100644
          };
          let lease = Lease {
              revision: params.revision,
-@@ -801,9 +957,10 @@ impl State {
+@@ -801,9 +961,10 @@ impl State {
          };
          if let Err(error) = self.publish_view(&entry) {
              if entry.leases.lock().expect("leases").is_empty() {
@@ -2980,7 +2998,7 @@ index da53cdd..367f110 100644
              }
              return Err(error);
          }
-@@ -812,19 +969,23 @@ impl State {
+@@ -812,19 +973,23 @@ impl State {
              .lock()
              .expect("leases")
              .insert(params.lease.clone(), lease.clone());
@@ -3007,7 +3025,7 @@ index da53cdd..367f110 100644
                  .repository()
                  .git_dir()
                  .join(super::protocol::VIEW_MARKER),
-@@ -840,14 +1001,86 @@ impl State {
+@@ -840,14 +1005,86 @@ impl State {
          Ok(value)
      }
 
@@ -3096,7 +3114,7 @@ index da53cdd..367f110 100644
              Ok((stats, epoch))
          })();
          let result = (|| {
-@@ -865,7 +1098,9 @@ impl State {
+@@ -865,7 +1102,9 @@ impl State {
                      Ok(epoch)
                  }
                  Err(error) => {
@@ -3107,7 +3125,7 @@ index da53cdd..367f110 100644
                      metrics.error = Some(format!("{error:#}"));
                      metrics.failures = metrics.failures.saturating_add(1);
                      Err(error)
-@@ -877,26 +1112,32 @@ impl State {
+@@ -877,26 +1116,32 @@ impl State {
      }
 
      fn describe(&self, entry: &Entry) -> Result<Value> {
@@ -3118,7 +3136,7 @@ index da53cdd..367f110 100644
 +        let (snapshot_valid, num_files) = match entry
 +            .view
 +            .get()
-+            .map(|view| view.with_snapshot(|snapshot| snapshot.files("", true).len()))
++            .map(|view| view.with_snapshot(|snapshot| snapshot.file_count()))
 +        {
 +            Some(Ok(count)) => (true, count),
 +            None | Some(Err(WorktreeError::NotReady)) => (false, 0),
@@ -3151,7 +3169,7 @@ index da53cdd..367f110 100644
              "queued":entry.queued.load(Ordering::SeqCst), "last_error":metrics.error,
              "reconcile_running":running,
              "reconcile_attempts":metrics.attempts, "consecutive_failures":metrics.failures,
-@@ -908,32 +1149,104 @@ impl State {
+@@ -908,32 +1153,104 @@ impl State {
              "queries":entry.queries.load(Ordering::SeqCst),
              "total_reads":metrics.total_reads, "total_extractions":metrics.total_extractions,
              "last_reconcile":metrics.last.as_ref().map(reconcile_stats), "generation_build":build_stats(&metrics.build),
@@ -3261,7 +3279,7 @@ index da53cdd..367f110 100644
                  if request.method == "status" {
                      ensure!(params.query == json!({}), "status query must be empty");
                      return self.describe(&entry);
-@@ -961,8 +1274,12 @@ impl State {
+@@ -961,8 +1278,12 @@ impl State {
          if monitor.fallback.is_some() {
              return Ok(());
          }
@@ -3275,7 +3293,7 @@ index da53cdd..367f110 100644
              &self.registration.storage,
              self.policy.watches_per_view,
          );
-@@ -971,7 +1288,7 @@ impl State {
+@@ -971,7 +1292,7 @@ impl State {
              Err(error) => {
                  monitor.registry = None;
                  monitor.fallback = Some(error.to_string());
@@ -3284,7 +3302,7 @@ index da53cdd..367f110 100644
                  eprintln!("shared native watch fallback: {error}");
                  return Ok(());
              }
-@@ -992,7 +1309,7 @@ impl State {
+@@ -992,7 +1313,7 @@ impl State {
                          Ok(_) => {}
                          Err(error) => {
                              failed.store(true, Ordering::SeqCst);
@@ -3293,7 +3311,7 @@ index da53cdd..367f110 100644
                                  eprintln!("shared watcher invalidation: {invalidation}");
                              }
                              eprintln!("shared watcher: {error}");
-@@ -1004,7 +1321,7 @@ impl State {
+@@ -1004,7 +1325,7 @@ impl State {
                  Ok(watcher) => {
                      monitor.registry = Some(WatchRegistry {
                          watcher,
@@ -3302,7 +3320,7 @@ index da53cdd..367f110 100644
                          watched: HashSet::new(),
                          budget: self.policy.watches_per_view,
                          failure: None,
-@@ -1015,7 +1332,7 @@ impl State {
+@@ -1015,7 +1336,7 @@ impl State {
                  }
                  Err(error) => {
                      monitor.fallback = Some(format!("native registration failed: {error}"));
@@ -3311,7 +3329,7 @@ index da53cdd..367f110 100644
                      return Ok(());
                  }
              }
-@@ -1029,7 +1346,7 @@ impl State {
+@@ -1029,7 +1350,7 @@ impl State {
          if let Some(error) = registry.failure.take() {
              monitor.registry = None;
              monitor.fallback = Some(error.clone());
@@ -3320,7 +3338,7 @@ index da53cdd..367f110 100644
              eprintln!("shared native watch fallback: {error}");
          }
          Ok(())
-@@ -1068,12 +1385,12 @@ fn watch_directories(root: &Path, storage: &Path, budget: usize) -> Result<HashS
+@@ -1068,12 +1389,12 @@ fn watch_directories(root: &Path, storage: &Path, budget: usize) -> Result<HashS
 
  fn invalidate_event(entry: &Entry, event: &Event) -> Result<()> {
      if event_requires_full(event) {
@@ -3336,7 +3354,7 @@ index da53cdd..367f110 100644
              continue;
          };
          // Our own metadata publication must not create an endless repair loop.
-@@ -1086,9 +1403,9 @@ fn invalidate_event(entry: &Entry, event: &Event) -> Result<()> {
+@@ -1086,9 +1407,9 @@ fn invalidate_event(entry: &Entry, event: &Event) -> Result<()> {
              continue;
          }
          if relative.as_os_str().is_empty() {
@@ -3348,7 +3366,7 @@ index da53cdd..367f110 100644
          }
      }
      Ok(())
-@@ -1103,6 +1420,7 @@ fn event_requires_full(event: &Event) -> bool {
+@@ -1103,6 +1424,7 @@ fn event_requires_full(event: &Event) -> bool {
  fn reconcile_stats(stats: &ReconcileStats) -> Value {
      json!({
          "epoch":stats.epoch, "full":stats.full, "files_discovered":stats.files_discovered,
@@ -3356,7 +3374,7 @@ index da53cdd..367f110 100644
          "files_read":stats.files_read, "bytes_read":stats.bytes_read, "files_decoded":stats.files_decoded,
          "files_extracted":stats.files_extracted, "base_reused":stats.base_reused,
          "base_files_copied":stats.base_files_copied, "postings_copied":stats.postings_copied,
-@@ -1140,7 +1458,7 @@ fn validate_query(query: &Value, files: bool) -> Result<()> {
+@@ -1140,7 +1462,7 @@ fn validate_query(query: &Value, files: bool) -> Result<()> {
              "extra_patterns" => value
                  .as_array()
                  .is_some_and(|array| array.iter().all(Value::is_string)),
@@ -3365,7 +3383,7 @@ index da53cdd..367f110 100644
              "max_count" | "after_context" | "before_context" | "max_filesize"
              | "regex_size_limit" | "dfa_size_limit" => value.is_null() || value.is_u64(),
              "case_insensitive"
-@@ -1213,12 +1531,11 @@ impl State {
+@@ -1213,12 +1535,11 @@ impl State {
          entry: &Entry,
          read: impl FnOnce(WorktreeSnapshot<'_>) -> T,
      ) -> Result<T> {
@@ -3382,7 +3400,7 @@ index da53cdd..367f110 100644
              .with_snapshot(|snapshot| (snapshot.epoch(), read(snapshot)))
              .inspect_err(|error| {
                  if !matches!(error, WorktreeError::NotReady) {
-@@ -1233,16 +1550,15 @@ impl State {
+@@ -1233,16 +1554,15 @@ impl State {
              .last
              .as_ref()
              .map(|stats| stats.epoch);
@@ -3403,7 +3421,7 @@ index da53cdd..367f110 100644
              "ready":true, "hidden_complete":true, "ordered_filters":true,
              "multiline_replace":true, "report_replacements":true, "match_context":true, "backend":"shared-v1",
              "protocol":PROTOCOL, "instance":self.registration.instance,
-@@ -1288,16 +1604,16 @@ struct LegacyQuery<'a> {
+@@ -1288,16 +1608,16 @@ struct LegacyQuery<'a> {
 
  impl QuerySource for LegacyQuery<'_> {
      fn root(&self) -> &Path {
@@ -3423,7 +3441,7 @@ index da53cdd..367f110 100644
          self.entry.metrics.lock().expect("metrics").error = Some(format!("{error:#}"));
          Ok(())
      }
-@@ -1408,6 +1724,7 @@ struct GroupSearch<'a> {
+@@ -1412,6 +1732,7 @@ struct GroupSearch<'a> {
      remaining: std::sync::atomic::AtomicUsize,
      deadline: Option<Instant>,
      stopped: AtomicBool,
@@ -3431,7 +3449,7 @@ index da53cdd..367f110 100644
  }
 
  impl<'a> GroupSearch<'a> {
-@@ -1415,6 +1732,7 @@ impl<'a> GroupSearch<'a> {
+@@ -1419,6 +1740,7 @@ impl<'a> GroupSearch<'a> {
          request: &'a crate::serve::SearchRequest,
          remaining: usize,
          deadline: Option<Instant>,
@@ -3439,7 +3457,7 @@ index da53cdd..367f110 100644
      ) -> Self {
          Self {
              matcher: &request.matcher,
-@@ -1423,6 +1741,7 @@ impl<'a> GroupSearch<'a> {
+@@ -1427,6 +1749,7 @@ impl<'a> GroupSearch<'a> {
              remaining: remaining.into(),
              deadline,
              stopped: AtomicBool::new(false),
@@ -3447,7 +3465,7 @@ index da53cdd..367f110 100644
          }
      }
 
-@@ -1437,6 +1756,9 @@ impl<'a> GroupSearch<'a> {
+@@ -1441,6 +1764,9 @@ impl<'a> GroupSearch<'a> {
      /// fit or were not searched.
      fn search(&self, source: &impl QuerySource, siblings: &[String]) -> Result<Searched> {
          let mut files = Vec::new();
@@ -3457,7 +3475,7 @@ index da53cdd..367f110 100644
          if self.halted() {
              self.stopped.store(true, Ordering::Relaxed);
              return Ok(files);
-@@ -1467,15 +1789,26 @@ impl<'a> GroupSearch<'a> {
+@@ -1471,15 +1797,26 @@ impl<'a> GroupSearch<'a> {
                  let decoded = crate::serve::DecodedFile::new(bytes, self.encoding);
                  let cap = self.remaining.load(Ordering::Relaxed);
                  let mut budget = crate::serve::JsonBudget { remaining: cap };
@@ -3486,7 +3504,7 @@ index da53cdd..367f110 100644
                      }
                      Ok(_) => break,
                      Err(error) if error.is::<crate::serve::ResponseLimit>() => break,
-@@ -1499,11 +1832,12 @@ impl<'a> GroupSearch<'a> {
+@@ -1503,11 +1840,12 @@ impl<'a> GroupSearch<'a> {
                  source.requeue(siblings)?;
                  let claimed: usize = files.iter().map(|(_, bytes)| bytes).sum();
                  self.remaining.fetch_add(claimed, Ordering::AcqRel);
@@ -3501,7 +3519,7 @@ index da53cdd..367f110 100644
              self.stopped.store(true, Ordering::Relaxed);
          }
          result.map(|()| files)
-@@ -1617,6 +1951,7 @@ fn search_snapshot_with<S: QuerySource>(
+@@ -1621,6 +1959,7 @@ fn search_snapshot_with<S: QuerySource>(
          (result, epoch)
      } else {
          let request = crate::serve::parse_search_params(query).map_err(anyhow::Error::msg)?;
@@ -3509,7 +3527,7 @@ index da53cdd..367f110 100644
          let (paths, total, epoch) = source.snapshot(|snapshot| {
              (
                  snapshot.candidates(&request.plan, &scope.prefix, scope.hidden),
-@@ -1649,21 +1984,30 @@ fn search_snapshot_with<S: QuerySource>(
+@@ -1653,21 +1992,30 @@ fn search_snapshot_with<S: QuerySource>(
              reserve_cursor(&mut budget, paths)?;
          }
          let size = group_files(paths.len(), threads);
@@ -3546,7 +3564,7 @@ index da53cdd..367f110 100644
                  .into_iter()
                  .collect::<Result<Vec<_>>>()?;
              for (siblings, found) in window.iter().zip(results) {
-@@ -1674,7 +2018,7 @@ fn search_snapshot_with<S: QuerySource>(
+@@ -1678,7 +2026,7 @@ fn search_snapshot_with<S: QuerySource>(
                          // A page always makes progress unless one file alone
                          // exceeds the response cap, even past its deadline.
                          None if paged && searched == 0 => {
@@ -3555,7 +3573,7 @@ index da53cdd..367f110 100644
                                  .search(source, std::slice::from_ref(relative))?
                                  .pop()
                          }
-@@ -1691,17 +2035,22 @@ fn search_snapshot_with<S: QuerySource>(
+@@ -1695,17 +2043,22 @@ fn search_snapshot_with<S: QuerySource>(
                      };
                      budget.remaining -= bytes;
                      searched += 1;
@@ -3580,7 +3598,7 @@ index da53cdd..367f110 100644
          if request.opts.search_stats {
              result["search_stats"] = json!(search_stats);
          }
-@@ -1714,10 +2063,9 @@ fn search_snapshot_with<S: QuerySource>(
+@@ -1718,10 +2071,9 @@ fn search_snapshot_with<S: QuerySource>(
      // publication either way; eventual sources read live bytes and requeue
      // misses, so only strict sources reject a newer publication.
      let current = source.snapshot(|snapshot| snapshot.epoch())?;
@@ -3755,7 +3773,7 @@ index c3e917a..b468189 100644
      /// error; they are never repaired/replaced while another reader could map them.
      pub fn open(&self, key: &GenerationKey) -> Result<Arc<Generation>> {
 diff --git a/tgrep-core/src/managed/catalog.rs b/tgrep-core/src/managed/catalog.rs
-index 2004420..936f776 100644
+index 0e5108a..28e46b4 100644
 --- a/tgrep-core/src/managed/catalog.rs
 +++ b/tgrep-core/src/managed/catalog.rs
 @@ -234,6 +234,7 @@ pub struct Namespace {
@@ -3810,7 +3828,7 @@ index 2004420..936f776 100644
      pub(crate) fn transaction<T>(
          &self,
          action: impl FnOnce(&Transaction<'_>) -> Result<T>,
-@@ -1772,6 +1796,30 @@ mod tests {
+@@ -1783,6 +1807,30 @@ mod tests {
          (temp, namespace)
      }
 
@@ -3842,10 +3860,10 @@ index 2004420..936f776 100644
      fn unreserved_verifier_admission_does_not_hold_the_catalog_before_memory() {
          use crate::managed::faults::{Action, Point, Specification, Stage};
 diff --git a/tgrep-core/src/managed/catalog_io.rs b/tgrep-core/src/managed/catalog_io.rs
-index 9e530f5..a53daec 100644
+index 20e75fa..c5d9e53 100644
 --- a/tgrep-core/src/managed/catalog_io.rs
 +++ b/tgrep-core/src/managed/catalog_io.rs
-@@ -75,7 +75,7 @@ fn file_bytes(directory: &Directory, name: &str) -> Result<u64> {
+@@ -75,7 +75,7 @@ pub(super) fn file_bytes(directory: &Directory, name: &str) -> Result<u64> {
      }
  }
 
@@ -3854,6 +3872,50 @@ index 9e530f5..a53daec 100644
      let (version, encoded): (u64, String) = connection.query_row(
          "SELECT policy_version,policy FROM state WHERE singleton=1",
          [],
+diff --git a/tgrep-core/src/managed/collection.rs b/tgrep-core/src/managed/collection.rs
+index 6d6f401..e77bcf4 100644
+--- a/tgrep-core/src/managed/collection.rs
++++ b/tgrep-core/src/managed/collection.rs
+@@ -2506,6 +2506,25 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn unaligned_tail_resumes_with_a_fresh_deletion_budget() {
++        let block = crate::managed::authentication::BLOCK_BYTES;
++        let bytes = vec![b'x'; 2 * block + 123];
++        let (_temp, namespace, object, path) = authenticated_fixture(&bytes);
++        let mut policy = namespace.policy().unwrap();
++        policy.policy.collection.max_delete_bytes = (2 * block) as u64;
++        policy.policy.collection.chunk_bytes = policy.policy.collection.max_delete_bytes;
++        namespace
++            .update_policy(policy.version, policy.policy)
++            .unwrap();
++
++        // Removing a block plus the tail leaves less than a block in this pass.
++        let progress = sweep(&namespace, "unaligned-tail");
++        assert_eq!(progress.errors, 0, "{progress:?}");
++        assert_eq!(progress.logical_bytes_reclaimed, object.logical_bytes);
++        assert!(!path.exists());
++    }
++
+     #[test]
+     fn verified_member_within_the_byte_budget_is_unlinked_in_one_step() {
+         let payload = vec![b'a'; 40_000];
+@@ -3742,6 +3761,13 @@ impl Namespace {
+                     })?
+             };
+             if target >= current && current != 0 {
++                // An earlier deletion may leave too little budget to reach
++                // the next block boundary. Resume this member on a fresh
++                // pass, but still reject a budget that cannot make progress.
++                if pass.progress.logical_bytes_reclaimed != 0 {
++                    *pass.context = verification;
++                    return Ok(false);
++                }
+                 return Err(Error::pressure(
+                     "collection-byte-bound-below-authentication-block",
+                 ));
 diff --git a/tgrep-core/src/managed/housekeeping.rs b/tgrep-core/src/managed/housekeeping.rs
 index 789b248..2a462a8 100644
 --- a/tgrep-core/src/managed/housekeeping.rs
@@ -3999,10 +4061,10 @@ index ab7cf0b..254f67c 100644
                      progress.mutation_committed |= error.committed_state == CommitState::Committed;
                      if error.committed_state != CommitState::NotCommitted {
 diff --git a/tgrep-core/src/managed/process.rs b/tgrep-core/src/managed/process.rs
-index e022451..d5c9a15 100644
+index 47434fa..f0bb957 100644
 --- a/tgrep-core/src/managed/process.rs
 +++ b/tgrep-core/src/managed/process.rs
-@@ -271,6 +271,19 @@ impl Drop for PipedProcess {
+@@ -275,6 +275,19 @@ impl Drop for PipedProcess {
      }
  }
 
@@ -4022,7 +4084,7 @@ index e022451..d5c9a15 100644
  struct OwnedChild {
      child: Option<Child>,
      #[cfg(windows)]
-@@ -284,7 +297,7 @@ impl OwnedChild {
+@@ -288,7 +301,7 @@ impl OwnedChild {
              use std::os::unix::process::CommandExt;
              command.process_group(0);
              Ok(Self {
@@ -4105,10 +4167,10 @@ index c055592..db6563f 100644
                  identity,
                  logical_bytes: metadata
 diff --git a/tgrep-core/src/managed/views.rs b/tgrep-core/src/managed/views.rs
-index c40f8a5..5ebd508 100644
+index b4c7fd2..1bdae33 100644
 --- a/tgrep-core/src/managed/views.rs
 +++ b/tgrep-core/src/managed/views.rs
-@@ -490,13 +490,14 @@ impl ViewManager {
+@@ -492,13 +492,14 @@ impl ViewManager {
      }
 
      pub fn recover(&self, id: &Id) -> Result<ViewRecord> {
@@ -4125,7 +4187,7 @@ index c40f8a5..5ebd508 100644
              let id: Option<String> = connection
                  .query_row(
                      "SELECT record FROM records WHERE kind='view-root' AND id=?1",
-@@ -937,7 +938,7 @@ impl ViewManager {
+@@ -952,7 +953,7 @@ impl ViewManager {
                      return Err(Error::stale_version(record.version));
                  }
              }
@@ -4134,7 +4196,7 @@ index c40f8a5..5ebd508 100644
                  return Err(Error::incompatible(
                      "joining profile differs from current pin",
                  ));
-@@ -1898,10 +1899,12 @@ impl ViewManager {
+@@ -1924,10 +1925,12 @@ impl ViewManager {
      }
 
      pub fn status(&self, id: &Id) -> Result<ViewStatus> {
@@ -4151,7 +4213,7 @@ index c40f8a5..5ebd508 100644
          let Some(slot) = self.optional_slot(id)? else {
              return Ok(ViewStatus {
                  input_epoch: authoritative.input_epoch,
-@@ -2143,6 +2146,47 @@ impl ViewSlot {
+@@ -2169,6 +2172,47 @@ impl ViewSlot {
      pub fn root(&self) -> &Path {
          &self.root
      }
@@ -4199,7 +4261,7 @@ index c40f8a5..5ebd508 100644
      pub fn input_epoch(&self) -> u64 {
          self.epoch.load(Ordering::Acquire)
      }
-@@ -2414,6 +2458,35 @@ impl Drop for ViewWork<'_> {
+@@ -2440,6 +2484,35 @@ impl Drop for ViewWork<'_> {
      }
  }
 
@@ -4227,7 +4289,7 @@ index c40f8a5..5ebd508 100644
 +            Ok(())
 +        })();
 +        if let Err(error) = result {
-+            eprintln!("managed root drain {} failed: {error}", self.slot.id);
++            crate::diagnostic!("managed root drain {} failed: {error}", self.slot.id);
 +        }
 +    }
 +}
@@ -4236,7 +4298,7 @@ index c40f8a5..5ebd508 100644
      slot: Arc<ViewSlot>,
      published: Arc<PublishedView>,
 diff --git a/tgrep-core/src/meta.rs b/tgrep-core/src/meta.rs
-index ad7a523..9f10916 100644
+index bd769bb..9948731 100644
 --- a/tgrep-core/src/meta.rs
 +++ b/tgrep-core/src/meta.rs
 @@ -499,13 +499,15 @@ pub fn read_filestamps(index_dir: &Path) -> Result<HashMap<String, FileStamp>> {
@@ -4277,7 +4339,7 @@ index ad7a523..9f10916 100644
          evidence.insert_verified(path, stamp, content_id, version);
      }
 diff --git a/tgrep-core/src/output.rs b/tgrep-core/src/output.rs
-index 290a62c..9e1209e 100644
+index f85d674..d8edf5a 100644
 --- a/tgrep-core/src/output.rs
 +++ b/tgrep-core/src/output.rs
 @@ -103,19 +103,10 @@ impl Output {
@@ -4304,7 +4366,7 @@ index 290a62c..9e1209e 100644
      }
      pub(crate) fn open_base(&self) -> Result<crate::shared::SharedBase> {
          let Some(permit) = self.control() else {
-@@ -211,15 +202,26 @@ impl<W: Write> Write for HashingWriter<'_, W> {
+@@ -220,15 +211,26 @@ impl<W: Write> Write for HashingWriter<'_, W> {
  pub(crate) fn checksum(
      value: &impl serde::Serialize,
      permit: Option<&Arc<WorkPermit>>,
@@ -4554,19 +4616,19 @@ index 52a8d4f..3d8bd33 100644
          self.hidden.is_empty()
      }
 diff --git a/tgrep-core/src/walker.rs b/tgrep-core/src/walker.rs
-index 40fc927..fd0d3ca 100644
+index 7248a91..7b656cd 100644
 --- a/tgrep-core/src/walker.rs
 +++ b/tgrep-core/src/walker.rs
-@@ -659,6 +659,8 @@ pub struct MetaWalkResult {
-     /// Entries/metadata the walk could not inspect, or relative paths that
-     /// cannot be represented losslessly in the index's Unicode path format.
-     pub skipped_error: usize,
+@@ -663,6 +663,8 @@ pub struct MetaWalkResult {
+     /// including errors attached to those skipped entries (such as a malformed
+     /// ignore file inside an unrepresentable directory).
+     pub skipped_unrepresentable: usize,
 +    /// An omitted path prevents reuse for an unbounded filename query.
 +    pub skipped_large: bool,
  }
 
  /// Options for [`walk_file_metadata`].
-@@ -733,7 +735,7 @@ pub(crate) fn walk_file_metadata_with_rules(
+@@ -737,7 +739,7 @@ pub(crate) fn walk_file_metadata_with_rules(
      opts: &MetaWalkOptions,
      ignorecase: Option<std::sync::Arc<crate::gitignore::CaseInsensitiveIgnore>>,
  ) -> (MetaWalkResult, WalkRules) {
@@ -4575,7 +4637,7 @@ index 40fc927..fd0d3ca 100644
          .expect("an uncontrolled metadata walk has no work-budget failure");
      (
          walk,
-@@ -744,6 +746,61 @@ pub(crate) fn walk_file_metadata_with_rules(
+@@ -748,6 +750,48 @@ pub(crate) fn walk_file_metadata_with_rules(
      )
  }
 
@@ -4587,14 +4649,6 @@ index 40fc927..fd0d3ca 100644
 +) -> MetaWalkResult {
 +    let ignorecase = git_ignorecase_filter(root, opts.no_ignore, false, false, false);
 +    walk_file_metadata_scoped_with_ignorecase(root, opts, ignorecase, Some(scope))
-+}
-+
-+/// File membership has no size or extension filter and needs no content evidence.
-+pub struct FileNames {
-+    pub listed_files: Vec<String>,
-+    pub gitignore_files: Vec<PathBuf>,
-+    pub ignore_files: Vec<PathBuf>,
-+    pub skipped_error: usize,
 +}
 +
 +#[derive(Clone, Copy)]
@@ -4609,18 +4663,13 @@ index 40fc927..fd0d3ca 100644
 +    opts: &MetaWalkOptions,
 +    scope: Option<&Path>,
 +    should_stop: &(dyn Fn() -> bool + Sync),
-+) -> FileNames {
++) -> MetaWalkResult {
 +    let ignorecase = git_ignorecase_filter(root, opts.no_ignore, false, false, false);
-+    let (walk, _, _) = walk_metadata_inner(
++    walk_metadata_inner(
 +        root, opts, ignorecase, None, None, scope, WalkPurpose::Names(should_stop),
 +    )
-+    .expect("an uncontrolled filename walk has no work-budget failure");
-+    FileNames {
-+        listed_files: walk.listed_files,
-+        gitignore_files: walk.gitignore_files,
-+        ignore_files: walk.ignore_files,
-+        skipped_error: walk.skipped_error,
-+    }
++    .expect("an uncontrolled filename walk has no work-budget failure")
++    .0
 +}
 +
 +pub(crate) fn walk_file_metadata_scoped_with_ignorecase(
@@ -4637,7 +4686,7 @@ index 40fc927..fd0d3ca 100644
  pub(crate) fn walk_file_metadata_controlled(
      root: &Path,
      opts: &MetaWalkOptions,
-@@ -766,7 +823,7 @@ pub(crate) fn walk_file_metadata_controlled(
+@@ -770,7 +814,7 @@ pub(crate) fn walk_file_metadata_controlled(
              .map(std::sync::Arc::new)
          };
          let (walk, charge, matcher) =
@@ -4646,7 +4695,7 @@ index 40fc927..fd0d3ca 100644
          Ok((
              walk,
              charge.expect("controlled walk owns its memory charge"),
-@@ -791,6 +848,8 @@ fn walk_metadata_inner(
+@@ -795,6 +839,8 @@ fn walk_metadata_inner(
      ignorecase: Option<std::sync::Arc<crate::gitignore::CaseInsensitiveIgnore>>,
      permit: Option<&std::sync::Arc<crate::managed::WorkPermit>>,
      read_control: Option<std::sync::Arc<dyn ignore::gitignore::FileReadControl>>,
@@ -4655,7 +4704,7 @@ index 40fc927..fd0d3ca 100644
  ) -> crate::managed::Result<(
      MetaWalkResult,
      Option<crate::managed::work::MemoryCharge>,
-@@ -809,6 +868,7 @@ fn walk_metadata_inner(
+@@ -813,6 +859,7 @@ fn walk_metadata_inner(
      let results = std::sync::Mutex::new(Vec::new());
      let listed_files = std::sync::Mutex::new(Vec::new());
      let listed_sizes = std::sync::Mutex::new(Vec::new());
@@ -4663,7 +4712,7 @@ index 40fc927..fd0d3ca 100644
      let listed_versions = std::sync::Mutex::new(Vec::new());
      let gitignore_files = std::sync::Mutex::new(Vec::new());
      let ignore_files = std::sync::Mutex::new(Vec::new());
-@@ -824,6 +884,7 @@ fn walk_metadata_inner(
+@@ -829,6 +876,7 @@ fn walk_metadata_inner(
      let match_root = root.to_path_buf();
      let root = root.to_path_buf();
      let exclude_paths = opts.exclude_paths.clone();
@@ -4671,7 +4720,7 @@ index 40fc927..fd0d3ca 100644
 
      let parallelism = permit
          .map(|permit| permit.parallelism(walker_thread_count()))
-@@ -848,6 +909,11 @@ fn walk_metadata_inner(
+@@ -853,6 +901,11 @@ fn walk_metadata_inner(
                  permit.cancel();
                  return false;
              }
@@ -4683,7 +4732,7 @@ index 40fc927..fd0d3ca 100644
              if exclude_paths
                  .iter()
                  .any(|path| entry.path().starts_with(path))
-@@ -894,6 +960,7 @@ fn walk_metadata_inner(
+@@ -899,6 +952,7 @@ fn walk_metadata_inner(
          let results = &results;
          let listed_files = &listed_files;
          let listed_sizes = &listed_sizes;
@@ -4691,15 +4740,15 @@ index 40fc927..fd0d3ca 100644
          let listed_versions = &listed_versions;
          let gitignore_files = &gitignore_files;
          let ignore_files = &ignore_files;
-@@ -901,6 +968,7 @@ fn walk_metadata_inner(
-         let skipped_error = &skipped_error;
+@@ -907,6 +961,7 @@ fn walk_metadata_inner(
+         let skipped_unrepresentable = &skipped_unrepresentable;
          let failure = &failure;
          let memory = &memory;
 +        let mut until_check = 0;
          Box::new(move |entry| {
              if let Some(permit) = permit
                  && let Err(error) = permit.check()
-@@ -911,6 +979,17 @@ fn walk_metadata_inner(
+@@ -917,6 +972,17 @@ fn walk_metadata_inner(
                      .get_or_insert(error);
                  return ignore::WalkState::Quit;
              }
@@ -4717,7 +4766,7 @@ index 40fc927..fd0d3ca 100644
              let entry = match entry {
                  Ok(e) => e,
                  Err(_) => {
-@@ -924,7 +1003,7 @@ fn walk_metadata_inner(
+@@ -931,7 +997,7 @@ fn walk_metadata_inner(
              }
 
              let is_dir = entry.file_type().is_some_and(|ft| ft.is_dir());
@@ -4726,7 +4775,7 @@ index 40fc927..fd0d3ca 100644
                  return ignore::WalkState::Skip;
              }
              if !is_dir && !entry.file_type().is_some_and(|ft| ft.is_file()) {
-@@ -954,7 +1033,12 @@ fn walk_metadata_inner(
+@@ -977,7 +1043,12 @@ fn walk_metadata_inner(
              };
 
              if is_dir {
@@ -4740,22 +4789,18 @@ index 40fc927..fd0d3ca 100644
                  // Probing each descended directory finds ignore files the walk
                  // itself filters out; see `gitignore::ignore_files_in`.
                  let (gitignore, dot_ignore) = if controlled_inputs {
-@@ -974,9 +1058,13 @@ fn walk_metadata_inner(
+@@ -997,6 +1068,10 @@ fn walk_metadata_inner(
                  return ignore::WalkState::Continue;
              }
 
-+            let rel_path = relative.replace('\\', "/");
 +            if matches!(purpose, WalkPurpose::Names(_)) {
-+                listed_files.lock().unwrap().push(rel_path);
++                listed_files.lock().unwrap().push(relative);
 +                return ignore::WalkState::Continue;
 +            }
              let path = entry.path();
              record_visibility(visibility, &root, &entry);
--            let rel_path = relative.replace('\\', "/");
-
-             if is_binary_extension(path) {
-                 // Managed reconciliation plans verification batches by size.
-@@ -1004,6 +1092,7 @@ fn walk_metadata_inner(
+             let rel_path = relative;
+@@ -1027,6 +1102,7 @@ fn walk_metadata_inner(
                      None
                  };
                  if max_file_size.is_some_and(|limit| size.is_some_and(|size| size > limit)) {
@@ -4763,7 +4808,7 @@ index 40fc927..fd0d3ca 100644
                      return ignore::WalkState::Continue;
                  }
                  if let Some(size) = size {
-@@ -1021,6 +1110,7 @@ fn walk_metadata_inner(
+@@ -1044,6 +1120,7 @@ fn walk_metadata_inner(
                  }
              };
              if max_file_size.is_some_and(|limit| meta.len() > limit) {
@@ -4771,10 +4816,10 @@ index 40fc927..fd0d3ca 100644
                  return ignore::WalkState::Continue;
              }
              listed_files.lock().unwrap().push(rel_path.clone());
-@@ -1071,6 +1161,7 @@ fn walk_metadata_inner(
-             visibility,
+@@ -1095,6 +1172,7 @@ fn walk_metadata_inner(
              whitelisted_hidden,
              skipped_error: skipped_error.into_inner(),
+             skipped_unrepresentable: skipped_unrepresentable.into_inner(),
 +            skipped_large: skipped_large.into_inner(),
          },
          memory,

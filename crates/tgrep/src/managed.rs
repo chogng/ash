@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
+use std::sync::OnceLock;
 use std::sync::TryLockError;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
@@ -112,6 +113,9 @@ impl ManagementError {
 }
 
 const QUEUE_ITEMS: usize = 64;
+// Each truncation needs a durable journal entry and macOS must verify the
+// remaining prefix again. Let one step use the rest of the pass's byte budget.
+const COLLECTION_PASS_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(super) fn policy() -> Value {
     json!({"schema":2,"storage":"managed","retention":{"mode":"bounded","target_bytes":2147483648u64},
@@ -122,7 +126,8 @@ pub(super) fn policy() -> Value {
             "page_objects":128,"max_cursors":16,"cursor_lifetime_ms":30000,"max_receipts":4096,"metadata_bytes":134217728},
         "collection":{"schedule":{"mode":"periodic","interval_ms":60000},"on_pressure":true,
             "checkpoint_grace_ms":300000,"generation_grace_ms":3600000,"max_duration_ms":200,
-            "max_examined":128,"max_removed":16,"max_delete_bytes":16777216,"chunk_bytes":65536,"max_pages":16,"retry_ms":1000}})
+            "max_examined":128,"max_removed":16,"max_delete_bytes":COLLECTION_PASS_BYTES,
+            "chunk_bytes":COLLECTION_PASS_BYTES,"max_pages":16,"retry_ms":1000}})
 }
 fn token() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -164,6 +169,13 @@ struct Operation {
     id: Option<String>,
 }
 
+// Only the generation is stable for a view version. Readiness, membership and
+// input epochs can change without a version change and must come from each RPC.
+struct QueryPin {
+    version: u64,
+    generation: Value,
+}
+
 pub(super) struct Session {
     process: Arc<process::Server>,
     root: PathBuf,
@@ -172,7 +184,8 @@ pub(super) struct Session {
     claim: Mutex<Option<Value>>,
     holder: Mutex<Option<process::Owner>>,
     lease: String,
-    view: Mutex<Option<String>>,
+    view: OnceLock<String>,
+    query_pin: Mutex<Option<Arc<QueryPin>>>,
     pending: Mutex<Option<Operation>>,
     sequence: AtomicU64,
     // Content work is serialized per registration; filenames do not acquire this gate.
@@ -201,7 +214,8 @@ impl Session {
             claim: Mutex::new(None),
             holder: Mutex::new(None),
             lease: token(),
-            view: Mutex::new(None),
+            view: OnceLock::new(),
+            query_pin: Mutex::new(None),
             pending: Mutex::new(None),
             sequence: AtomicU64::new(1),
             content: Mutex::new(()),
@@ -290,7 +304,9 @@ impl Session {
                 .as_str()
                 .or_else(|| receipt["result"]["current"]["id"].as_str())
             {
-                *self.view.lock().unwrap_or_else(|e| e.into_inner()) = Some(view.into());
+                if self.view.get_or_init(|| view.to_owned()) != view {
+                    return Err(failed("managed attachment changed view"));
+                }
                 // The observer and original root are installed before content construction.
                 match self.rpc("status", json!({}), cancellation, deadline) {
                     Ok(_) => return Ok(()),
@@ -492,6 +508,12 @@ impl Session {
         }
         Ok(())
     }
+    pub(super) fn view_id(&self) -> Result<&str, Error> {
+        self.view
+            .get()
+            .map(String::as_str)
+            .ok_or_else(|| failed("missing managed view"))
+    }
     pub(super) fn lookup(
         &self,
         cancellation: &CancellationToken,
@@ -504,16 +526,34 @@ impl Session {
             != self.root
             || value["version"].as_u64().is_none()
             || value["generation"]["profile"] != super::profile()
-            || self
-                .view
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_ref()
-                .is_some_and(|view| value["view"] != *view)
+            || value["view"] != self.view_id()?
         {
             return Err(failed("managed view identity changed"));
         }
         Ok(value)
+    }
+    fn query_pin(
+        &self,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<Arc<QueryPin>, Error> {
+        if let Some(pin) = self
+            .query_pin
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return Ok(pin);
+        }
+        // Never hold the lock across socket I/O. Another reader may have
+        // already installed a newer pin while this lookup was in flight.
+        let mut value = self.lookup(cancellation, deadline)?;
+        let pin = Arc::new(QueryPin {
+            version: value["version"].as_u64().expect("validated view version"),
+            generation: value["generation"].take(),
+        });
+        let mut cached = self.query_pin.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(Arc::clone(cached.get_or_insert(pin)))
     }
     pub(super) fn rpc(
         &self,
@@ -522,17 +562,36 @@ impl Session {
         cancellation: &CancellationToken,
         deadline: Instant,
     ) -> Result<Value, Error> {
-        for attempt in 0..3 {
-            let pin = self.lookup(cancellation, deadline)?;
-            let value=match self.process.rpc(method,json!({"root":self.root,"view":pin["view"],"expected_version":pin["version"],"query":query}),cancellation,deadline){
-                Err(Error::Management(error)) if error.category==Category::StaleVersion && attempt<2=>continue,
-                result=>result?,
+        let view = self.view_id()?;
+        let mut retries = 2;
+        loop {
+            let pin = self.query_pin(cancellation, deadline)?;
+            let params = json!({
+                "root": self.root, "view": view,
+                "expected_version": pin.version, "query": query,
+            });
+            let value = match self.process.rpc(method, params, cancellation, deadline) {
+                Err(Error::Management(error))
+                    if error.category == Category::StaleVersion
+                        && error.committed_state == Commitment::NotCommitted =>
+                {
+                    let mut cached = self.query_pin.lock().unwrap_or_else(|e| e.into_inner());
+                    if cached.as_ref().is_some_and(|p| Arc::ptr_eq(p, &pin)) {
+                        cached.take();
+                    }
+                    if retries == 0 {
+                        return Err(Error::Management(error));
+                    }
+                    retries -= 1;
+                    continue;
+                }
+                result => result?,
             };
             if dunce::simplified(&serde_json::from_value::<PathBuf>(value["root"].clone())?)
                 != self.root
-                || value["view"] != pin["view"]
-                || value["version"] != pin["version"]
-                || value["generation"] != pin["generation"]
+                || value["view"] != view
+                || value["version"] != pin.version
+                || value["generation"] != pin.generation
             {
                 return Err(failed("managed query publication changed"));
             }
@@ -548,7 +607,6 @@ impl Session {
             }
             return Ok(value);
         }
-        Err(failed("managed publication kept changing"))
     }
     pub(super) fn status(&self, cancellation: &CancellationToken) -> Result<Status, Error> {
         let value = self.rpc(

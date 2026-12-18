@@ -15,6 +15,15 @@ pub(super) struct FileCursor {
 }
 
 impl Session {
+    fn file_view_id(&self) -> Result<Option<&str>, Error> {
+        match &self.registration {
+            Registration::Shared { view, .. } => Ok(Some(view)),
+            Registration::Managed(session) => session.view_id().map(Some),
+            Registration::Directory => Ok(None),
+            Registration::Released => Err(failed("search registration was released")),
+        }
+    }
+
     /// Collects metadata-only file names independently of content admission and readiness.
     /// Streaming consumers use `file_cursor` and keep only their bounded result set.
     pub(super) fn files(&self, cancellation: &CancellationToken) -> Result<Vec<PathBuf>, Error> {
@@ -34,18 +43,10 @@ impl Session {
         let deadline = Instant::now() + TIMEOUT;
         check(cancellation, deadline)?;
         self.synchronize_files(cancellation, deadline)?;
-        let view = match &self.registration {
-            Registration::Shared { view, .. } => Some(view.clone()),
-            Registration::Managed(session) => session.lookup(cancellation, deadline)?["view"]
-                .as_str()
-                .map(str::to_owned),
-            Registration::Directory => None,
-            Registration::Released => return Err(failed("search registration was released")),
-        };
         Ok(FileCursor {
             process: std::sync::Arc::downgrade(&self.process),
             root: self.root.clone(),
-            view,
+            view: self.file_view_id()?.map(str::to_owned),
             next: None,
             epoch: None,
             deadline,
@@ -61,21 +62,11 @@ impl Session {
         cancellation: &CancellationToken,
     ) -> Result<Option<PathBuf>, Error> {
         check(cancellation, cursor.deadline)?;
-        let view = match &self.registration {
-            Registration::Shared { view, .. } => Some(view.clone()),
-            Registration::Managed(session) => {
-                session.lookup(cancellation, cursor.deadline)?["view"]
-                    .as_str()
-                    .map(str::to_owned)
-            }
-            Registration::Directory => None,
-            Registration::Released => return Err(failed("search registration was released")),
-        };
         if !cursor
             .process
             .ptr_eq(&std::sync::Arc::downgrade(&self.process))
             || cursor.root != self.root
-            || cursor.view != view
+            || cursor.view.as_deref() != self.file_view_id()?
         {
             return Err(failed("file cursor belongs to another registration"));
         }

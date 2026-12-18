@@ -12,11 +12,15 @@ fn fixture() -> (tempfile::TempDir, tempfile::TempDir, SearchSession) {
 
 fn fixture_with_files(count: usize) -> (tempfile::TempDir, tempfile::TempDir, SearchSession) {
     let root = tempfile::tempdir().unwrap();
-    git(root.path(), &["init", "-b", "main"]);
     fs::write(root.path().join("source.rs"), "before_marker\n").unwrap();
     for number in 0..count {
         fs::write(root.path().join(format!("file_{number:04}.txt")), "text\n").unwrap();
     }
+    open_fixture(root)
+}
+
+fn open_fixture(root: tempfile::TempDir) -> (tempfile::TempDir, tempfile::TempDir, SearchSession) {
+    git(root.path(), &["init", "-b", "main"]);
     commit(root.path());
     let index = tempfile::tempdir().unwrap();
     let session = SearchSession::open(
@@ -160,6 +164,50 @@ fn managed_independent_owners_detach_and_drain_before_worktree_removal() {
     fs::remove_dir_all(root.path()).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn managed_filename_discovery_rejects_an_incomplete_worktree() {
+    let (root, _index, session) = fixture();
+    let token = CancellationSource::new().token();
+    fs::write(root.path().join(r"src\main.rs"), "other_marker\n").unwrap();
+    let error = session.files(&token).unwrap_err();
+    assert!(error.to_string().contains("incomplete filename discovery"));
+}
+
+#[test]
+fn managed_queries_reuse_the_pin_until_another_owner_advances_the_view() {
+    let (root, index, reader) = fixture();
+    let token = CancellationSource::new().token();
+    assert_eq!(search(&reader, "before_marker").matches.len(), 1);
+    let pin = || {
+        client(&reader)
+            .query_pin(&token, Instant::now() + super::super::TIMEOUT)
+            .unwrap()
+    };
+    let files = || reader.file_fuzzy("source", 10, &token).unwrap().matches;
+    let before = pin();
+    assert_eq!(files().len(), 1);
+    assert!(Arc::ptr_eq(&before, &pin()));
+
+    let writer = SearchSession::open(
+        Executable::resolve(&InstallContext::current()).unwrap(),
+        root.path(),
+        index.path(),
+        &token,
+    )
+    .unwrap();
+    fs::write(root.path().join("source.rs"), "advanced_marker\n").unwrap();
+    commit(root.path());
+    writer.rebuild(&token).unwrap();
+    assert_eq!(files().len(), 1);
+    let after = pin();
+    assert_eq!(after.version, before.version + 1);
+    assert_ne!(before.generation, after.generation);
+    assert_eq!(search(&reader, "advanced_marker").matches.len(), 1);
+    assert!(search(&reader, "before_marker").matches.is_empty());
+    assert!(Arc::ptr_eq(&after, &pin()));
+}
+
 #[test]
 fn managed_rebuild_advances_exact_base_and_restart_reuses_its_generation() {
     let (root, index, mut session) = fixture();
@@ -232,6 +280,36 @@ fn operation(client: &Session, method: &str, request: Value) -> Value {
 #[test]
 fn managed_collection_preserves_other_views_then_reclaims_an_obsolete_base() {
     let (root, index, session) = fixture();
+    collect_obsolete_base(root, index, session, COLLECTION_PASS_BYTES);
+}
+
+#[test]
+#[ignore = "manual large generation collection measurement"]
+fn managed_collection_benchmark() {
+    let root = tempfile::tempdir().unwrap();
+    // Produce a wide range of trigrams so the index spans multiple verification pages.
+    let mut bytes = b"before_marker\n".to_vec();
+    let mut state = 42u32;
+    for i in 0..900_000 {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        bytes.push(if i % 100 == 99 {
+            b'\n'
+        } else {
+            32 + ((state >> 16) % 95) as u8
+        });
+    }
+    fs::write(root.path().join("source.rs"), bytes).unwrap();
+    let (root, index, session) = open_fixture(root);
+    // Force a partial deletion of the largest member even with this small fixture.
+    collect_obsolete_base(root, index, session, 8 * 1024 * 1024);
+}
+
+fn collect_obsolete_base(
+    root: tempfile::TempDir,
+    index: tempfile::TempDir,
+    session: SearchSession,
+    max_delete_bytes: u64,
+) {
     let token = CancellationSource::new().token();
     assert_eq!(search(&session, "before_marker").matches.len(), 1);
     let previous = client(&session)
@@ -267,8 +345,7 @@ fn managed_collection_preserves_other_views_then_reclaims_an_obsolete_base() {
     settings["retention"] = json!({"mode":"bounded","target_bytes":1});
     settings["collection"]["schedule"] = json!({"mode":"disabled"});
     settings["collection"]["on_pressure"] = json!(false);
-    settings["collection"]["checkpoint_grace_ms"] = json!(0);
-    settings["collection"]["generation_grace_ms"] = json!(0);
+    // Keep the normal grace periods. Pressure may waive them only for idle objects.
     operation(
         client(&session),
         "metadata.start",
@@ -298,7 +375,7 @@ fn managed_collection_preserves_other_views_then_reclaims_an_obsolete_base() {
             client(&session),
             "collections.start",
             json!({"policy_version":status["policy"]["version"],"allocation_version":1,
-            "bounds":{"max_duration_ms":200,"max_examined":128,"max_removed":16,"max_delete_bytes":16777216,"max_pages":16},"cursor":cursor}),
+            "bounds":{"max_duration_ms":200,"max_examined":128,"max_removed":16,"max_delete_bytes":max_delete_bytes,"max_pages":16},"cursor":cursor}),
         )
     };
     collect(Value::Null);
@@ -310,12 +387,23 @@ fn managed_collection_preserves_other_views_then_reclaims_an_obsolete_base() {
     second.close(&token).unwrap();
     let mut cursor = Value::Null;
     let mut reclaimed = 0;
-    for _ in 0..64 {
+    let mut pages = 0;
+    let mut verified = 0;
+    let start = Instant::now();
+    for round in 1..=128 {
         let progress = collect(cursor);
         assert_eq!(progress["errors"], 0, "{progress}");
+        assert!(progress["verification_bytes"].as_u64().unwrap() <= max_delete_bytes);
+        assert!(progress["logical_bytes_reclaimed"].as_u64().unwrap() <= max_delete_bytes);
+        pages += progress["verification_pages"].as_u64().unwrap();
+        verified += progress["verification_bytes"].as_u64().unwrap();
         reclaimed += progress["logical_bytes_reclaimed"].as_u64().unwrap();
         assert_eq!(search(&session, "successor_marker").matches.len(), 1);
         if !original.exists() {
+            eprintln!(
+                "passes={round} pages={pages} verified={verified} reclaimed={reclaimed} elapsed_ms={}",
+                start.elapsed().as_millis()
+            );
             break;
         }
         cursor = progress["next"].clone();
