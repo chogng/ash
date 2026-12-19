@@ -203,7 +203,7 @@ services.registerInstance(ILanguageModelsService, {
 	onDidChangeModels: modelChanges.event,
 	listModels: async () => [], listModelCatalog: async () => [], refreshModels: async () => [],
 	listAdvisorModels: async () => [], listModelProviders: async () => credentialSettings ? [{ connection: 'openai', provider: 'openai', displayName: 'OpenAI API', access: 'apiKey', active: true, configured: true, ready: true, apiKeyPolicy: 'required', apiKeyConfigured: true }] : [], listCustomModelProviders: async () => [],
-	readProviderSubscriptionQuota: async () => [],
+	readProviderSubscriptionQuota: async () => ({ plan: null, membershipStatus: null, monthly: null, renewal: null, limits: [] }),
 	setProviderSubscriptionReuse: async () => { },
 	getDefaultNewChatModel: () => undefined, rememberSelectedModel: async () => { }, isModelVisible: () => true,
 	readModelAvailability: async () => ({ selected: 'unknown', configuredDefault: null, defaultAvailability: 'unknown' }),

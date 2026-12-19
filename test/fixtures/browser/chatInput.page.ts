@@ -600,7 +600,7 @@ services.registerInstance(ILanguageModelsService, {
 	testProviderConnection: async () => ({ type: 'passed', modelIds: [] }),
 	runModelDiagnostics: async () => undefined,
 	testProviderModel: async () => ({ type: 'passed' }),
-	readProviderSubscriptionQuota: async () => [],
+	readProviderSubscriptionQuota: async () => ({ plan: null, membershipStatus: null, monthly: null, renewal: null, limits: [] }),
 	setProviderSubscriptionReuse: async () => { },
 	listModelProviders: async () => [{ connection: 'private-endpoint', provider: 'custom', displayName: 'Team endpoint',
 		access: 'apiKey', active: !unavailableProvider, configured: true, ready: !unavailableProvider, apiKeyPolicy: 'required', apiKeyConfigured: !unavailableProvider }],

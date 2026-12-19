@@ -13,7 +13,7 @@ import { IQuickInputService, type IQuickPickItem } from '../../../../platform/qu
 import { AgentDefinitionsSettingsId, agentRoleSettingsItemId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
 import { formatSubscriptionQuota, quotaProviders } from '../../../../workbench/contrib/chat/browser/chatStatus/subscriptionQuota.js';
-import { getAccountProviderLabel, getAccountProviderPresentations, IAccountService, type Account, type AccountLoginCompletion, type AccountState, type AccountStatus } from '../../../../platform/accounts/common/accountService.js';
+import { getAccountProviderLabel, getAccountProviderPresentations, IAccountService, type Account, type AccountLoginCompletion, type AccountState, type AccountStatus, type ProviderSubscriptionRenewal } from '../../../../platform/accounts/common/accountService.js';
 import { accountLoginMethod, disconnectAccount, isSubscriptionConnection } from '../../accounts/browser/accountConnections.js';
 import { LanguageServerEnablementSettingsModel } from '../../../../workbench/contrib/language/browser/languageServerSettingsModel.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -23,7 +23,7 @@ import { glmProviderLabel, modelRefIdentity, type ModelCatalogEntry } from '../.
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { ISecretStorageStatusService, secretStorageStateMessage } from '../../../../platform/secrets/common/secrets.js';
 import { LanguageModelSettings, ModelProviderForm, ProviderSettingsModel, providerSecretField } from '../../../../workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.js';
-import { getModelSettingsProviderId } from '../../../../workbench/contrib/chat/browser/chatManagement/chatModelsViewModel.js';
+import { getModelSettingsProviderId, getModelSettingsProviderName } from '../../../../workbench/contrib/chat/browser/chatManagement/chatModelsViewModel.js';
 import { modelMenu } from '../../../../workbench/contrib/chat/browser/taskModelMenu.js';
 import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerModelConfig.js';
 import { getModelProviderIcon } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelProviderIcons.js';
@@ -2146,6 +2146,7 @@ interface AccountEntry {
 	readonly description: string;
 	readonly status: AccountStatus | 'disconnected';
 	quota: string;
+	renewal?: ProviderSubscriptionRenewal;
 }
 
 interface AccountOperation {
@@ -2217,6 +2218,7 @@ class AccountSettings extends Disposable {
 	private readonly rows = this._register(new DisposableMap<string, AccountSettingsModel>());
 	private readonly status: Extract<SettingsCompositionItem, { kind: 'form'; }>['model'];
 	private readonly operations = new Map<string, AccountOperation>();
+	private updatingRenewal = false;
 	private readonly primaryAccounts = new Map<string, string>();
 	private readonly earlyCompletions = new Map<string, AccountLoginCompletion>();
 	private entries: readonly AccountEntry[] = [];
@@ -2308,12 +2310,11 @@ class AccountSettings extends Disposable {
 		}
 		return [...providers].map(id => {
 			const current = () => settings.reusableSubscription(id) ?? settings.subscriptionCandidates(id)[0];
-			const title = () => id === 'kimi' ? 'Kimi' : current()?.title ?? '';
 			return {
 				kind: 'form', transient: true,
 				model: {
 					itemId: `models.subscriptions.${encodeURIComponent(id)}`, categoryId: 'chat-usage', groupId: null, hideInnerTitle: true, description: '',
-					get title() { return title(); },
+					get title() { return current()?.title ?? ''; },
 					get keywords() {
 						const sources = settings.entries.filter(entry => entry.modelProvider === id);
 						return [`@provider:${id}`, ...usageKeywords(), ...sources.flatMap(entry => [entry.provider, entry.title])];
@@ -2325,21 +2326,47 @@ class AccountSettings extends Disposable {
 					get accessibleContent() {
 						const entry = current();
 						if (!entry) return '';
-						return [title(), entry.description, ...settings.subscriptionUsage(id)].filter(Boolean).join('\n');
+						return [entry.title, entry.description, ...settings.subscriptionUsage(id)].filter(Boolean).join('\n');
 					},
 					get fields(): readonly ManagementFormField[] {
 						const entry = current();
 						if (!entry) return [];
-						const action = accountAction({ ...entry, title: title() }, settings.operations.get(entry.id), () => settings.activateSubscription(id), true);
+						const action = accountAction(entry, settings.operations.get(entry.id), () => settings.activateSubscription(id), true);
 						return [
 							action,
 							{ id: 'usage', kind: 'details', label: localize('chat.status.subscriptionQuota', 'Subscription quota'), lines: settings.subscriptionUsage(id) },
+							...(id === 'kimi' ? [settings.renewalField(entry)] : []),
 						];
 					},
 					onDidChange: this.onDidChange,
 				},
 			};
 		});
+	}
+
+	private renewalField(entry: AccountEntry): ManagementFormField {
+		return {
+			id: 'membership-renewal', kind: 'boolean', hidden: !entry.renewal,
+			label: localize('sessions.account.kimiRenewal', 'Keep Kimi membership signed in'),
+			description: localize('sessions.account.kimiRenewalDescription', 'Ash saves the membership credentials and refreshes the sign-in when checking plan and usage. This does not renew a paid subscription. Turning this off removes the saved credentials from Ash.'),
+			value: entry.renewal?.enabled ?? false,
+			enabled: !!entry.renewal && !this.operations.has(entry.id) && !this.updatingRenewal, busy: this.updatingRenewal,
+			setValue: enabled => { void this.updateRenewal(entry, enabled); },
+		};
+	}
+
+	private async updateRenewal(entry: AccountEntry, enabled: boolean): Promise<void> {
+		if (!entry.renewal || entry.renewal.enabled === enabled || this.updatingRenewal || this.operations.has(entry.id) || !this.entries.includes(entry)) return;
+		this.updatingRenewal = true;
+		this.publish();
+		try {
+			await this.languageModels.setProviderSubscriptionReuse(entry.provider, true, { scope: entry.renewal.scope, enabled });
+		} catch {
+			if (!this.isDisposed) this.notifications.error(localize('sessions.account.kimiRenewalFailed', 'Could not update Kimi sign-in renewal. Check the desktop sign-in and try again.'));
+		} finally {
+			this.updatingRenewal = false;
+			if (!this.isDisposed && this.visible) await this.load();
+		}
 	}
 
 	private reusableSubscription(provider: string): AccountEntry | undefined {
@@ -2502,7 +2529,7 @@ class AccountSettings extends Disposable {
 				state ?? this.accounts.read(), this.languageModels.listModelProviders().catch(() => []),
 			]);
 			if (!active()) { return; }
-			const labels = new Map(providers.map(provider => [provider.connection, provider.displayName]));
+			const labels = new Map(providers.map(provider => [provider.connection, getModelSettingsProviderName(provider.provider, provider.displayName)]));
 			const modelProviders = new Map(providers.filter(isSubscriptionConnection)
 				.map(provider => [provider.connection, getModelSettingsProviderId(provider.provider)]));
 			labels.set('github', 'GitHub');
@@ -2517,12 +2544,12 @@ class AccountSettings extends Disposable {
 					title: labels.get(account.provider) ?? getAccountProviderLabel(account.provider) ?? account.provider,
 					description: [account.displayName, account.email ?? account.accountId].filter((value, index, values) => value && values.indexOf(value) === index).join(' · '),
 					status: account.status,
-					quota: account.status === 'ready' && quotaProviders.has(account.provider) ? localize('chat.status.quotaLoading', 'Loading subscription limits…') : '',
+					quota: '',
 				};
 			});
 			for (const id of this.primaryAccounts.keys()) if (!managed.has(id)) this.primaryAccounts.delete(id);
 			const available = providers.filter(provider => provider.access === 'subscription' && (provider.configured || accountLoginMethod(provider.connection)))
-				.map(provider => ({ provider: provider.connection, title: provider.connection === 'kimi-desktop' ? 'Kimi' : provider.displayName, ready: provider.ready, reconnect: provider.selection?.type === 'disconnected' }));
+				.map(provider => ({ provider: provider.connection, title: labels.get(provider.connection)!, ready: provider.ready, reconnect: provider.selection?.type === 'disconnected' }));
 			available.push({ provider: 'github', title: 'GitHub', ready: false, reconnect: false });
 			for (const [provider, account] of getAccountProviderPresentations()) {
 				if (account.loginMethod && !available.some(entry => entry.provider === provider)) {
@@ -2537,22 +2564,24 @@ class AccountSettings extends Disposable {
 			}))];
 			const ids = new Set(this.entries.map(entry => entry.id));
 			for (const [id] of this.rows) { if (!ids.has(id)) { this.rows.deleteAndDispose(id); } }
+			const quotaEntries = this.visibleSections.has('subscriptions') ? this.entries.filter(entry => {
+				if (!entry.modelProvider || entry.status !== 'ready') return false;
+				const external = this.reusableSubscription(entry.modelProvider);
+				return external ? entry === external : !!entry.account && quotaProviders.has(entry.provider);
+			}) : [];
+			for (const entry of quotaEntries) entry.quota = localize('chat.status.quotaLoading', 'Loading subscription limits…');
 			this.message = '';
 			this.publish();
-			if (!this.visibleSections.has('subscriptions')) return;
-			await Promise.all(this.entries.map(async entry => {
-				if (!entry.modelProvider || entry.status !== 'ready') return;
-				const external = this.reusableSubscription(entry.modelProvider);
-				if (external ? entry !== external : !entry.account || !quotaProviders.has(entry.provider)) return;
+			await Promise.all(quotaEntries.map(async entry => {
 				try {
 					const quota = entry.account
 						? await this.accounts.readRateLimits(entry.account.provider, entry.account.accountId, controller.signal)
-						: { limits: await this.languageModels.readProviderSubscriptionQuota(entry.provider, controller.signal), plan: null, credits: null, xai: null };
+						: { ...await this.languageModels.readProviderSubscriptionQuota(entry.provider, controller.signal), credits: null, xai: null };
 					if (!active()) { return; }
-					if (external && !quota.limits.length) return;
+					if ('renewal' in quota && quota.renewal) entry.renewal = quota.renewal;
 					entry.quota = formatSubscriptionQuota(quota, (label, description, detail) => [label, description, detail].filter(Boolean).join(' · ')).join('\n');
 				} catch {
-					if (!active() || external) return;
+					if (!active()) return;
 					entry.quota = localize('sessions.account.quotaFailed', 'Could not load usage. Reopen Subscriptions to retry.');
 				}
 				this.publish();

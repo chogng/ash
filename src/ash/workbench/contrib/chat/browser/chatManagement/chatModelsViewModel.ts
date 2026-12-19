@@ -64,6 +64,9 @@ export function getManageModelsProviderLabel(model: ILanguageModel): string { re
 
 /** Settings groups Kimi Desktop with Kimi while keeping the connection's model identities. */
 export function getModelSettingsProviderId(provider: string): string { return provider === 'kimi-desktop' ? 'kimi' : provider; }
+export function getModelSettingsProviderName(provider: string, displayName: string): string {
+	return getModelSettingsProviderId(provider) === 'kimi' ? 'Kimi' : displayName;
+}
 
 /** Owns the catalog projection. Durable visibility and provider declarations remain in their services. */
 export class ChatModelsViewModel extends Disposable {
@@ -157,7 +160,8 @@ export class ChatModelsViewModel extends Disposable {
 
 	private provider(id: string): ILanguageModelProvider {
 		const vendor = this.vendors.find(vendor => vendor.vendor === id) ?? { vendor: id, displayName: id };
-		return { vendor, group: { vendor: id, name: this.catalogProviderNames.get(id) ?? vendor.displayName } };
+		const name = getModelSettingsProviderName(id, this.catalogProviderNames.get(id) ?? vendor.displayName);
+		return { vendor, group: { vendor: id, name } };
 	}
 
 	private model(entry: ModelCatalogEntry): ILanguageModel {

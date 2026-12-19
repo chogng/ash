@@ -3,9 +3,10 @@ use ash_async_utils::CancellationSource;
 use ash_client::ClientError;
 use ash_client::ClientRequest;
 use ash_client::ClientResponse;
+use ash_client::OperationClient;
 use ash_secrets::MemorySecretStore;
 
-fn config(key: &str, base_url: &str) -> String {
+pub(super) fn config(key: &str, base_url: &str) -> String {
     format!(
         r#"[providers.daimon-kimi-code]
 type = "kimi"
@@ -91,6 +92,7 @@ fn desktop_quota_is_bound_to_the_gateway_and_the_current_credential() {
     let quota = desktop
         .read_usage(&Gateway { rotate: None }, &cancellation)
         .unwrap()
+        .total
         .unwrap();
     assert_eq!(quota.used_ratio, 0.25);
     assert_eq!(fs::read_to_string(&path).unwrap(), initial);

@@ -8,7 +8,7 @@ import { IAgentModelsService, type CustomModelProvider, type ModelProviderConnec
 import type { ModelPreferencesUpdate } from '../../../../platform/models/common/agentModels.js';
 import type { ApprovalReviewModelSelection } from '../../../../platform/models/common/agentModels.js';
 import { IAppServerApi } from '../../../../platform/agentHost/common/appServerApi.js';
-import { IAccountService, type AccountState, type SubscriptionQuotaLimit } from '../../../../platform/accounts/common/accountService.js';
+import { IAccountService, type AccountState, type ProviderSubscriptionQuota, type ProviderSubscriptionRenewal } from '../../../../platform/accounts/common/accountService.js';
 import { ILanguageModelsConfigurationService } from './languageModelsConfiguration.js';
 import type { ModelRef, ModelProviderCredentialStatus } from '../../../services/chat/common/chatService.js';
 import { isTaskModel, modelRefIdentity, type ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
@@ -38,8 +38,8 @@ export interface ILanguageModelsService {
 	testProviderConnection(target: ModelProviderConnectionTest): Promise<ModelProviderConnectionTestResult>;
 	testProviderModel(provider: CustomModelProvider, model: string): Promise<ModelProviderTestResult>;
 	listModelProviders(): Promise<readonly ModelProviderCredentialStatus[]>;
-	readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<readonly SubscriptionQuotaLimit[]>;
-	setProviderSubscriptionReuse(connection: string, enabled: boolean): Promise<void>;
+	readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<ProviderSubscriptionQuota>;
+	setProviderSubscriptionReuse(connection: string, enabled: boolean, renewal?: ProviderSubscriptionRenewal): Promise<void>;
 	setModelProviderApiKey(connection: string, apiKey: string): Promise<void>;
 	removeModelProviderApiKey(connection: string): Promise<void>;
 	listAdvisorModels(): Promise<readonly ModelCatalogEntry[]>;
@@ -267,11 +267,11 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 		const result = await this.modelApi.listProviders();
 		return modelProviderStatuses(result, this.catalogStatuses);
 	}
-	public readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<readonly SubscriptionQuotaLimit[]> {
+	public readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<ProviderSubscriptionQuota> {
 		return this.modelApi.readProviderSubscriptionQuota(connection, signal);
 	}
-	public setProviderSubscriptionReuse(connection: string, enabled: boolean): Promise<void> {
-		return this.modelApi.setProviderSubscriptionReuse(connection, enabled);
+	public setProviderSubscriptionReuse(connection: string, enabled: boolean, renewal?: ProviderSubscriptionRenewal): Promise<void> {
+		return this.modelApi.setProviderSubscriptionReuse(connection, enabled, renewal);
 	}
 
 	public async setModelProviderApiKey(connection: string, apiKey: string): Promise<void> {

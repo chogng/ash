@@ -3,6 +3,7 @@ use super::account_operations::kimi_error;
 use super::account_operations::kimi_limit;
 use super::decode;
 use super::result;
+use ash_app_server_protocol::protocol::account::AccountStatusDto;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::provider::ProviderApiKeyPolicyDto;
 use ash_app_server_protocol::protocol::provider::ProviderApiKeyRemoveParams;
@@ -11,8 +12,10 @@ use ash_app_server_protocol::protocol::provider::ProviderApiKeySetResult;
 use ash_app_server_protocol::protocol::provider::ProviderCatalogEntryDto;
 use ash_app_server_protocol::protocol::provider::ProviderConnectionSelectionDto;
 use ash_app_server_protocol::protocol::provider::ProviderListResult;
+use ash_app_server_protocol::protocol::provider::ProviderMonthlyUsageDto;
 use ash_app_server_protocol::protocol::provider::ProviderSubscriptionQuotaReadParams;
 use ash_app_server_protocol::protocol::provider::ProviderSubscriptionQuotaReadResult;
+use ash_app_server_protocol::protocol::provider::ProviderSubscriptionRenewal;
 use ash_app_server_protocol::protocol::provider::ProviderSubscriptionReuse;
 use ash_async_utils::CancellationToken;
 use ash_model_provider::ProviderConnectionSelection;
@@ -40,11 +43,18 @@ impl<'a> ProviderRequestProcessor<'a> {
         if params.connection != "kimi-desktop" {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        self.provider_runtime
+        let runtime = self
+            .provider_runtime
             .as_ref()
-            .ok_or_else(provider_credentials_unavailable)?
-            .set_kimi_desktop_reuse(params.enabled)
-            .map_err(|_| RpcError::new(-32030, AppServerErrorName::AccountOperationFailed))?;
+            .ok_or_else(provider_credentials_unavailable)?;
+        match &params.renewal {
+            Some(renewal) if params.enabled => {
+                runtime.set_kimi_desktop_renewal(&renewal.scope, renewal.enabled)
+            }
+            Some(_) => return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams)),
+            None => runtime.set_kimi_desktop_reuse(params.enabled),
+        }
+        .map_err(|_| RpcError::new(-32030, AppServerErrorName::AccountOperationFailed))?;
         self.updates
             .publish_provider_subscription_reuse_changed(&params);
         result(&params)
@@ -67,7 +77,30 @@ impl<'a> ProviderRequestProcessor<'a> {
             .read_kimi_desktop_usage(cancellation)
             .map_err(kimi_error)?;
         result(&ProviderSubscriptionQuotaReadResult {
+            membership_status: match quota.membership_error {
+                Some(ash_kimi::KimiErrorKind::Authentication) => {
+                    Some(AccountStatusDto::ReauthenticationRequired)
+                }
+                Some(_) => Some(AccountStatusDto::Unavailable),
+                None if quota.plan.is_some() || quota.monthly.is_some() => {
+                    Some(AccountStatusDto::Ready)
+                }
+                None => None,
+            },
+            plan: quota.plan,
+            monthly: quota.monthly.map(|balance| ProviderMonthlyUsageDto {
+                used_percent: balance.amount_used_ratio * 100.0,
+                code_used_percent: balance.kimi_code_used_ratio.map(|ratio| ratio * 100.0),
+                expires_at: balance
+                    .expire_time
+                    .and_then(|time| u64::try_from(time.timestamp()).ok()),
+            }),
+            renewal: quota.renewal.map(|state| ProviderSubscriptionRenewal {
+                scope: state.scope,
+                enabled: state.enabled,
+            }),
             limits: quota
+                .total
                 .into_iter()
                 .map(|window| kimi_limit("kimi-total", None, 0, window))
                 .collect(),

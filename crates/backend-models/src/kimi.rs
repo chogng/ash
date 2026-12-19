@@ -43,6 +43,42 @@ pub struct DesktopUsage {
 #[serde(rename_all = "camelCase")]
 pub struct DesktopQuota {
     pub limit: String,
-    pub used: String,
+    pub used: Option<String>,
+    pub remaining: Option<String>,
     pub reset_time: Option<DateTime<FixedOffset>>,
+}
+
+#[derive(Deserialize)]
+pub struct SubscriptionResponse {
+    pub subscription: Option<Subscription>,
+}
+
+#[derive(Deserialize)]
+pub struct Subscription {
+    pub active: Option<bool>,
+    pub goods: Option<SubscriptionGoods>,
+}
+
+#[derive(Deserialize)]
+pub struct SubscriptionGoods {
+    pub title: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionStats {
+    #[serde(alias = "subscription_balance")]
+    pub subscription_balance: Option<MonthlyBalance>,
+}
+
+/// Connect JSON omits zero-valued scalars. An absent balance is distinct from zero usage.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonthlyBalance {
+    #[serde(default, alias = "amount_used_ratio")]
+    pub amount_used_ratio: f64,
+    #[serde(alias = "kimi_code_used_ratio")]
+    pub kimi_code_used_ratio: Option<f64>,
+    #[serde(alias = "expire_time")]
+    pub expire_time: Option<DateTime<FixedOffset>>,
 }

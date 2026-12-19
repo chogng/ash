@@ -2798,7 +2798,7 @@ test('Models Settings sorts enabled models on entry and keeps their order until 
 		runModelDiagnostics: async () => undefined,
 		testProviderModel: async () => ({ type: 'passed' }),
 		listModelProviders: async () => [],
-		readProviderSubscriptionQuota: async () => [],
+		readProviderSubscriptionQuota: async () => ({ plan: null, membershipStatus: null, monthly: null, renewal: null, limits: [] }),
 		setProviderSubscriptionReuse: async () => { },
 		setModelProviderApiKey: async () => { },
 		removeModelProviderApiKey: async () => { },

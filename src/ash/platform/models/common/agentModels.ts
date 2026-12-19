@@ -1,6 +1,6 @@
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 import type { Event } from '../../../base/common/event.js';
-import type { SubscriptionQuotaLimit } from '../../accounts/common/accountService.js';
+import type { ProviderSubscriptionQuota, ProviderSubscriptionRenewal } from '../../accounts/common/accountService.js';
 
 export interface ModelRef {
 	readonly provider: string;
@@ -254,8 +254,8 @@ export interface IAgentModelsService {
 	testProviderModel(provider: CustomModelProvider | Pick<ModelProviderCredentialStatus, 'connection' | 'provider'>, model: string): Promise<ModelProviderTestResult>;
 	listModels(refresh?: boolean): Promise<AgentModelCatalog>;
 	listProviders(): Promise<AgentModelProviders>;
-	readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<readonly SubscriptionQuotaLimit[]>;
-	setProviderSubscriptionReuse(connection: string, enabled: boolean): Promise<void>;
+	readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<ProviderSubscriptionQuota>;
+	setProviderSubscriptionReuse(connection: string, enabled: boolean, renewal?: ProviderSubscriptionRenewal): Promise<void>;
 	listProviderModels(connection: string): Promise<readonly ModelCatalogEntry[]>;
 	setProviderApiKey(params: {
 		readonly connection: string;

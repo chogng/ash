@@ -56,6 +56,24 @@ export interface SubscriptionQuotaLimit {
 	readonly secondary: AccountRateLimitWindow | null;
 }
 
+export interface ProviderSubscriptionRenewal {
+	readonly scope: string;
+	readonly enabled: boolean;
+}
+
+/** Subscription data from a connection managed by an external client. */
+export interface ProviderSubscriptionQuota {
+	readonly plan: string | null;
+	readonly membershipStatus: AccountStatus | null;
+	readonly monthly: {
+		readonly usedPercent: number;
+		readonly codeUsedPercent: number | null;
+		readonly expiresAt: number | null;
+	} | null;
+	readonly limits: readonly SubscriptionQuotaLimit[];
+	readonly renewal: ProviderSubscriptionRenewal | null;
+}
+
 /** Subscription limits are independent of conversation token accounting. Null means not reported. */
 export interface AccountRateLimits {
 	readonly provider: string;

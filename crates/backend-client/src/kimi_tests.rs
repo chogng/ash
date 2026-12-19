@@ -126,3 +126,100 @@ fn desktop_quota_normalizes_a_positive_total_and_preserves_the_reset_time() {
         assert_eq!(result, Ok(None));
     }
 }
+
+#[test]
+fn desktop_quota_uses_remaining_when_used_is_omitted() {
+    let target = target();
+    let cancellation = CancellationSource::new().token();
+    for (remaining, expected) in [("400", 0.0), ("300", 0.25), ("0", 1.0)] {
+        let body = format!(
+            r#"{{"totalQuota":{{"limit":"400","remaining":"{remaining}","resetTime":"2026-12-31T10:00:00+08:00"}}}}"#
+        );
+        let transport = Transport::response(200, &body);
+        let quota = Client::new(&transport, &target)
+            .unwrap()
+            .read_desktop_usage(&cancellation)
+            .unwrap()
+            .unwrap();
+        assert_eq!(quota.used_ratio, expected);
+        assert!(quota.reset_time.is_some());
+    }
+}
+
+#[test]
+fn desktop_quota_rejects_missing_or_invalid_usage() {
+    let target = target();
+    let cancellation = CancellationSource::new().token();
+    for body in [
+        r#"{"totalQuota":{"limit":"400"}}"#,
+        r#"{"totalQuota":{"limit":"400","remaining":"401"}}"#,
+        r#"{"totalQuota":{"limit":"400","remaining":"unknown"}}"#,
+        r#"{"totalQuota":{"limit":"400","used":"unknown","remaining":"400"}}"#,
+    ] {
+        let transport = Transport::response(200, body);
+        assert_eq!(
+            Client::new(&transport, &target)
+                .unwrap()
+                .read_desktop_usage(&cancellation),
+            Err(RequestError::InvalidResponse)
+        );
+    }
+}
+
+#[test]
+fn membership_reads_active_title_and_shared_usage_without_inferring_a_plan() {
+    let target = target();
+    let token = CancellationSource::new().token();
+    for (body, expected) in [
+        (
+            r#"{"subscription":{"active":true,"goods":{"title":" Free "}}}"#,
+            Some("Free"),
+        ),
+        (
+            r#"{"subscription":{"active":false,"goods":{"title":"Pro"}}}"#,
+            None,
+        ),
+        (
+            r#"{"subscription":{"goods":{"membershipLevel":"LEVEL_PRO"}}}"#,
+            None,
+        ),
+        (
+            r#"{"subscription":{"goods":{"title":"invalid\nplan"}}}"#,
+            None,
+        ),
+    ] {
+        let transport = Transport::response(200, body);
+        let plan = Client::new(&transport, &target)
+            .unwrap()
+            .read_subscription(&token)
+            .unwrap();
+        assert_eq!(plan.as_deref(), expected);
+    }
+    let transport = Transport::response(
+        200,
+        r#"{"subscription_balance":{"amount_used_ratio":0.125,"kimi_code_used_ratio":0.025,"expire_time":"2027-01-02T00:00:00Z"}}"#,
+    );
+    let balance = Client::new(&transport, &target)
+        .unwrap()
+        .read_subscription_stats(&token)
+        .unwrap()
+        .unwrap();
+    assert_eq!(balance.amount_used_ratio, 0.125);
+    assert_eq!(balance.kimi_code_used_ratio, Some(0.025));
+    assert!(balance.expire_time.is_some());
+    let empty = Transport::response(200, "{}");
+    assert!(
+        Client::new(&empty, &target)
+            .unwrap()
+            .read_subscription_stats(&token)
+            .unwrap()
+            .is_none()
+    );
+    let invalid = Transport::response(200, r#"{"subscriptionBalance":{"amountUsedRatio":-0.1}}"#);
+    assert!(matches!(
+        Client::new(&invalid, &target)
+            .unwrap()
+            .read_subscription_stats(&token),
+        Err(RequestError::InvalidResponse)
+    ));
+}

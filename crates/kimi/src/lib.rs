@@ -50,7 +50,7 @@ pub use backend_client::kimi::QuotaWindow;
 pub use backend_client::kimi::Usage;
 
 mod desktop;
-pub use desktop::KimiDesktop;
+pub use desktop::{DesktopUsage, KimiDesktop, MembershipRenewal};
 mod cli;
 pub use cli::KimiCli;
 

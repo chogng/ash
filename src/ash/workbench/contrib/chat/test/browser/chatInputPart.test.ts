@@ -221,7 +221,7 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 		runModelDiagnostics: async () => undefined,
 		testProviderModel: async () => ({ type: 'passed' }),
 		listModelProviders: async () => [],
-		readProviderSubscriptionQuota: async () => [],
+		readProviderSubscriptionQuota: async () => ({ plan: null, membershipStatus: null, monthly: null, renewal: null, limits: [] }),
 		setProviderSubscriptionReuse: async () => { },
 		setModelProviderApiKey: async () => { },
 		removeModelProviderApiKey: async () => { },

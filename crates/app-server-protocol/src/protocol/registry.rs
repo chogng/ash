@@ -2407,6 +2407,8 @@ use crate::protocol::provider::ProviderModelsListParams;
 use crate::protocol::provider::ProviderModelsListResult;
 use crate::protocol::provider::ProviderModelsUpdated;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::provider::ProviderMonthlyUsageDto;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::provider::ProviderProbeParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::provider::ProviderProbeResult;
@@ -2414,6 +2416,8 @@ use crate::protocol::provider::ProviderProbeResult;
 use crate::protocol::provider::ProviderSubscriptionQuotaReadParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::provider::ProviderSubscriptionQuotaReadResult;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::provider::ProviderSubscriptionRenewal;
 use crate::protocol::provider::ProviderSubscriptionReuse;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::queue::QueueCancelParams;
@@ -8015,6 +8019,8 @@ typescript_bindings! {
     ProviderListResult,
     ProviderSubscriptionQuotaReadParams,
     ProviderSubscriptionQuotaReadResult,
+    ProviderMonthlyUsageDto,
+    ProviderSubscriptionRenewal,
     ProviderSubscriptionReuse,
     SecretStorageStatus,
     SecretStorageStatusResult,

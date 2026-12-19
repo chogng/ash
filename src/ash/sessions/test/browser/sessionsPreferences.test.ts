@@ -63,7 +63,7 @@ import { projectMaterialFilesChannel, projectMaterialFilesLocation, resolveProje
 import { INativeHostService } from '../../../workbench/common/services.js';
 import { ITraceSettingsService } from '../../../platform/trace/common/traceSettingsService.js';
 import { IFileDialogService, type IOpenDialogOptions } from '../../../platform/dialogs/common/dialogs.js';
-import { IAccountService, type AccountState, type AccountLoginCompletion, type AccountLoginChallenge, type AccountLoginMethod } from '../../../platform/accounts/common/accountService.js';
+import { IAccountService, type AccountState, type AccountLoginCompletion, type AccountLoginChallenge, type AccountLoginMethod, type ProviderSubscriptionQuota, type ProviderSubscriptionRenewal } from '../../../platform/accounts/common/accountService.js';
 import { IGitHubService } from '../../../platform/github/common/githubService.js';
 import { IAccountPolicyService } from '../../../workbench/services/policies/common/accountPolicyService.js';
 import { IManagedSettingsUpdateService } from '../../../workbench/services/policies/common/managedSettingsUpdate.js';
@@ -265,7 +265,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	let desktopReady = true;
 	let desktopReuse = true;
 	const desktopReuseWrites: boolean[] = [];
-	let desktopQuotaReported = false;
+	const emptyQuota: ProviderSubscriptionQuota = { plan: null, membershipStatus: null, monthly: null, renewal: null, limits: [] };
+	let readDesktopQuota = async (): Promise<ProviderSubscriptionQuota> => emptyQuota;
+	const renewals: ProviderSubscriptionRenewal[] = [];
 	const removedKeys: string[] = [];
 	const advisorModel = { provider: 'openai', model: 'gpt-6.1-sol' };
 	let advisor: import('../../../workbench/services/chat/common/chatService.js').AdvisorConfig | null = { model: advisorModel, enabled: true, maxCalls: 5, maxOutputTokens: 4096, reasoningEffort: 'high' };
@@ -312,13 +314,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		},
 		readProviderSubscriptionQuota: async (connection: string) => {
 			assert.equal(connection, 'kimi-desktop');
-			return desktopQuotaReported ? [{
-				id: 'kimi-total', name: null, model: null, allowed: null, limitReached: false,
-				primary: { usedPercent: 25, windowSeconds: 0, resetsAt: 1800000000 }, secondary: null,
-			}] : [];
+			return readDesktopQuota();
 		},
-		setProviderSubscriptionReuse: async (connection: string, enabled: boolean) => {
+		setProviderSubscriptionReuse: async (connection: string, enabled: boolean, renewal?: ProviderSubscriptionRenewal) => {
 			assert.equal(connection, 'kimi-desktop');
+			if (renewal) { assert.ok(enabled); renewals.push(renewal); return; }
 			desktopReuseWrites.push(enabled);
 			desktopReuse = enabled;
 			changed.fire();
@@ -1168,7 +1168,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(usage('openai').open, false);
 	assert.match(usage('openai').textContent ?? '', /5-hour window · 63% remaining [(]37% used[)] · Resets:/u);
 	assert.match(usage('openai').textContent ?? '', /7-day window · 80% remaining [(]20% used[)] · Resets:/u);
-	assert.equal(usage('kimi').hidden, true);
+	assert.equal(usage('kimi').hidden, false);
+	assert.match(usage('kimi').textContent ?? '', /Not reported/u);
 	assert.doesNotMatch(usage('openai').textContent ?? '', /40% remaining/u);
 	await preferences.open({ query: '@id:models.subscriptions.openai' });
 	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="models.subscriptions."]').length, 1);
@@ -1203,7 +1204,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(chatGPTAction.disabled, false);
 	assert.equal(window.document.activeElement, chatGPTAction);
 	assert.equal(usage('openai').hidden, true, 'sign-out hides obsolete usage');
-	assert.equal(usage('kimi').hidden, true);
+	assert.match(usage('kimi').textContent ?? '', /Not reported/u);
 	const loginStarted = new DeferredPromise<AccountLoginChallenge>();
 	beginLogin = () => loginStarted.p;
 	chatGPTAction.click();
@@ -1258,6 +1259,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(window.document.querySelectorAll('[data-settings-tree-item-id^="sessions.account."]').length, 1);
 	assert.equal(window.document.querySelector('[data-settings-item-id="sessions.account.kimi-subscription"]'), null);
+	readDesktopQuota = async () => { throw new Error('AccountOperationFailed'); };
 	await preferences.open({ section: 'chat-usage' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const kimiSubscription = () => settingsPage()!.querySelector('[data-settings-tree-item-id="models.subscriptions.kimi"]')!;
@@ -1266,13 +1268,15 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(modelSubscriptionButton('kimi').getAttribute('aria-label'), 'Sign out: Kimi');
 	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign out');
 	assert.equal(modelSubscriptionButton('kimi').closest('[hidden]'), null);
-	assert.equal(usage('kimi').hidden, true);
+	assert.equal(usage('kimi').hidden, false);
+	assert.match(usage('kimi').textContent ?? '', /Could not load usage/u);
 	const originalLoginCount = loginStarts.length;
 	const originalLogoutCount = logouts.length;
 	modelSubscriptionButton('kimi').click();
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.deepEqual(desktopReuseWrites, [false]);
 	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign in');
+	assert.equal(usage('kimi').hidden, true);
 	assert.equal(logouts.length, originalLogoutCount);
 	modelSubscriptionButton('kimi').click();
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -1349,7 +1353,16 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(connection('models.subscriptions.actions'), null);
 	assert.equal(catalogPanel.querySelector('[data-settings-tree-group-id="models.subscriptions"]'), null);
 	assert.ok(connection('models.catalog.kimi/kimi-test'));
+	assert.equal(connection('models.catalog.kimi-desktop/desktop-test')?.querySelector('.ash-icon-label-description')?.textContent, 'Kimi');
+	assert.doesNotMatch(catalogPanel.textContent ?? '', /Kimi Desktop/u);
+	assert.ok(connection('models.catalog.openai/gpt-test'));
+	catalogSearch.value = '@provider:kimi';
+	catalogSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
+	assert.ok(connection('models.catalog.kimi/kimi-test'));
 	assert.ok(connection('models.catalog.kimi-desktop/desktop-test'));
+	assert.equal(connection('models.catalog.openai/gpt-test'), null);
+	catalogSearch.value = '';
+	catalogSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
 	assert.ok(connection('models.catalog.openai/gpt-test'));
 	assert.equal(connection('models.providers.kimi'), null);
 	assert.equal(catalogPanel.querySelectorAll('[data-settings-tree-item-id^="models.subscriptions."]').length, 0);
@@ -1359,10 +1372,20 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign out');
 	assert.doesNotMatch(kimiSubscription().textContent ?? '', /Kimi Desktop/u);
 	assert.equal(modelSubscriptionButton('kimi').closest('[hidden]'), null);
-	assert.equal(usage('kimi').hidden, true);
+	assert.match(usage('kimi').textContent ?? '', /Could not load usage/u);
+	assert.doesNotMatch(usage('kimi').textContent ?? '', /40% remaining/u);
 	assert.equal(quotaReads.includes('kimi-subscription'), false);
-	desktopQuotaReported = true;
+	const quotaResponse = new DeferredPromise<ProviderSubscriptionQuota>();
+	readDesktopQuota = () => quotaResponse.p;
 	changed.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(usage('kimi').textContent ?? '', /Loading subscription limits/u);
+	await quotaResponse.complete({
+		...emptyQuota, limits: [{
+			id: 'kimi-total', name: null, model: null, allowed: null, limitReached: false,
+			primary: { usedPercent: 25, windowSeconds: 0, resetsAt: 1800000000 }, secondary: null,
+		}]
+	});
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const desktopQuota = usage('kimi');
 	assert.equal(desktopQuota.hidden, false);
@@ -1372,6 +1395,33 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(desktopQuota.open, true);
 	assert.match(desktopQuota.textContent ?? '', /Total quota.*75% remaining [(]25% used[)].*Resets/u);
 	assert.equal(quotaReads.includes('kimi-subscription'), false);
+	const renewalSwitch = () => kimiSubscription().querySelector<HTMLInputElement>('[role="switch"]')!;
+	const membership = async (): Promise<ProviderSubscriptionQuota> => ({
+		...emptyQuota, plan: 'Free', membershipStatus: 'ready',
+		monthly: { usedPercent: 0.12345, codeUsedPercent: 0.1, expiresAt: 1800000000 },
+		renewal: renewals.at(-1) ?? { scope: 'session-1', enabled: false },
+	});
+	readDesktopQuota = membership;
+	changed.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(usage('kimi').textContent ?? '', /Subscription plan.*Free.*Monthly shared quota.*99.877% remaining.*0.123% used.*Period ends.*Kimi Code.*0.1% of the total quota/u);
+	assert.doesNotMatch(usage('kimi').textContent ?? '', /Total quota|Not reported/u);
+	assert.equal(renewalSwitch().checked, false);
+	assert.equal(renewalSwitch().closest('[hidden]'), null);
+	renewalSwitch().click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(renewals, [{ scope: 'session-1', enabled: true }]);
+	assert.equal(renewalSwitch().checked, true);
+	renewalSwitch().click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(renewals.at(-1), { scope: 'session-1', enabled: false });
+	readDesktopQuota = async () => ({ ...await quotaResponse.p, membershipStatus: 'reauthenticationRequired' });
+	changed.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(usage('kimi').textContent ?? '', /sign-in expired.*Open the Kimi desktop app.*Sign in again.*Total quota.*75% remaining/u);
+	assert.equal(modelSubscriptionButton('kimi').textContent, 'Sign out');
+	assert.ok(renewalSwitch().closest('[hidden]'));
+	readDesktopQuota = membership;
 	desktopReady = false;
 	changed.fire();
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -2046,6 +2096,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(categoryButton('chat-usage').textContent, '订阅');
 		assert.match(usage('openai').textContent ?? '', /剩余 63%.*已用 37%/u);
+		assert.match(usage('kimi').textContent ?? '', /订阅套餐.*Free.*月度共享额度.*剩余 99.877%.*已用 0.123%.*本期结束时间.*Kimi Code.*占总额度的 0.1%/u);
+		assert.match(kimiSubscription().textContent ?? '', /自动续期 Kimi 会员登录.*不会自动续费/u);
 		assert.equal(modelSubscriptionButton('openai').textContent, '退出登录');
 		assert.doesNotMatch(kimiSubscription().textContent ?? '', /Kimi Desktop/u);
 		assert.equal(modelSubscriptionButton('kimi').getAttribute('aria-label'), '退出登录：Kimi');

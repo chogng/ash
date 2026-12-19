@@ -251,3 +251,34 @@ test('Catalog statuses preserve connection identity and immutable discovery cate
 	assert.ok(Object.isFrozen(result.statuses));
 	assert.ok(Object.isFrozen(result.statuses![0].issues));
 });
+
+test('External membership quota keeps the plan, shared usage and a scoped sign-in renewal preference', async () => {
+	const quota = {
+		plan: 'Free', limits: [], membershipStatus: 'ready',
+		monthly: { usedPercent: 0, codeUsedPercent: null, expiresAt: 1800000000 },
+		renewal: { scope: 'current-session', enabled: false },
+	};
+	const signal = new AbortController().signal;
+	const writes: unknown[] = [];
+	const api = createAppServerAgentModelsService({
+		isReady: true,
+		async request(definition: { method: string; }, params: unknown, options?: { signal?: AbortSignal; }) {
+			if (definition.method === 'provider/subscriptionQuota/read') {
+				assert.deepEqual(params, { connection: 'kimi-desktop' });
+				assert.equal(options?.signal, signal);
+				return quota;
+			}
+			assert.equal(definition.method, 'provider/subscriptionReuse/set');
+			writes.push(params);
+			return params;
+		},
+	} as unknown as AppServerProtocolClient);
+	const result = await api.readProviderSubscriptionQuota('kimi-desktop', signal);
+	assert.deepEqual(result, quota);
+	await api.setProviderSubscriptionReuse('kimi-desktop', true, { scope: result.renewal!.scope, enabled: true });
+	await api.setProviderSubscriptionReuse('kimi-desktop', false);
+	assert.deepEqual(writes, [
+		{ connection: 'kimi-desktop', enabled: true, renewal: { scope: 'current-session', enabled: true } },
+		{ connection: 'kimi-desktop', enabled: false },
+	]);
+});

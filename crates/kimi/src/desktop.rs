@@ -2,9 +2,6 @@
 
 use crate::KimiError;
 use crate::KimiErrorKind;
-use crate::kimi_request_error;
-use ash_async_utils::CancellationToken;
-use ash_client::OperationClient;
 use ash_client::RequestIdentity;
 use ash_client::RequestPurpose;
 use ash_client::ResolvedApiTarget;
@@ -16,8 +13,13 @@ use sha2::Sha256;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
 use zeroize::Zeroize;
 use zeroize::Zeroizing;
+
+#[path = "desktop_membership.rs"]
+mod membership;
+pub use membership::{DesktopUsage, MembershipRenewal};
 
 const DESKTOP_GATEWAY: &str = "https://agent-gw.kimi.com/coding/v1";
 const DESKTOP_CONFIG: &str = "kimi-desktop/daimon-share/daimon/runtime/kimi-code/config.toml";
@@ -28,6 +30,7 @@ const DISCONNECTED_KEY: &str = "provider/kimi-desktop/disconnected";
 pub struct KimiDesktop {
     config_path: PathBuf,
     secrets: Arc<dyn SecretStore>,
+    renewal: Mutex<()>,
 }
 
 impl KimiDesktop {
@@ -39,6 +42,7 @@ impl KimiDesktop {
         Self {
             config_path,
             secrets,
+            renewal: Mutex::new(()),
         }
     }
 
@@ -51,11 +55,16 @@ impl KimiDesktop {
     }
 
     pub fn set_reuse_enabled(&self, enabled: bool) -> Result<(), KimiError> {
+        let _guard = self
+            .renewal
+            .lock()
+            .map_err(|_| KimiError::new("Kimi connection is unavailable"))?;
         let key = Self::disconnected_key();
         if enabled {
             self.desktop_credential()?;
             self.secrets.delete(&key).map(|_| ())
         } else {
+            self.clear_membership()?;
             self.secrets.store(&key, &SecretValue::new(b"1".to_vec()))
         }
         .map_err(|_| KimiError::new("Kimi Desktop connection state is unavailable"))
@@ -74,24 +83,6 @@ impl KimiDesktop {
 
     pub fn api_target(&self) -> Result<ResolvedApiTarget, KimiError> {
         Ok(self.credential()?.target(RequestPurpose::Model))
-    }
-
-    pub fn read_usage(
-        &self,
-        client: &dyn OperationClient,
-        cancellation: &CancellationToken,
-    ) -> Result<Option<crate::QuotaWindow>, KimiError> {
-        let target = self.credential()?.target(RequestPurpose::Account);
-        let usage = backend_client::kimi::Client::new(client, &target)
-            .and_then(|client| client.read_desktop_usage(cancellation))
-            .map_err(kimi_request_error)?;
-        if target.binding().identity() != &self.credential()?.identity() {
-            return Err(KimiError::with_kind(
-                KimiErrorKind::AccountChanged,
-                "Kimi Desktop connection changed",
-            ));
-        }
-        Ok(usage)
     }
 
     /// A digest separates model catalogs across credential rotations without storing the key.

@@ -12,6 +12,7 @@ path = "src/lib.rs"
 
 [dependencies]
 backend-client = { workspace = true }
+base64 = { workspace = true }
 dirs = { workspace = true }
 getrandom = { workspace = true }
 serde = { workspace = true }

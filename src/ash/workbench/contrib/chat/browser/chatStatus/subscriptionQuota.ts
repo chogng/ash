@@ -1,16 +1,31 @@
 import { getNLSLanguage, localize } from '../../../../../nls.js';
-import type { AccountRateLimits } from '../../../../../platform/accounts/common/accountService.js';
+import type { AccountRateLimits, ProviderSubscriptionQuota } from '../../../../../platform/accounts/common/accountService.js';
 
 // These are the account providers supported by the existing backend usage route.
 export const quotaProviders = new Set(['chatgpt-subscription', 'kimi-subscription', 'xai-subscription',
 	'bigmodel-coding-plan', 'zai-coding-plan', 'bigmodel-start-plan', 'zai-start-plan']);
 
-export function formatSubscriptionQuota<T>(value: Pick<AccountRateLimits, 'plan' | 'limits' | 'credits' | 'xai'>, info: (label: string, description: string, detail?: string) => T): T[] {
+export function formatSubscriptionQuota<T>(value: Pick<AccountRateLimits, 'plan' | 'limits' | 'credits' | 'xai'> & Partial<Pick<ProviderSubscriptionQuota, 'monthly' | 'membershipStatus'>>, info: (label: string, description: string, detail?: string) => T): T[] {
 	const title = localize('chat.status.subscriptionQuota', 'Subscription quota');
 	const unknown = localize('chat.status.notReported', 'Not reported');
 	const rows: T[] = [];
 	if (value.plan) { rows.push(info(localize('chat.status.subscriptionPlan', 'Subscription plan'), value.plan)); }
-	if (!value.limits.length && !value.xai) { rows.push(info(title, unknown)); }
+	if (value.monthly) {
+		const { usedPercent, codeUsedPercent, expiresAt } = value.monthly;
+		const end = expiresAt === null ? undefined : new Date(expiresAt * 1000);
+		rows.push(info(localize('chat.status.sharedMonthlyQuota', 'Monthly shared quota'), remaining(usedPercent),
+			end && Number.isFinite(end.getTime()) ? localize('chat.status.periodEnds', 'Period ends {0}', end.toLocaleString(getNLSLanguage())) : undefined));
+		if (codeUsedPercent !== null) {
+			rows.push(info('Kimi Code', localize('chat.status.codeShare', '{0}% of the total quota used', codeUsedPercent.toLocaleString(getNLSLanguage(), { maximumFractionDigits: 3 }))));
+		}
+	}
+	if (value.membershipStatus === 'reauthenticationRequired') {
+		rows.push(info(title, localize('chat.status.kimiSignInExpired', 'Kimi membership sign-in expired. Open the Kimi desktop app, then reopen Subscriptions. Sign in again if needed.')));
+	} else if (value.membershipStatus === 'unavailable') {
+		rows.push(info(title, localize('chat.status.kimiMembershipUnavailable', 'Some Kimi membership details are temporarily unavailable.')));
+	} else if (!value.limits.length && !value.xai && !value.monthly) {
+		rows.push(info(title, unknown));
+	}
 	for (const limit of value.limits) {
 		const total = limit.id === 'kimi-total';
 		const baseName = total ? localize('chat.status.totalQuota', 'Total quota') : limit.name ?? limit.id;

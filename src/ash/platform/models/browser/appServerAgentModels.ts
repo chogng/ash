@@ -254,12 +254,10 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 			}
 			return result.type === 'models' ? result.models.map(modelCatalogEntry) : [];
 		},
-		readProviderSubscriptionQuota: async (provider, signal) => {
-			const result = await connection.request(APP_SERVER_METHODS['provider/subscriptionQuota/read'], { connection: provider }, { signal });
-			return result.limits;
-		},
-		setProviderSubscriptionReuse: async (provider, enabled) => {
-			await withSecretStorageErrors(appServerRequest(connection, 'provider/subscriptionReuse/set', { connection: provider, enabled }));
+		readProviderSubscriptionQuota: (provider, signal) =>
+			connection.request(APP_SERVER_METHODS['provider/subscriptionQuota/read'], { connection: provider }, { signal }),
+		setProviderSubscriptionReuse: async (provider, enabled, renewal) => {
+			await withSecretStorageErrors(appServerRequest(connection, 'provider/subscriptionReuse/set', { connection: provider, enabled, ...(renewal && { renewal }) }));
 		},
 		setProviderApiKey: (params) => withSecretStorageErrors(appServerRequest(connection, 'provider/apiKey/set', params)),
 		removeProviderApiKey: async (provider) => {

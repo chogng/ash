@@ -12,10 +12,14 @@
 
 `KimiDesktop` 读取 Kimi Desktop 的 `daimon-share/daimon/runtime/kimi-code/config.toml` 中 `daimon-kimi-code` 凭据，限定目标为 `https://agent-gw.kimi.com/coding/v1`。每次请求重新读取，由 Kimi Desktop 负责凭据轮换和删除；Ash 不写入这个文件、不把它复制到 SecretStore，也不将它当作 Ash 的 OAuth 账户。桌面端模型目录来自该网关 `/models`。
 
+会员信息单独使用 `daimon/config.json` 中的 `credentials.kimiWeb`。查询前校验同一文件中的 `kimiCode` 与运行配置的网关和凭据一致，校验会员令牌的主体与用户 ID 一致。套餐来自 `www.kimi.com` 的 `MembershipService/GetSubscription`，月度用量来自 `GetSubscriptionStats`。月度余额缺失时回退到网关 `/usages`，会员授权失败不改变模型连接状态。
+
+默认每次读取桌面端当前会员凭据。明确开启登录续期后，Ash 将会员令牌对单独保存到 SecretStore，在额度查询时距过期不足 60 秒或已过期才调用 `auth.kimi.com` 的 `AuthService/RefreshToken`。刷新过程串行执行，写入前校验响应主体、有效期和当前登录。桌面端文件始终只读。会员凭据不会用于模型请求。
+
 `KimiCli` 读取 `KIMI_CODE_HOME` 或 `~/.kimi-code` 的 `config.toml`，按 `managed:kimi-code` OAuth 引用选择 `credentials/<name>.json`。每次请求重新读取 access token 和 CLI 的 `device_id`；CLI 负责刷新和删除凭据，Ash 不写回。过期 token 不用于调用。CLI 模型目录来自配置端点的 `/models`。
 
 Desktop Models 设置页经窄 account IPC 启动登录；系统浏览器和剪贴板副作用由 Electron main 持有。Renderer 不接收 token，refresh 后的 credential revision 通过 `LoginService` 主动更新脱敏账户状态。
 
 后台账户观察通过当前凭据查询 Kimi Coding API `/me`，只缓存与当前 credential revision 对应的昵称、邮箱和套餐；`account/read` 读取当前脱敏账户状态，`account/rateLimits/read` 查询 `/me` 与 `/usages`。后端请求由 `backend-client::kimi` 发送，取消、切换账号或登出后的结果不会作为当前账户资料发布。
 
-用户看到的两条连接、登录与额度行为见 [Kimi Code 连接](../../docs/models/kimi.md)，套餐名称见[订阅套餐一览](../../docs/models/plans-and-pricing.md)。
+各条连接的登录与额度行为见 [Kimi Code 连接](../../docs/models/kimi.md)，套餐名称见[订阅套餐一览](../../docs/models/plans-and-pricing.md)。

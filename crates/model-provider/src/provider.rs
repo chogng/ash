@@ -1335,19 +1335,31 @@ impl ModelProviderRuntime {
     pub fn read_kimi_desktop_usage(
         &self,
         cancellation: &CancellationToken,
-    ) -> Result<Option<ash_kimi::QuotaWindow>, ash_kimi::KimiError> {
+    ) -> Result<ash_kimi::DesktopUsage, ash_kimi::KimiError> {
         let Some(desktop) = &self.kimi_desktop else {
-            return Ok(None);
+            return Ok(ash_kimi::DesktopUsage::default());
         };
         desktop.read_usage(self.client.as_ref(), cancellation)
     }
 
+    fn kimi_desktop_connection(&self) -> Result<&KimiDesktop, ModelProviderError> {
+        self.kimi_desktop.as_deref().ok_or_else(|| {
+            ModelProviderError::Credential("Kimi Desktop connection is unavailable".into())
+        })
+    }
+
+    pub fn set_kimi_desktop_renewal(
+        &self,
+        scope: &str,
+        enabled: bool,
+    ) -> Result<(), ModelProviderError> {
+        self.kimi_desktop_connection()?
+            .set_membership_renewal(scope, enabled)
+            .map_err(|error| ModelProviderError::Credential(error.to_string()))
+    }
+
     pub fn set_kimi_desktop_reuse(&self, enabled: bool) -> Result<(), ModelProviderError> {
-        self.kimi_desktop
-            .as_ref()
-            .ok_or_else(|| {
-                ModelProviderError::Credential("Kimi Desktop connection is unavailable".into())
-            })?
+        self.kimi_desktop_connection()?
             .set_reuse_enabled(enabled)
             .map_err(|error| ModelProviderError::Credential(error.to_string()))
     }

@@ -1,6 +1,7 @@
 use crate::JsonSchema;
 use crate::TS;
 use crate::protocol::account::AccountRateLimitDto;
+use crate::protocol::account::AccountStatusDto;
 use crate::protocol::model::ModelCatalogEntry;
 use serde::Deserialize;
 use serde::Serialize;
@@ -63,10 +64,32 @@ pub struct ProviderSubscriptionQuotaReadParams {
     pub connection: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderSubscriptionQuotaReadResult {
+    pub plan: Option<String>,
+    pub membership_status: Option<AccountStatusDto>,
+    pub monthly: Option<ProviderMonthlyUsageDto>,
     pub limits: Vec<AccountRateLimitDto>,
+    pub renewal: Option<ProviderSubscriptionRenewal>,
+}
+
+/// Code usage is a share of the same monthly pool, not another allowance.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderMonthlyUsageDto {
+    pub used_percent: f64,
+    pub code_used_percent: Option<f64>,
+    #[ts(type = "number | null")]
+    pub expires_at: Option<u64>,
+}
+
+/// Binds a change of renewal preference to the sign-in shown in Settings.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSubscriptionRenewal {
+    pub scope: String,
+    pub enabled: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -74,6 +97,9 @@ pub struct ProviderSubscriptionQuotaReadResult {
 pub struct ProviderSubscriptionReuse {
     pub connection: String,
     pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub renewal: Option<ProviderSubscriptionRenewal>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
