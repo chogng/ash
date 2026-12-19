@@ -30,7 +30,7 @@ export function resolveSessionThreadSelection(sessions: ISessionsManagementServi
 }
 
 /** Resolve the captured item only after its picker/confirmation is accepted. */
-export function captureSessionActionTarget(sessions: ISessionsManagementService, storage: IStorageService, navigation: IChatSessionNavigationService, argument: unknown, useActive = false): { readonly title: string; resolve(): Promise<ISession>; } {
+export function captureSessionActionTarget(sessions: ISessionsManagementService, storage: IStorageService, navigation: IChatSessionNavigationService, argument: unknown, useActive = false): { readonly sessionId?: string; readonly title: string; resolve(): Promise<ISession>; } {
 	const draftId = isRecord(argument) && typeof argument.untitledSessionId === 'string' && Object.keys(argument).length === 1
 		? argument.untitledSessionId
 		: argument === undefined && useActive ? sessions.activeUntitledSession?.untitledSessionId : undefined;
@@ -59,7 +59,7 @@ export function captureSessionActionTarget(sessions: ISessionsManagementService,
 	const id = getAgentSessionId(argument) ?? (useActive ? navigation.getActiveConversation()?.sessionId : undefined);
 	const session = sessions.sessions.find(candidate => candidate.sessionId === id);
 	if (!session) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
-	return { title: session.title, resolve: async () => session };
+	return { sessionId: session.sessionId, title: session.title, resolve: async () => session };
 }
 
 
@@ -132,7 +132,7 @@ export class SessionActionsService implements IAgentSessionActionsService {
 
 	resolveTarget(argument: unknown, useActive = false): IAgentSessionActionTarget {
 		const captured = captureSessionActionTarget(this.sessionsOwner, this.storage, this.navigation, argument, useActive);
-		return { title: captured.title, resolve: async () => actionItem(await captured.resolve()) };
+		return { sessionId: captured.sessionId, title: captured.title, resolve: async () => actionItem(await captured.resolve()) };
 	}
 
 	getReviewEnvironmentTargets(target: { readonly sessionId?: string; readonly threadId?: string; readonly untitledSessionId?: string; }, currentWorkspace: IWorkspace): readonly IAgentSessionReviewEnvironmentTarget[] {

@@ -56,7 +56,7 @@ import { AgentWindowModeContext } from '../common/contextkeys.js';
 import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../base/common/platform.js';
 import { getChatCreationContext } from '../common/chatCreation.js';
-import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME } from '../common/artifactSessionBinding.js';
+import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME, recordCodeArtifactThread } from '../common/artifactSessionBinding.js';
 import { artifactToolScope } from '../services/appTools/common/artifactTools.js';
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { SessionArtifactType } from '../../platform/agentHost/common/sessionArtifacts.js';
@@ -1113,8 +1113,14 @@ export class ChatWidgetModel extends Disposable {
 				...(!taskCommand && this.commandInterpretation && { commandInterpretation: this.commandInterpretation }),
 				skills,
 			};
-			if (draft) {
+			const startsCodeThread = request.isNewSession && this.isCodeConversation && !boundArtifact
+				&& (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
+			const startTurn = async () => {
 				await this.chatService.startTurn(request);
+				if (startsCodeThread) recordCodeArtifactThread(this.storage, request.sessionId, request.threadId);
+			};
+			if (draft) {
+				await startTurn();
 				if (backgroundDraftId) {
 					this.sessionService.completeBackgroundSend(backgroundDraftId, active);
 					if (this.isCurrentTarget(operation)) this.setState('ready');
@@ -1148,7 +1154,7 @@ export class ChatWidgetModel extends Disposable {
 				if (!isSteerableTurn(turn)) throw new Error(localize('chat.steer.unavailable', 'The current request cannot accept steering. Add this message to the queue instead.'));
 				await this.chatService.steerTurn({ ...request, turnId: turn.turnId });
 			} else {
-				await this.chatService.startTurn(request);
+				await startTurn();
 				// Acceptance consumes the promoted choice even if the composer has since moved.
 				if (thread.turns.length === 0 && readPendingCreationKind(this.storage, active)) {
 					writePendingCreationKind(this.storage, active, undefined);

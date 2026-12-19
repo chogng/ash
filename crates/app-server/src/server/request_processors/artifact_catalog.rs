@@ -8,6 +8,8 @@ use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogListPara
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogListResult;
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogRegisterParams;
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogRegisterResult;
+use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogRemoveDocumentParams;
+use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogRemoveDocumentResult;
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactResourceDto;
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactSourceDto;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
@@ -86,6 +88,30 @@ impl ArtifactCatalogRequestProcessor {
             ArtifactRegistrationOutcome::Existing(file) => file,
         };
         result(&ArtifactCatalogRegisterResult { file: record(file) })
+    }
+
+    pub(super) fn remove_document(
+        &self,
+        authority: ConnectionAuthority,
+        params: &Value,
+        updates: &UpdateBroker,
+    ) -> Result<Value, RpcError> {
+        if authority != ConnectionAuthority::ProductHost {
+            return Err(permission_required());
+        }
+        let params: ArtifactCatalogRemoveDocumentParams = decode(params)?;
+        let removed = self
+            .documents
+            .as_deref()
+            .ok_or_else(unavailable)?
+            .remove_document(&params.session_id, &params.id)
+            .map_err(artifact_catalog_error)?;
+        if removed {
+            updates.publish_artifact_catalog_changed(ArtifactCatalogChanged {
+                client_id: NATIVE_ARTIFACT_CLIENT.into(),
+            });
+        }
+        result(&ArtifactCatalogRemoveDocumentResult { removed })
     }
 
     pub(super) fn list(

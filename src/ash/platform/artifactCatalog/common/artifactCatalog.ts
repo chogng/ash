@@ -28,6 +28,7 @@ export interface ArtifactResource extends ArtifactRegistration {
 export interface IArtifactCatalog {
 	readonly onDidChange: Event<void>;
 	list(clientId: string, accountIds: readonly string[]): Promise<readonly ArtifactResource[]>;
+	removeDocument(sessionId: string, id: string): Promise<boolean>;
 	register(clientId: string, file: ArtifactRegistration): Promise<ArtifactResource>;
 }
 

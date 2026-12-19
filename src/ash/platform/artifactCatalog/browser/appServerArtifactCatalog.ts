@@ -22,6 +22,11 @@ export class AppServerArtifactCatalog implements IArtifactCatalog {
 		return result.files.map(fromDto);
 	}
 
+	async removeDocument(sessionId: string, id: string): Promise<boolean> {
+		const result = await appServerRequest(this.connection, 'artifactCatalog/removeDocument', { sessionId, id });
+		return result.removed;
+	}
+
 	async register(clientId: string, file: ArtifactRegistration): Promise<ArtifactResource> {
 		const result = await appServerRequest(this.connection, 'artifactCatalog/register', {
 			clientId, file: { ...file, resource: file.resource.toString() },

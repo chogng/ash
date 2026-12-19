@@ -1,5 +1,5 @@
 import { Event } from '../../../../base/common/event.js';
-import { readArtifactState } from '../../artifact/browser/artifactStorage.js';
+import { activeTableKey, readArtifactState } from '../../artifact/browser/artifactStorage.js';
 import { h } from '../../../../base/browser/dom.js';
 import { isUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
@@ -45,8 +45,6 @@ export function registerArtifactTableCatalog(kind: ArtifactTableKind): void {
 		};
 	});
 }
-
-const activeTableKey = 'sessions.artifacts.activeTable';
 
 function openTableArtifact(accessor: ServicesAccessor, source: ArtifactTableModel, options?: IAgentWindowEntryOpenOptions): Promise<void> {
 	return accessor.get(IAgentWindowService).openEntry(tableEntry(accessor, source), undefined, options);

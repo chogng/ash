@@ -1,4 +1,4 @@
-import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
+import { activeDocsKey, getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import { Schemas } from '../../../../base/common/network.js';
@@ -23,8 +23,6 @@ export const CONNECT_LOCAL_DOCX_COMMAND_ID = 'sessions.docs.connectLocal';
 export async function createDocsDocument(accessor: ServicesAccessor): Promise<void> {
 	await createDocsOpener(accessor)(newDocsResource(localize('document.untitled', 'Untitled')));
 }
-
-const activeDocsKey = 'sessions.docs.activeDocument';
 
 export function restoredDocsResource(storage: IStorageService): URI | undefined {
 	const saved = storage.get(activeDocsKey, StorageScope.WORKSPACE);

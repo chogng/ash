@@ -5021,6 +5021,9 @@ impl AppServer {
             Some(ClientMethod::ArtifactCatalogRegister) => self
                 .artifact_catalog_processor
                 .register(connection.authority, &request.params, &self.updates),
+            Some(ClientMethod::ArtifactCatalogRemoveDocument) => self
+                .artifact_catalog_processor
+                .remove_document(connection.authority, &request.params, &self.updates),
             Some(ClientMethod::ArtifactCatalogList) => self
                 .artifact_catalog_processor
                 .list(connection.authority, &request.params),

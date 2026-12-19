@@ -18,6 +18,7 @@ export interface IArtifactCatalogService {
 	/** The provider owns which authenticated account can see its imported files. */
 	trackAccount(scope: IObservable<string | undefined>): IDisposable;
 	/** Registers a resource already saved by its owner. */
+	removeDocument(sessionId: string, id: string): Promise<boolean>;
 	register(file: ArtifactRegistration): Promise<ArtifactResource>;
 	isVisible(source: ArtifactSource): boolean;
 	findBySource(source: ArtifactSource): ArtifactResource | undefined;

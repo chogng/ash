@@ -206,6 +206,40 @@ impl SqliteArtifactCatalog {
         ).optional().map_err(storage_error)
     }
 
+    /// Hold the write transaction until the owner removes the file. A failed unlink
+    /// keeps the catalog entry available for retry.
+    pub fn remove_native(
+        &self,
+        session_id: &str,
+        id: &str,
+        remove: impl FnOnce(&ArtifactRegistration) -> Result<(), ArtifactCatalogError>,
+    ) -> Result<bool, ArtifactCatalogError> {
+        validate_file_id(id)?;
+        let mut connection = self.connection.lock().map_err(storage_error)?;
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        let record = transaction.query_row(
+            "SELECT id, resource, title, content_type, provider_id, account_id, session_id, thread_id, item_id, part_id, created_at
+             FROM artifact_catalog WHERE client_id = ?1 AND id = ?2 AND session_id = ?3
+             AND NOT EXISTS (SELECT 1 FROM artifact_catalog other WHERE other.resource = artifact_catalog.resource
+                             AND (other.client_id != ?1 OR other.id != ?2))",
+            params![NATIVE_ARTIFACT_CLIENT, id, session_id], read_record,
+        ).optional().map_err(storage_error)?;
+        let Some(record) = record else {
+            return Ok(false);
+        };
+        transaction
+            .execute(
+                "DELETE FROM artifact_catalog WHERE client_id = ?1 AND id = ?2",
+                params![NATIVE_ARTIFACT_CLIENT, id],
+            )
+            .map_err(storage_error)?;
+        remove(&record.file)?;
+        transaction.commit().map_err(storage_error)?;
+        Ok(true)
+    }
+
     /// Returns native references and the current client's visible imports in one snapshot.
     /// The native namespace selects only native references.
     pub fn list(

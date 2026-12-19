@@ -105,3 +105,37 @@ fn reply_becomes_word_paragraphs_runs_lists_and_tables() {
     assert!(xml.contains("&lt;script&gt;�&lt;/script&gt;"));
     assert_eq!(xml.matches("<w:p>").count(), xml.matches("</w:p>").count());
 }
+
+#[test]
+fn removal_requires_the_original_session_and_an_exclusive_native_publication() {
+    let temp = tempfile::tempdir().unwrap();
+    let catalog = Arc::new(SqliteArtifactCatalog::open(&temp.path().join("state.sqlite")).unwrap());
+    let directory = dunce::canonicalize(temp.path()).unwrap().join("documents");
+    let documents = Documents::new(catalog.clone(), directory);
+    let session = SessionId::new("owner").unwrap();
+    for thread in ["exclusive", "shared"] {
+        documents
+            .accept_completed_turn(&session, &ThreadId::new(thread).unwrap(), &output())
+            .unwrap();
+    }
+    for record in catalog
+        .list(ash_artifact_catalog::NATIVE_ARTIFACT_CLIENT, &[])
+        .unwrap()
+    {
+        let file = record.file;
+        let path = documents.file_path(&file.id).unwrap();
+        assert!(!documents.remove_document("other", &file.id).unwrap());
+        assert!(path.exists());
+        if file.source.thread_id == "shared" {
+            catalog.register("ui", &file).unwrap();
+            assert!(!documents.remove_document("owner", &file.id).unwrap());
+            assert!(path.exists());
+        } else {
+            assert!(documents.remove_document("owner", &file.id).unwrap());
+            assert!(!path.exists());
+            assert!(catalog.native_resource(&file.id).unwrap().is_none());
+            assert!(!documents.remove_document("owner", &file.id).unwrap());
+        }
+    }
+    assert!(documents.remove_document("owner", "../outside").is_err());
+}

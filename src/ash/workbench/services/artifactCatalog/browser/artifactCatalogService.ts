@@ -147,6 +147,13 @@ export class ArtifactCatalogService extends Disposable implements IArtifactCatal
 		} while (this.invalidated && !this.isDisposed);
 	}
 
+	async removeDocument(sessionId: string, id: string): Promise<boolean> {
+		const removed = await this.requireCatalog().removeDocument(sessionId, id);
+		this.invalidated = true;
+		await this.refresh();
+		return removed;
+	}
+
 	async register(registration: ArtifactRegistration): Promise<ArtifactResource> {
 		const file = await this.requireCatalog().register(await this.getClientId(), registration);
 		if (!this.isDisposed) {

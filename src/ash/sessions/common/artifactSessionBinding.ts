@@ -12,6 +12,7 @@ export interface ArtifactSessionBinding {
 	readonly kind: ChatCreationKind;
 	readonly sessionId: string;
 	readonly threadId: string;
+	readonly owner?: 'chat' | 'code';
 	readonly documentTools?: readonly string[];
 }
 
@@ -34,6 +35,19 @@ function bindingKey(sessionId: string, threadId: string): string {
 
 function selectionKey(sessionId: string, threadId: string): string {
 	return 'sessions.artifacts.activeResource.' + JSON.stringify([sessionId, threadId]);
+}
+
+function codeThreadPrefix(sessionId: string): string {
+	return 'sessions.artifacts.codeThread.' + JSON.stringify(sessionId) + '.';
+}
+
+/** Only an accepted first Code turn establishes origin. Access and the visible mode can be identical for both composers. */
+export function recordCodeArtifactThread(storage: IStorageService, sessionId: string, threadId: string): void {
+	storage.store(codeThreadPrefix(sessionId) + threadId, 'code', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+}
+
+export function isCodeArtifactThread(storage: IStorageService, sessionId: string, threadId: string): boolean {
+	return storage.get(codeThreadPrefix(sessionId) + threadId, StorageScope.WORKSPACE) === 'code';
 }
 
 export function getThreadArtifactBindings(storage: IStorageService, sessionId: string, threadId: string): readonly ArtifactSessionBinding[] {
@@ -67,6 +81,7 @@ function parseBinding(binding: unknown, key: string): ArtifactSessionBinding | u
 		const resource = URI.parse(binding.resource);
 		return {
 			resource, kind: binding.kind, sessionId: binding.sessionId, threadId: binding.threadId,
+			...((binding.owner === 'chat' || binding.owner === 'code') && { owner: binding.owner }),
 			...(resource.scheme === EXTERNAL_DOCUMENT_SCHEME && isDocumentToolList(binding.documentTools) && { documentTools: binding.documentTools }),
 		};
 	} catch { return undefined; }
@@ -76,9 +91,51 @@ export async function saveArtifactSessionBinding(storage: IStorageService, bindi
 	const key = bindingKey(binding.sessionId, binding.threadId);
 	const bindings = readThreadBindings(storage, key).filter(item => !extUri.isEqual(item.resource, binding.resource));
 	bindings.push(binding);
+	storeBindings(storage, key, bindings);
+	selectArtifactBinding(storage, binding);
+	await storage.flush();
+}
+
+function storeBindings(storage: IStorageService, key: string, bindings: readonly ArtifactSessionBinding[]): void {
 	storage.store(key, JSON.stringify(bindings.map(item => ({
 		...item, resource: item.resource.toString(),
 	}))), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-	selectArtifactBinding(storage, binding);
-	await storage.flush();
+}
+
+/** Old windows stored one object per thread, before the session/thread pair became the key. */
+export function migrateArtifactSessionBindings(storage: IStorageService): void {
+	for (const key of storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)) {
+		if (!key.startsWith(artifactSessionBindingKeyPrefix) || key.startsWith(artifactSessionBindingKeyPrefix + '[')) continue;
+		let value: unknown;
+		try { value = JSON.parse(storage.get(key, StorageScope.WORKSPACE, '')); } catch { continue; }
+		if (!isRecord(value) || typeof value.sessionId !== 'string' || typeof value.threadId !== 'string'
+			|| key !== artifactSessionBindingKeyPrefix + value.threadId) continue;
+		const current = bindingKey(value.sessionId, value.threadId);
+		const binding = parseBinding(value, current);
+		if (!binding) continue;
+		const bindings = readThreadBindings(storage, current);
+		if (!bindings.some(item => extUri.isEqual(item.resource, binding.resource))) storeBindings(storage, current, [binding, ...bindings]);
+		storage.remove(key, StorageScope.WORKSPACE);
+	}
+}
+
+/** Deletion retires every association. Archive removes only the documents actually deleted. */
+export function removeArtifactSessionBindings(storage: IStorageService, sessionId: string, removed?: ReadonlySet<string>): void {
+	if (!removed) {
+		const prefix = codeThreadPrefix(sessionId);
+		for (const key of storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)) {
+			if (key.startsWith(prefix)) storage.remove(key, StorageScope.WORKSPACE);
+		}
+	}
+	const bindings = readArtifactSessionBindings(storage).filter(item => item.sessionId === sessionId);
+	for (const threadId of new Set(bindings.map(binding => binding.threadId))) {
+		const key = bindingKey(sessionId, threadId);
+		const current = readThreadBindings(storage, key);
+		const keep = removed ? current.filter(item => !removed.has(item.resource.toString())) : [];
+		if (keep.length === current.length) continue;
+		if (keep.length) storeBindings(storage, key, keep);
+		else storage.remove(key, StorageScope.WORKSPACE);
+		const active = selectionKey(sessionId, threadId);
+		if (!keep.some(item => item.resource.toString() === storage.get(active, StorageScope.WORKSPACE))) storage.remove(active, StorageScope.WORKSPACE);
+	}
 }

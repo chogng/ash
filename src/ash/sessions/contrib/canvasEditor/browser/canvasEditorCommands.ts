@@ -1,6 +1,7 @@
 import { isUuid } from '../../../../base/common/uuid.js';
 import { entryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
-import { activeCanvasKey, openCanvasDocument, restoreCanvasCommand } from './canvasOpener.js';
+import { activeCanvasKey } from '../../artifact/browser/artifactStorage.js';
+import { openCanvasDocument, restoreCanvasCommand } from './canvasOpener.js';
 import { ICanvasEditorService } from './canvasEditorService.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';

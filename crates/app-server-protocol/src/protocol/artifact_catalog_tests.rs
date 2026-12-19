@@ -38,6 +38,11 @@ fn artifact_catalog_methods_and_invalidation_are_registered_for_generated_decode
             "ArtifactCatalogRegisterResult",
         ),
         (
+            "artifactCatalog/removeDocument",
+            "ArtifactCatalogRemoveDocumentParams",
+            "ArtifactCatalogRemoveDocumentResult",
+        ),
+        (
             "artifactCatalog/list",
             "ArtifactCatalogListParams",
             "ArtifactCatalogListResult",

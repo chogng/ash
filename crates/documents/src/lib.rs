@@ -87,6 +87,29 @@ impl Documents {
         Ok(matches!(outcome, ArtifactRegistrationOutcome::Created(_)))
     }
 
+    pub fn remove_document(
+        &self,
+        session_id: &str,
+        id: &str,
+    ) -> Result<bool, ArtifactCatalogError> {
+        self.catalog.remove_native(session_id, id, |file| {
+            if file.content_type != DOCX_CONTENT_TYPE
+                || file.source.provider_id != "local-agent-host"
+                || file.source.account_id.is_some()
+                || file.source.part_id != "markdown"
+                || file.resource != format!("ash-userdata:/user/documents/{id}.docx")
+            {
+                return Err(ArtifactCatalogError::Invalid);
+            }
+            self.open_directory().map_err(storage_error)?;
+            match std::fs::remove_file(self.directory.join(format!("{id}.docx"))) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(storage_error(error)),
+            }
+        })
+    }
+
     pub fn file_path(&self, id: &str) -> Option<PathBuf> {
         let file = self.catalog.native_resource(id).ok()??.file;
         (file.content_type == DOCX_CONTENT_TYPE

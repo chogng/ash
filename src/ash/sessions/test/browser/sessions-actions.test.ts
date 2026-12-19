@@ -221,7 +221,7 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 	const command = kind === 'docs' ? OPEN_DOCS_ARTIFACT_COMMAND_ID : table ? openArtifactCommands.table : openArtifactCommands.canvas;
 	using open = CommandsRegistry.register(command, (_accessor, target) => {
 		assert.equal(target, command === openArtifactCommands.canvas ? 'canvas-id' : resource.toString());
-		assert.deepEqual(readArtifactSessionBindings(storage), [{ resource, sessionId: 'session', threadId: 'thread', kind }]);
+		assert.deepEqual(readArtifactSessionBindings(storage), [{ resource, sessionId: 'session', threadId: 'thread', kind, owner: 'chat' }]);
 		calls.push('editor');
 	});
 	using commands = new CommandService(services);

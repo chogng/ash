@@ -9,7 +9,9 @@ import { localize, localize2 } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IProjectService, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
-import { confirmSessionDeletion } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsActions.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
+import { confirmSessionDeletion, runSessionAction, sessionArtifactConfirmation } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsActions.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ManagementSnapshot } from '../../../../workbench/services/management/browser/managementSections.js';
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
@@ -66,6 +68,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		@IProjectService private readonly projectService: IProjectService,
 		@IAppServerRemoteAgentService remote: IAppServerRemoteAgentService,
 		@IChatListCatalog catalog: IChatListCatalog,
+		@IInstantiationService private readonly services: IInstantiationService,
 		@ISymphonyService private readonly symphony: ISymphonyService,
 	) {
 		super();
@@ -348,9 +351,11 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				// Read every page before removing anything. Deleting shifts the provider's offset pagination.
 				const entries = external ? await this.readAllExternal(external, request.signal) : [];
 				if (request.signal.aborted || !sessions.length && !entries.length) return;
+				const plan = await this.services.getOptional(ISessionArtifactLifecycle)?.prepare(sessions.map(session => session.sessionId), 'delete');
+				if (request.signal.aborted) return;
 				const confirmation = await this.dialogs.confirm({
 					message: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllUnifiedConfirm' }, 'Delete all archived sessions?'),
-					detail: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllDetail' }, 'This permanently deletes the selected items and their history.'),
+					...sessionArtifactConfirmation(plan, localize({ bundle: 'ash.sessions', key: 'sessions.archive.deleteAllDetail' }, 'This permanently deletes the selected items and their history.')),
 					primaryButton: localize({ bundle: 'ash.sessions', key: 'sessions.archive.deletePermanently' }, 'Delete permanently'),
 					destructive: true,
 				});
@@ -359,7 +364,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 				for (const session of sessions) {
 					if (request.signal.aborted) return;
 					if (!this.sessions.sessions.some(current => current.sessionId === session.sessionId && current.status === 'archived')) continue;
-					try { await this.sessions.deleteSession(session.sessionId); }
+					try { await runSessionAction(plan, session.sessionId, confirmation.checkboxChecked, () => this.sessions.deleteSession(session.sessionId)); }
 					catch { failures++; }
 				}
 				for (const entry of entries) {

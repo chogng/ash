@@ -28,7 +28,7 @@ App Tools 仅提供真实模型工具入口，通过领域能力执行操作。
 
 ## 目录和会话
 
-`artifactCatalog/register`、`artifactCatalog/list` 和 `artifactCatalog/changed` 由生成协议定义；Renderer adapter 转换 DTO，产品消费者只读取领域契约。通知路由在首次查询前建立，重连和失效通知触发重读。
+`artifactCatalog/register`、`artifactCatalog/list` 和 `artifactCatalog/changed` 由生成协议定义；Renderer adapter 转换 DTO，产品消费者只读取领域契约。通知路由在首次查询前建立，重连和失效通知触发重读。产品宿主通过 `artifactCatalog/removeDocument` 提交会话和文档 ID。目录校验独占归属，Docs 从原生记录解析文件路径，删除成功后提交目录变更。
 
 目录以 Profile 的稳定客户端身份隔离外部资源，并按 Provider 活跃账户过滤；原生产物使用受信任的本机命名空间。Renderer 账户切换时立即过滤旧缓存。Browser 只能查询本机产物，文件读取需要 Docs 提供的确切资源授权。
 

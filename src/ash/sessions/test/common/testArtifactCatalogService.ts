@@ -10,6 +10,7 @@ export function createTestArtifactCatalogService(): IArtifactCatalogService {
 		refresh: async () => { }, trackAccount: () => toDisposable(() => { }),
 		onDidChange: Event.None, files: [], loading: false, error: undefined,
 		observeSessionFiles: () => constObservable([]),
+		removeDocument: async () => false,
 		register: async () => { throw new Error('Unexpected artifact registration'); },
 		isVisible: source => source.accountId === null,
 		findBySource: () => undefined, hasResource: () => false,

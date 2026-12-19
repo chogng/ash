@@ -5,7 +5,7 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
-import { IAgentSessionActionsService, getAgentSessionId } from './agentSessionsService.js';
+import { IAgentSessionActionsService, getAgentSessionId, ISessionArtifactLifecycle, type ISessionArtifactPlan } from './agentSessionsService.js';
 import {
 	ChatSessionArchiveActionWording,
 	ChatSessionArchiveActionWordingSettingId,
@@ -209,6 +209,17 @@ function notifyArchived(notifications: INotificationService, undos: (() => Promi
 	});
 }
 
+export function sessionArtifactConfirmation(plan: ISessionArtifactPlan | undefined, detail: string | undefined) {
+	return {
+		detail: plan?.detail ? [detail, plan.detail].filter(Boolean).join('\n\n') : detail,
+		...(plan?.checkbox && { checkbox: plan.checkbox, custom: true }),
+	};
+}
+
+export function runSessionAction<T>(plan: ISessionArtifactPlan | undefined, id: string, checked: boolean | undefined, action: () => Promise<T>): Promise<T> {
+	return plan ? plan.run(id, checked === true, action) : action();
+}
+
 export function registerAgentSessionActions(): void {
 	const archiveId = 'agentSession.archive';
 	const archiveAllId = 'workbench.action.chat.archiveAllAgentSessions';
@@ -222,13 +233,15 @@ export function registerAgentSessionActions(): void {
 		constructor() { super({ id: archiveId, title: localize2('chatSession.archive', 'Archive') }); }
 
 		override async run(accessor: ServicesAccessor, argument?: unknown): Promise<boolean> {
+			const artifacts = accessor.getOptional(ISessionArtifactLifecycle);
 			const sessions = accessor.get(IAgentSessionActionsService);
 			const configuration = accessor.get(IConfigurationService);
 			const dialogs = accessor.get(IDialogService);
 			const progressService = accessor.get(IProgressService);
 			const notifications = accessor.get(INotificationService);
 			const undos: (() => Promise<void>)[] = [];
-			let target: { readonly title: string; archive(): Promise<boolean>; };
+			let target: { readonly title: string; archive(checked?: boolean): Promise<boolean>; };
+			let plan: ISessionArtifactPlan | undefined;
 			let detail: string | undefined;
 			if (isRecord(argument) && 'catalogId' in argument) {
 				if (Object.keys(argument).length !== 1 || typeof argument.catalogId !== 'string' || !argument.catalogId) {
@@ -238,10 +251,12 @@ export function registerAgentSessionActions(): void {
 			} else {
 				await sessions.initialize();
 				const session = sessions.resolveTarget(argument, true);
+				if (session.sessionId) plan = await artifacts?.prepare([session.sessionId], 'archive');
 				target = {
 					title: session.title,
-					archive: async () => {
-						undos.push(await sessions.archiveSession((await session.resolve()).sessionId));
+					archive: async checked => {
+						const id = (await session.resolve()).sessionId;
+						undos.push(await runSessionAction(plan, id, checked, () => sessions.archiveSession(id)));
 						return true;
 					},
 				};
@@ -251,7 +266,7 @@ export function registerAgentSessionActions(): void {
 			const action = getChatSessionArchiveActionPresentation(wording).archive;
 			const result = await dialogs.confirm({
 				message: localize('chatSession.archive.confirm', '{0}: {1}?', action.title.value, target.title),
-				detail,
+				...sessionArtifactConfirmation(plan, detail),
 				primaryButton: action.title.value,
 			});
 			if (!result.confirmed) return false;
@@ -261,7 +276,7 @@ export function registerAgentSessionActions(): void {
 					? localize('chatSession.markAsDone.progress', 'Marking {0} as done…', target.title)
 					: localize('chatSession.archive.progress', 'Archiving {0}…', target.title),
 				delay: 300,
-			}, () => target.archive());
+			}, () => target.archive(result.checkboxChecked));
 			notifyArchived(notifications, undos, wording);
 			return archived;
 		}
@@ -271,6 +286,7 @@ export function registerAgentSessionActions(): void {
 		constructor() { super({ id: archiveAllId, title: localize2('chatSession.archiveAll', 'Archive All') }); }
 
 		override async run(accessor: ServicesAccessor): Promise<void> {
+			const artifacts = accessor.getOptional(ISessionArtifactLifecycle);
 			const sessions = accessor.get(IAgentSessionActionsService);
 			const configuration = accessor.get(IConfigurationService);
 			const dialogs = accessor.get(IDialogService);
@@ -281,9 +297,10 @@ export function registerAgentSessionActions(): void {
 			if (!targets.length) throw new Error(localize('chatSession.active.none', 'No active sessions are available.'));
 			const wording = getChatSessionArchiveActionWording(configuration);
 			const action = getChatSessionArchiveActionPresentation(wording).archiveAll;
+			const plan = await artifacts?.prepare(targets, 'archive');
 			const result = await dialogs.confirm({
 				message: localize('chatSession.archiveAll.confirm', '{0} ({1} sessions)?', action.title.value, targets.length),
-				detail: localize('chatSession.archiveAll.detail', 'Running work in these sessions will be interrupted. Unsent drafts are kept.'),
+				...sessionArtifactConfirmation(plan, localize('chatSession.archiveAll.detail', 'Running work in these sessions will be interrupted. Unsent drafts are kept.')),
 				primaryButton: action.title.value,
 			});
 			if (result.confirmed) {
@@ -298,7 +315,7 @@ export function registerAgentSessionActions(): void {
 					await Promise.all(Array.from({ length: Math.min(3, targets.length) }, async () => {
 						for (const id of pending) {
 							try {
-								undos.push(await sessions.archiveSession(id));
+								undos.push(await runSessionAction(plan, id, result.checkboxChecked, () => sessions.archiveSession(id)));
 							} catch (error) {
 								failures.push(error);
 							} finally {
@@ -408,6 +425,7 @@ export function registerAgentSessionActions(): void {
 		constructor() { super({ id: 'agentSession.delete', title: localize2('chatSession.delete', 'Chat: Delete Archived Session'), f1: true }); }
 
 		override async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
+			const artifacts = accessor.getOptional(ISessionArtifactLifecycle);
 			const sessions = accessor.get(IAgentSessionActionsService);
 			if (sessions.discardDraft(argument)) return;
 			const dialogs = accessor.get(IDialogService);
@@ -442,19 +460,20 @@ export function registerAgentSessionActions(): void {
 			if (!id) return;
 			const session = sessions.sessions.find(candidate => candidate.sessionId === id);
 			if (!session) throw new Error(localize('chatSession.archived.missing', 'Archived session is unavailable: {0}', id));
+			const plan = await artifacts?.prepare([session.sessionId], 'delete');
 			await confirmSessionDeletion(dialogs, session.title,
 				localize('chatSession.delete.detail', 'This removes the session and its history and cannot be undone. Any resumed work in this session will be stopped. Other sessions and unsent drafts are kept.'),
-				() => sessions.deleteSession(session.sessionId));
+				checked => runSessionAction(plan, session.sessionId, checked, () => sessions.deleteSession(session.sessionId)), plan);
 		}
 	});
 }
 
-export async function confirmSessionDeletion(dialogs: IDialogService, title: string, detail: string, remove: () => Promise<void>): Promise<void> {
+export async function confirmSessionDeletion(dialogs: IDialogService, title: string, detail: string, remove: (checked?: boolean) => Promise<void>, plan?: ISessionArtifactPlan): Promise<void> {
 	const confirmation = await dialogs.confirm({
 		message: localize('chatSession.delete.confirm', 'Permanently delete {0}?', title),
-		detail,
+		...sessionArtifactConfirmation(plan, detail),
 		primaryButton: localize('chatSession.delete.button', 'Delete permanently'),
 		destructive: true,
 	});
-	if (confirmation.confirmed) await remove();
+	if (confirmation.confirmed) await remove(confirmation.checkboxChecked);
 }

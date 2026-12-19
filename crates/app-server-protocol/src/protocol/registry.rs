@@ -105,6 +105,10 @@ use crate::protocol::artifact_catalog::ArtifactCatalogRegisterParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::artifact_catalog::ArtifactCatalogRegisterResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::artifact_catalog::ArtifactCatalogRemoveDocumentParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::artifact_catalog::ArtifactCatalogRemoveDocumentResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::artifact_catalog::ArtifactRegistrationDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::artifact_catalog::ArtifactResourceDto;
@@ -5635,6 +5639,7 @@ client_methods! {
     BackupDiscard => "backup/discard" { params: BackupDiscardParams, response: (), serialization: None, },
     // The owning SQLite transaction serializes registration across connections and processes.
     ArtifactCatalogRegister => "artifactCatalog/register" { params: ArtifactCatalogRegisterParams, response: ArtifactCatalogRegisterResult, serialization: None, },
+    ArtifactCatalogRemoveDocument => "artifactCatalog/removeDocument" { params: ArtifactCatalogRemoveDocumentParams, response: ArtifactCatalogRemoveDocumentResult, serialization: None, },
     ArtifactCatalogList => "artifactCatalog/list" { params: ArtifactCatalogListParams, response: ArtifactCatalogListResult, serialization: None, },
     FsReadBinaryFile => "fs/readBinaryFile" {
         params: FsReadBinaryFileParams,
@@ -7175,7 +7180,9 @@ typescript_bindings! {
     ArtifactRegistrationDto,
     ArtifactResourceDto,
     ArtifactCatalogRegisterParams,
+    ArtifactCatalogRemoveDocumentParams,
     ArtifactCatalogRegisterResult,
+    ArtifactCatalogRemoveDocumentResult,
     ArtifactCatalogListParams,
     ArtifactCatalogListResult,
     ArtifactCatalogChanged,

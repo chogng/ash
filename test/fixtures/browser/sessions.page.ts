@@ -166,6 +166,12 @@ globalThis.ashWebWorkbenchHost = {
 		artifactCatalog: {
 			onDidChange: generatedChanges.event,
 			list: async () => [...generatedEntries.values()],
+			removeDocument: async (sessionId, id) => {
+				if (generatedEntries.get(id)?.source.sessionId !== sessionId) return false;
+				generatedEntries.delete(id);
+				generatedChanges.fire();
+				return true;
+			},
 			register: async (_clientId, registration) => {
 				const existing = generatedEntries.get(registration.id);
 				if (existing) return existing;

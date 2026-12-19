@@ -69,6 +69,6 @@ async function prepareArtifact(accessor: ServicesAccessor, kind: ChatCreationKin
 	const provider = drafts.get(kind);
 	if (!provider) throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.'));
 	const resource = existing ?? await provider.create(accessor);
-	if (!existing) await saveArtifactSessionBinding(storage, { resource, kind, sessionId, threadId });
+	if (!existing) await saveArtifactSessionBinding(storage, { resource, kind, sessionId, threadId, owner: 'chat' });
 	return () => provider.open(commands, resource, title);
 }

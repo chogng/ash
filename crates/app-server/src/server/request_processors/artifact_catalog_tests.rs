@@ -51,6 +51,9 @@ fn artifact_catalog_processor_enforces_product_host_and_unavailable_errors() {
         ] {
             for error in [
                 processor
+                    .remove_document(authority, &json!({}), &updates)
+                    .unwrap_err(),
+                processor
                     .register(authority, &registration(), &updates)
                     .unwrap_err(),
                 processor
@@ -377,9 +380,24 @@ fn document_publication_recovers_after_its_source_session_is_deleted() {
     assert!(history.pending_turn_completions(0).unwrap().is_empty());
     let published = store.list(NATIVE_ARTIFACT_CLIENT, &[]).unwrap();
     assert_eq!(published.len(), 2);
-    for file in published {
+    for file in &published {
         assert!(directory.join(format!("{}.docx", file.file.id)).is_file());
     }
+    let id = &published[0].file.id;
+    let removed = server
+        .artifact_catalog_processor
+        .remove_document(
+            ConnectionAuthority::ProductHost,
+            &json!({"sessionId": "docs", "id": id}),
+            &server.updates,
+        )
+        .unwrap();
+    assert_eq!(removed, json!({"removed": true}));
+    assert!(!directory.join(format!("{id}.docx")).exists());
+    assert_eq!(
+        store.list(NATIVE_ARTIFACT_CLIENT, &[]).unwrap(),
+        published[1..]
+    );
     drop(server);
 }
 

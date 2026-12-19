@@ -57,6 +57,7 @@ class Fixture extends Disposable {
 	readonly catalog: IArtifactCatalog = {
 		onDidChange: Event.None,
 		list: async (clientId, accountIds) => { this.scopes.push(clientId); return [...this.entries.values()].filter(file => file.source.accountId === null || accountIds.includes(file.source.accountId)); },
+		removeDocument: async (_sessionId, id) => this.entries.delete(id),
 		register: async (clientId, file) => {
 			this.registrations++;
 			if (this.offline) throw new Error('Connection closed');

@@ -39,7 +39,7 @@ import { type ISession, type IUntitledChatSession, getChatSessionArtifacts, chat
 import { resolveChatContextAttachment, type ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import { URI } from '../../../base/common/uri.js';
-import { EXTERNAL_DOCUMENT_SCHEME, saveArtifactSessionBinding } from '../../common/artifactSessionBinding.js';
+import { EXTERNAL_DOCUMENT_SCHEME, isCodeArtifactThread, saveArtifactSessionBinding } from '../../common/artifactSessionBinding.js';
 import { SessionArtifactType, type ISessionArtifact } from '../../../platform/agentHost/common/sessionArtifacts.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { getChatCreationContext } from '../../common/chatCreation.js';
@@ -679,6 +679,7 @@ for (const kind of ['chat', 'code'] as const) {
 	test(`${kind} publishes only after first request acceptance and retains a cancelled draft`, async () => {
 		const f = creationDraftFixture();
 		using resources = f.resources;
+		IsSessionsWindowContext.bindTo(f.contextKeys).set(true);
 		f.model.dispose();
 		const selection = { kind: 'untitled' as const, session: { ...f.draft, kind, workspace: { type: 'local' as const, root: '/workspace' } } };
 		const model = kind === 'chat' ? f.open(selection)
@@ -712,11 +713,13 @@ for (const kind of ['chat', 'code'] as const) {
 		};
 		const sending = model.send('Keep this draft');
 		await accepting.p;
+		assert.equal(isCodeArtifactThread(f.storage, f.session.sessionId, 'A'), false);
 		assert.equal(model.untitledSessionId, f.draft.untitledSessionId);
 		assert.equal(f.sessions.materializedSessions.get().size, 0);
 		await accept.complete();
 		await sending;
 		assert.equal(model.sessionId, f.session.sessionId);
+		assert.equal(isCodeArtifactThread(f.storage, f.session.sessionId, 'A'), kind === 'code');
 		assert.equal(f.sessions.untitledSessions.length, 0);
 		assert.equal(f.starts.length, 1);
 	});

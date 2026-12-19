@@ -72,8 +72,22 @@ pub struct ArtifactCatalogListResult {
     pub files: Vec<ArtifactResourceDto>,
 }
 
+/// Delete a specific native publication. No client-supplied path is accepted.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactCatalogRemoveDocumentParams {
+    pub session_id: String,
+    pub id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactCatalogRemoveDocumentResult {
+    pub removed: bool,
+}
+
 /// Invalidation only: subscribe before listing, and reread this namespace when
-/// notified. Broadcast to initialized ProductHost connections after insertion.
+/// notified. Broadcast to initialized ProductHost connections after changes.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtifactCatalogChanged {

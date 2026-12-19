@@ -25,7 +25,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { URI } from '../../../../../base/common/uri.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import { IDialogService, type IConfirmationDialogResult } from '../../../../../platform/dialogs/common/dialogs.js';
-import { IAgentSessionActionsService, IAgentSessionsService } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
+import { IAgentSessionActionsService, IAgentSessionsService, ISessionArtifactLifecycle } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IQuickInputService, type IQuickPick, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -662,3 +662,39 @@ test('cancelling unsent-item organization leaves its identity and draft untouche
 	assert.deepEqual(current.provider.created, []);
 	assert.equal(current.sessions.activeUntitledSession, draft);
 });
+
+for (const operation of ['archive', 'delete'] as const) {
+	test(`Session artifact ${operation} applies the checkbox only to the confirmed target`, async () => {
+		using current = await fixture('archive');
+		const actions: string[] = [];
+		let confirmed = false;
+		current.services.registerInstance(ISessionArtifactLifecycle, {
+			prepare: async (ids, action) => {
+				assert.deepEqual(ids, ['first']);
+				assert.equal(action, operation);
+				return {
+					checkbox: { label: 'Also remove artifacts', checked: false },
+					detail: 'Shared files are kept.',
+					run: async (id, checked, run) => {
+						const result = await run();
+						actions.push(id + ':' + checked);
+						return result;
+					},
+				};
+			},
+		});
+		current.services.registerInstance(IDialogService, {
+			confirm: async (options: { checkbox?: { label: string; checked: boolean; }; detail: string; }) => {
+				assert.deepEqual(options.checkbox, { label: 'Also remove artifacts', checked: false });
+				assert.match(options.detail, /Shared files are kept/u);
+				return { confirmed, checkboxChecked: true };
+			},
+		} as unknown as IDialogService);
+		const command = 'agentSession.' + operation;
+		await current.commands.executeCommand(command, 'first');
+		assert.deepEqual(actions, []);
+		confirmed = true;
+		await current.commands.executeCommand(command, 'first');
+		assert.deepEqual(actions, ['first:true']);
+	});
+}

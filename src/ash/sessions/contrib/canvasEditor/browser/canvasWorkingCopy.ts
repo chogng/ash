@@ -46,6 +46,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public get savedResource(): URI | undefined {
 		return (this.file?.resource ?? this.artifact?.resource)?.joinPathSegment('manifest.json');
 	}
+	public get savedRevision(): string | undefined { return this.file?.revision; }
 	public get workspaceKey(): string | undefined { return this.artifact && `canvas:${this.artifact.id}`; }
 	public get artifactKind(): CanvasKind | undefined { return this.artifact?.kind; }
 	/** Motion documents share the Design workspace, but have their own properties. */

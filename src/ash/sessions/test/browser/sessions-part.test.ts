@@ -266,7 +266,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		saveReasoningEffort: async () => { },
 		async listModelCatalog() { return []; },
 		async listModelProviders() { return []; },
-		async readProviderSubscriptionQuota() { return []; },
+		async readProviderSubscriptionQuota() { return { plan: null, membershipStatus: null, monthly: null, renewal: null, limits: [] }; },
 		async setProviderSubscriptionReuse() { },
 		setModelPreferences: async () => { },
 		readApprovalReviewModel: async () => ({ type: 'automatic' }),

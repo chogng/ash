@@ -11,9 +11,9 @@ import { creationIcons } from '../../artifact/browser/artifactKindPresentation.j
 import { boundArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
 import { getArtifactWorkspace } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import { ArtifactEditor } from '../../artifact/browser/artifactEditor.js';
+import { activeCanvasKey } from '../../artifact/browser/artifactStorage.js';
 import { activeModeKey } from '../../artifact/browser/artifactWorkspaceOpener.js';
 
-export const activeCanvasKey = 'sessions.artifacts.activeCanvas';
 export const restoreCanvasCommand = 'sessions.restore.artifactsCanvas';
 
 export function openCanvasDocument(accessor: ServicesAccessor, source: ArtifactWorkspaceId | CanvasWorkingCopy, options?: IAgentWindowEntryOpenOptions): Promise<void> {
