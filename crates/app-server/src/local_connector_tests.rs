@@ -29,6 +29,8 @@ use super::local_call;
 use super::plugin_request;
 
 const CONNECTOR_ID: &str = "acme/revocation:connector:account";
+const FIXTURE_TOKEN: &str = "fixture-token";
+const READ_LOG: &str = "mcp-reads";
 const RESOURCE_URI: &str = "fixture://connector/record";
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -38,7 +40,6 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
     let source = tempfile::tempdir().unwrap();
-    let reads = profile.path().join("mcp-reads");
     let runtime = Arc::new(LocalProfileRuntime::open(profile.path()).unwrap());
     let plugins = &runtime.plugin_authority;
     let package = plugins
@@ -62,6 +63,10 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
             .apply(plugin_request(plugins, command_id, command))
             .unwrap();
     }
+    // Both sandboxed servers share the installed plugin's writable data directory.
+    let reads = plugins.snapshot().activation().packages()[0]
+        .data_root()
+        .join(READ_LOG);
     let open = |dir: &Path| {
         let server = open_app_server(
             AppServerOptions::new(profile.path())
@@ -103,7 +108,7 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
             "params":{
                 "commandId":"connect-fixture", "expectedGeneration":listed["result"]["generation"],
                 "connectorId":CONNECTOR_ID, "connectionGeneration":1, "accountId":"fixture",
-                "accountDisplayName":"Fixture", "apiToken":format!("fixture:{}", reads.display())
+                "accountDisplayName":"Fixture", "apiToken":FIXTURE_TOKEN
             }
         }),
     );
@@ -302,7 +307,8 @@ fn stdio_connector_fixture() {
     let Ok(token) = std::env::var("ASH_REVOCATION_FIXTURE_TOKEN") else {
         return;
     };
-    let reads = token.strip_prefix("fixture:").unwrap();
+    assert_eq!(token, FIXTURE_TOKEN);
+    let reads = Path::new(&std::env::var_os("PLUGIN_DATA").unwrap()).join(READ_LOG);
     let mut stdout = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
@@ -322,7 +328,7 @@ fn stdio_connector_fixture() {
                 let mut log = fs::OpenOptions::new()
                     .create(true)
                     .append(true)
-                    .open(reads)
+                    .open(&reads)
                     .unwrap();
                 writeln!(log, "read").unwrap();
                 json!({"contents":[{
