@@ -143,11 +143,8 @@ fn queue_uses_session_approval_defaults_and_replays_the_accepted_mode() {
     let response = call(&server, &mut connection, update(2, 0, "auto"));
     assert!(response.get("error").is_none(), "{response}");
     let mut accepted = Vec::new();
-    for (id, kind, expected) in [(3, Some("chat"), "manual"), (5, None, "auto")] {
-        let mut create = json!({"commandId":format!("create-{id}"),"title":"Queue route","access":"workspace", "executionTarget":null});
-        if let Some(kind) = kind {
-            create["kind"] = json!(kind);
-        }
+    for (id, access, expected) in [(3, "profile", "manual"), (5, "workspace", "auto")] {
+        let create = json!({"commandId":format!("create-{id}"),"title":"Queue route","access":access,"executionTarget":null});
         let created = call(
             &server,
             &mut connection,
@@ -155,6 +152,7 @@ fn queue_uses_session_approval_defaults_and_replays_the_accepted_mode() {
         );
         let session = &created["result"]["session"]["sessionId"];
         assert!(session.is_string(), "{created}");
+        assert_eq!(created["result"]["session"]["access"], access);
         let request = json!({"jsonrpc":"2.0","id":id+1,"method":"queue/enqueue","params":{
             "commandId":format!("enqueue-{id}"),"sessionId":session,"threadId":session,
             "input":[{"type":"text","text":"queued route"}]
