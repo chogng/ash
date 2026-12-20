@@ -3517,6 +3517,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	});
 	services.registerInstance(IHostService, {
 		focus: async () => { },
+		setWindowDimmed: async () => { },
 		getWindows: async () => [],
 		reload: async () => {
 			throw new Error('Unexpected reload in this fixture');

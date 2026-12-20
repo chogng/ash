@@ -61,6 +61,7 @@ import {
 	userThemeId,
 } from '../../../services/themes/common/colorThemeData.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IHostService } from '../../../services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dialog.js';
 import { IWorkbenchThemeService } from '../../../services/themes/common/workbenchThemeService.js';
 import { IFileTextModelService } from '../../../services/textmodelResolver/common/textModelResourceService.js';
@@ -204,6 +205,7 @@ export class ThemeEditor extends EditorPane {
 		@IExtensionService private readonly extensions: IExtensionService,
 		@IExtensionResourceLoaderService private readonly extensionResources: IExtensionResourceLoaderService,
 		@IWorkbenchLayoutService private readonly workbenchLayout: IWorkbenchLayoutService,
+		@IHostService private readonly hostService: IHostService,
 	) {
 		super(ThemeEditorId, themeService, storageService);
 		this._register(toDisposable(() => this.clearInput()));
@@ -695,7 +697,7 @@ export class ThemeEditor extends EditorPane {
 							},
 						},
 					],
-				}),
+				}, this.hostService),
 			),
 		);
 		lifetime.add(

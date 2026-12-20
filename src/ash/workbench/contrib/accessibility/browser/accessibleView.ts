@@ -1,4 +1,5 @@
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IHostService } from '../../../services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dialog.js';
 import './media/accessibleView.css';
 import { addDisposableListener, h, getActiveDocument, getActiveElement } from '../../../../base/browser/dom.js';
@@ -148,7 +149,7 @@ export class AccessibleViewService extends Disposable implements IAccessibleView
 				},
 				extraClasses: ['ash-accessible-view-dialog'],
 				cancelId: 0,
-			})));
+			}, this.accessor.getOptional(IHostService))));
 			if (previous || next) {
 				lifetime.add(addDisposableListener(bodyContent, 'keydown', event => {
 					if (event.defaultPrevented || event.isComposing || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -243,7 +244,7 @@ export class AccessibleViewService extends Disposable implements IAccessibleView
 				renderBody: body => body.append(content),
 				extraClasses: ['ash-accessible-view-dialog'],
 				cancelId: 0,
-			})));
+			}, this.accessor.getOptional(IHostService))));
 			this.help.value = lifetime;
 			this.contextKeys.bufferChangeEvents(() => {
 				helpShown.set(true);

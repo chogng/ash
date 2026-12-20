@@ -17,6 +17,8 @@ export interface IHostService {
 	readonly onDidChangeFocus: Event<boolean>;
 	/** Gives keyboard focus to the Workbench controls in the requested window. */
 	focus(targetWindow: Window): Promise<void>;
+	/** Dims or restores the window controls overlay for modal and dimmed backdrops. */
+	setWindowDimmed(targetWindow: Window, dimmed: boolean): Promise<void>;
 	openWindow(options?: IOpenEmptyWindowOptions): Promise<void>;
 	openWindow(toOpen: readonly IWindowOpenable[], options?: IOpenWindowOptions): Promise<void>;
 	/** Publish the active UI catalog to the host's native menus. */

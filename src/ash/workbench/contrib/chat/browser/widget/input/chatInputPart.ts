@@ -20,6 +20,7 @@ import { setupLabelHover } from '../../../../../../base/browser/ui/hover/hoverDe
 import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../../../base/browser/ui/dialog/dialog.js';
 import { defaultInputBoxStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
+import { IHostService } from '../../../../../services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../../../browser/parts/dialogs/dialog.js';
 import { LocalChatSessionUri } from '../../../common/model/chatUri.js';
 import { markLocalAttachment, restoreChatVariableEntry } from '../../../common/attachments/chatVariableEntries.js';
@@ -2913,7 +2914,7 @@ export class ChatQueueEditor extends Disposable {
 		const dialog = this._register(new Dialog(this.widget.domNode, localize('chat.queue.editTitle', 'Edit queued message'), undefined, createWorkbenchDialogOptions({
 			disableDefaultAction: true,
 			renderBody: container => container.append(content),
-		})));
+		}, this.instantiation.getOptional(IHostService))));
 		let saved = false;
 		let hidden = false;
 		let pending: Promise<void> | undefined;

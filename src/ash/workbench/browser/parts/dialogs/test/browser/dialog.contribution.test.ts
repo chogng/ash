@@ -21,6 +21,7 @@ import {
 	IDialogsModel,
 	IWorkbenchDialogHandler,
 } from '../../../../../../workbench/common/dialogs.js';
+import { updateWindowDimmingOverlay } from '../../dialog.js';
 import { DialogHandlerContribution } from '../../dialog.web.contribution.js';
 import {
 	WorkbenchContributionsRegistry,
@@ -846,4 +847,72 @@ suite('dialog browser component', () => {
 		await dialog.getByRole('button', { name: 'OK' }).click();
 		await expect(dialog).toHaveCount(0);
 	});
+
+	test('workbench dialogs dim window controls for modal, non-modal, and stacked overlays', async function () {
+		const { page } = browserTests;
+
+		await page.goto('/dialog.html');
+		await page.evaluate(() => window.ashDialogIntegration.showChoice(true));
+		const choice = page.getByRole('dialog', { name: 'Choose action' });
+		await expect(choice).toBeVisible();
+		await expect.poll(() => page.evaluate(() => window.ashDialogIntegration.windowDimmed)).toEqual([true]);
+		await choice.getByRole('button', { name: 'Cancel' }).click();
+		await expect(choice).toHaveCount(0);
+		await expect.poll(() => page.evaluate(() => window.ashDialogIntegration.windowDimmed)).toEqual([true, false]);
+
+		await page.evaluate(() => {
+			window.ashDialogIntegration.windowDimmed = [];
+			window.ashDialogIntegration.showForm(false);
+		});
+		const form = page.getByRole('dialog', { name: 'Edit' });
+		await expect(form).toBeVisible();
+		await expect.poll(() => page.evaluate(() => window.ashDialogIntegration.windowDimmed)).toEqual([true]);
+		await form.getByRole('button', { name: 'Cancel' }).click();
+		await expect(form).toHaveCount(0);
+		await expect.poll(() => page.evaluate(() => window.ashDialogIntegration.windowDimmed)).toEqual([true, false]);
+
+		await page.evaluate(() => {
+			window.ashDialogIntegration.windowDimmed = [];
+			window.ashDialogIntegration.showNested();
+		});
+		const parent = page.getByRole('dialog', { name: 'Parent dialog' });
+		await expect(parent).toBeVisible();
+		await expect.poll(() => page.evaluate(() => window.ashDialogIntegration.windowDimmed)).toEqual([true]);
+		await parent.getByRole('button', { name: 'Open child' }).click();
+		const child = page.getByRole('dialog', { name: 'Child dialog' });
+		await expect(child).toBeVisible();
+		await child.getByRole('button', { name: 'First' }).click();
+		await expect(child).toHaveCount(0);
+		await expect(parent).toBeVisible();
+		expect(await page.evaluate(() => window.ashDialogIntegration.windowDimmed)).toEqual([true]);
+		await parent.getByRole('button', { name: 'OK' }).click();
+		await expect(parent).toHaveCount(0);
+		await expect.poll(() => page.evaluate(() => window.ashDialogIntegration.windowDimmed)).toEqual([true, false]);
+	});
+});
+
+test('updateWindowDimmingOverlay tracks stacked overlays per window', () => {
+	const calls: Array<{ readonly window: Window; readonly dimmed: boolean; }> = [];
+	const host = {
+		setWindowDimmed: async (targetWindow: Window, dimmed: boolean) => {
+			calls.push({ window: targetWindow, dimmed });
+		},
+	};
+	const first = {} as Window;
+	const second = {} as Window;
+
+	updateWindowDimmingOverlay(host, first, true);
+	updateWindowDimmingOverlay(host, first, true);
+	updateWindowDimmingOverlay(host, second, true);
+	updateWindowDimmingOverlay(host, first, false);
+	updateWindowDimmingOverlay(host, second, false);
+	updateWindowDimmingOverlay(host, first, false);
+	updateWindowDimmingOverlay(host, first, false);
+
+	assert.deepEqual(calls, [
+		{ window: first, dimmed: true },
+		{ window: second, dimmed: true },
+		{ window: second, dimmed: false },
+		{ window: first, dimmed: false },
+	]);
 });

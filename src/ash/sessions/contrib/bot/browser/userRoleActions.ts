@@ -6,6 +6,7 @@ import type { AgentRoleDefinition } from '../../../../platform/agentHost/common/
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IBotsViewState, type BotsViewState, userBotId } from './botsViewState.js';
 import { registerBotItemAction, type IBotItemActionContext } from './botActions.js';
@@ -16,6 +17,7 @@ class UserBotManagement {
 		@IBotsViewState private readonly bots: BotsViewState,
 		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
 		@IDialogService private readonly dialogs: IDialogService,
+		@IHostService private readonly hostService: IHostService,
 	) { }
 
 	async remove(role: AgentRoleDefinition, { bot, isCurrent, restoreFocus }: IBotItemActionContext): Promise<void> {
@@ -82,7 +84,7 @@ class UserBotManagement {
 				}
 				throw error;
 			}
-		}, role, role && this.bots.readAvatar(userBotId(role.name, scope.providerId)));
+		}, role, role && this.bots.readAvatar(userBotId(role.name, scope.providerId)), this.hostService);
 		if (!isCurrent()) return;
 		restoreFocus();
 		if (!name) return;

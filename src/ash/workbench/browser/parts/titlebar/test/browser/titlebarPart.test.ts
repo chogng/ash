@@ -249,6 +249,16 @@ test('title service shares the resolved title with its registered part and relea
 	popupInput = { resource: URI.file('/renamed.ts') };
 	popupChanged.fire();
 	assert.equal(compactTitle.textContent, '🔴 feature — renamed.ts — Ash Code');
+	// jsdom does not lay out the caption. Simulate a resize that clips it.
+	let availableWidth = 240;
+	Object.defineProperties(compactTitle, {
+		clientWidth: { get: () => availableWidth },
+		scrollWidth: { value: 240 },
+	});
+	compactTitle.dispatchEvent(new popup.window.Event('pointerenter'));
+	assert.equal(compactTitle.hasAttribute('title'), false);
+	availableWidth = 120;
+	compactTitle.dispatchEvent(new popup.window.Event('pointerenter'));
 	assert.equal(compactTitle.title, popup.window.document.title);
 	assert.equal(shared.windowTitle.value, '🔴 feature — draft.ts — Ash Code');
 	popupTitleControl = popup.window.document.createElement('button');
@@ -272,6 +282,7 @@ test('title service shares the resolved title with its registered part and relea
 	const focusChanged = resources.add(new Emitter<boolean>());
 	services.registerInstance(IHostService, {
 		focus: async () => { },
+		setWindowDimmed: async () => { },
 		getWindows: async () => [],
 		reload: async () => { throw new Error('Unexpected reload in this fixture'); },
 		get hasFocus() { return focused; },

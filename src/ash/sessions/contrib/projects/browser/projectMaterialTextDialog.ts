@@ -7,6 +7,7 @@ import { ILanguageService } from '../../../../editor/common/languages/language.j
 import { IModelService } from '../../../../editor/common/services/model.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createWorkbenchDialogOptions, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ProjectTextInput } from './projectTextInput.js';
 import { createProjectFormDialog } from './projectFormDialog.js';
@@ -30,7 +31,7 @@ export class ProjectMaterialTextDialog {
 			disableDefaultAction: true,
 			closeOnBackdropClick: true,
 			renderBody: body => body.append(message, host),
-		})));
+		}, this.instantiation.getOptional(IHostService))));
 		const closed = dialog.show();
 		void read(controller.signal).then(text => {
 			// A cached file read can finish after its preview has been closed.
@@ -82,7 +83,7 @@ export class ProjectMaterialTextDialog {
 			extraClasses: ['ash-project-text-dialog'],
 			primaryButton: localize('projects.addContent', 'Add Content'),
 			shouldConfirmDiscard: () => !!(title.value || content.value),
-		}));
+		}, this.instantiation.getOptional(IHostService)));
 		const submit = dialog.getButton(FormDialogButton.Submit);
 		let tooLong = false;
 		const updateSubmit = () => {

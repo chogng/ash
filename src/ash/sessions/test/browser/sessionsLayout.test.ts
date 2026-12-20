@@ -2699,6 +2699,15 @@ suite('sessions browser component', () => {
 			expect(returnBounds.x).toBe(categoryBounds.x);
 			expect(returnBounds.width).toBe(categoryBounds.width);
 			expect(returnBounds.height).toBe(categoryBounds.height);
+			const macElectron = await page.locator('.ash-workbench').evaluate(
+				element => element.getAttribute('data-runtime') === 'electron' && element.getAttribute('data-os') === 'mac',
+			);
+			const settingsHeaderBounds = (await editorHeader.boundingBox())!;
+			expect(settingsHeaderBounds.y).toBe(0);
+			if (!macElectron) {
+				expect(returnBounds.y).toBeGreaterThanOrEqual(0);
+				expect(returnBounds.y + returnBounds.height).toBeLessThanOrEqual(settingsHeaderBounds.height);
+			}
 			await general.hover();
 			const rowHover = await general.evaluate(element => getComputedStyle(element).backgroundColor);
 			expect(rowHover).not.toBe('rgba(0, 0, 0, 0)');
@@ -2723,6 +2732,26 @@ suite('sessions browser component', () => {
 			await expect(layout).toHaveCSS('font-size', '15px');
 			const textStart = (await title.boundingBox())!.x;
 			expect(await layout.evaluate(element => element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft))).toBeCloseTo(textStart, 0);
+			const scrolledTitle = editorHeader.locator('.ash-sessions-settings-scrolled-title');
+			const pageViewport = settings.locator('.ash-sessions-settings-page-scrollable > .ash-scrollbar-viewport');
+			await expect(scrolledTitle).toHaveCount(0);
+			await pageViewport.evaluate(element => {
+				element.scrollTop = 160;
+				element.dispatchEvent(new Event('scroll'));
+			});
+			await expect(scrolledTitle).toBeVisible();
+			await expect(scrolledTitle).toHaveText('Appearance');
+			await expect(scrolledTitle).toHaveAttribute('aria-hidden', 'true');
+			await expect(editorHeader.locator('.ash-sessions-settings-toolbar')).toHaveCSS('border-bottom-width', '1px');
+			await expect(editorHeader.getByRole('button')).toHaveCount(0);
+			expect(await scrolledTitle.locator('.ash-sessions-settings-scrolled-title-text').evaluate(
+				element => element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft),
+			)).toBeCloseTo(textStart, 0);
+			await pageViewport.evaluate(element => {
+				element.scrollTop = 0;
+				element.dispatchEvent(new Event('scroll'));
+			});
+			await expect(scrolledTitle).toHaveCount(0);
 			const content = settings.locator('.ash-sessions-settings-page-content');
 			expect((await layout.boundingBox())!.y).toBeCloseTo((await content.boundingBox())!.y + 12, 0);
 			await expect(settings.locator('.ash-setting-item-actions')).toHaveCount(0);
@@ -3109,8 +3138,14 @@ suite('sessions browser component', () => {
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeFocused();
 			await expect(sidebar).toHaveAttribute('data-active-composite', 'sessions.settings.navigation');
-			await expect.poll(() => sidebar.boundingBox()).toEqual({ ...sidebarBounds, x: 0 });
+			await expect.poll(() => sidebar.boundingBox()).toEqual({
+				x: 0,
+				y: 0,
+				width: sidebarBounds!.width,
+				height: sidebarBounds!.y + sidebarBounds!.height,
+			});
 			await expect(modeControl).toBeHidden();
+			await expect(page.locator('.ash-sessions-titlebar').getByRole('menuitem', { name: 'Application menu', exact: true })).toHaveCount(0);
 			await expect(conversation).toBeHidden();
 			await expect(editor.getByRole('region', { name: 'Settings', exact: true })).toBeVisible();
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
@@ -3118,6 +3153,7 @@ suite('sessions browser component', () => {
 			await expect(sidebar).toHaveAttribute('data-active-composite', workspace!);
 			await expect.poll(() => sidebar.boundingBox()).toEqual(sidebarBounds);
 			await expect(modeButton).toBeVisible();
+			await expect(page.locator('.ash-sessions-titlebar').getByRole('menuitem', { name: 'Application menu', exact: true })).toBeVisible();
 			await expect(modeButton).toHaveAttribute('aria-pressed', 'true');
 			await expect(input).toBeFocused();
 			await expect(composerEditor).toContainText(`Unsent ${mode} settings draft`);
@@ -3500,7 +3536,30 @@ suite('sessions browser component', () => {
 		await expect(chatActions).toHaveAttribute('aria-expanded', 'false');
 		const titlebarActions = titlebar.getByRole('toolbar', { name: 'Title bar left actions', exact: true });
 		await expect(titlebarActions).toBeVisible();
-		await expect(titlebarActions.getByRole('menuitem', { name: 'Application menu', exact: true })).toBeVisible();
+		const applicationMenuButton = titlebarActions.getByRole('menuitem', { name: 'Application menu', exact: true });
+		await expect(applicationMenuButton).toBeVisible();
+		await applicationMenuButton.click();
+		const appMenu = page.locator('.ash-sessions-window .ash-context-view-menu:not([hidden]) > .ash-menu[aria-label="Application menu"]');
+		await expect(appMenu).toBeVisible();
+		await expect(appMenu).toHaveClass(/ash-menu-indicators-trailing/);
+		await expect(appMenu.locator('xpath=..')).toHaveCSS('border-radius', '14px');
+		const fileItem = appMenu.getByRole('menuitem', { name: 'File', exact: true });
+		await expect(fileItem).toHaveCSS('border-radius', '8px');
+		await fileItem.click();
+		const fileSubmenu = page.locator('.ash-sessions-window .ash-context-view-menu:not([hidden]) > .ash-menu[aria-label="File"]');
+		await expect(fileSubmenu).toBeVisible();
+		await expect(fileSubmenu).toHaveClass(/ash-menu-indicators-trailing/);
+		await expect(fileSubmenu.locator('xpath=..')).toHaveCSS('border-radius', '14px');
+		const appMenuBox = (await appMenu.locator('xpath=..').boundingBox())!;
+		const fileSubmenuBox = (await fileSubmenu.locator('xpath=..').boundingBox())!;
+		const fileRowBox = (await fileItem.boundingBox())!;
+		const firstSubmenuRowBox = (await fileSubmenu.locator(':scope > .ash-action-view-item > .ash-button').first().boundingBox())!;
+		expect(fileSubmenuBox.x).toBeGreaterThanOrEqual(appMenuBox.x + appMenuBox.width - 0.5);
+		expect(Math.abs(firstSubmenuRowBox.y - fileRowBox.y)).toBeLessThanOrEqual(1);
+		expect(await fileItem.evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape');
+		await expect(appMenu).toHaveCount(0);
 		const titlebarButtons = titlebarActions.locator('button');
 		const expectedTitlebarActions = ['Application menu', 'Hide sidebar', 'Back', 'Forward'];
 		await expect(titlebarButtons).toHaveCount(expectedTitlebarActions.length);

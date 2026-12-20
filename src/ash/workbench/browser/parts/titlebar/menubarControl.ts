@@ -1,5 +1,5 @@
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { defaultButtonStyles, defaultMenuStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultKeybindingLabelStyles, defaultMenuStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './media/menubarControl.css';
 import { getActiveElement } from '../../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
@@ -14,6 +14,7 @@ import { type IMenu, IMenuService, MenuId } from '../../../../platform/actions/c
 import { localize, ILocalizationService } from '../../../services/localization/common/localizationService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
+import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 
 export interface IMenubarControl extends IDisposable {
@@ -80,6 +81,9 @@ class ApplicationMenuActionViewItem extends ActionViewItem {
 export class BrowserMenubarControl extends Disposable implements IMenubarControl {
 	private readonly menu: IMenu;
 	private readonly toolbar: MenuWorkbenchToolBar;
+	private readonly presentation: 'application-menu' | 'actions-only';
+	private readonly applicationMenuAction: IAction;
+	private applicationMenuHidden = false;
 	private menuItem: ApplicationMenuActionViewItem | undefined;
 	readonly domNode: HTMLElement;
 
@@ -101,7 +105,9 @@ export class BrowserMenubarControl extends Disposable implements IMenubarControl
 		this._register(runner.onDidRun(event => {
 			if (!this.isDisposed && event.error !== undefined) notifications.error(toErrorMessage(event.error));
 		}));
-		const action: IAction = {
+		this.presentation = options.presentation ?? 'application-menu';
+		const contextViewService = instantiationService.getOptional(IContextViewService);
+		const action: IAction = this.applicationMenuAction = {
 			id: 'ash.applicationMenu',
 			get label() { return applicationMenuLabel(); },
 			get tooltip() { return applicationMenuLabel(); },
@@ -113,11 +119,14 @@ export class BrowserMenubarControl extends Disposable implements IMenubarControl
 			ariaLabel: localize(localizationService, { bundle: 'ash.regions', key: 'titleBarLeftActions' }, 'Title bar left actions'),
 			presentation: 'inherit-foreground',
 			highlightToggledItems: false,
-			leadingActions: options.presentation === 'actions-only' ? [] : [action],
+			leadingActions: this.presentation === 'actions-only' ? [] : [action],
 			actionViewItemProvider: candidate => {
 				if (candidate !== action) return undefined;
 				const item = new ApplicationMenuActionViewItem(action, {
 					ariaLabel: applicationMenuLabel(), buttonStyles: defaultButtonStyles,
+					keybindingLabelStyles: defaultKeybindingLabelStyles,
+					contextViewContainer: contextViewService?.container,
+					iconPlacement: contextViewService?.menuIconPlacement,
 					enableMnemonics: true, actionRunner: runner,
 					getKeybinding: candidate => keybindingService.lookupKeybinding(candidate.id),
 					compactMode: { horizontal: HorizontalDirection.Right, vertical: VerticalDirection.Below },
@@ -132,6 +141,14 @@ export class BrowserMenubarControl extends Disposable implements IMenubarControl
 		this.domNode.classList.add('ash-titlebar-left-actions');
 		this._register(this.toolbar.onDidChangeMenuItems(() => this.menuItem?.close()));
 		this._register(this.menu.onDidChange(() => this.menuItem?.refresh()));
+	}
+
+	setApplicationMenuHidden(hidden: boolean): void {
+		if (this.presentation === 'actions-only' || this.applicationMenuHidden === hidden) return;
+		this.applicationMenuHidden = hidden;
+		this.menuItem?.close();
+		if (hidden) this.menuItem = undefined;
+		this.toolbar.setLeadingActions(hidden ? [] : [this.applicationMenuAction]);
 	}
 
 	setTrailingActions(actions: readonly IAction[]): void {

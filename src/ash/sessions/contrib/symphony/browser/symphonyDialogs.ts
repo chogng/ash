@@ -14,6 +14,7 @@ import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.
 import { IGitHubService } from '../../../../platform/github/common/githubService.js';
 import type { SymphonyAutomation, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { SymphonyLabelPicker } from './symphonyLabelPicker.js';
@@ -32,6 +33,7 @@ export class SymphonyDialogs extends Disposable {
 		@IFileDialogService private readonly files: IFileDialogService,
 		@IGitHubService private readonly github: IGitHubService,
 		@ITeamsManagementService private readonly teams: ITeamsManagementService,
+		@IHostService private readonly hostService: IHostService,
 	) { super(); }
 
 	public newProject(host: HTMLElement, create: (id: string, details: SymphonyProjectDetails) => Promise<boolean>): Promise<boolean> {
@@ -463,7 +465,7 @@ export class SymphonyDialogs extends Disposable {
 			primaryButton: content.primary.label,
 			secondaryButton: secondary && { label: secondary.label, run: () => void perform(secondary.run) },
 			shouldConfirmDiscard: () => !saved && content.dirty(),
-		}));
+		}, this.hostService));
 		const primary = dialog.getButton(FormDialogButton.Submit);
 		const dispatch = secondary && dialog.getButton(FormDialogButton.Secondary);
 		const update = () => {

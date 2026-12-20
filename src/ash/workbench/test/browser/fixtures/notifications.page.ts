@@ -89,8 +89,9 @@ services.registerInstance(IStorageService, resources.add(new BrowserStorageServi
 const focusChanges = resources.add(new Emitter<boolean>());
 let focused = true;
 services.registerInstance(IHostService, {
-		focus: async () => { },
-		getWindows: async () => [],
+	focus: async () => { },
+	setWindowDimmed: async () => { },
+	getWindows: async () => [],
 	get hasFocus() { return focused; }, onDidChangeFocus: focusChanges.event,
 	openWindow: async () => { throw new Error('Unexpected window open'); },
 	restart: async () => { throw new Error('Unexpected restart'); }, reload: async () => { throw new Error('Unexpected reload'); }, showToast: async () => ({ supported: false, clicked: false }), getScreenshot: async () => undefined,

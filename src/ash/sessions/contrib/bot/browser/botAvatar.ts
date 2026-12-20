@@ -7,7 +7,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 
 const portraits = [
 	['🦉', localize('sessions.bots.owl', 'Owl')], ['🦊', localize('sessions.bots.fox', 'Fox')],
@@ -34,7 +34,7 @@ export function renderBotAvatar(element: HTMLElement, avatar: string | undefined
 }
 
 /** null resets the preference; undefined leaves it untouched. */
-export async function pickBotAvatar(parent: HTMLElement, token: CancellationToken, selected?: string): Promise<string | null | undefined> {
+export async function pickBotAvatar(parent: HTMLElement, token: CancellationToken, selected?: string, hostService?: WorkbenchDialogHost): Promise<string | null | undefined> {
 	if (token.isCancellationRequested) return undefined;
 	using lifetime = new DisposableStore();
 	const document = parent.ownerDocument;
@@ -55,7 +55,7 @@ export async function pickBotAvatar(parent: HTMLElement, token: CancellationToke
 				label: localize('sessions.bots.chooseImage', 'Choose image…'), onClick: () => file.click()
 			}));
 		},
-	})));
+	}, hostService)));
 	for (const [symbol, label] of portraits) {
 		const choice = lifetime.add(new Button(grid, {
 			...defaultButtonStyles, presentation: 'secondary', label: symbol, ariaLabel: label, title: label,

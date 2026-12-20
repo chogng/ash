@@ -1,3 +1,5 @@
+import { mainWindow } from '../../base/browser/window.js';
+import { NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL } from '../../platform/native/common/nativeHost.js';
 import { IBrowserDownloadService, BrowserDownloadsChannel } from '../../platform/browserView/common/browserDownloads.js';
 import { createDirectoryPermissionRequestService, WorkspaceTrustPrompt } from '../contrib/workspace/browser/workspace.contribution.js';
 import { registerBrowserNetworkHost } from '../../platform/browserView/electron-browser/browserNetworkHost.js';
@@ -112,7 +114,10 @@ export class DesktopMain extends Disposable {
 			const container = document.querySelector<HTMLElement>('#app') ?? document.body;
 			const permissionDialog = this._register(new WorkspaceTrustPrompt(container));
 			const workspaceTrust = createDirectoryPermissionRequestService(container, (request, handler, signal) =>
-				permissionDialog.show(() => readDirectoryPermissionPrompt(request), handler, signal));
+				permissionDialog.show(() => readDirectoryPermissionPrompt(request), handler, signal), {
+				setWindowDimmed: (targetWindow, dimmed) =>
+					targetWindow === mainWindow ? invoke<void>(NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL, dimmed) : Promise.resolve(),
+			});
 			const transcriptionServices = this._register(new InstantiationService());
 			// Browser requests arrive during backend initialization, before the Parts exist.
 			const profileServices = this._register(new InstantiationService());

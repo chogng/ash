@@ -109,7 +109,7 @@ class ScreenCaptureSetupDialog extends Disposable {
 			layout: 'form', cancelId: 0, disableDefaultAction: true,
 			extraClasses: ['ash-screen-capture-setup-dialog'],
 			renderBody: container => container.append(this.body),
-		})));
+		}, this.host)));
 		const handleFocus = (focused: boolean): void => {
 			if (!this.visitedSettings) { return; }
 			if (!focused) { this.leftWindow = true; }

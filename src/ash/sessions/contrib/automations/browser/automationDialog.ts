@@ -27,6 +27,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { localAutomationTimeZone, type AutomationTarget, type IAutomationSchedule } from '../../../../workbench/services/automation/common/automation.js';
 import type { IAutomationProviderDescriptor } from '../../../../workbench/services/automation/common/automationService.js';
 import type { IAutomationDialogResult, IShowAutomationDialogOptions } from '../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import './media/automationDialog.css';
 
@@ -267,7 +268,7 @@ export class AutomationDialog extends Disposable {
 			closeOnBackdropClick: true,
 			shouldConfirmDiscard: () => !sameModel(this.model, this.initialModel) || this.reasoningEffort !== initial?.target?.reasoningEffort
 				|| values().some((value, index) => value !== initialValues[index]),
-		}));
+		}, instantiation.getOptional(IHostService)));
 		this._register(contexts.createScoped(this.dialog.domNode)).createKey('sessionsAutomationDialogFocused', true);
 		this._register(addDisposableListener(this.form, 'submit', event => {
 			event.preventDefault();

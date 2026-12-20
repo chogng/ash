@@ -17,6 +17,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import type { ResolvedKeybindingItem } from '../../../../platform/keybinding/common/resolvedKeybindingItem.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { DefineKeybindingWidget } from '../../../../workbench/contrib/preferences/browser/keybindingWidgets.js';
@@ -327,7 +328,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 						if (save) save.enabled = result.enabled;
 					}));
 				},
-			})));
+			}, this.instantiation.getOptional(IHostService))));
 			const { button } = await dialog.show();
 			return button === 0 ? input?.value : undefined;
 		} finally {

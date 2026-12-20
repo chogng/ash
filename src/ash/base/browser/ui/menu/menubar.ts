@@ -7,8 +7,9 @@ import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '..
 import { Lxicon } from '../../../common/lxicons.js';
 import type { ResolvedKeybinding } from '../../../common/keybindings.js';
 import { Button, type IButtonStyles } from '../button/button.js';
+import type { IKeybindingLabelStyles } from '../keybindinglabel/keybindinglabel.js';
 import { AnchorAlignment, AnchorPosition, ContextView, ContextViewFocusRestore } from '../contextview/contextview.js';
-import { Menu, MENU_MNEMONIC_REGEX, cleanMnemonic, HorizontalDirection, VerticalDirection, type IMenuDirection, type IMenuStyles } from './menu.js';
+import { Menu, MENU_MNEMONIC_REGEX, cleanMnemonic, HorizontalDirection, VerticalDirection, type IMenuDirection, type IMenuOptions, type IMenuStyles } from './menu.js';
 import { localize } from '../../../../nls.js';
 
 export interface IMenuBarOptions {
@@ -23,6 +24,9 @@ export interface IMenuBarOptions {
 	/** Host-specific accessible name and button colors retain the containing surface's identity. */
 	readonly ariaLabel?: string;
 	readonly buttonStyles?: IButtonStyles;
+	readonly keybindingLabelStyles?: IKeybindingLabelStyles;
+	readonly contextViewContainer?: HTMLElement | ShadowRoot;
+	readonly iconPlacement?: IMenuOptions['iconPlacement'];
 }
 
 export interface MenuBarMenu {
@@ -240,10 +244,17 @@ export class MenuBar extends Disposable {
 		button.focus();
 		const lifetime = this.popup.value = new DisposableStore();
 		const root = this.element.getRootNode();
-		const host = root.nodeType === 11 && 'host' in root ? root as ShadowRoot
-			: this.element.closest<HTMLElement>('dialog, [data-color-scheme]') ?? this.container.ownerDocument.body;
+		const host = this.options.contextViewContainer?.ownerDocument === this.container.ownerDocument
+			? this.options.contextViewContainer
+			: root.nodeType === 11 && 'host' in root ? root as ShadowRoot
+				: this.element.closest<HTMLElement>('dialog, [data-color-scheme]') ?? this.container.ownerDocument.body;
 		const view = lifetime.add(new ContextView(host));
 		const menu = lifetime.add(new Menu(view.element, actions, {
+			buttonStyles: this.options.buttonStyles,
+			keybindingLabelStyles: this.options.keybindingLabelStyles,
+			contextViewContainer: host,
+			iconPlacement: this.options.iconPlacement,
+			layer: 10,
 			actionRunner: this.options.actionRunner,
 			getKeyBinding: this.options.getKeybinding,
 			enableMnemonics: this.options.enableMnemonics,
@@ -263,7 +274,7 @@ export class MenuBar extends Disposable {
 			anchor: button.element, content: menu.getContainer(), presentation: 'menu',
 			anchorAlignment: this.options.compactMode?.horizontal === HorizontalDirection.Left ? AnchorAlignment.Right : AnchorAlignment.Left,
 			anchorPosition: this.options.compactMode?.vertical === VerticalDirection.Above ? AnchorPosition.Above : AnchorPosition.Below,
-			gap: 2, focusRestore: ContextViewFocusRestore.Previous,
+			gap: 2, layer: 10, focusRestore: ContextViewFocusRestore.Previous,
 			blockOutsidePointer: true,
 			onOutsidePointerMove: event => {
 				if (event.pointerType === 'touch' || event.buttons !== 0) return;

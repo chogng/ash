@@ -1,5 +1,6 @@
 import { IHostService } from '../../services/host/browser/host.js';
 import { TestHostService } from '../../services/host/test/browser/testHostService.js';
+import { mainWindow } from '../../../base/browser/window.js';
 import { ICommandService } from '../../../platform/commands/common/commands.js';
 import { StandaloneCommandService } from '../../../editor/standalone/browser/standaloneServices.js';
 import { initializeTestLocalization } from '../../services/localization/test/common/localizationTestUtils.js';
@@ -269,4 +270,42 @@ test('window controls follow theme and background changes until disposed', () =>
 	changes.fire(undefined as never);
 	backgroundChanges.fire();
 	assert.equal(themes.length, 3);
+});
+
+test('NativeHostService forwards window dimming only for the main window', async () => {
+	const dimmed: boolean[] = [];
+	const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+	const originalAsh = Object.getOwnPropertyDescriptor(globalThis, 'ash');
+	Object.defineProperty(globalThis, 'window', { configurable: true, value: mainWindow });
+	if (!originalAsh) {
+		Object.defineProperty(globalThis, 'ash', {
+			configurable: true,
+			value: {
+				ipcRenderer: { send() { }, on: () => ({ dispose() { } }), invoke: async () => undefined },
+				ipcMessagePort: { acquire: () => ({ dispose() { } }) },
+				process: { platform: process.platform, arch: process.arch, isBuilt: false },
+				webUtils: { getPathForFile: () => '' },
+			},
+		});
+	}
+	try {
+		const { NativeHostService } = await import('../../services/host/electron-browser/nativeHostService.js');
+		using hostService = new NativeHostService(
+			{ setWindowDimmed: async (value: boolean) => { dimmed.push(value); } } as unknown as INativeHostApi,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+		);
+		await hostService.setWindowDimmed({} as Window, true);
+		await hostService.setWindowDimmed(mainWindow, true);
+		await hostService.setWindowDimmed(mainWindow, false);
+		assert.deepEqual(dimmed, [true, false]);
+	} finally {
+		if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+		else Reflect.deleteProperty(globalThis, 'window');
+		if (originalAsh) Object.defineProperty(globalThis, 'ash', originalAsh);
+		else Reflect.deleteProperty(globalThis, 'ash');
+	}
 });

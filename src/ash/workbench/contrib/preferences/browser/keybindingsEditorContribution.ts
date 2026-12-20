@@ -22,6 +22,7 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IHostService } from '../../../services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dialog.js';
 import { ResourceFilenameContext, ResourceSchemeContext } from '../../../common/contextkeys.js';
 import { IUserDataProfileService } from '../../../services/userDataProfile/common/userDataProfile.js';
@@ -96,7 +97,7 @@ class DefineKeybindingEditorContribution extends Disposable {
 						this.accessibility.status(message);
 					}));
 				},
-			})));
+			}, this.instantiation.getOptional(IHostService))));
 			const { button } = await dialog.show();
 			const keybinding = widget?.value;
 			if (recording.isDisposed || this.editor.getModel() !== model || this.editor.getOption(EditorOption.readOnly) || button !== 0 || !keybinding) {

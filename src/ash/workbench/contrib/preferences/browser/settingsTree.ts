@@ -37,6 +37,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { HelpIcon } from '../../../../base/browser/ui/button/helpIcon.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import { IHostService } from '../../../services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dialog.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { Menu } from '../../../../base/browser/ui/menu/menu.js';
@@ -664,7 +665,7 @@ async function showSettingsFormDialog(instantiation: IInstantiationService, owne
 			shouldConfirmDiscard: () => model.hasChanges,
 			renderBody: body => body.append(content),
 			renderFooter: footer => footer.append(actions),
-		})));
+		}, instantiation.getOptional(IHostService))));
 		const cancel = resources.add(new Button(actions, {
 			...defaultButtonStyles, presentation: 'secondary', label: options.cancelLabel,
 			onClick: () => { void dialog.requestClose(); },

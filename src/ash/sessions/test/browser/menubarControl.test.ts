@@ -13,7 +13,8 @@ import { IMenuService, MenuId, MenusRegistry } from '../../../platform/actions/c
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { CommandsRegistry } from '../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
+import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
+import { BrowserContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { IActionViewItemService } from '../../../platform/actions/browser/actionViewItemService.js';
@@ -121,6 +122,25 @@ test('Sessions and Workbench menus keep product commands separate while sharing 
 		assert.equal(commandRuns, 3);
 		resources.dispose();
 		assert.equal(selections.hasListeners(), false);
+		const windowRoot = browser.window.document.createElement('main');
+		windowRoot.className = 'ash-sessions-window';
+		browser.window.document.body.dataset.colorScheme = 'light';
+		browser.window.document.body.append(windowRoot);
+		using contextViews = new BrowserContextViewService(windowRoot, undefined, 'leading-with-trailing-check');
+		const sessionsServices = services.createChild(new ServiceCollection([IContextViewService, contextViews]));
+		using styledMenubar = sessionsServices.createInstance(BrowserMenubarControl, windowRoot, { applicationMenuId: Menus.MenubarMainMenu, titlebarMenuId: Menus.TitleBarLeftLayout });
+		openFile(styledMenubar);
+		const mountedMenus = [...windowRoot.querySelectorAll<HTMLElement>('.ash-context-view-menu:not([hidden]) > .ash-menu')];
+		assert.equal(mountedMenus.length, 2, 'Root application menu and submenu must mount inside the Agent Window context-view host');
+		assert.ok(mountedMenus.every(menu => menu.classList.contains('ash-menu-indicators-trailing')));
+		styledMenubar.setApplicationMenuHidden(true);
+		assert.equal(styledMenubar.domNode.querySelector('[data-action-id="ash.applicationMenu"]'), null);
+		assert.equal(windowRoot.querySelector('.ash-context-view-menu:not([hidden])'), null);
+		styledMenubar.setApplicationMenuHidden(false);
+		assert.ok(styledMenubar.domNode.querySelector('[data-action-id="ash.applicationMenu"] button'));
+		styledMenubar.dispose();
+		sessionsServices.dispose();
+		windowRoot.remove();
 	} finally {
 		menubar.dispose();
 		browser.window.close();

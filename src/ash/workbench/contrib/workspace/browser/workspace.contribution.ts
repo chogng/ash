@@ -4,6 +4,7 @@ import { raceCancellationError } from '../../../../base/common/async.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { darkColorTheme, lightColorTheme } from '../../../../platform/theme/common/colorTheme.js';
 import { generateColorThemeCSS } from '../../../services/themes/browser/colorThemeCss.js';
+import type { WorkbenchDialogHost } from '../../../browser/parts/dialogs/dialog.js';
 import { BrowserDialogHandler } from '../../../browser/parts/dialogs/dialogHandler.js';
 import { DialogResult, type DialogRequest, type IDialogHandler, type IDialogOutcome } from '../../../../platform/dialogs/common/dialogs.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -78,6 +79,7 @@ export class WorkspaceTrustPrompt extends Disposable {
 export function createDirectoryPermissionRequestService(
 	container: HTMLElement,
 	showPrompt: (request: DirectoryPermissionRequest, handler: IDialogHandler, signal?: AbortSignal) => Promise<IDialogOutcome>,
+	hostService?: WorkbenchDialogHost,
 ): IDirectoryPermissionRequestService {
 	const handler = new BrowserDialogHandler(container, {
 		messageAsTitle: true,
@@ -88,7 +90,7 @@ export function createDirectoryPermissionRequestService(
 			{ sublabel: localize('workspaceTrust.developmentActionDetail', 'Enable commands and workspace integrations') },
 			{ presentation: 'quiet' },
 		],
-	});
+	}, hostService);
 	return {
 		async requestDirectoryPermissions(request, signal) {
 			const outcome = await showPrompt(request, handler, signal);

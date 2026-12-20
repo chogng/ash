@@ -3,6 +3,7 @@ import { trackChatInputPickerFocus } from '../../../../workbench/contrib/chat/br
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import { parseEnvFile } from '../../../../base/common/envfile.js';
 import { isSessionEnvironmentSelection } from '../../../services/sessions/browser/sessionGridState.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { NewEnvironmentDialog } from './newEnvironmentDialog.js';
 import { projectForFolder, readLocalProjects } from './sessionWorkspaceProjects.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
@@ -474,7 +475,7 @@ export class SessionEnvironmentPicker extends Disposable {
 					this.storage.store(key, JSON.stringify({ providerId, environment, projectId: applied.projectId }), StorageScope.PROFILE, StorageTarget.MACHINE);
 				}
 			},
-		}, this.menus);
+		}, this.menus, this.instantiation.getOptional(IHostService));
 		this.newEnvironment.value = dialog;
 		const canUpdate = () => this.newEnvironment.value === dialog && this.isCurrent(draft);
 		void catalog.distros.then(distros => {

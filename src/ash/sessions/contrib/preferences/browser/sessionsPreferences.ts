@@ -528,11 +528,25 @@ export class SessionsPreferences extends Disposable {
 		}));
 		navigationScrollable.element.classList.add('ash-sessions-settings-navigation-scrollable');
 		navigationScrollable.append(navigationContent);
+		const scrolledTitle = h(ownerDocument, 'div', {
+			className: 'ash-sessions-settings-scrolled-title',
+			attributes: { 'aria-hidden': 'true' },
+		});
+		const scrolledTitleText = h(ownerDocument, 'span', {
+			className: 'ash-sessions-settings-scrolled-title-text',
+		});
+		scrolledTitle.append(scrolledTitleText);
+		let pageScrollTop = 0;
 		const pageScrollable = resources.add(new ScrollableElement(page, {
 			direction: 'vertical',
 			vertical: 'auto',
 			tabIndex: -1,
 			wheel: { consume: 'when-scrolling' },
+			onScroll: ({ top }) => {
+				if (pageScrollTop === top) return;
+				pageScrollTop = top;
+				updateScrolledHeader();
+			},
 		}));
 		pageScrollable.element.classList.add('ash-sessions-settings-page-scrollable');
 		pageScrollable.append(pageContent);
@@ -627,6 +641,15 @@ export class SessionsPreferences extends Disposable {
 		};
 		let activeCategory = categoryIndex('general');
 		let editorToolbar: HTMLElement | undefined;
+		const updateScrolledHeader = (): void => {
+			if (!editorToolbar) return;
+			const hasToolbarControls = [...editorToolbar.children].some(child => child !== scrolledTitle && !(child as HTMLElement).hidden);
+			const hasStickySearch = Boolean(pageContent.querySelector('.is-navigation-target .ash-settings-heading-search:not([hidden])'));
+			const show = pageScrollTop > 24 && !hasToolbarControls && !hasStickySearch && Boolean(scrolledTitleText.textContent);
+			if (show && scrolledTitle.parentElement !== editorToolbar) editorToolbar.prepend(scrolledTitle);
+			else if (!show && scrolledTitle.parentElement === editorToolbar) scrolledTitle.remove();
+			editorToolbar.classList.toggle('is-scrolled', show);
+		};
 		const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 		const treeModel = resources.add(new SettingsTreeModel<ISetting | SettingsSectionReference>(id => {
 			// Keep service-only sections out of the local-user filter.
@@ -669,6 +692,8 @@ export class SessionsPreferences extends Disposable {
 						if (searchInput.value) searchInput.value = '';
 						else render();
 						pageScrollable.scrollTo(0, 0);
+						pageScrollTop = 0;
+						updateScrolledHeader();
 					},
 				}));
 				button.element.classList.add('ash-sessions-settings-navigation-item');
@@ -717,10 +742,13 @@ export class SessionsPreferences extends Disposable {
 			}
 			const hasItems = treeModel.visibleItems.length > 0;
 			heading.hidden = !hasItems || (query.isEmpty && categories[activeCategory].hidePageTitle === true);
+			const pageTitle = query.isEmpty ? categories[activeCategory].title : localize('sessions.settings.results', 'Search results');
+			scrolledTitleText.textContent = hasItems ? pageTitle : '';
+			updateScrolledHeader();
 			// The scrollable observes content size changes. Local input needs neither
 			// a navigation update nor a synchronous layout read.
 			if (local) return;
-			heading.textContent = query.isEmpty ? categories[activeCategory].title : localize('sessions.settings.results', 'Search results');
+			heading.textContent = pageTitle;
 			empty.hidden = hasItems || query.isEmpty;
 			for (const [index, button] of buttons.entries()) {
 				const isCurrent = query.isEmpty && index === activeCategory;
@@ -774,6 +802,8 @@ export class SessionsPreferences extends Disposable {
 			searchInput.value = '';
 			render();
 			pageScrollable.scrollTo(0, 0);
+			pageScrollTop = 0;
+			updateScrolledHeader();
 		};
 		resources.add(addDisposableListener(navigation, 'keydown', event => {
 			const current = buttons.findIndex(button => button.element === ownerDocument.activeElement);
@@ -838,6 +868,10 @@ export class SessionsPreferences extends Disposable {
 			navigation: sidebar,
 			inlineNavigation,
 			setMounted: (toolbar: HTMLElement | undefined) => {
+				if (editorToolbar && editorToolbar !== toolbar) {
+					scrolledTitle.remove();
+					editorToolbar.classList.remove('is-scrolled');
+				}
 				editorToolbar = toolbar;
 				if (toolbar) {
 					render();

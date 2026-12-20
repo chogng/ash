@@ -25,6 +25,7 @@ import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/
 import { CUSTOMIZE_SIDEBAR_COMMAND_ID } from '../../../common/sessionCommands.js';
 
 import { bindSidebarShortcut } from '../sidebar/sidebarShortcut.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { showSidebarDialog } from './sidebarDialog.js';
 
 const newSessionId = 'sessions.newSession';
@@ -224,7 +225,7 @@ export class ActivityBar extends Disposable {
 				move: (id, target, after) => this.save(mode, reordered(this.readLayout(mode), items, id, target, after)),
 				reset: () => this.save(mode, { order: [], overrides: new Map() }),
 			};
-		});
+		}, this.instantiation.getOptional(IHostService));
 		if (!selected || this.isDisposed) return;
 		if (selected.mode !== this.mode) await this.instantiation.get(ICommandService).executeCommand(OPEN_AGENT_WINDOW_MODE_COMMAND, selected.mode);
 		const action = this.actions.get(selected.id);

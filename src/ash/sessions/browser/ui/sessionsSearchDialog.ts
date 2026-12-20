@@ -6,13 +6,14 @@ import { Dialog } from '../../../base/browser/ui/dialog/dialog.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { localize } from '../../../nls.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions } from '../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../workbench/browser/parts/dialogs/dialog.js';
 
 interface SessionsSearchDialogOptions {
 	readonly title: string;
 	readonly placeholder: string;
 	readonly ariaLabel: string;
 	readonly className: string;
+	readonly hostService?: WorkbenchDialogHost;
 }
 
 /** A search-first dialog; callers own the query behavior and results. */
@@ -26,7 +27,7 @@ export class SessionsSearchDialog extends Dialog {
 			disableDefaultAction: true,
 			closeOnBackdropClick: true,
 			renderBody: body => body.append(content),
-		}));
+		}, options.hostService));
 		const document = container.ownerDocument;
 		content.classList.add('ash-sessions-search-content');
 		const header = h(document, 'header', { className: 'ash-sessions-search-header' });

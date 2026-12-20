@@ -350,6 +350,7 @@ import { MultiplexPolicyService } from '../../platform/policy/common/multiplexPo
 import { AccountPolicyService, IAccountPolicyService } from '../../workbench/services/policies/common/accountPolicyService.js';
 import type { ExtensionColorThemeService } from '../../workbench/services/extensions/browser/extensionColorThemeService.js';
 import type { BrowserStorageServiceOptions } from '../../workbench/services/storage/browser/storageService.js';
+import { IHostService } from '../../workbench/services/host/browser/host.js';
 import { IWorkbenchHostService } from '../../workbench/services/host/common/workbenchHostService.js';
 import { WorkbenchThemeService } from '../../workbench/services/themes/browser/workbenchThemeService.js';
 import { FileIconThemeData } from '../../workbench/services/themes/browser/fileIconThemeData.js';
@@ -1046,7 +1047,11 @@ export abstract class Workbench extends Disposable {
 		const systemOutput = this._register(new SystemOutputService(output, options.api.appServer, logger, services.get(ILoggerService).files));
 		this._register(logger.registerSink(systemOutput, true));
 		if (!services.has(IStatusbarService)) services.registerInstance(IStatusbarService, this._register(new StatusbarService()));
-		this._register(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(this.domNode, { confirmationLayout: 'form' })));
+		const dialogHost = {
+			setWindowDimmed: (targetWindow: Window, dimmed: boolean) =>
+				services.getOptional(IHostService)?.setWindowDimmed(targetWindow, dimmed) ?? Promise.resolve(),
+		};
+		this._register(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(this.domNode, { confirmationLayout: 'form' }, dialogHost)));
 
 		const contextKeys = this._register(new ContextKeyService());
 		services.registerInstance(IContextKeyService, contextKeys);

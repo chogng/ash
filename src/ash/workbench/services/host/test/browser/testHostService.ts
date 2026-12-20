@@ -13,7 +13,9 @@ export class TestHostService implements IHostService {
 	}
 	readonly hasFocus = true;
 	readonly focused: Window[] = [];
+	readonly dimmed: { readonly window: Window; readonly dimmed: boolean; }[] = [];
 	async focus(targetWindow: Window): Promise<void> { this.focused.push(targetWindow); }
+	async setWindowDimmed(targetWindow: Window, dimmed: boolean): Promise<void> { this.dimmed.push({ window: targetWindow, dimmed }); }
 	readonly onDidChangeFocus = Event.None;
 	readonly opened: { readonly targets: readonly IWindowOpenable[]; readonly options: IOpenWindowOptions; }[] = [];
 

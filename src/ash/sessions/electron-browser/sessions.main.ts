@@ -1,5 +1,6 @@
+import { mainWindow } from '../../base/browser/window.js';
 import { AGENT_WINDOW_CONTRIBUTION_ID } from '../services/agentWindow/common/agentWindowService.js';
-import { isAgentWindowMode, type AgentWindowMode } from '../../platform/native/common/nativeHost.js';
+import { isAgentWindowMode, NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL, type AgentWindowMode } from '../../platform/native/common/nativeHost.js';
 import { IBrowserDownloadService, BrowserDownloadsChannel } from '../../platform/browserView/common/browserDownloads.js';
 import '../../workbench/services/imageResize/electron-browser/imageResizeService.js';
 import { CancellationError, isCancellationError } from '../../base/common/errors.js';
@@ -142,7 +143,10 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 			const prompt = await load();
 			removePartsSplash(container.ownerDocument);
 			return prompt;
-		}, handler, signal));
+		}, handler, signal), {
+		setWindowDimmed: (targetWindow, dimmed) =>
+			targetWindow === mainWindow ? invoke<void>(NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL, dimmed) : Promise.resolve(),
+	});
 	const transcriptionServices = sessions.add(new InstantiationService());
 	const profileServices = sessions.add(new InstantiationService(new ServiceCollection(
 		...getSingletonServiceDescriptors().filter(([id]) => id === IPlaywrightService),

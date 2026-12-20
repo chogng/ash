@@ -22,6 +22,7 @@ import {
 	IAccessibleViewService,
 	AccessibilityVerbositySettingId,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { SessionsSearchDialog } from '../../../browser/ui/sessionsSearchDialog.js';
 import type { SessionId } from '../../../../workbench/services/sessions/common/session.js';
 import { SessionsSearchModel, type SearchCategory, type SearchResult, type SearchTarget } from './searchModel.js';
@@ -70,6 +71,7 @@ export class SessionsSearchPicker extends Disposable {
 			placeholder: title,
 			ariaLabel: hint ? localize('sessions.search.ariaLabel', 'Search. {0}', hint) : title,
 			className: 'ash-sessions-search-dialog',
+			hostService: instantiation.getOptional(IHostService),
 		}));
 		const scope = this._register(contextKeys.createScoped(content));
 		scope.createKey('sessionsSearchFocused', true);

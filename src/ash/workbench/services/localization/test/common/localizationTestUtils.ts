@@ -51,7 +51,7 @@ export function createTestLocaleService(configuration: IConfigurationService, la
 	services.registerInstance(ILanguagePackService, languagePacks);
 	services.registerInstance(ILanguagePackStore, createTestLanguagePackStore(store));
 	services.registerInstance(IHostService, {
-		focus: async () => { }, getWindows: async () => [], hasFocus: true, onDidChangeFocus: Event.None,
+		focus: async () => { }, setWindowDimmed: async () => { }, getWindows: async () => [], hasFocus: true, onDidChangeFocus: Event.None,
 		reload: async () => { throw new Error('Unexpected reload'); }, restart: async () => { throw new Error('Unexpected restart'); },
 		setDisplayLanguage, openWindow: async () => { }, showToast: async () => ({ supported: false, clicked: false }), getScreenshot: async () => undefined
 	});

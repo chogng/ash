@@ -9,6 +9,96 @@
 	display: none;
 }
 
+.ash-sessions-window
+	.ash-sessions-content-frame
+	> [data-part="editor"]:has(.ash-sessions-settings) {
+	padding-top: 0 !important;
+}
+
+.ash-sessions-window
+	[data-part="editor"]:has(.ash-sessions-settings)
+	.ash-editor-title-toolbar-only {
+	--ash-pane-titleHeight: var(--ash-sessions-titlebar-height, 44px);
+}
+
+.ash-workbench[data-runtime="electron"]
+	.ash-sessions-window
+	[data-part="editor"]:has(.ash-sessions-settings)
+	.ash-editor-title-toolbar-only {
+	-webkit-app-region: drag;
+}
+
+.ash-workbench[data-runtime="electron"]
+	.ash-sessions-window
+	[data-part="editor"]:has(.ash-sessions-settings)
+	.ash-editor-title-toolbar-only
+	:is(
+		button,
+		a,
+		input,
+		select,
+		[role="tab"],
+		[role="button"],
+		.ash-toolbar,
+		.ash-tab-list-navigation
+	),
+.ash-workbench[data-runtime="electron"]
+	.context-menu-visible
+	[data-part="editor"]:has(.ash-sessions-settings)
+	.ash-editor-title-toolbar-only {
+	-webkit-app-region: no-drag;
+}
+
+:where(.ash-workbench[data-runtime="electron"][data-os="mac"])
+	.ash-sessions-window:has([data-part="editor"] .ash-sessions-settings)
+	.ash-sessions-titlebar-frame {
+	right: auto;
+	width: var(--ash-sessions-sidebar-width, 0px);
+}
+
+:where(.ash-workbench:not([data-runtime="electron"][data-os="mac"]))
+	.ash-sessions-window:has([data-part="editor"] .ash-sessions-settings)
+	.ash-sessions-titlebar-frame {
+	visibility: hidden;
+	pointer-events: none;
+	-webkit-app-region: no-drag;
+}
+
+:where(.ash-workbench:not([data-runtime="electron"][data-os="mac"]))
+	.ash-sessions-window
+	.ash-workbench-part-frame:has(
+		> .ash-workbench-sidebar[data-active-composite="sessions.settings.navigation"]
+	) {
+	padding-top: 0 !important;
+}
+
+:where(.ash-workbench:not([data-runtime="electron"][data-os="mac"]))
+	.ash-sessions-window
+	.ash-workbench-sidebar[data-active-composite="sessions.settings.navigation"]
+	.ash-sessions-settings-sidebar {
+	padding-block-start: 0;
+}
+
+:where(.ash-workbench:not([data-runtime="electron"][data-os="mac"]))
+	.ash-sessions-window
+	.ash-workbench-sidebar[data-active-composite="sessions.settings.navigation"]
+	.ash-sessions-settings-back.ash-button {
+	--ash-sessions-settings-back-inset: max(
+		var(--ash-spacing-size20),
+		calc(
+			(
+					var(--ash-sessions-titlebar-height, 44px) -
+						var(--ash-sessions-sidebar-row-height)
+				) /
+				2
+		)
+	);
+	margin-block-start: var(--ash-sessions-settings-back-inset);
+	margin-block-end: calc(
+		var(--ash-sessions-settings-back-inset) + var(--ash-spacing-size80)
+	);
+}
+
 .ash-sessions-settings {
 	position: relative;
 	display: flex;
@@ -17,8 +107,79 @@
 }
 
 .ash-editor-pane-toolbar.ash-sessions-settings-toolbar {
+	--ash-sessions-settings-toolbar-leading-inset: max(
+		0px,
+		env(titlebar-area-x, 0px) - var(--ash-sessions-sidebar-width, 0px)
+	);
+	--ash-sessions-settings-toolbar-trailing-inset: max(
+		0px,
+		100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)
+	);
 	display: grid;
-	padding-inline: var(--ash-spacing-size80);
+	align-items: center;
+	padding-inline: calc(
+			var(--ash-spacing-size80) +
+				var(--ash-sessions-settings-toolbar-leading-inset)
+		)
+		calc(
+			var(--ash-spacing-size80) +
+				var(--ash-sessions-settings-toolbar-trailing-inset)
+		);
+}
+
+.ash-editor-pane-toolbar.ash-sessions-settings-toolbar.is-scrolled {
+	padding-inline: 0;
+	border-block-end: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-settings-itemSeparator));
+}
+
+.ash-sessions-settings-scrolled-title {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	width: 100%;
+	max-width: var(--ash-sessions-page-max-width);
+	min-width: 0;
+	margin-inline: auto;
+	padding-inline-start: max(
+		var(--ash-spacing-size160),
+		var(--ash-sessions-settings-toolbar-leading-inset)
+	);
+	padding-inline-end: max(
+		var(--ash-spacing-size160),
+		var(--ash-sessions-settings-toolbar-trailing-inset)
+	);
+	animation: ash-sessions-settings-scrolled-title-in 120ms ease-out;
+}
+
+.ash-sessions-settings-scrolled-title-text {
+	min-width: 0;
+	overflow: hidden;
+	padding-inline: var(--ash-spacing-size160);
+	color: var(--ash-settings-headerForeground);
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-semiBold);
+	line-height: 1.2;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@keyframes ash-sessions-settings-scrolled-title-in {
+	from {
+		opacity: 0;
+		transform: translateY(2px);
+	}
+
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ash-sessions-settings-scrolled-title {
+		animation: none;
+	}
 }
 
 .ash-sessions-settings-inline-navigation:not(:empty) {

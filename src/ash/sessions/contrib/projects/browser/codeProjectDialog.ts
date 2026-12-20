@@ -22,6 +22,7 @@ import { ISessionsService } from '../../../../workbench/contrib/sessions/browser
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import { maxProjectNameLength } from './projectName.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createProjectFormDialog } from './projectFormDialog.js';
 
 export const CodeProjectEditingFocused = new RawContextKey<boolean>('sessionsCodeProjectEditingFocused', false);
@@ -40,6 +41,7 @@ export class CodeProjectDialog {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ISessionsService private readonly sessions: ISessionsService,
 		@ISessionFolderAuthorizationService private readonly folderAuthorization: ISessionFolderAuthorizationService,
+		@IHostService private readonly hostService: IHostService,
 	) { }
 
 	async show(container: HTMLElement, store: DisposableStore, editProjectId?: string, prepareFocus?: () => void, isCurrent?: () => boolean): Promise<CreatedCodeProject | undefined> {
@@ -198,7 +200,7 @@ export class CodeProjectDialog {
 			canClose: () => !picking,
 			shouldConfirmDiscard: () => name.value !== (base?.name ?? '') || foldersChanged() || (editing && primaryChanged()) ||
 				appearance.appearance.icon !== base?.icon || appearance.appearance.color !== base?.color,
-		}));
+		}, this.hostService));
 		const submit = dialog.getButton(FormDialogButton.Submit);
 		function projectName(): string | undefined {
 			return name.value.trim() || firstFolderName();

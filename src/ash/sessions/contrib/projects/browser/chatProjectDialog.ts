@@ -34,6 +34,7 @@ import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import type { ChatProjectEdit, CreatedLocalProject } from './projectsActions.js';
 import { IProjectsViewService } from './projectsViewService.js';
 import { maxProjectNameLength, projectNameLabel } from './projectName.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createProjectFormDialog } from './projectFormDialog.js';
 
 function projectMemoryOptions() {
@@ -295,6 +296,7 @@ export class ChatProjectDialog {
 						instructionsChanged() ||
 						!!chosenFolder || appearanceChanged() || memoryModeChanged() || unresolved.size > 0,
 				},
+				this.instantiation.getOptional(IHostService),
 			),
 		);
 		const style = getWindow(container).getComputedStyle(container);

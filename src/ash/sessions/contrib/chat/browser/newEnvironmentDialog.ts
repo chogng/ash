@@ -14,7 +14,7 @@ import { ActionListItemKind, type IActionListItem } from '../../../../platform/a
 import type { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchFormDialog, FormDialogButton, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import type { SessionExecutionTarget } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 
 interface EnvironmentHost {
@@ -44,7 +44,7 @@ export class NewEnvironmentDialog extends Disposable {
 	readonly appendHost: (host: EnvironmentHost) => void;
 	private readonly title = localize('sessions.environment.newEnvironment', 'New Environment');
 
-	constructor(container: HTMLElement, options: EnvironmentDialogOptions, menus: IActionWidgetService) {
+	constructor(container: HTMLElement, options: EnvironmentDialogOptions, menus: IActionWidgetService, hostService?: WorkbenchDialogHost) {
 		super();
 		const doc = container.ownerDocument;
 		const folders: EnvironmentFolder[] = options.initialFolders.map(target => ({ target }));
@@ -406,7 +406,7 @@ export class NewEnvironmentDialog extends Disposable {
 			modal: false,
 			closeOnBackdropClick: true,
 			shouldConfirmDiscard: () => draft() !== initialDraft,
-		}));
+		}, hostService));
 		const primary = this.dialog.getButton(FormDialogButton.Submit);
 		const cancel = this.dialog.getButton(FormDialogButton.Cancel);
 		const back = this.dialog.getButton(FormDialogButton.Secondary);

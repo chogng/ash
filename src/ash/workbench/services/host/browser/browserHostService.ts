@@ -85,6 +85,8 @@ export class BrowserHostService extends Disposable implements IHostService {
 
 	public async focus(targetWindow: Window): Promise<void> { targetWindow.focus(); }
 
+	public async setWindowDimmed(_targetWindow: Window, _dimmed: boolean): Promise<void> { }
+
 	public async restart(): Promise<void> {
 		return this.reload();
 	}

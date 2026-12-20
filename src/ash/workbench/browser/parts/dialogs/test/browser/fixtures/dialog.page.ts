@@ -48,12 +48,13 @@ declare global {
 			showCheckboxConfirmation(): void;
 			showBare(): void;
 			showNested(): void;
-			showForm(): void;
+			showForm(modal?: boolean): void;
 			resumeForm(): void;
 			showCore(kind: 'standard' | 'custom' | 'blocked' | 'detail' | 'footer' | 'default' | 'buttons' | 'search' | 'vertical' | 'cancel-focus' | 'confirm-close'): void;
 			updateCoreMessage(message: string): void;
 			lastCoreResult?: IDialogResult;
 			visibility: boolean[];
+			windowDimmed: boolean[];
 			disposeBare(): void;
 			abort(): void;
 			showCommandFailure(): void;
@@ -74,7 +75,12 @@ for (const { id, value } of Sizes.getSizes()) {
 	document.documentElement.style.setProperty(asCssVariableName(id), sizeValueToCss(value));
 }
 
-const handler = new BrowserDialogHandler(document.body);
+const dialogHost = {
+	setWindowDimmed: async (_targetWindow: Window, dimmed: boolean): Promise<void> => {
+		window.ashDialogIntegration.windowDimmed.push(dimmed);
+	},
+};
+const handler = new BrowserDialogHandler(document.body, undefined, dialogHost);
 const commandResources = new DisposableStore();
 const directoryFlow = commandResources.add(new MutableDisposable<DisposableStore>());
 const directoryPrompt = {
@@ -162,7 +168,7 @@ window.ashDialogIntegration = {
 	},
 	showChoice(form = false): void {
 		controller = new AbortController();
-		const choiceHandler = form ? new BrowserDialogHandler(document.body, { confirmationLayout: 'form' }) : handler;
+		const choiceHandler = form ? new BrowserDialogHandler(document.body, { confirmationLayout: 'form' }, dialogHost) : handler;
 		void choiceHandler.showDialog({
 			kind: 'choice', severity: DialogSeverity.Warning, title: 'Choose action', message: 'Select one action.',
 			buttons: ['First', 'Second', 'Third'], cancelButton: 'Cancel',
@@ -189,6 +195,7 @@ window.ashDialogIntegration = {
 		}, controller.signal).then(result => { window.ashDialogIntegration.lastOutcome = result; });
 	},
 	visibility: [],
+	windowDimmed: [],
 	showCore(kind): void {
 		const resources = new DisposableStore();
 		window.ashDialogIntegration.lastCoreResult = undefined;
@@ -237,7 +244,7 @@ window.ashDialogIntegration = {
 				}));
 				footer.append(link);
 			} : undefined,
-		})));
+		}, dialogHost)));
 		bareDialog = dialog;
 		void dialog.show().then(result => {
 			window.ashDialogIntegration.lastCoreResult = result;
@@ -246,17 +253,18 @@ window.ashDialogIntegration = {
 	},
 	updateCoreMessage(message): void { bareDialog.updateMessage(message); },
 
-	showForm(): void {
+	showForm(modal = true): void {
 		const form = document.createElement('form');
 		const name = document.createElement('input');
 		name.required = true;
 		const notes = document.createElement('textarea');
 		form.append(name, notes);
 		const dialog = bareDialog = createWorkbenchFormDialog(document.body, 'Edit', form, {
+			modal,
 			primaryButton: 'Save',
 			secondaryButton: { label: 'Check', run: () => { notes.value = 'Checked'; } },
 			shouldConfirmDiscard: () => !!name.value,
-		});
+		}, dialogHost);
 		form.onsubmit = event => {
 			event.preventDefault();
 			dialog.formBusy = true;
@@ -276,12 +284,12 @@ window.ashDialogIntegration = {
 				resources.add(new Button(body, {
 					label: 'Open child',
 					onClick: async () => {
-						using child = new Dialog(body, 'Child dialog', ['First', 'Second', 'Third'], createWorkbenchDialogOptions({}));
+						using child = new Dialog(body, 'Child dialog', ['First', 'Second', 'Third'], createWorkbenchDialogOptions({}, dialogHost));
 						await child.show();
 					},
 				}));
 			},
-		})));
+		}, dialogHost)));
 		void parent.show().then(() => resources.dispose());
 	},
 

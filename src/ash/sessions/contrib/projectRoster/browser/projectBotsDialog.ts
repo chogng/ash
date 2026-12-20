@@ -15,6 +15,7 @@ import { findAgentRoleDefinition, type AgentRoleDefinition } from '../../../../p
 import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { getBotRoleMetadata } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 import type { Team, TeamRole } from '../../../../workbench/services/teams/common/team.js';
@@ -27,6 +28,7 @@ export class ProjectBotsDialog {
 		@ITeamsManagementService private readonly teams: ITeamsManagementService,
 		@IAgentConnection private readonly connection: IAgentConnection,
 		@IDialogService private readonly dialogs: IDialogService,
+		@IHostService private readonly hostService: IHostService,
 	) { }
 
 	async show(container: HTMLElement, store: DisposableStore, projectId: string, projects: ProjectBotCatalog): Promise<void> {
@@ -68,7 +70,7 @@ export class ProjectBotsDialog {
 			layout: 'form', disableDefaultAction: true, extraClasses: ['ash-project-bots-dialog'],
 			renderBody: element => element.append(body),
 			cancelId: 0, buttonOptions: [{ presentation: 'secondary' }],
-		})));
+		}, this.hostService)));
 		const add = store.add(new Button(header, {
 			...defaultButtonStyles, presentation: 'secondary', size: 'small', label: addTitle, enabled: false,
 			onClick: () => {

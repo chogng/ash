@@ -35,6 +35,7 @@ import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../nls
 import { Part } from '../../../workbench/browser/part.js';
 import { bindSessionsLayoutContextKeys, IAgentWorkbenchLayoutService } from '../../browser/workbench.js';
 import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
+import { SessionsSettingsVisibleContext } from '../../common/contextkeys.js';
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../browser/menus.js';
 import { TitlebarPart } from '../../browser/parts/titlebarPart.js';
@@ -356,6 +357,14 @@ test('Sessions titlebar initializes localized actions and closes the application
 		assert.equal(openMenus(), 1);
 		assert.deepEqual([...titlebar.domNode.querySelectorAll('button')].map(button => button.getAttribute('aria-label')), ['应用程序菜单', '隐藏侧栏', 'Back', 'Forward', 'Chat / Agents', 'Code']);
 		assert.equal(titlebar.domNode.querySelector('[role="toolbar"]')?.getAttribute('aria-label'), '标题栏左侧操作');
+		const settingsVisible = SessionsSettingsVisibleContext.bindTo(contextKeys);
+		settingsVisible.set(true);
+		assert.equal(openMenus(), 0);
+		assert.equal(titlebar.domNode.querySelector('[data-action-id="ash.applicationMenu"]'), null);
+		settingsVisible.set(false);
+		assert.ok(titlebar.domNode.querySelector('[data-action-id="ash.applicationMenu"] button'));
+		menuButton().click();
+		assert.equal(openMenus(), 1);
 		titlebar.dispose();
 		assert.equal(openMenus(), 0);
 		using systemMenuTitlebar = registerTestComponentServices(services).createInstance(TitlebarPart, browser.window.document.body, 'actions-only');

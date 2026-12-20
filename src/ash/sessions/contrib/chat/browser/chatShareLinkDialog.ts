@@ -11,7 +11,7 @@ import {
 } from '../../../../platform/chat/common/chatShare.js';
 import type { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions, workbenchFormConfirmationPresentation } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost, workbenchFormConfirmationPresentation } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import './media/chatShareLinkDialog.css';
 
 export interface ChatShareLink {
@@ -33,6 +33,7 @@ interface ShareLinkPreview {
 export async function showChatShareLink(
 	container: HTMLElement, clipboard: IClipboardService, title: string, content: ShareLinkPreview | ChatShareLink,
 	isCurrent: () => boolean = () => true,
+	hostService?: WorkbenchDialogHost,
 ): Promise<void> {
 	if (!isCurrent()) return;
 	using resources = new DisposableStore();
@@ -81,7 +82,7 @@ export async function showChatShareLink(
 			{ styleButton: button => { primary = button; }, run: () => { void runPrimary(); } },
 			{ styleButton: button => { close = button; } },
 		],
-	})));
+	}, hostService)));
 	function renderLifetime(value: ChatShareLifetime): void {
 		lifetime = value;
 		if (!durationPicker || !durationRow) return;

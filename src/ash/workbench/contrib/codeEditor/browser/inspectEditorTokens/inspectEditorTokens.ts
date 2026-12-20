@@ -1,3 +1,4 @@
+import { IHostService } from '../../../../services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../../browser/parts/dialogs/dialog.js';
 import { localize2, localize } from '../../../../../nls.js';
 import './inspectEditorTokens.css';
@@ -81,7 +82,7 @@ class InspectEditorTokens extends Action2 {
 				lifetime.add(contextKeys.createScoped(body)).createKey('inspectEditorTokensVisible', true);
 			},
 			cancelId: 0,
-		})));
+		}, accessor.getOptional(IHostService))));
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			lifetime.add(AccessibleViewRegistry.register({
 				name: 'inspectEditorTokens', type, priority: 150, when: ContextKeyExpr.has('inspectEditorTokensVisible'),

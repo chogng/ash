@@ -1,3 +1,4 @@
+import { mainWindow } from '../../../../base/browser/window.js';
 import {
 	DialogResult,
 	getDialogButtons,
@@ -14,7 +15,9 @@ export class NativeDialogHandler implements IDialogHandler {
 	private readonly browser: BrowserDialogHandler;
 
 	constructor(private readonly host: INativeHostApi, container: HTMLElement) {
-		this.browser = new BrowserDialogHandler(container);
+		this.browser = new BrowserDialogHandler(container, undefined, {
+			setWindowDimmed: (targetWindow, dimmed) => targetWindow === mainWindow ? host.setWindowDimmed(dimmed) : Promise.resolve(),
+		});
 	}
 
 	async showDialog(request: DialogRequest, signal: AbortSignal): Promise<IDialogOutcome> {

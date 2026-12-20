@@ -1,4 +1,5 @@
 import './media/workspaceTrustDialog.css';
+import type { WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { BrowserDialogHandler } from '../../../../workbench/browser/parts/dialogs/dialogHandler.js';
 import { DialogResult, type DialogRequest, type IDialogHandler, type IDialogOutcome } from '../../../../platform/dialogs/common/dialogs.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -57,6 +58,7 @@ interface SessionFolderTrustRequest {
 export function createSessionFolderTrustRequestService(
 	container: HTMLElement,
 	showPrompt: (load: () => Promise<DialogRequest>, handler: IDialogHandler, signal?: AbortSignal) => Promise<IDialogOutcome>,
+	hostService?: WorkbenchDialogHost,
 ): IDirectoryPermissionRequestService & {
 	confirmFoldersTrust(request: SessionFolderTrustRequest, signal?: AbortSignal): Promise<boolean>;
 } {
@@ -98,7 +100,7 @@ export function createSessionFolderTrustRequestService(
 			disableCloseButton: true,
 			disableDefaultAction: true,
 			focusCancelButton: true,
-		});
+		}, hostService);
 		const outcome = await showPrompt(async () => ({
 			kind: 'confirmation',
 			message: multiple ? localize('sessions.workspace.trustFoldersQuestion', 'Trust these folders?')

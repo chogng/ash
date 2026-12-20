@@ -18,6 +18,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { toPortableMarkdown } from '../../../../workbench/contrib/chat/browser/widget/chatClipboard.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { showChatShareLink, type ChatShareLink } from './chatShareLinkDialog.js';
@@ -104,6 +105,7 @@ export class NativeChatShare extends Disposable {
 		@IClipboardService private readonly clipboard: IClipboardService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
+		@IHostService private readonly hostService: IHostService,
 	) { super(); }
 
 	private getDatabase(): Promise<IndexedDB> {
@@ -142,7 +144,7 @@ export class NativeChatShare extends Disposable {
 				const state = await this.request(handle, 'GET');
 				if (state.ok) {
 					await showChatShareLink(this.layout.activeContainer, this.clipboard, localize('sessions.chat.shareManage', 'Manage share link'),
-						await this.shareLink(handle, await this.readLifetime(state)), () => !this.isDisposed);
+						await this.shareLink(handle, await this.readLifetime(state)), () => !this.isDisposed, this.hostService);
 					return;
 				}
 				if (state.status !== 404 && state.status !== 410) throw serviceUnavailable();
@@ -197,7 +199,7 @@ export class NativeChatShare extends Disposable {
 					if (!result.ok) throw serviceUnavailable();
 					return this.shareLink(handle, await this.readLifetime(result));
 				},
-			}, () => !this.isDisposed);
+			}, () => !this.isDisposed, this.hostService);
 		});
 	}
 

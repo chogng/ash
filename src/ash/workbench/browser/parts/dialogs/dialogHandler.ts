@@ -11,7 +11,7 @@ import {
 	type IDialogHandler,
 	type IDialogOutcome,
 } from '../../../../platform/dialogs/common/dialogs.js';
-import { createWorkbenchDialogOptions, workbenchFormConfirmationPresentation } from './dialog.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost, workbenchFormConfirmationPresentation } from './dialog.js';
 
 interface BrowserDialogPresentation extends Pick<
 	IDialogOptions, 'icon' | 'extraClasses' | 'layout' | 'detailElement' | 'buttonOptions' |
@@ -23,7 +23,11 @@ interface BrowserDialogPresentation extends Pick<
 
 /** Presents a workbench dialog in the container owned by its caller. */
 export class BrowserDialogHandler implements IDialogHandler {
-	constructor(private readonly container: HTMLElement, private readonly presentation?: BrowserDialogPresentation) { }
+	constructor(
+		private readonly container: HTMLElement,
+		private readonly presentation?: BrowserDialogPresentation,
+		private readonly hostService?: WorkbenchDialogHost,
+	) { }
 
 	async showDialog(request: DialogRequest, signal: AbortSignal): Promise<IDialogOutcome> {
 		if (signal.aborted) {
@@ -51,7 +55,7 @@ export class BrowserDialogHandler implements IDialogHandler {
 			renderBody: messageAsTitle ? undefined : body => {
 				body.append(h(body.ownerDocument, 'p', { className: 'ash-dialog-message' }, request.message));
 			},
-		});
+		}, this.hostService);
 
 		using resources = new DisposableStore();
 		const dialog = resources.add(new Dialog(this.container, title, buttons, options));

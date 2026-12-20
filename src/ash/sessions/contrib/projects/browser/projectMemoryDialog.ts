@@ -17,6 +17,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import type { IMemoriesService, Memory, MemoryScope, MemorySummary } from '../../../../platform/memories/common/memoriesService.js';
 import { defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createProjectFormDialog } from './projectFormDialog.js';
 import type { CatalogProjectDetails, CatalogProjectMemoryEditor } from '../../chat/browser/chatListModel.js';
 
@@ -95,7 +96,7 @@ export class ProjectMemoryDialog extends Disposable {
 			modal: nested,
 			shouldConfirmDiscard: () => this.dirty,
 			renderFooter: footer => footer.append(memoryStatus),
-		}));
+		}, instantiation.getOptional(IHostService)));
 		this.save = this.dialog.getButton(FormDialogButton.Submit);
 		this.cancel = this.dialog.getButton(FormDialogButton.Cancel);
 		this.picker = this._register(new SelectBox(pickerRow, {

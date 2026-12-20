@@ -406,7 +406,7 @@ const appServices = resources.add(services.createChild());
 if (new URLSearchParams(location.search).has('sentImageViewer')) {
 	ChatContextKeys.imagePreviewPresentation.bindTo(appServices.get(IContextKeyService)).set('popup');
 	appServices.registerInstance(IHostService, {
-		hasFocus: true, onDidChangeFocus: Event.None, getWindows: async () => [], focus: async () => { },
+		hasFocus: true, onDidChangeFocus: Event.None, getWindows: async () => [], focus: async () => { }, setWindowDimmed: async () => { },
 		openWindow: async () => { }, restart: async () => { }, reload: async () => { }, getScreenshot: async () => undefined,
 		showToast: async () => ({ supported: false, clicked: false }),
 	});

@@ -80,7 +80,7 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 	readonly onDidChangeMenuItems = this.changeMenuItemsEmitter.event;
 	private readonly menuOptions: IMenuActionOptions | undefined;
 	private readonly toolbarOptions: IToolBarRenderOptions | undefined;
-	private readonly leadingActions: readonly IAction[];
+	private leadingActions: readonly IAction[];
 	private menuTrailingActions: readonly IAction[] = [];
 	private readonly menu: IMenu;
 
@@ -122,6 +122,11 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 	}
 
 	refresh(): void {
+		this.update();
+	}
+
+	setLeadingActions(actions: readonly IAction[]): void {
+		this.leadingActions = actions;
 		this.update();
 	}
 

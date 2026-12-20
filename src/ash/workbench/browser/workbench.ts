@@ -152,6 +152,7 @@ import { StatusbarHeight } from './parts/workbenchPartDimensions.js';
 import { IMarkerService } from '../../platform/markers/common/markers.js';
 import { MarkerService } from '../../platform/markers/common/markerService.js';
 import type { IKeyboardLayoutProvider } from '../../platform/keyboardLayout/common/keyboardLayout.js';
+import { updateWindowDimmingOverlay } from './parts/dialogs/dialog.js';
 import { BrowserDialogHandler } from './parts/dialogs/dialogHandler.js';
 import {
 	IDialogService,
@@ -1054,9 +1055,13 @@ export class Workbench extends Disposable {
 		services.registerInstance(IUserThemeService, userThemeService ?? UnavailableUserThemeService);
 		services.registerInstance(IResourceIconRenderer, themeService);
 		services.registerInstance(IResourceLabelService, services.createInstance(ResourceLabelService));
+		const dialogHost = {
+			setWindowDimmed: (targetWindow: Window, dimmed: boolean) =>
+				services.getOptional(IHostService)?.setWindowDimmed(targetWindow, dimmed) ?? Promise.resolve(),
+		};
 		services.registerInstance(
 			IWorkbenchDialogHandler,
-			dialogHandler ?? new BrowserDialogHandler(workbenchRoot),
+			dialogHandler ?? new BrowserDialogHandler(workbenchRoot, undefined, dialogHost),
 		);
 		services.registerSingleton(IOpenerService, () => {
 			const openerService = services.createInstance(OpenerService);
@@ -1273,11 +1278,9 @@ export class Workbench extends Disposable {
 				if (editorRestoration.isSettled) layoutService.setEditorHiddenByChat(false);
 			},
 		}));
-		if (nativeHostApi) {
-			this._register(editor.onDidChangeModalVisibility(visible => {
-				void nativeHostApi.setWindowDimmed(visible).catch(error => console.error('Failed to update window controls', error));
-			}));
-		}
+		this._register(editor.onDidChangeModalVisibility(visible => {
+			updateWindowDimmingOverlay(dialogHost, ownerWindow, visible);
+		}));
 		const editorParts = this._register(services.createInstance(EditorParts, editor, auxiliaryWindows, (container: HTMLElement) => {
 			const resources = new DisposableStore();
 			let part: EditorPart | undefined;

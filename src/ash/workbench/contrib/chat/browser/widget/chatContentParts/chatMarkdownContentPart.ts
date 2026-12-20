@@ -718,7 +718,8 @@ export class ChatMarkdownContentPart extends Disposable implements IChatContentP
 					this.openMarkdownLink(href, markdown);
 				}));
 			},
-		})));
+			// The table preview uses a transparent non-modal backdrop and does not dim the window.
+		}, undefined)));
 		await dialog.show();
 	}
 

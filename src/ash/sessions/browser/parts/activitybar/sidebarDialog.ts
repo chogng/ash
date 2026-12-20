@@ -10,7 +10,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 import './media/sidebarDialog.css';
 
@@ -22,7 +22,7 @@ interface NavigationLayout {
 	reset(): void;
 }
 
-export async function showSidebarDialog(owner: HTMLElement, initialMode: AgentWindowMode, contexts: IContextKeyService, resolve: (mode: AgentWindowMode) => NavigationLayout): Promise<{ mode: AgentWindowMode; id: string; } | undefined> {
+export async function showSidebarDialog(owner: HTMLElement, initialMode: AgentWindowMode, contexts: IContextKeyService, resolve: (mode: AgentWindowMode) => NavigationLayout, hostService?: WorkbenchDialogHost): Promise<{ mode: AgentWindowMode; id: string; } | undefined> {
 	using lifetime = new DisposableStore();
 	const rows = lifetime.add(new DisposableStore());
 	const document = owner.ownerDocument;
@@ -58,7 +58,7 @@ export async function showSidebarDialog(owner: HTMLElement, initialMode: AgentWi
 				},
 			}));
 		},
-	})));
+	}, hostService)));
 
 	function render(focusId?: string, focusPin = false): void {
 		dragged = undefined;

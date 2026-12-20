@@ -7,7 +7,7 @@ import { DefaultLinesDiffComputer } from '../../../../editor/common/diff/default
 import { localize } from '../../../../nls.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import type { ArtifactVersion, ArtifactVersionHistory, ArtifactVersionTarget } from './artifactVersionHistory.js';
 
 const origins = {
@@ -64,7 +64,7 @@ export class ArtifactVersionDialog extends Disposable {
 	private busy = false;
 
 	constructor(container: HTMLElement, title: string, private readonly history: ArtifactVersionHistory,
-		private readonly target: ArtifactVersionTarget, private readonly related: readonly ArtifactVersion[], private readonly dialogs: IDialogService) {
+		private readonly target: ArtifactVersionTarget, private readonly related: readonly ArtifactVersion[], private readonly dialogs: IDialogService, hostService?: WorkbenchDialogHost) {
 		super();
 		const doc = container.ownerDocument;
 		this.timeline = h(doc, 'div', { className: 'version-timeline' });
@@ -101,7 +101,7 @@ export class ArtifactVersionDialog extends Disposable {
 			canClose: () => !this.busy,
 			renderBody: body => body.append(content, this.status),
 			renderFooter: element => element.append(footer),
-		})));
+		}, hostService)));
 	}
 
 	async show(): Promise<void> {

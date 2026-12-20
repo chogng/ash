@@ -8,7 +8,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchFormDialog, FormDialogButton, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { isReservedAgentBotHandle } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 
 import { changeAvatarLabel, pickBotAvatar, renderBotAvatar } from './botAvatar.js';
@@ -23,7 +23,7 @@ interface UserBotText {
 }
 
 export async function showUserBotDialog(container: HTMLElement, token: CancellationToken,
-	save: (definition: UserBotText, avatar: string | null | undefined) => Promise<void>, existing?: UserBotText, currentAvatar?: string,
+	save: (definition: UserBotText, avatar: string | null | undefined) => Promise<void>, existing?: UserBotText, currentAvatar?: string, hostService?: WorkbenchDialogHost,
 ): Promise<string | undefined> {
 	if (token.isCancellationRequested) return undefined;
 	using store = new DisposableStore();
@@ -46,7 +46,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 	const avatar = store.add(new Button(form, {
 		...defaultButtonStyles, label: changeAvatarLabel.value, presentation: 'secondary',
 		onClick: async () => {
-			const picked = await pickBotAvatar(container, token, chosenAvatar === undefined ? currentAvatar : chosenAvatar ?? undefined);
+			const picked = await pickBotAvatar(container, token, chosenAvatar === undefined ? currentAvatar : chosenAvatar ?? undefined, hostService);
 			if (store.isDisposed || picked === undefined) return;
 			chosenAvatar = picked;
 			renderBotAvatar(portrait, picked ?? undefined, Lxicon.bot);
@@ -75,7 +75,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 		primaryButton: existing ? localize('sessions.bots.saveUserBot', 'Save') : createUserBotLabel.value,
 		shouldConfirmDiscard: () => savedName === undefined && (chosenAvatar !== undefined || name.value !== (existing?.name ?? '')
 			|| description.value !== (existing?.description ?? '') || prompt.value !== (existing?.prompt ?? '')),
-	}));
+	}, hostService));
 	store.add(token.onCancellationRequested(() => dialog.dispose()));
 	store.add(addDisposableListener(form, 'submit', async event => {
 		event.preventDefault();

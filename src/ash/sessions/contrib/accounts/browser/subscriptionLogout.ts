@@ -11,6 +11,7 @@ import { RawContextKey } from '../../../../platform/contextkey/common/contextkey
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import type { ModelProviderCredentialStatus } from '../../../../platform/models/common/agentModels.js';
 import { defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { disconnectAccount, isSubscriptionConnection } from './accountConnections.js';
@@ -61,6 +62,7 @@ export class SubscriptionLogout extends Disposable {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ILayoutService private readonly layout: ILayoutService,
 		@IAccessibleViewService private readonly accessibleView: IAccessibleViewService,
+		@IHostService private readonly hostService: IHostService,
 	) {
 		super();
 		this.available = hasSubscriptionAccount.bindTo(contextKeys);
@@ -125,7 +127,7 @@ export class SubscriptionLogout extends Disposable {
 		const form = h(document, 'form', { className: 'ash-subscription-logout' }, choices, error);
 		const dialog = this.active.value = createWorkbenchFormDialog(container, localize('sessions.accountMenu.confirmLogOut', 'Log out?'), form, {
 			primaryButton: localize('sessions.accountMenu.confirm', 'Log out'),
-		});
+		}, this.hostService);
 		store.add(this.contextKeys.createScoped(dialog.domNode)).createKey('sessionsActivityBarFocused', true);
 		const hint = this.accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.SessionsActivityBar);
 		if (hint) dialog.domNode.setAttribute('aria-description', hint);

@@ -728,6 +728,7 @@ class NotificationsPresentation extends Disposable {
 		const presentation = this;
 		this.services.registerInstance(IHostService, {
 			focus: async () => { },
+			setWindowDimmed: async () => { },
 			getWindows: async () => [],
 			get hasFocus() { return presentation.hostFocused; }, onDidChangeFocus: this.hostFocusChanges.event,
 			openWindow: async () => { throw new Error('Unexpected window open'); },

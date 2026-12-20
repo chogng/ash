@@ -20,6 +20,7 @@ import { IKeybindingService } from '../../../../platform/keybinding/common/keybi
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { SessionsSearchDialog } from '../../../browser/ui/sessionsSearchDialog.js';
 import { OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { filterSessionsKeyboardShortcutGroups, getSessionsKeyboardShortcutGroups, onDidChangeSessionsShortcuts, type ShortcutArea } from './sessionsKeyboardShortcuts.js';
@@ -54,6 +55,7 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 		@IKeybindingService private readonly keybindings: IKeybindingService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IAccessibleViewService accessibleView: IAccessibleViewService,
+		@IHostService hostService: IHostService,
 	) {
 		super();
 		const document = container.ownerDocument;
@@ -63,6 +65,7 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 			ariaLabel: localize('sessions.shortcuts.search', 'Search Agent Window shortcuts'),
 			placeholder: localize('sessions.shortcuts.searchPlaceholder', 'Search by feature or key combination'),
 			className: 'ash-sessions-shortcuts-dialog',
+			hostService,
 		}));
 		const search = this.dialog.input;
 		const hint = accessibleView.getOpenAriaHint(verbosity);

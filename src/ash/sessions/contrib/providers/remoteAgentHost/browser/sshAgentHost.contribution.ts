@@ -1,4 +1,5 @@
 import { Dialog } from '../../../../../base/browser/ui/dialog/dialog.js';
+import { IHostService } from '../../../../../workbench/services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../../../workbench/browser/parts/dialogs/dialog.js';
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../../nls.js';
@@ -22,6 +23,7 @@ export class SSHAgentHostContribution extends Disposable {
 		@IRemoteConnectionService private readonly connections: IRemoteConnectionService,
 		@ILayoutService private readonly layout: ILayoutService,
 		@ICommandService private readonly commands: ICommandService,
+		@IHostService private readonly hostService: IHostService,
 	) {
 		super();
 		if (!remoteHosts.isAvailable) { return; }
@@ -50,7 +52,7 @@ export class SSHAgentHostContribution extends Disposable {
 				const choose = new Dialog(this.layout.activeContainer, localize('sessions.environment.newEnvironment', 'New Environment'), [...transports, cancel], createWorkbenchDialogOptions({
 					cancelId: transports.length,
 					detail: localize('sessions.environment.transportHelp', 'Save an SSH connection or connect using an authenticated Ash Tunnel URL.'),
-				}));
+				}, this.hostService));
 				this.newEnvironment.value = choose;
 				const choice = await choose.show();
 				if (this.isDisposed || choice.button === transports.length) return false;
@@ -68,7 +70,7 @@ export class SSHAgentHostContribution extends Disposable {
 					{ placeholder: localize('sessions.environment.sshHost', 'OpenSSH host alias') },
 					{ placeholder: localize('sessions.environment.workspacePath', 'Absolute workspace path') },
 				],
-			}));
+			}, this.hostService));
 			this.newEnvironment.value = ssh;
 			const result = await ssh.show();
 			if (this.isDisposed || result.button !== 0 || !result.values) return false;

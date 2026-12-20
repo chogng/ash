@@ -10,6 +10,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../platform/contextview/browser/contextView.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../browser/menus.js';
+import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { changeAvatarLabel, pickBotAvatar } from './botAvatar.js';
 import type { IBotEntry } from './bot.js';
 import { IBotsViewState } from './botsViewState.js';
@@ -91,7 +92,7 @@ registerBotItemAction({
 	requiresAI: false, appliesTo: bot => !bot.collection,
 	run: async (services, { bot, parent, token, isCurrent, restoreFocus }) => {
 		const bots = services.get(IBotsViewState);
-		const selected = await pickBotAvatar(parent, token, bots.readAvatar(bot.id) ?? bot.avatar);
+		const selected = await pickBotAvatar(parent, token, bots.readAvatar(bot.id) ?? bot.avatar, services.getOptional(IHostService));
 		if (!isCurrent()) return;
 		if (selected !== undefined) bots.setAvatar(bot.id, selected);
 		restoreFocus();
