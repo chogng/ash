@@ -1105,6 +1105,21 @@ test(
 );
 
 
+test('New project reveals Projects behind Scheduled before focusing the dialog', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'chat');
+	const navigation = page.locator('.ash-sessions-activity-content');
+	const projects = navigation.getByRole('button', { name: 'Projects', exact: true });
+	await projects.click();
+	await expect(page.locator('.ash-projects')).toBeVisible();
+	await navigation.getByRole('button', { name: 'Scheduled', exact: true }).click();
+	await expect(page.locator('[data-custom-view-id="sessions.customView.scheduled"]')).toBeVisible();
+	await projects.hover();
+	await navigation.getByRole('button', { name: 'New project', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Create a project' });
+	await expect(dialog).toBeVisible();
+	await expect(dialog.getByRole('textbox', { name: 'What are you working on?' })).toBeFocused();
+});
+
 test('Projects navigation opens the creation dialog from its trailing action', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const row = page.locator('[data-action-id="sessions.open.projects"]');

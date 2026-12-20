@@ -60,11 +60,15 @@ CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
 );
 
 export async function revealProjectsEditor(editor: IEditorPart, commands: ICommandService): Promise<ProjectsEditor | undefined> {
-	if (!(editor.activePane instanceof ProjectsEditor) || !editor.activePane.isVisible()) {
-		await commands.executeCommand(showProjectsCommand);
-	}
-	const pane = editor.activePane;
-	return pane instanceof ProjectsEditor && pane.isVisible() ? pane : undefined;
+	// A custom view such as Scheduled can hide the editor without deactivating its pane.
+	const visibleProjectsEditor = () => {
+		const pane = editor.activePane;
+		return pane instanceof ProjectsEditor && pane.isVisible() && pane.domNode.checkVisibility() ? pane : undefined;
+	};
+	const current = visibleProjectsEditor();
+	if (current) return current;
+	await commands.executeCommand(showProjectsCommand);
+	return visibleProjectsEditor();
 }
 
 export async function revealCodeProjectCreationTarget(views: IViewsService): Promise<SessionsView | undefined> {

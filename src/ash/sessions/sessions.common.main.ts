@@ -156,10 +156,7 @@ MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 });
 
 MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-	command: {
-		id: CUSTOMIZE_SIDEBAR_COMMAND_ID, title: localize2('sessions.activity.more', 'More'), icon: Lxicon.ellipsis,
-		tooltip: localize2('sessions.sidebar.customize', 'Customize Sidebar…'),
-	},
+	command: { id: CUSTOMIZE_SIDEBAR_COMMAND_ID, title: localize2('sessions.activity.more', 'More'), icon: Lxicon.ellipsis },
 	group: 'navigation', order: 100,
 });
 
