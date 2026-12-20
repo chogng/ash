@@ -3,6 +3,7 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -46,8 +47,11 @@ export async function showSidebarDialog(owner: HTMLElement, initialMode: AgentWi
 	}));
 	body.append(hint, list);
 	const dialog = lifetime.add(new Dialog(owner, localize('sessions.sidebar.title', 'Customize Sidebar'), [], createWorkbenchDialogOptions({
-		layout: 'form', extraClasses: ['ash-sidebar-dialog'], closeOnBackdropClick: true, disableDefaultAction: true,
-		renderBody: container => container.append(body),
+		layout: 'form', extraClasses: ['ash-sidebar-dialog', 'ash-dialog-scroll-body'], closeOnBackdropClick: true, disableDefaultAction: true,
+		renderBody: container => {
+			const scroll = lifetime.add(new ScrollableElement(container, { direction: 'vertical', tabIndex: -1 }));
+			scroll.contentElement.append(body);
+		},
 		renderFooter: container => {
 			lifetime.add(new Button(container, {
 				...defaultButtonStyles, presentation: 'secondary', label: localize('sessions.sidebar.reset', 'Restore Default Layout'),

@@ -14,11 +14,6 @@
 	line-height: 1.5;
 }
 
-.ash-sidebar-items {
-	overflow-y: auto;
-	max-height: 50vh;
-}
-
 .ash-sidebar-item {
 	display: flex;
 	align-items: center;

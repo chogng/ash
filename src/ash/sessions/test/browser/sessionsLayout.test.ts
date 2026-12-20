@@ -999,6 +999,29 @@ suite('sessions browser component', () => {
 		await expect(page.getByRole('button', { name: 'Hide sidebar' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	});
 
+	test('sidebar customization scrolls only its body in a short window', async () => {
+		const { page } = browserTests;
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'More', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Customize Sidebar', exact: true });
+		const viewport = dialog.locator('.ash-scrollbar-viewport');
+		await expect(dialog).toBeVisible();
+		const overflow = (target: Locator) => target.evaluate(node => [
+			node.scrollWidth - node.clientWidth, node.scrollHeight - node.clientHeight,
+		]);
+		expect(await overflow(viewport)).toEqual([0, 0]);
+		await page.setViewportSize({ width: 390, height: 310 });
+		expect(await overflow(dialog)).toEqual([0, 0]);
+		const [horizontal, vertical] = await overflow(viewport);
+		expect(horizontal).toBe(0);
+		expect(vertical).toBeGreaterThan(0);
+		const last = dialog.getByRole('button', { name: /^Unpin .* from Sidebar$/ }).last();
+		await last.focus();
+		await expect(last).toBeInViewport();
+		expect(await viewport.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+		await expect(dialog.getByRole('heading')).toBeInViewport();
+		await expect(dialog.getByRole('button', { name: 'Restore Default Layout' })).toBeInViewport();
+	});
+
 	test('customizes sidebar order and pins independently in Chat and Code', async () => {
 		const { page } = browserTests;
 		const navigation = page.locator('.ash-sessions-navigation');
