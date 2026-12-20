@@ -36,6 +36,71 @@ suite('model picker browser component', () => {
 		await expect(picker.getByRole('menuitemradio', { checked: true })).toBeFocused();
 	});
 
+	test('the Chat slider animates view switches only when motion is enabled', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?chatModelSlider&locale=zh-CN');
+		await page.evaluate(() => {
+			document.body.classList.add('ash-enable-motion');
+			document.body.style.paddingTop = '420px';
+			window.ashChatInputIntegration.showModels();
+		});
+		const trigger = page.locator('.ash-chat-input-model-action');
+		await trigger.press('ArrowDown');
+		const picker = page.getByRole('dialog', { name: '选择聊天模型' });
+		await expect(page.locator('.ash-context-view.ash-context-view-above')).toHaveCount(1);
+		const summary = picker.locator('.ash-chat-slider-model-button');
+		const measureTransition = async (perform: () => Promise<void>) => {
+			await page.evaluate(() => {
+				const dialog = document.querySelector<HTMLElement>('.ash-chat-model-slider-dialog')!;
+				const state = {
+					startBottom: dialog.getBoundingClientRect().bottom,
+					bottoms: [] as number[],
+					heights: [] as number[],
+					active: true,
+				};
+				(window as unknown as { __sliderDrift?: typeof state }).__sliderDrift = state;
+				const sample = () => {
+					if (!state.active || !dialog.isConnected) return;
+					const rect = dialog.getBoundingClientRect();
+					state.bottoms.push(rect.bottom);
+					state.heights.push(rect.height);
+					requestAnimationFrame(sample);
+				};
+				requestAnimationFrame(sample);
+			});
+			await perform();
+			await expect(picker).not.toHaveClass(/ash-chat-slider-transitioning/);
+			return page.evaluate(() => {
+				const state = (window as unknown as { __sliderDrift: { startBottom: number; bottoms: number[]; heights: number[]; active: boolean } }).__sliderDrift;
+				state.active = false;
+				const host = document.querySelector<HTMLElement>('.ash-context-view')!;
+				return {
+					maxDrift: state.bottoms.reduce((max, value) => Math.max(max, Math.abs(value - state.startBottom)), 0),
+					hostHeightStyle: host.style.height,
+				};
+			});
+		};
+		const drawer = picker.locator('.ash-chat-slider-model-drawer');
+		const expand = await measureTransition(async () => {
+			await summary.click();
+			await expect(drawer).toBeVisible();
+			expect(await drawer.evaluate(element => element.getAnimations().length)).toBeGreaterThan(0);
+		});
+		expect(expand.maxDrift).toBeLessThan(1);
+		expect(expand.hostHeightStyle).toBe('');
+		const collapse = await measureTransition(async () => {
+			await picker.getByRole('menuitemradio', { name: 'Claude Opus 5.5' }).click();
+			await expect(summary).toHaveText('Claude Opus 5.5');
+		});
+		expect(collapse.maxDrift).toBeLessThan(1);
+		expect(collapse.hostHeightStyle).toBe('');
+
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await summary.click();
+		await expect(drawer).toBeVisible();
+		expect(await drawer.evaluate(element => element.getAnimations().length)).toBe(0);
+	});
+
 	test('the shared Chat slider gives Code searchable model choices and management', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatInput.html?chatModelSlider&modelMenuConfiguration&locale=zh-CN&theme=hcDark');
@@ -50,6 +115,8 @@ suite('model picker browser component', () => {
 		await expect(effort).toHaveAttribute('aria-valuetext', '低');
 		await summary.press('Enter');
 		await expect(search).toBeFocused();
+		await expect(summary).toHaveCount(0);
+		await expect(effort).toHaveCount(0);
 		await search.fill('no-match');
 		await expect(picker.getByRole('status')).toHaveText('没有匹配的模型');
 		await search.fill('anthropic claude-fixture');

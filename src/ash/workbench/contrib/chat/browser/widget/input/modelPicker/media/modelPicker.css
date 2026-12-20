@@ -359,9 +359,39 @@
 	user-select: none;
 }
 
+.ash-context-view:has(
+		> .ash-chat-model-slider-dialog.ash-chat-slider-transitioning
+	) {
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-start;
+}
+
+.ash-context-view.ash-context-view-above:has(
+		> .ash-chat-model-slider-dialog.ash-chat-slider-transitioning
+	) {
+	justify-content: flex-end;
+}
+
+.ash-chat-model-slider-dialog.ash-chat-slider-transitioning {
+	flex: 0 0 auto;
+	overflow: hidden;
+}
+
+.ash-context-view-above
+	> .ash-chat-model-slider-dialog.ash-chat-slider-transitioning {
+	justify-content: flex-end;
+}
+
+.ash-chat-model-slider-dialog.ash-chat-slider-transitioning
+	> .ash-chat-model-slider-widget {
+	flex-shrink: 0;
+	overflow: hidden;
+}
+
 .ash-chat-slider-model-menu.ash-menu {
 	grid-template-columns: minmax(0, 1fr);
-	max-height: 220px;
+	max-height: min(360px, calc(100vh - var(--ash-spacing-size240)));
 	background: transparent;
 }
 

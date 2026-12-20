@@ -90,5 +90,17 @@ test('The Chat slider displays effective native reasoning effort and adjusts it 
 		assert.equal(selected, 'high');
 		assert.equal(slider().getAttribute('aria-valuetext'), 'High');
 		assert.equal(document.activeElement, slider());
+
+		const modelButton = panel.querySelector<HTMLButtonElement>('.ash-chat-slider-model-button')!;
+		modelButton.click();
+		assert.equal(panel.querySelector('.ash-chat-slider-effort-card'), null);
+		assert.equal(panel.querySelector('[role="slider"]'), null);
+		assert.equal(panel.querySelector('[role="separator"]'), null);
+		const modelRow = panel.querySelector<HTMLElement>('[role="menuitemradio"]')!;
+		assert.equal(modelRow.getAttribute('aria-checked'), 'true');
+		modelRow.click();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(panel.querySelector('.ash-chat-slider-model-drawer'), null);
+		assert.ok(panel.querySelector('[role="slider"]'));
 	} finally { dom.window.close(); }
 });

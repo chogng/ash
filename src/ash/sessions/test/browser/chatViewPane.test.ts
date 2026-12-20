@@ -1095,6 +1095,8 @@ test('Chat title and history switching retain conversations and drafts', async (
 	assert.equal(summary.getAttribute('aria-expanded'), 'false');
 	assert.equal(dom.window.document.activeElement, summary);
 	summary.click();
+	assert.equal(modelPicker.querySelector('.ash-chat-slider-effort-card'), null);
+	assert.equal(modelPicker.querySelector('[role="slider"]'), null);
 	const modelSearch = modelPicker.querySelector<HTMLInputElement>('input[type="search"]')!;
 	assert.equal(dom.window.document.activeElement, modelSearch);
 	assert.equal(modelSearch.placeholder, 'Search models');
@@ -1110,6 +1112,8 @@ test('Chat title and history switching retain conversations and drafts', async (
 	modelSearch.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 	modelSearch.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 	assert.equal(dom.window.document.activeElement, modelRow());
+	modelRow()?.click();
+	await waitFor(() => modelPicker.querySelector<HTMLElement>('[role="slider"]') !== null);
 
 	const effort = modelPicker.querySelector<HTMLElement>('[role="slider"]')!;
 	assert.equal(effort.getAttribute('aria-valuetext'), 'High');

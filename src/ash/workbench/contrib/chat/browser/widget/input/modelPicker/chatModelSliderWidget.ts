@@ -1,4 +1,4 @@
-import { Disposable, DisposableStore, type IDisposable } from '../../../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { Separator, type Action, type IAction } from '../../../../../../../base/common/actions.js';
 import { groupByMap } from '../../../../../../../base/common/collections.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../../../../base/common/layout.js';
@@ -111,7 +111,7 @@ export class ChatModelSliderWidget extends Disposable {
 	private focusModelPicker(container: HTMLElement): void {
 		const drawer = container.querySelector('.ash-chat-slider-model-drawer:not([hidden])');
 		const selected = drawer?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]:not([aria-disabled="true"])');
-		if (this.delegate.menuOnly) selected?.scrollIntoView({ block: 'nearest' });
+		selected?.scrollIntoView?.({ block: 'nearest' });
 		const target = drawer?.querySelector<HTMLInputElement>('input[type="search"]')
 			?? selected
 			?? drawer?.querySelector<HTMLElement>('[role="menuitemradio"]')
@@ -245,10 +245,88 @@ export class ChatModelSliderWidget extends Disposable {
 		let filterText = '';
 
 		let isDrawerExpanded = delegate.menuOnly || !hasMultiplePresets;
+		let renderedView: 'drawer' | 'card' | undefined;
+		const transition = lifetime.add(new DisposableStore());
+		const canAnimateViewSwitch = (): boolean => {
+			if (delegate.menuOnly || !container.isConnected || typeof container.animate !== 'function') return false;
+			if (!container.closest('.ash-enable-motion')) return false;
+			const win = getWindow(container);
+			return !win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+		};
+		const animateViewSwitch = (
+			before: { readonly top: number; readonly bottom: number; readonly height: number; readonly above: boolean } | undefined,
+			incoming: HTMLElement | undefined,
+		): boolean => {
+			if (!before || before.height <= 0 || !incoming) return false;
+			const afterHeight = container.getBoundingClientRect().height;
+			if (afterHeight <= 0) return false;
+			const duration = 150;
+			const easing = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+			const animations: Animation[] = [];
+			const host = container.parentElement?.classList.contains('ash-context-view') ? container.parentElement : undefined;
+			let lockedHost: HTMLElement | undefined;
+			if (host && Math.abs(afterHeight - before.height) >= 1) {
+				const maxHeight = Math.max(before.height, afterHeight);
+				host.style.height = `${maxHeight}px`;
+				container.classList.add('ash-chat-slider-transitioning');
+				layout();
+				const hostRect = host.getBoundingClientRect();
+				const sameSide = host.classList.contains('ash-context-view-above') === before.above;
+				const edgeDelta = before.above
+					? Math.abs(hostRect.bottom - before.bottom)
+					: Math.abs(hostRect.top - before.top);
+				if (sameSide && edgeDelta < 1) {
+					lockedHost = host;
+					animations.push(container.animate(
+						[{ height: `${before.height}px` }, { height: `${afterHeight}px` }],
+						{ duration, easing },
+					));
+				} else {
+					host.style.height = '';
+					container.classList.remove('ash-chat-slider-transitioning');
+					layout();
+				}
+			} else {
+				layout();
+			}
+			animations.push(incoming.animate(
+				[{ opacity: 0 }, { opacity: 1 }],
+				{ duration: 120, easing: 'ease-out' },
+			));
+			const cleanupHost = () => {
+				if (lockedHost) {
+					lockedHost.style.height = '';
+					lockedHost = undefined;
+				}
+				container.classList.remove('ash-chat-slider-transitioning');
+			};
+			transition.add(toDisposable(() => {
+				for (const animation of animations) { animation.cancel(); }
+				cleanupHost();
+			}));
+			void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+				if (lifetime.isDisposed) return;
+				const relayout = lockedHost !== undefined;
+				cleanupHost();
+				if (relayout && container.isConnected) layout();
+			});
+			return true;
+		};
 		const render = (focus?: 'models' | 'menu' | 'model' | 'effort' | 'auto') => {
 			if (lifetime.isDisposed) {
 				return;
 			}
+			const nextView: 'drawer' | 'card' = isDrawerExpanded ? 'drawer' : 'card';
+			const shouldAnimate = renderedView !== undefined && renderedView !== nextView && canAnimateViewSwitch();
+			transition.clear();
+			const beforeRect = shouldAnimate ? container.getBoundingClientRect() : undefined;
+			const before = beforeRect ? {
+				top: beforeRect.top,
+				bottom: beforeRect.bottom,
+				height: beforeRect.height,
+				above: container.parentElement?.classList.contains('ash-context-view-above') === true,
+			} : undefined;
+			renderedView = nextView;
 			rendered.clear();
 			root.replaceChildren();
 
@@ -261,169 +339,192 @@ export class ChatModelSliderWidget extends Disposable {
 			const presets = this.effortChoices(activeModel, effortOverride);
 			let activeIndex = Math.max(0, presets.findIndex(p => p.selected));
 
-			const drawer = h(document, 'div', {
-				className: 'ash-chat-slider-model-drawer',
-				attributes: { id: drawerId },
-			});
-			drawer.hidden = !isDrawerExpanded;
-
-			const canSelectAutomatic = this.delegate.useWorkbenchModelManagement !== false && this.delegate.selectAutomaticModel !== undefined;
-			const select = async (entry: ModelCatalogEntry | undefined): Promise<void> => {
-				if (lifetime.isDisposed) return;
-				try {
-					const applied = await this.selection.run(inputLifetime, async () => {
-						if (delegate.menuOnly) await delegate.selectModel(entry?.model);
-						else if (entry) await delegate.selectModel(entry.model);
-						else await delegate.selectAutomaticModel?.();
-					});
-					if (!applied || lifetime.isDisposed) return;
-				} catch (error) {
-					if (!lifetime.isDisposed) this.notifications.error(toErrorMessage(error));
-					return;
-				}
-				if (this.effortChoices(entry).length <= 1) {
-					this.hide();
-				} else {
-					isDrawerExpanded = !!delegate.menuOnly;
-					filterText = '';
-					render(delegate.menuOnly ? 'effort' : 'model');
+			const showDrawer = !!delegate.menuOnly || isDrawerExpanded;
+			const showEffortCard = !!delegate.menuOnly || !isDrawerExpanded;
+			const focusRendered = (
+				target: 'models' | 'menu' | 'model' | 'effort' | 'auto' | undefined,
+				controls: { search?: InputBox; menu?: Menu; modelButton?: HTMLButtonElement; track?: HTMLElement; auto?: Switch },
+			) => {
+				if (target === 'models') {
+					this.focusModelPicker(root);
+				} else if (target === 'menu') {
+					if (controls.search) controls.search.focus();
+					else controls.menu?.focus(false);
+				} else if (target) {
+					const targets = { model: controls.modelButton, effort: controls.track, auto: controls.auto?.input };
+					if (delegate.menuOnly) this.focusModelPicker(root);
+					(targets[target] ?? controls.modelButton)?.focus({ preventScroll: true });
 				}
 			};
-			const modelDetails = new Map<string, string | undefined>();
-			const byName = delegate.menuOnly ? groupByMap(currentModels, entry => entry.displayName) : undefined;
-			const actions = currentModels.map((entry): IAction => {
-				const id = modelRefIdentity(entry.model);
-				const item = createModelItem(entry, automatic ? undefined : activeSelectedRef);
-				modelDetails.set(id, item.detail);
-				const duplicates = byName?.get(item.label);
-				return {
-					id, label: item.label, checked: item.checked,
-					labelDescription: item.description ?? (duplicates && duplicates.length > 1 ? entry.model.provider : undefined),
-					icon: getModelProviderIcon(entry) ?? (delegate.menuOnly ? Lxicon.model : undefined),
-					tooltip: '', enabled: true, run: () => select(entry),
-				};
-			});
-			const noModel: IAction | undefined = delegate.menuOnly ? {
-				id: 'chat.modelPicker.none', label: delegate.noModelLabel, icon: Lxicon.prohibit,
-				checked: !activeSelectedRef, tooltip: '', enabled: true, run: () => select(undefined),
-			} : undefined;
-			if (noModel) {
-				actions.unshift(noModel);
-			} else if (canSelectAutomatic && !catalogControls) {
-				actions.unshift({
-					id: 'chat.modelPicker.auto', label: localize('chat.modelPicker.auto', 'Auto'),
-					checked: automatic, tooltip: '', enabled: true, run: () => select(undefined),
-				});
-			}
-			const catalog = catalogControls ? h(document, 'div', { className: 'ash-chat-slider-catalog' }) : undefined;
-			if (catalog) drawer.append(catalog);
-			const searchLabel = localize('chat.modelPicker.search', 'Search models');
-			const search = catalog && rendered.add(new InputBox(catalog, {
-				type: 'search', ...searchBoxOptions('embedded'), inputBoxStyles: defaultInputBoxStyles,
-				ariaLabel: searchLabel, placeholder: searchLabel,
-			}));
+
+			let search: InputBox | undefined;
 			let auto: Switch | undefined;
-			if (catalog && !delegate.menuOnly && canSelectAutomatic) {
-				const label = localize('chat.modelPicker.auto', 'Auto');
-				const toggle = auto = rendered.add(new Switch(catalog, {
-					...defaultToggleStyles, label, ariaLabel: label,
-					contentPlacement: 'before-control', checked: automatic,
-				}));
-				rendered.add(autorun(reader => { toggle.busy = this.selection.isSelecting.read(reader); }));
-				rendered.add(toggle.onDidChange(async value => {
+			let menu: Menu | undefined;
+			let drawerElement: HTMLElement | undefined;
+			if (showDrawer) {
+				const drawer = drawerElement = h(document, 'div', {
+					className: 'ash-chat-slider-model-drawer',
+					attributes: { id: drawerId },
+				});
+
+				const canSelectAutomatic = this.delegate.useWorkbenchModelManagement !== false && this.delegate.selectAutomaticModel !== undefined;
+				const select = async (entry: ModelCatalogEntry | undefined): Promise<void> => {
+					if (lifetime.isDisposed) return;
 					try {
-						await this.selection.run(inputLifetime, async () => {
-							if (value) { await this.delegate.selectAutomaticModel?.(); }
-							else {
-								const model = this.delegate.getSelectedModel() ?? this.delegate.getModels()[0]?.model;
-								if (model) await this.delegate.selectModel(model);
-							}
+						const applied = await this.selection.run(inputLifetime, async () => {
+							if (delegate.menuOnly) await delegate.selectModel(entry?.model);
+							else if (entry) await delegate.selectModel(entry.model);
+							else await delegate.selectAutomaticModel?.();
 						});
+						if (!applied || lifetime.isDisposed) return;
 					} catch (error) {
 						if (!lifetime.isDisposed) this.notifications.error(toErrorMessage(error));
+						return;
 					}
-					if (!lifetime.isDisposed) render('auto');
-				}));
-			}
-			const withSeparator = (rows: readonly IAction[]) => rows.length && !delegate.menuOnly ? [...rows, new Separator()] : rows;
-			const scroll = delegate.menuOnly ? rendered.add(new ScrollableElement(drawer, {
-				direction: 'vertical', tabIndex: -1, scrollbarTabStop: false,
-			})) : undefined;
-			const menu = rendered.add(new Menu(scroll?.contentElement ?? drawer, search ? [] : withSeparator(actions), {
-				ariaLabel: localize('chat.modelPicker.models', 'Models'),
-				buttonStyles: defaultButtonStyles,
-				className: 'ash-chat-slider-model-menu',
-				iconPlacement: 'leading-with-trailing-check',
-				getCheckedActionsRepresentation: () => 'radio',
-				tabLeavesSubmenu: catalogControls,
-				getAriaDescription: catalogControls ? action => modelDetails.get(action.id) : undefined,
-			}, defaultMenuStyles));
-			if (search) {
-				const status = h(document, 'div', { className: 'ash-chat-slider-catalog-status', attributes: { role: 'status' } });
-				drawer.append(status);
-				let visible = actions;
-				const filter = (query: string): void => {
-					filterText = query;
-					const normalized = query.toLocaleLowerCase().trim();
-					const terms = normalized.split(/\s+/u).filter(Boolean);
-					visible = actions.filter(action => {
-						// A partial model search must never make clearing the selection the first match.
-						if (action === noModel) return !normalized || normalized === action.label.toLocaleLowerCase();
-						const text = `${action.label} ${action.labelDescription ?? ''} ${modelDetails.get(action.id) ?? ''}`.toLocaleLowerCase();
-						return terms.every(term => text.includes(term));
-					});
-					menu.setActions(withSeparator(visible));
-					(scroll?.element ?? menu.getContainer()).hidden = !visible.length;
-					scroll?.scrollTo(0, 0);
-					status.hidden = visible.length > 0;
-					status.textContent = visible.length ? '' : terms.length
-						? localize('chat.modelPicker.noMatches', 'No matching models')
-						: localize('chat.modelPicker.noModels', 'No models available');
-					if (container.isConnected) layout();
+					if (this.effortChoices(entry).length <= 1) {
+						this.hide();
+					} else {
+						isDrawerExpanded = !!delegate.menuOnly;
+						filterText = '';
+						render(delegate.menuOnly ? 'effort' : 'model');
+					}
 				};
-				search.value = filterText;
-				filter(filterText);
-				rendered.add(search.onDidChange(filter));
-				rendered.add(search.onKeyDown(event => {
-					if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-					const first = visible.findIndex(action => action.enabled);
-					if (first < 0) return;
-					if (event.key === 'ArrowDown' || event.key === 'Enter') {
-						stopEvent(event);
-						if (event.key === 'ArrowDown') menu.focus(first);
-						else if (noModel && !filterText.trim()) this.hide();
-						else menu.trigger(first);
-					}
+				const modelDetails = new Map<string, string | undefined>();
+				const byName = delegate.menuOnly ? groupByMap(currentModels, entry => entry.displayName) : undefined;
+				const actions = currentModels.map((entry): IAction => {
+					const id = modelRefIdentity(entry.model);
+					const item = createModelItem(entry, automatic ? undefined : activeSelectedRef);
+					modelDetails.set(id, item.detail);
+					const duplicates = byName?.get(item.label);
+					return {
+						id, label: item.label, checked: item.checked,
+						labelDescription: item.description ?? (duplicates && duplicates.length > 1 ? entry.model.provider : undefined),
+						icon: getModelProviderIcon(entry) ?? (delegate.menuOnly ? Lxicon.model : undefined),
+						tooltip: '', enabled: true, run: () => select(entry),
+					};
+				});
+				const noModel: IAction | undefined = delegate.menuOnly ? {
+					id: 'chat.modelPicker.none', label: delegate.noModelLabel, icon: Lxicon.prohibit,
+					checked: !activeSelectedRef, tooltip: '', enabled: true, run: () => select(undefined),
+				} : undefined;
+				if (noModel) {
+					actions.unshift(noModel);
+				} else if (canSelectAutomatic && !catalogControls) {
+					actions.unshift({
+						id: 'chat.modelPicker.auto', label: localize('chat.modelPicker.auto', 'Auto'),
+						checked: automatic, tooltip: '', enabled: true, run: () => select(undefined),
+					});
+				}
+				const catalog = catalogControls ? h(document, 'div', { className: 'ash-chat-slider-catalog' }) : undefined;
+				if (catalog) drawer.append(catalog);
+				const searchLabel = localize('chat.modelPicker.search', 'Search models');
+				search = catalog && rendered.add(new InputBox(catalog, {
+					type: 'search', ...searchBoxOptions('embedded'), inputBoxStyles: defaultInputBoxStyles,
+					ariaLabel: searchLabel, placeholder: searchLabel,
 				}));
-			}
-			root.append(drawer);
-			if (delegate.menuOnly && presets.length < 2) {
-				if (container.isConnected) layout();
-				// A live catalog refresh can remove the focused slider.
-				if (focus) this.focusModelPicker(root);
-				return;
-			}
-			if (catalog && !delegate.menuOnly) {
-				const settings = h(document, 'div', { className: 'ash-chat-slider-catalog' });
-				drawer.append(settings);
-				if (activeModel && activeModel.longContext !== null) {
-					const context = rendered.add(new Switch(settings, {
-						...defaultToggleStyles, label: localize('chat.modelPicker.longContext', 'Long Context'),
-						contentPlacement: 'before-control', checked: activeModel.longContext,
+				if (catalog && !delegate.menuOnly && canSelectAutomatic) {
+					const label = localize('chat.modelPicker.auto', 'Auto');
+					const toggle = auto = rendered.add(new Switch(catalog, {
+						...defaultToggleStyles, label, ariaLabel: label,
+						contentPlacement: 'before-control', checked: automatic,
 					}));
-					const refresh = () => { context.checked = this.getPreferenceModel()?.longContext === true; };
-					rendered.add(this.delegate.onDidChangePresentation(refresh));
-					rendered.add(autorun(reader => { context.busy = this.selection.isSelecting.read(reader); }));
-					rendered.add(context.onDidChange(async longContext => {
-						await this.updateModelPreference(inputLifetime, current => sameModel(current.model, activeModel.model) ? { longContext } : undefined);
-						refresh();
+					rendered.add(autorun(reader => { toggle.busy = this.selection.isSelecting.read(reader); }));
+					rendered.add(toggle.onDidChange(async value => {
+						try {
+							await this.selection.run(inputLifetime, async () => {
+								if (value) { await this.delegate.selectAutomaticModel?.(); }
+								else {
+									const model = this.delegate.getSelectedModel() ?? this.delegate.getModels()[0]?.model;
+									if (model) await this.delegate.selectModel(model);
+								}
+							});
+						} catch (error) {
+							if (!lifetime.isDisposed) this.notifications.error(toErrorMessage(error));
+						}
+						if (!lifetime.isDisposed) render('auto');
 					}));
 				}
-				rendered.add(new Button(settings, {
-					...defaultButtonStyles, presentation: 'quiet',
-					label: localize('chat.modelPicker.moreModels', 'More Models'),
-					onClick: () => { this.hide(); void delegate.openSettings(); },
-				}));
+				const withSeparator = (rows: readonly IAction[]) => rows.length && catalog && !delegate.menuOnly ? [...rows, new Separator()] : rows;
+				const scroll = delegate.menuOnly ? rendered.add(new ScrollableElement(drawer, {
+					direction: 'vertical', tabIndex: -1, scrollbarTabStop: false,
+				})) : undefined;
+				menu = rendered.add(new Menu(scroll?.contentElement ?? drawer, search ? [] : withSeparator(actions), {
+					ariaLabel: localize('chat.modelPicker.models', 'Models'),
+					buttonStyles: defaultButtonStyles,
+					className: 'ash-chat-slider-model-menu',
+					iconPlacement: 'leading-with-trailing-check',
+					getCheckedActionsRepresentation: () => 'radio',
+					tabLeavesSubmenu: catalogControls,
+					getAriaDescription: catalogControls ? action => modelDetails.get(action.id) : undefined,
+				}, defaultMenuStyles));
+				if (search) {
+					const status = h(document, 'div', { className: 'ash-chat-slider-catalog-status', attributes: { role: 'status' } });
+					drawer.append(status);
+					let visible = actions;
+					const filter = (query: string, relayout = true): void => {
+						filterText = query;
+						const normalized = query.toLocaleLowerCase().trim();
+						const terms = normalized.split(/\s+/u).filter(Boolean);
+						visible = actions.filter(action => {
+							// A partial model search must never make clearing the selection the first match.
+							if (action === noModel) return !normalized || normalized === action.label.toLocaleLowerCase();
+							const text = `${action.label} ${action.labelDescription ?? ''} ${modelDetails.get(action.id) ?? ''}`.toLocaleLowerCase();
+							return terms.every(term => text.includes(term));
+						});
+						menu!.setActions(withSeparator(visible));
+						(scroll?.element ?? menu!.getContainer()).hidden = !visible.length;
+						scroll?.scrollTo(0, 0);
+						status.hidden = visible.length > 0;
+						status.textContent = visible.length ? '' : terms.length
+							? localize('chat.modelPicker.noMatches', 'No matching models')
+							: localize('chat.modelPicker.noModels', 'No models available');
+						if (relayout && container.isConnected) layout();
+					};
+					search.value = filterText;
+					filter(filterText, false);
+					rendered.add(search.onDidChange(query => filter(query)));
+					rendered.add(search.onKeyDown(event => {
+						if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+						const first = visible.findIndex(action => action.enabled);
+						if (first < 0) return;
+						if (event.key === 'ArrowDown' || event.key === 'Enter') {
+							stopEvent(event);
+							if (event.key === 'ArrowDown') menu!.focus(first);
+							else if (noModel && !filterText.trim()) this.hide();
+							else menu!.trigger(first);
+						}
+					}));
+				}
+				root.append(drawer);
+				if (catalog && !delegate.menuOnly) {
+					const settings = h(document, 'div', { className: 'ash-chat-slider-catalog' });
+					drawer.append(settings);
+					if (activeModel && activeModel.longContext !== null) {
+						const context = rendered.add(new Switch(settings, {
+							...defaultToggleStyles, label: localize('chat.modelPicker.longContext', 'Long Context'),
+							contentPlacement: 'before-control', checked: activeModel.longContext,
+						}));
+						const refresh = () => { context.checked = this.getPreferenceModel()?.longContext === true; };
+						rendered.add(this.delegate.onDidChangePresentation(refresh));
+						rendered.add(autorun(reader => { context.busy = this.selection.isSelecting.read(reader); }));
+						rendered.add(context.onDidChange(async longContext => {
+							await this.updateModelPreference(inputLifetime, current => sameModel(current.model, activeModel.model) ? { longContext } : undefined);
+							refresh();
+						}));
+					}
+					rendered.add(new Button(settings, {
+						...defaultButtonStyles, presentation: 'quiet',
+						label: localize('chat.modelPicker.moreModels', 'More Models'),
+						onClick: () => { this.hide(); void delegate.openSettings(); },
+					}));
+				}
+			}
+			if (!showEffortCard || (delegate.menuOnly && presets.length < 2)) {
+				if (!animateViewSwitch(before, drawerElement) && container.isConnected) layout();
+				focusRendered(focus, { search, menu, auto });
+				// A live catalog refresh can remove the focused slider in menu-only mode.
+				if (delegate.menuOnly && focus) this.focusModelPicker(root);
+				return;
 			}
 
 			const effortLabel = h(document, 'span', { className: 'ash-chat-slider-effort-label', attributes: { id: effortLabelId } });
@@ -451,8 +552,7 @@ export class ChatModelSliderWidget extends Disposable {
 						type: 'button',
 						title: modelTitle,
 						'aria-haspopup': 'menu',
-						'aria-expanded': String(isDrawerExpanded),
-						'aria-controls': drawerId,
+						'aria-expanded': 'false',
 					},
 				});
 
@@ -686,19 +786,10 @@ export class ChatModelSliderWidget extends Disposable {
 
 				effortCard.append(slider);
 			}
-			if (container.isConnected) {
+			if (!animateViewSwitch(before, effortCard) && container.isConnected) {
 				layout();
 			}
-			if (focus === 'models') {
-				this.focusModelPicker(root);
-			} else if (focus === 'menu') {
-				if (search) search.focus();
-				else menu.focus(false);
-			} else if (focus) {
-				const targets = { model: modelButton, effort: track, auto: auto?.input };
-				if (delegate.menuOnly) this.focusModelPicker(root);
-				(targets[focus] ?? modelButton)?.focus({ preventScroll: true });
-			}
+			focusRendered(focus, { search, menu, modelButton, track, auto });
 		};
 
 		render();
