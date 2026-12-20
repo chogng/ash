@@ -1,3 +1,4 @@
+import '../edgeFade.css';
 import { addDisposableListener, h } from '../../dom.js';
 import type { IAction } from '../../../common/actions.js';
 import type { Icon } from '../../../common/icon.js';
@@ -198,7 +199,7 @@ export class TabActionViewItem<T> extends ActionViewItem {
 						: undefined,
 				});
 				this.toolbar.value = actionBar;
-				actionBar.domNode.classList.add('ash-tab-actions');
+				actionBar.domNode.classList.add('ash-tab-actions', 'ash-fade-actions');
 			}
 			for (const actionContainer of actionBar.domNode.children) {
 				const isPrimary = (actionContainer as HTMLElement).dataset.actionId === primaryAction?.id;

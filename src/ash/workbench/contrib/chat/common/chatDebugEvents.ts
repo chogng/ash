@@ -174,7 +174,7 @@ export function diagnosticPayload(record: AgentTraceDiagnosticEvent): AgentTrace
 }
 
 function integer(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0; }
-function invalidDiagnostics(): never { throw new Error(localize('agentTrace.invalidDiagnostics', 'Invalid diagnostic evidence or pagination progress.')); }
+function invalidDiagnostics(): never { throw new Error(localize('chatDebug.invalidDiagnostics', 'Invalid diagnostic evidence or pagination progress.')); }
 
 export function parseAgentTraceDiagnostics(value: unknown): AgentTraceDiagnostics {
 	if (!isRecord(value) || (value.formatVersion !== 1 && value.formatVersion !== 2) || (value.captureId !== null && (typeof value.captureId !== 'string' || !value.captureId)) || !['disabled', 'recording', 'incomplete', 'unavailable'].includes(String(value.recordingStatus)) || !integer(value.droppedRecords) || ((value.formatVersion === 2 || value.pendingRecords !== undefined) && !integer(value.pendingRecords)) || !Array.isArray(value.events) || value.events.length > 32_000 || (value.payloads !== undefined && !isRecord(value.payloads))) { return invalidDiagnostics(); }
@@ -213,7 +213,7 @@ export function mergeAgentTraceDiagnostics(previous: AgentTraceDiagnostics | und
 }
 
 export function parseAgentTraceGraph(value: unknown): AgentTraceGraph {
-	const invalid = (): never => { throw new Error(localize('agentTrace.invalidGraph', 'Invalid trace relationships.')); };
+	const invalid = (): never => { throw new Error(localize('chatDebug.invalidGraph', 'Invalid trace relationships.')); };
 	if (!isRecord(value) || !isRecord(value.nodes) || !Array.isArray(value.edges) || !Array.isArray(value.warnings) || value.warnings.some(warning => typeof warning !== 'string')) { return invalid(); }
 	for (const [id, node] of Object.entries(value.nodes)) {
 		if (!isRecord(node) || node.id !== id || typeof node.kind !== 'string' || typeof node.label !== 'string' || typeof node.threadId !== 'string' || (node.turnId !== null && typeof node.turnId !== 'string') || (node.eventKey !== null && typeof node.eventKey !== 'string')) { return invalid(); }
@@ -233,18 +233,18 @@ export interface AgentTracePage {
 /** Validates fields used by the reader for both wire pages and user-selected trace files. */
 export function parseAgentTrace(value: unknown): AgentTrace {
 	if (!isRecord(value) || value.formatVersion !== 3 || typeof value.sessionId !== 'string' || !value.sessionId || !Array.isArray(value.threads) || !Array.isArray(value.historyPrefixes)) {
-		throw new Error(localize('agentTrace.invalidArtifact', 'Invalid execution trace. Expected rollout format version 3.'));
+		throw new Error(localize('chatDebug.invalidArtifact', 'Invalid trace file. Expected rollout format version 3.'));
 	}
 	const ids = new Set<string>();
 	for (const thread of value.threads) {
 		if (!isRecord(thread) || typeof thread.threadId !== 'string' || !thread.threadId || ids.has(thread.threadId) || !Array.isArray(thread.events)) {
-			throw new Error(localize('agentTrace.invalidThread', 'Invalid or duplicate trace Thread.'));
+			throw new Error(localize('chatDebug.invalidThread', 'Invalid or duplicate trace Thread.'));
 		}
 		ids.add(thread.threadId);
 		let previous = 0;
 		for (const record of thread.events) {
 			if (!isRecord(record) || typeof record.sequence !== 'number' || !Number.isSafeInteger(record.sequence) || record.sequence <= previous || typeof record.recordedAt !== 'number' || !Number.isSafeInteger(record.recordedAt) || record.recordedAt < 0 || record.recordedAt > 8_640_000_000_000_000 || typeof record.eventId !== 'string' || !isRecord(record.event) || typeof record.event.type !== 'string' || record.event.threadId !== thread.threadId) {
-				throw new Error(localize('agentTrace.invalidEvent', 'Invalid trace event or Thread ordering.'));
+				throw new Error(localize('chatDebug.invalidEvent', 'Invalid trace event or Thread ordering.'));
 			}
 			previous = record.sequence;
 		}
@@ -258,7 +258,7 @@ export function parseAgentTrace(value: unknown): AgentTrace {
 
 export function mergeAgentTrace(previous: AgentTrace | undefined, page: AgentTrace): AgentTrace {
 	if (!previous) { return page; }
-	if (previous.sessionId !== page.sessionId) { throw new Error(localize('agentTrace.changedSession', 'Trace belongs to another session.')); }
+	if (previous.sessionId !== page.sessionId) { throw new Error(localize('chatDebug.changedSession', 'Trace belongs to another session.')); }
 	const threads = new Map(previous.threads.map(thread => [thread.threadId, thread]));
 	for (const thread of page.threads) {
 		const existing = threads.get(thread.threadId);
@@ -274,8 +274,8 @@ export function mergeAgentTrace(previous: AgentTrace | undefined, page: AgentTra
 /** Checks pagination progress before a reader can advance its durable cursors. */
 export function parseAgentTracePage(value: unknown, cursors: unknown, hasMore: unknown, sessionId: string, after: Readonly<Record<string, number>>): AgentTracePage {
 	const trace = parseAgentTrace(value);
-	if (trace.sessionId !== sessionId) { throw new Error(localize('agentTrace.changedSession', 'Trace belongs to another session.')); }
-	const invalid = (): never => { throw new Error(localize('agentTrace.invalidPage', 'Invalid trace cursors or pagination progress.')); };
+	if (trace.sessionId !== sessionId) { throw new Error(localize('chatDebug.changedSession', 'Trace belongs to another session.')); }
+	const invalid = (): never => { throw new Error(localize('chatDebug.invalidPage', 'Invalid trace cursors or pagination progress.')); };
 	if (!isRecord(cursors) || typeof hasMore !== 'boolean' || Object.keys(cursors).length !== trace.threads.length) { return invalid(); }
 	let progressed = false;
 	for (const thread of trace.threads) {

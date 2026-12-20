@@ -8,14 +8,17 @@ import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
 import type { LanguageWorkspaceSymbol } from '../../../../../../editor/common/languages.js';
+import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
+import { captureChatDraft, resolveChatContextAttachment } from '../../../../../services/chat/common/chatContextService.js';
+import { markLocalAttachment, restoreChatVariableEntry } from '../../../common/attachments/chatVariableEntries.js';
+import { validateOpenAgentsWindow } from '../../../../../../platform/native/common/nativeHost.js';
 import { IFileService } from '../../../../../../platform/files/common/files.js';
 import { ImageResizeService } from '../../../../../../platform/imageResize/browser/imageResizeService.js';
 import { IImageResizeService } from '../../../../../../platform/imageResize/common/imageResizeService.js';
 import { getSingletonServiceDescriptors } from '../../../../../../platform/instantiation/common/extensions.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../../../../platform/instantiation/common/serviceCollection.js';
-import { IFileSearchService } from '../../../../../../platform/search/common/fileSearch.js';
-import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import { createBinaryDiffEditorInput, createDiffEditorInput } from '../../../../../common/editor/diffEditorInput.js';
 import { IWorkingCopyService } from '../../../../../services/workingCopy/common/workingCopyService.js';
 import '../../../browser/chat.shared.contribution.js';
@@ -29,17 +32,86 @@ function services(resources: DisposableStore, read: () => Promise<string>, optio
 	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatAttachmentResolveService)![1];
 	owner.registerCollection(new ServiceCollection([IChatAttachmentResolveService, descriptor]));
 	owner.registerInstance(IFileService, options.files ?? { hasProvider: () => true, readFile: async () => ({ content: await read() }) } as unknown as IFileService);
+	owner.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 	owner.registerInstance(IImageResizeService, new ImageResizeService());
 	owner.registerInstance(IWorkingCopyService, {
-		get: () => options.text === undefined ? [] : [{ backupKind: 'text', backup: () => options.text }],
+		get: () => options.text === undefined ? [] : [{ backupKind: 'text', isDirty: true, backup: () => options.text }],
 	} as unknown as IWorkingCopyService);
-	owner.registerInstance(IFileSearchService, {} as IFileSearchService);
-	owner.registerInstance(IWorkspaceContextService, {} as IWorkspaceContextService);
 	owner.registerInstance(IChatContextPickService, new ChatContextPickService());
 	owner.registerInstance(IExtensionService, { activateByEvent: async () => { } } as unknown as IExtensionService);
 	owner.registerInstance(IChatContextService, resources.add(owner.createInstance(ChatContextService)));
 	return owner;
 }
+
+test('Agent Window file references survive drafts and submission without reading saved files', async () => {
+	using resources = new DisposableStore();
+	const owner = services(resources, async () => assert.fail('No disk reads'));
+	IsSessionsWindowContext.bindTo(owner.get(IContextKeyService)).set(true);
+	const resolver = owner.get(IChatAttachmentResolveService);
+	const resource = URI.file('/home/Empty File.txt');
+	const file = await resolver.resolveResourceAttachContext(resource, false);
+	assert.equal(file.kind, 'file');
+	assert.equal(file.resource, resource);
+	assert.equal(file.fileReference, true);
+	const expected = { name: 'Empty File.txt', content: 'File: file:///home/Empty%20File.txt' };
+	assert.deepEqual(await resolveChatContextAttachment(file), expected);
+	assert.deepEqual(await (await resolver.resolveEditorAttachContext({ resource }))!.resolve(), expected);
+	const draft = await captureChatDraft(file.name, [{ ...file, reference: { start: 0, end: file.name.length } }]);
+	const entry = validateOpenAgentsWindow({ draft })!.draft!.contexts[0]!;
+	assert.equal(entry.content, '');
+	const restored = restoreChatVariableEntry(entry);
+	assert.equal(restored.fileReference, true);
+	assert.deepEqual(await resolveChatContextAttachment(restored), { ...expected, reference: entry.reference });
+	const legacy = restoreChatVariableEntry({ ...entry, fileReference: undefined, content: 'Original snapshot' });
+	assert.equal((await legacy.resolve()).content, 'Original snapshot');
+	assert.throws(() => validateOpenAgentsWindow({ draft: { ...draft, contexts: [{ ...entry, resource: 'command:other' }] } }));
+});
+
+test('Agent Window file references carry local read consent only from a native selection, including restored drafts', async () => {
+	using resources = new DisposableStore();
+	const owner = services(resources, async () => assert.fail('No disk reads'));
+	IsSessionsWindowContext.bindTo(owner.get(IContextKeyService)).set(true);
+	const resolver = owner.get(IChatAttachmentResolveService);
+	for (const directory of [false, true]) {
+		const resource = URI.file('/outside/Shared');
+		const entry = await resolver.resolveResourceAttachContext(resource, directory);
+		assert.equal((await resolveChatContextAttachment(entry)).localAttachment, undefined);
+		const selected = markLocalAttachment(entry);
+		const draft = await captureChatDraft(entry.name, [selected]);
+		const restored = restoreChatVariableEntry(validateOpenAgentsWindow({ draft })!.draft!.contexts[0]!);
+		for (const attachment of [selected, restored]) {
+			assert.deepEqual((await resolveChatContextAttachment(attachment)).localAttachment, {
+				kind: directory ? 'directory' : 'file', uri: resource.toString(),
+			});
+		}
+		assert.throws(() => validateOpenAgentsWindow({ draft: { ...draft, contexts: [{ ...draft.contexts[0], resource: 'ash-remote://host/Shared' }] } }));
+	}
+});
+
+test('Agent Window keeps unsaved edits, explicit editor versions and code selections as content', async () => {
+	using resources = new DisposableStore();
+	const owner = services(resources, async () => assert.fail('No disk reads'), { text: 'Unsaved changes' });
+	IsSessionsWindowContext.bindTo(owner.get(IContextKeyService)).set(true);
+	const resolver = owner.get(IChatAttachmentResolveService);
+	const resource = URI.file('/workspace/a.ts');
+	assert.equal((await (await resolver.resolveResourceAttachContext(resource, false)).resolve()).content, 'Unsaved changes');
+	assert.equal((await (await resolver.resolveEditorAttachContext({ resource }))!.resolve()).content, 'Unsaved changes');
+	assert.equal((await (await resolver.resolveEditorAttachContext({ resource, readOnly: true, initialText: 'Version' }))!.resolve()).content, 'Version');
+	const selection = await resolver.resolveResourceAttachContext(URI.parse('file:///workspace/a.ts#1,1-1,8'), false);
+	assert.equal((await selection.resolve()).content, 'Unsaved');
+});
+
+test('A selected folder is a URI reference without a workspace lookup or file read', async () => {
+	using resources = new DisposableStore();
+	const resolver = services(resources, async () => assert.fail('A folder reference must not read files')).get(IChatAttachmentResolveService);
+	const resource = URI.file('/home/Empty Folder');
+	const folder = await resolver.resolveResourceAttachContext(resource, true);
+	assert.equal(folder.kind, 'directory');
+	assert.equal(folder.resource, resource);
+	assert.equal(folder.name, 'Empty Folder');
+	assert.deepEqual(await folder.resolve(), { name: 'Empty Folder', content: 'Directory: file:///home/Empty%20Folder' });
+	await assert.rejects(resolver.resolveResourceAttachContext(resource, true, AbortSignal.abort()), isCancellationError);
+});
 
 test('Registered attachment resolver requires its real services before creation', () => {
 	using owner = new InstantiationService();

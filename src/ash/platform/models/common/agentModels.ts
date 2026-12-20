@@ -13,7 +13,7 @@ export interface TaskModelSelection extends ModelRef {
 }
 
 /** Backend admission evidence for the next request on this host. */
-export type ModelExecutionAvailability = 'ready' | 'unknown' | 'retired' | 'modelUnavailable' | 'connectionUnavailable';
+export type ModelExecutionAvailability = 'ready' | 'unknown' | 'retired' | 'modelUnavailable' | 'connectionUnavailable' | 'contextUnavailable';
 
 export interface ModelSelectionAvailability {
 	readonly selected: ModelExecutionAvailability;

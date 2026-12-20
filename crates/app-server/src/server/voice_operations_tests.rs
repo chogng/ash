@@ -418,6 +418,7 @@ fn exercise_voice_core(placement: VoiceCorePlacement) {
             directory: Some(home.path().to_string_lossy().into_owned()),
             input: vec![
                 ash_protocol::UserInput::Context {
+                    local_attachment: None,
                     source_url: None,
                     name: "Voice request".into(),
                     content: proposal["transcript"].as_str().unwrap().into(),

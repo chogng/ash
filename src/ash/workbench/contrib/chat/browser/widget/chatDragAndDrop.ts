@@ -18,7 +18,7 @@ import { DraggedEditorIdentifier } from '../../../../browser/parts/editor/editor
 import type { IResourceEditorInput } from '../../../../common/editor.js';
 import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
-import { createChatReferenceVariableEntry } from '../../common/attachments/chatVariableEntries.js';
+import { createChatReferenceVariableEntry, markLocalAttachment } from '../../common/attachments/chatVariableEntries.js';
 import { IChatAttachmentResolveService } from '../attachments/chatAttachmentResolveService.js';
 import type { IChatInputPart } from './input/chatInputPart.js';
 import type { ChatInputState } from './input/chatInput.js';
@@ -27,6 +27,7 @@ import { resolveChatReferenceDrop } from './chatReferenceDrop.js';
 interface ResourceDrop {
 	readonly files: readonly File[];
 	readonly resources: readonly URI[];
+	readonly nativeResources: ReadonlyMap<string, FileKind | undefined>;
 }
 
 type ChatDrop = ResourceDrop | { readonly editors: readonly IResourceEditorInput[]; };
@@ -161,12 +162,15 @@ export class ChatDragAndDrop extends Disposable {
 				if (signal.aborted) throw new CancellationError();
 				const uri = extractSelection(resource).uri;
 				const hasProvider = this.files.hasProvider(uri);
-				const directory = hasProvider && (await this.files.stat(uri)).kind === FileKind.Directory;
+				const key = extUri.getComparisonKey(resource);
+				const kind = drop.nativeResources.get(key) ?? (hasProvider ? (await this.files.stat(uri)).kind : undefined);
+				const directory = kind === FileKind.Directory;
 				if (hasProvider && !directory && /^image\/(png|jpeg|gif|webp)$/u.test(getMediaMime(uri.path) ?? '') && !this.supportsImages()) {
 					throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
 				}
 				if (signal.aborted) throw new CancellationError();
-				return this.resolver.resolveResourceAttachContext(resource, directory, signal);
+				const attachment = await this.resolver.resolveResourceAttachContext(resource, directory, signal);
+				return drop.nativeResources.has(key) ? markLocalAttachment(attachment) : attachment;
 			})),
 			this.prepareFiles(drop.files, signal),
 		]);
@@ -219,9 +223,22 @@ function readResourceDrop(transfer: DataTransfer): ResourceDrop {
 		resources.set(extUri.getComparisonKey(resource), resource);
 	}
 	const aliases = new Set([...resources.values()].map(resource => extUri.getComparisonKey(extractSelection(resource).uri)));
-	const files = native.filter(file => {
+	const nativeResources = new Map<string, FileKind | undefined>();
+	const items = [...transfer.items].filter(item => item.kind === 'file');
+	const files = native.filter((file, index) => {
 		const path = getPathForFile(file);
-		return !path || !aliases.has(extUri.getComparisonKey(URI.file(path)));
+		if (!path) return true;
+		const resource = URI.file(path);
+		const key = extUri.getComparisonKey(resource);
+		// A native drop can identify an external folder before the workspace can stat it.
+		const entry = items[index]?.webkitGetAsEntry?.();
+		const kind = entry?.isDirectory ? FileKind.Directory : entry?.isFile ? FileKind.File : undefined;
+		nativeResources.set(key, kind);
+		if (kind === FileKind.Directory) {
+			resources.set(key, resource);
+			return false;
+		}
+		return !aliases.has(key);
 	});
-	return { files, resources: [...resources.values()] };
+	return { files, resources: [...resources.values()], nativeResources };
 }

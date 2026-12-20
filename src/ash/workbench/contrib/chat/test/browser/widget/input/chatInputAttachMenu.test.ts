@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { Separator } from '../../../../../../../base/common/actions.js';
 import { DisposableStore, toDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { isMacintosh } from '../../../../../../../base/common/platform.js';
 import { DeferredPromise } from '../../../../../../../base/common/async.js';
@@ -207,32 +206,28 @@ suite('ChatInputAttachMenu', () => {
 		});
 	}
 
-	test('simplified hosts keep their supported actions without implying control over Memory or Web search', async () => {
-		let selected = false;
-		using f = createFixture(undefined, {
-			getProjectActions: () => [
-				{ id: 'alpha', label: 'Alpha Project', enabled: true, checked: true, tooltip: '', run: async () => { selected = true; } },
-				new Separator(),
-				{ id: 'new', label: 'New project', enabled: true, tooltip: '', run: async () => { } },
-			],
-			additionalActions: [{ id: 'extra', label: 'Host attachment', enabled: true, tooltip: '', run: async () => { } }],
-		}, false);
+	test('Code keeps the shared catalog actions without a context picker', async () => {
+		using f = createFixture(undefined, { mode: 'code' }, false);
 		f.menu.show();
 		assert.deepEqual([...f.popup()!.querySelectorAll('button')].map(row => row.getAttribute('aria-label')), [
-			'Upload or add files', 'Host attachment', 'Add to project', 'Skills',
+			'Upload', 'Plugins', 'Skills',
 		]);
 		assert.deepEqual(f.storageOperations, []);
-		menuItem(f.popup()!, 'Add to project').click();
+		menuItem(f.popup()!, 'Plugins').click();
 		await new Promise<void>(resolve => setImmediate(resolve));
-		const submenu = f.popup('Add to project')!;
-		assert.equal(submenu.querySelectorAll('[role="separator"]').length, 1);
-		assert.deepEqual([...submenu.querySelectorAll('button')].map(row => row.getAttribute('aria-label')), ['Alpha Project', 'New project']);
-		const project = menuItem(submenu, 'Alpha Project');
-		assert.equal(project.getAttribute('role'), 'menuitemradio');
-		assert.equal(project.getAttribute('aria-checked'), 'true');
-		project.click();
-		assert.equal(selected, true);
+		menuItem(f.popup('Plugins')!, 'Dev Tools').click();
+		assert.deepEqual(f.executedCommands, ['sessions.open.customize']);
 		assert.equal(f.popup(), null);
+	});
+
+	test('hosts with additional actions keep their own menu', () => {
+		using f = createFixture(undefined, {
+			additionalActions: [{ id: 'extra', label: 'Host attachment', enabled: true, tooltip: '', run: async () => { } }],
+		});
+		f.menu.show();
+		assert.deepEqual([...f.popup()!.querySelectorAll('button')].map(row => row.getAttribute('aria-label')), [
+			'Upload or add files', 'Host attachment', 'Skills',
+		]);
 	});
 
 	test('Simplified Chinese retains localized attachment actions without unsupported feature or status text', () => {
@@ -304,14 +299,14 @@ suite('ChatInputAttachMenu', () => {
 		assert.equal(f.popup('Design system'), null);
 	});
 
-	test('host Skills submenu attaches a skill from the current input catalog', async () => {
-		using f = createFixture(undefined, {});
+	test('Chat Skills lists available skills before the option to browse', async () => {
+		using f = createFixture(undefined, { mode: 'chat' });
 		f.menu.show();
 		menuItem(f.popup()!, 'Skills').click();
 		await new Promise<void>(resolve => setImmediate(resolve));
 
 		const submenu = f.popup('Skills')!;
-		assert.equal(submenu.querySelectorAll('button').length, 1);
+		assert.deepEqual([...submenu.querySelectorAll('button')].map(button => button.textContent), ['Unit Testing', 'Browse skills…']);
 		menuItem(submenu, 'Unit Testing').click();
 		assert.deepEqual(f.attachedSkills, [{ name: 'Unit Testing' }]);
 		assert.equal(f.popup(), null);

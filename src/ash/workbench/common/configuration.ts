@@ -282,7 +282,7 @@ export const WorkbenchConfiguration = Object.freeze({
 			throw new TypeError(localize('glass.opacity.invalid', 'Enter an opacity between 50 and 100.'));
 		},
 		setting: {
-			included: !isWeb, valueType: 'number', minimum: 50, maximum: 100, control: 'percentageSlider',
+			included: !isWeb, valueType: 'number', minimum: 50, maximum: 100, control: 'percentage',
 			get title() { return localize('glass.opacity.title', 'Frosted Glass Opacity'); },
 			get description() { return localize('glass.opacity.description', 'Set the background opacity of frosted pop-ups. Lower values reveal more of the content behind them.'); },
 		},

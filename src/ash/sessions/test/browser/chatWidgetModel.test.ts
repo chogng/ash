@@ -448,6 +448,62 @@ test('Chat creation contexts use stable names and actionable directions for all 
 	assert.match(getChatCreationContext('docs').content, /editable Word document \(\.docx\)/);
 });
 
+for (const mode of ['Code', 'Cowork'] as const) test(`${mode} hides artifact instructions in restored and live transcripts without dropping user attachments`, async () => {
+	const history = messageHistory('A', 1, 'Reply');
+	const turnId = 'shared-turn';
+	const context = (name: string, itemId: string, sourceUrl?: string) => ({
+		type: 'userContext' as const, name, itemId, turnId, content: 'Snapshot', sourceUrl,
+	});
+	const items: ThreadItem[] = [
+		context('ash.boundArtifact', 'binding'),
+		context('ash.creation.docs', 'creation'),
+		context('ash.notes.md', 'file'),
+		context('ash.boundArtifact', 'linked', 'https://example.org/file'),
+		{ type: 'userMessage', itemId: 'request', turnId, text: '1' },
+	];
+	const f = fixture(mode, async () => ({
+		thread: { ...history.thread, turns: [{ ...history.thread.turns[0], items }] },
+		transcript: { ...history.transcript, entries: items.map(item => ({ type: 'item', entryId: item.itemId, turnId, item, transient: false })) },
+		updates: [],
+	}));
+	using resources = f.resources;
+	await f.model.initialize();
+	assert.deepEqual(f.model.items.map(item => item.id), ['file', 'linked', 'request']);
+	assert.equal(f.model.thread?.turns[0].items.length, items.length);
+	f.transcripts.fire({
+		sessionId: 'session', threadId: 'A', durableSequence: 1, revision: 2, changes: [
+			{ type: 'upsert', entry: { type: 'item', entryId: 'live', turnId, transient: true, item: context('ash.boundArtifact', 'live') } },
+			{ type: 'upsert', entry: { type: 'item', entryId: 'extra', turnId, transient: true, item: context('ash.boundArtifact.txt', 'extra') } },
+		]
+	});
+	assert.deepEqual(f.model.items.map(item => item.id), ['file', 'linked', 'request', 'extra']);
+});
+
+test('Chat excludes discovered models without a context window and blocks a saved selection until a usable model is chosen', async () => {
+	const f = fixture('Cowork');
+	using resources = f.resources;
+	await f.model.initialize();
+	const missing = { model: { provider: 'kimi-desktop', model: 'no-limit' }, displayName: 'No limit', longContext: null, discovered: true, contextWindow: null };
+	const working = { ...missing, model: { provider: 'kimi-desktop', model: 'k2d8-preview' }, displayName: 'K2.8 Preview', contextWindow: 262144 };
+	f.models.listModelCatalog = async () => [missing, working];
+	f.reconnect();
+	await waitFor(() => f.model.models.length > 0);
+	assert.deepEqual(f.model.models, [working]);
+	await assert.rejects(f.model.selectModel(missing.model), /not available/);
+	await f.model.selectModel(working.model);
+	f.models.listModelCatalog = async () => [{ ...working, contextWindow: null }];
+	f.reconnect();
+	await waitFor(() => f.model.models.length === 0);
+	assert.equal(f.model.inputState.inputBlocked, true);
+	await assert.rejects(f.model.send('1'), /K2.8 Preview has no usable context window/);
+	assert.equal(f.starts.length, 0);
+	f.models.listModelCatalog = async () => [working];
+	f.reconnect();
+	await waitFor(() => !f.model.inputState.inputBlocked);
+	await f.model.send('1');
+	assert.deepEqual(f.starts[0].model, working.model);
+});
+
 test('Code sends a restored draft as written when it contains a legacy Chat creation type', async () => {
 	const f = creationDraftFixture(); using resources = f.resources;
 	f.model.dispose();

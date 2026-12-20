@@ -11,7 +11,7 @@ export class ChatErrorContentPart extends Disposable {
 
 	constructor(
 		article: HTMLElement,
-		item: Pick<IChatListItem, 'detail' | 'action'>,
+		item: Pick<IChatListItem, 'detail' | 'action' | 'secondaryAction'>,
 		private readonly classPrefix: string,
 		private readonly onAction: ((action: ChatTurnErrorAction) => void | Promise<void>) | undefined,
 		private readonly controls = article,
@@ -24,9 +24,10 @@ export class ChatErrorContentPart extends Disposable {
 			article.append(detail);
 		}
 		if (item.action) this.addAction(item.action);
+		if (item.secondaryAction) this.addAction(item.secondaryAction);
 	}
 
-	protected addAction(action: ChatTurnErrorAction): void {
+	private addAction(action: ChatTurnErrorAction): void {
 		if (!this.onAction) return;
 		const button = this._register(new Button(this.controls, {
 			...defaultButtonStyles,

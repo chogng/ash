@@ -1,12 +1,15 @@
 .ash-new-artifact {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, min(100%, 120px));
-	gap: var(--ash-spacing-size120) var(--ash-spacing-size80);
+	--ash-new-artifact-preview-height: 84px;
+	--ash-scroll-pager-control-top: calc(
+		var(--ash-new-artifact-preview-height) / 2
+	);
+	min-width: 0;
 }
-.ash-new-artifact > .ash-button.ash-new-artifact-button {
+.ash-new-artifact .ash-button.ash-new-artifact-button {
 	--ash-button-secondaryBackground: transparent;
 	--ash-button-activeBackground: transparent;
 	display: flex;
+	flex: 0 0 120px;
 	flex-direction: column;
 	align-items: stretch;
 	justify-content: flex-start;
@@ -16,7 +19,7 @@
 	border: 0;
 	text-align: left;
 }
-.ash-new-artifact > .ash-new-artifact-button:focus-visible {
+.ash-new-artifact .ash-new-artifact-button:focus-visible {
 	outline-offset: var(--ash-spacing-size20);
 }
 .ash-new-artifact-button > .ash-button-content {
@@ -31,7 +34,7 @@
 	justify-content: center;
 	flex: none;
 	width: 100%;
-	aspect-ratio: 10 / 7;
+	height: var(--ash-new-artifact-preview-height);
 	border-radius: var(--ash-cornerRadius-xLarge);
 }
 /* Boost the tint separately so the icon and sketch keep their theme color. */
@@ -108,7 +111,7 @@
 	box-sizing: border-box;
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-	.ash-new-artifact > .ash-new-artifact-button:not(.ash-reduce-motion *) {
+	.ash-new-artifact .ash-new-artifact-button:not(.ash-reduce-motion *) {
 		--ash-button-hoverBackground: transparent;
 	}
 	.ash-new-artifact-button:not(.ash-reduce-motion *)

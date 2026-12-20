@@ -22,7 +22,7 @@ import { Dialog } from '../../../../../../base/browser/ui/dialog/dialog.js';
 import { defaultInputBoxStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../../browser/parts/dialogs/dialog.js';
 import { LocalChatSessionUri } from '../../../common/model/chatUri.js';
-import { restoreChatVariableEntry } from '../../../common/attachments/chatVariableEntries.js';
+import { markLocalAttachment, restoreChatVariableEntry } from '../../../common/attachments/chatVariableEntries.js';
 import type { IWorkspacePickerDelegate } from '../../chat.js';
 import { WorkspacePickerActionItem } from './workspacePickerActionItem.js';
 import { captureChatDraft } from '../../../../../services/chat/common/chatContextService.js';
@@ -80,6 +80,7 @@ import { createUuid } from '../../../../../../base/common/uuid.js';
 import { AccessibleViewRegistry } from '../../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import type { IAccessibleViewService } from '../../../../../../platform/accessibility/browser/accessibleView.js';
+import { IFileDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { derived, observableFromEvent, observableValue, type IObservable, type IReader } from '../../../../../../base/common/observable.js';
 import { ICanvasContextService } from '../../../../canvases/common/canvas.js';
@@ -90,7 +91,7 @@ import { IContextMenuService } from '../../../../../../platform/contextview/brow
 import type { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
 import type { ModelCatalogEntry } from '../../../../../services/chat/common/chatService.js';
 import type { ChatAgent } from '../../../../../services/chat/common/chatService.js';
-import { isMacintosh } from '../../../../../../base/common/platform.js';
+import { isMacintosh, isNative } from '../../../../../../base/common/platform.js';
 import { pickFiles } from '../../../../../../base/browser/fileAccess.js';
 import { AttachContextAction } from '../../actions/chatContextActions.js';
 import { ChatInputAttachMenu, type ChatInputAttachMenuOptions } from './chatInputAttachMenu.js';
@@ -300,6 +301,7 @@ export interface IChatInputPart extends IDisposable {
 	openPermissionPicker(): void;
 	openWorkspacePicker(): void;
 	openAttachMenu(anchor?: HTMLElement): void;
+	openContextPicker(): void;
 	triggerUploadOrAddFiles(): void;
 	/** Current model admission shared with registered image context sources. */
 	supportsImages(): boolean;
@@ -1551,22 +1553,48 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.attachMenu.value = this.instantiationService.createInstance(ChatInputAttachMenu, {
 			anchor: targetAnchor,
 			onUploadFiles: () => this.triggerUploadOrAddFiles(),
-			onSearchAttachments: this.delegate.draft ? undefined : () => {
-				const action = this.attachContext.value ??= this.instantiationService.createInstance(AttachContextAction, {
-					target: this,
-					container: this.inputContainer,
-					focusInput: () => this.focus(),
-					supportsImages: () => this.supportsImages(),
-					attachGitHubReference: this.options.attachGitHubReference,
-				});
-				void action.run(targetAnchor);
-			},
+			onAddFolder: this.delegate.draft ? undefined : () => void this.showFolderPicker(),
+			onSearchAttachments: this.delegate.draft ? undefined : () => this.openContextPicker(targetAnchor),
 			onAttachSkill: (skill: SkillReference) => this.attachSkill(skill),
 			getSkills: () => this.state.skillSelectors,
 			host: this.options.attachMenuHost,
 			focusInput: () => this.focus(),
-		});
+		} satisfies ChatInputAttachMenuOptions);
 		this.attachMenu.value.show(selectFirstItem);
+	}
+
+	public openContextPicker(anchor?: HTMLElement): void {
+		if (this.isDisposed || !this.visible || this.delegate.draft || !this.attachEnabled.get()) return;
+		const action = this.attachContext.value ??= this.instantiationService.createInstance(AttachContextAction, {
+			target: this,
+			container: this.inputContainer,
+			focusInput: () => this.focus(),
+			supportsImages: () => this.supportsImages(),
+			attachGitHubReference: this.options.attachGitHubReference,
+		});
+		void action.run(anchor ?? this.inputContainer);
+	}
+
+	private async showFolderPicker(): Promise<void> {
+		const lifecycle = this.inputLifecycle.signal;
+		try {
+			const folders = await this.acquireContext(async signal => {
+				const label = localize('chat.attach.addFolder', 'Add folder');
+				const resources = await this.instantiationService.get(IFileDialogService).showOpenDialog({
+					title: label, openLabel: label,
+					canSelectFiles: false, canSelectFolders: true, canSelectMany: isNative,
+					availableFileSystems: ['file'],
+				});
+				const attachments = await Promise.all((resources ?? []).map(resource => this.attachmentResolver.resolveResourceAttachContext(resource, true, signal)));
+				return isNative ? attachments.map(markLocalAttachment) : attachments;
+			}, lifecycle);
+			if (folders.length > 1) announceStatus(localize('chat.context.filesAdded', 'Added {0} attachments', folders.length));
+			else if (folders[0]) announceStatus(localize('chat.context.added', 'Added {0}', folders[0].name));
+		} catch (error) {
+			if (!this.isDisposed && !lifecycle.aborted && !isCancellationError(error)) this.notifications.error(localize('chat.context.failed', 'Could not add context: {0}', String(error)));
+		} finally {
+			if (!this.isDisposed && this.visible && !lifecycle.aborted) this.focus();
+		}
 	}
 
 	public triggerUploadOrAddFiles(): void {
@@ -1599,11 +1627,12 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		return [
 			this.replyOnly && this.state.aiDisabled && this.statusText(this.state),
 			this.replyOnly
-				? getReplyInputAccessibilityHelp(!!this.delegate.draft, commands.length > 0, { hasModelControl: !!this.inputToolbar || this.isModelPickerInline })
+				? getReplyInputAccessibilityHelp(!!this.delegate.draft, commands.length > 0, { hasModelControl: !!this.inputToolbar || this.isModelPickerInline, chatMenu: this.options.attachMenuHost?.mode === 'chat' })
 				: getChatInputAccessibilityHelp(this.imageEditors.accessibilityHelp, !!this.secondaryToolbarContainer, commands.length > 0,
 					{
 						changes: this.delegate.readWorkspaceChanges ? 'workspace' : this.delegate.openChanges ? 'conversation' : undefined,
 						canEditCode: this.executeContext.getValue(ChatContextKeys.messageActionSurface.key) !== 'chat',
+						folderMenu: this.options.attachMenuHost?.mode === 'code',
 						agentPicker: this.agentPickerHidden.get() ? 'hidden' : 'visible',
 					}),
 			taskCommands.length > 0 && localize('chat.input.taskSlashCommandsHelp', 'Type / to find available task commands ({0}).', taskCommands.join(', ')),

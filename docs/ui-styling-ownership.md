@@ -139,6 +139,18 @@ Workbench 外观层选择默认尺寸与行展示策略；显式指定尺寸的�
 输入区及其他专用滚动面保留其组件契约。Base 不读取 Workbench 配置、不依赖
 `.modern-ui`，也不负责判断业务视图属于哪一种外观。
 
+### 边缘渐隐
+
+[edgeFade.css](../src/ash/base/browser/ui/edgeFade.css) 统一绘制遮罩，在高对比度主题和系统强制颜色下关闭渐隐。组件在创建目标元素时引入样式，决定显示时机、尺寸和底色。渐隐跟随实际内容区域，避免遮住相邻工具栏或整个 Part。
+
+| 场景       | 接入方式                                                                                                                                                                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 横向滚动   | 在 `ScrollableElement` 根节点设置 `--ash-scrollbar-fade-width`。滚动控件根据两侧剩余内容更新遮罩。                                                                                                                                                               |
+| 单行翻页   | 使用 [ScrollPager](../src/ash/base/browser/ui/scrollbar/scrollPager.ts)，把卡片或图片放入 `contentElement`。箭头只在对应方向还有内容时显示，高对比度下保留箭头。组件可用 `--ash-scroll-pager-gap` 调整间距，用 `--ash-scroll-pager-control-top` 对齐箭头与内容。 |
+| 文字或波形 | 在内容元素上使用 `.ash-fade-horizontal`，设置 `--ash-fade-start` 和 `--ash-fade-end`，需要渐隐时应用 `mask-image: var(--ash-horizontal-fade)`。                                                                                                                  |
+| 行尾操作   | 在已定位的操作区使用 `.ash-fade-actions`。它的 `::before` 继承操作区背景，随文字方向翻转。                                                                                                                                                                       |
+| 上下边缘   | 在已定位的容器上使用 `.ash-fade-vertical` 并设置 `--ash-fade-surface`。需要显示的边缘用 `::before` 或 `::after` 设置空内容和高度。                                                                                                                               |
+
 ### 状态与行内操作
 
 行组件负责徽标、操作组位置和文字避让。选中、悬停和焦点的关系见[状态优先级](../.agents/skills/design-system/patterns/inline-actions.design.md#状态优先级)。

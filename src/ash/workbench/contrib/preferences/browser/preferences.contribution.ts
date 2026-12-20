@@ -1,5 +1,6 @@
+import { chatDebugSettingsId } from '../../chat/common/chatDebug.js';
 import { GitHubSettingsModel } from '../../github/browser/githubSettingsModel.js';
-import { TraceSettingsModel } from '../../trace/browser/traceSettingsModel.js';
+import { ChatDebugSettingsModel } from '../../chat/browser/chatDebug/chatDebugSettingsModel.js';
 import { memorySettingsSection } from '../../memories/browser/memoriesEditor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
 import { registerEditorPane } from '../../../browser/editor.js';
@@ -1209,9 +1210,9 @@ registerSettingsSection({
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.GitHubSettings,
 });
 registerSettingsSection({
-	id: 'execution-trace', categoryId: 'execution-trace', model: new SyncDescriptor(TraceSettingsModel),
-	accessibleViewProviderId: AccessibleViewProviderId.TraceSettings,
-	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.TraceSettings,
+	id: chatDebugSettingsId, categoryId: chatDebugSettingsId, host: 'workbench', model: new SyncDescriptor(ChatDebugSettingsModel),
+	accessibleViewProviderId: AccessibleViewProviderId.ChatDebugSettings,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatDebugSettings,
 });
 registerSettingsSection(profileUsageSection);
 registerSettingsSection(memorySettingsSection);

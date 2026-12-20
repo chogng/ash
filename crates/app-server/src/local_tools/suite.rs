@@ -224,7 +224,14 @@ impl Drop for DocumentRead {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PathSource {
+    DirectoryGrant,
+    Attachment,
+}
+
 pub(super) struct ResolvedFilePath {
+    source: PathSource,
     pub(super) root: Dir,
     pub(super) authorization: Authorization,
     pub(super) relative: PathBuf,
@@ -557,10 +564,13 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 PathAccessPolicy::for_exact_writes([relative]).map_err(CoreError::Policy)?;
             resolved.authorization = resolved.authorization.constrained_by(&scope);
         }
-        let editor: Arc<dyn TextDocumentEditor> = match editor {
-            Some(editor) => editor,
-            None => Arc::new(FileTextDocuments::new(resolved.root.clone())),
-        };
+        // An external attachment authorizes the selected disk resource only. It does
+        // not expand the editor workspace or expose unrelated unsaved buffers.
+        let editor: Arc<dyn TextDocumentEditor> =
+            match editor.filter(|_| resolved.source == PathSource::DirectoryGrant) {
+                Some(editor) => editor,
+                None => Arc::new(FileTextDocuments::new(resolved.root.clone())),
+            };
         let document_owner = editor.clone();
         let editor: Arc<dyn TextDocumentEditor> =
             Arc::new(ash_file_system::AuthorizedTextDocuments::new(
@@ -804,7 +814,16 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         self.authorization
             .ensure_active()
             .map_err(|error| error.to_string())?;
-        let path = PathBuf::from(value);
+        let path = if value.starts_with("file:")
+            && matches!(
+                permission,
+                DirPermission::ReadFiles | DirPermission::BrowseFiles | DirPermission::SearchFiles
+            ) {
+            crate::local_attachments::local_path(value)
+                .ok_or_else(|| "invalid local file URI".to_string())?
+        } else {
+            PathBuf::from(value)
+        };
         let thread_scope = thread_id
             .map(|thread_id| {
                 self.dir_grants
@@ -845,6 +864,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 );
             }
         }
+        let mut attachment_thread = None;
         if let (Some(session), Some(thread), Some(requests)) =
             (session_id, thread_id, &self.permission_requests)
         {
@@ -864,9 +884,12 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                     &turn.turn_id,
                     permission,
                 ));
+                if &snapshot.session_id == session {
+                    attachment_thread = Some(snapshot);
+                }
             }
         }
-        let (authorization, relative) = if path.is_absolute() {
+        let (authorization, relative, source) = if path.is_absolute() {
             authorizations
                 .into_iter()
                 .filter_map(|authorization| {
@@ -885,11 +908,19 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 .max_by_key(|(authorization, _)| {
                     authorization.dir().canonical_path().components().count()
                 })
+                .map(|(auth, relative)| (auth, relative, PathSource::DirectoryGrant))
+                .or_else(|| {
+                    let snapshot = attachment_thread.as_ref()?;
+                    let (auth, relative) =
+                        crate::local_attachments::authorize(snapshot, &path, permission)?;
+                    Some((auth, relative, PathSource::Attachment))
+                })
                 .ok_or_else(|| format!("path is outside the authorized directories: {value}"))?
         } else {
             (
                 primary.ok_or_else(|| format!("directory permission required: {permission}"))?,
                 path,
+                PathSource::DirectoryGrant,
             )
         };
         let authorization = authorization.constrained_by(self.authorization.path_policy());
@@ -932,6 +963,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             _ => {}
         }
         Ok(ResolvedFilePath {
+            source,
             root: authorization.dir().clone(),
             authorization,
             relative,
@@ -969,7 +1001,10 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         .map_err(|error| CoreError::Policy(error.to_string()))?;
         let mut capabilities = vec![Capability::new(
             CapabilityKind::FileRead,
-            resolved.root.canonical_path().display().to_string(),
+            match resolved.source {
+                PathSource::Attachment => resolved.absolute.display().to_string(),
+                PathSource::DirectoryGrant => resolved.root.canonical_path().display().to_string(),
+            },
         )];
         if write {
             capabilities.push(Capability::new(
@@ -1044,6 +1079,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         let glob = nullable_string(&call.arguments, "glob")?;
         let insensitive = nullable_bool(&call.arguments, "case_insensitive")?.unwrap_or(false);
         let documents = editor
+            .filter(|_| resolved.source == PathSource::DirectoryGrant)
             .map(|editor| editor.open_documents(resolved.root.canonical_path(), cancellation))
             .transpose()
             .map_err(|error| CoreError::Execution(error.to_string()))?

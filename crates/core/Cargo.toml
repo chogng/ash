@@ -24,6 +24,7 @@ agent-graph-store = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+uuid = { workspace = true, features = ["v8"] }
 ash-async-utils = { workspace = true, features = ["wait"] }
 ash-attachments = { workspace = true }
 ash-context-engine = { workspace = true }

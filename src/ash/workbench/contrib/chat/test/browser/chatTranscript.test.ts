@@ -643,7 +643,10 @@ suite('chatTranscript browser component', () => {
 		const summary = row.locator('.ash-chat-changes-pill');
 		const review = row.getByRole('button', { name: 'Review changed files', exact: true });
 		const jump = row.getByRole('button', { name: 'Scroll to Latest' });
-		const edgeFade = () => list.evaluate(element => getComputedStyle(element, '::after').backgroundImage);
+		const edgeFade = () => list.evaluate(element => {
+			const edge = getComputedStyle(element, '::after');
+			return edge.content === 'none' || edge.display === 'none' ? 'none' : edge.maskImage;
+		});
 		const position = () => viewport.evaluate(element => ({ top: element.scrollTop, gap: element.scrollHeight - element.clientHeight - element.scrollTop }));
 		const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 		const changes = async (visible: boolean) => {
@@ -678,12 +681,17 @@ suite('chatTranscript browser component', () => {
 		await settle();
 		const fadeEdge = await list.evaluate(element => {
 			const style = getComputedStyle(element, '::after');
-			return { height: parseFloat(style.blockSize), bottom: element.getBoundingClientRect().bottom - parseFloat(style.bottom) };
+			return {
+				height: parseFloat(style.blockSize), bottom: element.getBoundingClientRect().bottom - parseFloat(style.bottom),
+				pointerEvents: style.pointerEvents, background: style.backgroundColor,
+			};
 		});
 		const readingTop = (await position()).top;
 		const rowTop = (await row.boundingBox())!.y;
 		const composerTop = (await composer.boundingBox())!.y;
 		expect(fadeEdge.height).toBe(16);
+		expect(fadeEdge.pointerEvents).toBe('none');
+		expect(fadeEdge.background).not.toBe('rgba(0, 0, 0, 0)');
 		expect(Math.abs(fadeEdge.bottom - composerTop)).toBeLessThan(1);
 		for (const visible of [true, false, true, false]) {
 			await changes(visible);

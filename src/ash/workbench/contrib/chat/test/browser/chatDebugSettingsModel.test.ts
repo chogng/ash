@@ -7,21 +7,21 @@ import { IFileDialogService } from '../../../../../platform/dialogs/common/dialo
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ITraceSettingsService, type TraceSettings, type TraceSettingsSnapshot } from '../../../../../platform/trace/common/traceSettingsService.js';
 import { IAppServerRemoteAgentService } from '../../../../services/remote/common/appServerRemoteAgentService.js';
-import { TraceSettingsModel } from '../../browser/traceSettingsModel.js';
+import { ChatDebugSettingsModel } from '../../browser/chatDebug/chatDebugSettingsModel.js';
 
-function field(model: TraceSettingsModel, id: string) {
+function field(model: ChatDebugSettingsModel, id: string) {
 	const result = model.fields.find(candidate => candidate.id === id);
 	assert.ok(result);
 	return result;
 }
 
-async function run(model: TraceSettingsModel, id: string): Promise<void> {
+async function run(model: ChatDebugSettingsModel, id: string): Promise<void> {
 	const action = field(model, id);
 	assert.equal(action.kind, 'action');
 	if (action.kind === 'action') { await action.run(); }
 }
 
-function set(model: TraceSettingsModel, id: string, value: string | boolean): void {
+function set(model: ChatDebugSettingsModel, id: string, value: string | boolean): void {
 	const control = field(model, id);
 	if (control.kind === 'text' && typeof value === 'string') { control.setValue(value); }
 	else if (control.kind === 'boolean' && typeof value === 'boolean') { control.setValue(value); }
@@ -40,12 +40,12 @@ function services(trace: ITraceSettingsService): InstantiationService {
 	return result;
 }
 
-suite('Execution trace settings model', () => {
+suite('Agent Debug Logs settings model', () => {
 	test('saves against the backend revision and keeps running state distinct until restart', async () => {
 		let snapshot: TraceSettingsSnapshot = { revision: 7, configured: null, recording: { type: 'disabled' } };
 		const updates: { settings: TraceSettings; revision: number; }[] = [];
 		using service = services({ onDidChange: Event.None, read: async () => snapshot, configure: async (settings, revision) => { updates.push({ settings, revision }); snapshot = { ...snapshot, revision: 8, configured: settings }; } });
-		using model = service.createInstance(TraceSettingsModel);
+		using model = service.createInstance(ChatDebugSettingsModel);
 		model.setVisible(true);
 		await run(model, 'refresh');
 		set(model, 'enabled', true);
@@ -66,7 +66,7 @@ suite('Execution trace settings model', () => {
 		const pending = new DeferredPromise<TraceSettingsSnapshot>();
 		let held = false;
 		using service = services({ onDidChange: changes.event, read: async () => held ? pending.p : { revision: 1, configured: null, recording: { type: 'disabled' } }, configure: async () => assert.fail('Stale settings must not save') });
-		using model = service.createInstance(TraceSettingsModel);
+		using model = service.createInstance(ChatDebugSettingsModel);
 		model.setVisible(true);
 		await run(model, 'refresh');
 		set(model, 'directory', '/draft');

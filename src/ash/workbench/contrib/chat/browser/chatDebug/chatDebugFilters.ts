@@ -48,10 +48,10 @@ export class ChatDebugFilterState extends Disposable {
 		this.changed.fire();
 	}
 
-	matches(record: AgentTraceEvent, turnId: string | undefined, failed: boolean, text: string): boolean {
+	matches(record: AgentTraceEvent, turnId: string | undefined, failed: boolean, text: string, threadIdLabel = record.event.threadId): boolean {
 		const parsed = this.parsed;
 		if (typeof parsed === 'string' || (this.errorsOnly && !failed) || !this.isKindVisible(eventKind(record))) { return false; }
-		if (parsed.threads.size && !parsed.threads.has(record.event.threadId)) { return false; }
+		if (parsed.threads.size && !parsed.threads.has(record.event.threadId) && !parsed.threads.has(threadIdLabel)) { return false; }
 		if (parsed.turns.size && (!turnId || !parsed.turns.has(turnId))) { return false; }
 		if (record.recordedAt < parsed.after || record.recordedAt > parsed.before) { return false; }
 		return (!parsed.include.length || parsed.include.some(term => text.includes(term))) && !parsed.exclude.some(term => text.includes(term));
@@ -96,7 +96,7 @@ function parseFilter(query: string): {
 		return separator;
 	});
 	if (invalid !== undefined || after > before) {
-		return localize('agentTrace.invalidFilter', 'Invalid trace filter: {0}. Use Thread/Turn IDs or ISO dates; timestamps need a time zone, and after must not exceed before.', invalid ?? query);
+		return localize('chatDebug.invalidFilter', 'Invalid trace filter: {0}. Use Thread/Turn IDs or ISO dates; timestamps need a time zone, and after must not exceed before.', invalid ?? query);
 	}
 	const terms = text.split(',').map(term => term.trim().toLowerCase()).filter(Boolean);
 	return { threads, turns, after, before, include: terms.filter(term => !term.startsWith('!')), exclude: terms.filter(term => term.startsWith('!') && term.length > 1).map(term => term.slice(1)) };

@@ -751,6 +751,9 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			case 'chooseModel':
 				this.input.openModelPicker();
 				return;
+			case 'openModelSettings':
+				await this.commandService.executeCommand(MANAGE_CHAT_COMMAND_ID);
+				return;
 			case 'startNewChat':
 				this.createUntitledSession();
 				return;

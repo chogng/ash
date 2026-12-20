@@ -854,7 +854,7 @@ suite('automations browser component', () => {
 			for (const [index, icon] of ['chat', 'edit'].entries()) {
 				const item = menu.getByRole('menuitem').nth(index);
 				await expect(item).toHaveCSS('height', '28px');
-				await expect(item).toHaveCSS('column-gap', '10px');
+				await expect(item).toHaveCSS('column-gap', '8px');
 				await expect(item.locator('.ash-menu-leading-slot .ash-icon')).toHaveAttribute('data-ash-icon-id', icon);
 				await expect(item.locator('.ash-menu-leading-slot .ash-icon')).toHaveCSS('font-size', '20px');
 				await expect(item.locator('.ash-menu-trailing-slot')).toBeHidden();

@@ -1,6 +1,6 @@
 import '../../../src/ash/workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';
 import { ISessionProviderScopeService } from '../../../src/ash/workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import { IFileDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
+import { IFileDialogService, type IOpenDialogOptions } from '../../../src/ash/platform/dialogs/common/dialogs.js';
 import { IWebviewService } from '../../../src/ash/workbench/contrib/webview/browser/webview.js';
 import { WebviewService } from '../../../src/ash/workbench/contrib/webview/browser/webviewService.js';
 import { ImageResizeService } from '../../../src/ash/platform/imageResize/browser/imageResizeService.js';
@@ -24,6 +24,7 @@ import { IAgentHostInputCompletionService } from '../../../src/ash/platform/agen
 import type { AgentHostInputCompletionItem } from '../../../src/ash/platform/agentHost/common/agent.js';
 import { IChatContextPickService, picksWithPromiseFn } from '../../../src/ash/workbench/contrib/chat/browser/attachments/chatContextPickService.js';
 import { IChatContextService } from '../../../src/ash/workbench/contrib/chat/browser/contextContrib/chatContextService.js';
+import { IsSessionsWindowContext } from '../../../src/ash/workbench/common/contextkeys.js';
 import { ChatContextKeys } from '../../../src/ash/workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { IChatWidgetService, type IChatWidget, type IWorkspacePickerItem } from '../../../src/ash/workbench/contrib/chat/browser/chat.js';
 import { OpenWorkspacePickerAction } from '../../../src/ash/workbench/contrib/chat/browser/actions/chatExecuteActions.js';
@@ -252,7 +253,20 @@ if (new URLSearchParams(location.search).has('gestureAncestor')) {
 	resources.add(Gesture.addTarget(main));
 	resources.add(addDisposableListener(main, EventType.Tap, event => { stopEvent(event); document.querySelector('output')!.textContent = 'Ancestor tap'; }));
 }
-services.registerInstance(IFileDialogService, { showSaveDialog: async () => undefined } as unknown as IFileDialogService);
+let folderPickerOpened = false;
+services.registerInstance(IFileDialogService, {
+	showSaveDialog: async () => undefined,
+	showOpenDialog: async (options: IOpenDialogOptions) => {
+		if (options.canSelectFiles !== false || !options.canSelectFolders || options.availableFileSystems?.join() !== 'file') {
+			throw new Error('Expected a local folder picker');
+		}
+		if (!folderPickerOpened) {
+			folderPickerOpened = true;
+			return undefined;
+		}
+		return [URI.file('/outside/Brief')];
+	},
+} as unknown as IFileDialogService);
 services.registerSingleton(IWebviewService, () => services.createInstance(WebviewService));
 services.registerInstance(IAppServerRemoteAgentService, {
 	connection: undefined, connectionState: undefined,
@@ -306,6 +320,9 @@ services.registerInstance(IOpenerService, { open: async (resource, options) => {
 services.registerInstance(ICommandService, { executeCommand: async (id: string, resource?: unknown) => { if (id === 'ash.chat.input.attach' || id === AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID || id === 'workbench.action.chat.askInSideChat' || id === 'workbench.action.chat.submit' || id === 'workbench.action.chat.queueMessage' || id === 'workbench.action.chat.steerWithMessage' || id === 'git.getRepositoryContexts' || id === 'editor.action.openLink' || id === 'editor.action.showHover' || id === 'editor.action.selectAll' || id === 'workbench.action.chat.attachSelection' || id === 'workbench.action.screenshot.capture' || id === 'workbench.action.chat.attachScreenshot' || id === 'undo' || id === 'redo') { return CommandsRegistry.getCommand(id)!(services, resource); } recordDestination({ command: id, ...(resource !== undefined ? { resource: URI.isUri(resource) ? resource.toString() : resource } : {}) }); } } as unknown as ICommandService);
 services.registerInstance(IImageResizeService, services.createInstance(ImageResizeService));
 const contextKeys = resources.add(new ContextKeyService());
+const draftProject = new URLSearchParams(location.search).has('draftProject');
+const codeMenu = new URLSearchParams(location.search).has('codeMenu');
+if (draftProject || codeMenu) IsSessionsWindowContext.bindTo(contextKeys).set(true);
 services.registerInstance(IContextKeyService, contextKeys);
 contextKeys.createKey('chatIsEnabled', true);
 const composerHidden = resources.add(new Emitter<void>());
@@ -807,7 +824,7 @@ let contextEditorInputs: IResourceEditorInput[] = new URLSearchParams(location.s
 	: [{ resource: edited, ...(new URLSearchParams(location.search).has('readonlyEditorSnapshot') ? { readOnly: true, initialText: 'Displayed readonly editor version' } : {}) }];
 if (new URLSearchParams(location.search).has('contextProviders')) contextEditorInputs = [{ resource: URI.file('/workspace/provided.ctx') }];
 services.registerInstance(IEditorGroupsService, { groups: [{ inputs: contextEditorInputs }] } as unknown as IEditorGroupsService);
-services.registerInstance(IWorkingCopyService, { get: (resource: URI) => resource.path === '/workspace/symbol.ts' ? [{ backupKind: 'text', backup: () => symbolSource }] : resource.path === edited.path ? [{ backupKind: 'text', backup: () => 'Unsaved editor text' }] : [] } as unknown as IWorkingCopyService);
+services.registerInstance(IWorkingCopyService, { get: (resource: URI) => resource.path === '/workspace/symbol.ts' ? [{ backupKind: 'text', backup: () => symbolSource }] : resource.path === edited.path ? [{ backupKind: 'text', isDirty: true, backup: () => 'Unsaved editor text' }] : [] } as unknown as IWorkingCopyService);
 const fileSearchWaiters = new Map<number, () => void>();
 let fileSearchReads = 0;
 let fileSearchCompleted = 0;
@@ -1010,13 +1027,11 @@ const workspaceChanged = resources.add(new Emitter<IWorkspacePickerItem | undefi
 let selectedWorkspace: IWorkspacePickerItem | undefined;
 const workspaceChoices = [{ uri: URI.file('/fixture/workspace'), label: 'Fixture workspace', isFolder: true }];
 let part!: ChatInputPart;
-const draftProject = new URLSearchParams(location.search).has('draftProject');
-let draftPicker: ChatDraftProjectPicker | undefined;
 const inputServices = scopedTools ? resources.add(services.createChild()) : services;
 if (scopedTools) inputServices.registerSingleton(ILanguageModelToolsService, () => createToolsService(true));
 part = resources.add(inputServices.createInstance(ChatInputPart, document.querySelector('main')!, delegate, services.get(IContextMenuService), services.get(IContextViewService), accessibleView, notifications, editorProvider, [], {
 	layout: new URLSearchParams(location.search).has('compact') ? 'compact' : undefined,
-	attachMenuHost: draftProject ? { getProjectActions: () => draftPicker?.getAttachMenuProjectActions() } : undefined,
+	attachMenuHost: draftProject ? { mode: 'chat' } : codeMenu ? { mode: 'code' } : undefined,
 	renderCompactControls: draftProject ? (hosts: ChatInputControlHosts) => {
 		inputServices.registerInstance(IProjectService, createDisconnectedRendererApi().projects);
 		inputServices.registerInstance(IProjectsViewService, {
@@ -1026,7 +1041,7 @@ part = resources.add(inputServices.createInstance(ChatInputPart, document.queryS
 			}),
 		} as IProjectsViewService);
 		const state = observableValue<ChatDraftProjectPickerState>('draft', { identity: 'draft', enabled: true });
-		return draftPicker = inputServices.createInstance(ChatDraftProjectPicker, hosts.contextKeyService, constObservable(true), {
+		return inputServices.createInstance(ChatDraftProjectPicker, hosts.contextKeyService, constObservable(true), {
 			state,
 			setProject(project) {
 				state.set({ ...state.get(), project }, undefined);

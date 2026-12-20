@@ -1,3 +1,4 @@
+import '../../../../base/browser/ui/edgeFade.css';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultListStyles, defaultFindWidgetStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { localize2, localize } from '../../../../nls.js';
@@ -1309,7 +1310,7 @@ export class SCMHistoryViewPane extends ViewPane {
 		rendered.headReferenceId = visibleReferences.find(reference => reference.id === this.head?.id)?.id;
 		rendered.labelReferenceId = this.getHistoryItemLabelReference(visibleReferences)?.id;
 		const overlay = h(document, 'div');
-		overlay.className = 'ash-scm-graph-overlay';
+		overlay.className = 'ash-scm-graph-overlay ash-fade-actions';
 		if (visibleReferences.length > 0) {
 			rendered.referenceLabels = this.renderReferenceLabels(visibleReferences, menuTarget, scope, rendered.references);
 			overlay.append(rendered.referenceLabels);
@@ -1566,7 +1567,7 @@ export class SCMHistoryViewPane extends ViewPane {
 		if (repository) {
 			const menuTarget = { repository, historyItemViewModel, historyItemChange: change, graphColumns: historyItemViewModel.outputSwimlanes, type: 'historyItemChangeViewModel' } satisfies SCMHistoryItemChangeViewModelTreeElement;
 			const actions = h(document, 'div');
-			actions.className = 'ash-scm-graph-actions';
+			actions.className = 'ash-scm-graph-actions ash-fade-actions';
 			this.renderInlineActions(actions, MenuId.SCMHistoryItemChangeContext, menuTarget, scope, resources, localize('scm.history.fileActions', 'History file actions'));
 			resources.add(addDisposableListener(actions, 'click', event => event.stopPropagation()));
 			resources.add(addDisposableListener(actions, 'dblclick', event => event.stopPropagation()));

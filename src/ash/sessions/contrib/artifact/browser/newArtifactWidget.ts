@@ -1,6 +1,7 @@
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { ScrollPager } from '../../../../base/browser/ui/scrollbar/scrollPager.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -17,9 +18,10 @@ export class NewArtifactWidget extends Disposable {
 	constructor(ownerDocument: Document, @ICommandService commands: ICommandService, @INotificationService notifications: INotificationService) {
 		super();
 		this.domNode = h(ownerDocument, 'div', { className: 'ash-new-artifact' });
+		const pager = this._register(new ScrollPager(this.domNode));
 		let creating = false;
 		for (const kind of chatCreationKinds) {
-			const button = this._register(new Button(this.domNode, {
+			const button = this._register(new Button(pager.contentElement, {
 				...defaultButtonStyles, presentation: 'secondary', label: getArtifactTitle(kind),
 				onClick: () => {
 					if (creating) return;

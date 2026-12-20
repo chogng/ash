@@ -30,6 +30,11 @@ pub enum InputItem {
         #[ts(optional = nullable)]
         source_url: Option<String>,
     },
+    /// A desktop file or folder explicitly attached to this conversation.
+    LocalAttachment {
+        uri: String,
+        kind: ash_protocol::LocalAttachmentKind,
+    },
     /// Resolves the named conversation on the receiving App Server at Turn admission.
     ChatReference {
         name: String,

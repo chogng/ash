@@ -152,8 +152,8 @@ items follow the entry context published by the Sessions entry service. Focusing
 Feature owners register custom action views with the window's
 `IActionViewItemService`. Accounts and Inbox stay in the sidebar footer.
 Navigation is a single list at the top of the sidebar. New Chat or New Session
-always comes first and is excluded from ordering and pin settings. Accounts →
-Customize Sidebar manages the remaining items. The profile stores their order
+always comes first. More stays last and opens Customize Sidebar for the
+remaining items. The profile stores their order
 and pin overrides independently for Chat and Code. Opening an item in the
 dialog activates it without changing its pin.
 

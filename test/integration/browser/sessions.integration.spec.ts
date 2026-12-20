@@ -642,8 +642,8 @@ for (const locale of ['en', 'zh-CN'])
 	});
 
 test('Code defaults stay in document groups after opening the Trace editor', async ({ page }) => {
-	await new QuickAccess(page).runCommand('sessions.trace.import');
-	await expect(page.locator('.ash-agent-trace')).toBeVisible();
+	await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanel');
+	await expect(page.locator('.ash-chat-debug')).toBeVisible();
 	const navigation = page.locator('.ash-sessions-activity-content');
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await page.getByRole('button', { name: 'Toggle Side Panel', pressed: false }).click();
@@ -653,9 +653,9 @@ test('Code defaults stay in document groups after opening the Trace editor', asy
 	await tools.getByRole('button', { name: 'Files', exact: true }).click();
 	await expect(page.getByRole('tab', { name: 'Files', exact: true })).toHaveAttribute('aria-selected', 'true');
 	await expect(navigation.getByRole('button', { name: 'Trace', exact: true })).toHaveCount(0);
-	await new QuickAccess(page).runCommand('sessions.open.trace');
-	await expect(page.locator('.ash-agent-trace')).toBeVisible();
-	await expect(page.locator('.ash-agent-trace').locator('.ash-editor-title-control')).toHaveCount(0);
+	await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanel');
+	await expect(page.locator('.ash-chat-debug')).toBeVisible();
+	await expect(page.locator('.ash-chat-debug').locator('.ash-editor-title-control')).toHaveCount(0);
 });
 
 for (const locale of ['en', 'zh-CN'])
@@ -1631,12 +1631,14 @@ test.describe('Sessions settings components', () => {
 		await search.press('Escape');
 		await search.press('Escape');
 		await expect(settings).toHaveCount(0);
-		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
+		await accounts.click();
+		await page.getByRole('menuitem', { name: 'Help', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Shortcuts', exact: true }).click();
 		const shortcuts = page.getByRole('dialog', { name: 'Agent Window Keyboard Shortcuts', exact: true });
 		await expect(shortcuts).toBeVisible();
 		const chat = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true });
-		await expect(chat).toHaveAttribute('aria-current', 'page');
+		await expect(chat).not.toHaveAttribute('aria-current');
 		await expect(shortcuts.getByRole('searchbox')).toBeFocused();
 		await shortcuts.getByRole('searchbox').fill('Global Search');
 		const shortcut = shortcuts.getByRole('listitem').filter({ hasText: 'Global Search' });
@@ -1649,7 +1651,8 @@ test.describe('Sessions settings components', () => {
 		await shortcuts.screenshot({ path: testInfo.outputPath('settings-keycaps.png') });
 		await shortcuts.getByRole('button', { name: 'Close', exact: true }).click();
 		await expect(shortcuts).toBeHidden();
-		await expect(chat).toHaveAttribute('aria-current', 'page');
+		await expect(accounts).toBeFocused();
+		await expect(chat).not.toHaveAttribute('aria-current');
 	});
 
 	test('Web settings omit the empty browser category and retain preferences across navigation', async ({ page }) => {

@@ -37,13 +37,9 @@
 
 .ash-chat-dictation-waveform > svg {
 	fill: currentColor;
-	mask-image: linear-gradient(
-		to right,
-		transparent,
-		black 14%,
-		black 86%,
-		transparent
-	);
+	--ash-fade-start: 14%;
+	--ash-fade-end: 14%;
+	mask-image: var(--ash-horizontal-fade);
 }
 
 .ash-dictation-level {

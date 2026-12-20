@@ -10,11 +10,34 @@ use crate::ThreadWorktreeBindingRequest;
 use agent_graph_store::AgentRecord;
 use agent_graph_store::ThreadBinding;
 use ash_protocol::AgentId;
+use ash_protocol::CommandId;
+use ash_protocol::SessionSource;
 use ash_protocol::ThreadId;
 use ash_protocol::ThreadOrigin;
 use ash_protocol::ThreadStatus;
+use sha2::Digest;
+use sha2::Sha256;
+use uuid::Uuid;
 
 impl ThreadController {
+    pub(super) fn root_thread_id(&self, command_id: &CommandId) -> Result<ThreadId, CoreError> {
+        let legacy = command_thread_id("thread", command_id)?;
+        // Automation encodes provenance in its ID. Existing sessions must also keep
+        // their original ID when a creation command is replayed after an upgrade.
+        if SessionSource::is_automation_creation_command(command_id.as_str())
+            || self.store.read_thread_binding(&legacy)?.is_some()
+        {
+            return Ok(legacy);
+        }
+
+        // Use the same namespaced command for retries, without exposing it in the ID.
+        let digest = Sha256::digest(legacy.as_str().as_bytes());
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        let id = Uuid::new_v8(bytes);
+        ThreadId::new(id.to_string()).map_err(|error| CoreError::InvalidInput(error.to_string()))
+    }
+
     pub fn read_agent(&self, agent_id: &AgentId) -> Result<AgentRecord, CoreError> {
         self.store
             .read_agent(agent_id)?

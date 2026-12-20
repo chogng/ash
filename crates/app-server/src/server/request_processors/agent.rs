@@ -94,6 +94,23 @@ fn init_prompt() -> ash_protocol::TurnInstructions {
     .expect("built-in Ash initialization prompt is valid")
 }
 
+pub(super) fn check_local_attachments(
+    connection: &ConnectionState,
+    input: &[InputItem],
+) -> Result<(), RpcError> {
+    if connection.authority != super::ConnectionAuthority::ProductHost
+        && input
+            .iter()
+            .any(|item| matches!(item, InputItem::LocalAttachment { .. }))
+    {
+        return Err(RpcError::new(
+            -32073,
+            AppServerErrorName::PermissionRequired,
+        ));
+    }
+    Ok(())
+}
+
 fn product_command(input: &[UserInput]) -> Option<&str> {
     input
         .iter()
@@ -698,7 +715,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             session_id,
             request,
         } = decode(params)?;
-        if let Some((thread_id, input)) = match &request {
+        let submitted = match &request {
             SessionRequest::StartTurn(SessionStartTurnParams {
                 thread_id, input, ..
             })
@@ -716,9 +733,14 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 ..
             }) => Some((parent_thread_id, input)),
             _ => None,
-        } && input
-            .iter()
-            .any(|item| matches!(item, InputItem::ChatReference { .. }))
+        };
+        if let Some((_, input)) = submitted {
+            check_local_attachments(connection, input)?;
+        }
+        if let Some((thread_id, input)) = submitted
+            && input
+                .iter()
+                .any(|item| matches!(item, InputItem::ChatReference { .. }))
         {
             let target = self.read_session_thread_snapshot(&session_id, thread_id)?;
             if let Some(replayed) =
@@ -2466,6 +2488,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         }
         if let Some(home) = &self.home {
             let context = UserInput::Context {
+                local_attachment: None,
                 source_url: None,
                 name: "ash-home".into(),
                 content: home.root().display().to_string(),
@@ -3030,6 +3053,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     item,
                     InputItem::Text { .. }
                         | InputItem::Context { .. }
+                        | InputItem::LocalAttachment { .. }
                         | InputItem::ChatReference { .. }
                         | InputItem::HostResource { .. }
                         | InputItem::Issue { .. }
@@ -3303,12 +3327,20 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                             )));
                         }
                         UserInput::Context {
+                            local_attachment: None,
                             source_url: None,
                             name: "issue".into(),
                             content: format!("[issue #{number}]"),
                         }
                     }
                     InputItem::Text { text } => UserInput::Text { text },
+                    InputItem::LocalAttachment { uri, kind } => {
+                        crate::local_attachments::input(uri, kind).ok_or_else(|| {
+                            core_error(core_api::CoreError::InvalidInput(
+                                "Invalid or unavailable local attachment".into(),
+                            ))
+                        })?
+                    }
                     InputItem::ChatReference {
                         name,
                         session_id,
@@ -3339,6 +3371,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         UserInput::Context {
                             name,
                             content,
+                            local_attachment: None,
                             source_url,
                         }
                     }
@@ -3347,6 +3380,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                             RpcError::new(-32602, AppServerErrorName::InvalidParams)
                         })?;
                         UserInput::Context {
+                            local_attachment: None,
                             source_url: None,
                             name,
                             content: self.context.read_host_context(owner, &resource)?,

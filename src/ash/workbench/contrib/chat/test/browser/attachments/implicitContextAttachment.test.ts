@@ -1,3 +1,4 @@
+import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { DeferredPromise } from '../../../../../../base/common/async.js';
 import '../../../../../../editor/test/browser/testEditorDom.js';
@@ -12,8 +13,6 @@ import { ImageResizeService } from '../../../../../../platform/imageResize/brows
 import { IImageResizeService } from '../../../../../../platform/imageResize/common/imageResizeService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
-import { IFileSearchService } from '../../../../../../platform/search/common/fileSearch.js';
-import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import type { IResourceEditorInput } from '../../../../../common/editor.js';
 import { createBinaryDiffEditorInput, createDiffEditorInput } from '../../../../../common/editor/diffEditorInput.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';
@@ -43,11 +42,10 @@ function setup(resources: DisposableStore, read: (resource: URI) => Promise<stri
 	});
 	services.registerInstance(IFileService, { hasProvider: () => true, readFile: async (resource: URI) => ({ content: await read(resource) }) } as unknown as IFileService);
 	services.registerInstance(IWorkingCopyService, { get: () => unsaved === undefined ? [] : [{ backupKind: 'text', backup: () => unsaved }] } as unknown as IWorkingCopyService);
-	services.registerInstance(IWorkspaceContextService, {} as IWorkspaceContextService);
-	services.registerInstance(IFileSearchService, {} as IFileSearchService);
 	services.registerInstance(IChatContextPickService, new ChatContextPickService());
 	services.registerInstance(IExtensionService, { activateByEvent: async () => { } } as unknown as IExtensionService);
 	services.registerInstance(IChatContextService, resources.add(services.createInstance(ChatContextService)));
+	services.registerSingleton(IContextKeyService, () => new ContextKeyService());
 	services.registerInstance(IImageResizeService, new ImageResizeService());
 	services.registerSingleton(IChatAttachmentResolveService, () => services.createInstance(ChatAttachmentResolveService));
 	const notifications = resources.add(new TestNotificationService());

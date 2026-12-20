@@ -128,13 +128,14 @@ suite('Sessions native titlebar layout', () => {
 		});
 	}
 
-	test('terminal tabs fade the close background without changing width', async () => {
+	test('pill terminal tabs fade the close background without changing width', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto('/sessions.html?emptyEditorArea');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(async () => {
+			await window.ashSessionsIntegration.updateConfiguration('workbench.experimental.modernUIEditorTabStyle', 'pill');
 			await window.ashSessionsIntegration.openTerminalTab!();
 		});
 		const titlebar = page.locator('[data-part="titlebar"]');

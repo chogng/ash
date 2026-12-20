@@ -1,3 +1,4 @@
+import '../../../../base/browser/ui/edgeFade.css';
 import { defaultButtonStyles, defaultCountBadgeStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
@@ -559,7 +560,7 @@ export class ScmViewPane extends ViewPane {
 			event.stopPropagation();
 			this.showGroupMenu(group, heading, event as MouseEvent);
 		}));
-		this.renderActionToolbar(heading, group.actions, `${group.label} actions`, resources).classList.add('ash-scm-section-actions');
+		this.renderActionToolbar(heading, group.actions, `${group.label} actions`, resources).classList.add('ash-scm-section-actions', 'ash-fade-actions');
 		const countContainer = h(heading.ownerDocument, 'span', { className: 'ash-scm-section-count' });
 		heading.append(countContainer);
 		const count = resources.add(new CountBadge(countContainer, {
@@ -618,7 +619,7 @@ export class ScmViewPane extends ViewPane {
 			void resource.open(options.editorOptions, options.openToSide);
 		}, isSelectionClick));
 		item.append(open);
-		this.renderActionToolbar(item, resource.actions, `Actions for ${resource.path}`, resources).classList.add('ash-scm-change-actions');
+		this.renderActionToolbar(item, resource.actions, `Actions for ${resource.path}`, resources).classList.add('ash-scm-change-actions', 'ash-fade-actions');
 		const badge = h(document, 'span');
 		badge.className = `ash-scm-change-status status-${resource.decorations.kind}`;
 		badge.textContent = resource.decorations.badge;

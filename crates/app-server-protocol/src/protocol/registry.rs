@@ -3171,6 +3171,10 @@ use ash_protocol::InteractionDeadline;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ItemDelta;
 #[cfg(any(test, feature = "export"))]
+use ash_protocol::LocalAttachment;
+#[cfg(any(test, feature = "export"))]
+use ash_protocol::LocalAttachmentKind;
+#[cfg(any(test, feature = "export"))]
 use ash_protocol::McpAppResourceCsp;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::MessageBoundary;
@@ -8281,6 +8285,8 @@ typescript_bindings! {
     TaskReadParams,
     TaskReceipt,
     TaskReport,
+    LocalAttachment,
+    LocalAttachmentKind,
     UserInput,
     QueuedMessage,
     QueueStatus,

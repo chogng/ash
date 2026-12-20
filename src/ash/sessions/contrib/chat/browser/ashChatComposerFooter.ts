@@ -3,14 +3,13 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { observableFromEvent, type IObservable } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
-import type { ChatInputControlHosts } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
+import type { ChatInputCompactControls, ChatInputControlHosts } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChatDraftProjectPicker, type ChatDraftProjectPickerSource, type ChatDraftProjectPickerState } from './chatDraftProjectPicker.js';
-import type { ReplyChatDraftPicker } from './replyChatInput.js';
 import { SessionWorkspaceStatus } from './sessionWorkspaceStatus.js';
 
 /** Adapts the draft project picker and saved chat workspace status to the composer. */
-export class AshChatComposerFooter extends Disposable implements ReplyChatDraftPicker {
+export class AshChatComposerFooter extends Disposable implements ChatInputCompactControls {
 	private readonly picker: ChatDraftProjectPicker;
 
 	constructor(
@@ -42,8 +41,4 @@ export class AshChatComposerFooter extends Disposable implements ReplyChatDraftP
 	}
 
 	get actionViewItemProvider() { return this.picker.actionViewItemProvider; }
-
-	getAttachMenuProjectActions() {
-		return this.picker.getAttachMenuProjectActions();
-	}
 }

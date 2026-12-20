@@ -31,7 +31,8 @@ import { IStorageService } from '../../../../../../platform/storage/common/stora
 import { IThemeService } from '../../../../../../platform/theme/common/themeService.js';
 import { ChatDebugEditor } from '../../../browser/chatDebug/chatDebugEditor.js';
 import { IChatService } from '../../../../../services/chat/common/chatService.js';
-import { IEditorService } from '../../../../../services/editor/common/editorService.js';
+import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
+import { OpenChatDebugCommandId, OpenChatDebugForSessionCommandId } from '../../../common/chatDebug.js';
 import { IChatDebugService } from '../../../common/chatDebugService.js';
 import { ExtensionColorThemeService } from '../../../../../services/extensions/browser/extensionColorThemeService.js';
 import { BrowserStorageService } from '../../../../../services/storage/browser/storageService.js';
@@ -41,7 +42,7 @@ import { IHostColorSchemeService } from '../../../../../services/themes/common/h
 
 declare global {
 	interface Window {
-		agentTraceIntegration: {
+		chatDebugIntegration: {
 			setTheme(id: string): Promise<void>;
 			dispose(): void;
 			accessibleContent(): string;
@@ -76,10 +77,12 @@ services.registerInstance(IChatService, {
 	onDidChangeSession: Event.None,
 	onDidUpdateThread: Event.None,
 	onDidBecomeReady: Event.None,
+	subscribeThread: async () => ({ thread: { sequence: 1 } }),
+	unsubscribeThread: async () => { },
 } as unknown as IChatService);
 const rejectLiveRead = async (): Promise<never> => { throw new Error('Imported trace fixtures must not read live captures'); };
 services.registerSingleton(IDiffService, () => services.createInstance(DiffService));
-services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
+services.registerInstance(IChatSessionNavigationService, { getActiveConversation: () => undefined, openConversation: async () => { } } as unknown as IChatSessionNavigationService);
 services.registerInstance(IChatDebugService, {
 		onDidChangeAvailableSessionResources: Event.None,
 		getAvailableSessionResources: () => [URI.parse('ash-agent-trace:/catalog-fixture')], getHistoricalSessionTitle: () => 'Catalog fixture',
@@ -89,17 +92,27 @@ services.registerInstance(IChatDebugService, {
 		stopWireLog: async () => { },
 		readWireLog: async () => { throw new Error('Fixture has no Wire capture'); },
 		refreshAvailableSessions: async () => { },
-	readTrace: async sessionId => { if (sessionId !== 'catalog-fixture') { return rejectLiveRead(); } return { trace: { formatVersion: 3, sessionId, threads: [], historyPrefixes: [] }, cursors: {}, hasMore: false }; },
-	readTraceDiagnostics: async sessionId => { if (sessionId !== 'catalog-fixture') { return rejectLiveRead(); } return { diagnostics: { formatVersion: 2, captureId: null, recordingStatus: 'disabled', droppedRecords: 0, events: [] }, cursor: 0, hasMore: false }; },
+	readTrace: async sessionId => {
+		if (sessionId !== 'catalog-fixture') { return rejectLiveRead(); }
+		const event = { type: 'modelInvocationRecorded', threadId: 'root', turnId: 'turn', record: { invocationId: 'model' } };
+		const threads = [{ threadId: 'root', events: [{ eventId: 'invocation', sequence: 1, recordedAt: 1, event }] }];
+		return { trace: { formatVersion: 3, sessionId, threads, historyPrefixes: [] }, cursors: { root: 1 }, hasMore: false };
+	},
+	readTraceDiagnostics: async sessionId => { if (sessionId !== 'catalog-fixture') { return rejectLiveRead(); } return { diagnostics: { formatVersion: 2, captureId: null, recordingStatus: 'disabled', droppedRecords: 0, pendingRecords: 0, events: [] }, cursor: 0, hasMore: false }; },
 	readTracePayload: rejectLiveRead,
 	readTraceGraph: rejectLiveRead,
 });
 const themes = resources.add(services.createInstance(WorkbenchThemeService, root));
 themes.initialize();
 services.registerInstance(IThemeService, themes);
-services.registerInstance(IEditorService, {
-	openEditor: async (input: import('../../../../../common/editor.js').IResourceEditorInput) => { await editor.setInput(input, new AbortController().signal); },
-} as unknown as IEditorService);
+services.registerInstance(ICommandService, {
+	onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
+	executeCommand: async (id: string, resource?: URI) => {
+		if (id === OpenChatDebugCommandId) resource = URI.parse('ash-agent-trace:/import');
+		else if (id !== OpenChatDebugForSessionCommandId || !resource) throw new Error(`Unexpected viewer command ${id}`);
+		await editor.setInput({ resource }, new AbortController().signal);
+	},
+} as unknown as ICommandService);
 const editor = resources.add(services.createInstance(ChatDebugEditor));
 editor.create(root);
 editor.layout({ width: 900, height: 650 });
@@ -107,7 +120,7 @@ await editor.setInput({ resource: URI.parse('ash-agent-trace:/import') }, new Ab
 resources.add(new Button(root, { label: 'Reference secondary button', presentation: 'secondary' }));
 const models = services.get(IModelService);
 const codeEditors = services.get(ICodeEditorService);
-window.agentTraceIntegration = {
+window.chatDebugIntegration = {
 	async setTheme(id: string): Promise<void> { await themes.setColorTheme(id, 'themePicker'); },
 	dispose(): void { resources.dispose(); },
 	accessibleContent: () => editor.getAccessibleContent(),

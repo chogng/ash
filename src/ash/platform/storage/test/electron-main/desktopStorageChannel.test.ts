@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'mocha';
-import type { DesktopStorageRoots } from '../../common/profileStorageService.js';
+import type { DesktopSessionFolder, DesktopStorageRoots } from '../../common/profileStorageService.js';
 import { DesktopStorageChannel } from '../../electron-main/desktopStorageChannel.js';
 
 test('desktop chats get isolated directories and changing the parent leaves existing files intact', async () => {
@@ -13,16 +13,25 @@ test('desktop chats get isolated directories and changing the parent leaves exis
 		using channel = new DesktopStorageChannel(directory, '', async () => [], context => context === 'agent', undefined, {
 			root: () => parent, choose: async () => parent = join(directory, 'changed'),
 		});
-		const ensure = (id: string) => channel.call<string>('agent', 'ensureSessionFolder', id);
+		const ensure = (id: string) => channel.call<DesktopSessionFolder>('agent', 'ensureSessionFolder', id);
 		await assert.rejects(channel.call('other', 'ensureSessionFolder', 'chat'), TypeError);
 		assert.equal(await channel.call('agent', 'chatFolderRoot', undefined), parent);
-		const first = await ensure('../outside');
+		const { path: first, created } = await ensure('../outside');
+		assert.equal(created, true);
 		assert.ok(first.startsWith(join(parent, 'Chat-')));
 		await writeFile(join(first, 'note'), 'saved');
-		assert.equal(await ensure('../outside'), first);
-		assert.notEqual(await ensure('code'), first);
+		assert.deepEqual(await ensure('../outside'), { path: first, created: false });
+		const concurrent = await Promise.all([ensure('code'), ensure('code')]);
+		assert.notEqual(concurrent[0].path, first);
+		assert.equal(concurrent[0].path, concurrent[1].path);
+		assert.equal(concurrent.filter(folder => folder.created).length, 1);
 		await channel.call('agent', 'chooseChatFolder', undefined);
-		assert.ok((await ensure('another')).startsWith(join(parent, 'Chat-')));
+		const changed = await ensure('another');
+		assert.ok(changed.path.startsWith(join(parent, 'Chat-')));
+		assert.equal(changed.created, true);
+		await rm(changed.path, { recursive: true });
+		await symlink(first, changed.path, 'junction');
+		await assert.rejects(ensure('another'), /Invalid chat folder/);
 		assert.equal(await readFile(join(first, 'note'), 'utf8'), 'saved');
 	} finally {
 		await rm(directory, { recursive: true, force: true });

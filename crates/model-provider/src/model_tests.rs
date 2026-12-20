@@ -1274,8 +1274,16 @@ fn kimi_desktop_runtime_discovers_models_and_uses_the_desktop_gateway() {
             self.requests.lock().unwrap().push(request.clone());
             let body = if request.url().ends_with("/models") {
                 json!({"data":[
-                    {"id":"k3-agent","display_name":"K3 Agent"},
-                    {"id":"k2d8-preview","display_name":"K2 Preview"}
+                    {"id":"k3-agent","display_name":"K3 Agent","context_length":128000},
+                    {"id":"k2d8-preview","display_name":"K2.8 Preview","context_length":1000000,
+                     "defaultContextLength":"CONTEXT_LENGTH_L",
+                     "contextLengthOptions":[{"contextLength":"CONTEXT_LENGTH_L","available":true},
+                                             {"contextLength":"CONTEXT_LENGTH_XL","available":false}]},
+                    {"id":"xl-available","context_length":1000000,
+                     "contextLengthOptions":[{"contextLength":"CONTEXT_LENGTH_XL","available":true}]},
+                    {"id":"no-limit"},
+                    {"id":"zero-limit","context_length":0},
+                    {"id":"invalid-limit","context_length":-1}
                 ]})
             } else {
                 completion_response("Hello from Kimi Desktop")
@@ -1339,6 +1347,27 @@ api_key = "desktop-key"
         .block_on(manager.refresh(binding.scope().clone(), binding.source()))
         .unwrap();
 
+    let catalog = manager
+        .list_discovered(
+            std::slice::from_ref(binding.scope()),
+            &ash_models_manager::CatalogQuery::all(),
+        )
+        .unwrap();
+    let contexts = catalog
+        .iter()
+        .map(|entry| (entry.model().model.as_str(), entry.info().context_window))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        contexts,
+        [
+            ("invalid-limit", ash_protocol::ContextWindow::Unknown),
+            ("k2d8-preview", ash_protocol::ContextWindow::Known(262_144)),
+            ("k3-agent", ash_protocol::ContextWindow::Known(128_000)),
+            ("no-limit", ash_protocol::ContextWindow::Unknown),
+            ("xl-available", ash_protocol::ContextWindow::Known(262_144)),
+            ("zero-limit", ash_protocol::ContextWindow::Unknown),
+        ]
+    );
     let model = runtime
         .build_model(&config, &model_ref("kimi-desktop", "k2d8-preview"))
         .unwrap();

@@ -6,7 +6,7 @@ import { CancellationToken, throwIfCancelled } from '../../../base/common/cancel
 import type { Event } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import type { IServerChannel } from '../../../base/parts/ipc/common/ipc.js';
-import type { DesktopStorageRoots } from '../common/profileStorageService.js';
+import type { DesktopSessionFolder, DesktopStorageRoots } from '../common/profileStorageService.js';
 
 /** Supplies Electron paths, cache cleanup and free disk space. */
 export class DesktopStorageChannel extends Disposable implements IServerChannel {
@@ -29,9 +29,19 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 			if (command === 'ensureSessionFolder' && typeof value === 'string' && value.length > 0 && value.length <= 512) {
 				// Draft IDs can come from other hosts. Never interpret them as paths.
 				const name = 'Chat-' + createHash('sha256').update(value).digest('hex').slice(0, 32);
-				const folder = join(this.chatFolders.root(), name);
-				await mkdir(folder, { recursive: true });
-				if (!(await lstat(folder)).isDirectory()) throw new Error('Invalid chat folder');
+				const root = this.chatFolders.root();
+				await mkdir(root, { recursive: true });
+				const path = join(root, name);
+				// Only the caller that wins the leaf mkdir can authorize a new folder.
+				let created = false;
+				try {
+					await mkdir(path, { mode: 0o700 });
+					created = true;
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+				}
+				if (!(await lstat(path)).isDirectory()) throw new Error('Invalid chat folder');
+				const folder: DesktopSessionFolder = { path, created };
 				return folder as T;
 			}
 		}

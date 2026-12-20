@@ -1,3 +1,4 @@
+import '../../../../base/browser/ui/edgeFade.css';
 import { tableVersions } from './tableVersions.js';
 import { ArtifactVersionController } from '../../artifact/browser/artifactVersionController.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
@@ -51,7 +52,7 @@ export class ArtifactTableEditor extends EditorPane {
 	) { super(ArtifactTableEditor.ID, theme, storage); }
 
 	override create(parent: HTMLElement): void {
-		this.body = h(parent.ownerDocument, 'div', { className: 'ash-table-editor-pane ash-artifact-surface' });
+		this.body = h(parent.ownerDocument, 'div', { className: 'ash-table-editor-pane ash-artifact-surface ash-fade-vertical' });
 		parent.append(this.body);
 		super.create(this.body);
 		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, parent.ownerDocument, localize('sessions.artifacts.workspaceActions', 'Workspace actions')));

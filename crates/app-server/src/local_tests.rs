@@ -6411,6 +6411,7 @@ fn trace_settings_require_profile_owner_restart_and_are_shared_by_directory_host
 
 #[test]
 fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() {
+    use ash_app_server_protocol::protocol::model::ModelExecutionAvailability;
     use std::sync::atomic::AtomicBool;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
@@ -6419,7 +6420,7 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
         unavailable: AtomicBool,
     }
     impl OperationClient for ModelsEndpoint {
-        fn execute(&self, _: &ClientRequest) -> Result<ClientResponse, ClientError> {
+        fn execute(&self, request: &ClientRequest) -> Result<ClientResponse, ClientError> {
             self.calls.fetch_add(1, Ordering::Relaxed);
             if self.unavailable.load(Ordering::Relaxed) {
                 return Err(ClientError::Transport("unreachable".into()));
@@ -6427,7 +6428,12 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
             Ok(ClientResponse::new(
                 200,
                 Vec::new(),
-                br#"{"data":[{"id":"external-model","display_name":"External Model"}]}"#.to_vec(),
+                if request.url() == "https://agent-gw.kimi.com/coding/v1/models" {
+                    br#"{"data":[{"id":"external-model","display_name":"External Model","context_length":1000000}]}"#.to_vec()
+                } else {
+                    br#"{"data":[{"id":"external-model","display_name":"External Model"}]}"#
+                        .to_vec()
+                },
             ))
         }
     }
@@ -6491,6 +6497,27 @@ fn external_kimi_snapshot_reads_only_the_current_cached_scope_without_network() 
         service.refresh(&connection).unwrap();
         let accepted = service.catalog_snapshot().unwrap();
         assert_eq!(external(&accepted), ["external-model"]);
+        let entry = accepted
+            .models
+            .iter()
+            .find(|entry| entry.model.provider.as_str() == connection_name)
+            .unwrap();
+        let availability = service
+            .execution_availability(Some(&entry.model))
+            .unwrap()
+            .selected;
+        if connection_name == "kimi-desktop" {
+            assert_eq!(entry.context_window, Some(262_144));
+            assert_eq!(availability, ModelExecutionAvailability::Ready);
+            assert!(
+                service
+                    .context_budget(ModelSelection::Session(&entry.model))
+                    .is_ok()
+            );
+        } else {
+            assert_eq!(entry.context_window, None);
+            assert_eq!(availability, ModelExecutionAvailability::ContextUnavailable);
+        }
         assert_eq!(endpoint.calls.load(Ordering::Relaxed), 1);
         endpoint.unavailable.store(true, Ordering::Relaxed);
         assert!(service.refresh(&connection).is_err());

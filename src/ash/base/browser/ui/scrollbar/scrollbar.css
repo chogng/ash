@@ -25,6 +25,29 @@
 	overflow-y: hidden;
 }
 
+/* A horizontal host opts in with a fade width. Only mask its viewport, leaving
+   scrollbars and any paging controls outside the mask. */
+.ash-scrollable-element {
+	--ash-scrollbar-fade-width: initial;
+}
+
+@container style(--ash-scrollbar-fade-width) {
+	.ash-scrollable-element:is(.can-scroll-left, .can-scroll-right)
+		> .ash-scrollbar-viewport {
+		--ash-fade-start: 0px;
+		--ash-fade-end: 0px;
+		mask-image: var(--ash-horizontal-fade);
+	}
+
+	.ash-scrollable-element.can-scroll-left > .ash-scrollbar-viewport {
+		--ash-fade-start: min(var(--ash-scrollbar-fade-width), 25%);
+	}
+
+	.ash-scrollable-element.can-scroll-right > .ash-scrollbar-viewport {
+		--ash-fade-end: min(var(--ash-scrollbar-fade-width), 25%);
+	}
+}
+
 .ash-scrollable-element[data-scroll-direction="vertical"]
 	> .ash-scrollbar-viewport {
 	overflow-x: hidden;

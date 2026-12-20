@@ -3830,13 +3830,13 @@ impl ModelCatalog for ConfigBackedModelService {
             if !ready.contains(&model.provider) {
                 return ModelExecutionAvailability::ConnectionUnavailable;
             }
-            if model_context::ModelContext::resolve(&entry, provider, contexts.registry())
-                .and_then(|context| context.require_budget())
-                .is_err()
-            {
-                return ModelExecutionAvailability::Unknown;
+            match model_context::ModelContext::resolve(&entry, provider, contexts.registry()) {
+                Err(_) => ModelExecutionAvailability::Unknown,
+                Ok(context) if context.usable_input().is_none() => {
+                    ModelExecutionAvailability::ContextUnavailable
+                }
+                Ok(_) => ModelExecutionAvailability::Ready,
             }
-            ModelExecutionAvailability::Ready
         };
         Ok(ModelAvailabilityResult {
             selected: model.map_or(ModelExecutionAvailability::Unknown, availability),

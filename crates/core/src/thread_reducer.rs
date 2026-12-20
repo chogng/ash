@@ -2832,6 +2832,7 @@ fn validate_steered_items(
                     name: input_name,
                     content: input_content,
                     source_url: input_url,
+                    ..
                 },
                 ThreadItem::UserContext {
                     name: item_name,

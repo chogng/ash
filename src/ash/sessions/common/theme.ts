@@ -8,6 +8,7 @@ import { accentForeground, contrastBorder, descriptionForeground, foreground, mu
 import { editorBackground } from '../../platform/theme/common/colors/editorColors.js';
 import { chartsBlue, chartsGreen, chartsOrange, chartsPurple, chartsRed, chartsYellow } from '../../platform/theme/common/colors/chartsColors.js';
 import { listActiveSelectionBackground, listActiveSelectionForeground, listInactiveSelectionBackground } from '../../platform/theme/common/colors/listColors.js';
+import { menuForeground } from '../../platform/theme/common/colors/menuColors.js';
 import { ColorScheme } from '../../platform/theme/common/theme.js';
 import type { IColorTheme } from '../../platform/theme/common/themeService.js';
 import { localize } from '../../nls.js';
@@ -51,6 +52,9 @@ export function getSessionsWindowColorOverrides(theme: IColorTheme, backgroundCo
 			}
 			if (theme.getColorCss('sideBar.background') === lightColorTheme.getColorCss('sideBar.background')) {
 				overrides['sideBar.background'] = '#eeeeed';
+			}
+			if (theme.getColorCss(menuForeground) === lightColorTheme.getColorCss(menuForeground)) {
+				overrides[menuForeground] = '#1a1a1a';
 			}
 		}
 		overrides[editorBackground] = sessionsConversationBackground;
@@ -111,6 +115,14 @@ const sessionsSelectionBackground = registerColor('sessions.selectionBackground'
 	hcDark: '#333333',
 	hcLight: '#dddddd',
 }, { description: 'Selected item background in the Sessions window.', owner: 'sessions' });
+
+registerColor('sessions.checkbox.checkedBackground', {
+	dark: '#257de0', light: '#257de0', hcDark: foreground, hcLight: foreground,
+}, { description: 'Background of checked boxes in the Agent Window.', owner: 'sessions' });
+
+registerColor('sessions.checkbox.checkedHoverBackground', {
+	dark: '#2370cd', light: '#2370cd', hcDark: foreground, hcLight: foreground,
+}, { description: 'Background of hovered checked boxes in the Agent Window.', owner: 'sessions' });
 
 // Mix before CSS serialization, which rounds a 2.5% alpha to 3%.
 registerColor('sessions.settings.searchBackground', {

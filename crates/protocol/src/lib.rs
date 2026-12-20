@@ -133,6 +133,8 @@ pub use interaction::DynamicToolResponse;
 pub use interaction::DynamicToolSpec;
 pub use interaction::InteractionCancelReason;
 pub use interaction::InteractionDeadline;
+pub use interaction::LocalAttachment;
+pub use interaction::LocalAttachmentKind;
 pub use interaction::PendingInteraction;
 pub use interaction::PermissionGrantDuration;
 pub use interaction::PermissionRequest;

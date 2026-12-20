@@ -45,27 +45,26 @@ MenusRegistry.appendMenuItems([
 	{
 		id: Menus.AccountMenu, item: {
 			group: 'navigation', order: 1, command: {
-				id: 'workbench.action.manageAccounts', get title() { return localize('sessions.settings.account', 'Account'); }, icon: Lxicon.account,
-			}
-		}
-	},
-	{
-		id: Menus.AccountMenu, item: {
-			group: 'navigation', order: 2, command: {
 				id: 'sessions.manage.api-keys', get title() { return localize('sessions.settings.apiKeys', 'API Keys'); }, icon: Lxicon.key,
 			}
 		}
 	},
 	{
 		id: Menus.AccountMenu, item: {
-			group: 'navigation', order: 3, command: {
+			group: 'navigation', order: 2, command: {
 				id: OPEN_ASH_WINDOW_COMMAND_ID, get title() { return localize('sessions.menu.openIde', 'Open IDE'); }, icon: Lxicon.code,
 			}
 		}
 	},
 	{
 		id: Menus.AccountMenu, item: {
-			group: 'navigation', order: 4, command: {
+			group: 'navigation', order: 3, submenu: Menus.AccountHelp,
+			title: localize2({ bundle: 'ash.menu', key: 'help' }, 'Help'), icon: Lxicon.question,
+		}
+	},
+	{
+		id: Menus.AccountHelp, item: {
+			group: 'navigation', order: 0, command: {
 				id: OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID, get title() { return localize('sessions.accountMenu.shortcuts', 'Shortcuts'); }, icon: Lxicon.recordKeys,
 			}
 		}
@@ -92,7 +91,7 @@ export class SessionsAccountMenu {
 	}
 
 	public show(anchor: HTMLElement, autoSelectFirstItem = false, cancellationToken?: CancellationToken): void {
-		const footer = anchor.closest('.ash-sessions-sidebar-footer');
+		const footer = anchor.closest('.ash-sessions-sidebar-footer > .ash-toolbar');
 		// The popup restores this trigger before an action opens a dialog.
 		anchor.focus();
 		anchor.classList.add('active');
@@ -101,6 +100,7 @@ export class SessionsAccountMenu {
 			getAnchor: () => footer ?? anchor,
 			anchorAlignment: footer ? AnchorAlignment.Center : undefined,
 			anchorPosition: footer ? AnchorPosition.Above : undefined,
+			gap: footer ? 6 : undefined,
 			menuId: Menus.AccountMenu,
 			contextKeyService: this.contextKeys.getContextKeyService(anchor),
 			getMenuClassName: () => footer ? 'ash-sessions-account-menu ash-sessions-sidebar-account-menu' : 'ash-sessions-account-menu',

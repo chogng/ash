@@ -184,6 +184,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             QueueEditAction::Move { direction } => queue::QueueEdit::Move { direction },
             QueueEditAction::Send { turn_id } => queue::QueueEdit::Send { turn_id },
             QueueEditAction::Replace { input } => {
+                super::operations::check_local_attachments(connection, &input)?;
                 let existing = message_for_edit()?;
                 let mut input = self.context.normalize_input(
                     Some(connection.connection_id),
@@ -272,6 +273,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         value: &Value,
     ) -> Result<Value, RpcError> {
         let params: QueueEnqueueParams = decode(value)?;
+        super::operations::check_local_attachments(connection, &params.input)?;
         TurnModelSelection::from_request(params.model.clone(), params.model_routing)?;
         let snapshot = self
             .context

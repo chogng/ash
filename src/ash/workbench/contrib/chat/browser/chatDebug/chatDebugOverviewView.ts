@@ -6,7 +6,7 @@ import { h } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import { traceOverview, type AgentTrace, type AgentTraceMetric } from '../../common/chatDebugEvents.js';
-import { recordingLabel } from './agentTraceModel.js';
+import { recordingLabel, traceIdLabel } from './chatDebugViewModel.js';
 
 /** Renders the domain's capture-scoped summary without reconstructing a ledger in the UI. */
 export class ChatDebugOverviewView extends Disposable {
@@ -99,7 +99,7 @@ export class ChatDebugOverviewView extends Disposable {
 			working: localize('chatDebug.sessionWorking', 'Working'), readyForReview: localize('chatDebug.sessionReview', 'Ready for Review'),
 			completed: localize('chatDebug.sessionCompleted', 'Completed'), failed: localize('chatDebug.sessionFailed', 'Failed'), stopped: localize('chatDebug.sessionStopped', 'Stopped'),
 		};
-		this.session.append(title, h(document, 'p', localize('chatDebug.currentSessionState', 'Current backend session · {0} · {1}', session.sessionId, labels[session.manager.status])));
+		this.session.append(title, h(document, 'p', localize('chatDebug.currentSessionState', 'Current backend session · {0} · {1}', traceIdLabel(session.sessionId), labels[session.manager.status])));
 		if (session.executionTarget) {
 			const target = session.executionTarget;
 			this.session.append(h(document, 'p', target.type === 'ssh' ? `${target.host}:${target.root}` : target.root));

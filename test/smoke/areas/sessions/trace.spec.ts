@@ -9,15 +9,15 @@ import { connectTraceAppServer } from './traceFixture.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 
 async function openTrace(page: Page): Promise<void> {
-	await new QuickAccess(page).runCommand('sessions.trace.open');
-	await expect(page.locator('.ash-agent-trace')).toBeVisible();
+	await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanelForSession');
+	await expect(page.locator('.ash-chat-debug')).toBeVisible();
 }
 
 /** Menus read current operation state when opened, including a busy export. */
 async function inspectTraceAction(viewer: Locator, application: PlaywrightApplication, name: string): Promise<ElectronMenuItem> {
 	const items = await new Menus(viewer.page()).inspect(application, () => viewer.locator('.ash-toolbar-more-actions button').click());
 	const item = items.find(item => item.label === name);
-	expect(item, `Execution Trace menu must include ${name}`).toBeDefined();
+	expect(item, `Agent Debug Logs menu must include ${name}`).toBeDefined();
 	return item!;
 }
 
@@ -28,17 +28,22 @@ async function inspectInput(viewer: Locator, label = 'Input', body = 'Saved body
 	await viewer.getByRole('tab', { name: label, exact: true }).click();
 	await viewer.getByRole('button', { name: body, exact: true }).click();
 }
-function selectedEvent(viewer: Locator): Locator { return viewer.locator('[role=treeitem][aria-selected=true] .ash-agent-trace-event'); }
+function selectedEvent(viewer: Locator): Locator { return viewer.locator('[role=treeitem][aria-selected=true] .ash-chat-debug-event'); }
 
-test('Workbench opens the shared Execution Trace editor and imports a capture', async ({ application, workbench }) => {
+test('Workbench opens the shared Agent Debug Logs editor and imports a capture', async ({ application, workbench }) => {
 	await workbench.quickaccess.runCommand('workbench.action.chat.openAgentDebugPanel');
-	const viewer = workbench.page.locator('.ash-agent-trace');
+	const viewer = workbench.page.locator('.ash-chat-debug');
 	await expect(viewer).toBeVisible();
-	await expect(viewer.locator('.ash-agent-trace-empty')).toContainText('Open a saved session');
+	await expect(viewer.getByRole('heading', { name: 'Agent Debug Logs', exact: true })).toBeVisible();
+	await expect(viewer.getByRole('textbox', { name: 'Search Debug Sessions' })).toBeVisible();
 	await expect((await inspectTraceAction(viewer, application, 'Export trace')).enabled).toBe(false);
 	await viewer.page().keyboard.press('Escape');
 	const trace = { formatVersion: 3, sessionId: 'workbench-import', threads: [], historyPrefixes: [] };
-	await viewer.locator('input[type=file]').setInputFiles({ name: 'workbench.trace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(trace)) });
+	const [chooser] = await Promise.all([
+		workbench.page.waitForEvent('filechooser'),
+		workbench.quickaccess.runCommand('workbench.action.chat.importAgentDebugLog'),
+	]);
+	await chooser.setFiles({ name: 'workbench.trace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(trace)) });
 	await expect(viewer.getByRole('status')).toContainText('Imported');
 	await expect((await inspectTraceAction(viewer, application, 'Export trace')).enabled).toBe(true);
 	await viewer.page().keyboard.press('Escape');
@@ -54,7 +59,7 @@ test.describe('Workbench Agent Debug Logs registration in Chinese', () => {
 
 	test('opens the shared editor and restores focus after localized help', { tag: ['@electron-app-server'] }, async ({ application, workbench }) => {
 		await workbench.quickaccess.runCommand('workbench.action.chat.openAgentDebugPanel');
-		const viewer = workbench.page.locator('.ash-agent-trace');
+		const viewer = workbench.page.locator('.ash-chat-debug');
 		await expect(viewer).toBeVisible();
 		await selectTraceAction(viewer, application, '帮助');
 		await expect(workbench.page.getByRole('dialog', { name: '无障碍帮助' }).getByRole('textbox')).toHaveValue(/Agent 调试日志[\s\S]*各 Thread 自己的顺序[\s\S]*隐藏或关闭编辑器会停止轮询并释放订阅/u);
@@ -65,10 +70,10 @@ test.describe('Workbench Agent Debug Logs registration in Chinese', () => {
 	});
 });
 
-test('Execution Trace imports evaluation history, nests child Threads and exports every event', async ({ target, application, workbench }, testInfo) => {
+test('Agent Debug Logs imports evaluation history, nests child Threads and exports every event', async ({ target, application, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await openTrace(page);
-	const viewer = page.locator('.ash-agent-trace');
+	const viewer = page.locator('.ash-chat-debug');
 	await expect((await inspectTraceAction(viewer, application, 'Export trace')).enabled).toBe(false);
 	await viewer.page().keyboard.press('Escape');
 	const event = (threadId: string, sequence: number, value: Record<string, unknown>): unknown => ({ threadId, eventId: `${threadId}-${sequence}`, schemaVersion: 16, sequence, recordedAt: sequence, event: { ...value, threadId } });
@@ -83,18 +88,18 @@ test('Execution Trace imports evaluation history, nests child Threads and export
 	};
 	await viewer.locator('input[type=file]').setInputFiles({ name: 'evaluation.trace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(trace)) });
 	await expect(viewer.getByRole('status')).toContainText('Imported');
-	const rootRow = viewer.getByRole('treeitem').filter({ has: page.locator('.ash-agent-trace-thread[data-thread-id="root"]') });
-	const childRow = viewer.getByRole('treeitem').filter({ has: page.locator('.ash-agent-trace-thread[data-thread-id="child"]') });
+	const rootRow = viewer.getByRole('treeitem').filter({ has: page.locator('.ash-chat-debug-thread[data-thread-id="root"]') });
+	const childRow = viewer.getByRole('treeitem').filter({ has: page.locator('.ash-chat-debug-thread[data-thread-id="child"]') });
 	await expect(rootRow).toHaveAttribute('aria-level', '1');
 	await expect(childRow).toHaveAttribute('aria-level', '2');
-	await expect(viewer.locator('.ash-agent-trace-turn')).toHaveCount(2);
-	await expect(viewer.locator('.ash-agent-trace-tree')).toContainText('10 input / 2 output tokens');
-	await viewer.locator('.ash-agent-trace-event[data-key="diagnostic:1"]').click();
+	await expect(viewer.locator('.ash-chat-debug-turn')).toHaveCount(2);
+	await expect(viewer.locator('.ash-chat-debug-tree')).toContainText('10 input / 2 output tokens');
+	await viewer.locator('.ash-chat-debug-event[data-key="diagnostic:1"]').click();
 	await inspectInput(viewer);
 	await expect(viewer.getByRole('tabpanel')).toContainText('saved semantic instructions');
 	await expect(viewer.getByRole('tabpanel')).toContainText('Core semantic request');
 	await viewer.getByRole('tab', { name: 'Relations', exact: true }).click();
-	await viewer.locator('.ash-agent-trace-relation').filter({ hasText: 'Evaluation root' }).click();
+	await viewer.locator('.ash-chat-debug-relation').filter({ hasText: 'Evaluation root' }).click();
 	await expect(selectedEvent(viewer)).toHaveAttribute('data-key', 'root:1');
 	const filter = viewer.getByRole('textbox', { name: 'Filter execution events' });
 	await filter.focus();
@@ -107,8 +112,8 @@ test('Execution Trace imports evaluation history, nests child Threads and export
 	await page.keyboard.press('Escape');
 	await expect(filter).toBeFocused();
 	await viewer.getByRole('button', { name: 'Errors only', exact: true }).click();
-	await expect(viewer.locator('.ash-agent-trace-event:visible')).toHaveCount(1);
-	const selected = viewer.locator('.ash-agent-trace-event:visible');
+	await expect(viewer.locator('.ash-chat-debug-event:visible')).toHaveCount(1);
+	const selected = viewer.locator('.ash-chat-debug-event:visible');
 	await selected.click();
 	await viewer.getByRole('tree').focus();
 	await page.keyboard.press('End');
@@ -134,10 +139,10 @@ test('Execution Trace imports evaluation history, nests child Threads and export
 		await expect(viewer.getByRole('status')).toContainText('Imported');
 		await viewer.getByRole('button', { name: 'Errors only', exact: true }).click();
 		await filter.fill('modelInvocationRecorded');
-		await expect(viewer.locator('.ash-agent-trace-tree')).toContainText('Model call · fixture-model');
+		await expect(viewer.locator('.ash-chat-debug-tree')).toContainText('Model call · fixture-model');
 		await expect(viewer.getByRole('tabpanel')).toContainText('modelInvocationRecorded');
 		await filter.fill('modelRequestPrepared');
-		const prepared = viewer.locator('.ash-agent-trace-event:visible').first();
+		const prepared = viewer.locator('.ash-chat-debug-event:visible').first();
 		await prepared.click();
 		await inspectInput(viewer);
 		await expect(viewer.getByRole('tabpanel')).toContainText('after attachment materialization');
@@ -145,34 +150,35 @@ test('Execution Trace imports evaluation history, nests child Threads and export
 	}
 	await viewer.locator('input[type=file]').setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{"formatVersion":2}') });
 	await expect(viewer.getByRole('status')).toContainText('Expected rollout format version 3');
-	await page.getByRole('button', { name: 'Close Execution Trace', exact: true }).click();
+	await new QuickAccess(page).runCommand('workbench.action.closeActiveEditor');
 	await expect(viewer).toHaveCount(0);
 });
 
-test('Execution Trace command and help use Chinese in the real Sessions window', async ({ target, application, workbench, restartWorkbench }) => {
+test('Agent Debug Logs command and help use Chinese in the real Sessions window', async ({ target, application, workbench, restartWorkbench }) => {
 	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 	const language = workbench.page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
 	await language.fill('简体中文');
 	await language.press('Enter');
 	({ application, workbench } = await restartWorkbench());
 	await workbench.quickaccess.runCommand('workbench.action.chat.openAgentDebugPanel');
-	await expect((await inspectTraceAction(workbench.page.locator('.ash-agent-trace'), application, '导入 Trace')).label).toBe('导入 Trace');
+	await expect((await inspectTraceAction(workbench.page.locator('.ash-chat-debug'), application, '导入 Trace')).label).toBe('导入 Trace');
 	await workbench.page.keyboard.press('Escape');
 	await workbench.quickaccess.runCommand('workbench.action.closeActiveEditor');
-	await expect(workbench.page.locator('.ash-agent-trace')).toHaveCount(0);
+	await expect(workbench.page.locator('.ash-chat-debug')).toHaveCount(0);
 	const page = await workbench.openAgentsWindow(target.kind);
 	await openTrace(page);
-	const viewer = page.locator('.ash-agent-trace');
+	const viewer = page.locator('.ash-chat-debug');
+	await expect(viewer.getByRole('heading', { name: 'Agent 调试日志', exact: true })).toBeVisible();
 	await expect((await inspectTraceAction(viewer, application, '导入 Trace')).label).toBe('导入 Trace');
 	await page.keyboard.press('Escape');
-	await expect(viewer.getByRole('tab', { name: '输入', exact: true })).toBeVisible();
-	await expect(viewer.getByRole('tab', { name: '关系', exact: true })).toBeVisible();
-	await expect(viewer.locator('.ash-agent-trace-empty')).toContainText('打开已保存的会话');
+	await expect(viewer.getByRole('textbox', { name: '搜索调试会话' })).toBeVisible();
 	const trace = { formatVersion: 3, sessionId: 'loop-zh', historyPrefixes: [], threads: [{ threadId: 'root', events: [{ eventId: 'loop', sequence: 1, recordedAt: 1, event: { type: 'modelResponseEvaluated', threadId: 'root', turnId: 'turn', decision: { action: 'continue', reason: 'nonterminalMessage', stopReason: { type: 'completed' }, messagePhases: ['commentary'], toolCallCount: 0 } } }] }] };
 	await viewer.locator('input[type=file]').setInputFiles({ name: 'loop-zh.trace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(trace)) });
-	await expect(viewer.locator('.ash-agent-trace-tree')).toContainText('循环决策 · 继续生成 · 当前消息尚未结束任务 · 停止原因：本次生成完成 · 消息阶段：进度说明');
+	await expect(viewer.getByRole('tab', { name: '输入', exact: true })).toBeVisible();
+	await expect(viewer.getByRole('tab', { name: '关系', exact: true })).toBeVisible();
+	await expect(viewer.locator('.ash-chat-debug-tree')).toContainText('循环决策 · 继续生成 · 当前消息尚未结束任务 · 停止原因：本次生成完成 · 消息阶段：进度说明');
 	await viewer.getByRole('textbox', { name: '筛选执行事件' }).fill('继续生成');
-	await expect(viewer.locator('.ash-agent-trace-event:visible')).toHaveCount(1);
+	await expect(viewer.locator('.ash-chat-debug-event:visible')).toHaveCount(1);
 	await viewer.getByRole('textbox', { name: '筛选执行事件' }).fill('');
 	await selectTraceAction(viewer, application, '帮助');
 	await expect(page.getByRole('dialog', { name: '无障碍帮助' }).getByRole('textbox')).toHaveValue(/各 Thread 自己的顺序[\s\S]*指定定位[\s\S]*显示筛选[\s\S]*ModelService 的语义输入[\s\S]*已保存 Thread 前缀[\s\S]*子任务结果返回与等待条件[\s\S]*缺少证据的关联保持未知/u);
@@ -180,25 +186,22 @@ test('Execution Trace command and help use Chinese in the real Sessions window',
 	if (process.env.ASH_AGENT_TRACE_EVAL_FIXTURE) {
 		await viewer.locator('input[type=file]').setInputFiles(process.env.ASH_AGENT_TRACE_EVAL_FIXTURE);
 		await expect(viewer.getByRole('status')).toContainText('已导入');
-		await expect(page.locator('.ash-agent-trace-navigation-view').getByRole('button', { name: '恢复执行 Trace', exact: true })).toBeVisible();
 		await viewer.getByRole('textbox', { name: '筛选执行事件' }).fill('modelRequestPrepared');
-		await viewer.locator('.ash-agent-trace-event:visible').first().click();
+		await viewer.locator('.ash-chat-debug-event:visible').first().click();
 		await inspectInput(viewer, '输入', '已保存正文');
 		await expect(viewer.getByRole('tabpanel')).toContainText('模型服务语义请求 · 附件转换后');
 	}
 });
 
-test('Execution Trace opens current saved history and follows real new Turns and child Threads', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
+test('Agent Debug Logs opens current saved history and follows real new Turns and child Threads', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
 	test.setTimeout(120_000);
-	const page = await workbench.openAgentsWindow(target.kind);
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const connection = await connectTraceAppServer(application, page, testWorkspace.directory);
 	const { client } = connection;
 	try {
 		const session = await client.request(APP_SERVER_METHODS['session/create'], { commandId: 'trace-create', access: 'workspace', title: 'Trace live session', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
 		const sessionId = session.session.sessionId;
-		const created = await client.request(APP_SERVER_METHODS['session/request'], { commandId: 'trace-thread', sessionId, request: { type: 'createThread', title: 'Trace root' } });
-		if (created.type !== 'thread') { throw new Error('Expected trace Thread'); }
-		const threadId = created.value.threadId;
+		const threadId = session.session.threads[0].threadId;
 		const shell = async (commandId: string, command: string): Promise<string> => {
 			const thread = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId });
 			await client.request(APP_SERVER_METHODS['session/request'], { commandId, sessionId, request: { type: 'startShellTurn', threadId, expectedSequence: thread.thread.sequence, command, workingDirectory: '.', approvalMode: 'bypassPermissions' } });
@@ -207,37 +210,39 @@ test('Execution Trace opens current saved history and follows real new Turns and
 		};
 		await shell('trace-earlier-turn', 'echo trace-earlier');
 		const historyTurn = await shell('trace-history-turn', 'echo trace-history');
-		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Trace live session' }).click();
+		await page.locator(`[data-item="session:${sessionId}"] > .ash-sessions-list-item`).click();
+		await expect(page.locator('.ash-sessions-chat-slot.active:visible .ash-chat')).toHaveAttribute('data-thread-id', threadId);
 		await openTrace(page);
-		const viewer = page.locator('.ash-agent-trace');
+		const viewer = page.locator('.ash-chat-debug');
 		await expect(viewer.getByRole('status')).toContainText('Live');
-		await expect(viewer.locator('.ash-agent-trace-location')).toHaveText(`Located ${threadId} / ${historyTurn}.`);
+		await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
+		await expect(viewer.locator('.ash-chat-debug-location')).toHaveText(`Located ${threadId} / ${historyTurn}.`);
 		await expect(selectedEvent(viewer)).toHaveAttribute('data-turn-id', historyTurn);
 		await expect(viewer.getByRole('tabpanel')).toContainText(historyTurn);
-		await expect(viewer.locator('.ash-agent-trace-tree')).toContainText('Turn completed');
-		const before = Number((await viewer.locator('.ash-agent-trace-summary').textContent())!.match(/\/ (\d+) events/)![1]);
+		await expect(viewer.locator('.ash-chat-debug-tree')).toContainText('Turn completed');
+		const before = Number((await viewer.locator('.ash-chat-debug-summary').textContent())!.match(/\/ (\d+) events/)![1]);
 		await shell('trace-new-turn', 'echo trace-live');
-		await expect.poll(async () => Number((await viewer.locator('.ash-agent-trace-summary').textContent())!.match(/\/ (\d+) events/)![1])).toBeGreaterThan(before);
+		await expect.poll(async () => Number((await viewer.locator('.ash-chat-debug-summary').textContent())!.match(/\/ (\d+) events/)![1])).toBeGreaterThan(before);
 		await viewer.getByRole('textbox', { name: 'Filter execution events' }).fill('trace-live');
-		await expect(viewer.locator('.ash-agent-trace-location')).toContainText('hidden by the display filter');
+		await expect(viewer.locator('.ash-chat-debug-location')).toContainText('hidden by the display filter');
 		await expect(viewer.getByRole('tabpanel')).toContainText(historyTurn);
-		await viewer.locator('.ash-agent-trace-event:visible').first().click();
+		await viewer.locator('.ash-chat-debug-event:visible').first().click();
 		await viewer.getByRole('tab', { name: 'Raw record', exact: true }).click();
 		await expect(viewer.getByRole('tabpanel')).toContainText('trace-live');
 		await viewer.getByRole('textbox', { name: 'Filter execution events' }).fill('');
 		const child = await client.request(APP_SERVER_METHODS['session/request'], { commandId: 'trace-child', sessionId, request: { type: 'forkThread', parentThreadId: threadId, title: 'Trace child' } });
 		if (child.type !== 'thread') { throw new Error('Expected child Thread'); }
 		await viewer.getByRole('textbox', { name: 'Filter execution events' }).fill(child.value.threadId);
-		await expect(viewer.getByRole('treeitem').filter({ has: page.locator(`.ash-agent-trace-thread[data-thread-id="${child.value.threadId}"]`) })).toHaveAttribute('aria-level', '2');
-		await page.getByRole('button', { name: 'Close Execution Trace', exact: true }).click();
+		await expect(viewer.getByRole('treeitem').filter({ has: page.locator(`.ash-chat-debug-thread[data-thread-id="${child.value.threadId}"]`) })).toHaveAttribute('aria-level', '2');
+		await new QuickAccess(page).runCommand('workbench.action.closeActiveEditor');
 		await expect(viewer).toHaveCount(0);
 		const afterCloseTurn = await shell('trace-after-close', 'echo trace-after-close');
 		await openTrace(page);
 		await expect(viewer.getByRole('status')).toContainText('Live');
-		await expect(viewer.locator('.ash-agent-trace-location')).toHaveText(`Located ${threadId} / ${afterCloseTurn}.`);
+		await expect(viewer.locator('.ash-chat-debug-location')).toHaveText(`Located ${threadId} / ${afterCloseTurn}.`);
 		await expect(viewer.getByRole('tabpanel')).toContainText(afterCloseTurn);
 		await viewer.getByRole('textbox', { name: 'Filter execution events' }).fill('trace-after-close');
-		await viewer.locator('.ash-agent-trace-event:visible').first().click();
+		await viewer.locator('.ash-chat-debug-event:visible').first().click();
 		await viewer.getByRole('tab', { name: 'Raw record', exact: true }).click();
 		await expect(viewer.getByRole('tabpanel')).toContainText('trace-after-close');
 	} finally {
@@ -245,10 +250,10 @@ test('Execution Trace opens current saved history and follows real new Turns and
 	}
 });
 
-test('Execution Trace keeps the latest import and reviews exported evidence offline', async ({ application, workbench }, testInfo) => {
+test('Agent Debug Logs keeps the latest import and reviews exported evidence offline', async ({ application, workbench }, testInfo) => {
 	await workbench.quickaccess.runCommand('workbench.action.chat.openAgentDebugPanel');
 	const page = workbench.page;
-	const viewer = page.locator('.ash-agent-trace');
+	const viewer = page.locator('.ash-chat-debug');
 	await page.evaluate(() => {
 		const read = File.prototype.text;
 		const pending = new Map<string, (text: string) => void>();
@@ -297,16 +302,16 @@ test('Execution Trace keeps the latest import and reviews exported evidence offl
 	await viewer.page().keyboard.press('Escape');
 	await page.evaluate(trace => (globalThis as typeof globalThis & { ashTraceImportFixture: { finish(name: string, text: string): void; }; }).ashTraceImportFixture.finish('latest.json', JSON.stringify(trace)), trace);
 	await expect(viewer.getByRole('status')).toHaveText('Imported · latest.json');
-	await expect(viewer.locator('.ash-agent-trace-event')).toHaveCount(6);
-	await viewer.locator('.ash-agent-trace-event[data-key="diagnostic:1"]').click();
+	await expect(viewer.locator('.ash-chat-debug-event')).toHaveCount(6);
+	await viewer.locator('.ash-chat-debug-event[data-key="diagnostic:1"]').click();
 	await inspectInput(viewer);
 	await expect(viewer.getByRole('tabpanel')).toContainText('Offline review instructions');
 	await viewer.getByRole('tab', { name: 'Relations', exact: true }).click();
-	await viewer.locator('.ash-agent-trace-relation').filter({ hasText: 'shell' }).click();
+	await viewer.locator('.ash-chat-debug-relation').filter({ hasText: 'shell' }).click();
 	await expect(selectedEvent(viewer)).toHaveAttribute('data-key', 'root:3');
 	await viewer.getByRole('button', { name: 'Errors only', exact: true }).click();
-	await expect(viewer.locator('.ash-agent-trace-event:visible')).toHaveCount(1);
-	await viewer.locator('.ash-agent-trace-event[data-key="root:4"]').click();
+	await expect(viewer.locator('.ash-chat-debug-event:visible')).toHaveCount(1);
+	await viewer.locator('.ash-chat-debug-event[data-key="root:4"]').click();
 	await viewer.getByRole('tab', { name: 'Overview', exact: true }).click();
 	await expect(viewer.getByRole('tabpanel')).toContainText('offline failure: exit 1');
 	let exportedPath: string;
@@ -315,18 +320,18 @@ test('Execution Trace keeps the latest import and reviews exported evidence offl
 		await application.evaluate(({ BrowserWindow }, path) => {
 			BrowserWindow.getAllWindows()[0]!.webContents.session.once('will-download', (_event, item) => item.setSavePath(path));
 		}, exportedPath);
-		await selectTraceAction(viewer, application, 'Export trace');
+		await workbench.quickaccess.runCommand('workbench.action.chat.exportAgentDebugLog');
 		await expect.poll(async () => { try { return JSON.parse(await readFile(exportedPath, 'utf8')); } catch { return undefined; } }).toEqual(trace);
 	} else {
 		const pending = page.waitForEvent('download');
-		await selectTraceAction(viewer, application, 'Export trace');
+		await workbench.quickaccess.runCommand('workbench.action.chat.exportAgentDebugLog');
 		exportedPath = (await (await pending).path())!;
 	}
 	const exported = await readFile(exportedPath);
 	expect(JSON.parse(exported.toString())).toEqual(trace);
 	await viewer.locator('input[type=file]').setInputFiles({ name: 'reviewed.json', mimeType: 'application/json', buffer: exported });
 	await expect(viewer.getByRole('status')).toHaveText('Imported · reviewed.json');
-	await viewer.locator('.ash-agent-trace-event[data-key="root:4"]').click();
+	await viewer.locator('.ash-chat-debug-event[data-key="root:4"]').click();
 	await expect(viewer.getByRole('tabpanel')).toContainText('offline failure: exit 1');
 	await expect(viewer.getByRole('tabpanel')).toContainText('1 records omitted');
 	await testInfo.attach('execution-trace-offline-review', { body: await viewer.screenshot(), contentType: 'image/png' });

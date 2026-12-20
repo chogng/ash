@@ -299,6 +299,7 @@ impl Runtime {
                 directory: Some(directory.clone()),
                 input: vec![
                     UserInput::Context {
+                        local_attachment: None,
                         source_url: None,
                         name: "task-delivery-source".into(),
                         content: format!(

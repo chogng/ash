@@ -566,6 +566,33 @@ test('correcting a linked resource cancels its original read and suppresses a re
 });
 
 
+test('Chinese model configuration errors offer settings and model selection without exposing CLI directions', () => {
+	using resources = new DisposableStore();
+	setNlsMessages('zh-CN', chineseCatalog.bundles);
+	resources.add(toDisposable(resetNlsResolver));
+	const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+	const container = document.createElement('main');
+	document.body.append(container);
+	resources.add(toDisposable(() => container.remove()));
+	const calls: string[] = [];
+	const widget = resources.add(services.createInstance(ChatListWidget, container, {
+		onDidRequestErrorAction: (action: ChatTurnErrorAction) => { calls.push(action.type); },
+	}));
+	const entry = {
+		type: 'turnError' as const, entryId: 'config', turnId: 'turn', error: {
+			code: 'modelConfiguration' as const, message: 'Configure the model context window in /config before sending a message.', retryable: false,
+		}
+	};
+	widget.render([chatTranscriptListItem(entry)]);
+	assert.equal(widget.element.querySelector('pre')?.textContent, '无法确定此模型的上下文窗口大小。');
+	const buttons = Array.from(widget.element.querySelectorAll<HTMLButtonElement>('.ash-chat-turn-error-action'));
+	assert.deepEqual(buttons.map(button => button.textContent), ['选择其他模型', '打开模型设置']);
+	buttons[1].click();
+	assert.deepEqual(calls, ['openModelSettings']);
+	widget.render([chatTranscriptListItem(entry, { actionsEnabled: false })]);
+	assert.equal(widget.element.querySelector('.ash-chat-turn-error-action'), null);
+});
+
 test('provider limit rows dispatch the permitted action once and retire actions with the failed turn', async () => {
 	using resources = new DisposableStore();
 	const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));

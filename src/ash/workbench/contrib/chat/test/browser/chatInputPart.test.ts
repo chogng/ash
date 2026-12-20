@@ -94,8 +94,6 @@ import { IChatPasteTargetService } from '../../browser/chat.js';
 import { ChatPasteTargetService } from '../../browser/attachments/chatPasteTargetService.js';
 import { ChatAttachmentResolveService, IChatAttachmentResolveService } from '../../browser/attachments/chatAttachmentResolveService.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
-import type { IFileSearchService } from '../../../../../platform/search/common/fileSearch.js';
-import type { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import type { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
 import { setIconResolver } from '../../../../../base/browser/ui/lxicons/lxicon.js';
@@ -152,6 +150,7 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 		registerTestVoiceInputServices(services);
 	}
 	const partServices = inputResources.add(services.createChild());
+	partServices.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 	if (mcp) partServices.registerInstance(IMcpServerManagementService, mcp);
 	if (!partServices.has(IImageResizeService)) partServices.registerSingleton(IImageResizeService, () => partServices.createInstance(ImageResizeService));
 	if (!partServices.has(IChatUserImageAttachmentService)) partServices.registerSingleton(IChatUserImageAttachmentService, () => partServices.createInstance(ChatUserImageAttachmentService));
@@ -166,10 +165,9 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 		partServices.registerInstance(IChatAttachmentResolveService, new ChatAttachmentResolveService(
 			{} as IFileService,
 			{} as IWorkingCopyService,
-			{} as IFileSearchService,
-			{} as IWorkspaceContextService,
 			partServices.get(IChatContextService),
 			partServices.get(IImageResizeService),
+			partServices.get(IContextKeyService),
 		));
 	}
 	if (!partServices.has(IHostService)) partServices.registerInstance(IHostService, new TestHostService());
@@ -184,7 +182,6 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 	if (!partServices.has(IChatResponseResourceFileSystemProvider)) partServices.registerSingleton(IChatResponseResourceFileSystemProvider, () => new ChatResponseResourceFileSystemProvider());
 	if (!partServices.has(IWebviewService)) partServices.registerSingleton(IWebviewService, () => partServices.createInstance(WebviewService));
 	partServices.registerInstance(ICommandService, { executeCommand: async (id: string, context?: unknown) => { const handler = CommandsRegistry.getCommand(id); if (handler) return handler(partServices, context); } } as ICommandService);
-	partServices.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 	partServices.registerSingleton(IMenuService, () => partServices.createInstance(MenuService));
 	partServices.registerInstance(INotificationService, notifications);
 	partServices.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
@@ -2222,7 +2219,27 @@ suite('chatInput browser component', () => {
 		});
 	}
 
-	test('Host input completions capture a directory manifest and dismiss with Escape', async () => {
+	test('Agent Window file references open the original file after draft restoration and send only its URI', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?codeMenu&hostInputCompletions&inlineCode&dropSources');
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		const input = page.locator('.ash-chat-input-editor').getByRole('textbox');
+		await input.pressSequentially('#brief');
+		await page.getByRole('option').filter({ hasText: '#brief.txt' }).click();
+		const source = page.getByRole('button', { name: 'Open brief.txt', exact: true });
+		await expect(source).toBeVisible();
+		await page.evaluate(() => window.ashChatInputIntegration.restoreCapturedDraft());
+		await source.hover();
+		await expect(page.locator('.ash-hover')).toContainText('file:///workspace/brief.txt');
+		await expect(page.locator('.ash-hover pre')).toHaveCount(0);
+		await source.click();
+		await expect(page.getByLabel('Opened saved content')).toHaveText(JSON.stringify([{ resource: 'file:///workspace/brief.txt' }]));
+		await input.press('Enter');
+		await expect(page.getByLabel('Submission', { exact: true })).toHaveText(JSON.stringify([{ name: 'brief.txt', content: 'File: file:///workspace/brief.txt' }]));
+		assert.deepEqual(await page.evaluate(() => window.ashChatInputIntegration.dropState().reads), []);
+	});
+
+	test('Host input completions insert a directory reference and dismiss with Escape', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatInput.html?hostInputCompletions&inlineCode');
 		await page.evaluate(() => window.ashChatInputIntegration.showModels());
@@ -2237,7 +2254,7 @@ suite('chatInput browser component', () => {
 		await input.press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('src ');
 		await input.press('Enter');
-		await expect(page.getByLabel('Submission', { exact: true })).toHaveText(JSON.stringify([{ name: 'src', content: 'Directory: file:///workspace/src\nFiles:\nnested.txt' }]));
+		await expect(page.getByLabel('Submission', { exact: true })).toHaveText(JSON.stringify([{ name: 'src', content: 'Directory: file:///workspace/src' }]));
 	});
 
 	test('Host input completions make Send wait for the captured resource', async () => {
@@ -2645,6 +2662,7 @@ suite('chatInput browser component', () => {
 		const placeholder = composer.locator('.stanza-editor-placeholder-text');
 		await expect(placeholder).toHaveText('Listening…');
 		await expect(placeholder).toBeVisible();
+		await expect(waveform.locator('svg')).toHaveCSS('mask-image', /linear-gradient.*14%.*86%/);
 		await expect(page.locator('.ash-chat-status, .ash-chat-status-summary')).toBeHidden();
 		await expect(finish.locator('[data-ash-icon-id="check"]')).toBeVisible();
 		await expect(cancel.locator('[data-ash-icon-id="close"]')).toBeVisible();
@@ -2889,7 +2907,8 @@ suite('chatInput browser component', () => {
 		await expect.poll(async () => JSON.parse((await page.getByLabel('Opened saved content').textContent())!).at(-1).text).toBe('second');
 		await page.locator('[data-action-id="ash.chat.input.send"] button').press('Enter');
 		await expect(page.getByLabel('Submission')).toContainText('first captured line');
-		await expect(page.getByLabel('Submission')).toContainText('child.ts');
+		await expect(page.getByLabel('Submission')).toContainText('Directory: file:///workspace/drop-folder');
+		await expect(page.getByLabel('Submission')).not.toContainText('child.ts');
 		await expect(page.getByLabel('Submission')).toContainText('data:image/png;base64,');
 		await expect(page.getByLabel('Submission')).not.toContainText('Changed after the drop');
 		await expect(references).toHaveCount(4);
@@ -2957,6 +2976,26 @@ suite('chatInput browser component', () => {
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().pending)).toBe(false);
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('Review ');
 		await expect(page.locator('.ash-chat-input-editor-host [role="group"]')).toHaveCount(0);
+	});
+
+	test('A native external folder drop attaches its path without reading any files', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?inlineCode=1&contextSources=1&dropSources=1&codeMenu=1');
+		const input = page.getByRole('textbox', { name: 'Chat message', exact: true });
+		await input.pressSequentially('Review ');
+		await input.evaluate(element => {
+			const dataTransfer = new DataTransfer();
+			const directory = new File([], 'empty');
+			Object.defineProperty(directory, 'path', { value: '/external/empty' });
+			dataTransfer.items.add(directory);
+			// Browser-created Files have no filesystem entry. Supply the native directory metadata.
+			Object.defineProperty(dataTransfer, 'items', { value: [{ kind: 'file', webkitGetAsEntry: () => ({ isDirectory: true }) }] });
+			element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+		});
+		await expect(page.locator('.ash-chat-input-editor-host [role="group"]')).toHaveCount(1);
+		await page.locator('[data-action-id="ash.chat.input.send"] button').press('Enter');
+		await expect(page.getByLabel('Submission')).toContainText('Directory: file:///external/empty');
+		assert.deepEqual(await page.evaluate(() => window.ashChatInputIntegration.dropState().reads), []);
 	});
 
 	test('URI-list and native-file aliases capture one source range from its unsaved working copy', async () => {

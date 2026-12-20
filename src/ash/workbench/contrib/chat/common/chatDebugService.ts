@@ -1,9 +1,11 @@
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { AgentSession, AgentWireLogPage } from '../../../../platform/agentHost/common/agent.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { AgentTracePage, AgentTraceDiagnosticPage, AgentTraceGraph } from './chatDebugEvents.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { URI } from '../../../../base/common/uri.js';
 
+export const CHAT_DEBUG_HAS_ACTIVE_SESSION = new RawContextKey<boolean>('chatDebug.hasActiveSession', false);
 export const IChatDebugService = createServiceIdentifier<IChatDebugService>('chatDebugService');
 
 /** Catalog, read-only evidence and opt-in connection diagnostics over the existing backend connection. Execution and durable data stay in the backend. */

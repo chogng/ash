@@ -112,6 +112,8 @@ import '../../symphony/browser/symphonySettingsModel.js';
 import './agentToolsSettingsModel.js';
 import { keyboardShortcutsSettingsTitle } from './keyboardShortcutsSettingsModel.js';
 import { archivedChatsSettingsTitle } from './archivedChatsSettingsModel.js';
+import { chatDebugSettingsId, chatDebugTitle } from '../../../../workbench/contrib/chat/common/chatDebug.js';
+import './chatDebugSessionsSettingsModel.js';
 import { HooksSettings } from '../../../../workbench/contrib/chat/browser/aiCustomization/hooksManagementWidget.js';
 import { projectFolders, IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
@@ -252,7 +254,7 @@ const sessionSettingsActions = [
 	['symphony', localize2('symphony.openSettings', 'Symphony settings')],
 	['chat-tools', toolCatalogTitle],
 	[MEMORY_SETTINGS_CATEGORY, memorySettingsTitle],
-	['execution-trace', localize2('sessions.settings.executionTrace', 'Execution trace')],
+	[chatDebugSettingsId, chatDebugTitle],
 	['github', localize2('sessions.settings.codexCloudReview', 'Codex PR cloud review')],
 	['hooks', localize2('sessions.settings.hooks', 'Hooks')],
 	['code-review', localize2('sessions.settings.codeReview', 'Code Review')],
@@ -606,7 +608,6 @@ export class SessionsPreferences extends Disposable {
 					navigate(request.sectionId);
 					if (!tree.revealItem(request.itemId)) notifications.warn(request.unavailableMessage);
 				},
-				hideInnerTitle: categoryId === 'execution-trace' ? true : undefined,
 			};
 		});
 		const categoryContents = (category: SettingsCategory) => contributed.filter(section => section.categoryId === category.id);
@@ -1004,7 +1005,7 @@ export class SessionsPreferences extends Disposable {
 				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [] },
 				{ id: 'symphony', title: localize('symphony.title', 'Symphony'), icon: Lxicon.kanban, settings: [] },
 				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle.value, icon: Lxicon.personalization, settings: [] },
-				{ id: 'execution-trace', title: localize('sessions.settings.executionTrace', 'Execution trace'), icon: Lxicon.history, settings: [] },
+				{ id: chatDebugSettingsId, title: chatDebugTitle.value, icon: Lxicon.history, settings: [] },
 			],
 		}, {
 			title: localize('sessions.settings.section.tools', 'Tools'),

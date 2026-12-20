@@ -127,7 +127,7 @@ test('Chat retains its draft and attachments when visiting Code and reopening', 
 	await composer.getByRole('button', { name: 'Add context', exact: true }).click();
 	const [upload] = await Promise.all([
 		page.waitForEvent('filechooser'),
-		page.getByRole('menuitem', { name: 'Upload or add files', exact: true }).click(),
+		page.getByRole('menuitem', { name: 'Upload', exact: true }).click(),
 	]);
 	await upload.setFiles({ name: 'brief.txt', mimeType: 'text/plain', buffer: Buffer.from('Presentation brief') });
 	await expect(composer.locator('.ash-chat-code-reference')).toHaveText('brief.txt');

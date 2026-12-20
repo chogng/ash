@@ -16,7 +16,7 @@ description: Build or review Ash Agent Window components and shared Workbench co
 - 查找已有组件、变体和生产调用方。对照其输入、状态、焦点及释放行为，确认哪些可直接复用，哪些由页面组合。Agent Window 专属需求通过窗口上下文或调用方显式启用，保留独立 IDE 的默认样式、文案和交互。
 - 标题栏、窗格标题和成组操作优先复用操作栏基座。按动作来源选择 `WorkbenchToolBar` 或 `MenuWorkbenchToolBar`，低层组件使用已有的 `ActionBar`。用同类生产控件核对纯图标按钮的方形点击区域、焦点和悬停样式。检查[行内操作](../design-system/patterns/inline-actions.design.md)时，分别验证行主体、按钮、键盘焦点和窄宽度下的文字与快捷键。
 - 用组件的实际职责选择实现。例如命令列表检查共享 `Menu`，带查询输入的选择器检查 `ActionWidget`，锚定与浮层生命周期检查 `ContextView`。优先通过现有变体表达页面需求；共享能力确实缺失时，在负责该行为的基座补齐并验证现有调用方。
-- 菜单可用两种不同的图标布局。例如需要左侧动作图标与右侧勾选或展开箭头的菜单可用 `leading-with-trailing-check`；命令图标也需要放右侧的菜单可用 `trailing`。从当前页面的行语义选变体。
+- 按[页面菜单](../../../src/ash/sessions/STYLE.md#页面菜单)选择图标布局。左侧动作图标配右侧勾选或展开箭头用 `leading-with-trailing-check`，命令图标也放右侧时用 `trailing`。改外观时先定位实际绘制边界的容器，分别核对 `Menu`、`ActionWidget` 和 `SelectBox`，避免内外两层重复描边。
 - 按任务使用 [设计](../agent-window-design/SKILL.md)、[无障碍](../accessibility/SKILL.md)、[布局](../ux-css-layout/SKILL.md) 和 [主题](../ux-theming/SKILL.md) 技能。涉及的业务状态继续由现有模型或服务持有。
 
 ## 搜索框
@@ -74,5 +74,6 @@ Agent Window 的搜索框统一使用 [`SessionsSearchBox`](../../../src/ash/ses
 ## 在真实呈现中验收
 
 - 从正常入口打开控件，在本次构建的 Agent Window 中观察反馈所指的状态。用截图核对呈现，用浏览器几何、计算样式或交互断言验证具体要求。核对时直接测量目标元素，例如可见行、图标和焦点所在控件。
-- 按改动选择容易出错的状态。菜单项布局应覆盖普通动作、已选与未选、展开项，以及本次涉及的子菜单。异步浮层应在占位和内容替换后分别测量；要求首行对齐时比较当前首行与触发行的边界，并区分视口避让导致的位移。若修改会影响窄窗口、深色或高对比主题、不同语言或键盘操作，覆盖相关变体。
+- 菜单项布局应覆盖普通动作、已选与未选、展开项和子菜单。改描边时，在侧栏灰底和页面底色上核对轮廓，测量父子菜单相接处和首行与触发行的位置。外阴影不计入布局尺寸。异步浮层在占位和内容替换后分别测量，区分视口避让导致的位移。
+- 按改动覆盖窄窗口、深色或高对比度主题、不同语言和键盘操作。
 - 把可稳定复现的回归放在组件所属测试中。几何和焦点关系用浏览器断言；需要组件截图覆盖时用 [组件 fixtures](../component-fixtures/SKILL.md)；需要确认实际窗口中的入口、组合或交互时用 [UI 场景验证](../validate-ui-scenario/SKILL.md)。结论写明实测范围和缺失的验证。

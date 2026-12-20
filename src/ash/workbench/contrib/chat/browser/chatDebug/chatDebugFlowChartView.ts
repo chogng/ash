@@ -7,7 +7,7 @@ import { Disposable, DisposableStore, toDisposable } from '../../../../../base/c
 import { localize } from '../../../../../nls.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { AgentTraceGraph } from '../../common/chatDebugEvents.js';
-import { relationLabel, type AgentTraceViewModel } from './agentTraceModel.js';
+import { relationLabel, type ChatDebugViewModel } from './chatDebugViewModel.js';
 import type { ChatDebugFilterState } from './chatDebugFilters.js';
 
 /** Geometry is a projection of saved edges. It never infers causal links from time or row order. */
@@ -21,7 +21,7 @@ export class ChatDebugFlowChartView extends Disposable {
 	private readonly scroll: ScrollableElement;
 	private readonly search: InputBox;
 	private graph: AgentTraceGraph | undefined;
-	private model: AgentTraceViewModel | undefined;
+	private model: ChatDebugViewModel | undefined;
 	private limit = 100;
 	private scale = 1;
 	private readonly more: Button;
@@ -64,7 +64,7 @@ export class ChatDebugFlowChartView extends Disposable {
 		this._register(toDisposable(() => this.container.remove()));
 	}
 
-	show(graph: AgentTraceGraph | undefined, model: AgentTraceViewModel): void {
+	show(graph: AgentTraceGraph | undefined, model: ChatDebugViewModel): void {
 		this.graph = graph;
 		this.model = model;
 		this.container.hidden = false;
@@ -145,7 +145,7 @@ export class ChatDebugFlowChartView extends Disposable {
 			}));
 			button.element.classList.add('ash-chat-debug-flow-node');
 			button.element.dataset.graphNode = node.id;
-			button.element.setAttribute('aria-label', localize('chatDebug.graphNode', '{0} · Thread {1}', node.label, node.threadId));
+			button.element.setAttribute('aria-label', localize('chatDebug.graphNode', '{0} · Thread {1}', node.label, this.model?.threadIdLabel(node.threadId) ?? node.threadId));
 			button.element.setAttribute('aria-disabled', String(!target));
 			const position = positions.get(node.id)!;
 			Object.assign(button.element.style, { left: `${position.x}px`, top: `${position.y}px`, width: `${width}px`, height: `${height}px` });

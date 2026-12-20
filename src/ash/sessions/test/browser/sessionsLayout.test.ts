@@ -104,16 +104,10 @@ suite('sessions browser component', () => {
 		expect(await reads()).toEqual([]);
 
 		await input.press('ControlOrMeta+z');
-		await composer.getByRole('button', { name: locale === 'zh-CN' ? '添加上下文' : 'Add context', exact: true }).press('Enter');
-		const searchLabel = locale === 'zh-CN' ? '搜索附件' : 'Search attachments';
-		await page.getByRole('menuitem', { name: searchLabel, exact: true }).click();
-		const search = page.getByRole('dialog').getByRole('combobox');
-		await expect(search).toHaveAttribute('placeholder', searchLabel);
-		await search.fill(locale === 'zh-CN' ? '会话' : 'Sessions');
-		await search.press('Enter');
-		const picker = page.getByRole('dialog', { name: locale === 'zh-CN' ? '选择会话' : 'Select a session', exact: true });
-		await expect(picker.getByRole('option', { name: /Follow-up chat/u })).toHaveCount(1);
-		await picker.getByRole('combobox').press('Enter');
+		await input.pressSequentially('@Foll');
+		const option = composer.getByRole('option').filter({ hasText: 'Follow-up chat' });
+		await expect(option).toHaveCount(1);
+		await input.press('Enter');
 		await expect(reference).toBeVisible();
 		expect(await reads()).toEqual([]);
 	});
@@ -457,6 +451,86 @@ suite('sessions browser component', () => {
 			expect(await colors(menu)).toEqual(expected);
 			await page.keyboard.press('Escape');
 		}
+	});
+
+	test('Artifacts creation cards scroll in one row and only show controls at clipped edges', async () => {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: 906, height: 780 });
+		await page.goto('/sessions.html?artifacts&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		const home = page.locator('.ash-artifacts');
+		const row = home.locator('.ash-new-artifact');
+		const viewport = row.locator('.ash-scrollbar-viewport');
+		const tiles = row.locator('.ash-new-artifact-button');
+		const left = row.getByRole('button', { name: '向左滚动' });
+		const right = row.getByRole('button', { name: '向右滚动' });
+		await expect(tiles).toHaveCount(chatCreationKinds.length);
+		await expect(right).toBeVisible();
+		await expect(left).toBeHidden();
+		await expect(viewport).toHaveCSS('mask-image', /linear-gradient/);
+		await home.screenshot({ path: info.outputPath('artifacts-start.png') });
+		expect(await tiles.evaluateAll(nodes => new Set(nodes.map(node => node.getBoundingClientRect().top)).size)).toBe(1);
+		const first = tiles.first().locator('.ash-new-artifact-illustration');
+		const bounds = (await first.boundingBox())!;
+		expect(bounds).toMatchObject({ width: 120, height: 84 });
+		const arrow = (await right.boundingBox())!;
+		expect(arrow.y + arrow.height / 2).toBeCloseTo(bounds.y + bounds.height / 2);
+		expect(bounds.x).toBe((await page.locator('.ash-artifacts-introduction').boundingBox())!.x);
+		const column = (await row.boundingBox())!;
+		expect(arrow.x + arrow.width / 2).toBeCloseTo(column.x + column.width);
+
+		await right.click();
+		await expect(right).toBeHidden();
+		await expect(left).toBeVisible();
+		await expect(tiles.last()).toBeInViewport({ ratio: 1 });
+		await page.mouse.move(0, 0);
+		await home.screenshot({ path: info.outputPath('artifacts-end.png') });
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await left.press('Enter');
+		await expect(tiles.first()).toBeFocused();
+		await expect(left).toBeHidden();
+		await tiles.first().blur();
+		await viewport.hover();
+		await page.mouse.wheel(100, 0);
+		await expect(left).toBeVisible();
+		await expect(right).toBeVisible();
+		await page.mouse.move(0, 0);
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+		await expect(viewport).toHaveCSS('mask-image', /linear-gradient/);
+		await home.screenshot({ path: info.outputPath('artifacts-middle.png') });
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
+		await expect(viewport).toHaveCSS('mask-image', 'none');
+		await expect(right).toBeVisible();
+
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		await page.setViewportSize({ width: 660, height: 780 });
+		await left.click();
+		await expect(left).toBeHidden();
+		await right.click();
+		await expect(left).toBeVisible();
+		await expect(right).toBeVisible();
+		const revealed = (await tiles.nth(2).boundingBox())!;
+		const back = (await left.boundingBox())!;
+		expect(revealed.x).toBeGreaterThan(back.x + back.width);
+		expect(revealed.x + revealed.width).toBeLessThan((await right.boundingBox())!.x);
+		await tiles.first().focus();
+		for (let i = 1; i < chatCreationKinds.length; i++) {
+			await page.keyboard.press('Tab');
+			await expect(tiles.nth(i)).toBeFocused();
+			await expect(tiles.nth(i)).toBeInViewport({ ratio: 1 });
+			if (i < chatCreationKinds.length - 1) {
+				const tile = (await tiles.nth(i).boundingBox())!;
+				expect(tile.x + tile.width).toBeLessThan((await right.boundingBox())!.x);
+			}
+		}
+		await page.setViewportSize({ width: 1400, height: 780 });
+		await expect(left).toBeHidden();
+		await expect(right).toBeHidden();
+		await expect(viewport).toHaveCSS('mask-image', 'none');
+		await expect(tiles.first()).toBeInViewport({ ratio: 1 });
+		await expect(tiles.last()).toBeInViewport({ ratio: 1 });
 	});
 
 	test('Artifacts ownership uses navigation tabs and updates the localized results panel', async function () {
@@ -913,7 +987,7 @@ suite('sessions browser component', () => {
 		await expect(activityBar).toHaveCount(0);
 		await expect(page.locator('.ash-workbench-activitybar')).toHaveCount(0);
 		const activityNavigation = page.locator('.ash-sessions-activity-content');
-		await expectActivityIconSize(activityNavigation, 20, 5);
+		await expectActivityIconSize(activityNavigation, 20, 6);
 		const newSession = activityNavigation.getByRole('button', { name: 'New Chat', exact: true });
 		const codeMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
 		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
@@ -930,42 +1004,63 @@ suite('sessions browser component', () => {
 		const navigation = page.locator('.ash-sessions-navigation');
 		const items = navigation.locator('.ash-sessions-activity-item .ash-button-label');
 		const dialog = page.getByRole('dialog', { name: 'Customize Sidebar', exact: true });
+		const more = navigation.getByRole('button', { name: 'More', exact: true });
 		const open = async () => {
-			await navigation.getByRole('button', { name: 'Search', exact: true }).press('Shift+F10');
-			await expect(page.getByRole('menuitem', { name: 'Navigation Dock' })).toHaveCount(0);
-			await page.getByRole('menuitem', { name: 'Customize Sidebar…' }).click();
+			await more.click();
 			await expect(dialog).toBeVisible();
-			await expect(dialog.locator('[data-action-id="sessions.newSession"]')).toHaveCount(0);
+			await expect(dialog.locator('[data-action-id="sessions.newSession"], [data-action-id="sessions.customizeSidebar"]')).toHaveCount(0);
 		};
-		await expect(items).toHaveText(['New Chat', 'Search', 'Projects', 'Artifacts', 'Customize']);
+		await expect(items).toHaveText(['New Chat', 'Search', 'Projects', 'Artifacts', 'Customize', 'More']);
+		await expect(more).toHaveAttribute('aria-haspopup', 'dialog');
+		await expect(more.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'ellipsis');
 		await open();
 		await dialog.getByRole('button', { name: 'Unpin Projects from Sidebar' }).click();
 		await dialog.getByRole('button', { name: 'Customize', exact: true }).press('Alt+ArrowUp');
-		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Artifacts']);
+		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Artifacts', 'More']);
 		await dialog.getByRole('button', { name: 'Code', exact: true }).click();
 		await dialog.getByRole('button', { name: 'Pin Collab to Sidebar', exact: true }).click();
 		const collab = dialog.locator('[data-action-id="sessions.open.collaboration"]');
 		await collab.locator('.ash-sidebar-drag').dragTo(dialog.locator('[data-action-id="sessions.open.bots"]'), { targetPosition: { x: 10, y: 3 } });
 		await page.keyboard.press('Escape');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await expect(items).toHaveText(['New Session', 'Search', 'Collab', 'Bots', 'Customize']);
+		await expect(items).toHaveText(['New Session', 'Search', 'Collab', 'Bots', 'Customize', 'More']);
 		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
-		await expect(items).toHaveText(['New Session', 'Search', 'Collab', 'Bots', 'Customize']);
+		await expect(items).toHaveText(['New Session', 'Search', 'Collab', 'Bots', 'Customize', 'More']);
 		await navigation.getByRole('button', { name: 'Collab' }).click();
 		await expect(page.locator('[data-part="editor"] .ash-collab-content')).toBeVisible();
 		await open();
+		await expect(dialog.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await dialog.getByRole('button', { name: 'Restore Default Layout' }).click();
 		await page.keyboard.press('Escape');
-		await expect(items).toHaveText(['New Session', 'Search', 'Bots', 'Customize']);
+		await expect(items).toHaveText(['New Session', 'Search', 'Bots', 'Customize', 'More']);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Artifacts']);
-		await open();
+		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Artifacts', 'More']);
+		await navigation.getByRole('button', { name: 'Search', exact: true }).press('Shift+F10');
+		await expect(page.getByRole('menuitem', { name: 'Navigation Dock' })).toHaveCount(0);
+		await page.getByRole('menuitem', { name: 'Customize Sidebar…' }).click();
 		await dialog.getByRole('button', { name: 'Code', exact: true }).click();
 		await expect(dialog.locator('[data-action-id="sessions.newSession"]')).toHaveCount(0);
 		await dialog.getByRole('button', { name: 'Collab', exact: true }).click();
 		await expect(dialog).toBeHidden();
 		await expect(page.locator('[data-part="editor"] .ash-collab-content')).toBeVisible();
-		await expect(items).toHaveText(['New Session', 'Search', 'Bots', 'Customize']);
+		await expect(items).toHaveText(['New Session', 'Search', 'Bots', 'Customize', 'More']);
+	});
+
+	test('More can restore the sidebar after every optional item is unpinned', async () => {
+		const { page } = browserTests;
+		const navigation = page.locator('.ash-sessions-navigation');
+		const more = navigation.getByRole('button', { name: 'More', exact: true });
+		const dialog = page.getByRole('dialog', { name: 'Customize Sidebar', exact: true });
+		await more.press('Enter');
+		const pins = dialog.getByRole('button', { name: /^Unpin .* from Sidebar$/ });
+		for (let remaining = await pins.count(); remaining > 0; remaining--) await pins.first().click();
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		await expect(navigation.locator('.ash-sessions-activity-item .ash-button-label')).toHaveText(['New Chat', 'More']);
+		await more.press('Enter');
+		await dialog.getByRole('button', { name: 'Pin Search to Sidebar', exact: true }).click();
+		await page.keyboard.press('Escape');
+		await expect(navigation.locator('.ash-sessions-activity-item .ash-button-label')).toHaveText(['New Chat', 'Search', 'More']);
 	});
 
 	test('previews the sidebar without moving the conversation and pins it in place', async () => {
@@ -1096,9 +1191,9 @@ suite('sessions browser component', () => {
 		await expectAccountMenuAlignment(menu, accounts);
 		await expect(menu.getByRole('separator')).toHaveCount(1);
 		await expect(menu.getByRole('menuitem').last()).toHaveText('Log out');
-		const shortcuts = menu.getByRole('menuitem', { name: 'Shortcuts', exact: true });
+		const help = menu.getByRole('menuitem', { name: 'Help', exact: true });
 		const line = (await menu.getByRole('separator').boundingBox())!;
-		expect(line.y).toBeGreaterThan((await shortcuts.boundingBox())!.y);
+		expect(line.y).toBeGreaterThan((await help.boundingBox())!.y);
 		expect(line.y).toBeLessThan((await logout.boundingBox())!.y);
 		await expect(logout.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'sign-out');
 		await page.screenshot({ path: info.outputPath('subscription-menu.png') });
@@ -1207,6 +1302,84 @@ suite('sessions browser component', () => {
 		expect(await page.evaluate(() => window.ashSessionsIntegration.subscriptionLogouts)).toEqual(['kimi-desktop/false']);
 	});
 
+	async function captureCheckedBox(viewportWidth: number, margin = 0) {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: viewportWidth, height: 800 });
+		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Log out', exact: true }).click();
+		const input = page.getByRole('checkbox', { name: 'Kimi Desktop' });
+		await expect(input).toBeChecked();
+		await input.blur(); // Keep the blue focus outline out of the pixel measurement.
+		await page.mouse.move(0, 0);
+		await page.evaluate(() => document.fonts.ready);
+		const { x, y, width, height } = (await input.boundingBox())!;
+		// A fractional clip would introduce its own rounding.
+		const clip = { x: Math.round(x) - margin, y: Math.round(y) - margin, width: width + 2 * margin, height: height + 2 * margin };
+		const pixels = await page.screenshot({ clip, path: info.outputPath(`checkbox-${viewportWidth}.png`) });
+		await page.keyboard.press('Escape');
+		return pixels;
+	}
+
+	suite('High-density account menu', () => {
+		browserTests.use({ deviceScaleFactor: 2 });
+
+		test('the checked box paints identically at whole and half-pixel positions', async () => {
+			const { page } = browserTests;
+			await page.goto('/sessions.html?catalog&subscriptionLogout=desktop');
+			await page.locator('body[data-ready="true"]').waitFor();
+			const even = await captureCheckedBox(1140);
+			const odd = await captureCheckedBox(1141);
+			expect(odd.equals(even), 'The checkmark shifted relative to the box').toBe(true);
+		});
+	});
+
+	suite('Fractional-density account menu', () => {
+		browserTests.use({ deviceScaleFactor: 1.25 });
+
+		test('the checked box centers the mark inside 25 physical pixels', async () => {
+			const { page } = browserTests;
+			await page.goto('/sessions.html?catalog&subscriptionLogout=desktop');
+			await page.locator('body[data-ready="true"]').waitFor();
+			for (const width of [1140, 1141]) {
+				// Leave room for rounding at the edges of Playwright's screenshot clip.
+				const screenshot = await captureCheckedBox(width, 2);
+				const gaps = await page.evaluate(async bytes => {
+					const image = await createImageBitmap(new Blob([Uint8Array.from(bytes)]));
+					const { width, height } = image;
+					const context = new OffscreenCanvas(width, height).getContext('2d')!;
+					context.drawImage(image, 0, 0);
+					image.close();
+					const { data } = context.getImageData(0, 0, width, height);
+					// Measure the white mark against the painted blue box, ignoring rounded corners.
+					const bounds = (inset: number, white: boolean) => {
+						const xs: number[] = [];
+						const ys: number[] = [];
+						for (let y = inset; y < height - inset; y++) {
+							for (let x = inset; x < width - inset; x++) {
+								if ((data[(y * width + x) * 4] > 145) === white) {
+									xs.push(x);
+									ys.push(y);
+								}
+							}
+						}
+						if (!xs.length) throw new Error(white ? 'Missing checkmark' : 'Missing checkbox');
+						return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+					};
+					const box = bounds(0, false);
+					const mark = bounds(6, true);
+					return {
+						width: box.right - box.left + 1, height: box.bottom - box.top + 1,
+						left: mark.left - box.left, right: box.right - mark.right,
+						top: mark.top - box.top, bottom: box.bottom - mark.bottom,
+					};
+				}, [...screenshot]);
+				expect(gaps).toMatchObject({ width: 25, height: 25 });
+				expect(gaps.left).toBe(gaps.right);
+				expect(gaps.top).toBe(gaps.bottom);
+			}
+		});
+	});
+
 	test('account menu retires a pending confirmation if the selected account disappears', async () => {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?catalog&subscriptionLogout&locale=zh-CN');
@@ -1217,18 +1390,29 @@ suite('sessions browser component', () => {
 		await accounts.click();
 		await logout.click();
 		const work = dialog.getByRole('checkbox', { name: /work@example\.com/u });
+		const box = (await work.boundingBox())!;
+		expect(box).toMatchObject({ width: 20, height: 20 });
+		await expect(work).toHaveCSS('border-radius', '25%');
+		const border = await work.evaluate(input => getComputedStyle(input).borderTopColor);
+		await work.hover();
+		await expect(work).not.toHaveCSS('border-top-color', border);
 		await work.check();
+		const mark = dialog.locator('.ash-checkbox-checkmark:visible');
+		await expect(work).toHaveCSS('background-color', 'rgb(35, 112, 205)');
+		expect(await work.boundingBox()).toEqual(box);
+		expect(await mark.boundingBox()).toEqual(box);
+		await expect(mark).toHaveCSS('font-size', '16px');
+		await page.mouse.move(0, 0);
 		await page.screenshot({ path: info.outputPath('subscription-accounts-zh.png') });
 		await page.setViewportSize({ width: 360, height: 330 });
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await expect(page.locator('html')).toHaveAttribute('data-color-theme', theme);
 			if (!theme.includes('high-contrast')) {
-				const accent = 'rgb(60, 115, 204)';
-				await expect(work).toHaveCSS('background-color', accent);
-				await expect(work).toHaveCSS('border-top-color', accent);
-				await expect(dialog.locator('.ash-checkbox-checkmark:visible')).toHaveCSS('color', 'rgb(255, 255, 255)');
-				await expect(dialog.getByRole('checkbox', { checked: false })).not.toHaveCSS('background-color', accent);
+				await expect(work).toHaveCSS('background-color', 'rgb(37, 125, 224)');
+				await expect(work).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+				await expect(mark).toHaveCSS('color', 'rgb(255, 255, 255)');
+				await expect(dialog.getByRole('checkbox', { checked: false })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			}
 			await expect(dialog.getByRole('button', { name: '退出', exact: true })).toBeInViewport();
 			expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -1237,6 +1421,48 @@ suite('sessions browser component', () => {
 		await page.evaluate(() => window.ashSessionsIntegration.removeWorkSubscription!());
 		await expect(dialog).toBeHidden();
 		expect(await page.evaluate(() => window.ashSessionsIntegration.subscriptionLogouts)).toEqual([]);
+	});
+
+	async function expectMenuSurface(surface: Locator): Promise<void> {
+		await expect(surface).toHaveCSS('border-radius', '14px');
+		const theme = await surface.page().locator('html').getAttribute('data-color-scheme');
+		await expect(surface).toHaveCSS('border-width', theme === 'light' ? '0px' : '1px');
+		if (theme === 'hcDark' || theme === 'hcLight') {
+			await expect(surface).toHaveCSS('box-shadow', 'none');
+			await expect(surface).toHaveCSS('border-style', 'solid');
+		} else {
+			await expect(surface).toHaveCSS('box-shadow', /0px 8px 24px .*0px 2px 6px/);
+			if (theme === 'light') await expect(surface).toHaveCSS('box-shadow', /0px 0px 0px 1px/);
+		}
+	}
+
+	test('account menu keeps its edge, icon alignment and footer gap across themes', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?catalog&subscriptionLogout&locale=zh-CN');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const accounts = page.getByRole('button', { name: '账户', exact: true });
+		const menu = page.locator('.ash-sessions-sidebar-account-menu');
+		const surface = menu.locator('..');
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await expect(page.locator('html')).toHaveAttribute('data-color-theme', theme);
+			await accounts.click();
+			await expectAccountMenuAlignment(menu, accounts);
+			const settings = menu.getByRole('menuitem', { name: '设置', exact: true });
+			const icon = (await settings.locator('.ash-menu-leading-slot').boundingBox())!;
+			const label = (await settings.locator('.ash-button-label').boundingBox())!;
+			const divider = (await menu.getByRole('separator').boundingBox())!;
+			expect(divider.x - icon.x).toBeCloseTo(2);
+			expect(label.x - icon.x - icon.width).toBeCloseTo(8);
+			await expectMenuSurface(surface);
+			if (theme === 'ash-light') await expect(settings).toHaveCSS('color', 'rgb(26, 26, 26)');
+			if (theme.includes('high-contrast')) {
+				await expect(surface).toHaveCSS('border-color', await menu.getByRole('separator').evaluate(el => getComputedStyle(el).backgroundColor));
+			}
+			await page.screenshot({ path: info.outputPath(`account-menu-${theme}.png`) });
+			await page.keyboard.press('Escape');
+			await expect(accounts).toBeFocused();
+		}
 	});
 
 	test('account menu keeps a single highlight when switching between pointer and keyboard', async () => {
@@ -1249,8 +1475,6 @@ suite('sessions browser component', () => {
 			rows.filter(row => getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)').map(row => row.getAttribute('aria-label')));
 		await expect(menu).toBeFocused();
 		expect(await highlighted()).toEqual([]);
-		await expect(menu.locator('..')).toHaveCSS('border-radius', '14px');
-		await expect(openIde).toHaveCSS('column-gap', '10px');
 		await openIde.hover();
 		await expect(openIde).toBeFocused();
 		expect(await highlighted()).toEqual(['Open IDE']);
@@ -1258,8 +1482,8 @@ suite('sessions browser component', () => {
 		await expect(menu.getByRole('menuitem', { name: 'API Keys', exact: true })).toBeFocused();
 		expect(await highlighted()).toEqual(['API Keys']);
 		await page.keyboard.press('ArrowUp');
-		await expect(menu.getByRole('menuitem', { name: 'Account', exact: true })).toBeFocused();
-		expect(await highlighted()).toEqual(['Account']);
+		await expect(menu.getByRole('menuitem', { name: 'Settings', exact: true })).toBeFocused();
+		expect(await highlighted()).toEqual(['Settings']);
 		await page.keyboard.press('Escape');
 		await expect(accounts).toBeFocused();
 	});
@@ -1271,7 +1495,7 @@ suite('sessions browser component', () => {
 		const toolbar = (await menu.page().locator('.ash-sessions-sidebar-footer').getByRole('toolbar').boundingBox())!;
 		expect(bounds.x).toBeCloseTo(button.x);
 		expect(bounds.x + bounds.width).toBeCloseTo(toolbar.x + toolbar.width);
-		expect(bounds.y + bounds.height).toBeLessThan(button.y);
+		expect(button.y - bounds.y - bounds.height).toBeCloseTo(6, 0);
 	}
 
 	test('sidebar preview keeps the account menu anchor and restores keyboard focus on Escape', async () => {
@@ -1334,6 +1558,8 @@ suite('sessions browser component', () => {
 		await expect(sidebar).toBeVisible();
 		await expect(sidebar).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 		expect((await conversation.boundingBox())!.x).toBe(0);
+		// The reveal animation runs on the compositor, independently of the page clock.
+		await expect.poll(async () => (await sidebar.boundingBox())?.x).toBe(0);
 		const accounts = sidebar.getByRole('button', { name: 'Accounts', exact: true });
 		await accounts.press('Enter');
 		await expectAccountMenuAlignment(page.locator('.ash-sessions-account-menu'), accounts);
@@ -1375,7 +1601,7 @@ suite('sessions browser component', () => {
 		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects');
 		await projects.click();
 		await expect(projects).toHaveAttribute('aria-current', 'page');
-		await expect(activityNavigation.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
+		await expect(activityNavigation.getByRole('button', { name: 'More', exact: true })).toBeVisible();
 		await expect(page.locator('.ash-window-mode-control')).toBeVisible();
 		await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
 		await expect(activityNavigation).toBeHidden();
@@ -1446,9 +1672,9 @@ suite('sessions browser component', () => {
 		await page.setViewportSize({ width: 1100, height: 330 });
 		await expect.poll(() => top.evaluate(host => host.scrollHeight > host.clientHeight)).toBe(true);
 		await search.press('End');
-		const customize = top.getByRole('button', { name: 'Customize', exact: true });
-		await expect(customize).toBeFocused();
-		await expect(customize).toBeInViewport({ ratio: 1 });
+		const more = top.getByRole('button', { name: 'More', exact: true });
+		await expect(more).toBeFocused();
+		await expect(more).toBeInViewport({ ratio: 1 });
 		await expect(page.locator('.ash-sessions-list:visible')).toBeInViewport();
 		await expect(page.getByRole('button', { name: 'Accounts', exact: true })).toBeInViewport();
 	});
@@ -1546,6 +1772,7 @@ suite('sessions browser component', () => {
 		const register = (enabled: boolean) => page.evaluate(value => window.ashSessionsIntegration.setTestShortcut(value), enabled);
 		const command = 'fixture.unclassifiedShortcut';
 		await accounts.click();
+		await page.getByRole('menuitem', { name: 'Help', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Shortcuts', exact: true }).click();
 		const modal = page.getByRole('dialog', { name: 'Agent Window Keyboard Shortcuts' });
 		const search = modal.getByRole('searchbox');
@@ -1608,6 +1835,15 @@ suite('sessions browser component', () => {
 		const footer = page.locator('.ash-sessions-sidebar-footer');
 		const menu = page.locator('.ash-sessions-sidebar-account-menu');
 		await expectAccountMenuAlignment(menu, accounts);
+		const help = menu.getByRole('menuitem', { name: chinese ? '帮助' : 'Help', exact: true });
+		const menuItem = page.getByRole('menuitem', { name: label, exact: true });
+		await expect(menuItem).toHaveCount(0);
+		await page.keyboard.press('End');
+		await expect(help).toBeFocused();
+		await page.keyboard.press('ArrowRight');
+		await expect(menuItem).toBeFocused();
+		await page.keyboard.press('ArrowLeft');
+		await expect(help).toBeFocused();
 		await page.keyboard.press('Escape');
 		await expect(accounts).toBeFocused();
 		const width = (await footer.boundingBox())!.width;
@@ -1615,9 +1851,10 @@ suite('sessions browser component', () => {
 		await expect.poll(async () => (await footer.boundingBox())!.width).toBeGreaterThan(width);
 		await accounts.click();
 		await expectAccountMenuAlignment(menu, accounts);
-		await page.screenshot({ path: info.outputPath('sessions-sidebar-account-menu.png') });
-		const menuItem = page.getByRole('menuitem', { name: chinese ? '快捷键' : 'Shortcuts', exact: true });
+		await help.hover();
 		await expect(menuItem.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'record-keys');
+		expect((await menuItem.boundingBox())!.y).toBeCloseTo((await help.boundingBox())!.y, 0);
+		await page.screenshot({ path: info.outputPath('sessions-sidebar-account-menu.png') });
 		await menuItem.press('Enter');
 		const modal = page.getByRole('dialog', { name: chinese ? 'Agent 窗口快捷键' : 'Agent Window Keyboard Shortcuts' });
 		const shortcuts = modal.getByRole('region');
@@ -2643,7 +2880,9 @@ suite('sessions browser component', () => {
 			await expect(location).toHaveCSS('background-color', hover);
 			const list = page.locator('.ash-select-box-list');
 			await expect(list).toHaveCSS('padding', '6px');
-			await expect(page.locator('.ash-context-view').filter({ has: list })).toHaveCSS('padding', '0px');
+			const surface = page.locator('.ash-context-view').filter({ has: list });
+			await expect(surface).toHaveCSS('padding', '0px');
+			await expectMenuSurface(surface);
 			expect(await value.boundingBox()).toEqual(bounds);
 			await page.keyboard.press('Escape');
 			await expect(location).toBeFocused();
@@ -2828,9 +3067,9 @@ suite('sessions browser component', () => {
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 			await expect(settings).toHaveCount(0);
 			await expect(accounts).toBeFocused();
-			await expectActivityIconSize(activityNavigation, 20, 5);
+			await expectActivityIconSize(activityNavigation, 20, 6);
 			await accounts.click();
-			await expect(page.getByRole('menuitem', { name: 'Account', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'account');
+			await expect(page.getByRole('menuitem', { name: 'Account', exact: true })).toHaveCount(0);
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
 			await sessionsSettingsNavigation(settings).getByRole('searchbox').press('Escape');
@@ -3924,7 +4163,7 @@ suite('sessions browser component', () => {
 		await expect(modes).toBeVisible();
 		await expect(newChat).toBeVisible();
 		await expect(page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true })).toBeVisible();
-		if (!chinese) { await expectActivityIconSize(navigation, 20, 5); }
+		if (!chinese) { await expectActivityIconSize(navigation, 20, 6); }
 		await expect.poll(async () => Math.round((await sessions.boundingBox())!.width)).toBe(Math.round(expanded.width));
 	});
 
@@ -4527,6 +4766,7 @@ suite('sessions browser component', () => {
 		await expect(thisComputer).toHaveAttribute('aria-checked', 'true');
 		await expect(hosts.getByRole('menuitem', { name: chinese ? '云端（不可用）' : 'Cloud (unavailable)', exact: true })).toBeDisabled();
 		const hostPopup = dialog.locator('.ash-action-widget').filter({ has: page.getByRole('menu', { name: runInLabel, exact: true }) });
+		await expectMenuSurface(hostPopup);
 		const expectHostMenuAligned = () => expect.poll(async () => {
 			const triggerBounds = (await runIn.boundingBox())!;
 			const popupBounds = (await hostPopup.boundingBox())!;

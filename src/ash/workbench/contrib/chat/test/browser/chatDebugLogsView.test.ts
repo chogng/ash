@@ -6,7 +6,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { ChatDebugLogsView } from '../../browser/chatDebug/chatDebugLogsView.js';
 import { ChatDebugFilterState } from '../../browser/chatDebug/chatDebugFilters.js';
-import { AgentTraceViewModel } from '../../browser/chatDebug/agentTraceModel.js';
+import { ChatDebugViewModel } from '../../browser/chatDebug/chatDebugViewModel.js';
 
 suite('Chat Debug Logs view', () => {
 	test('keeps event identity and tree expansion across list mode and copies the selected saved record', async () => {
@@ -16,7 +16,7 @@ suite('Chat Debug Logs view', () => {
 			const copied: string[] = [];
 			services.registerInstance(IClipboardService, { writeText: async (value: string) => { copied.push(value); } } as IClipboardService);
 			using filters = new ChatDebugFilterState();
-			const model = new AgentTraceViewModel();
+			const model = new ChatDebugViewModel();
 			model.update({
 				formatVersion: 3, sessionId: 'saved', historyPrefixes: [], threads: [{
 					threadId: 'root', events: [

@@ -33,6 +33,7 @@ export type SessionArchiveReason = 'projectRemoval';
 export type AgentInput =
 	| { readonly type: 'text'; readonly text: string; }
 	| { readonly type: 'context'; readonly name: string; readonly content: string; readonly sourceUrl?: string; }
+	| { readonly type: 'localAttachment'; readonly uri: string; readonly kind: 'file' | 'directory'; }
 	| { readonly type: 'chatReference'; readonly name: string; readonly sessionId: SessionId; readonly threadId: ThreadId; }
 	| { readonly type: 'toolSelection'; readonly disabled: string[]; readonly allowed?: string[]; }
 	| { readonly type: 'image'; readonly url: string; }

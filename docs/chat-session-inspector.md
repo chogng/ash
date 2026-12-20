@@ -20,25 +20,35 @@ Session Inspector 始终跟随 Chat 当前选中的 `Session + Thread`，正式�
 
 ## Agent Debug Logs
 
-Chat Debug 编辑器、命令和无障碍支持由 `workbench/contrib/chat` 共享提供，界面名称为 Agent Debug Logs；
-后端执行证据由 Rust `rollout-trace` 提供。普通 Workbench 的
-“开发人员：打开 Agent 调试日志”（`workbench.action.chat.openAgentDebugPanel`）打开可导入的页面；命令传入 Session ID 时读取
-该会话。也可传入 `{ sessionId, threadId, turnId?, eventId? }`，定位所属 Thread 的 Turn 或持久事件
-（包括诊断事件）；Turn 或 event 定位必须带 Thread ID。定位参数随编辑器 URI 保存，重开恢复同一目标。
-Sessions 的“显示 Agent 调试日志”（`sessions.trace.open`）取得当前 Session 与 Thread，并用已有 agent tree
-中的最近 Turn 身份定位，打开同一个 Chat Debug 编辑器；没有当前会话时仍可导入 rollout Trace。
+Agent 调试日志（Agent Debug Logs）的编辑器、命令和无障碍支持由 `workbench/contrib/chat` 下的 `chatDebug` 模块提供。
+后端执行证据由 Rust `rollout-trace` 提供。两个窗口都支持以下命令。
 
-Chat Debug 从对话菜单或命令面板打开，按需加载完整编辑器，不注册 Activity Bar 或侧栏导航入口。Sessions 的
-`sessions.open.trace` 恢复上次复查的 Session／Thread／Turn，不会因切换 Chat 自动替换复查上下文。
-“显示 Agent 调试日志”显式定位当前 Chat；`sessions.trace.import` 打开导入页。复查位置随窗口恢复；
-导入文件正文只保留在编辑器生命周期内，关闭窗口后需要重新导入。
-Workbench 的 `ash.agentTrace.resume` 同样恢复有效位置；无有效位置时打开导入页。
+| 命令                             | ID                                                    | 行为                         |
+| -------------------------------- | ----------------------------------------------------- | ---------------------------- |
+| 开发人员：打开 Agent 调试日志    | `workbench.action.chat.openAgentDebugPanel`           | 打开日志首页                 |
+| 显示 Agent 调试日志              | `workbench.action.chat.openAgentDebugPanelForSession` | 显示指定会话或当前对话的日志 |
+| 开发人员：导入 Agent 调试日志... | `workbench.action.chat.importAgentDebugLog`           | 选择离线 JSON 文件           |
+| 开发人员：导出 Agent 调试日志... | `workbench.action.chat.exportAgentDebugLog`           | 导出当前查看器中已加载的记录 |
 
-Sessions 的 Output 提供 Agent 通道，标明被查看的会话标题与 ID。首次有会话时绑定该会话，之后只通过
-对话菜单或命令面板的“显示 Agent 输出”（`sessions.trace.showOutput`）显式切换。通道只在被选中且
+“显示 Agent 调试日志”可传入 Session ID、日志资源 URI 或 `{ sessionId, threadId, turnId?, eventId? }`。
+Turn 和事件定位必须带 Thread ID。显示命令也可接收菜单上下文 `{ sessionResource }`，第二个参数可指定日志筛选词。
+会话链接包含定位参数。窗口恢复编辑器时显示日志首页，不保存上次查看的会话和筛选词。离线文件需要重新导入。
+
+会话窗口的“显示 Agent 调试日志”按当前聊天或代码模式选择 Session 与 Thread。
+命令优先从已有的 agent tree 定位最近的 Turn。尚未订阅会话时按需读取会话元数据，读取期间切换对话会取消定位。
+当前模式是草稿时打开日志首页。指定目标的链接和离线导入不依赖当前选择。
+首页优先列出当前会话和最近从首页打开的会话。
+
+Agent Window 的「设置 → 助手 → Agent 调试日志」按最近活动时间列出当前 App Server 的对话，包含已归档对话。
+可搜索对话并选择一行查看该对话的日志，无需先切换当前对话或开启详细记录。
+Agent 调试日志也可从对话菜单或命令面板打开，按需加载完整编辑器，不注册 Activity Bar 入口。
+
+会话窗口的辅助侧栏提供 Output 视图。运行“输出：显示输出通道”并选择 Agent，或通过通用通道命令
+`workbench.action.output.show.agent` 打开。Agent 通道跟随当前聊天或代码模式选中的会话，首行显示标题与 ID。
+打开草稿会清除上一段对话的输出。切换会话不会抢占其他输出通道。仅当 Agent 通道被选中且
 Output 可见时，通过 `IChatDebugService` 分页读取执行事实，显示模型尝试、循环决策、工具调用、子任务、
 失败、取消及已有耗时摘要；不读取请求/响应正文或关系图，也不改变记录设置。每条事件附带精确的
-Chat Debug 定位链接。有界文本缓存由 Output 拥有；隐藏或关闭停止读取，晚到结果不会覆盖新的会话。
+Agent 调试日志定位链接。有界文本缓存由 Output 拥有；隐藏或关闭停止读取，晚到结果不会覆盖新的会话。
 清空保留读取游标与持久 Trace，包括跳过尚未读完的旧历史；跟随只控制滚动，不影响执行或采集。
 
 页面逐页查找目标，命中后选中并滚动到事件；读取完成仍没有对应事实时明确显示未找到，不自动用第一条
@@ -67,19 +77,16 @@ Chat Debug 定位链接。有界文本缓存由 Output 拥有；隐藏或关闭�
 原始 envelope、共享历史前缀和未知字段保留；正文与执行关系也随导出保存。导入／导出限制为 64 MiB。
 评测命令和用例来源见 [任务评测](../test/agent-eval/README.md)。
 
-需要模型请求证据时，在 Workbench Settings → Chat → Execution trace，或 Agents Settings →
-Development → Execution trace 中启用详细记录，并填写 App Server 所在机器上的绝对保存目录。
-两个入口使用同一个数据模型和 Settings section renderer，写入当前连接 profile 的
-`config.toml` 中的 `[agent.trace]`；远端连接读取和修改远端 profile，本地目录选择器只在本地连接可用。
-设置页分别展示已保存配置、运行中的记录状态和待重启提示；外部配置改变时，未保存草稿须刷新后才能保存。
-没有显式保存的 trace 配置时，继续兼容启动环境变量 `ASH_ROLLOUT_TRACE_ROOT=/absolute/local/directory`；
-显式配置优先，包括 `enabled = false`。运行时启动时读取配置；修改后需重启拥有 Thread 的 App Server，
-仅重开窗口可能复用旧后端。关闭详细记录不影响执行历史；缺失的历史请求不会补录。
-记录只写后端本地目录，不上传，
-失败不会改变 Turn 的执行结果。启用后记录 Agent、上下文压缩与工具内辅助模型的每次 attempt，
+需要查看模型请求和响应正文时，可在 IDE 或后端[配置详细记录](config.md#agent-调试日志的详细记录)。
+实时会话关闭详细记录时，缓存浏览器和缺少正文的模型调用输入、输出页提供「在设置中启用」。
+该按钮打开同一份 IDE 设置，保留当前开关状态。离线导入的文件不提供此入口。
+详细记录仅覆盖生效后的调用，无法补录历史请求。记录只写入后端本地目录，不上传。
+记录失败不会改变 Turn 的执行结果。启用后记录 Agent、上下文压缩与工具内辅助模型的每次 attempt，
 包括失败重试、取消，以及终止前收到的部分输出；进程退出时仍未结束的 attempt 保留为未完成事实。
 
-检查器默认显示概览，完整 ID、记录时间与真实字段留在详情；原始记录页签按需打开只读编辑器。
+检查器默认显示概览，列出事件 ID、记录时间等字段。旧桌面会话的 `thread:desktop-session-<UUID>` 在概览中只显示 UUID。
+若同一份日志中已有另一个 Thread 使用该 UUID，概览保留完整 ID。`thread:` 筛选支持显示值和完整 ID。
+“原始记录”页签按需打开只读编辑器，保留存储时的完整 ID。
 “输入”和“输出”页签按需读取所选正文；选择实际消息/正文区段阅读。Core 请求、附件转换后的
 ModelService 请求、完整响应和终止前的部分输出分别标注。
 这些是 provider-neutral 语义输入，尚不包含 provider adapter 生成的 HTTP/WebSocket 字节，也不保存

@@ -23,13 +23,13 @@ export interface ChatInputAttachMenuOptions {
 	readonly anchor: HTMLElement;
 	readonly onUploadFiles: () => void;
 	readonly showUploadKeybinding?: false;
+	readonly onAddFolder?: () => void;
 	readonly onSearchAttachments?: () => void;
 	readonly onAttachSkill?: (skill: SkillReference) => void;
 	readonly getSkills?: () => readonly SkillSelectorDefinition[];
 	/** Product-owned entries for this composer, alongside its attachment and Skill actions. */
 	readonly host?: {
-		readonly getWorkspaceAction?: () => IAction | undefined;
-		readonly getProjectActions?: () => readonly IAction[] | undefined;
+		readonly mode?: 'chat' | 'code';
 		readonly additionalActions?: readonly IAction[];
 	};
 	readonly onSelectProject?: (projectId: string) => void;
@@ -49,10 +49,8 @@ interface SubmenuItemDef {
 	readonly id: string;
 	readonly label: string;
 	readonly icon?: Icon;
-	readonly iconColor?: string;
 	readonly isSeparator?: boolean;
 	readonly disabled?: boolean;
-	readonly checked?: boolean;
 	readonly run?: () => void;
 }
 
@@ -90,7 +88,6 @@ export class ChatInputAttachMenu extends Disposable {
 			ariaLabel: localize('chat.attach.menuLabel', 'Add content or context'),
 			buttonStyles: defaultButtonStyles,
 			iconPlacement: 'leading-with-trailing-check',
-			getCheckedActionsRepresentation: action => action.id.startsWith('project:') ? 'radio' : 'checkbox',
 			getKeyBinding: action => action.id === 'upload' && this.options.showUploadKeybinding !== false ? uploadKeybinding : undefined,
 			openSubmenusImmediatelyOnHover: true,
 			tabLeavesSubmenu: true,
@@ -161,10 +158,8 @@ export class ChatInputAttachMenu extends Disposable {
 			id: item.id,
 			label: item.label,
 			icon: item.icon,
-			iconColor: item.iconColor,
 			tooltip: '',
 			enabled: !item.disabled,
-			checked: item.checked,
 			run: () => {
 				this.close();
 				item.run?.();
@@ -173,97 +168,78 @@ export class ChatInputAttachMenu extends Disposable {
 	}
 
 	private buildMenuItems(): readonly MenuItemDef[] {
-		const attachments: MenuItemDef[] = [
-			{
-				id: 'upload',
-				label: localize('chat.attach.uploadOrAddFiles', 'Upload or add files'),
-				icon: Lxicon.paperclip,
-				run: () => this.options.onUploadFiles(),
-			},
-			...(this.options.onSearchAttachments ? [{
+		const { host, onAddFolder, onSearchAttachments } = this.options;
+		const attachments: MenuItemDef[] = [{
+			id: 'upload',
+			label: host?.mode ? localize('chat.attach.upload', 'Upload') : localize('chat.attach.uploadOrAddFiles', 'Upload or add files'),
+			icon: host?.mode ? Lxicon.upload : Lxicon.paperclip,
+			run: this.options.onUploadFiles,
+		}];
+		if (host?.mode && onAddFolder) {
+			attachments.push({
+				id: 'addFolder',
+				label: localize('chat.attach.addFolder', 'Add folder'),
+				icon: Lxicon.folder,
+				run: onAddFolder,
+			});
+		} else if (!host?.mode && onSearchAttachments) {
+			attachments.push({
 				id: 'searchAttachments',
 				label: localize('chat.context.searchAttachments', 'Search attachments'),
 				icon: Lxicon.search,
-				run: this.options.onSearchAttachments,
-			}] : []),
-		];
-		const host = this.options.host;
-		const skillsItem: MenuItemDef = {
+				run: onSearchAttachments,
+			});
+		}
+		const divider = { id: 'divider', label: '' };
+		const skills: MenuItemDef = {
 			id: 'skills',
 			label: localize('chat.attach.skills', 'Skills'),
 			icon: Lxicon.skill,
-			getSubmenuItems: () => this.getSkillsSubmenuItems(!host),
+			getSubmenuItems: () => this.getSkillsSubmenuItems(!host || !!host.mode),
+		};
+		const design: MenuItemDef = {
+			id: 'design',
+			label: localize('chat.attach.designSystem', 'Design system'),
+			icon: Lxicon.design,
+			getSubmenuItems: () => this.getDesignSystemSubmenuItems(),
+		};
+		const plugins: MenuItemDef = {
+			id: 'plugins',
+			label: localize('chat.attach.plugins', 'Plugins'),
+			icon: Lxicon.plug,
+			getSubmenuItems: () => this.getPluginSubmenuItems(),
 		};
 		if (host) {
 			for (const action of host.additionalActions ?? []) {
 				if (action.enabled) attachments.push({ id: action.id, label: action.label, icon: action.icon, run: () => void action.run() });
 			}
-			const projects = host.getProjectActions?.();
-			if (projects) {
-				attachments.push({
-					id: 'project',
-					label: localize('chat.attach.addToProject', 'Add to project'),
-					icon: Lxicon.projects,
-					getSubmenuItems: () => projects.length
-						? projects.map(project => ({
-							id: `project:${project.id}`, label: project.label, icon: project.icon,
-							isSeparator: project.id === Separator.ID,
-							iconColor: project.iconColor,
-							checked: project.checked, disabled: !project.enabled,
-							run: () => void project.run(),
-						}))
-						: [{ id: 'no-projects', label: localize('chat.attach.noProjects', 'No projects'), disabled: true }],
-				});
-			}
-			const workspace = host.getWorkspaceAction?.();
-			if (workspace?.enabled) {
-				attachments.push({
-					id: workspace.id, label: workspace.label, icon: workspace.icon,
-					run: () => void workspace.run(),
-				});
-			}
-			const skills = this.options.getSkills?.() ?? [];
-			if (skills.length && this.options.onAttachSkill) {
-				attachments.push(skillsItem);
+			if (host.mode) {
+				attachments.push(divider);
+				if (host.mode === 'chat') attachments.push(design);
+				attachments.push(plugins, skills);
+			} else if (this.options.getSkills?.().length && this.options.onAttachSkill) {
+				attachments.push(skills);
 			}
 			return attachments;
 		}
-		// Memory policy and search tools have no composer-level on/off contract. Do not
-		// present local checkmarks as controls over their reads, writes or network calls.
 		return [
 			...attachments,
-			// 2. Add to project
 			{
 				id: 'project',
 				label: localize('chat.attach.addToProject', 'Add to project'),
 				icon: Lxicon.projects,
 				getSubmenuItems: () => this.getProjectSubmenuItems(),
 			},
-			// Divider
-			{ id: 'divider', label: '' },
-			// 3. Skills
-			skillsItem,
-			// 4. Add connector
+			divider,
+			skills,
 			{
 				id: 'connectors',
 				label: localize('chat.attach.addConnector', 'Add connector'),
 				icon: Lxicon.connectors,
 				getSubmenuItems: () => this.getConnectorSubmenuItems(),
 			},
-			// 5. Design system
-			{
-				id: 'design',
-				label: localize('chat.attach.designSystem', 'Design system'),
-				icon: Lxicon.design,
-				getSubmenuItems: () => this.getDesignSystemSubmenuItems(),
-			},
-			// 6. Plugins
-			{
-				id: 'plugins',
-				label: localize('chat.attach.plugins', 'Plugins'),
-				icon: Lxicon.plug,
-				getSubmenuItems: () => this.getPluginSubmenuItems(),
-			},
+			design,
+			plugins,
 		];
 	}
 
@@ -388,12 +364,12 @@ export class ChatInputAttachMenu extends Disposable {
 				icon: Lxicon.artifacts,
 				run: () => void this.commandService.executeCommand('sessions.open.artifacts').catch(() => undefined),
 			},
-			{
+			...(!this.options.host || CommandsRegistry.hasCommand('workbench.action.openThemeEditor') ? [{
 				id: 'theme-editor',
 				label: localize('chat.attach.themeEditor', 'Theme editor'),
 				icon: Lxicon.design,
 				run: () => void this.commandService.executeCommand('workbench.action.openThemeEditor').catch(() => undefined),
-			},
+			}] : []),
 		];
 	}
 

@@ -864,27 +864,6 @@
 	pointer-events: auto;
 }
 
-.ash-scm-section-actions::before,
-.ash-scm-change-actions::before,
-.ash-scm-graph-overlay::before,
-.ash-scm-graph-change-row > .ash-scm-graph-actions::before {
-	content: "";
-	position: absolute;
-	inset-block: 0;
-	inset-inline-end: 100%;
-	width: var(--ash-spacing-size320);
-	background: inherit;
-	mask-image: linear-gradient(
-		to right,
-		transparent,
-		rgb(0 0 0 / 16%) 25%,
-		rgb(0 0 0 / 50%) 50%,
-		rgb(0 0 0 / 84%) 75%,
-		black
-	);
-	pointer-events: none;
-}
-
 .ash-scm-graph-overlay::before {
 	opacity: 0;
 	transition: opacity var(--ash-animation-durationFast) ease-out;
@@ -899,13 +878,6 @@
 	> .ash-scm-graph-overlay::before,
 .ash-scm-graph-overlay:has(button[aria-expanded="true"])::before {
 	opacity: 1;
-}
-
-.ash-scm-section-actions:dir(rtl)::before,
-.ash-scm-change-actions:dir(rtl)::before,
-.ash-scm-graph-overlay:dir(rtl)::before,
-.ash-scm-graph-change-row > .ash-scm-graph-actions:dir(rtl)::before {
-	transform: scaleX(-1);
 }
 
 .ash-scm-changes
@@ -938,16 +910,6 @@
 	> .ash-scm-graph-overlay::before,
 .ash-scm-graph-overlay:has(button[aria-expanded="true"])::before {
 	transition: none;
-}
-
-:is(.hc-black, .hc-light)
-	:is(
-		.ash-scm-section-actions,
-		.ash-scm-change-actions,
-		.ash-scm-graph-overlay,
-		.ash-scm-graph-change-row > .ash-scm-graph-actions
-	)::before {
-	display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

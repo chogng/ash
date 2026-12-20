@@ -124,7 +124,7 @@ export class ChatInlineAttachments extends Disposable {
 				widget = undefined;
 			}
 			if (!widget) {
-				const open = () => { void this.openSavedContent(reference); };
+				const open = () => { void this.openReference(reference); };
 				widget = this.instantiationService.createInstance(InlineChatAttachmentWidget, this.editor, reference, () => remove(reference.id), open, this.imageAnnotationTarget);
 				this.referenceWidgets.set(reference.id, widget);
 			} else widget.attachment = reference;
@@ -133,7 +133,7 @@ export class ChatInlineAttachments extends Disposable {
 		this.layout();
 		const decorations = inline.map(context => {
 			const code = context.kind === 'file' || context.kind === 'codeSelection';
-			const savedContent = this.referenceWidgets.get(context.id)!.opensSavedContent;
+			const savedContent = this.referenceWidgets.get(context.id)!.hasContentHover;
 			const hoverMessage = savedContent || code || context.kind !== 'image' && context.resource ? new MarkdownString().appendText(context.name) : undefined;
 			if (context.resource && context.resource.scheme !== 'output' && context.resource.scheme !== Schemas.internal) hoverMessage?.appendText(`\n${context.resource.toString(true)}`);
 			return {
@@ -156,9 +156,13 @@ export class ChatInlineAttachments extends Disposable {
 		this.updateReferenceSelection();
 		for (const [index, context] of inline.entries()) {
 			const widget = this.referenceWidgets.get(context.id)!;
-			if (!widget.opensSavedContent) continue;
+			if (!widget.hasContentHover) continue;
 			const id = this.referenceDecorations[index]!;
 			const options = decorations[index]!.options;
+			if (context.fileReference) {
+				widget.setHoverMessage(options.hoverMessage!);
+				continue;
+			}
 			const update = (message: MarkdownString) => {
 				// A delayed snapshot must not revive a removed reference or another draft's hover.
 				if (this.isDisposed || this.referenceWidgets.get(context.id) !== widget || !this.model.getDecorationRange(id)) return;
@@ -209,9 +213,13 @@ export class ChatInlineAttachments extends Disposable {
 		});
 	}
 
-	private async openSavedContent(context: ChatContextAttachment): Promise<void> {
+	private async openReference(context: ChatContextAttachment): Promise<void> {
 		const isCurrent = () => !this.isDisposed && this.referenceWidgets.get(context.id)?.attachment.resolve === context.resolve;
 		try {
+			if (context.fileReference && context.resource) {
+				await this.editors.openEditor({ resource: context.resource });
+				return;
+			}
 			const resolved = await context.resolve();
 			if (!isCurrent()) return;
 			let resource = this.snapshotResources.get(context.resolve);
@@ -230,7 +238,9 @@ export class ChatInlineAttachments extends Disposable {
 				...(context.resource?.scheme === 'output' ? { languageId: 'plaintext' } : {}),
 			}, { pinned: true });
 		} catch (error) {
-			if (isCurrent()) this.notifications.error(localize('chat.context.openSavedContentFailed', 'Could not open saved content for {0}: {1}', context.name, String(error)));
+			if (isCurrent()) this.notifications.error(context.fileReference
+				? localize('chat.context.openFailed', 'Could not open {0}: {1}', context.name, String(error))
+				: localize('chat.context.openSavedContentFailed', 'Could not open saved content for {0}: {1}', context.name, String(error)));
 		}
 	}
 
@@ -241,7 +251,7 @@ function getReferenceContent(context: ChatContextAttachment, content: string): s
 	return context.kind === 'codeSelection' && source && content.startsWith(source) ? content.slice(source.length) : content;
 }
 
-interface SavedContentAttachmentWidget {
+interface ContentHoverAttachmentWidget {
 	readonly onDidOpen: Event<void>;
 	setHoverMessage(message: MarkdownString): void;
 	hideHover(): void;
@@ -251,14 +261,14 @@ interface SavedContentAttachmentWidget {
 class InlineChatAttachmentWidget extends Disposable {
 	readonly widgets: readonly IContentWidget[];
 	private readonly fileWidget: FileAttachmentWidget | undefined;
-	private readonly savedContentWidget: SavedContentAttachmentWidget | undefined;
+	private readonly contentHoverWidget: ContentHoverAttachmentWidget | undefined;
 	private readonly attachmentWidget: IChatAttachmentWidgetInstance;
 
 	constructor(
 		private readonly editor: ICodeEditor,
 		public attachment: ChatContextAttachment,
 		remove: () => void,
-		openSaved: (() => void) | undefined,
+		openReference: (() => void) | undefined,
 		imageAnnotationTarget: (() => IChatImageAnnotationTarget | undefined) | undefined,
 		@IChatAttachmentWidgetRegistry registry: IChatAttachmentWidgetRegistry,
 		@IInstantiationService instantiation: IInstantiationService,
@@ -299,7 +309,7 @@ class InlineChatAttachmentWidget extends Disposable {
 		host.className = this.fileWidget ? 'ash-chat-code-reference-widget' : 'ash-chat-reference-attachment-widget';
 		if (this.fileWidget) {
 			const file = this.fileWidget;
-			if (attachment.kind !== 'directory') this.savedContentWidget = file;
+			if (attachment.kind !== 'directory') this.contentHoverWidget = file;
 			this._register(addDisposableListener(file.element, 'dblclick', event => {
 				if (!(event.target as HTMLElement).closest('.ash-chat-code-reference-source')) return;
 				event.preventDefault();
@@ -313,18 +323,18 @@ class InlineChatAttachmentWidget extends Disposable {
 			}));
 		}
 		if (content instanceof ElementChatAttachmentWidget || content instanceof SCMHistoryItemAttachmentWidget || content instanceof SCMHistoryItemChangeAttachmentWidget || content instanceof DefaultChatAttachmentWidget && !attachment.resource) {
-			this.savedContentWidget = content;
+			this.contentHoverWidget = content;
 		}
-		if (this.savedContentWidget) {
+		if (this.contentHoverWidget) {
 			// Provider source actions keep the saved-content hover without opening a second editor.
-			if (!attachment.open) this._register(this.savedContentWidget.onDidOpen(() => openSaved?.()));
-			this._register(editor.onDidChangeCursorSelection(() => this.savedContentWidget?.hideHover()));
+			if (!attachment.open) this._register(this.contentHoverWidget.onDidOpen(() => openReference?.()));
+			this._register(editor.onDidChangeCursorSelection(() => this.contentHoverWidget?.hideHover()));
 		}
 		this.widgets = [this.addContentWidget(host)];
 	}
 
-	get opensSavedContent(): boolean {
-		return this.savedContentWidget !== undefined;
+	get hasContentHover(): boolean {
+		return this.contentHoverWidget !== undefined;
 	}
 
 	get widthInEm(): number {
@@ -338,7 +348,7 @@ class InlineChatAttachmentWidget extends Disposable {
 	}
 
 	setHoverMessage(message: MarkdownString): void {
-		this.savedContentWidget?.setHoverMessage(message);
+		this.contentHoverWidget?.setHoverMessage(message);
 	}
 
 	open(): void {

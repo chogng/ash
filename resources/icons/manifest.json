@@ -2171,6 +2171,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "upload",
+      "files": {
+        "20": "20/upload.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "whiteboard",
       "files": {
         "20": "20/whiteboard.svg"

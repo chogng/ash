@@ -1,3 +1,5 @@
+import type { IContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
+import { chatDebugFocused, chatDebugTitle, ExportChatDebugLogCommandId, ImportChatDebugLogCommandId, OpenChatDebugCommandId, OpenChatDebugForSessionCommandId } from '../../common/chatDebug.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import type { AgentSession } from '../../../../../platform/agentHost/common/agent.js';
 import { Orientation } from '../../../../../base/browser/ui/sash/sash.js';
@@ -8,7 +10,7 @@ import {
 	defaultListStyles,
 	defaultProgressBarStyles,
 } from '../../../../../platform/theme/browser/defaultStyles.js';
-import { IChatDebugService } from '../../common/chatDebugService.js';
+import { CHAT_DEBUG_HAS_ACTIVE_SESSION, IChatDebugService } from '../../common/chatDebugService.js';
 // Sessions loads a smaller editor bundle; saved bodies still need the shared Find contribution.
 import { CommonFindController } from '../../../../../editor/contrib/find/browser/findController.js';
 import './media/chatDebug.css';
@@ -31,8 +33,8 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { EditorPane } from '../../../../browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput, IEditorPane, IEditorControl } from '../../../../common/editor.js';
 import { IChatService } from '../../../../services/chat/common/chatService.js';
-import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import { createAgentTraceInput, createAgentTraceResource, readAgentTraceLocation, rememberAgentTraceResource, type AgentTraceLocation } from './chatDebugEditorInput.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { readChatDebugLocation, type ChatDebugLocation } from './chatDebugEditorInput.js';
 import { traceOverview, diagnosticPayload, mergeAgentTrace, mergeAgentTraceDiagnostics, parseAgentTrace, type AgentTrace, type AgentTraceEvent, type AgentTraceGraph } from '../../common/chatDebugEvents.js';
 
 import { ObjectTree } from '../../../../../base/browser/ui/tree/objectTree.js';
@@ -57,11 +59,12 @@ import { ChatDebugHomeView } from './chatDebugHomeView.js';
 import { ChatDebugFlowChartView } from './chatDebugFlowChartView.js';
 import { ChatDebugWireLogView } from './chatDebugWireLogView.js';
 import { ChatDebugCacheExplorerView } from './chatDebugCacheExplorerView.js';
-import { AgentTraceViewModel, eventLabel, invocationTimingLabel, recordingLabel, evidenceLabel, hookStatusLabel, relationLabel, type TraceEntry } from './agentTraceModel.js';
+import { renderMissingRequestBody } from './chatDebugEnablement.js';
+import { ChatDebugViewModel, eventLabel, invocationTimingLabel, recordingLabel, evidenceLabel, hookStatusLabel, relationLabel, type ChatDebugEntry } from './chatDebugViewModel.js';
 
 type DetailTab = 'overview' | 'input' | 'output' | 'relations' | 'raw';
 type DebugView = 'overview' | 'logs' | 'flowchart' | 'cache' | 'wirelog';
-interface TraceRelation { readonly id: string; readonly label: string; readonly target?: TraceEntry; readonly kind?: string; readonly outgoing?: boolean; }
+interface TraceRelation { readonly id: string; readonly label: string; readonly target?: ChatDebugEntry; readonly kind?: string; readonly outgoing?: boolean; }
 let detailSequence = 0;
 
 import { chatDebugEditorId } from './chatDebugEditorInput.js';
@@ -99,15 +102,17 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 	private readonly kindButtons = new Map<ChatDebugEventKind, Button>();
 	private toolbar!: WorkbenchToolBar;
 	private refreshAction!: IAction;
+	private importInput!: HTMLInputElement;
+	private hasActiveSession!: IContextKey<boolean>;
 	private secondaryActions!: readonly IAction[];
-	private tree!: ObjectTree<TraceEntry>;
+	private tree!: ObjectTree<ChatDebugEntry>;
 	private logs!: ChatDebugLogsView;
 	private tabs!: TabList<DetailTab>;
 	private relationList!: List<TraceRelation>;
 	private detailScroll!: ScrollableElement;
 	private count!: CountBadge;
 	private progress!: ProgressBar;
-	private viewModel = new AgentTraceViewModel();
+	private viewModel = new ChatDebugViewModel();
 	private tab: DetailTab = 'overview';
 	private readonly panelId = `ash-trace-detail-${++detailSequence}`;
 	private readonly split = this._register(new MutableDisposable<SplitView>());
@@ -131,7 +136,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 	private sessionDetailsRequest: Promise<void> | undefined;
 	private trace: AgentTrace | undefined;
 	private sessionId: string | undefined;
-	private location: AgentTraceLocation | undefined;
+	private location: ChatDebugLocation | undefined;
 	private locationKey: string | undefined;
 	private locationReadComplete = false;
 	private cursors: Readonly<Record<string, number>> = {};
@@ -159,12 +164,12 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 		@IModelService private readonly models: IModelService,
-		@IEditorService private readonly editors: IEditorService,
+		@ICommandService private readonly commands: ICommandService,
 		@IChatSessionNavigationService private readonly navigation: IChatSessionNavigationService,
 		@IThemeService theme: IThemeService,
-		@IStorageService private readonly debugStorage: IStorageService,
+		@IStorageService storage: IStorageService,
 	) {
-		super(chatDebugEditorId, theme, debugStorage);
+		super(chatDebugEditorId, theme, storage);
 		this._register(chat.onDidUpdateThread(event => {
 			if (event.sessionId === this.sessionId && event.durableSequence > (this.cursors[event.threadId] ?? 0)) { this.requestRefresh(); }
 		}));
@@ -182,35 +187,36 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 
 	public override create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
-		this.domNode = h(document, 'div', { className: 'ash-agent-trace' });
+		this.domNode = h(document, 'div', { className: 'ash-chat-debug' });
 		const context = this._register(this.contextKeys.createScoped(this.domNode));
-		context.createKey('agentTraceFocused', true);
-		this.domNode.setAttribute('aria-label', localize('chatDebugInputName', 'Agent Debug Logs'));
+		context.createKey(chatDebugFocused, true);
+		this.hasActiveSession = CHAT_DEBUG_HAS_ACTIVE_SESSION.bindTo(context);
+		this.domNode.setAttribute('aria-label', chatDebugTitle.value);
 		const updateHint = (): void => {
-			const hint = this.accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.AgentTrace);
+			const hint = this.accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.ChatDebug);
 			if (hint) { this.domNode.setAttribute('aria-description', hint); }
 			else { this.domNode.removeAttribute('aria-description'); }
 		};
 		this._register(this.configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(AccessibilityVerbositySettingId.AgentTrace)) { updateHint(); }
+			if (event.affectsConfiguration(AccessibilityVerbositySettingId.ChatDebug)) { updateHint(); }
 		}));
 		updateHint();
-		const header = h(document, 'div', { className: 'ash-agent-trace-header' });
+		const header = h(document, 'div', { className: 'ash-chat-debug-header' });
 		const title = h(document, 'h1');
-		title.textContent = localize('chatDebugInputName', 'Agent Debug Logs');
-		this.statusDomNode = h(document, 'p', { className: 'ash-agent-trace-status' });
+		title.textContent = chatDebugTitle.value;
+		this.statusDomNode = h(document, 'p', { className: 'ash-chat-debug-status' });
 		this.statusDomNode.setAttribute('role', 'status');
-		const actions = h(document, 'div', { className: 'ash-agent-trace-actions' });
-		this.toolbar = this._register(new WorkbenchToolBar(actions, this.contextMenus, { ariaLabel: localize('agentTrace.actions', 'Trace actions') }));
-		this.refreshAction = { id: 'trace.refresh', label: localize('agentTrace.refresh', 'Refresh'), tooltip: '', icon: Lxicon.refresh, enabled: true, run: () => { this.sessionDetailsLoaded = false; this.sessionDetailsVersion++; this.requestRefresh(); } };
-		const file = h(document, 'input');
+		const actions = h(document, 'div', { className: 'ash-chat-debug-actions' });
+		this.toolbar = this._register(new WorkbenchToolBar(actions, this.contextMenus, { ariaLabel: localize('chatDebug.actions', 'Agent Debug Logs actions') }));
+		this.refreshAction = { id: 'chatDebug.refresh', label: localize('chatDebug.refresh', 'Refresh'), tooltip: '', icon: Lxicon.refresh, enabled: true, run: () => { this.sessionDetailsLoaded = false; this.sessionDetailsVersion++; this.requestRefresh(); } };
+		const file = this.importInput = h(document, 'input');
 		file.type = 'file'; file.accept = '.json'; file.hidden = true;
-		file.setAttribute('aria-label', localize('agentTrace.import', 'Import trace'));
+		file.setAttribute('aria-label', localize('chatDebug.import', 'Import trace'));
 		const editor = this;
 		this.secondaryActions = [
-			{ id: 'trace.import', label: localize('agentTrace.import', 'Import trace'), tooltip: '', enabled: true, run: () => file.click() },
-			{ id: 'trace.export', label: localize('agentTrace.export', 'Export trace'), tooltip: '', get enabled() { return !!editor.trace && !editor.exportOperation; }, run: () => { if (!editor.exportOperation) { void editor.exportTrace(); } } },
-			{ id: 'trace.help', label: localize('agentTrace.help', 'Help'), tooltip: '', enabled: true, run: () => this.accessibleViews.show(AccessibleViewType.Help) },
+			{ id: ImportChatDebugLogCommandId, label: localize('chatDebug.import', 'Import trace'), tooltip: '', enabled: true, run: () => this.importAgentDebugLog() },
+			{ id: ExportChatDebugLogCommandId, label: localize('chatDebug.export', 'Export trace'), tooltip: '', get enabled() { return !!editor.trace && !editor.exportOperation; }, run: () => this.exportAgentDebugLog() },
+			{ id: 'chatDebug.help', label: localize('chatDebug.help', 'Help'), tooltip: '', enabled: true, run: () => this.accessibleViews.show(AccessibleViewType.Help) },
 		];
 		this.toolbar.setActions([this.refreshAction], this.secondaryActions);
 		this._register(addDisposableListener(file, 'change', () => {
@@ -221,7 +227,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		header.append(title, this.statusDomNode, actions);
 		this._register(new Button(header, {
 			...defaultButtonStyles, presentation: 'quiet', label: localize('chatDebug.home', 'Home'),
-			onClick: () => { void this.openResource(createAgentTraceResource()); },
+			onClick: () => { void this.openResource(); },
 		}));
 		this.viewNavigation = h(document, 'nav', { className: 'ash-chat-debug-view-navigation' });
 		this.viewNavigation.setAttribute('aria-label', localize('chatDebug.views', 'Debug Views'));
@@ -253,7 +259,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			const entry = this.viewModel.findEvent(record.threadId, record.turnId ?? undefined, record.eventId);
 			if (entry) { this.showEventInLogs(entry.id); }
 		}));
-		this.locationDomNode = h(document, 'p', { className: 'ash-agent-trace-location' });
+		this.locationDomNode = h(document, 'p', { className: 'ash-chat-debug-location' });
 		this.locationDomNode.setAttribute('aria-live', 'polite');
 		this.progress = this._register(new ProgressBar(this.domNode, defaultProgressBarStyles));
 		this.progress.element.hidden = true;
@@ -263,17 +269,17 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			void this.navigation.openConversation(sessionId, threadId).catch(error => { if (!this.isDisposed && revision === this.revision) { this.statusDomNode.textContent = String(error); } });
 		}));
 		this._register(addDisposableListener(this.overview.container, 'toggle', () => this.layout(this.dimension)));
-		this.bodyDomNode = h(document, 'div', { className: 'ash-agent-trace-body' });
-		this.navigationDomNode = h(document, 'div', { className: 'ash-agent-trace-navigation' });
-		const structure = h(document, 'div', { className: 'ash-agent-trace-structure' });
+		this.bodyDomNode = h(document, 'div', { className: 'ash-chat-debug-body' });
+		this.navigationDomNode = h(document, 'div', { className: 'ash-chat-debug-navigation' });
+		const structure = h(document, 'div', { className: 'ash-chat-debug-structure' });
 		const structureTitle = h(document, 'h2');
-		structureTitle.textContent = localize('agentTrace.structure', 'Execution structure');
+		structureTitle.textContent = localize('chatDebug.structure', 'Execution structure');
 		this.count = this._register(new CountBadge(structure, {
-			size: 'small', titleFormat: localize('agentTrace.count', '{0} matching events')
+			size: 'small', titleFormat: localize('chatDebug.count', '{0} matching events')
 		}, defaultCountBadgeStyles));
 		structure.prepend(structureTitle);
-		const search = h(document, 'div', { className: 'ash-agent-trace-search' });
-		const filterLabel = localize('agentTrace.filter', 'Filter execution events');
+		const search = h(document, 'div', { className: 'ash-chat-debug-search' });
+		const filterLabel = localize('chatDebug.filter', 'Filter execution events');
 		const filterHint = localize('chatDebug.search', 'Filter (text, !exclude, after:YYYY-MM-DD)');
 		this.filter = this._register(new InputBox(search, {
 			inputBoxStyles: defaultInputBoxStyles,
@@ -288,7 +294,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.errorsButton = this._register(new Button(search, {
 			...defaultButtonStyles,
 			presentation: 'secondary',
-			label: localize('agentTrace.errors', 'Errors only'),
+			label: localize('chatDebug.errors', 'Errors only'),
 			onClick: () => {
 				this.filters.setErrorsOnly(!this.filters.errorsOnly);
 			},
@@ -321,7 +327,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			this.filter.showValidation(this.filters.error ?? '');
 			this.render();
 		}));
-		this.summaryDomNode = h(document, 'p', { className: 'ash-agent-trace-summary' });
+		this.summaryDomNode = h(document, 'p', { className: 'ash-chat-debug-summary' });
 		this.navigationDomNode.append(structure, search, kinds);
 		this.logs = this._register(this.instantiation.createInstance(ChatDebugLogsView, this.navigationDomNode));
 		this.tree = this.logs.tree;
@@ -334,37 +340,37 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			}
 			this.select(elements[0].id);
 		}));
-		this.emptyTree = h(document, 'p', { className: 'ash-agent-trace-empty' });
+		this.emptyTree = h(document, 'p', { className: 'ash-chat-debug-empty' });
 		this.navigationDomNode.append(this.emptyTree, this.summaryDomNode);
-		this.inspectorDomNode = h(document, 'div', { className: 'ash-agent-trace-inspector' });
-		this.inspectorTitle = h(document, 'h2', { className: 'ash-agent-trace-inspector-title' });
-		this.inspectorIdentity = h(document, 'p', { className: 'ash-agent-trace-inspector-identity' });
+		this.inspectorDomNode = h(document, 'div', { className: 'ash-chat-debug-inspector' });
+		this.inspectorTitle = h(document, 'h2', { className: 'ash-chat-debug-inspector-title' });
+		this.inspectorIdentity = h(document, 'p', { className: 'ash-chat-debug-inspector-identity' });
 		// TabList fills its host; reserve one row instead of the entire inspector.
-		const tabHost = h(document, 'div', { className: 'ash-agent-trace-tabs' });
+		const tabHost = h(document, 'div', { className: 'ash-chat-debug-tabs' });
 		this.inspectorDomNode.append(tabHost);
-		this.tabs = this._register(new TabList<DetailTab>(tabHost, { ariaLabel: localize('agentTrace.detailTabs', 'Execution details'), presentation: 'flush', onActivate: tab => { this.tab = tab; this.renderInspector(); } }));
+		this.tabs = this._register(new TabList<DetailTab>(tabHost, { ariaLabel: localize('chatDebug.detailTabs', 'Execution details'), presentation: 'flush', onActivate: tab => { this.tab = tab; this.renderInspector(); } }));
 		this.inspectorDomNode.prepend(this.inspectorTitle, this.inspectorIdentity);
-		this.panelDomNode = h(document, 'div', { className: 'ash-agent-trace-panel' });
+		this.panelDomNode = h(document, 'div', { className: 'ash-chat-debug-panel' });
 		this.panelDomNode.id = this.panelId;
 		this.panelDomNode.setAttribute('role', 'tabpanel');
 		this.detailScroll = this._register(new ScrollableElement(this.panelDomNode, { direction: 'vertical', tabIndex: -1 }));
 		// The scrollbar root owns the pane's flex allocation; an extra block wrapper
 		// would leave its absolute viewport without a height.
-		this.detailScroll.element.classList.add('ash-agent-trace-detail-host');
-		this.detailsDomNode = h(document, 'div', { className: 'ash-agent-trace-details' });
+		this.detailScroll.element.classList.add('ash-chat-debug-detail-host');
+		this.detailsDomNode = h(document, 'div', { className: 'ash-chat-debug-details' });
 		this.detailsDomNode.tabIndex = 0;
 		this.detailScroll.setContent(this.detailsDomNode);
-		this.bodyEditorHost = h(document, 'div', { className: 'ash-agent-trace-code' });
-		this.relationsDomNode = h(document, 'div', { className: 'ash-agent-trace-relations' });
+		this.bodyEditorHost = h(document, 'div', { className: 'ash-chat-debug-code' });
+		this.relationsDomNode = h(document, 'div', { className: 'ash-chat-debug-relations' });
 		this.relationList = this._register(new List<TraceRelation>(this.relationsDomNode, {
 			styles: defaultListStyles,
-			ariaLabel: localize('agentTrace.relations', 'View relationships'),
+			ariaLabel: localize('chatDebug.relations', 'View relationships'),
 			scrolling: 'managed',
 			keyboardNavigation: true,
 			getHeight: () => 32,
 			getId: item => item.id,
 			renderItem: item => {
-				const label = h(document, 'span', { className: 'ash-agent-trace-relation' });
+				const label = h(document, 'span', { className: 'ash-chat-debug-relation' });
 				label.textContent = item.label;
 				if (item.target) { label.dataset.key = item.target.key; }
 				else { label.setAttribute('aria-disabled', 'true'); }
@@ -376,7 +382,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			this.resetFilters();
 			this.select(item.target.id, true); this.tree.domFocus();
 		}));
-		this.relationWarning = h(document, 'p', { className: 'ash-agent-trace-relation-warning' });
+		this.relationWarning = h(document, 'p', { className: 'ash-chat-debug-relation-warning' });
 		this.panelDomNode.append(this.bodyEditorHost, this.relationsDomNode, this.relationWarning);
 		this.inspectorDomNode.append(this.panelDomNode);
 		this.domNode.append(header, file, this.viewNavigation, this.locationDomNode, this.home.container, this.overview.container, this.bodyDomNode, this.flow.container, this.cache.container, this.wire.container);
@@ -402,10 +408,12 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.sessionDetailsRequest = request;
 	}
 
-	private async openResource(resource: import('../../../../../base/common/uri.js').URI): Promise<void> {
+	private async openResource(resource?: import('../../../../../base/common/uri.js').URI): Promise<void> {
 		const revision = this.revision;
-		try { await this.editors.openEditor(createAgentTraceInput(resource), { pinned: true }); }
-		catch (error) { if (!this.isDisposed && revision === this.revision) { this.statusDomNode.textContent = localize('agentTrace.failed', 'Could not load trace: {0}', String(error)); } }
+		try {
+			if (resource) await this.commands.executeCommand(OpenChatDebugForSessionCommandId, resource);
+			else await this.commands.executeCommand(OpenChatDebugCommandId);
+		} catch (error) { if (!this.isDisposed && revision === this.revision) { this.statusDomNode.textContent = localize('chatDebug.failed', 'Could not load trace: {0}', String(error)); } }
 	}
 
 	private showEventInLogs(id: string): void {
@@ -439,7 +447,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 
 	public override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		this.clearInput();
-		try { this.location = readAgentTraceLocation(input.resource); }
+		try { this.location = readChatDebugLocation(input.resource); }
 		catch (error) { this.statusDomNode.textContent = String(error); throw error; }
 		this.sessionId = this.location?.sessionId;
 		this.activeView = this.location?.viewHint ?? 'logs';
@@ -452,7 +460,6 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		signal.addEventListener('abort', abort, { once: true });
 		this.pendingInput.value = toDisposable(() => signal.removeEventListener('abort', abort));
 		if (signal.aborted) { abort(); return; }
-		rememberAgentTraceResource(this.debugStorage, input.resource);
 		if (this.sessionId) { await this.refresh(); }
 		else { this.home.show(); this.render(); }
 	}
@@ -484,7 +491,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.loading = false;
 		if (this.progress) { this.progress.element.hidden = true; }
 		this.dirty = false;
-		this.viewModel = new AgentTraceViewModel();
+		this.viewModel = new ChatDebugViewModel();
 		this.filteredCollapse = undefined; this.filterKey = '';
 		this.detailIdentity = undefined; this.detailValue = undefined; this.pendingEvidence = undefined;
 		this.bodySectionIdentity = undefined; this.graphRequest = undefined;
@@ -521,7 +528,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.progress.element.hidden = false;
 		this.progress.value = undefined;
 		this.dirty = false;
-		this.statusDomNode.textContent = localize('agentTrace.loading', 'Loading execution history…');
+		this.statusDomNode.textContent = localize('chatDebug.loading', 'Loading execution history…');
 		try {
 			let more = true;
 			while (more && revision === this.revision && !this.isDisposed) {
@@ -555,6 +562,8 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			while (diagnosticMore && revision === this.revision && !this.isDisposed) {
 				const page = await this.traces.readTraceDiagnostics(sessionId, this.diagnosticCursor);
 				if (revision !== this.revision || this.isDisposed || !this.trace) { return; }
+				// The selected history event may have rendered before the recording state arrived.
+				if (this.trace.diagnostics?.recordingStatus !== page.diagnostics.recordingStatus) { this.detailIdentity = undefined; }
 				this.trace = { ...this.trace, diagnostics: mergeAgentTraceDiagnostics(this.trace.diagnostics, page.diagnostics), graph: page.diagnostics.events.length ? undefined : this.trace.graph };
 				if (page.diagnostics.events.length) { this.graphVersion++; }
 				this.diagnosticCursor = page.cursor;
@@ -562,10 +571,10 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			}
 			this.locationReadComplete = true;
 			this.render();
-			this.statusDomNode.textContent = localize('agentTrace.live', 'Live · durable execution history');
+			this.statusDomNode.textContent = localize('chatDebug.live', 'Live · durable execution history');
 		} catch (error) {
 			if (revision === this.revision && !this.isDisposed) {
-				this.statusDomNode.textContent = localize('agentTrace.failed', 'Could not load trace: {0}', String(error));
+				this.statusDomNode.textContent = localize('chatDebug.failed', 'Could not load trace: {0}', String(error));
 			}
 		} finally {
 			if (revision === this.revision && !this.isDisposed) {
@@ -577,28 +586,33 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		}
 	}
 
+	public importAgentDebugLog(): void {
+		this.importInput.click();
+	}
+
 	private async importFile(file: File): Promise<void> {
 		const revision = this.revision;
 		// Selection order owns the result, even when a newer file fails before an older read.
 		const selection = ++this.importSelection;
 		try {
-			if (file.size > 64 * 1024 * 1024) { throw new Error(localize('agentTrace.fileSize', 'Trace files must be smaller than 64 MiB.')); }
+			if (file.size > 64 * 1024 * 1024) { throw new Error(localize('chatDebug.fileSize', 'Trace files must be smaller than 64 MiB.')); }
 			const text = await file.text();
 			if (revision !== this.revision || selection !== this.importSelection || this.isDisposed) { return; }
 			const trace = parseAgentTrace(JSON.parse(text));
 			this.clearInput();
 			this.trace = trace;
-			this.statusDomNode.textContent = localize('agentTrace.imported', 'Imported · {0}', file.name);
+			this.statusDomNode.textContent = localize('chatDebug.imported', 'Imported · {0}', file.name);
 			this.render();
 		} catch (error) {
 			if (revision === this.revision && selection === this.importSelection && !this.isDisposed) {
-				this.statusDomNode.textContent = localize('agentTrace.failed', 'Could not load trace: {0}', String(error));
+				this.statusDomNode.textContent = localize('chatDebug.failed', 'Could not load trace: {0}', String(error));
 			}
 		}
 	}
 
 	private render(): void {
 		if (!this.domNode || this.isDisposed) { return; }
+		this.hasActiveSession.set(!!this.trace);
 		this.viewNavigation.hidden = !this.trace;
 		this.bodyDomNode.hidden = !this.home.container.hidden || this.activeView !== 'logs';
 		for (const [view, button] of this.viewButtons) { button.checked = view === this.activeView; }
@@ -625,8 +639,8 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.filterKey = filterKey;
 		this.count.setCount(this.viewModel.shownCount);
 		this.emptyTree.hidden = this.viewModel.shownCount !== 0;
-		this.emptyTree.textContent = this.trace ? localize('agentTrace.noMatches', 'No matching execution events.') : localize('agentTrace.empty', 'Open a saved session or import an evaluation trace.');
-		this.summaryDomNode.textContent = this.trace ? localize('agentTrace.summary', '{0} Threads · {1} shown / {2} events.', this.trace.threads.length, this.viewModel.shownCount, this.viewModel.eventCount) : '';
+		this.emptyTree.textContent = this.trace ? localize('chatDebug.noMatches', 'No matching execution events.') : localize('chatDebug.empty', 'Open a saved session or import an evaluation trace.');
+		this.summaryDomNode.textContent = this.trace ? localize('chatDebug.summary', '{0} Threads · {1} shown / {2} events.', this.trace.threads.length, this.viewModel.shownCount, this.viewModel.eventCount) : '';
 		this.overview.render(this.trace);
 		this.overview.setSession(this.activeView === 'overview' ? this.sessionDetails : undefined, this.activeView === 'overview' ? this.sessionDetailsError : undefined);
 		if (this.activeView === 'overview' && this.inputSignal && !this.inputSignal.aborted && this.sessionId && !this.sessionDetailsLoaded && !this.sessionDetailsRequest && this.isShown) { this.loadSessionDetails(); }
@@ -635,7 +649,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			this.flow.show(this.trace.graph, this.viewModel);
 			if (!this.trace.graph && !this.graphRequest) { void this.loadFlowGraph(); }
 		} else { this.flow.hide(); }
-		if (this.activeView === 'cache' && this.trace) { this.cache.show(this.trace, this.sessionId); }
+		if (this.activeView === 'cache' && this.trace) { this.cache.show(this.trace, this.sessionId, this.viewModel); }
 		else { this.cache.hide(); }
 		if (this.activeView === 'wirelog' && this.isShown) { this.wire.show(this.sessionId); } else { this.wire.hide(); }
 		if (!this.trace) { this.statusDomNode.textContent = ''; }
@@ -649,10 +663,10 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			located = !!this.selected;
 		}
 		if (this.location?.threadId) {
-			const identity = [this.location.threadId, this.location.turnId, this.location.eventId].filter(value => value !== undefined).join(' / ');
+			const identity = [this.viewModel.threadIdLabel(this.location.threadId), this.location.turnId, this.location.eventId].filter(value => value !== undefined).join(' / ');
 			const message = this.locationKey
-				? this.viewModel.matched.has(this.locationKey) ? localize('agentTrace.locationFound', 'Located {0}.', identity) : localize('agentTrace.locationHidden', 'Located {0} · hidden by the display filter.', identity)
-				: this.locationReadComplete ? localize('agentTrace.locationMissing', 'No saved execution event matches {0}.', identity) : localize('agentTrace.locationLoading', 'Finding saved execution event {0}…', identity);
+				? this.viewModel.matched.has(this.locationKey) ? localize('chatDebug.locationFound', 'Located {0}.', identity) : localize('chatDebug.locationHidden', 'Located {0} · hidden by the display filter.', identity)
+				: this.locationReadComplete ? localize('chatDebug.locationMissing', 'No saved execution event matches {0}.', identity) : localize('chatDebug.locationLoading', 'Finding saved execution event {0}…', identity);
 			if (this.locationDomNode.textContent !== message) { this.locationDomNode.textContent = message; }
 		}
 		if (this.selected && located) { this.tree.expandTo(this.selected); this.tree.setFocus(this.selected); }
@@ -668,7 +682,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			if (revision === this.revision && !this.isDisposed && this.activeView === 'flowchart') { this.flow.show(graph, this.viewModel); }
 		} catch (error) {
 			if (revision === this.revision && !this.isDisposed && this.activeView === 'flowchart') {
-				this.statusDomNode.textContent = localize('agentTrace.failed', 'Could not load trace: {0}', String(error));
+				this.statusDomNode.textContent = localize('chatDebug.failed', 'Could not load trace: {0}', String(error));
 				this.flow.show({ nodes: {}, edges: [], warnings: [String(error)] }, this.viewModel);
 			}
 		}
@@ -710,12 +724,13 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 	private renderInspector(): void {
 		const entry = this.selected && this.viewModel.entries.get(this.selected);
 		const labels: Record<DetailTab, string> = {
-			overview: localize('agentTrace.overview', 'Overview'), input: localize('agentTrace.inputTab', 'Input'), output: localize('agentTrace.outputTab', 'Output'), relations: localize('agentTrace.relationsTab', 'Relations'), raw: localize('agentTrace.rawTab', 'Raw record'),
+			overview: localize('chatDebug.overview', 'Overview'), input: localize('chatDebug.inputTab', 'Input'), output: localize('chatDebug.outputTab', 'Output'), relations: localize('chatDebug.relationsTab', 'Relations'), raw: localize('chatDebug.rawTab', 'Raw record'),
 		};
 		this.tabs.setTabs((Object.keys(labels) as DetailTab[]).map(tab => ({ id: tab, value: tab, label: labels[tab], tabId: `${this.panelId}-${tab}`, panelId: this.panelId })), this.tab);
 		this.panelDomNode.setAttribute('aria-labelledby', `${this.panelId}-${this.tab}`);
-		this.inspectorTitle.textContent = entry ? entry.label : localize('agentTrace.details', 'Execution event details');
-		this.inspectorIdentity.textContent = entry ? [entry.kind, entry.threadId, entry.turnId].filter(Boolean).join(' · ') : '';
+		this.inspectorTitle.textContent = entry ? entry.label : localize('chatDebug.details', 'Execution event details');
+		const threadIdLabel = entry ? this.viewModel.threadIdLabel(entry.threadId) : undefined;
+		this.inspectorIdentity.textContent = entry ? [entry.kind, threadIdLabel, entry.turnId].filter(Boolean).join(' · ') : '';
 		this.detailScroll.element.hidden = this.tab === 'relations' || this.tab === 'raw';
 		this.relationsDomNode.hidden = this.tab !== 'relations';
 		this.relationWarning.hidden = this.tab !== 'relations';
@@ -728,7 +743,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		}
 		const payload = this.viewModel.payload(entry, this.tab === 'output').ref;
 		const body = payload && this.trace?.diagnostics?.payloads?.[payload.payloadId];
-		const identity = `${entry.id}:${this.tab}`;
+		const identity = this.tab === 'overview' ? `${entry.id}:overview:${threadIdLabel}` : `${entry.id}:${this.tab}`;
 		const value = this.tab === 'input' || this.tab === 'output' ? body ?? payload ?? entry.record : entry.record ?? this.trace;
 		if (identity === this.detailIdentity && value === this.detailValue) { return; }
 		this.detailIdentity = identity; this.detailValue = value;
@@ -748,52 +763,52 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 				const term = h(fields.ownerDocument, 'dt'); const definition = h(fields.ownerDocument, 'dd');
 				term.textContent = label; definition.textContent = typeof value === 'string' ? value.slice(0, 1000) : String(value); fields.append(term, definition);
 			};
-			field(localize('agentTrace.typeField', 'Type'), entry.record?.event.type ?? entry.kind);
-			field(localize('agentTrace.threadShort', 'Thread'), entry.threadId);
-			field(localize('agentTrace.turnShort', 'Turn'), entry.turnId);
+			field(localize('chatDebug.typeField', 'Type'), entry.record?.event.type ?? entry.kind);
+			field(localize('chatDebug.threadShort', 'Thread'), threadIdLabel);
+			field(localize('chatDebug.turnShort', 'Turn'), entry.turnId);
 			if (entry.record) {
-				field(localize('agentTrace.eventIdField', 'Event ID'), entry.record.eventId);
-				field(localize('agentTrace.sequenceField', 'Sequence'), entry.record.sequence);
-				field(localize('agentTrace.recordedField', 'Recorded at'), new Date(entry.record.recordedAt).toISOString());
+				field(localize('chatDebug.eventIdField', 'Event ID'), entry.record.eventId);
+				field(localize('chatDebug.sequenceField', 'Sequence'), entry.record.sequence);
+				field(localize('chatDebug.recordedField', 'Recorded at'), new Date(entry.record.recordedAt).toISOString());
 				const event = entry.record.event;
 				const invocation = isRecord(event.record) ? event.record : undefined;
 				if (event.type === 'hookRunUpdated' && isRecord(event.run)) {
 					const run = event.run;
 					const result = isRecord(run.status) ? run.status : undefined;
-					field(localize('agentTrace.hookId', 'Hook ID'), run.hookId);
-					field(localize('agentTrace.hookRunId', 'Hook run ID'), run.runId);
-					field(localize('agentTrace.hookEvent', 'Hook event'), run.event);
-					field(localize('agentTrace.outcomeField', 'Outcome'), hookStatusLabel(result?.type));
-					field(localize('agentTrace.hookDuration', 'Hook duration (ms)'), run.durationMs);
-					field(localize('agentTrace.hookTool', 'Tool'), run.toolName);
-					field(localize('agentTrace.hookToolCall', 'Tool call ID'), run.toolCallId);
-					field(localize('agentTrace.errorField', 'Error'), result?.reason ?? result?.message);
+					field(localize('chatDebug.hookId', 'Hook ID'), run.hookId);
+					field(localize('chatDebug.hookRunId', 'Hook run ID'), run.runId);
+					field(localize('chatDebug.hookEvent', 'Hook event'), run.event);
+					field(localize('chatDebug.outcomeField', 'Outcome'), hookStatusLabel(result?.type));
+					field(localize('chatDebug.hookDuration', 'Hook duration (ms)'), run.durationMs);
+					field(localize('chatDebug.hookTool', 'Tool'), run.toolName);
+					field(localize('chatDebug.hookToolCall', 'Tool call ID'), run.toolCallId);
+					field(localize('chatDebug.errorField', 'Error'), result?.reason ?? result?.message);
 				}
 				const error = event.error ?? (isRecord(event.item) && event.item.isError ? event.item.text : undefined);
-				field(localize('agentTrace.errorField', 'Error'), isRecord(error) ? error.message ?? error.type : error);
+				field(localize('chatDebug.errorField', 'Error'), isRecord(error) ? error.message ?? error.type : error);
 				if (isRecord(event.decision)) {
-					field(localize('agentTrace.decisionField', 'Decision'), eventLabel(entry.record, entry.performance));
+					field(localize('chatDebug.decisionField', 'Decision'), eventLabel(entry.record, entry.performance));
 				}
 				if (entry.diagnostic?.event.type === 'hookRunRecorded') {
-					field(localize('agentTrace.hookRunId', 'Hook run ID'), entry.diagnostic.event.runId);
+					field(localize('chatDebug.hookRunId', 'Hook run ID'), entry.diagnostic.event.runId);
 				} else if (entry.diagnostic) {
-					field(localize('agentTrace.attemptIdField', 'Model attempt ID'), entry.diagnostic.event.attemptId);
-					field(localize('agentTrace.prefixField', 'Saved Thread prefix'), entry.diagnostic.event.sourceThreadSequence);
-					field(localize('agentTrace.purposeField', 'Purpose'), entry.diagnostic.event.purpose);
-					field(localize('agentTrace.evidenceField', 'Evidence boundary'), localize('agentTrace.accountingUnknown', 'The saved accounting and loop decision do not identify this attempt. Repeated calls alone do not prove a retry.'));
+					field(localize('chatDebug.attemptIdField', 'Model attempt ID'), entry.diagnostic.event.attemptId);
+					field(localize('chatDebug.prefixField', 'Saved Thread prefix'), entry.diagnostic.event.sourceThreadSequence);
+					field(localize('chatDebug.purposeField', 'Purpose'), entry.diagnostic.event.purpose);
+					field(localize('chatDebug.evidenceField', 'Evidence boundary'), localize('chatDebug.accountingUnknown', 'The saved accounting and loop decision do not identify this attempt. Repeated calls alone do not prove a retry.'));
 				}
 				if (isRecord(event.result)) {
-					field(localize('agentTrace.delegationIdField', 'Delegation ID'), event.result.delegationId);
-					field(localize('agentTrace.outcomeField', 'Outcome'), event.result.status);
-					field(localize('agentTrace.resultSummary', 'Child result'), event.result.summary);
+					field(localize('chatDebug.delegationIdField', 'Delegation ID'), event.result.delegationId);
+					field(localize('chatDebug.outcomeField', 'Outcome'), event.result.status);
+					field(localize('chatDebug.resultSummary', 'Child result'), event.result.summary);
 				}
-				field(localize('agentTrace.modelField', 'Model'), invocation?.resolvedModel);
-				field(localize('agentTrace.outcomeField', 'Outcome'), invocation?.outcome);
-				if (event.type === 'modelInvocationRecorded') { field(localize('agentTrace.performanceField', 'Performance'), invocationTimingLabel(entry.performance)); }
+				field(localize('chatDebug.modelField', 'Model'), invocation?.resolvedModel);
+				field(localize('chatDebug.outcomeField', 'Outcome'), invocation?.outcome);
+				if (event.type === 'modelInvocationRecorded') { field(localize('chatDebug.performanceField', 'Performance'), invocationTimingLabel(entry.performance)); }
 				if (isRecord(invocation?.usage)) {
 					for (const [key, value] of Object.entries(invocation.usage)) { if (typeof value === 'number') { field(key, value); } }
 				}
-			} else { field(localize('agentTrace.eventsField', 'Saved events'), [...this.viewModel.entries.values()].filter(candidate => candidate.record && candidate.threadId === entry.threadId && (!entry.turnId || candidate.turnId === entry.turnId)).length); }
+			} else { field(localize('chatDebug.eventsField', 'Saved events'), [...this.viewModel.entries.values()].filter(candidate => candidate.record && candidate.threadId === entry.threadId && (!entry.turnId || candidate.turnId === entry.turnId)).length); }
 			this.detailsDomNode.append(fields);
 			const recording = h(fields.ownerDocument, 'p'); recording.textContent = this.trace && recordingLabel(this.trace) || ''; this.detailsDomNode.append(recording);
 		} else {
@@ -803,24 +818,31 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.detailScroll.layout();
 	}
 
-	private async renderBody(entry: TraceEntry, payload: ReturnType<AgentTraceViewModel['payload']>['ref'], body: unknown): Promise<void> {
+	private async renderBody(entry: ChatDebugEntry, payload: ReturnType<ChatDebugViewModel['payload']>['ref'], body: unknown): Promise<void> {
 		const document = this.domNode.ownerDocument;
 		const identity = this.detailIdentity;
 		if (payload) {
 			const label = h(document, 'p'); label.textContent = evidenceLabel(payload.kind); this.detailsDomNode.append(label);
-			if (payload.status === 'omitted') { this.detailsDomNode.append(h(document, 'p', localize('agentTrace.payloadOmitted', 'Payload omitted by the recording limit.'))); }
+			if (payload.status === 'omitted') { this.detailsDomNode.append(h(document, 'p', localize('chatDebug.payloadOmitted', 'Payload omitted by the recording limit.'))); }
 			else if (body !== undefined) {
 				if (payload.kind === 'hookExecution' && isRecord(body)) {
 					this.renderBodySections(this.tab === 'input' ? { program: body.program, arguments: body.arguments, directory: body.directory, input: body.input } : { exitCode: body.exitCode, stdout: body.stdout, stderr: body.stderr, stdoutTruncated: body.stdoutTruncated, stderrTruncated: body.stderrTruncated });
 				} else { this.renderBodySections(body); }
 			}
-			else if (!this.sessionId || !this.trace?.diagnostics?.captureId) { this.detailsDomNode.append(h(document, 'p', localize('agentTrace.missingEvidence', 'This capture does not include the selected payload.'))); }
+			else if (!this.sessionId || !this.trace?.diagnostics?.captureId) { this.detailsDomNode.append(h(document, 'p', localize('chatDebug.missingEvidence', 'This capture does not include the selected payload.'))); }
 			else { await this.loadEvidence(entry, payload); }
 		} else {
 			const item = isRecord(entry.record?.event.item) ? entry.record.event.item : undefined;
 			const value = this.tab === 'output' ? item?.type === 'agentMessage' || item?.type === 'toolResult' ? item.text ?? item : undefined : item?.type === 'userMessage' || item?.type === 'toolCall' ? item.argumentsJson ?? item.arguments ?? item.text ?? item : entry.record?.event.type === 'turnAccepted' ? entry.record.event : undefined;
 			if (value !== undefined) { this.renderBodySections(value); }
-			else { this.detailsDomNode.append(h(document, 'p', this.trace?.diagnostics && this.trace.diagnostics.recordingStatus !== 'disabled' ? localize('agentTrace.noBody', 'No body is recorded for this event and tab.') : this.trace && recordingLabel(this.trace) || '')); }
+			else {
+				const noBody = localize('chatDebug.noBody', 'No body is recorded for this event and tab.');
+				if (this.trace && entry.record?.event.type === 'modelInvocationRecorded') {
+					renderMissingRequestBody(this.detailsDomNode, this.inspectorResources, this.instantiation, this.trace, this.sessionId, noBody);
+				} else {
+					this.detailsDomNode.append(h(document, 'p', noBody));
+				}
+			}
 		}
 		if (identity === this.detailIdentity && !this.isDisposed) { this.detailText = this.detailsDomNode.textContent ?? ''; this.detailScroll.layout(); }
 	}
@@ -830,7 +852,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		const sections = messages ?? [body];
 		for (let index = 0; index < sections.length; index++) {
 			const section = sections[index];
-			const role = isRecord(section) && typeof section.role === 'string' ? section.role : localize('agentTrace.bodySection', 'Saved body');
+			const role = isRecord(section) && typeof section.role === 'string' ? section.role : localize('chatDebug.bodySection', 'Saved body');
 			this.inspectorResources.add(new Button(this.detailsDomNode, {
 				...defaultButtonStyles,
 				presentation: 'secondary',
@@ -843,7 +865,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 	private showCode(value: unknown): void {
 		const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 		if (!this.bodyEditor.value) {
-			this.bodyEditor.value = this.instantiation.createInstance(CodeEditorWidget, { container: this.bodyEditorHost, model: null, readOnly: true, ariaLabel: localize('agentTrace.savedBody', 'Saved execution body'), lineNumbers: 'off', minimap: { enabled: false }, wordWrap: 'on', suggestions: { enabled: false }, inlineCompletions: { enabled: false } });
+			this.bodyEditor.value = this.instantiation.createInstance(CodeEditorWidget, { container: this.bodyEditorHost, model: null, readOnly: true, ariaLabel: localize('chatDebug.savedBody', 'Saved execution body'), lineNumbers: 'off', minimap: { enabled: false }, wordWrap: 'on', suggestions: { enabled: false }, inlineCompletions: { enabled: false } });
 			// Saved bodies are transient text, without a file's resource configuration authority.
 			this.bodyModel.value = this.models.createModel('', null, undefined, true);
 			this.bodyEditor.value.setModel(this.bodyModel.value);
@@ -857,7 +879,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		this.bodyEditor.value.layout({ width: Math.max(0, this.inspectorDomNode.clientWidth - 24), height: Math.max(0, this.inspectorDomNode.clientHeight - 112) });
 	}
 
-	private async loadEvidence(entry: TraceEntry, payload: NonNullable<ReturnType<AgentTraceViewModel['payload']>['ref']>): Promise<void> {
+	private async loadEvidence(entry: ChatDebugEntry, payload: NonNullable<ReturnType<ChatDebugViewModel['payload']>['ref']>): Promise<void> {
 		const revision = this.revision;
 		const identity = this.detailIdentity;
 		const request = { identity };
@@ -868,7 +890,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			this.trace = { ...this.trace, diagnostics: { ...this.trace.diagnostics, payloads: { ...this.trace.diagnostics.payloads, [payload.payloadId]: evidence } } };
 			this.viewModel.update(this.trace);
 			if (identity === this.detailIdentity && entry.id === this.selected) { this.renderInspector(); }
-		} catch (error) { if (revision === this.revision && identity === this.detailIdentity && !this.isDisposed) { this.statusDomNode.textContent = localize('agentTrace.failed', 'Could not load trace: {0}', String(error)); } }
+		} catch (error) { if (revision === this.revision && identity === this.detailIdentity && !this.isDisposed) { this.statusDomNode.textContent = localize('chatDebug.failed', 'Could not load trace: {0}', String(error)); } }
 		finally { if (this.pendingEvidence === request) { this.pendingEvidence = undefined; } }
 	}
 
@@ -880,7 +902,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			if (revision !== this.revision || this.isDisposed || !this.trace || this.tab !== 'relations') { return; }
 			if (graph) { this.trace = { ...this.trace, graph }; this.renderRelationships(graph); }
 			else { this.renderRelationships({ nodes: {}, edges: [], warnings: [] }); }
-		} catch (error) { if (revision === this.revision && !this.isDisposed) { this.graphRequest = undefined; this.statusDomNode.textContent = localize('agentTrace.failed', 'Could not load trace: {0}', String(error)); } }
+		} catch (error) { if (revision === this.revision && !this.isDisposed) { this.graphRequest = undefined; this.statusDomNode.textContent = localize('chatDebug.failed', 'Could not load trace: {0}', String(error)); } }
 	}
 
 	private renderRelationships(graph: AgentTraceGraph): void {
@@ -888,24 +910,24 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		const relations: TraceRelation[] = graph.edges.filter(edge => selected.has(edge.from) || selected.has(edge.to)).map((edge, index) => {
 			const outgoing = selected.has(edge.from);
 			const target = graph.nodes[outgoing ? edge.to : edge.from];
-			return { id: `${index}:${edge.from}:${edge.to}:${edge.kind}`, label: `${outgoing ? localize('agentTrace.outgoing', 'Outgoing') : localize('agentTrace.incoming', 'Incoming')} · ${relationLabel(edge.kind)} · ${target.label}`, target: this.viewModel.graphTarget(target), kind: edge.kind, outgoing };
+			return { id: `${index}:${edge.from}:${edge.to}:${edge.kind}`, label: `${outgoing ? localize('chatDebug.outgoing', 'Outgoing') : localize('chatDebug.incoming', 'Incoming')} · ${relationLabel(edge.kind)} · ${target.label}`, target: this.viewModel.graphTarget(target), kind: edge.kind, outgoing };
 		});
 		const entry = this.selected ? this.viewModel.entries.get(this.selected) : undefined;
 		if (entry) {
 			for (const relation of this.viewModel.relations(entry)) {
 				const item = relation.target.record?.event.item;
 				const targetLabel = isRecord(item) && typeof item.toolCallId === 'string' ? `${relation.target.label} · ${item.toolCallId}` : relation.target.label;
-				const label = `${relation.outgoing ? localize('agentTrace.outgoing', 'Outgoing') : localize('agentTrace.incoming', 'Incoming')} · ${relationLabel(relation.kind)} · ${targetLabel}`;
+				const label = `${relation.outgoing ? localize('chatDebug.outgoing', 'Outgoing') : localize('chatDebug.incoming', 'Incoming')} · ${relationLabel(relation.kind)} · ${targetLabel}`;
 				if (!relations.some(value => value.target?.id === relation.target.id && value.kind === relation.kind && value.outgoing === relation.outgoing)) { relations.push({ id: `saved:${relation.kind}:${relation.outgoing}:${relation.target.id}`, label, target: relation.target, kind: relation.kind, outgoing: relation.outgoing }); }
 			}
 		}
 		this.relationList.items = relations;
 		const warnings = [...graph.warnings];
-		if (entry?.diagnostic || (isRecord(entry?.record?.event.item) && entry.record.event.item.type === 'toolResult')) { warnings.push(localize('agentTrace.consumptionUnknown', 'A result-to-model link requires that result’s call ID in the saved Core input. Without that evidence, consumption is unknown. Request bodies load on demand from Input; time proximity does not prove a link.')); }
-		this.relationWarning.textContent = warnings.length ? warnings.join('\n') : relations.length ? '' : localize('agentTrace.noRelationships', 'No saved relationships for this capture.');
+		if (entry?.diagnostic || (isRecord(entry?.record?.event.item) && entry.record.event.item.type === 'toolResult')) { warnings.push(localize('chatDebug.consumptionUnknown', 'A result-to-model link requires that result’s call ID in the saved Core input. Without that evidence, consumption is unknown. Request bodies load on demand from Input; time proximity does not prove a link.')); }
+		this.relationWarning.textContent = warnings.length ? warnings.join('\n') : relations.length ? '' : localize('chatDebug.noRelationships', 'No saved relationships for this capture.');
 	}
 
-	private async exportTrace(): Promise<void> {
+	public async exportAgentDebugLog(): Promise<void> {
 		if (!this.trace || this.exportOperation) { return; }
 		const revision = this.revision;
 		const sessionId = this.sessionId;
@@ -931,11 +953,11 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			const artifact = { ...capture, overview: traceOverview(capture), graph, diagnostics: capture.diagnostics && { ...capture.diagnostics, payloads, recordingStatus: incomplete ? 'incomplete' : capture.diagnostics.recordingStatus } };
 			const serialized = JSON.stringify(artifact, null, 2);
 			const blob = new Blob([serialized], { type: 'application/json' });
-			if (blob.size > 64 * 1024 * 1024) { throw new Error(localize('agentTrace.fileSize', 'Trace files must be smaller than 64 MiB.')); }
+			if (blob.size > 64 * 1024 * 1024) { throw new Error(localize('chatDebug.fileSize', 'Trace files must be smaller than 64 MiB.')); }
 			triggerDownload(blob, 'session.agent-trace.json', this.domNode.ownerDocument);
 		} catch (error) {
 			if (revision === this.revision && !this.isDisposed) {
-				this.statusDomNode.textContent = localize('agentTrace.failed', 'Could not load trace: {0}', String(error));
+				this.statusDomNode.textContent = localize('chatDebug.failed', 'Could not load trace: {0}', String(error));
 			}
 		}
 		finally {
@@ -953,7 +975,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		if (this.activeView === 'wirelog') { return this.wire.getAccessibleContent(); }
 		if (this.activeView === 'overview') { return this.overview.getAccessibleContent(); }
 		const lines: string[] = [];
-		const visit = (nodes: readonly import('../../../../../base/browser/ui/tree/objectTreeModel.js').ObjectTreeNode<TraceEntry>[]): void => {
+		const visit = (nodes: readonly import('../../../../../base/browser/ui/tree/objectTreeModel.js').ObjectTreeNode<ChatDebugEntry>[]): void => {
 			for (const node of nodes) {
 				if (!node.visible) { continue; }
 				lines.push(node.element.record ? eventLabel(node.element.record, node.element.performance) : node.element.label);
@@ -989,7 +1011,7 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			this.loading = false;
 			this.progress.element.hidden = true;
 			this.dirty = false;
-			if (this.trace && this.sessionId) { this.statusDomNode.textContent = localize('agentTrace.paused', 'Paused · show the editor to follow new events'); }
+			if (this.trace && this.sessionId) { this.statusDomNode.textContent = localize('chatDebug.paused', 'Paused · show the editor to follow new events'); }
 		}
 	}
 	public override layout(dimension: IDimension): void {
@@ -1058,6 +1080,6 @@ function graphForCapture(capture: AgentTrace, graph: AgentTraceGraph): AgentTrac
 		return true;
 	});
 	const omitted = Object.keys(graph.nodes).length - Object.keys(nodes).length + graph.edges.length - edges.length;
-	const warnings = omitted ? [...graph.warnings, localize('agentTrace.graphScope', '{0} relationship entries excluded: their saved events or causal evidence are outside this capture.', omitted)] : graph.warnings;
+	const warnings = omitted ? [...graph.warnings, localize('chatDebug.excludedRelationships', '{0} relationship entries excluded: their saved events or causal evidence are outside this capture.', omitted)] : graph.warnings;
 	return { ...graph, nodes, edges, warnings };
 }

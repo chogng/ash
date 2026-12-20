@@ -28,7 +28,7 @@
 .ash-subscription-logout .ash-checkbox {
 	display: grid;
 	grid-template-columns: max-content minmax(0, 1fr);
-	gap: var(--ash-spacing-size100);
+	gap: var(--ash-spacing-size120);
 	padding: var(--ash-spacing-size80);
 	border-radius: var(--ash-cornerRadius-medium);
 	overflow-wrap: anywhere;

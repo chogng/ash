@@ -2301,7 +2301,7 @@ class SettingsSectionList extends Disposable {
 			const id = data.nodeId ?? data.id ?? String(index);
 			keys.add(id);
 			let row = this.rows.get(id);
-			if (!row) {
+			if (!row || !!row.data.open !== !!data.open) {
 				row = new SettingsSectionListRow(document, data, this.projectRows, this.generalRows, this.contextMenu);
 				this.rows.set(id, row);
 			}
@@ -2324,6 +2324,7 @@ class SettingsSectionList extends Disposable {
 
 class SettingsSectionListRow extends Disposable {
 	readonly element: HTMLElement;
+	private readonly openButton: Button | undefined;
 	private readonly title: HTMLElement;
 	private readonly description: HTMLElement;
 	private readonly controls = this._register(new DisposableStore());
@@ -2345,7 +2346,14 @@ class SettingsSectionListRow extends Disposable {
 			element.classList.add('ash-settings-list-row');
 			setSettingRowTitle(element, this.title);
 		}
-		copy.append(this.title, this.description);
+		if (data.open) {
+			this.openButton = this._register(new Button(copy, {
+				...defaultButtonStyles, presentation: 'quiet', label: '',
+				onClick: () => { void this.data.open?.run(); },
+			}));
+			this.openButton.element.classList.add('ash-settings-list-open');
+		}
+		(this.openButton?.element ?? copy).append(this.title, this.description);
 		this.actions = h(document, 'div', { className: 'ash-settings-section-actions' });
 		this.element.append(this.actions);
 		this._register(toDisposable(() => this.element.remove()));
@@ -2379,6 +2387,10 @@ class SettingsSectionListRow extends Disposable {
 	}
 
 	focusAction(): boolean {
+		if (this.openButton?.enabled) {
+			this.openButton.focus();
+			return true;
+		}
 		if (this.toolbar && this.enabled) {
 			this.toolbar.focus(0);
 			return true;
@@ -2394,6 +2406,10 @@ class SettingsSectionListRow extends Disposable {
 		const toolbarChanged = rebuild || this.data.toolbar !== data.toolbar || this.enabled !== enabled;
 		this.data = data;
 		this.enabled = enabled;
+		if (this.openButton && data.open) {
+			this.openButton.enabled = enabled;
+			this.openButton.element.setAttribute('aria-label', data.open.ariaLabel);
+		}
 		if (this.title.textContent !== data.label) this.title.textContent = data.label;
 		if (this.description.textContent !== (data.description ?? '')) this.description.textContent = data.description ?? '';
 		this.description.hidden = !data.description;

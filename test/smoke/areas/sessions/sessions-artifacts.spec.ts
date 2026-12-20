@@ -221,7 +221,7 @@ test.describe('Artifacts conversation ownership', () => {
 		const addFile = async (surface: typeof chat, name: string) => {
 			await surface.getByRole('button', { name: '添加上下文', exact: true }).click();
 			const picker = page.waitForEvent('filechooser');
-			await page.getByRole('menu', { name: '添加内容或上下文' }).getByRole('menuitem', { name: '上传或添加文件' }).click();
+			await page.getByRole('menu', { name: '添加内容或上下文' }).getByRole('menuitem', { name: '上传', exact: true }).click();
 			await (await picker).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`Fixture contents of ${name}`) });
 			await expect(surface.locator('.ash-chat-code-reference').getByText(name, { exact: true })).toBeVisible();
 		};

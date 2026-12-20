@@ -18,6 +18,7 @@ use ash_models_manager::DiscoveredModel;
 use ash_models_manager::DiscoveryCoverage;
 use ash_models_manager::ModelCatalogSource;
 use ash_models_manager::ModelMetadataPatch;
+use ash_protocol::ContextWindow;
 use ash_protocol::ModelAccess;
 use ash_protocol::ModelId;
 use ash_protocol::ProviderId;
@@ -26,6 +27,10 @@ use sha2::Sha256;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::SystemTime;
+
+// Work lists the XL ceiling even when that option is unavailable. Normal Desktop
+// requests use Standard, without the opt-in X-Kimi-Context-Length header.
+const DESKTOP_STANDARD_CONTEXT: u32 = 262_144;
 
 pub(crate) fn kimi_external_catalog_binding(
     config: &model_provider_info::NormalizedModelProviderConfig,
@@ -39,7 +44,8 @@ pub(crate) fn kimi_external_catalog_binding(
     let digest = Sha256::digest(format!("{config:?}:{identity}").as_bytes());
     let scope = CatalogScopeKey::new(
         ProviderId::new(connection).expect("validated connection ID"),
-        CatalogSourceScopeId::new(format!("{connection}:{digest:x}"))
+        // Earlier cached observations discarded the gateway's context_length.
+        CatalogSourceScopeId::new(format!("{connection}:v2:{digest:x}"))
             .map_err(|error| ModelProviderError::Unavailable(error.to_string()))?,
     );
     Ok(ModelCatalogBinding {
@@ -132,6 +138,8 @@ impl ModelCatalogSource for KimiExternalCatalogSource {
                 id: String,
                 display_name: Option<String>,
                 description: Option<String>,
+                #[serde(default)]
+                context_length: serde_json::Value,
             }
             let list: ModelList = serde_json::from_slice(response.body()).map_err(|_| {
                 CatalogSourceError::new(
@@ -161,8 +169,23 @@ impl ModelCatalogSource for KimiExternalCatalogSource {
                     )
                 })?;
                 if seen.insert(id.clone()) {
+                    let context_window = entry
+                        .context_length
+                        .as_u64()
+                        .and_then(|size| u32::try_from(size).ok())
+                        .filter(|size| *size > 0)
+                        .map(|size| {
+                            ContextWindow::Known(
+                                if self.scope.provider().as_str() == "kimi-desktop" {
+                                    size.min(DESKTOP_STANDARD_CONTEXT)
+                                } else {
+                                    size
+                                },
+                            )
+                        });
                     models.push(DiscoveredModel::new(id).with_metadata(ModelMetadataPatch {
                         access: Some(ModelAccess::Subscription),
+                        context_window,
                         display_name: entry.display_name,
                         description: entry.description,
                         ..ModelMetadataPatch::default()

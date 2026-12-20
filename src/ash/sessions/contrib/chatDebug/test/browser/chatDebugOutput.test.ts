@@ -10,6 +10,7 @@ import { createLanguageFeatureRequest } from '../../../../../editor/common/langu
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { createCodeEditorServices } from '../../../../../editor/test/browser/testCodeEditor.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { IOutputService, OUTPUT_VIEW_ID } from '../../../../../workbench/services/output/common/output.js';
 import { IChatDebugService } from '../../../../../workbench/contrib/chat/common/chatDebugService.js';
@@ -18,7 +19,9 @@ import { IViewsService } from '../../../../../workbench/services/views/common/vi
 import { workbenchInstantiationService } from '../../../../../workbench/test/browser/workbenchTestServices.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { AgentTraceOutput } from '../../browser/agentTraceOutput.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
+import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
+import { ChatDebugOutput } from '../../browser/chatDebugOutput.js';
 
 function selection(sessionId: string): SessionsViewSelection {
 	return { kind: 'session', active: { session: { sessionId, title: sessionId }, threadId: 'root' } } as SessionsViewSelection;
@@ -32,11 +35,15 @@ function setup(resources: DisposableStore) {
 	const parent = workbenchInstantiationService(resources);
 	const owner = resources.add(parent.createChild());
 	const active = observableValue<SessionsViewSelection | undefined>('selection', selection('first'));
+	const chat = observableValue<SessionsViewSelection | undefined>('chat', selection('chat'));
 	const visibility = resources.add(new Emitter<{ id: string; visible: boolean; }>());
 	let visible = true;
 	const commands: { id: string; args: readonly unknown[]; }[] = [];
-	resources.add(CommandsRegistry.register('sessions.trace.open', (_accessor, ...args) => { commands.push({ id: 'sessions.trace.open', args }); }));
-	owner.registerInstance(ISessionsService, { getSelection: (reader?: IReader) => ({ activeSelection: active.read(reader), visibleSelections: [] }), get activeSelection() { return active.get(); } } as unknown as ISessionsService);
+	resources.add(CommandsRegistry.register('workbench.action.chat.openAgentDebugPanelForSession', (_accessor, ...args) => { commands.push({ id: 'workbench.action.chat.openAgentDebugPanelForSession', args }); }));
+	owner.registerInstance(ISessionsService, {
+		getSelection: (reader?: IReader) => ({ activeSelection: active.read(reader), visibleSelections: [] }),
+		getChatSelection: (reader?: IReader) => chat.read(reader),
+	} as unknown as ISessionsService);
 	owner.registerInstance(IViewsService, { onDidChangeViewVisibility: visibility.event, isViewVisible: () => visible } as unknown as IViewsService);
 	const events = [record(1, 'turnStarted'), record(2, 'itemCompleted', { item: { type: 'agentMessage', text: 'message body stays in Trace' } }), record(3, 'itemCompleted', { item: { type: 'toolCall', name: 'shell-command', arguments: 'private tool arguments' } }), record(4, 'itemCompleted', { item: { type: 'toolResult', toolCallId: 'call', text: 'private tool result', isError: true } }), record(5, 'turnCompleted')];
 	const diagnostics: AgentTraceDiagnosticEvent[] = [{ eventId: 'attempt', sequence: 1, recordedAt: 1, threadId: 'root', turnId: 'turn', event: { type: 'modelAttemptStarted', attemptId: 'attempt-1' } }];
@@ -64,10 +71,10 @@ function setup(resources: DisposableStore) {
 		readTraceGraph: async () => { throw new Error('Output must not acquire the execution graph'); },
 	});
 	const services = createCodeEditorServices(resources, owner);
-	const reader = resources.add(services.createInstance(AgentTraceOutput));
+	const reader = resources.add(services.createInstance(ChatDebugOutput));
 	const output = services.get(IOutputService);
 	return {
-		reader, output, services, active, events, diagnostics, reads, diagnosticReads, commands,
+		reader, output, services, active, chat, events, diagnostics, reads, diagnosticReads, commands,
 		setVisible(value: boolean) { visible = value; visibility.fire({ id: OUTPUT_VIEW_ID, visible }); },
 		overrideRead(read: typeof readOverride) { readOverride = read; },
 	};
@@ -83,7 +90,8 @@ test('Agent Output reads bounded execution summaries and opens exact saved event
 	const fixture = setup(resources);
 	await waitFor(() => fixture.output.getChannel('agent')!.getText().includes('Model attempt started'));
 	const channel = fixture.output.getChannel('agent')!;
-	assert.equal(channel.label, 'Agent · first (first)');
+	assert.equal(channel.label, 'Agent');
+	assert.match(channel.getText(), /^Session: first \(first\)/);
 	assert.deepEqual(channel.entries.map(entry => [entry.category, entry.severity]), [[undefined, 'log'], ['agent', 'information'], ['tool', 'information'], ['tool', 'error'], ['agent', 'information'], ['model', 'information']]);
 	assert.doesNotMatch(channel.getText(), /private tool|message body/);
 	const model = await channel.loadModel();
@@ -95,7 +103,7 @@ test('Agent Output reads bounded execution summaries and opens exact saved event
 	const target = links.find(link => link.target.includes('eventId=event-4'));
 	assert.ok(target);
 	await fixture.services.get(IOpenerService).open(URI.parse(target.target), { fromUserGesture: true });
-	assert.deepEqual(fixture.commands, [{ id: 'sessions.trace.open', args: [{ sessionId: 'first', threadId: 'root', turnId: 'turn', eventId: 'event-4' }] }]);
+	assert.deepEqual(fixture.commands, [{ id: 'workbench.action.chat.openAgentDebugPanelForSession', args: [{ sessionId: 'first', threadId: 'root', turnId: 'turn', eventId: 'event-4' }] }]);
 });
 
 test('clearing Agent Output preserves durable facts and read positions while newer events keep arriving', async () => {
@@ -116,30 +124,65 @@ test('clearing Agent Output preserves durable facts and read positions while new
 	assert.equal(fixture.output.getChannel('agent'), undefined);
 });
 
-test('Agent Output stays on its selected Session and rejects reads finishing after an explicit switch or hide', async () => {
+test('Agent Output follows the active mode and clears the previous session on drafts', () => {
+	using resources = new DisposableStore();
+	using chatHost = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => { });
+	const fixture = setup(resources);
+	const channel = fixture.output.getChannel('agent')!;
+	const mode = AgentWindowModeContext.bindTo(fixture.services.get(IContextKeyService));
+	mode.set('chat');
+	assert.match(channel.getText(), /ash-agent-trace:\/chat/);
+	mode.set('code');
+	assert.match(channel.getText(), /ash-agent-trace:\/first/);
+	assert.doesNotMatch(channel.getText(), /ash-agent-trace:\/chat/);
+	mode.set('chat');
+	fixture.chat.set(undefined, undefined);
+	assert.equal(channel.getText(), 'Select an Agent session to show its output.\n');
+	assert.equal(fixture.output.getChannel('agent'), channel);
+});
+
+test('changing sessions never selects or reveals a background Agent channel', async () => {
 	using resources = new DisposableStore();
 	const fixture = setup(resources);
-	await waitFor(() => fixture.diagnosticReads.length === 1);
+	using other = fixture.output.createChannel({ id: 'other', label: 'Other' });
+	fixture.output.selectChannel('other');
+	using listener = fixture.output.onDidRequestShowChannel(() => assert.fail('unrequested reveal'));
 	fixture.active.set(selection('second'), undefined);
-	assert.equal(fixture.output.getChannel('agent')!.label, 'Agent · first (first)');
-	let finish!: (page: AgentTracePage) => void;
-	fixture.overrideRead(() => new Promise(resolve => { finish = resolve; }));
-	fixture.setVisible(false);
-	fixture.setVisible(true);
-	await waitFor(() => !!finish);
-	fixture.setVisible(false);
-	fixture.reader.showCurrent();
-	const channel = fixture.output.getChannel('agent')!;
-	assert.equal(channel.label, 'Agent · second (second)');
-	finish({ trace: { formatVersion: 3, sessionId: 'first', historyPrefixes: [], threads: [{ threadId: 'root', events: [record(100, 'turnFailed')] }] }, cursors: { root: 100 }, hasMore: false });
-	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.doesNotMatch(channel.getText(), /Turn failed/);
-	const reads = fixture.reads.length;
-	fixture.reader.dispose();
-	fixture.setVisible(true);
-	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(fixture.reads.length, reads);
+	await new Promise<void>(resolve => setTimeout(resolve, 10));
+	assert.equal(fixture.output.activeChannel, other);
+	assert.equal(fixture.reads.length, 0);
+	fixture.output.selectChannel('agent');
+	await waitFor(() => fixture.reads.length > 0);
+	assert.equal(fixture.reads[0].sessionId, 'second');
 });
+
+for (const change of ['switch', 'hide'] as const) {
+	test(`Agent Output ignores in-flight history after a session ${change}`, async () => {
+		using resources = new DisposableStore();
+		const fixture = setup(resources);
+		let finish!: (page: AgentTracePage) => void;
+		fixture.overrideRead(() => new Promise(resolve => { finish = resolve; }));
+		await waitFor(() => !!finish);
+		const channel = fixture.output.getChannel('agent')!;
+		fixture.overrideRead(undefined);
+		if (change === 'hide') {
+			fixture.setVisible(false);
+		} else {
+			fixture.active.set(selection('second'), undefined);
+			assert.match(channel.getText(), /ash-agent-trace:\/second/);
+			await waitFor(() => fixture.reads.at(-1)?.sessionId === 'second');
+			assert.deepEqual(fixture.reads.at(-1)?.after, {});
+		}
+		finish({ trace: { formatVersion: 3, sessionId: 'first', historyPrefixes: [], threads: [{ threadId: 'root', events: [record(100, 'turnFailed')] }] }, cursors: { root: 100 }, hasMore: false });
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.doesNotMatch(channel.getText(), /Turn failed/);
+		const reads = fixture.reads.length;
+		fixture.reader.dispose();
+		fixture.setVisible(true);
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(fixture.reads.length, reads);
+	});
+}
 
 test('clear during an outstanding history read consumes its cursor without restoring the cleared snapshot', async () => {
 	using resources = new DisposableStore();

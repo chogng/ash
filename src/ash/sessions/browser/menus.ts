@@ -28,6 +28,7 @@ export const Menus = {
 	SidebarTitle: new MenuId('SessionsSidebarTitle'),
 	SidebarFooter: new MenuId('SessionsSidebarFooter'),
 	AccountMenu: new MenuId('SessionsAccountMenu'),
+	AccountHelp: new MenuId('SessionsAccountHelp'),
 	SessionsViewFilter: new MenuId('SessionsViewPaneFilterSubMenu'),
 	NewSessionChatInputToolbar: new MenuId('NewSessionChatInputToolbar'),
 	ArtifactToolbar: new MenuId('ArtifactToolbar'),

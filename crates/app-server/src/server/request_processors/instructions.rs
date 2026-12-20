@@ -150,6 +150,7 @@ impl<'a> InstructionRequestProcessor<'a> {
                     .body_at(Path::new(path), &source.root, &source.files)
             {
                 return Ok(UserInput::Context {
+                    local_attachment: None,
                     source_url: None,
                     name: path.into(),
                     content: ash_core::HarnessInstruction::new(

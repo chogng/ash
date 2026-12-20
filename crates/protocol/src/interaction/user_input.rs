@@ -8,6 +8,23 @@ use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum LocalAttachmentKind {
+    File,
+    Directory,
+}
+
+/// Local resource explicitly shared by the desktop user. Stored in the command receipt,
+/// separately from the untrusted text shown to the model.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAttachment {
+    pub kind: LocalAttachmentKind,
+    pub path: std::path::PathBuf,
+    pub canonical_path: std::path::PathBuf,
+}
+
 /// A provider-independent input supplied by the user for one turn.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(
@@ -33,6 +50,9 @@ pub enum UserInput {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional = nullable)]
         source_url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        local_attachment: Option<LocalAttachment>,
     },
     /// A same-host conversation to resolve when this input is admitted.
     ChatReference {

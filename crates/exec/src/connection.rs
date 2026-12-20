@@ -216,6 +216,7 @@ impl ExecConnection for ServerConnection {
             ModelExecutionAvailability::ConnectionUnavailable => model,
             ModelExecutionAvailability::Ready
             | ModelExecutionAvailability::Unknown
+            | ModelExecutionAvailability::ContextUnavailable
             | ModelExecutionAvailability::Retired
             | ModelExecutionAvailability::ModelUnavailable => None,
         }

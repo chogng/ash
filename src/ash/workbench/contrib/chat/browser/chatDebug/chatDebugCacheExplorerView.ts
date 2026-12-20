@@ -11,6 +11,8 @@ import { localize } from '../../../../../nls.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { traceOverview, diagnosticPayload, type AgentTrace, type AgentTraceDiagnosticEvent } from '../../common/chatDebugEvents.js';
 import { IChatDebugService } from '../../common/chatDebugService.js';
+import type { ChatDebugViewModel } from './chatDebugViewModel.js';
+import { renderMissingRequestBody } from './chatDebugEnablement.js';
 
 /** Compares saved semantic requests within one Thread and evidence boundary.
  * Differences describe recorded input; they cannot establish a provider's token-cache decisions. */
@@ -32,6 +34,7 @@ export class ChatDebugCacheExplorerView extends Disposable {
 	private readonly scroll: ScrollableElement;
 	private readonly boundaries = new Map<string, Button>();
 	private trace: AgentTrace | undefined;
+	private model: ChatDebugViewModel | undefined;
 	private selected: string | undefined;
 	private boundary = 'coreRequest';
 	private revision = 0;
@@ -71,10 +74,11 @@ export class ChatDebugCacheExplorerView extends Disposable {
 		this._register(toDisposable(() => this.container.remove()));
 	}
 
-	show(trace: AgentTrace, sessionId: string | undefined): void {
-		if (!this.container.hidden && this.trace === trace) { return; }
+	show(trace: AgentTrace, sessionId: string | undefined, model?: ChatDebugViewModel): void {
+		if (!this.container.hidden && this.trace === trace && this.liveSessionId === sessionId) { return; }
 		this.container.hidden = false;
 		this.trace = trace;
+		this.model = model;
 		this.liveSessionId = sessionId;
 		this.render();
 	}
@@ -87,6 +91,7 @@ export class ChatDebugCacheExplorerView extends Disposable {
 	clear(): void {
 		this.hide();
 		this.trace = undefined;
+		this.model = undefined;
 		this.metrics.textContent = "";
 		this.liveSessionId = undefined;
 		this.boundary = 'coreRequest';
@@ -121,7 +126,7 @@ export class ChatDebugCacheExplorerView extends Disposable {
 		for (const record of visible) {
 			const button = this.rows.add(new Button(this.list, {
 				...defaultButtonStyles, presentation: 'secondary',
-				label: localize('chatDebug.requestLabel', '{0} · {1} · {2}', record.threadId, record.turnId ?? '', String(record.event.attemptId ?? record.eventId)),
+				label: localize('chatDebug.requestLabel', '{0} · {1} · {2}', this.model?.threadIdLabel(record.threadId) ?? record.threadId, record.turnId ?? '', String(record.event.attemptId ?? record.eventId)),
 				onClick: () => { this.selected = record.eventId; this.render(); },
 			}));
 			button.checked = record === selected;
@@ -131,7 +136,10 @@ export class ChatDebugCacheExplorerView extends Disposable {
 		this.notice.textContent = localize('chatDebug.cacheEvidence', 'Compare saved semantic requests. Core and materialized requests are separate. A changed input does not prove a cache miss; provider tokenization and cache state are unknown.');
 		if (!selected) {
 			this.revision++; this.pairKey = undefined; this.details.clear(); this.content.replaceChildren();
-			this.content.append(h(this.content.ownerDocument, 'p', localize('chatDebug.noRequests', 'No requests were recorded for this boundary. Enable request evidence for future calls, or import a capture containing saved requests.')));
+			if (this.trace) {
+				renderMissingRequestBody(this.content, this.details, this.instantiation, this.trace, this.liveSessionId,
+					localize('chatDebug.noRequests', 'No requests were recorded for this stage. Import a trace with saved requests to compare them.'));
+			}
 		} else {
 			const previous = requests.slice(0, requests.indexOf(selected)).reverse().find(record => record.threadId === selected.threadId);
 			const key = JSON.stringify([this.trace?.sessionId, this.trace?.diagnostics?.captureId, selected.eventId, previous?.eventId]);
@@ -147,11 +155,11 @@ export class ChatDebugCacheExplorerView extends Disposable {
 
 	private async readBody(record: AgentTraceDiagnosticEvent, trace: AgentTrace): Promise<unknown> {
 		const payload = diagnosticPayload(record)!;
-		if (payload.status !== 'saved') { throw new Error(localize('agentTrace.payloadOmitted', 'Payload omitted by the recording limit.')); }
+		if (payload.status !== 'saved') { throw new Error(localize('chatDebug.payloadOmitted', 'Payload omitted by the recording limit.')); }
 		if (trace.diagnostics?.payloads && Object.hasOwn(trace.diagnostics.payloads, payload.payloadId)) { return trace.diagnostics.payloads[payload.payloadId]; }
-		if (!trace.diagnostics?.captureId) { throw new Error(localize('agentTrace.missingEvidence', 'This capture does not include the selected payload.')); }
+		if (!trace.diagnostics?.captureId) { throw new Error(localize('chatDebug.missingEvidence', 'This capture does not include the selected payload.')); }
 		// Imports have no authority to read live Sessions, even if their capture ID matches.
-		if (!this.liveSessionId) { throw new Error(localize('agentTrace.missingEvidence', 'This capture does not include the selected payload.')); }
+		if (!this.liveSessionId) { throw new Error(localize('chatDebug.missingEvidence', 'This capture does not include the selected payload.')); }
 		return this.service.readTracePayload(this.liveSessionId, trace.diagnostics.captureId, payload.payloadId);
 	}
 
@@ -249,7 +257,7 @@ export class ChatDebugCacheExplorerView extends Disposable {
 				this.details.add(new Button(this.content, {
 					...defaultButtonStyles,
 					presentation: 'secondary',
-					label: localize('agentTrace.refresh', 'Refresh'),
+					label: localize('chatDebug.refresh', 'Refresh'),
 					onClick: () => { this.pairKey = undefined; this.render(); },
 				}));
 			}

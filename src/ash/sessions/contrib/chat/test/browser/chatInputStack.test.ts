@@ -18,17 +18,48 @@ suite('Sessions input stack browser layout', () => {
 		});
 	});
 
-	test('New project in the attachment submenu opens the Chat project form', async () => {
+	for (const locale of ['en', 'zh-CN']) test(`Chat and Code share the Upload and catalog actions in ${locale}`, async () => {
 		const { page } = browserTests;
-		await page.goto('/sessions.html?catalog&projectCreation&locale=en');
+		const chinese = locale === 'zh-CN';
+		await page.goto(`/sessions.html?catalog&projectCreation&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true }).click();
-		await page.locator('.ash-sessions-chat-slot.active').getByRole('button', { name: 'Add context', exact: true }).click();
-		await page.getByRole('menuitem', { name: 'Add to project' }).hover();
-		await page.getByRole('menuitem', { name: 'New project…' }).click();
-		const dialog = page.getByRole('dialog', { name: 'Create a project' });
-		await expect(dialog.getByRole('button', { name: 'Use a folder', exact: true })).toBeVisible();
-		await expect(dialog.getByRole('textbox', { name: 'What are you working on?' })).toBeFocused();
+		const navigation = page.locator('.ash-sessions-activity-content');
+		const add = page.locator('.ash-sessions-chat-slot.active').getByRole('button', { name: chinese ? '添加上下文' : 'Add context', exact: true });
+		const menu = page.getByRole('menu', { name: chinese ? '添加内容或上下文' : 'Add content or context', exact: true });
+		const rows = () => menu.locator('[role="menuitem"], [role="separator"]').evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
+		const upload = chinese ? '上传' : 'Upload';
+		const folder = chinese ? '添加文件夹' : 'Add folder';
+		const uploadIcon = menu.getByRole('menuitem', { name: upload, exact: true }).locator('[data-ash-icon-id="upload"]');
+		const catalogs = chinese ? ['插件', '技能'] : ['Plugins', 'Skills'];
+		await navigation.getByRole('button', { name: chinese ? '新建聊天' : 'New Chat', exact: true }).click();
+		await add.press('Enter');
+		await expect(menu.getByRole('menuitem', { name: upload, exact: true })).toBeFocused();
+		expect(await rows()).toEqual([upload, folder, null, chinese ? '设计系统' : 'Design system', ...catalogs]);
+		await expect(uploadIcon).toBeVisible();
+		await page.screenshot({ path: browserTests.info.outputPath(`chat-add-${locale}.png`) });
+		await page.keyboard.press('Escape');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await navigation.getByRole('button', { name: chinese ? '新建会话' : 'New Session', exact: true }).click();
+		await add.click();
+		await expect(menu).toBeFocused();
+		expect(await rows()).toEqual([upload, folder, null, ...catalogs]);
+		await expect(uploadIcon).toBeVisible();
+		await page.screenshot({ path: browserTests.info.outputPath(`code-add-${locale}.png`) });
+		await page.evaluate(() => {
+			Object.defineProperty(window, 'showDirectoryPicker', {
+				value: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Empty', { create: true }),
+			});
+		});
+		await menu.getByRole('menuitem', { name: folder, exact: true }).press('Enter');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-code-reference')).toHaveText('Empty');
+		const input = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor').getByRole('textbox');
+		await expect(input).toBeFocused();
+		await new QuickAccess(page).runCommand('sessions.chat.selectContextSource');
+		const search = page.getByRole('dialog').getByRole('combobox');
+		await expect(search).toBeFocused();
+		await search.press('Escape');
+		await expect(input).toBeFocused();
 	});
 
 	test('New project in the Code picker opens the project form and keeps the draft', async () => {
@@ -59,14 +90,14 @@ suite('Sessions input stack browser layout', () => {
 		await expect(add).toHaveAttribute('aria-haspopup', 'menu');
 		await expect(add).toHaveAttribute('aria-expanded', 'false');
 		const menu = page.getByRole('menu', { name: 'Add content or context' });
-		const upload = menu.getByRole('menuitem', { name: 'Upload or add files' });
-		const projects = menu.getByRole('menuitem', { name: 'Add to project' });
+		const upload = menu.getByRole('menuitem', { name: 'Upload', exact: true });
+		const design = menu.getByRole('menuitem', { name: 'Design system' });
 		await add.click();
-		await expect(upload).toBeFocused();
-		await projects.hover();
-		await expect(projects).toHaveAttribute('aria-expanded', 'true');
+		await expect(menu).toBeFocused();
+		await design.hover();
+		await expect(design).toHaveAttribute('aria-expanded', 'true');
 		const shortcut = (await upload.locator('.ash-menu-keybinding kbd').boundingBox())!;
-		const arrow = (await projects.locator('.ash-submenu-indicator').boundingBox())!;
+		const arrow = (await design.locator('.ash-submenu-indicator').boundingBox())!;
 		expect(shortcut.width).toBeGreaterThan(arrow.width);
 		expect(shortcut.x + shortcut.width).toBeCloseTo(arrow.x + arrow.width, 0);
 	});
@@ -79,12 +110,13 @@ suite('Sessions input stack browser layout', () => {
 		await expect(add).toHaveAttribute('aria-haspopup', 'menu');
 		await add.press('Enter');
 		await expect(add).toHaveAttribute('aria-expanded', 'true');
-		await expect(menu.getByRole('menuitem', { name: 'Upload or add files' })).toBeFocused();
+		await expect(menu.getByRole('menuitem', { name: 'Upload', exact: true })).toBeFocused();
 		await page.keyboard.press('Escape');
 		await expect(add).toHaveAttribute('aria-expanded', 'false');
 		await add.click();
 		await expect(menu).toBeFocused();
-		await expect(menu.getByRole('menuitem', { name: 'Add to project' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Add to project' })).toHaveCount(0);
+		await expect(menu.getByRole('menuitem', { name: 'Design system' })).toBeVisible();
 	});
 
 	test('Add and Project share the draft toolbar and support arrow navigation', async () => {
@@ -342,9 +374,11 @@ suite('Sessions input stack browser layout', () => {
 		await expect(stack).toBeVisible();
 		await stack.locator('[data-action-id="ash.chat.input.attach"] button').click();
 		const addMenu = page.getByRole('menu', { name: 'Add content or context', exact: true });
-		await expect(addMenu.getByRole('menuitem', { name: 'Search attachments' })).toBeVisible();
+		await expect(addMenu.getByRole('menuitem', { name: 'Search attachments' })).toHaveCount(0);
 		await expect(addMenu.getByText('Add to project', { exact: true })).toHaveCount(0);
-		await addMenu.getByRole('menuitem', { name: 'Choose project', exact: true }).click();
+		await expect(addMenu.getByRole('menuitem', { name: 'Choose project', exact: true })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker').click();
 		const projectSearch = page.getByRole('searchbox', { name: 'Search projects', exact: true });
 		await expect(projectSearch).toBeVisible();
 		await projectSearch.press('Escape');

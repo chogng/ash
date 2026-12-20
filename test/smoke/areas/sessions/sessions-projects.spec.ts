@@ -1,7 +1,7 @@
 import { access, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import type { Locator } from '@playwright/test';
@@ -502,13 +502,12 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		};
 		const sendNewChat = async (editor: Editor, text: string) => {
 			await send(editor, text);
-			const trust = page.getByRole('dialog', { name: 'Trust this workspace?', exact: true });
-			const folder = trust.locator('.ash-dialog-resource');
-			await expect(folder).toContainText(join(testWorkspace.directory, 'Ash', 'Chat-'));
-			await trust.getByRole('button', { name: 'Trust and Open', exact: true }).click();
+			await expect(activeChat()).toContainText(reply);
+			await expect(page.getByRole('dialog', { name: 'Trust this workspace?', exact: true })).toHaveCount(0);
 		};
 		const prompts = ['Compare magnetic models', 'Organize experiment data'];
 		const threadIds: string[] = [];
+		const roots = new Set<string>();
 		await openProject();
 		await expect(composer().getByRole('textbox', { name: 'New chat in project', exact: true })).toBeEditable();
 		await expect(cards()).toBeHidden();
@@ -526,7 +525,6 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 				await expect(composer().getByRole('button', { name: 'Preview project-image.png', exact: true }).locator('img')).toBeVisible();
 			}
 			await sendNewChat(input, prompt);
-			await expect(activeChat()).toContainText(reply);
 			if (prompt === prompts[0]) expect(receivedImage).toBe(true);
 			const threadId = (await activeChat().getAttribute('data-thread-id'))!;
 			threadIds.push(threadId);
@@ -534,12 +532,18 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 			const session = sessions.find(session => session.threads.some(thread => thread.threadId === threadId));
 			expect(session).toBeDefined();
 			expect(session?.access).toBe('profile');
+			const folder = session?.executionTarget;
+			if (folder?.type !== 'local') throw new Error('Expected a private local chat folder');
+			expect(dirname(folder.root)).toBe(await realpath(join(testWorkspace.directory, 'Ash')));
+			expect(basename(folder.root)).toMatch(/^Chat-[0-9a-f]{32}$/u);
+			roots.add(folder.root);
 			await projectsActivity().click();
 			await expandProject();
 			await expect(sidebarChats()).toHaveText(prompts.slice(0, threadIds.length).reverse());
 			if (prompt === prompts[0]) await cards().getByRole('button', { name: project.name, exact: true }).click();
 		}
 		expect(new Set(threadIds).size).toBe(2);
+		expect(roots.size).toBe(2);
 		await expect(sidebarChats().first()).toHaveAccessibleName(`${prompts[1]}. Ready for review`);
 		await sidebarChats().first().focus();
 		await page.keyboard.press('ArrowDown');
@@ -631,8 +635,19 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await page.getByRole('dialog', { name: 'Choose a chat model' }).getByRole('menuitemradio', { name: model.model, exact: true }).click();
 		const newPrompt = 'Start a different chat from the project row.';
 		await sendNewChat(projectDraft, newPrompt);
-		await expect(activeChat()).toContainText(reply);
 		await expect(chatSidebar.locator(projectChatRows)).toHaveText([newPrompt, ...prompts]);
+
+		await page.locator('[data-action-id="sessions.newSession"] button').click();
+		await expect(activeChat().locator('.ash-chat-input-project-pill.has-project')).toHaveCount(0);
+		await expect(activeChat().locator('.ash-chat-input-model-action')).toHaveText(model.model);
+		await sendNewChat(new Editor(activeChat()), 'Start an independent conversation.');
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-new-artifact-button[data-creation-kind="docs"]').click();
+		await expect(activeChat().locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'docs');
+		await expect(activeChat().locator('.ash-chat-input-model-action')).toHaveText(model.model);
+		await sendNewChat(new Editor(activeChat()), 'Write about magnets.');
+		await expect(page.locator('.ash-docs-workspace:visible')).toBeVisible();
+		await page.screenshot({ path: testInfo.outputPath('new-docs-chat.png') });
 	} finally {
 		try { await connection?.close(); }
 		finally {

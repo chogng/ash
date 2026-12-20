@@ -132,6 +132,94 @@ fn create_thread(controller: &ThreadController, title: &str) -> ThreadId {
     thread_id
 }
 
+fn root_request(command_id: &CommandId) -> StartThreadRequest {
+    StartThreadRequest {
+        command_id: command_id.clone(),
+        access: ash_protocol::SessionAccess::Workspace,
+        title: "Root".into(),
+        agent_id: None,
+        agent: None,
+        execution_target: None,
+        branch_name: None,
+        worktree_start: None,
+    }
+}
+
+#[test]
+fn root_thread_uuid_survives_deferred_creation_and_replay() {
+    let store = Arc::new(InMemoryThreadStore::default());
+    let command = CommandId::new("desktop-session-11111111-2222-4333-8444-555555555555").unwrap();
+    let threads = ThreadController::with_store(store.clone());
+    let root = threads
+        .prepare_session_thread(&NoThreadWorktreeBinder, root_request(&command))
+        .unwrap();
+    // This mapping is durable even when the caller only has the creation command.
+    assert_eq!(
+        root.thread_id.as_str(),
+        "4b9a955e-8b9d-87d6-bd0e-63bd261240d4"
+    );
+    assert_eq!(root.session_id.as_str(), root.thread_id.as_str());
+    assert!(root.catalog_hidden);
+    drop(threads);
+
+    let reopened = ThreadController::with_store(store);
+    assert_eq!(
+        reopened.read_started_thread(&command).unwrap().unwrap(),
+        root
+    );
+    let replay = reopened
+        .start_thread(&NoThreadWorktreeBinder, root_request(&command))
+        .unwrap();
+    assert_eq!(replay, root);
+    let mut conflict = root_request(&command);
+    conflict.title = "Other".into();
+    assert!(matches!(
+        reopened.start_thread(&NoThreadWorktreeBinder, conflict),
+        Err(CoreError::CommandConflict)
+    ));
+}
+
+#[test]
+fn root_thread_replay_preserves_legacy_ids() {
+    let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
+    let command = CommandId::new("desktop-session-11111111-2222-4333-8444-555555555555").unwrap();
+    let legacy = format!("thread:{command}");
+    let root = threads
+        .create_thread(CreateThreadRequest {
+            agent_id: ash_protocol::AgentId::new(format!("agent:{legacy}")).unwrap(),
+            session_id: SessionId::new(&legacy).unwrap(),
+            thread_id: ThreadId::new(&legacy).unwrap(),
+            origin: Default::default(),
+            agent: None,
+            title: "Root".into(),
+            execution_target: None,
+        })
+        .unwrap();
+    assert_eq!(
+        threads.read_started_thread(&command).unwrap().unwrap(),
+        root
+    );
+    assert_eq!(
+        threads
+            .start_thread(&NoThreadWorktreeBinder, root_request(&command))
+            .unwrap(),
+        root
+    );
+}
+
+#[test]
+fn automation_root_keeps_its_source() {
+    let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
+    let command = CommandId::new(format!("automation-session-sha256-{}", "a".repeat(64))).unwrap();
+    let root = threads
+        .start_thread(&NoThreadWorktreeBinder, root_request(&command))
+        .unwrap();
+    assert_eq!(
+        ash_protocol::SessionSource::from_session_id(&root.session_id),
+        Some(ash_protocol::SessionSource::Automation)
+    );
+}
+
 #[test]
 fn session_execution_target_survives_catalog_reload() {
     let store = Arc::new(InMemoryThreadStore::default());
@@ -4100,6 +4188,7 @@ fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
                 text: "Edited queued text".into(),
             },
             UserInput::Context {
+                local_attachment: None,
                 source_url: None,
                 name: "frozen".into(),
                 content: "Captured original bytes".into(),

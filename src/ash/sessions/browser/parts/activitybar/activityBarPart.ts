@@ -22,11 +22,16 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import { pointerNavigation, OPEN_AGENT_WINDOW_MODE_COMMAND, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 import { Menus } from '../../menus.js';
 import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { CUSTOMIZE_SIDEBAR_COMMAND_ID } from '../../../common/sessionCommands.js';
 
 import { bindSidebarShortcut } from '../sidebar/sidebarShortcut.js';
 import { showSidebarDialog } from './sidebarDialog.js';
 
 const newSessionId = 'sessions.newSession';
+
+function isCustomizable(id: string): boolean {
+	return id !== newSessionId && id !== CUSTOMIZE_SIDEBAR_COMMAND_ID;
+}
 
 interface Layout {
 	readonly order: readonly string[];
@@ -101,7 +106,7 @@ export class ActivityBar extends Disposable {
 				return new ActivityActionViewItem(action, options, contextKeys, menus, instantiation, keybindings);
 			},
 			dragAndDrop: {
-				isDropTarget: target => target instanceof ActivityAction && target.id !== newSessionId,
+				isDropTarget: target => target instanceof ActivityAction && isCustomizable(target.id),
 				canDrop: (_event, target) => this.draggedActionId !== undefined && target instanceof ActivityAction,
 				onDragStart: (action, event) => {
 					this.draggedActionId = action.id;
@@ -131,7 +136,7 @@ export class ActivityBar extends Disposable {
 				else { this.actions.set(action.id, new ActivityAction(action)); }
 			}
 			const registered = entries.map(action => this.actions.get(action.id)!);
-			this.orderedActions = ordered(registered.filter(action => action.id !== newSessionId), this.layout.order);
+			this.orderedActions = ordered(registered.filter(action => isCustomizable(action.id)), this.layout.order);
 			this.renderNavigation();
 		};
 		this.restoreOrderAction = {
@@ -181,9 +186,9 @@ export class ActivityBar extends Disposable {
 			&& data.order.every(id => typeof id === 'string') && new Set(data.order).size === data.order.length
 			&& 'overrides' in data && data.overrides && typeof data.overrides === 'object' && !Array.isArray(data.overrides)) {
 			for (const [id, value] of Object.entries(data.overrides)) {
-				if (id !== newSessionId && typeof value === 'boolean') overrides.set(id, value);
+				if (isCustomizable(id) && typeof value === 'boolean') overrides.set(id, value);
 			}
-			return { order: data.order.filter(id => id !== newSessionId), overrides };
+			return { order: data.order.filter(isCustomizable), overrides };
 		}
 		return { order: [], overrides };
 	}
@@ -211,7 +216,7 @@ export class ActivityBar extends Disposable {
 			modeKey.set(mode);
 			const { entries, defaults } = this.navigationItems(this.menus.getMenuActions(Menus.ActivityBar, { shouldForwardArgs: true }, context));
 			const layout = this.readLayout(mode);
-			const items = ordered(entries.filter(action => action.id !== newSessionId), layout.order);
+			const items = ordered(entries.filter(action => isCustomizable(action.id)), layout.order);
 			return {
 				items,
 				pinned: id => layout.overrides.get(id) ?? defaults.has(id),
@@ -254,8 +259,8 @@ export class ActivityBar extends Disposable {
 			...groups.map(([, actions]) => [...actions]),
 			[...this.getUnpinActions(target)], [...this.getOrderActions(target)],
 			[{
-				id: 'sessions.customizeSidebar', label: localize('sessions.sidebar.customize', 'Customize Sidebar…'), tooltip: '', enabled: true,
-				run: () => this.instantiation.get(ICommandService).executeCommand('sessions.customizeSidebar')
+				id: CUSTOMIZE_SIDEBAR_COMMAND_ID, label: localize('sessions.sidebar.customize', 'Customize Sidebar…'), tooltip: '', enabled: true,
+				run: () => this.instantiation.get(ICommandService).executeCommand(CUSTOMIZE_SIDEBAR_COMMAND_ID)
 			}],
 			this.layout.order.length ? [this.restoreOrderAction] : [],
 		);
@@ -263,7 +268,7 @@ export class ActivityBar extends Disposable {
 
 	private getUnpinActions(target: Element): readonly IAction[] {
 		const id = target.closest<HTMLElement>('[data-action-id]')?.dataset.actionId;
-		const action = id && id !== newSessionId && this.actions.get(id);
+		const action = id && isCustomizable(id) && this.actions.get(id);
 		if (!action) return [];
 		return [{
 			id: 'sessions.activity.unpin',
@@ -306,14 +311,17 @@ export class ActivityBar extends Disposable {
 		status(localize('sessions.activity.moved', '{0}, position {1} of {2}', action.label, updatedGroup.indexOf(action) + 1, updatedGroup.length));
 	}
 
-	private getVisibleNavigationActions(): readonly ActivityAction[] {
+	private getVisibleNavigationActions(): ActivityAction[] {
 		return this.orderedActions.filter(action => this.layout.overrides.get(action.id) ?? this.defaults.has(action.id));
 	}
 
 	private renderNavigation(): void {
 		const first = this.actions.get(newSessionId);
+		const more = this.actions.get(CUSTOMIZE_SIDEBAR_COMMAND_ID);
 		const visible = this.getVisibleNavigationActions();
-		this.navigation.setActions(first ? [first, ...visible] : visible);
+		if (first) visible.unshift(first);
+		if (more) visible.push(more);
+		this.navigation.setActions(visible);
 	}
 
 	public updateHelpHint(hint: string | undefined): void {
@@ -335,7 +343,7 @@ class ActivityActionViewItem extends CompositeActionViewItem {
 	}
 
 	override get draggable(): boolean {
-		return this.action.id !== newSessionId;
+		return isCustomizable(this.action.id);
 	}
 
 	override render(container: HTMLElement): void {
@@ -343,6 +351,7 @@ class ActivityActionViewItem extends CompositeActionViewItem {
 		const context = this._register(this.contextKeys.createScoped(container));
 		ActivityBarItemContext.bindTo(context).set(this.action.id);
 		const button = this.button!.element;
+		if (this.action.id === CUSTOMIZE_SIDEBAR_COMMAND_ID) button.setAttribute('aria-haspopup', 'dialog');
 		const hint = h(container.ownerDocument, 'span', { className: 'ash-sessions-activity-shortcut', attributes: { 'aria-hidden': 'true' } });
 		button.append(hint);
 		this._register(bindSidebarShortcut(button, hint, this.action.id, this.keybindings, context, (this.action as ActivityAction).current.onDidChange));

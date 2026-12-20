@@ -3083,6 +3083,19 @@ test('Turn error presentation is selected only from the stable error code', () =
 	]);
 });
 
+test('saved model configuration errors use desktop recovery copy without changing opaque provider errors', () => {
+	const missing = 'Configure the model context window in /config before sending a message.';
+	const invalid = 'Adjust the context window, output limit, or compaction threshold in /config to leave room for input.';
+	for (const message of [missing, invalid, 'Model or provider configuration is missing or invalid']) {
+		const item = chatTurnErrorListItem(failedTurn('modelConfiguration', false, message));
+		assert.ok(item);
+		assert.notEqual(item.text, message);
+		assert.doesNotMatch(item.text, /\/config/);
+		assert.equal(item.secondaryAction?.type, 'openModelSettings');
+	}
+	assert.equal(chatTurnErrorListItem(failedTurn('invalidRequest', false, missing))?.text, missing);
+});
+
 test('ChatWidgetModel rebuilds error actions from canonical Thread state after refresh and reconnect', async () => {
 	const activeSession = session('session-1', 'thread-1');
 	let currentThread = threadWithFailure('providerAuth', false);
@@ -4076,6 +4089,30 @@ test('Code sends the selected model while its background availability check is p
 	await model.send('Send again with the same model');
 	assert.equal(fake.turnStartRequests.length, 2);
 	assert.equal(checks, warmChecks, 'sending does not refresh a warm model');
+});
+
+test('an unusable model budget blocks sending until a settings change restores availability', async () => {
+	const selected = { provider: 'kimi-desktop', model: 'k2d8-preview' };
+	const activeSession = { ...session('session-1', 'thread-1'), model: selected };
+	let ready = false;
+	const fake = fakeApi({
+		sessions: [activeSession],
+		models: [{ model: selected, displayName: 'K2.8 Preview' }],
+		readModelAvailability: async () => ({ selected: ready ? 'ready' : 'contextUnavailable', configuredDefault: null, defaultAvailability: 'unknown' }),
+	});
+	using chat = createChatService(fake.api);
+	using sessions = new SessionsManagementService(fake.api);
+	using model = createWidgetModel(chat, { kind: 'session', active: { session: activeSession, threadId: 'thread-1' } }, sessions);
+	await model.initialize();
+	await waitFor(() => model.inputState.inputBlocked === true);
+	assert.equal(model.inputState.status, 'K2.8 Preview has no usable context window. Check model settings or choose another model.');
+	await assert.rejects(model.send('Keep the draft'), /no usable context window/);
+	assert.equal(fake.turnStartRequests.length, 0);
+	ready = true;
+	fake.emit({ method: 'config/changed', params: { revision: 2, generation: 2 } });
+	await waitFor(() => !model.inputState.inputBlocked);
+	await model.send('Keep the draft');
+	assert.deepEqual(fake.turnStartRequests[0].model, selected);
 });
 
 test('Code falls back for inherited drafts and waits for a replacement in existing conversations', async () => {
@@ -6282,6 +6319,32 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	resources.add(toDisposable(() => dom.window.close()));
 	return { resources, dom, fake, pane, sessions, chatPane, input, configuration, commands, inputServices, storage, layout, commandServices, contextMenus, auxiliaryWindows, chatWindows: viewServices.get(IChatWindowService) };
 }
+
+test('a configuration failure opens Models settings from the conversation without resending the request', async () => {
+	const error = { code: 'modelConfiguration' as const, message: 'Model or provider configuration is missing or invalid', retryable: false };
+	const f = await createNavigationInputPane('{}', undefined, {
+		subscribe: async ({ threadId }) => {
+			const { thread, transcript } = navigationThreadSnapshot(threadId);
+			return {
+				thread: { ...thread, turns: [{ turnId: 'turn', status: 'failed', execution: 'agent', kind: 'coding', approvalMode: 'manual', usage: thread.usage, items: [], error }] },
+				transcript: { ...transcript, entries: [{ type: 'turnError', entryId: 'error', turnId: 'turn', error }] },
+				updates: [],
+			};
+		},
+	});
+	using resources = f.resources;
+	const opened: IOpenSettingsOptions[] = [];
+	f.commandServices.registerInstance(IPreferencesService, {
+		openSettings: async (options: IOpenSettingsOptions) => { opened.push(options); },
+	} as unknown as PreferencesService);
+	const settingsButton = () => [...f.chatPane.querySelectorAll<HTMLButtonElement>('.ash-chat-turn-error-action')]
+		.find(button => button.textContent === 'Open model settings');
+	await waitFor(() => !!settingsButton());
+	settingsButton()!.click();
+	await waitFor(() => opened.length > 0);
+	assert.deepEqual(opened, [{ section: 'models', sectionQuery: '', focusSearch: true, jsonEditor: false }]);
+	assert.equal(f.fake.turnStartRequests.length, 0);
+});
 
 test('moving Chat after attachment preparation cannot follow A-B-A navigation', async () => {
 	const fixture = await createNavigationInputPane();

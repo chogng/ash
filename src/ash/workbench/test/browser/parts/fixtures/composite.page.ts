@@ -23,7 +23,7 @@ import { registerOutputView } from '../../../../contrib/output/browser/output.co
 import { IOutputService } from '../../../../services/output/common/output.js';
 import { registerCodeEditorServices } from '../../../../../editor/test/browser/testCodeEditor.js';
 import { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
-import { AgentTraceOutput } from '../../../../../sessions/contrib/trace/browser/agentTraceOutput.js';
+import { ChatDebugOutput } from '../../../../../sessions/contrib/chatDebug/browser/chatDebugOutput.js';
 import { ISessionsService } from '../../../../contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
 import { IChatDebugService } from '../../../../contrib/chat/common/chatDebugService.js';
@@ -171,7 +171,7 @@ declare global {
 			outputState(): { text: string; filter: string; };
 			logDefaultsState(): Promise<{ file: string; defaultLevel: string; recordingLevel: string; }>;
 			appendOutput(text: string): void;
-			showAgentOutput(): void;
+			showOutputChannel(id: string): void;
 			changeAgentSession(id: string): void;
 			appendAgentEvent(): void;
 			readonly openedAgentEvents: readonly unknown[];
@@ -267,7 +267,6 @@ let windowLogger: LogService | undefined;
 const openedAgentEvents: unknown[] = [];
 const agentSession = observableValue<SessionsViewSelection | undefined>('agentSession', undefined);
 const agentEvents = [{ eventId: 'event-1', sequence: 1, recordedAt: 1, event: { type: 'turnStarted', threadId: 'root', turnId: 'turn' } }];
-let agentOutput: AgentTraceOutput | undefined;
 services.registerInstance(IMenuService, new MenuService(commands, contexts));
 // The content-focus fixtures reject menus; Problems and Output exercise real menus.
 if (!new URLSearchParams(location.search).has('problems') && !new URLSearchParams(location.search).has('output')) services.registerInstance(IContextMenuService, {
@@ -284,7 +283,7 @@ if (new URLSearchParams(location.search).has('output')) {
 		await import('../../../../../editor/editor.code.all.js');
 		services.registerInstance(ICommandService, {
 			onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async <T>(id: string, ...args: unknown[]) => {
-				if (id === 'sessions.trace.open') { openedAgentEvents.push(args[0]); return undefined as T; }
+				if (id === 'workbench.action.chat.openAgentDebugPanelForSession') { openedAgentEvents.push(args[0]); return undefined as T; }
 				return commands.executeCommand<T>(id, ...args);
 			}
 		});
@@ -442,7 +441,7 @@ services.registerInstance(IWorkbenchLayoutService, {
 const panes = resources.add(services.createInstance(PaneCompositePartService, hostedParts));
 services.registerInstance(IPaneCompositePartService, panes);
 services.registerInstance(IViewsService, resources.add(services.createInstance(ViewsService)));
-if (new URLSearchParams(location.search).has('agentOutput')) agentOutput = resources.add(services.createInstance(AgentTraceOutput));
+if (new URLSearchParams(location.search).has('agentOutput')) resources.add(services.createInstance(ChatDebugOutput));
 const views = services.get(IViewsService);
 const composites = new Map<string, IComposite>();
 const events: string[] = [];
@@ -743,7 +742,7 @@ window.ashCompositeIntegration = {
 		return { file, defaultLevel: services.get(IDefaultLogLevelsService).getDefaultLogLevel(), recordingLevel: windowLogger!.getLevel() };
 	},
 	appendOutput: text => services.get(IOutputService).activeChannel?.appendLine({ text }),
-	showAgentOutput: () => agentOutput!.showCurrent(),
+	showOutputChannel: id => services.get(IOutputService).showChannel(id),
 	changeAgentSession: id => agentSession.set({ kind: 'session', active: { session: { sessionId: id, title: 'Agent output ' + id }, threadId: 'root' } } as SessionsViewSelection, undefined),
 	appendAgentEvent: () => { const sequence = agentEvents.length + 1; agentEvents.push({ eventId: 'event-' + sequence, sequence, recordedAt: sequence, event: { type: 'turnCompleted', threadId: 'root', turnId: 'turn' } }); },
 	openedAgentEvents,

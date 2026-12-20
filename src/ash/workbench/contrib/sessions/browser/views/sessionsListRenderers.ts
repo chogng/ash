@@ -1,3 +1,4 @@
+import '../../../../../base/browser/ui/edgeFade.css';
 import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { AbstractDisposable, Disposable, type IDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -18,7 +19,7 @@ export class SessionListTitle extends AbstractDisposable {
 		this.element = h(document, 'span', { className });
 		this.text = this.element;
 		if (behavior === 'fade') {
-			this.viewport = h(document, 'span', { className: 'ash-sessions-list-title-viewport' });
+			this.viewport = h(document, 'span', { className: 'ash-sessions-list-title-viewport ash-fade-horizontal' });
 			this.text = h(document, 'span');
 			this.viewport.append(this.text);
 			this.element.append(this.viewport);

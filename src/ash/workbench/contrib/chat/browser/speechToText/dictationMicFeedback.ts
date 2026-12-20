@@ -1,3 +1,4 @@
+import '../../../../../base/browser/ui/edgeFade.css';
 import './media/dictationMicFeedback.css';
 import { getWindow, h, WindowIntervalTimer } from '../../../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
@@ -38,6 +39,7 @@ export class DictationWaveformViewItem extends ActionViewItem {
 		container.setAttribute('aria-hidden', 'true');
 		const document = container.ownerDocument;
 		const svg = document.createElementNS(svgNamespace, 'svg');
+		svg.classList.add('ash-fade-horizontal');
 		svg.setAttribute('width', String(waveformWidth));
 		svg.setAttribute('height', String(waveformHeight));
 		svg.setAttribute('viewBox', `0 0 ${waveformWidth} ${waveformHeight}`);

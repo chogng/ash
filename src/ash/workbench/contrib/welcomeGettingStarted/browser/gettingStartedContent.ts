@@ -1,3 +1,4 @@
+import '../../../../base/browser/ui/edgeFade.css';
 import './media/gettingStarted.css';
 import './gettingStartedColors.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
@@ -266,7 +267,7 @@ export class GettingStarted extends Disposable {
 		item.append(content);
 		if (project.onRemove) {
 			const actions = h(ownerDocument, 'div');
-			actions.className = 'ash-getting-started-recent-actions';
+			actions.className = 'ash-getting-started-recent-actions ash-fade-actions';
 			item.append(actions);
 			const onRemove = project.onRemove;
 			this.recentDisposables.add(new ActionBar(actions, {

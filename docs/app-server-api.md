@@ -857,7 +857,8 @@ spawn 前执行 `env_clear`，所以 PTY 看不到最终 map 之外的 App Serve
 }
 ```
 
-返回 `{ "session": Session, "agentTree": AgentTree }`。创建根 Thread，Session 由其 `sessionId` 聚合。
+返回 `{ "session": Session, "agentTree": AgentTree }`。新会话的 `sessionId` 和根 Thread 的 `threadId` 共用一个 UUID。
+重试创建旧会话时仍返回原 ID。客户端使用服务端返回的 ID，不从 `commandId` 拼接。
 
 `kind` 必须是 `chat` 或 `code`。`executionTarget` 为 `null` 时，会话没有单独选定的执行目录。
 
@@ -976,6 +977,8 @@ App Server 在创建 Turn 时读取执行配置，并把实际 model、approval 
 冻结到该 Turn。产品当前选中的分支属于产品导航状态，不进入 Core Session 视图。
 
 `model/list` 支持默认读取和选择器读取。模型身份由厂商和型号组成。`display_name` 用于展示，`supported_reasoning_efforts` 保留各档位的顺序及说明。可选的 `ultra_description` 保存厂商对 Ultra 的说明，不改变 Ash 的档位映射和任务委托规则。
+
+`model/availability` 检查所选模型和配置的默认模型。连接已就绪，但上下文窗口缺失或预算无法容纳输入时，返回 `contextUnavailable`。聊天输入框保留草稿并暂停发送。检查结果为 `unknown` 时，客户端仍可使用已有的目录信息判断。
 
 目录中的 `context_window` 是当前生效容量，`default_context_window` 是未设置模型偏好时的容量，`maximum_context_window` 是上限。`context_window_options` 由后端按当前接入提供，按容量递增排列：未知容量返回空数组，固定容量返回一个值，可切换容量返回两个值。客户端仅在两个选项时显示开关，不能从上限推导档位。`acceleration_options` 提供该接入可选的加速档位，每项包含原始 `id`、名称和说明；`selected_acceleration` 保存选中的 ID，`null` 使用默认请求设置。各档位独立受接入限制；ChatGPT 订阅还叠加当前账号的套餐及工作区授权，API Key 不套用 ChatGPT 套餐规则。权限观察不会写入用户配置，客户端不从 `capabilities.fast_mode` 推导档位。接入未就绪不清除已保存偏好。已保存档位变成不可用时，调用会被拒绝；客户端提供清除选择的操作，不自动改成其他档位。
 

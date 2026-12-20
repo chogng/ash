@@ -36,6 +36,7 @@ export function formatChatGoal(goal: ThreadGoal): string {
 export type ChatTurnErrorAction =
 	| { readonly type: 'retry'; readonly label: string; readonly turnId: string; }
 	| { readonly type: 'chooseModel'; readonly label: string; }
+	| { readonly type: 'openModelSettings'; readonly label: string; }
 	| { readonly type: 'startNewChat'; readonly label: string; }
 	| { readonly type: 'revise'; readonly label: string; };
 
@@ -353,7 +354,7 @@ export function chatTranscriptListItem(entry: ThreadTranscriptEntry, options: Tr
 			return {
 				id: entry.entryId,
 				type: 'turnError',
-				text: entry.error.message,
+				text: turnErrorMessage(entry.error),
 				transient: false,
 				isError: true,
 				label: presentation.label,
@@ -387,7 +388,7 @@ export function chatTurnErrorListItem(turn: Turn, options: ChatTurnErrorListItem
 	return {
 		id: `turn-error:${turn.turnId}`,
 		type: 'turnError',
-		text: error?.message ?? localize('chat.turnError.failed', 'Turn failed'),
+		text: error ? turnErrorMessage(error) : localize('chat.turnError.failed', 'Turn failed'),
 		transient: false,
 		isError: true,
 		label: presentation?.label,
@@ -396,6 +397,21 @@ export function chatTurnErrorListItem(turn: Turn, options: ChatTurnErrorListItem
 		action: actionsEnabled ? presentation?.action : undefined,
 		secondaryAction: actionsEnabled ? presentation?.secondaryAction : undefined,
 	};
+}
+
+/** Older transcripts also carry the CLI wording. Preserve all other provider messages verbatim. */
+function turnErrorMessage(error: TurnError): string {
+	if (error.code !== 'modelConfiguration') return error.message;
+	switch (error.message) {
+		case 'Configure the model context window in /config before sending a message.':
+			return localize('chat.turnError.configuration.missingWindow', 'The context window for this model is unknown.');
+		case 'Adjust the context window, output limit, or compaction threshold in /config to leave room for input.':
+			return localize('chat.turnError.configuration.invalidBudget', 'The current context window, output limit, and compaction threshold leave no room for input.');
+		case 'Model or provider configuration is missing or invalid':
+			return localize('chat.turnError.configuration.invalid', 'The model or provider configuration is missing or invalid.');
+		default:
+			return error.message;
+	}
 }
 
 function turnErrorPresentation(turnId: string, error: TurnError): { readonly label: string; readonly detail: string; readonly action?: ChatTurnErrorAction; readonly secondaryAction?: ChatTurnErrorAction; } {
@@ -426,6 +442,7 @@ function turnErrorPresentation(turnId: string, error: TurnError): { readonly lab
 				label: localize('chat.turnError.configuration.label', 'Model configuration'),
 				detail: localize('chat.turnError.configuration.detail', 'Check the model settings or choose another model.'),
 				action: chooseModel(),
+				secondaryAction: { type: 'openModelSettings', label: localize('chat.turnError.openModelSettings', 'Open model settings') },
 			};
 		case 'modelRetired':
 		case 'modelUnavailable':

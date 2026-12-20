@@ -138,7 +138,7 @@ test('Symphony, Customize and Bots stay out of editor tabs when switching pages'
 	await expect(monitor).toBeVisible();
 	await expectNoProductTabs();
 
-	await quick.runCommand('sessions.open.trace');
+	await quick.runCommand('workbench.action.chat.openAgentDebugPanel');
 	const traceTab = tabs.getByRole('tab', { name: 'Agent Debug Logs', exact: true });
 	await expect(traceTab).toBeVisible();
 	await expectNoProductTabs();
@@ -436,6 +436,12 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 		const body = editor.locator(`${bodySelector}:visible`);
 		await expect(header.getByRole('heading')).toBeVisible();
 		await expect(body).toBeVisible();
+		const surface = editor.locator('.ash-artifact-surface:visible');
+		for (const pseudo of ['before', 'after'] as const) {
+			await expect(surface).toHaveCSS('height', '24px', { pseudo });
+			await expect(surface).toHaveCSS('mask-image', /linear-gradient/, { pseudo });
+			await expect(surface).toHaveCSS('pointer-events', 'none', { pseudo });
+		}
 		const tabs = titlebar.locator('.ash-editor-tab-strip-hosted').getByRole('tab');
 		await expect(tabs).toHaveCount(index + 1);
 		await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
@@ -744,7 +750,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	const items = navigation.locator('.ash-sessions-navigation > .ash-action-view-item:not([role="separator"])');
 	const readOrder = () => items.evaluateAll(elements => elements.map(element => (element as HTMLElement).dataset.actionId)
 		.filter(id => id !== 'sessions.open.collaboration'));
-	const trace = navigation.getByRole('button', { name: 'Trace', exact: true });
+	const trace = navigation.getByRole('button', { name: /^(?:Trace|Agent Debug Logs)$/ });
 	await expect(trace).toHaveCount(0);
 	const chat = navigation.getByRole('button', { name: 'New Chat', exact: true });
 	const creator = navigation.getByRole('button', { name: 'Artifacts', exact: true });
@@ -771,8 +777,8 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await expect(creator).toHaveAttribute('aria-current', 'page');
 	await expect(page.locator('[data-part="sessions"]')).toBeVisible();
 	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid)')).toBeVisible();
-	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid) .ash-artifacts')).toBeVisible();
-	await expect(page.getByRole('tab', { name: 'Untitled design', exact: true })).toHaveCount(0);
+	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid)').getByRole('region', { name: 'Untitled design', exact: true })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Untitled design', exact: true })).toHaveAttribute('aria-selected', 'true');
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 	await expect(page.locator('[data-part="panel"]')).toBeHidden();
@@ -828,9 +834,9 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await expect.poll(() => chat.getAttribute('aria-current')).toBe(currentBeforeTopDrag);
 	await expect.poll(readOrder).toEqual(topOrder);
 	await editor.waitForEditorContents(text => text === 'Retain the navigation draft');
-	await new QuickAccess(page).runCommand('sessions.trace.import');
+	await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanel');
 	await expect(trace).toHaveCount(0);
-	const viewer = page.locator('.ash-agent-trace:visible');
+	const viewer = page.locator('.ash-chat-debug:visible');
 	await expect(viewer).toBeVisible();
 	const offline = { formatVersion: 3, sessionId: 'shell-navigation-offline', historyPrefixes: [], threads: [{ threadId: 'shell-thread', events: [{ eventId: 'shell-event', sequence: 1, recordedAt: 1, event: { type: 'threadCreated', threadId: 'shell-thread', title: 'Shell navigation offline fixture' } }] }] };
 	await viewer.locator('input[type=file]').setInputFiles({ name: 'shell-navigation.trace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(offline)) });
@@ -838,7 +844,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(viewer).toBeHidden();
 	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toBeVisible();
-	await new QuickAccess(page).runCommand('sessions.open.trace');
+	await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanel');
 	await expect(viewer).toBeVisible();
 	await expect(trace).toHaveCount(0);
 	await expect(page.getByRole('tab', { name: 'Agent Debug Logs', exact: true })).toHaveAttribute('aria-selected', 'true');

@@ -124,25 +124,6 @@
 	transition: opacity var(--ash-animation-durationFast) ease-out;
 }
 
-.ash-agent-session-actions::before {
-	content: "";
-	position: absolute;
-	inset-inline-end: 100%;
-	top: 0;
-	bottom: 0;
-	width: var(--ash-spacing-size320);
-	background: inherit;
-	pointer-events: none;
-	mask-image: linear-gradient(
-		to right,
-		transparent,
-		rgb(0 0 0 / 16%),
-		rgb(0 0 0 / 50%),
-		rgb(0 0 0 / 84%),
-		black
-	);
-}
-
 .ash-agent-session-item:hover .ash-agent-session-actions,
 .ash-agent-session-item:focus-within .ash-agent-session-actions,
 .ash-agent-session-item.menu-visible .ash-agent-session-actions {
@@ -174,26 +155,10 @@
 	transition: none;
 }
 
-[dir="rtl"] .ash-agent-session-actions::before {
-	mask-image: linear-gradient(
-		to left,
-		transparent,
-		rgb(0 0 0 / 16%),
-		rgb(0 0 0 / 50%),
-		rgb(0 0 0 / 84%),
-		black
-	);
-}
-
 .hc-black .ash-agent-session-item .ash-agent-session-actions,
 .hc-light .ash-agent-session-item .ash-agent-session-actions {
 	background: var(--ash-sideBar-background);
 	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
-}
-
-.hc-black .ash-agent-session-actions::before,
-.hc-light .ash-agent-session-actions::before {
-	display: none;
 }
 
 .ash-agent-sessions-viewer .ash-tree-row.focused .ash-agent-session-actions {

@@ -1,16 +1,25 @@
 import type { ChatDebugFilterState } from './chatDebugFilters.js';
 import { isRecord } from '../../../../../base/common/types.js';
+import { isUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import type { ObjectTreeElement } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { diagnosticPayload, performanceKey, type InvocationPerformance, type PerformanceDuration, type PerformanceUnknownReason, type AgentTrace, type AgentTraceEvent, type AgentTraceDiagnosticEvent, type AgentTraceNode, type AgentTracePayloadRef } from '../../common/chatDebugEvents.js';
 
-export interface SavedTraceRelation {
-	readonly kind: string;
-	readonly outgoing: boolean;
-	readonly target: TraceEntry;
+/** Older desktop sessions stored the creation command as the root Thread ID. */
+export function traceIdLabel(id: string): string {
+	const prefix = 'thread:desktop-session-';
+	if (!id.startsWith(prefix)) { return id; }
+	const uuid = id.slice(prefix.length);
+	return isUuid(uuid) ? uuid : id;
 }
 
-export interface TraceEntry {
+export interface ChatDebugRelation {
+	readonly kind: string;
+	readonly outgoing: boolean;
+	readonly target: ChatDebugEntry;
+}
+
+export interface ChatDebugEntry {
 	readonly id: string;
 	readonly kind: 'thread' | 'turn' | 'event';
 	readonly threadId: string;
@@ -26,15 +35,16 @@ export interface TraceEntry {
 
 /** Derived navigation only; the editor owns raw captures and payloads. Immutable record
  * identities let repeated searches reuse their text without serializing full history. */
-export class AgentTraceViewModel {
-	readonly entries = new Map<string, TraceEntry>();
-	roots: readonly ObjectTreeElement<TraceEntry>[] = [];
+export class ChatDebugViewModel {
+	readonly entries = new Map<string, ChatDebugEntry>();
+	roots: readonly ObjectTreeElement<ChatDebugEntry>[] = [];
 	readonly matched = new Set<string>();
-	private readonly records = new WeakMap<object, TraceEntry>();
-	private readonly entriesByKey = new Map<string, TraceEntry[]>();
-	private readonly searchText = new WeakMap<TraceEntry, string>();
+	private readonly records = new WeakMap<object, ChatDebugEntry>();
+	private readonly entriesByKey = new Map<string, ChatDebugEntry[]>();
+	private readonly threadIdLabels = new Map<string, string>();
+	private readonly searchText = new WeakMap<ChatDebugEntry, string>();
 	private capture: AgentTrace | undefined;
-	private readonly savedRelations = new Map<string, SavedTraceRelation[]>();
+	private readonly savedRelations = new Map<string, ChatDebugRelation[]>();
 	eventCount = 0;
 	shownCount = 0;
 
@@ -46,21 +56,27 @@ export class AgentTraceViewModel {
 		this.eventCount = 0;
 		this.savedRelations.clear();
 		const performance = new Map(trace?.performance?.calls.map(call => [performanceKey(call.threadId, call.eventId), call]));
-		const threads = new Map<string, { element: TraceEntry; children: ObjectTreeElement<TraceEntry>[]; collapsed: boolean; }>();
+		const threads = new Map<string, { element: ChatDebugEntry; children: ObjectTreeElement<ChatDebugEntry>[]; collapsed: boolean; }>();
 		for (const thread of trace?.threads ?? []) {
 			const created = thread.events.find(record => record.event.type === 'threadCreated')?.event;
-			const entry: TraceEntry = { id: JSON.stringify(['thread', thread.threadId]), kind: 'thread', threadId: thread.threadId, label: typeof created?.title === 'string' ? created.title : localize('agentTrace.threadShort', 'Thread'), description: localize('agentTrace.threadShort', 'Thread'), failed: false };
+			const entry: ChatDebugEntry = { id: JSON.stringify(['thread', thread.threadId]), kind: 'thread', threadId: thread.threadId, label: typeof created?.title === 'string' ? created.title : localize('chatDebug.threadShort', 'Thread'), description: localize('chatDebug.threadShort', 'Thread'), failed: false };
 			threads.set(thread.threadId, { element: entry, children: [], collapsed: false });
 		}
 		// Diagnostics may refer to a Thread whose durable page is still being read.
 		for (const record of trace?.diagnostics?.events ?? []) {
 			if (!threads.has(record.threadId)) {
-				threads.set(record.threadId, { element: { id: JSON.stringify(['thread', record.threadId]), kind: 'thread', threadId: record.threadId, label: localize('agentTrace.threadShort', 'Thread'), failed: false }, children: [], collapsed: false });
+				threads.set(record.threadId, { element: { id: JSON.stringify(['thread', record.threadId]), kind: 'thread', threadId: record.threadId, label: localize('chatDebug.threadShort', 'Thread'), failed: false }, children: [], collapsed: false });
 			}
+		}
+		// An imported capture can already contain a Thread with the bare UUID.
+		this.threadIdLabels.clear();
+		for (const id of threads.keys()) {
+			const label = traceIdLabel(id);
+			if (!threads.has(label)) { this.threadIdLabels.set(id, label); }
 		}
 		const lastTurn = new Map<string, { collapsed: boolean; }>();
 		const ordinals = new Map<string, number>();
-		const turns = new Map<string, { element: TraceEntry; children: ObjectTreeElement<TraceEntry>[]; collapsed: boolean; }>();
+		const turns = new Map<string, { element: ChatDebugEntry; children: ObjectTreeElement<ChatDebugEntry>[]; collapsed: boolean; }>();
 		const add = (threadId: string, raw: AgentTraceEvent | AgentTraceDiagnosticEvent, diagnostic: boolean): void => {
 			let entry = this.records.get(raw);
 			const metrics = diagnostic ? undefined : performance.get(performanceKey(threadId, raw.eventId));
@@ -84,7 +100,7 @@ export class AgentTraceViewModel {
 				ordinals.set(threadId, ordinal);
 				const previous = lastTurn.get(threadId);
 				if (previous) { previous.collapsed = true; }
-				turn = { element: { id, kind: 'turn', threadId, turnId: entry.turnId, label: localize('agentTrace.turnOrdinal', 'Turn {0}', ordinal), failed: false }, children: [], collapsed: false };
+				turn = { element: { id, kind: 'turn', threadId, turnId: entry.turnId, label: localize('chatDebug.turnOrdinal', 'Turn {0}', ordinal), failed: false }, children: [], collapsed: false };
 				lastTurn.set(threadId, turn);
 				turns.set(id, turn);
 				thread.children.push(turn);
@@ -99,7 +115,7 @@ export class AgentTraceViewModel {
 		for (const record of trace?.diagnostics?.events ?? []) {
 			if (record.event.type === 'modelAttemptStarted' && Number.isSafeInteger(record.event.sourceThreadSequence) && (record.event.sourceThreadSequence as number) >= 0) { prefixes.set(JSON.stringify([record.threadId, record.turnId, record.event.attemptId]), record.event.sourceThreadSequence as number); }
 		}
-		const position = (entry: TraceEntry): number => entry.diagnostic ? (prefixes.get(JSON.stringify([entry.threadId, entry.turnId, entry.diagnostic.event.attemptId])) ?? Number.POSITIVE_INFINITY) : entry.record!.sequence;
+		const position = (entry: ChatDebugEntry): number => entry.diagnostic ? (prefixes.get(JSON.stringify([entry.threadId, entry.turnId, entry.diagnostic.event.attemptId])) ?? Number.POSITIVE_INFINITY) : entry.record!.sequence;
 		for (const turn of turns.values()) {
 			turn.children.sort((a, b) => position(a.element) - position(b.element) || Number(!!a.element.diagnostic) - Number(!!b.element.diagnostic) || a.element.record!.sequence - b.element.record!.sequence);
 		}
@@ -125,6 +141,8 @@ export class AgentTraceViewModel {
 		return true;
 	}
 
+	threadIdLabel(id: string): string { return this.threadIdLabels.get(id) ?? id; }
+
 	filter(state: ChatDebugFilterState): void {
 		this.matched.clear();
 		this.shownCount = 0;
@@ -135,18 +153,18 @@ export class AgentTraceViewModel {
 				text = `${entry.threadId} ${entry.turnId ?? ''} ${eventLabel(entry.record, entry.performance)} ${JSON.stringify(entry.record)}`.toLowerCase();
 				this.searchText.set(entry, text);
 			}
-			if (state.matches(entry.record, entry.turnId, entry.failed, text ?? '')) {
+			if (state.matches(entry.record, entry.turnId, entry.failed, text ?? '', this.threadIdLabel(entry.threadId))) {
 				this.matched.add(entry.id);
 				this.shownCount++;
 			}
 		}
 	}
 
-	findEvent(threadId: string, turnId?: string, eventId?: string): TraceEntry | undefined {
+	findEvent(threadId: string, turnId?: string, eventId?: string): ChatDebugEntry | undefined {
 		return [...this.entries.values()].find(entry => entry.record && entry.threadId === threadId && (!turnId || entry.turnId === turnId) && (!eventId || entry.record.eventId === eventId));
 	}
 
-	graphTarget(node: AgentTraceNode): TraceEntry | undefined {
+	graphTarget(node: AgentTraceNode): ChatDebugEntry | undefined {
 		if (node.eventKey === null) { return this.entries.get(JSON.stringify(['thread', node.threadId])); }
 		const candidates = this.entriesByKey.get(node.eventKey)?.filter(entry => entry.threadId === node.threadId && (node.turnId === null || entry.turnId === node.turnId)) ?? [];
 		// Graph model attempts use the diagnostic namespace; a durable Thread named
@@ -154,24 +172,24 @@ export class AgentTraceViewModel {
 		return candidates.find(entry => node.kind === 'modelAttempt' ? !!entry.diagnostic : !entry.diagnostic);
 	}
 
-	public relations(entry: TraceEntry): readonly SavedTraceRelation[] { return this.savedRelations.get(entry.id) ?? []; }
+	public relations(entry: ChatDebugEntry): readonly ChatDebugRelation[] { return this.savedRelations.get(entry.id) ?? []; }
 
 	private deriveRelations(): void {
 		const records = [...this.entries.values()].filter(entry => entry.record);
-		const calls = new Map<string, TraceEntry[]>();
-		const results = new Map<string, TraceEntry[]>();
-		const produced = new Map<string, TraceEntry[]>();
-		const received = new Map<string, TraceEntry[]>();
-		const joins = new Map<string, TraceEntry[]>();
-		const requests = new Map<string, TraceEntry[]>();
-		const invocations = new Map<string, TraceEntry[]>();
-		const attempts = new Map<string, TraceEntry[]>();
-		const receiptsByInvocation = new Map<string, TraceEntry[]>();
-		const receiptsByAttempt = new Map<string, TraceEntry[]>();
+		const calls = new Map<string, ChatDebugEntry[]>();
+		const results = new Map<string, ChatDebugEntry[]>();
+		const produced = new Map<string, ChatDebugEntry[]>();
+		const received = new Map<string, ChatDebugEntry[]>();
+		const joins = new Map<string, ChatDebugEntry[]>();
+		const requests = new Map<string, ChatDebugEntry[]>();
+		const invocations = new Map<string, ChatDebugEntry[]>();
+		const attempts = new Map<string, ChatDebugEntry[]>();
+		const receiptsByInvocation = new Map<string, ChatDebugEntry[]>();
+		const receiptsByAttempt = new Map<string, ChatDebugEntry[]>();
 		const key = (...parts: unknown[]): string => JSON.stringify(parts);
-		const index = (map: Map<string, TraceEntry[]>, identity: string, entry: TraceEntry): void => { const values = map.get(identity) ?? []; values.push(entry); map.set(identity, values); };
-		const unique = (values: TraceEntry[] | undefined): TraceEntry | undefined => values?.length === 1 ? values[0] : undefined;
-		const link = (source: TraceEntry | undefined, target: TraceEntry | undefined, kind: string): void => {
+		const index = (map: Map<string, ChatDebugEntry[]>, identity: string, entry: ChatDebugEntry): void => { const values = map.get(identity) ?? []; values.push(entry); map.set(identity, values); };
+		const unique = (values: ChatDebugEntry[] | undefined): ChatDebugEntry | undefined => values?.length === 1 ? values[0] : undefined;
+		const link = (source: ChatDebugEntry | undefined, target: ChatDebugEntry | undefined, kind: string): void => {
 			if (!source || !target || source === target) { return; }
 			for (const [owner, other, outgoing] of [[source, target, true], [target, source, false]] as const) {
 				const values = this.savedRelations.get(owner.id) ?? [];
@@ -246,7 +264,7 @@ export class AgentTraceViewModel {
 		}
 	}
 
-	payload(entry: TraceEntry, output: boolean): { ref?: AgentTracePayloadRef; record?: AgentTraceDiagnosticEvent; } {
+	payload(entry: ChatDebugEntry, output: boolean): { ref?: AgentTracePayloadRef; record?: AgentTraceDiagnosticEvent; } {
 		const run = entry.record?.event.run;
 		const runId = isRecord(run) ? run.runId : entry.diagnostic?.event.type === 'hookRunRecorded' ? entry.diagnostic.event.runId : undefined;
 		if (typeof runId === 'string') {
@@ -288,49 +306,49 @@ export function eventLabel(record: AgentTraceEvent, performance?: InvocationPerf
 		case 'hookRunUpdated': {
 			const run = isRecord(event.run) ? event.run : undefined;
 			const status = isRecord(run?.status) ? run.status.type : undefined;
-			detail = localize('agentTrace.hookRun', 'Hook · {0} · {1} · {2} ms', String(run?.event ?? ''), hookStatusLabel(status), String(run?.durationMs ?? 0));
+			detail = localize('chatDebug.hookRun', 'Hook · {0} · {1} · {2} ms', String(run?.event ?? ''), hookStatusLabel(status), String(run?.durationMs ?? 0));
 			break;
 		}
-		case 'hookRunRecorded': detail = localize('agentTrace.hookEvidence', 'Hook execution evidence · {0}', String(event.runId)); break;
-		case 'modelAttemptStarted': detail = localize('agentTrace.attemptStarted', 'Model attempt started · {0}', String(event.attemptId)); break;
-		case 'modelRequestPrepared': detail = localize('agentTrace.requestPrepared', 'Model request prepared · {0}', String(event.attemptId)); break;
-		case 'modelAttemptCompleted': detail = localize('agentTrace.attemptCompleted', 'Model attempt completed · {0}', String(event.attemptId)); break;
-		case 'modelAttemptFailed': detail = localize('agentTrace.attemptFailed', 'Model attempt failed · {0}', String(event.error)); break;
-		case 'modelAttemptCancelled': detail = localize('agentTrace.attemptCancelled', 'Model attempt cancelled · {0}', String(event.reason)); break;
-		case 'modelAttemptAbandoned': detail = localize('agentTrace.attemptAbandoned', 'Model attempt abandoned'); break;
-		case 'modelAttemptAccounted': detail = localize('agentTrace.attemptAccounted', 'Model attempt linked to accounting · {0}', String(event.invocationId)); break;
-		case 'threadCreated': detail = localize('agentTrace.created', 'Thread created'); break;
-		case 'turnAccepted': detail = localize('agentTrace.accepted', 'Turn accepted · instructions and model selection'); break;
-		case 'turnStarted': detail = localize('agentTrace.started', 'Turn started'); break;
-		case 'turnCompleted': detail = localize('agentTrace.completed', 'Turn completed'); break;
-		case 'turnFailed': detail = localize('agentTrace.turnFailed', 'Turn failed'); break;
-		case 'turnCancelling': detail = localize('agentTrace.cancelling', 'Cancelling Turn'); break;
-		case 'turnInterrupted': detail = localize('agentTrace.interrupted', 'Turn interrupted'); break;
-		case 'userMessage': detail = localize('agentTrace.input', 'User input · {0}', String(item?.text ?? '').slice(0, 100)); break;
-		case 'agentMessage': detail = localize('agentTrace.phasedOutput', 'Agent output · {0} · {1}', phaseLabel(item?.phase), String(item?.text ?? '').slice(0, 100)); break;
+		case 'hookRunRecorded': detail = localize('chatDebug.hookEvidence', 'Hook execution evidence · {0}', String(event.runId)); break;
+		case 'modelAttemptStarted': detail = localize('chatDebug.attemptStarted', 'Model attempt started · {0}', String(event.attemptId)); break;
+		case 'modelRequestPrepared': detail = localize('chatDebug.requestPrepared', 'Model request prepared · {0}', String(event.attemptId)); break;
+		case 'modelAttemptCompleted': detail = localize('chatDebug.attemptCompleted', 'Model attempt completed · {0}', String(event.attemptId)); break;
+		case 'modelAttemptFailed': detail = localize('chatDebug.attemptFailed', 'Model attempt failed · {0}', String(event.error)); break;
+		case 'modelAttemptCancelled': detail = localize('chatDebug.attemptCancelled', 'Model attempt cancelled · {0}', String(event.reason)); break;
+		case 'modelAttemptAbandoned': detail = localize('chatDebug.attemptAbandoned', 'Model attempt abandoned'); break;
+		case 'modelAttemptAccounted': detail = localize('chatDebug.attemptAccounted', 'Model attempt linked to accounting · {0}', String(event.invocationId)); break;
+		case 'threadCreated': detail = localize('chatDebug.created', 'Thread created'); break;
+		case 'turnAccepted': detail = localize('chatDebug.accepted', 'Turn accepted · instructions and model selection'); break;
+		case 'turnStarted': detail = localize('chatDebug.started', 'Turn started'); break;
+		case 'turnCompleted': detail = localize('chatDebug.completed', 'Turn completed'); break;
+		case 'turnFailed': detail = localize('chatDebug.turnFailed', 'Turn failed'); break;
+		case 'turnCancelling': detail = localize('chatDebug.cancelling', 'Cancelling Turn'); break;
+		case 'turnInterrupted': detail = localize('chatDebug.interrupted', 'Turn interrupted'); break;
+		case 'userMessage': detail = localize('chatDebug.input', 'User input · {0}', String(item?.text ?? '').slice(0, 100)); break;
+		case 'agentMessage': detail = localize('chatDebug.phasedOutput', 'Agent output · {0} · {1}', phaseLabel(item?.phase), String(item?.text ?? '').slice(0, 100)); break;
 		case 'modelResponseEvaluated': {
 			const decision = isRecord(event.decision) ? event.decision : undefined;
 			const phases = Array.isArray(decision?.messagePhases) ? decision.messagePhases.map(phaseLabel).join(', ') : phaseLabel(undefined);
-			detail = localize('agentTrace.loopDecision', 'Loop · {0} · {1} · stop: {2} · phases: {3}', loopActionLabel(decision?.action), loopReasonLabel(decision?.reason), stopReasonLabel(decision?.stopReason), phases);
+			detail = localize('chatDebug.loopDecision', 'Loop · {0} · {1} · stop: {2} · phases: {3}', loopActionLabel(decision?.action), loopReasonLabel(decision?.reason), stopReasonLabel(decision?.stopReason), phases);
 			break;
 		}
-		case 'delegationRequested': detail = localize('agentTrace.delegationRequested', 'Child task requested'); break;
-		case 'delegationStarted': detail = localize('agentTrace.delegationStarted', 'Child task started'); break;
-		case 'delegationResultProduced': detail = localize('agentTrace.resultProduced', 'Child result produced · {0}', isRecord(event.result) ? String(event.result.status) : ''); break;
-		case 'delegationResultReceived': detail = localize('agentTrace.resultReceived', 'Child result received · {0}', isRecord(event.result) ? String(event.result.status) : ''); break;
-		case 'agentJoinRequested': detail = localize('agentTrace.joinRequested', 'Waiting for child tasks'); break;
-		case 'agentJoinSatisfied': detail = localize('agentTrace.joinSatisfied', 'Child task wait satisfied'); break;
-		case 'toolCall': detail = localize('agentTrace.toolCall', 'Tool call · {0}', String(item?.name ?? '')); break;
-		case 'toolResult': detail = item?.isError ? localize('agentTrace.toolFailed', 'Tool failed · {0}', String(item?.toolCallId ?? '')) : localize('agentTrace.toolResult', 'Tool result · {0}', String(item?.toolCallId ?? '')); break;
-		case 'toolExecutionStarted': detail = localize('agentTrace.toolStarted', 'Tool execution started'); break;
-		case 'contextCheckpointCommitted': detail = localize('agentTrace.compacted', 'Context checkpoint committed'); break;
-		case 'contextOverflowRecoveryCommitted': detail = localize('agentTrace.recovery', 'Context overflow recovery'); break;
+		case 'delegationRequested': detail = localize('chatDebug.delegationRequested', 'Child task requested'); break;
+		case 'delegationStarted': detail = localize('chatDebug.delegationStarted', 'Child task started'); break;
+		case 'delegationResultProduced': detail = localize('chatDebug.resultProduced', 'Child result produced · {0}', isRecord(event.result) ? String(event.result.status) : ''); break;
+		case 'delegationResultReceived': detail = localize('chatDebug.resultReceived', 'Child result received · {0}', isRecord(event.result) ? String(event.result.status) : ''); break;
+		case 'agentJoinRequested': detail = localize('chatDebug.joinRequested', 'Waiting for child tasks'); break;
+		case 'agentJoinSatisfied': detail = localize('chatDebug.joinSatisfied', 'Child task wait satisfied'); break;
+		case 'toolCall': detail = localize('chatDebug.toolCall', 'Tool call · {0}', String(item?.name ?? '')); break;
+		case 'toolResult': detail = item?.isError ? localize('chatDebug.toolFailed', 'Tool failed · {0}', String(item?.toolCallId ?? '')) : localize('chatDebug.toolResult', 'Tool result · {0}', String(item?.toolCallId ?? '')); break;
+		case 'toolExecutionStarted': detail = localize('chatDebug.toolStarted', 'Tool execution started'); break;
+		case 'contextCheckpointCommitted': detail = localize('chatDebug.compacted', 'Context checkpoint committed'); break;
+		case 'contextOverflowRecoveryCommitted': detail = localize('chatDebug.recovery', 'Context overflow recovery'); break;
 		case 'modelInvocationRecorded': {
 			const model = isRecord(invocation?.requestedModel) ? invocation.requestedModel : undefined;
 			const usage = isRecord(invocation?.usage) ? invocation.usage : undefined;
-			detail = localize('agentTrace.modelCall', 'Model call · {0} · {1}', String(invocation?.resolvedModel ?? model?.model ?? ''), String(invocation?.outcome ?? ''));
+			detail = localize('chatDebug.modelCall', 'Model call · {0} · {1}', String(invocation?.resolvedModel ?? model?.model ?? ''), String(invocation?.outcome ?? ''));
 			if (typeof usage?.inputTokens === 'number' && typeof usage.outputTokens === 'number') {
-				detail += localize('agentTrace.tokens', ' · {0} input / {1} output tokens', usage.inputTokens, usage.outputTokens);
+				detail += localize('chatDebug.tokens', ' · {0} input / {1} output tokens', usage.inputTokens, usage.outputTokens);
 			}
 			detail += ' · ' + invocationTimingLabel(performance);
 			break;
@@ -341,68 +359,68 @@ export function eventLabel(record: AgentTraceEvent, performance?: InvocationPerf
 }
 
 export function invocationTimingLabel(performance: InvocationPerformance | undefined): string {
-	const unknown = (reason: PerformanceUnknownReason | undefined) => localize('agentTrace.performanceUnknown', 'unknown ({0})', performanceUnknownLabel(reason));
+	const unknown = (reason: PerformanceUnknownReason | undefined) => localize('chatDebug.performanceUnknown', 'unknown ({0})', performanceUnknownLabel(reason));
 	const duration = (metric: PerformanceDuration | undefined): string => {
 		if (!metric || metric.type === 'unknown') { return unknown(metric?.reason); }
 		// Unit formatting only. All eligibility, intervals and rate rounding belong to rollout-trace.
 		const tenths = (BigInt(metric.microseconds) + 50n) / 100n;
-		return localize('agentTrace.metricMs', '{0} ms', `${tenths / 10n}.${tenths % 10n}`);
+		return localize('chatDebug.metricMs', '{0} ms', `${tenths / 10n}.${tenths % 10n}`);
 	};
 	const rate = performance?.textTps;
-	return localize('agentTrace.clientTiming', 'Client timing: first text {0} / generation {1} / total {2} · Text TPS (estimate): {3}', duration(performance?.firstText), duration(performance?.generation), duration(performance?.total), rate?.type === 'estimated' ? localize('agentTrace.metricTps', '{0} tok/s', rate.tokensPerSecond) : unknown(rate?.reason));
+	return localize('chatDebug.clientTiming', 'Client timing: first text {0} / generation {1} / total {2} · Text TPS (estimate): {3}', duration(performance?.firstText), duration(performance?.generation), duration(performance?.total), rate?.type === 'estimated' ? localize('chatDebug.metricTps', '{0} tok/s', rate.tokensPerSecond) : unknown(rate?.reason));
 }
 
 function performanceUnknownLabel(reason: PerformanceUnknownReason | undefined): string {
 	switch (reason) {
-		case undefined: return localize('agentTrace.performanceNotIncluded', 'performance not included in capture');
-		case 'missingTiming': return localize('agentTrace.performanceMissingTiming', 'timing not recorded');
-		case 'noTextDeltas': return localize('agentTrace.performanceNoText', 'no body text deltas');
-		case 'inconsistentTiming': return localize('agentTrace.performanceInvalidTiming', 'inconsistent timing');
-		case 'requestNotCompleted': return localize('agentTrace.performanceNotCompleted', 'request did not complete');
-		case 'singleTextDelta': return localize('agentTrace.performanceSingleDelta', 'only one body text delta');
-		case 'toolOutput': return localize('agentTrace.performanceToolOutput', 'output includes tool arguments');
-		case 'missingUsage': return localize('agentTrace.performanceMissingUsage', 'usage not reported');
-		case 'missingOutputTokens': return localize('agentTrace.performanceMissingOutput', 'output tokens not reported');
-		case 'missingReasoningTokens': return localize('agentTrace.performanceMissingReasoning', 'reasoning tokens not reported');
-		case 'inconsistentTokenUsage': return localize('agentTrace.performanceInvalidTokens', 'inconsistent token usage');
-		case 'noTextOutputTokens': return localize('agentTrace.performanceNoTokens', 'no non-reasoning output tokens');
-		case 'zeroGenerationDuration': return localize('agentTrace.performanceZeroDuration', 'zero generation duration');
+		case undefined: return localize('chatDebug.performanceNotIncluded', 'performance not included in capture');
+		case 'missingTiming': return localize('chatDebug.performanceMissingTiming', 'timing not recorded');
+		case 'noTextDeltas': return localize('chatDebug.performanceNoText', 'no body text deltas');
+		case 'inconsistentTiming': return localize('chatDebug.performanceInvalidTiming', 'inconsistent timing');
+		case 'requestNotCompleted': return localize('chatDebug.performanceNotCompleted', 'request did not complete');
+		case 'singleTextDelta': return localize('chatDebug.performanceSingleDelta', 'only one body text delta');
+		case 'toolOutput': return localize('chatDebug.performanceToolOutput', 'output includes tool arguments');
+		case 'missingUsage': return localize('chatDebug.performanceMissingUsage', 'usage not reported');
+		case 'missingOutputTokens': return localize('chatDebug.performanceMissingOutput', 'output tokens not reported');
+		case 'missingReasoningTokens': return localize('chatDebug.performanceMissingReasoning', 'reasoning tokens not reported');
+		case 'inconsistentTokenUsage': return localize('chatDebug.performanceInvalidTokens', 'inconsistent token usage');
+		case 'noTextOutputTokens': return localize('chatDebug.performanceNoTokens', 'no non-reasoning output tokens');
+		case 'zeroGenerationDuration': return localize('chatDebug.performanceZeroDuration', 'zero generation duration');
 	}
 }
 
 function phaseLabel(phase: unknown): string {
 	switch (phase) {
-		case 'commentary': return localize('agentTrace.phaseCommentary', 'Commentary');
-		case 'partial_answer': return localize('agentTrace.phasePartialAnswer', 'Partial answer');
-		case 'final_answer': return localize('agentTrace.phaseFinalAnswer', 'Final answer');
-		case null: case undefined: return localize('agentTrace.phaseUnspecified', 'Unspecified');
-		default: return typeof phase === 'string' ? phase : isRecord(phase) && typeof phase.other === 'string' ? phase.other : localize('agentTrace.phaseUnspecified', 'Unspecified');
+		case 'commentary': return localize('chatDebug.phaseCommentary', 'Commentary');
+		case 'partial_answer': return localize('chatDebug.phasePartialAnswer', 'Partial answer');
+		case 'final_answer': return localize('chatDebug.phaseFinalAnswer', 'Final answer');
+		case null: case undefined: return localize('chatDebug.phaseUnspecified', 'Unspecified');
+		default: return typeof phase === 'string' ? phase : isRecord(phase) && typeof phase.other === 'string' ? phase.other : localize('chatDebug.phaseUnspecified', 'Unspecified');
 	}
 }
 
 function loopActionLabel(action: unknown): string {
 	switch (action) {
-		case 'executeTools': return localize('agentTrace.loopExecuteTools', 'Execute tools');
-		case 'continue': return localize('agentTrace.loopContinue', 'Continue generation');
-		case 'complete': return localize('agentTrace.loopComplete', 'Complete Turn');
-		case 'fail': return localize('agentTrace.loopFail', 'Fail Turn');
-		case 'superseded': return localize('agentTrace.loopSuperseded', 'Superseded by new input');
+		case 'executeTools': return localize('chatDebug.loopExecuteTools', 'Execute tools');
+		case 'continue': return localize('chatDebug.loopContinue', 'Continue generation');
+		case 'complete': return localize('chatDebug.loopComplete', 'Complete Turn');
+		case 'fail': return localize('chatDebug.loopFail', 'Fail Turn');
+		case 'superseded': return localize('chatDebug.loopSuperseded', 'Superseded by new input');
 		default: return String(action ?? '');
 	}
 }
 
 function loopReasonLabel(reason: unknown): string {
 	switch (reason) {
-		case 'toolRequests': return localize('agentTrace.reasonToolRequests', 'Pending tool requests');
-		case 'finalAnswer': return localize('agentTrace.reasonFinalAnswer', 'Final answer received');
-		case 'compatibleCompletion': return localize('agentTrace.reasonCompatibleCompletion', 'Completed without a known phase');
-		case 'nonterminalMessage': return localize('agentTrace.reasonNonterminalMessage', 'Nonterminal message received');
-		case 'continuationLimit': return localize('agentTrace.reasonContinuationLimit', 'Continuation limit reached');
-		case 'truncatedOutput': return localize('agentTrace.reasonTruncatedOutput', 'Output was truncated');
-		case 'invalidToolRequest': return localize('agentTrace.reasonInvalidToolRequest', 'Invalid tool request');
-		case 'unknownStopReason': return localize('agentTrace.reasonUnknownStopReason', 'Unknown stop reason');
-		case 'refusal': return localize('agentTrace.reasonRefusal', 'Model refused the request');
-		case 'newInput': return localize('agentTrace.reasonNewInput', 'New input arrived during generation');
+		case 'toolRequests': return localize('chatDebug.reasonToolRequests', 'Pending tool requests');
+		case 'finalAnswer': return localize('chatDebug.reasonFinalAnswer', 'Final answer received');
+		case 'compatibleCompletion': return localize('chatDebug.reasonCompatibleCompletion', 'Completed without a known phase');
+		case 'nonterminalMessage': return localize('chatDebug.reasonNonterminalMessage', 'Nonterminal message received');
+		case 'continuationLimit': return localize('chatDebug.reasonContinuationLimit', 'Continuation limit reached');
+		case 'truncatedOutput': return localize('chatDebug.reasonTruncatedOutput', 'Output was truncated');
+		case 'invalidToolRequest': return localize('chatDebug.reasonInvalidToolRequest', 'Invalid tool request');
+		case 'unknownStopReason': return localize('chatDebug.reasonUnknownStopReason', 'Unknown stop reason');
+		case 'refusal': return localize('chatDebug.reasonRefusal', 'Model refused the request');
+		case 'newInput': return localize('chatDebug.reasonNewInput', 'New input arrived during generation');
 		default: return String(reason ?? '');
 	}
 }
@@ -410,10 +428,10 @@ function loopReasonLabel(reason: unknown): string {
 function stopReasonLabel(reason: unknown): string {
 	const type = isRecord(reason) ? reason.type : reason;
 	switch (type) {
-		case 'completed': return localize('agentTrace.stopCompleted', 'Generation completed');
-		case 'toolUse': return localize('agentTrace.stopToolUse', 'Tool use');
-		case 'maxOutputTokens': return localize('agentTrace.stopMaxOutputTokens', 'Output token limit');
-		case 'refusal': return localize('agentTrace.reasonRefusal', 'Model refused the request');
+		case 'completed': return localize('chatDebug.stopCompleted', 'Generation completed');
+		case 'toolUse': return localize('chatDebug.stopToolUse', 'Tool use');
+		case 'maxOutputTokens': return localize('chatDebug.stopMaxOutputTokens', 'Output token limit');
+		case 'refusal': return localize('chatDebug.reasonRefusal', 'Model refused the request');
 		case 'other': return isRecord(reason) ? String(reason.detail ?? type) : type;
 		default: return String(type ?? '');
 	}
@@ -421,49 +439,49 @@ function stopReasonLabel(reason: unknown): string {
 
 export function recordingLabel(trace: AgentTrace): string {
 	switch (trace.diagnostics?.recordingStatus) {
-		case 'recording': return localize('agentTrace.recording', 'Local diagnostic evidence enabled.');
-		case 'incomplete': return trace.diagnostics.pendingRecords === undefined ? localize('agentTrace.incomplete', 'Diagnostic evidence incomplete · {0} records omitted.', trace.diagnostics.droppedRecords) : localize('agentTrace.incompletePending', 'Diagnostic evidence incomplete · {0} records omitted · {1} records pending.', trace.diagnostics.droppedRecords, trace.diagnostics.pendingRecords);
-		case 'unavailable': return localize('agentTrace.unavailable', 'Diagnostic storage unavailable; execution history remains readable.');
-		case 'disabled': case undefined: return localize('agentTrace.disabled', 'Request evidence was not enabled. Enable detailed recording in Execution trace settings, then restart the owning App Server.');
+		case 'recording': return localize('chatDebug.recording', 'Local diagnostic evidence enabled.');
+		case 'incomplete': return trace.diagnostics.pendingRecords === undefined ? localize('chatDebug.incomplete', 'Diagnostic evidence incomplete · {0} records omitted.', trace.diagnostics.droppedRecords) : localize('chatDebug.incompletePending', 'Diagnostic evidence incomplete · {0} records omitted · {1} records pending.', trace.diagnostics.droppedRecords, trace.diagnostics.pendingRecords);
+		case 'unavailable': return localize('chatDebug.unavailable', 'Diagnostic storage unavailable; execution history remains readable.');
+		case 'disabled': case undefined: return localize('chatDebug.disabled', 'This trace does not include model request or response bodies.');
 	}
 }
 export function evidenceLabel(kind: string): string {
 	switch (kind) {
-		case 'hookExecution': return localize('agentTrace.hookExecution', 'Hook command and bounded process input/output');
-		case 'coreRequest': return localize('agentTrace.coreRequest', 'Core semantic request · before attachment materialization');
-		case 'materializedRequest': return localize('agentTrace.materializedRequest', 'Model service semantic request · after attachment materialization');
-		case 'modelResponse': return localize('agentTrace.response', 'Model service response');
-		case 'partialOutput': return localize('agentTrace.partialOutput', 'Partial output received before termination');
+		case 'hookExecution': return localize('chatDebug.hookExecution', 'Hook command and bounded process input/output');
+		case 'coreRequest': return localize('chatDebug.coreRequest', 'Core semantic request · before attachment materialization');
+		case 'materializedRequest': return localize('chatDebug.materializedRequest', 'Model service semantic request · after attachment materialization');
+		case 'modelResponse': return localize('chatDebug.response', 'Model service response');
+		case 'partialOutput': return localize('chatDebug.partialOutput', 'Partial output received before termination');
 		default: return kind;
 	}
 }
 
 export function hookStatusLabel(status: unknown): string {
 	switch (status) {
-		case 'running': return localize('agentTrace.hookRunning', 'Running');
-		case 'continued': return localize('agentTrace.hookContinued', 'Continued');
-		case 'denied': return localize('agentTrace.hookDenied', 'Blocked');
-		case 'failed': return localize('agentTrace.hookFailed', 'Failed');
-		case 'cancelled': return localize('agentTrace.hookCancelled', 'Cancelled');
+		case 'running': return localize('chatDebug.hookRunning', 'Running');
+		case 'continued': return localize('chatDebug.hookContinued', 'Continued');
+		case 'denied': return localize('chatDebug.hookDenied', 'Blocked');
+		case 'failed': return localize('chatDebug.hookFailed', 'Failed');
+		case 'cancelled': return localize('chatDebug.hookCancelled', 'Cancelled');
 		default: return String(status ?? '');
 	}
 }
 export function relationLabel(kind: string): string {
 	switch (kind) {
-		case 'childThread': return localize('agentTrace.childThread', 'Child Thread');
-		case 'owns': return localize('agentTrace.owns', 'Owner');
-		case 'executes': return localize('agentTrace.executes', 'Execution');
-		case 'nestedTool': return localize('agentTrace.nestedTool', 'Nested tool');
-		case 'result': return localize('agentTrace.result', 'Tool result');
-		case 'deliversMessage': return localize('agentTrace.deliversMessage', 'Message delivery');
-		case 'delegates': return localize('agentTrace.delegates', 'Delegation');
-		case 'invokes': return localize('agentTrace.invokes', 'Runtime call');
-		case 'modelInput': return localize('agentTrace.modelInput', 'Result present in model input');
-		case 'returnsResult': return localize('agentTrace.returnsResult', 'Child result returned');
-		case 'startsDelegation': return localize('agentTrace.startsDelegation', 'Delegation started');
-		case 'satisfiesJoin': return localize('agentTrace.satisfiesJoin', 'Join satisfied');
-		case 'requestsTool': return localize('agentTrace.requestsTool', 'Model requested tool');
-		case 'accountsFor': return localize('agentTrace.accountsFor', 'Committed model accounting');
+		case 'childThread': return localize('chatDebug.childThread', 'Child Thread');
+		case 'owns': return localize('chatDebug.owns', 'Owner');
+		case 'executes': return localize('chatDebug.executes', 'Execution');
+		case 'nestedTool': return localize('chatDebug.nestedTool', 'Nested tool');
+		case 'result': return localize('chatDebug.result', 'Tool result');
+		case 'deliversMessage': return localize('chatDebug.deliversMessage', 'Message delivery');
+		case 'delegates': return localize('chatDebug.delegates', 'Delegation');
+		case 'invokes': return localize('chatDebug.invokes', 'Runtime call');
+		case 'modelInput': return localize('chatDebug.modelInput', 'Result present in model input');
+		case 'returnsResult': return localize('chatDebug.returnsResult', 'Child result returned');
+		case 'startsDelegation': return localize('chatDebug.startsDelegation', 'Delegation started');
+		case 'satisfiesJoin': return localize('chatDebug.satisfiesJoin', 'Join satisfied');
+		case 'requestsTool': return localize('chatDebug.requestsTool', 'Model requested tool');
+		case 'accountsFor': return localize('chatDebug.accountsFor', 'Committed model accounting');
 		default: return kind;
 	}
 }

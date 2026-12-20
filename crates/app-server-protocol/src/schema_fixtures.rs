@@ -355,6 +355,10 @@ fn turn_input_items_preserve_ordered_text_context_image_and_skill_shapes() {
             name: "Git commit abc1234".into(),
             content: "diff --git a/file b/file".into(),
         },
+        InputItem::LocalAttachment {
+            uri: "file:///outside/report.txt".into(),
+            kind: ash_protocol::LocalAttachmentKind::File,
+        },
         InputItem::ChatReference {
             name: "Earlier design".into(),
             session_id: ash_protocol::SessionId::new("design-session").unwrap(),
@@ -390,6 +394,11 @@ fn turn_input_items_preserve_ordered_text_context_image_and_skill_shapes() {
                 "type": "context",
                 "name": "Git commit abc1234",
                 "content": "diff --git a/file b/file"
+            },
+            {
+                "type": "localAttachment",
+                "uri": "file:///outside/report.txt",
+                "kind": "file"
             },
             {
                 "type": "chatReference",
@@ -685,8 +694,9 @@ fn dto_driven_typescript_preserves_model_ref_and_patch_shape() {
         r#"export type InputItem = { "type": "issue", number: number, } | { "type": "text", text: string, } | { "type": "context", name: string, content: string,"#
     ));
     assert!(typescript.contains(
-        r#"sourceUrl?: string | null, } | { "type": "chatReference", name: string, sessionId: SessionId, threadId: ThreadId, }"#
+        r#"sourceUrl?: string | null, } | { "type": "localAttachment", uri: string, kind: LocalAttachmentKind, } | { "type": "chatReference", name: string, sessionId: SessionId, threadId: ThreadId, }"#
     ));
+    assert!(typescript.contains("sourceUrl?: string | null, localAttachment?: LocalAttachment, }"));
     assert!(typescript.contains(
         r#"{ "type": "hostResource", name: string, resource: HostResourceRef, } | { "type": "toolSelection", disabled: Array<ToolName>,"#
     ));

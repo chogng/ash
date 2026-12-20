@@ -10,6 +10,8 @@ Ash 将自己的 Kimi Code 登录与本机 Kimi Desktop、Kimi Code CLI 的连�
 
 `kimi-desktop`：本机安装并登录 Kimi Desktop 后，Ash 只读使用它写入的 Kimi Code 运行配置。每次模型请求都重新读取当前凭据，请求目标是 `https://agent-gw.kimi.com/coding/v1`。Kimi Desktop 负责维护凭据和登出。Desktop 网关的 `/models` 决定可用型号，与 Ash 模型目录同 ID 的条目共用模型描述。可以用 `/model kimi-desktop/k2d8-preview` 选择 Desktop 网关返回的该型号。
 
+Desktop 网关的 `context_length` 可能包含 XL 档上限，即使当前账号只能使用标准档。Ash 的普通请求使用标准档，窗口取网关声明值和 262,144 token 中的较小值。Ash 不会自动启用额外计费的 XL 档。
+
 `kimi-cli`：Ash 读取 `KIMI_CODE_HOME` 或 `~/.kimi-code/config.toml` 中 `managed:kimi-code` 的 OAuth 文件引用，并从 `credentials/` 读取当前 access token、从 `device_id` 读取登录设备标识。模型来自 CLI 配置端点的 `/models`。Ash 不修改 CLI 配置或凭据；CLI 负责续期。令牌过期后须在 Kimi Code 中刷新，Ash 会重新读取。只有源码、没有 CLI 登录凭据时，这条连接不会就绪。
 
 Ash Code 的 `/model` 与 Ash Desktop 模型选择器从后台读取当前凭证范围的缓存模型目录；共享后台发现外部连接模型，读取列表本身不发起网络请求。凭证变化时，上一范围的模型会退役；同范围临时网络失败保留已知元数据。可分别用 `kimi-desktop/<型号>`、`kimi-cli/<型号>` 选择。

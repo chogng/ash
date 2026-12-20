@@ -1,3 +1,5 @@
+import '../edgeFade.css';
+import edgeFadeCSS from '../edgeFade.css?inline';
 import './menu.css';
 import menuCSS from './menu.css?inline';
 import buttonCSS from '../button/button.css?inline';
@@ -246,7 +248,7 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 				actionViewItemOptions: { buttonStyles: this.menuOptions.buttonStyles, iconOnly: true },
 			}));
 			actions.context = this.actionContext;
-			actions.domNode.classList.add('ash-menu-row-actions');
+			actions.domNode.classList.add('ash-menu-row-actions', 'ash-fade-actions');
 			// Keep native button activation inside the row toolbar; selecting the parent dismisses the menu.
 			this._register(addDisposableListener(actions.domNode, 'keydown', event => {
 				if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
@@ -1020,7 +1022,7 @@ function adoptMenuStyles(root: ShadowRoot): ReturnType<typeof toDisposable> {
 	if (!shared) {
 		const element = h(root.ownerDocument, 'style');
 		// Use the component's own styles; theme values already live on each menu root.
-		element.textContent = [buttonCSS, actionbarCSS, iconlabelCSS, iconCSS, keybindingLabelCSS, contextviewCSS, menuCSS].join('\n');
+		element.textContent = [edgeFadeCSS, buttonCSS, actionbarCSS, iconlabelCSS, iconCSS, keybindingLabelCSS, contextviewCSS, menuCSS].join('\n');
 		root.append(element);
 		shared = { count: 0, element };
 		shadowMenuStyles.set(root, shared);

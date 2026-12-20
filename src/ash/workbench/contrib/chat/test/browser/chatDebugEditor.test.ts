@@ -1,6 +1,6 @@
 import { IDiffService } from '../../../../services/diff/common/diffService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
-import { IEditorService } from '../../../../services/editor/common/editorService.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IChatDebugService } from '../../common/chatDebugService.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
@@ -17,6 +17,7 @@ import { IAccessibleViewService } from '../../../../../platform/accessibility/br
 import { IChatService, type ThreadSubscription, type ThreadUpdateEnvelope } from '../../../../services/chat/common/chatService.js';
 import type { AgentTracePage } from '../../common/chatDebugEvents.js';
 import { registerTestComponentServices } from '../../../../test/common/testEditorServices.js';
+import { ChatDebugHomeView } from '../../browser/chatDebug/chatDebugHomeView.js';
 import { ChatDebugEditor } from '../../browser/chatDebug/chatDebugEditor.js';
 import { EditorOption } from '../../../../../editor/common/config/editorOptions.js';
 import { setIconResolver } from '../../../../../base/browser/ui/lxicons/lxicon.js';
@@ -26,9 +27,32 @@ import { ICodeEditorService } from '../../../../../editor/browser/services/codeE
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { registerCodeEditorServices } from '../../../../../editor/test/browser/testCodeEditor.js';
-import { createAgentTraceResource } from '../../browser/chatDebug/chatDebugEditorInput.js';
+import { createChatDebugResource } from '../../browser/chatDebug/chatDebugEditorInput.js';
 
-suite('Execution Trace editor', () => {
+suite('Agent Debug Logs editor', () => {
+
+	test('home promotes the current and most recently opened sessions without changing the catalog', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		try {
+			const catalog = ['other', 'recent', 'active'].map(id => createChatDebugResource(id));
+			const service = {
+				onDidChangeAvailableSessionResources: Event.None,
+				getAvailableSessionResources: () => catalog,
+				getHistoricalSessionTitle: (resource: URI) => resource.path.slice(1),
+				refreshAvailableSessions: async () => { },
+			} as unknown as IChatDebugService;
+			const navigation = { getActiveConversation: () => ({ sessionId: 'active', threadId: 'root' }) } as IChatSessionNavigationService;
+			using home = new ChatDebugHomeView(dom.window.document.body, undefined, service, navigation);
+			const buttons = () => [...home.container.querySelectorAll<HTMLButtonElement>('.ash-chat-debug-session-list button')];
+			home.show();
+			assert.deepEqual(buttons().map(button => button.textContent), ['active', 'other', 'recent']);
+			buttons()[2].click();
+			home.hide();
+			home.show();
+			assert.deepEqual(buttons().map(button => button.textContent), ['active', 'recent', 'other']);
+			assert.deepEqual(catalog.map(resource => resource.path), ['/other', '/recent', '/active']);
+		} finally { dom.window.close(); }
+	});
 
 	for (const entry of ['Home', 'Reveal Chat Session'] as const) for (const navigate of [false, true]) {
 		test(`${entry} navigation failure ${navigate ? 'does not replace a later A-B-A input status' : 'remains visible in its current input'}`, async () => {
@@ -44,7 +68,7 @@ suite('Execution Trace editor', () => {
 				services.registerInstance(IContextKeyService, context);
 				services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 				services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None } as unknown as IContextMenuService);
-				services.registerInstance(IEditorService, { openEditor: open } as unknown as IEditorService);
+				services.registerInstance(ICommandService, { executeCommand: open, onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None } as unknown as ICommandService);
 				services.registerInstance(IChatService, { onDidChangeSession: Event.None, onDidUpdateThread: Event.None, onDidBecomeReady: Event.None } as unknown as IChatService);
 				services.registerInstance(IChatDebugService, {
 					onDidChangeAvailableSessionResources: Event.None,
@@ -60,7 +84,7 @@ suite('Execution Trace editor', () => {
 				using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 				pane.create(dom.window.document.body);
 				measureTreeViewport(dom.window.document);
-				const resource = createAgentTraceResource('A');
+				const resource = createChatDebugResource('A');
 				await pane.setInput({ resource }, new AbortController().signal);
 				if (entry === 'Reveal Chat Session') {
 					[...dom.window.document.querySelectorAll('button')].find(button => button.textContent === 'Overview')!.click();
@@ -71,10 +95,10 @@ suite('Execution Trace editor', () => {
 				button.click();
 				await started.p;
 				if (navigate) {
-					await pane.setInput({ resource: createAgentTraceResource('B') }, new AbortController().signal);
+					await pane.setInput({ resource: createChatDebugResource('B') }, new AbortController().signal);
 					await pane.setInput({ resource }, new AbortController().signal);
 				}
-				const status = dom.window.document.querySelector('.ash-agent-trace-status')!;
+				const status = dom.window.document.querySelector('.ash-chat-debug-status')!;
 				const previous = status.textContent;
 				await pending.error(new Error('Synthetic navigation failure'));
 				await new Promise(resolve => setImmediate(resolve));
@@ -95,7 +119,6 @@ suite('Execution Trace editor', () => {
 			services.registerInstance(IContextKeyService, context);
 			services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 			services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None } as unknown as IContextMenuService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatService, {
 				onDidChangeSession: Event.None, onDidUpdateThread: updates.event, onDidBecomeReady: Event.None,
 				subscribeThread: async () => ({ thread: { sequence: 1 } }), unsubscribeThread: async () => { },
@@ -123,7 +146,7 @@ suite('Execution Trace editor', () => {
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body);
 			measureTreeViewport(dom.window.document);
-			await pane.setInput({ resource: createAgentTraceResource('s') }, new AbortController().signal);
+			await pane.setInput({ resource: createChatDebugResource('s') }, new AbortController().signal);
 			[...dom.window.document.querySelectorAll('button')].find(button => button.textContent === 'Flow Chart')!.click();
 			assert.equal(graphReads, 1);
 			updates.fire({ sessionId: 's', threadId: 'root', durableSequence: 2 } as ThreadUpdateEnvelope);
@@ -159,7 +182,6 @@ suite('Execution Trace editor', () => {
 				readTraceDiagnostics: async () => ({ diagnostics: { formatVersion: 1, captureId: null, recordingStatus: 'disabled', droppedRecords: 0, events: [] }, cursor: 0, hasMore: false }),
 				subscribeThread: async () => ({ thread: { sequence: 3 } }), unsubscribeThread: async () => { },
 			} as unknown as IChatService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatDebugService, {
 				onDidChangeAvailableSessionResources: Event.None,
 				getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -177,7 +199,7 @@ suite('Execution Trace editor', () => {
 			assert.match(pane.getAccessibleContent(), /Continue generation · Nonterminal message received · stop: Generation completed · phases: Commentary/);
 			const buttons = [...dom.window.document.querySelectorAll<HTMLButtonElement>('button')];
 			buttons.find(button => button.textContent === 'Errors only')!.click();
-			const visible = [...dom.window.document.querySelectorAll<HTMLButtonElement>('.ash-agent-trace-event')].filter(row => !row.hidden);
+			const visible = [...dom.window.document.querySelectorAll<HTMLButtonElement>('.ash-chat-debug-event')].filter(row => !row.hidden);
 			assert.equal(visible.length, 1);
 			assert.match(visible[0].textContent!, /Fail Turn · Output was truncated · stop: Output token limit · phases: Partial answer/);
 			visible[0].click();
@@ -231,7 +253,6 @@ suite('Execution Trace editor', () => {
 				},
 				unsubscribeThread: async (_session: string, threadId: string) => { released.push(threadId); },
 			} as unknown as IChatService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatDebugService, {
 				onDidChangeAvailableSessionResources: Event.None,
 				getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -251,8 +272,8 @@ suite('Execution Trace editor', () => {
 			await Promise.resolve();
 			assert.equal(reads, 2);
 			assert.deepEqual(subscribed, ['root', 'child']);
-			const root = dom.window.document.querySelector('.ash-agent-trace-thread[data-thread-id="root"]')!.closest('[role=treeitem]')!;
-			const child = dom.window.document.querySelector('.ash-agent-trace-thread[data-thread-id="child"]')!.closest('[role=treeitem]')!;
+			const root = dom.window.document.querySelector('.ash-chat-debug-thread[data-thread-id="root"]')!.closest('[role=treeitem]')!;
+			const child = dom.window.document.querySelector('.ash-chat-debug-thread[data-thread-id="child"]')!.closest('[role=treeitem]')!;
 			assert.equal(Number(child.getAttribute('aria-level')), Number(root.getAttribute('aria-level')) + 1);
 			pane.clearInput();
 			changes.fire({ sessionId: 's', agentTreeChanged: true });
@@ -282,7 +303,6 @@ suite('Execution Trace editor', () => {
 				readTracePayload: async (session: string, capture: string, payload: string) => { assert.deepEqual([session, capture, payload], ['s', 'capture', 'payload-1']); payloadReads++; void requested.complete(); return evidence.p; },
 				subscribeThread: async () => ({ thread: { sequence: 0 } }), unsubscribeThread: async () => { },
 			} as unknown as IChatService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatDebugService, {
 				onDidChangeAvailableSessionResources: Event.None,
 				getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -306,7 +326,7 @@ suite('Execution Trace editor', () => {
 			await Promise.resolve();
 			assert.equal(payloadReads, 1);
 			assert.doesNotMatch(pane.getAccessibleContent(), /late private evidence/);
-			assert.equal(dom.window.document.querySelectorAll('.ash-agent-trace-event').length, 0);
+			assert.equal(dom.window.document.querySelectorAll('.ash-chat-debug-event').length, 0);
 		} finally { dom.window.close(); }
 	});
 	test('closes the read/subscribe gap, releases hidden ownership and resumes before abort', async () => {
@@ -340,7 +360,6 @@ suite('Execution Trace editor', () => {
 				subscribeThread: async (_session: string, _thread: string, _after: number, owner: object) => { owners.push(owner); return { thread: { sequence: 2 } } as ThreadSubscription; },
 				unsubscribeThread: async (_session: string, threadId: string) => { released.push(threadId); },
 			} as unknown as IChatService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatDebugService, {
 				onDidChangeAvailableSessionResources: Event.None,
 				getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -370,7 +389,7 @@ suite('Execution Trace editor', () => {
 			assert.notEqual(owners[0], owners[1]);
 			abort.abort();
 			assert.deepEqual(released, ['root', 'root']);
-			assert.equal(dom.window.document.querySelectorAll('.ash-agent-trace-event').length, 0);
+			assert.equal(dom.window.document.querySelectorAll('.ash-chat-debug-event').length, 0);
 		} finally { dom.window.close(); }
 	});
 
@@ -397,7 +416,6 @@ suite('Execution Trace editor', () => {
 				subscribeThread: () => { void subscribing.complete(); return result.p; },
 				unsubscribeThread: async (_session: string, _thread: string, owner: object) => { released.add(owner); },
 			} as unknown as IChatService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatDebugService, {
 				onDidChangeAvailableSessionResources: Event.None,
 				getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -416,7 +434,7 @@ suite('Execution Trace editor', () => {
 			await result.complete({ thread: { sequence: 1 } } as ThreadSubscription);
 			await pending;
 			assert.equal(released.size, 1);
-			assert.equal(dom.window.document.querySelectorAll('.ash-agent-trace-event').length, 0);
+			assert.equal(dom.window.document.querySelectorAll('.ash-chat-debug-event').length, 0);
 			assert.match(pane.getAccessibleContent(), /Open a saved session/);
 		} finally { dom.window.close(); }
 	});
@@ -465,7 +483,6 @@ suite('Execution Trace editor', () => {
 					subscribeThread: async (_session: string, _thread: string, after: number) => ({ thread: { sequence: after } }),
 					unsubscribeThread: async (_session: string, thread: string) => { released.push(thread); },
 				} as unknown as IChatService);
-				services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 				services.registerInstance(IChatDebugService, {
 					onDidChangeAvailableSessionResources: Event.None,
 					getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -478,11 +495,11 @@ suite('Execution Trace editor', () => {
 				using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 				pane.create(dom.window.document.body);
 				measureTreeViewport(dom.window.document);
-				const resource = URI.parse(createAgentTraceResource(scenario.target).toString());
+				const resource = URI.parse(createChatDebugResource(scenario.target).toString());
 				const pending = pane.setInput({ resource }, new AbortController().signal);
 				await reading.p;
-				assert.equal(dom.window.document.querySelector('[role=treeitem][aria-selected=true] .ash-agent-trace-event'), null);
-				assert.match(dom.window.document.querySelector('.ash-agent-trace-details')!.textContent!, /Finding saved execution event/);
+				assert.equal(dom.window.document.querySelector('[role=treeitem][aria-selected=true] .ash-chat-debug-event'), null);
+				assert.match(dom.window.document.querySelector('.ash-chat-debug-details')!.textContent!, /Finding saved execution event/);
 				if (scenario.name === 'closed input') {
 					pane.clearInput();
 					assert.equal(dom.window.document.querySelector<HTMLProgressElement>('.ash-progress-bar')?.hidden, true);
@@ -502,23 +519,23 @@ suite('Execution Trace editor', () => {
 					}, cursors: { root: 1, child: 3 }, hasMore: false
 				});
 				await pending;
-				const selected = dom.window.document.querySelector<HTMLButtonElement>('[role=treeitem][aria-selected=true] .ash-agent-trace-event');
+				const selected = dom.window.document.querySelector<HTMLButtonElement>('[role=treeitem][aria-selected=true] .ash-chat-debug-event');
 				assert.equal(selected?.dataset.key, scenario.key);
 				if (scenario.eventId) {
 					assert.match(pane.getAccessibleContent(), new RegExp(`"eventId": "${scenario.eventId}"`));
 					const filter = dom.window.document.querySelector<HTMLInputElement>('input[aria-label="Filter execution events"]')!;
 					filter.value = 'no-such-filter-match';
 					filter.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-					assert.equal(dom.window.document.querySelectorAll('.ash-agent-trace-event').length, 0);
+					assert.equal(dom.window.document.querySelectorAll('.ash-chat-debug-event').length, 0);
 					assert.equal(selected!.isConnected, false);
 					assert.match(pane.getAccessibleContent(), /hidden by the display filter/);
-					await pane.setInput({ resource: createAgentTraceResource({ sessionId: 's', threadId: 'root', turnId: 'before' }) }, new AbortController().signal);
-					assert.equal(dom.window.document.querySelector<HTMLButtonElement>('[role=treeitem][aria-selected=true] .ash-agent-trace-event')?.dataset.key, 'root:1');
+					await pane.setInput({ resource: createChatDebugResource({ sessionId: 's', threadId: 'root', turnId: 'before' }) }, new AbortController().signal);
+					assert.equal(dom.window.document.querySelector<HTMLButtonElement>('[role=treeitem][aria-selected=true] .ash-chat-debug-event')?.dataset.key, 'root:1');
 					assert.deepEqual(released, ['root', 'child']);
 				} else if (scenario.name === 'missing event') {
 					assert.match(pane.getAccessibleContent(), /No saved execution event matches child \/ missing/);
 				} else {
-					assert.equal(dom.window.document.querySelectorAll('.ash-agent-trace-event').length, 0);
+					assert.equal(dom.window.document.querySelectorAll('.ash-chat-debug-event').length, 0);
 					assert.doesNotMatch(pane.getAccessibleContent(), /Finding saved execution event|Located child/);
 				}
 			} finally { dom.window.close(); }
@@ -538,20 +555,19 @@ suite('Execution Trace editor', () => {
 				services.registerInstance(IContextKeyService, context);
 				services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 				services.registerInstance(IChatService, { onDidChangeSession: Event.None, onDidUpdateThread: Event.None, onDidBecomeReady: Event.None } as unknown as IChatService);
-				services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 				services.registerInstance(IChatDebugService, {
 					onDidChangeAvailableSessionResources: Event.None,
 					getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
 					refreshAvailableSessions: async () => { },
 					...services.get(IChatService),
 				} as unknown as IChatDebugService);
-				services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
+				services.registerInstance(IChatSessionNavigationService, { getActiveConversation: () => undefined, openConversation: async () => { } } as unknown as IChatSessionNavigationService);
 				services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 				registerCodeEditorServices(services);
 				using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 				pane.create(dom.window.document.body);
 				measureTreeViewport(dom.window.document);
-				await pane.setInput({ resource: createAgentTraceResource() }, new AbortController().signal);
+				await pane.setInput({ resource: createChatDebugResource() }, new AbortController().signal);
 				const input = dom.window.document.querySelector<HTMLInputElement>('input[type=file]')!;
 				const selectFile = (name: string, content: Promise<string>): void => {
 					const file = new dom.window.File([], name);
@@ -566,7 +582,7 @@ suite('Execution Trace editor', () => {
 				selectFile('newer.json', newer.p);
 				if (order === 'older first') {
 					await older.complete(capture('older'));
-					assert.equal(dom.window.document.querySelectorAll('.ash-agent-trace-event').length, 0);
+					assert.equal(dom.window.document.querySelectorAll('.ash-chat-debug-event').length, 0);
 					await newer.complete(capture('newer'));
 				} else if (order === 'newer invalid') {
 					await newer.complete('{"formatVersion":2}');
@@ -582,10 +598,10 @@ suite('Execution Trace editor', () => {
 				await Promise.resolve();
 				if (order === 'newer invalid') {
 					assert.match(pane.getAccessibleContent(), /Expected rollout format version 3/);
-					assert.equal(dom.window.document.querySelectorAll('.ash-agent-trace-event').length, 0);
+					assert.equal(dom.window.document.querySelectorAll('.ash-chat-debug-event').length, 0);
 				} else {
 					assert.match(pane.getAccessibleContent(), /Imported · newer.json/);
-					assert.equal(dom.window.document.querySelector<HTMLElement>('.ash-agent-trace-thread')?.dataset.threadId, 'newer');
+					assert.equal(dom.window.document.querySelector<HTMLElement>('.ash-chat-debug-thread')?.dataset.threadId, 'newer');
 				}
 			} finally { dom.window.close(); }
 		});
@@ -644,7 +660,6 @@ suite('Execution Trace editor', () => {
 					readTraceGraph: async () => { graphReads++; return graph; },
 					subscribeThread: async (_session: string, _thread: string, after: number) => ({ thread: { sequence: after } }), unsubscribeThread: async () => { },
 				} as unknown as IChatService);
-				services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 				services.registerInstance(IChatDebugService, {
 					onDidChangeAvailableSessionResources: Event.None,
 					getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -657,9 +672,9 @@ suite('Execution Trace editor', () => {
 				using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 				pane.create(dom.window.document.body);
 				measureTreeViewport(dom.window.document);
-				await pane.setInput({ resource: createAgentTraceResource('s') }, new AbortController().signal);
+				await pane.setInput({ resource: createChatDebugResource('s') }, new AbortController().signal);
 				dom.window.document.querySelector<HTMLButtonElement>('[aria-label="More Actions"]')!.click();
-				const button = { click: () => { if (actions.find(action => action.id === 'trace.export')!.enabled) { actions.find(action => action.id === 'trace.export')!.run(); } }, get disabled() { return !actions.find(action => action.id === 'trace.export')!.enabled; } };
+				const button = { click: () => { if (actions.find(action => action.id === 'workbench.action.chat.exportAgentDebugLog')!.enabled) { actions.find(action => action.id === 'workbench.action.chat.exportAgentDebugLog')!.run(); } }, get disabled() { return !actions.find(action => action.id === 'workbench.action.chat.exportAgentDebugLog')!.enabled; } };
 				button.click();
 				await requested.p;
 				assert.equal(button.disabled, true);
@@ -671,7 +686,7 @@ suite('Execution Trace editor', () => {
 				assert.equal(payloadReads, 1);
 				if (scenario === 'hide') { pane.setVisible(false); }
 				else if (scenario === 'close') { pane.clearInput(); }
-				else if (scenario === 'replace') { await pane.setInput({ resource: createAgentTraceResource('other') }, new AbortController().signal); }
+				else if (scenario === 'replace') { await pane.setInput({ resource: createChatDebugResource('other') }, new AbortController().signal); }
 				else {
 					[...dom.window.document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Refresh')!.click();
 					await refreshed.p;
@@ -718,7 +733,6 @@ suite('Execution Trace editor', () => {
 				readTraceDiagnostics: async () => ({ diagnostics: { formatVersion: 1, captureId: null, recordingStatus: 'disabled', droppedRecords: 0, events: [] }, cursor: 0, hasMore: false }),
 				subscribeThread: async () => ({ thread: { sequence: 2000 } }), unsubscribeThread: async () => { },
 			} as unknown as IChatService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatDebugService, {
 				onDidChangeAvailableSessionResources: Event.None,
 				getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -732,8 +746,8 @@ suite('Execution Trace editor', () => {
 			pane.create(dom.window.document.body);
 			measureTreeViewport(dom.window.document);
 			pane.layout({ width: 900, height: 600 });
-			await pane.setInput({ resource: createAgentTraceResource({ sessionId: 's', threadId: 'root', eventId: 'event-1999' }) }, new AbortController().signal);
-			assert.ok(dom.window.document.querySelectorAll('.ash-agent-trace-event').length < 60, 'only a bounded viewport may be mounted');
+			await pane.setInput({ resource: createChatDebugResource({ sessionId: 's', threadId: 'root', eventId: 'event-1999' }) }, new AbortController().signal);
+			assert.ok(dom.window.document.querySelectorAll('.ash-chat-debug-event').length < 60, 'only a bounded viewport may be mounted');
 			assert.match(pane.getAccessibleContent(), /line 0/);
 			assert.match(pane.getAccessibleContent(), /line 1999/);
 			assert.match(pane.getAccessibleContent(), /event-1999/);
@@ -750,7 +764,6 @@ suite('Execution Trace editor', () => {
 			services.registerInstance(IContextKeyService, new ContextKeyService());
 			services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 			services.registerInstance(IChatService, { onDidChangeSession: Event.None, onDidUpdateThread: Event.None, onDidBecomeReady: Event.None } as unknown as IChatService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatDebugService, {
 				onDidChangeAvailableSessionResources: Event.None,
 				getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -787,7 +800,6 @@ suite('Execution Trace editor', () => {
 				}),
 				subscribeThread: async () => ({ thread: { sequence: 1 } }), unsubscribeThread: async () => { },
 			} as unknown as IChatService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatDebugService, {
 				onDidChangeAvailableSessionResources: Event.None,
 				getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -799,11 +811,11 @@ suite('Execution Trace editor', () => {
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body); measureTreeViewport(dom.window.document);
-			await pane.setInput({ resource: createAgentTraceResource({ sessionId: 's', threadId: 'diagnostic', eventId: 'diagnostic-model' }) }, new AbortController().signal);
+			await pane.setInput({ resource: createChatDebugResource({ sessionId: 's', threadId: 'diagnostic', eventId: 'diagnostic-model' }) }, new AbortController().signal);
 			assert.equal(dom.window.document.querySelector('[role=treeitem][aria-selected=true] [data-event-id]')?.getAttribute('data-event-id'), 'diagnostic-model');
 			dom.window.document.querySelector<HTMLButtonElement>('[role=tab][id$="-relations"]')!.click();
 			await Promise.resolve(); await Promise.resolve();
-			const relation = dom.window.document.querySelector<HTMLElement>('.ash-agent-trace-relation')!;
+			const relation = dom.window.document.querySelector<HTMLElement>('.ash-chat-debug-relation')!;
 			assert.match(relation.textContent!, /Outgoing.*Model requested tool.*Shell/);
 			relation.click();
 			assert.equal(dom.window.document.querySelector('[role=treeitem][aria-selected=true] [data-event-id]')?.getAttribute('data-event-id'), 'durable-tool');
@@ -823,7 +835,6 @@ suite('Execution Trace editor', () => {
 				readTraceDiagnostics: async () => ({ diagnostics: { formatVersion: 1, captureId: null, recordingStatus: 'disabled', droppedRecords: 0, events: [] }, cursor: 0, hasMore: false }),
 				subscribeThread: async () => ({ thread: { sequence: 1 } }), unsubscribeThread: async () => { },
 			} as unknown as IChatService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatDebugService, {
 				onDidChangeAvailableSessionResources: Event.None,
 				getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -835,7 +846,7 @@ suite('Execution Trace editor', () => {
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body); measureTreeViewport(dom.window.document);
-			await pane.setInput({ resource: createAgentTraceResource('s') }, new AbortController().signal);
+			await pane.setInput({ resource: createChatDebugResource('s') }, new AbortController().signal);
 			const models = services.get(IModelService); const editors = services.get(ICodeEditorService);
 			assert.equal(models.getModels().length, 0);
 			dom.window.document.querySelector<HTMLButtonElement>('[role=tab][id$="-raw"]')!.click();
@@ -880,7 +891,6 @@ suite('Execution Trace editor', () => {
 					readTracePayload: async () => { payloadReads++; return payloadReads === 1 ? first.p : second.p; },
 					subscribeThread: async () => ({ thread: { sequence: 0 } }), unsubscribeThread: async () => { },
 				} as unknown as IChatService);
-				services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 				services.registerInstance(IChatDebugService, {
 					onDidChangeAvailableSessionResources: Event.None,
 					getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -892,7 +902,7 @@ suite('Execution Trace editor', () => {
 				registerCodeEditorServices(services);
 				using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 				pane.create(dom.window.document.body); measureTreeViewport(dom.window.document);
-				await pane.setInput({ resource: createAgentTraceResource('s') }, new AbortController().signal);
+				await pane.setInput({ resource: createChatDebugResource('s') }, new AbortController().signal);
 				dom.window.document.querySelector<HTMLButtonElement>('[role=tab][id$="-input"]')!.click();
 				assert.equal(payloadReads, 1);
 				pane.setVisible(false);
@@ -933,7 +943,6 @@ suite('Execution Trace editor', () => {
 				readTracePayload: async (_session: string, _capture: string, id: string) => { reads.push(id); return id === 'payload-1' ? first.p : second.p; },
 				subscribeThread: async () => ({ thread: { sequence: 0 } }), unsubscribeThread: async () => { },
 			} as unknown as IChatService);
-			services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
 			services.registerInstance(IChatDebugService, {
 				onDidChangeAvailableSessionResources: Event.None,
 				getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
@@ -945,7 +954,7 @@ suite('Execution Trace editor', () => {
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body); measureTreeViewport(dom.window.document);
-			await pane.setInput({ resource: createAgentTraceResource('s') }, new AbortController().signal);
+			await pane.setInput({ resource: createChatDebugResource('s') }, new AbortController().signal);
 			dom.window.document.querySelector<HTMLElement>('[data-event-id="request-1"]')!.click();
 			dom.window.document.querySelector<HTMLButtonElement>('[role=tab][id$="-input"]')!.click();
 			dom.window.document.querySelector<HTMLElement>('[data-event-id="request-2"]')!.click();
@@ -960,7 +969,7 @@ suite('Execution Trace editor', () => {
 			dom.window.document.querySelector<HTMLElement>('[data-event-id="request-1"]')!.click();
 			dom.window.document.querySelector<HTMLButtonElement>('[role=tab][id$="-relations"]')!.click();
 			await Promise.resolve(); await Promise.resolve();
-			assert.match(dom.window.document.querySelector('.ash-agent-trace-relation')?.textContent ?? '', /Result present in model input/);
+			assert.match(dom.window.document.querySelector('.ash-chat-debug-relation')?.textContent ?? '', /Result present in model input/);
 			assert.deepEqual(reads, ['payload-1', 'payload-2']);
 		} finally { dom.window.close(); }
 	});
@@ -970,13 +979,13 @@ suite('Execution Trace editor', () => {
 /** JSDOM has no layout engine; the shared virtual list still reads its real viewport
  * contract. Browser tests independently exercise CSS measurements and scrolling. */
 function measureTreeViewport(document: Document): void {
-	const viewport = document.querySelector<HTMLElement>('.ash-agent-trace-tree .ash-scrollbar-viewport')!;
-	const relations = document.querySelector<HTMLElement>('.ash-agent-trace-relations .ash-scrollbar-viewport')!;
+	const viewport = document.querySelector<HTMLElement>('.ash-chat-debug-tree .ash-scrollbar-viewport')!;
+	const relations = document.querySelector<HTMLElement>('.ash-chat-debug-relations .ash-scrollbar-viewport')!;
 	Object.defineProperties(relations, { clientHeight: { configurable: true, value: 300 }, clientWidth: { configurable: true, value: 300 } });
 	Object.defineProperties(viewport, {
 		clientHeight: { configurable: true, value: 400 },
 		clientWidth: { configurable: true, value: 300 },
-		scrollHeight: { configurable: true, get: () => Number.parseFloat(document.querySelector<HTMLElement>('.ash-agent-trace-tree .ash-list')!.style.height) || 0 },
+		scrollHeight: { configurable: true, get: () => Number.parseFloat(document.querySelector<HTMLElement>('.ash-chat-debug-tree .ash-list')!.style.height) || 0 },
 	});
 }
 

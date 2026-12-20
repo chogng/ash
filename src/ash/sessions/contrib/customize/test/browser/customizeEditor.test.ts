@@ -462,7 +462,7 @@ suite('Customize page', () => {
 			range.selectNodeContents(label);
 			return range.getBoundingClientRect().right;
 		});
-		expect(icon.x).toBeCloseTo(divider.x, 0);
+		expect(icon.x + 2).toBeCloseTo(divider.x, 0);
 		expect(textEnd).toBeCloseTo(divider.x + divider.width, 0);
 		await menu.screenshot({ path: browser.info.outputPath('customize-add-menu.png') });
 		await menu.getByRole('menuitem', { name: 'Import plugin or skill' }).press('Enter');
@@ -2405,7 +2405,7 @@ suite('Customize page', () => {
 		await expect(menu).toHaveCSS('min-width', '0px');
 		for (const item of await menu.getByRole('menuitem').all()) {
 			await expect(item).toHaveCSS('height', '28px');
-			await expect(item).toHaveCSS('column-gap', '10px');
+			await expect(item).toHaveCSS('column-gap', '8px');
 			await expect(item.locator('.ash-menu-leading-slot .ash-icon')).toBeVisible();
 			await expect(item.locator('.ash-menu-trailing-slot')).toBeHidden();
 		}

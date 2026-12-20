@@ -1524,7 +1524,7 @@ test('Sessions composer attaches files, chooses permissions, and restores the un
 	await composer.getByRole('button', { name: 'Add context', exact: true }).click();
 	const upload = page.waitForEvent('filechooser');
 	await page.getByRole('menu', { name: 'Add content or context', exact: true })
-		.getByRole('menuitem', { name: 'Upload or add files', exact: true }).click();
+		.getByRole('menuitem', { name: 'Upload', exact: true }).click();
 	await (
 		await upload
 	).setFiles({ name: 'context.ts', mimeType: 'text/plain', buffer: Buffer.from('export const value = 42;') });
@@ -3614,8 +3614,7 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 	await replaceChatInput(editor, 'Keep this draft');
 	await composer.getByRole('button', { name: 'Add context', exact: true }).click();
 	const upload = page.waitForEvent('filechooser');
-	await page.getByRole('dialog', { name: 'Search attachments', exact: true }).getByRole('combobox').fill('Attach files');
-	await page.keyboard.press('Enter');
+	await page.getByRole('menuitem', { name: 'Upload', exact: true }).click();
 	await (await upload).setFiles({ name: 'context.ts', mimeType: 'text/plain', buffer: Buffer.from('export const code = true;') });
 	await expect(composer.locator('.ash-chat-code-reference')).toHaveText('context.ts');
 	const originalInput = await editor.input.elementHandle();

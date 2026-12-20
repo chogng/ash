@@ -1,3 +1,4 @@
+import '../../../../../base/browser/ui/edgeFade.css';
 import { canvasShortcutKeys, canvasVectorShortcutKeys } from '../canvasShortcutKeys.js';
 import { describeCanvasEffect } from '../canvasEffectLabels.js';
 import { canvasEffects } from '../../common/model/canvasEffects.js';
@@ -83,7 +84,7 @@ export class CanvasEditorWidget extends Disposable {
 		}));
 		this.canvas = this._register(contributionsFactory.createCanvasView(ownerDocument));
 		this.canvas.setTool(this.tool);
-		const stage = h(ownerDocument, 'div', { className: 'ash-sessions-design-stage ash-artifact-surface' });
+		const stage = h(ownerDocument, 'div', { className: 'ash-sessions-design-stage ash-artifact-surface ash-fade-vertical' });
 		this.toolbar = this._register(instantiationService.createInstance(ArtifactToolbar, ownerDocument, { appearance: 'canvas' }));
 		this.contextMenu = this._register(instantiationService.createInstance(ArtifactContextMenu, {
 			getActions: () => this.getContextMenuActions(),

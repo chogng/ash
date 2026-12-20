@@ -1,3 +1,4 @@
+import { chatDebugSettingsId, chatDebugTitle } from '../../chat/common/chatDebug.js';
 import '../../../services/language/common/languageServerLifecycleService.js';
 import { escapeRegExpCharacters } from '../../../../base/common/strings.js';
 import { BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
@@ -836,10 +837,10 @@ export const SettingsNavigation = [
 				groups: [],
 			},
 			{
-				id: 'execution-trace',
-				label: localize({ bundle: 'ash.settings', key: 'categories.execution-trace.label' }, 'Execution trace'),
-				description: localize({ bundle: 'ash.settings', key: 'categories.execution-trace.description' }, 'Manage detailed recording and inspect the running backend configuration.'),
-				keywords: ['trace', 'requests', 'responses', 'recording', 'diagnostics'],
+				id: chatDebugSettingsId,
+				label: chatDebugTitle.value,
+				description: localize({ bundle: 'ash.settings', key: 'categories.chatDebug.description' }, 'Manage detailed recording and inspect the running backend configuration.'),
+				keywords: ['trace', 'execution trace', 'requests', 'responses', 'recording', 'diagnostics'],
 				presentation: 'general',
 				groups: [],
 			},

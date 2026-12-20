@@ -3,7 +3,7 @@ import { isAgentWindowMode, type AgentWindowMode } from '../../platform/native/c
 import { IBrowserDownloadService, BrowserDownloadsChannel } from '../../platform/browserView/common/browserDownloads.js';
 import '../../workbench/services/imageResize/electron-browser/imageResizeService.js';
 import { CancellationError, isCancellationError } from '../../base/common/errors.js';
-import { authorizeSessionFolders } from '../../workbench/services/sessions/browser/worktreeTrust.js';
+import { authorizeSessionFolders, createSessionFolderAllocator } from '../../workbench/services/sessions/browser/worktreeTrust.js';
 import { createSessionFolderTrustRequestService } from '../contrib/workspace/browser/workspace.contribution.js';
 import { removePartsSplash } from '../../workbench/contrib/splash/browser/splash.js';
 import { registerBrowserNetworkHost } from '../../platform/browserView/electron-browser/browserNetworkHost.js';
@@ -68,7 +68,7 @@ import { URLHandlerChannelClient } from '../../platform/url/common/urlIpc.js';
 import { ISecretStorageService } from '../../platform/secrets/common/secrets.js';
 import { SecretStorageService } from '../../workbench/services/secrets/electron-browser/secretStorageService.js';
 import { ServiceCollection } from '../../platform/instantiation/common/serviceCollection.js';
-import { desktopStorageChannelName, IProfileStorageService } from '../../platform/storage/common/profileStorageService.js';
+import { desktopStorageChannelName, type DesktopSessionFolder, IProfileStorageService } from '../../platform/storage/common/profileStorageService.js';
 import { DesktopProfileStorageService } from '../../platform/storage/electron-browser/desktopProfileStorageService.js';
 import { ElectronIPCMainProcessService } from '../../platform/ipc/electron-browser/mainProcessService.js';
 import { WINDOW_FULLSCREEN_CHANGED_CHANNEL, WINDOW_OPERATION_CHANNEL, WINDOW_ZOOM_CHANGED_CHANNEL } from '../../platform/window/common/window.js';
@@ -182,8 +182,11 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 		logger = sessions.add(profileServices.createInstance(NativeLogService, 'agents'));
 		serviceCollection.set(ILoggerService, logger);
 		const desktopStorage = mainProcessService.getChannel(desktopStorageChannelName);
+		const allocate = (id: string) => desktopStorage.call<DesktopSessionFolder>('ensureSessionFolder', id);
+		let ensureSessionFolder = async (id: string) => (await allocate(id)).path;
 		api = await createElectronRendererApi([(client, _appServer, localClient) => { documentClient = client; localBrowserClient = localClient; return {}; }, (_client, _appServer, localClient) => {
 			const localTrust = createAppServerWorkspaceTrustApi(localClient);
+			ensureSessionFolder = createSessionFolderAllocator(allocate, localTrust, listener => localClient.onStateChange(listener));
 			serviceCollection.set(ISessionFolderAuthorizationService, {
 				isTrusted: async path => {
 					const directory = await localTrust.readDirectory(path);
@@ -198,7 +201,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 							const subscription = host.api.appServer.onConnectionState(listener);
 							return toDisposable(() => subscription.dispose());
 						},
-						(missing, signal) => workspaceTrust.confirmFoldersTrust({ paths: missing, remoteHostLabel: host?.label }, signal),
+						(missing, signal) => workspaceTrust.confirmFoldersTrust({ paths: missing.map(folder => folder.path), remoteHostLabel: host?.label }, signal),
 						paths, signal, options,
 					);
 				},
@@ -246,7 +249,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 							const subscription = api.appServer.onConnectionState(listener);
 							return toDisposable(() => subscription.dispose());
 						},
-						(paths, signal) => workspaceTrust.confirmFoldersTrust({ paths, remoteHostLabel: workspaceAuthority }, signal),
+						(missing, signal) => workspaceTrust.confirmFoldersTrust({ paths: missing.map(folder => folder.path), remoteHostLabel: workspaceAuthority }, signal),
 						[workspaceAuthority ? getRemoteWorkspacePath(uri) : uri.fsPath],
 						controller.signal,
 						{ explicitGrant: true },
@@ -406,6 +409,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 					'chat.sessionReferenceContext',
 					'workbench.contrib.dataChannels',
 					'workbench.contrib.output',
+					'sessions.contrib.agentOutput',
 					'workbench.contrib.logs',
 					'workbench.contrib.workspaceTrustRequestHandler',
 					'workbench.contrib.workspaceFolderManagement',
@@ -478,7 +482,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 					return lifecycleService;
 				},
 				nativeHostApi: api.nativeHost,
-				ensureSessionFolder: id => desktopStorage.call<string>('ensureSessionFolder', id),
+				ensureSessionFolder,
 				createAuxiliaryWindowService: (opener, root, services) =>
 					services.createInstance(ElectronAuxiliaryWindowService, opener, root),
 				keyboardLayoutProvider: api.keyboardLayout,

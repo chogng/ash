@@ -264,6 +264,7 @@ services.registerInstance(IChatAttachmentResolveService, {
 	resolveSymbolsAttachContext: unexpectedAttachment,
 	resolveSourceControlHistoryItemAttachContext: () => { throw new Error('The dictation fixture must not resolve attachments'); },
 	resolveEditorAttachContext: unexpectedAttachment,
+	resolveFileReference: () => { throw new Error('The dictation fixture must not resolve attachments'); },
 	resolveResourceAttachContext: unexpectedAttachment,
 	resolveImageEditorAttachContext: unexpectedAttachment,
 	resolveImageAttachContext: unexpectedAttachment,

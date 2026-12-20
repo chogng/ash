@@ -21,13 +21,16 @@ suite('Sessions Chat accessibility help', () => {
 			const content = page.locator('.ash-accessible-view-content');
 			await expect(content).toBeVisible();
 			const text = await content.inputValue();
+			expect(text).toMatch(locale === 'en' ? /Upload for files and photos or Add folder/ : /「上传」可添加文件和照片，选择「添加文件夹」/);
+			expect(text).not.toMatch(/Search attachments|搜索附件/);
+			expect(text).toMatch(locale === 'en' ? /project picker below the message input/ : /在输入框下方选择项目/);
 			expect(text).not.toMatch(locale === 'en' ? /If a draft has an artifact type/ : /草稿有作品类型时/);
 			expect(text).not.toMatch(locale === 'en' ? /reach Artifacts above the message input/ : /会话产物/);
 			expect(text).toMatch(locale === 'en' ? /Chat: Configure Tools/ : /聊天：配置工具/);
 			expect(text).toMatch(locale === 'en' ? /run Compare Agents from the Command Palette/ : /从命令面板运行“比较 Agent”/);
 			expect(text).toMatch(locale === 'en' ? /Enable model evaluation tools in Settings/ : /在设置中启用模型评测工具/);
-			expect(text).toMatch(locale === 'en' ? /Open Add context \(\+\) and choose Pull Request/ : /打开添加上下文（\+），选择拉取请求/);
-			expect(text).toMatch(locale === 'en' ? /Open Add context \(\+\) and choose Issue/ : /打开添加上下文（\+），选择 Issue/);
+			expect(text).toMatch(locale === 'en' ? /Select context source in the Command Palette and choose Pull Request/ : /运行「选择上下文来源」，再选择拉取请求/);
+			expect(text).toMatch(locale === 'en' ? /Select context source in the Command Palette and choose Issue/ : /运行「选择上下文来源」，再选择 Issue/);
 			expect(text).toMatch(locale === 'en' ? /Type @ and part of a session title.*selected host/ : /输入 @ 和部分会话标题可查找所选主机上的会话/);
 			expect(text).toMatch(locale === 'en' ? /you can also use #session: before the title/ : /也可在标题前输入 #session:/);
 			expect(text).toMatch(locale === 'en' ? /reach Browsers above the input/ : /聚焦输入框上方的浏览器页签按钮/);
@@ -46,7 +49,7 @@ suite('Sessions Chat accessibility help', () => {
 			const permissions = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-permission-picker');
 			await permissions.focus();
 			await page.keyboard.press('Alt+F1');
-			await expect(content).toHaveValue(locale === 'en' ? /Open Add context \(\+\) and choose Pull Request/ : /打开添加上下文（\+），选择拉取请求/);
+			await expect(content).toHaveValue(locale === 'en' ? /Select context source in the Command Palette and choose Pull Request/ : /运行「选择上下文来源」，再选择拉取请求/);
 			await expect(content).toHaveValue(worktreeHelp);
 			await page.keyboard.press('Escape');
 			await expect(permissions).toBeFocused();

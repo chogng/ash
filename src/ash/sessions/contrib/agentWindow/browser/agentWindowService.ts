@@ -1,3 +1,4 @@
+import { OpenChatDebugCommandId } from '../../../../workbench/contrib/chat/common/chatDebug.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import { restoreArtifactEntry } from '../../artifact/common/artifactWorkspace.js';
@@ -1065,6 +1066,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		}
 		// Normalize saved navigation state without registering the retired command IDs again.
 		const requested = (saved ?? (oldEntry ? oldCommands[oldEntry]! : defaultEntry))
+			.replace(/^(?:sessions\.open\.trace|ash\.chatDebug\.resume)$/u, OpenChatDebugCommandId)
 			.replace(/^sessions\.(show|open|restore)\.creator/u, 'sessions.$1.artifacts')
 			.replace(/^sessions\.creator\./u, 'sessions.artifacts.')
 			.replace(/^sessions\.restore\.artifactsDocs$/u, 'sessions.restore.docs');

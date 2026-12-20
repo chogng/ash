@@ -147,6 +147,7 @@ export class SessionsBrowserMain extends Disposable {
 					'chat.sessionReferenceContext',
 					'workbench.contrib.dataChannels',
 					'workbench.contrib.output',
+					'sessions.contrib.agentOutput',
 					'workbench.contrib.logs',
 					'workbench.contrib.workspaceTrustRequestHandler',
 					'workbench.contrib.workspaceFolderManagement',

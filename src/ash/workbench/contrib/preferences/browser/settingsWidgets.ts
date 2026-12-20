@@ -42,6 +42,7 @@ import { SettingsTreeIndicatorsLabel } from './settingsEditorSettingIndicators.j
 import { MINIMUM_LINE_HEIGHT } from '../../../../editor/common/config/fontInfo.js';
 import { createBareFontInfoFromRawSettings } from '../../../../editor/common/config/fontInfoFromSettings.js';
 import { CodeEditorConfiguration } from '../../codeEditor/common/editorConfiguration.js';
+import { WorkbenchConfiguration } from '../../../common/configuration.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry, type IRegisteredConfiguration } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { isWindows } from '../../../../base/common/platform.js';
@@ -422,9 +423,12 @@ class BooleanSettingWidget extends AbstractSettingWidget<IBooleanSetting, boolea
 class NumberSettingWidget extends AbstractSettingWidget<INumberSetting, number> {
 	private readonly input: HTMLInputElement;
 	private readonly percentage: HTMLOutputElement | undefined;
+	private readonly percentageContainer: HTMLElement | undefined;
 	private readonly previewColumn: HTMLElement | undefined;
 	private readonly inputBox: InputBox | undefined;
 	private readonly fontSize: SettingValueBinding<number> | undefined;
+	private readonly enabledBy: SettingValueBinding<boolean> | undefined;
+	private readonly isCompactPercentage: boolean;
 	private renderedValue = '';
 
 	constructor(container: HTMLElement, descriptor: INumberSetting, options: SettingWidgetOptions,
@@ -435,15 +439,23 @@ class NumberSettingWidget extends AbstractSettingWidget<INumberSetting, number> 
 		this.fontSize = descriptor.id === CodeEditorConfiguration.lineHeight
 			? configurationSettingBinding(configurationService, Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfiguration(CodeEditorConfiguration.fontSize) as IRegisteredConfiguration<number>, options.configurationOverrides, options.configurationTarget)
 			: undefined;
-		if (descriptor.control === 'percentageSlider') {
+		this.enabledBy = descriptor.id === WorkbenchConfiguration.modernUIFrostedGlassOpacity
+			? configurationSettingBinding(configurationService, Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfiguration(WorkbenchConfiguration.modernUIFrostedGlass) as IRegisteredConfiguration<boolean>, options.configurationOverrides, options.configurationTarget)
+			: undefined;
+		this.isCompactPercentage = descriptor.control === 'percentage';
+		if (descriptor.control === 'percentage' || descriptor.control === 'percentageSlider') {
 			this.inputBox = undefined;
 			const document = this.domNode.ownerDocument;
-			this.input = h(document, 'input', { attributes: { type: 'range', step: 'any' } });
+			this.input = h(document, 'input', { attributes: { type: 'range', step: this.isCompactPercentage ? '1' : 'any' } });
 			this.percentage = h(document, 'output', { attributes: { 'aria-hidden': 'true' } });
-			this.previewColumn = h(document, 'div', { className: 'ash-setting-percentage-column' }, h(document, 'span'), h(document, 'span'));
-			const preview = h(document, 'div', { className: 'ash-setting-percentage-preview', attributes: { 'aria-hidden': 'true' } }, this.previewColumn);
-			this.domNode.append(h(document, 'div', { className: 'ash-setting-percentage' },
-				h(document, 'div', { className: 'ash-setting-percentage-controls' }, this.input, this.percentage), preview));
+			const controls = h(document, 'div', { className: 'ash-setting-percentage-controls' }, this.input, this.percentage);
+			this.previewColumn = descriptor.control === 'percentageSlider'
+				? h(document, 'div', { className: 'ash-setting-percentage-column' }, h(document, 'span'), h(document, 'span'))
+				: undefined;
+			this.percentageContainer = this.previewColumn
+				? h(document, 'div', { className: 'ash-setting-percentage' }, controls, h(document, 'div', { className: 'ash-setting-percentage-preview', attributes: { 'aria-hidden': 'true' } }, this.previewColumn))
+				: h(document, 'div', { className: 'ash-setting-percentage ash-setting-percentage-compact' }, controls);
+			this.domNode.append(this.percentageContainer);
 			this._register(addDisposableListener(this.input, 'input', () => this.renderPercentage()));
 		} else if (this.presentation === 'editor') {
 			this.inputBox = this._register(new InputBox(this.domNode, {
@@ -467,14 +479,22 @@ class NumberSettingWidget extends AbstractSettingWidget<INumberSetting, number> 
 		this.updateControl(descriptor);
 		this.bindState(state => {
 			this.renderValue(state.value);
-			if (this.inputBox) this.inputBox.enabled = !state.isPending && !this.hasPolicyValue;
-			else this.input.disabled = state.isPending || this.hasPolicyValue;
+			this.syncDisabled(state);
 		});
 		if (this.fontSize?.onDidChange) this._register(this.fontSize.onDidChange(() => {
 			// A font-size save may finish while the user is already editing line height.
 			if (this.input.value === this.renderedValue) this.renderValue(this.model.state.value);
 		}));
+		if (this.enabledBy?.onDidChange) this._register(this.enabledBy.onDidChange(() => this.syncDisabled(this.model.state)));
 		this._register(addDisposableListener(this.input, 'change', () => this.acceptValue()));
+	}
+
+	private syncDisabled(state: SettingState<number>): void {
+		const dependencyDisabled = this.enabledBy?.getValue() === false;
+		const disabled = state.isPending || this.hasPolicyValue || dependencyDisabled;
+		if (this.inputBox) this.inputBox.enabled = !disabled;
+		else this.input.disabled = disabled;
+		this.percentageContainer?.classList.toggle('is-disabled', disabled);
 	}
 
 	protected updateControl(descriptor: INumberSetting): void {
@@ -493,11 +513,18 @@ class NumberSettingWidget extends AbstractSettingWidget<INumberSetting, number> 
 	}
 
 	private renderPercentage(): void {
-		if (!this.percentage || !this.previewColumn) return;
-		const percentage = `${Math.round(this.input.valueAsNumber * 100) / 100}%`;
+		if (!this.percentage) return;
+		const raw = this.input.valueAsNumber;
+		const min = Number(this.input.min);
+		const max = Number(this.input.max);
+		const percentage = `${this.isCompactPercentage ? Math.round(raw) : Math.round(raw * 100) / 100}%`;
 		this.percentage.value = percentage;
 		this.input.setAttribute('aria-valuetext', percentage);
-		this.previewColumn.style.inlineSize = percentage;
+		const progress = Number.isFinite(raw) && Number.isFinite(min) && Number.isFinite(max) && max > min
+			? Math.min(100, Math.max(0, ((raw - min) / (max - min)) * 100))
+			: 0;
+		this.input.style.setProperty('--ash-slider-percent', `${progress}%`);
+		if (this.previewColumn) this.previewColumn.style.inlineSize = percentage;
 	}
 
 	private acceptValue(): void {

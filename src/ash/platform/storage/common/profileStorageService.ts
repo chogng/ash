@@ -4,6 +4,12 @@ import { createDecorator } from '../../instantiation/common/instantiation.js';
 export const IProfileStorageService = createDecorator<IProfileStorageService>('profileStorageService');
 export const desktopStorageChannelName = 'desktopStorage';
 
+export interface DesktopSessionFolder {
+	readonly path: string;
+	/** True only for the call that created the session directory itself. */
+	readonly created: boolean;
+}
+
 export interface DesktopStorageRoots {
 	readonly desktopRoot: string;
 	readonly workbenchStatePath: string;

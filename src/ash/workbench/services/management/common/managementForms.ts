@@ -69,6 +69,8 @@ export interface ManagementFormListRow {
 	readonly group?: { readonly id: string; readonly label: string; };
 	readonly label: string;
 	readonly description?: string;
+	/** Makes the title and description a single keyboard-accessible navigation target. */
+	readonly open?: { readonly ariaLabel: string; readonly run: () => Promise<void>; };
 	readonly actions: readonly {
 		readonly label: string;
 		readonly ariaLabel: string;

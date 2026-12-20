@@ -201,6 +201,7 @@ pub(crate) fn queued_message(command: crate::app::AppCommand) -> ::queue::Queued
                 ash_protocol::UserInput::Context {
                     name,
                     content,
+                    local_attachment: None,
                     source_url: None,
                 }
             }

@@ -473,6 +473,7 @@ fn stage_turns(database: &Path, context: Option<&str>) -> ThreadController {
             input.push(UserInput::Context {
                 name: name.into(),
                 content: "Write Markdown".into(),
+                local_attachment: None,
                 source_url: None,
             });
         }

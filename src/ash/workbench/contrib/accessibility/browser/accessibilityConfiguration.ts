@@ -676,12 +676,22 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 });
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
-	key: AccessibilityVerbositySettingId.AgentTrace,
+	key: AccessibilityVerbositySettingId.ChatDebug,
 	defaultValue: true,
-	parse: value => { if (typeof value !== 'boolean') { throw new TypeError(localize('agentTrace.invalidVerbosity', 'Trace accessibility verbosity must be boolean.')); } return value; },
-	setting: { valueType: 'boolean', title: localize('agentTrace.verbosity', 'Agent Debug Logs accessibility help'), description: localize('agentTrace.verbosityDescription', 'Announce keyboard help when Agent Debug Logs receives focus.') },
+	parse: value => { if (typeof value !== 'boolean') { throw new TypeError(localize('chatDebug.invalidVerbosity', 'Agent Debug Logs accessibility verbosity must be boolean.')); } return value; },
+	setting: { valueType: 'boolean', title: localize('chatDebug.verbosity', 'Agent Debug Logs accessibility help'), description: localize('chatDebug.verbosityDescription', 'Announce keyboard help when Agent Debug Logs receives focus.') },
 });
 
+Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
+	key: AccessibilityVerbositySettingId.ChatDebugSettings,
+	defaultValue: true,
+	parse: value => { if (typeof value !== 'boolean') { throw new TypeError(localize({ bundle: 'ash.settings', key: 'chatDebug.invalidVerbosity' }, 'Agent Debug Logs settings accessibility verbosity must be boolean.')); } return value; },
+	setting: {
+		valueType: 'boolean',
+		get title() { return localize({ bundle: 'ash.settings', key: 'chatDebug.verbosity' }, 'Agent Debug Logs settings accessibility help'); },
+		get description() { return localize({ bundle: 'ash.settings', key: 'chatDebug.verbosityDescription' }, 'Announce how to open accessibility help in Agent Debug Logs settings.'); },
+	},
+});
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.AppWindowScreenshotSetup,

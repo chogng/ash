@@ -27,6 +27,22 @@ import { SessionWorkspacePicker } from './sessionWorkspacePicker.js';
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
+			id: 'sessions.chat.selectContextSource',
+			title: localize2('chat.context.selectSource', 'Select context source'),
+			f1: true,
+			precondition: ChatContextKeys.inChatInput.isEqualTo(true),
+		});
+	}
+
+	override run(accessor: ServicesAccessor): void {
+		const widget = accessor.get(IChatWidgetService).lastFocusedWidget;
+		if (widget?.visible) widget.input.openContextPicker();
+	}
+});
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
 			id: SEND_IN_BACKGROUND_COMMAND_ID,
 			title: localize2('sessions.chat.backgroundSend.action', 'Send in Background'),
 			f1: true,

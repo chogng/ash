@@ -23,6 +23,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { MutableDisposable, DisposableStore, toDisposable, type IDisposable, type IReference } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { LogLevel } from '../../../../platform/log/common/log.js';
+import { showOutputChannelCommandId } from './outputActions.js';
 import { CONTEXT_SAVED_LOGS_AVAILABLE, OPEN_SAVED_LOGS_COMMAND_ID } from '../../../services/output/common/output.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -347,7 +348,7 @@ export class OutputViewPane extends ViewPane {
 
 	private channelActions(): readonly IAction[] {
 		const activeId = this.outputService.activeChannel?.id;
-		return this.outputService.channels.map(channel => this.action(`ash.output.channel.${channel.id}`, channel.label, channel.label, undefined, true, channel.id === activeId, () => this.outputService.selectChannel(channel.id)));
+		return this.outputService.channels.map(channel => this.action(showOutputChannelCommandId(channel.id), channel.label, channel.label, undefined, true, channel.id === activeId, () => this.outputService.selectChannel(channel.id)));
 	}
 
 	private filterActions(): readonly IAction[] {

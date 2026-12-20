@@ -150,26 +150,150 @@
 }
 
 .ash-setting-percentage {
-	inline-size: min(200px, 100%);
+	inline-size: min(190px, 100%);
 	justify-self: end;
 }
 
 .ash-setting-percentage-controls {
 	display: flex;
 	align-items: center;
-	gap: var(--ash-spacing-size80);
+	gap: var(--ash-spacing-size100);
 }
 
-.ash-setting-percentage-controls input {
+.ash-setting-percentage-controls input[type="range"] {
 	flex: 1;
 	min-inline-size: 0;
+	block-size: var(--ash-spacing-size200);
 	margin: 0;
+	padding: 0;
+	appearance: none;
+	background: transparent;
+	cursor: pointer;
+}
+
+.ash-setting-percentage-controls
+	input[type="range"]::-webkit-slider-runnable-track {
+	block-size: var(--ash-spacing-size40);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: linear-gradient(
+		to right,
+		var(--ash-accent-background) 0% var(--ash-slider-percent, 0%),
+		color-mix(in srgb, var(--ash-foreground) 14%, transparent)
+			var(--ash-slider-percent, 0%) 100%
+	);
+}
+
+.ash-setting-percentage-controls input[type="range"]::-webkit-slider-thumb {
+	box-sizing: border-box;
+	appearance: none;
+	inline-size: var(--ash-spacing-size160);
+	block-size: var(--ash-spacing-size160);
+	margin-block-start: calc(
+		(var(--ash-spacing-size40) - var(--ash-spacing-size160)) / 2
+	);
+	border: var(--ash-strokeThickness) solid
+		color-mix(in srgb, var(--ash-foreground) 18%, transparent);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-button-primaryForeground);
+	box-shadow: 0 1px 2px color-mix(in srgb, #000000 18%, transparent);
+}
+
+.ash-setting-percentage-controls
+	input[type="range"]:hover:not(:disabled)::-webkit-slider-thumb {
+	border-color: color-mix(in srgb, var(--ash-foreground) 28%, transparent);
+	box-shadow: 0 1px 4px color-mix(in srgb, #000000 22%, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.ash-setting-percentage-controls
+		input[type="range"]:not(.ash-reduce-motion *)::-webkit-slider-thumb {
+		transition:
+			transform 120ms ease-out,
+			box-shadow 120ms ease-out,
+			border-color 120ms ease-out;
+	}
+
+	.ash-setting-percentage-controls
+		input[type="range"]:active:not(
+			:disabled,
+			.ash-reduce-motion *
+		)::-webkit-slider-thumb {
+		transform: scale(1.06);
+	}
+}
+
+.ash-setting-percentage-controls input[type="range"]:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: var(--ash-spacing-size20);
+	border-radius: var(--ash-cornerRadius-circle);
+}
+
+.ash-setting-percentage-controls input[type="range"]:disabled {
+	cursor: default;
+}
+
+.ash-setting-percentage-controls
+	input[type="range"]:disabled::-webkit-slider-runnable-track {
+	background: linear-gradient(
+		to right,
+		color-mix(in srgb, var(--ash-foreground) 32%, transparent) 0%
+			var(--ash-slider-percent, 0%),
+		color-mix(in srgb, var(--ash-foreground) 14%, transparent)
+			var(--ash-slider-percent, 0%) 100%
+	);
+}
+
+.ash-setting-percentage-controls
+	input[type="range"]:disabled::-webkit-slider-thumb {
+	box-shadow: none;
 }
 
 .ash-setting-percentage-controls output {
-	min-inline-size: 5ch;
+	min-inline-size: 4.5ch;
 	text-align: end;
+	color: var(--ash-description-foreground);
 	font-variant-numeric: tabular-nums;
+}
+
+.ash-setting-percentage.is-disabled .ash-setting-percentage-controls {
+	opacity: 0.45;
+}
+
+[data-color-scheme="hcDark"]
+	.ash-setting-percentage-controls
+	input[type="range"]::-webkit-slider-runnable-track,
+[data-color-scheme="hcLight"]
+	.ash-setting-percentage-controls
+	input[type="range"]::-webkit-slider-runnable-track {
+	box-sizing: border-box;
+	block-size: var(--ash-spacing-size60);
+	border: var(--ash-strokeThickness) solid var(--ash-foreground);
+	background: linear-gradient(
+		to right,
+		var(--ash-foreground) 0% var(--ash-slider-percent, 0%),
+		var(--ash-input-background) var(--ash-slider-percent, 0%) 100%
+	);
+}
+
+[data-color-scheme="hcDark"]
+	.ash-setting-percentage-controls
+	input[type="range"]::-webkit-slider-thumb,
+[data-color-scheme="hcLight"]
+	.ash-setting-percentage-controls
+	input[type="range"]::-webkit-slider-thumb {
+	margin-block-start: calc(
+		(var(--ash-spacing-size60) - var(--ash-spacing-size160)) / 2 -
+			var(--ash-strokeThickness)
+	);
+	border-color: var(--ash-foreground);
+	background: var(--ash-input-background);
+	box-shadow: none;
+}
+
+@media (forced-colors: active) {
+	.ash-setting-percentage-controls input[type="range"] {
+		appearance: auto;
+	}
 }
 
 .ash-setting-percentage-preview {

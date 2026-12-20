@@ -360,6 +360,8 @@ async function resolveReferencePasteEdit(
 				const start = insertionStart + plan.text.slice(0, reference.reference.start).replace(/\n/g, model.getEOL()).length;
 				target.addInlineReference(restoreChatVariableEntry({
 					...reference,
+					// Serialized clipboard data may come from another application.
+					localAttachment: undefined,
 					id: createUuid(),
 					reference: { start, end: start + reference.name.length },
 				}));

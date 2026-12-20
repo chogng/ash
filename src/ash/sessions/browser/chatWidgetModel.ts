@@ -55,7 +55,7 @@ import { IContextKeyService } from '../../platform/contextkey/browser/contextKey
 import { AgentWindowModeContext } from '../common/contextkeys.js';
 import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../base/common/platform.js';
-import { getChatCreationContext } from '../common/chatCreation.js';
+import { boundArtifactContextName, getChatCreationContext, isChatArtifactInstruction } from '../common/chatCreation.js';
 import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME, recordCodeArtifactThread } from '../common/artifactSessionBinding.js';
 import { artifactToolScope } from '../services/appTools/common/artifactTools.js';
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -530,17 +530,25 @@ export class ChatWidgetModel extends Disposable {
 
 	private get modelUnavailableMessage(): string | undefined {
 		const availability = this.modelAvailability;
-		if (!availability || this.isAutomaticModel || !sameModel(availability.model, this.selectedModel)) return undefined;
-		const name = this.selectedModelEntry?.displayName ?? availability.model.model;
-		switch (availability.status) {
+		const model = this.selectedModel;
+		if (!model || this.isAutomaticModel) return undefined;
+		const entry = this.selectedModelEntry;
+		const name = entry?.displayName ?? model.model;
+		const checked = availability && sameModel(availability.model, model) ? availability.status : undefined;
+		// A saved choice can outlive its picker entry. Respect a confirmed alternate route.
+		const status = (!checked || checked === 'unknown') && entry && missingDiscoveredContext(entry) ? 'contextUnavailable' : checked;
+		switch (status) {
 			case 'retired':
 				return localize({ bundle: 'ash.sessions', key: 'sessions.code.modelRetired' }, '{0} has been retired. Choose another model to send.', name);
 			case 'modelUnavailable':
 				return localize({ bundle: 'ash.sessions', key: 'sessions.code.modelUnavailable' }, '{0} is unavailable. Choose another model to send.', name);
 			case 'connectionUnavailable':
 				return localize({ bundle: 'ash.sessions', key: 'sessions.code.modelConnectionUnavailable' }, 'The connection for {0} is unavailable. Reconnect or choose another model to send.', name);
-			case 'ready':
+			case 'contextUnavailable':
+				return localize({ bundle: 'ash.sessions', key: 'sessions.code.modelContextUnavailable' }, '{0} has no usable context window. Check model settings or choose another model.', name);
+			case undefined:
 			case 'unknown':
+			case 'ready':
 				return undefined;
 		}
 	}
@@ -578,7 +586,9 @@ export class ChatWidgetModel extends Disposable {
 			sessionId: thread.sessionId, threadId: thread.threadId, commandTerminals: this.supportsCommandTerminals,
 			directoryForTurn: (turn: Turn) => agentHostTurnDirectory(thread.sessionId, turn.directory),
 		};
-		let transcript = withSessionSubagentActivities(chatTranscriptListItems(this.transcriptEntries, latestTurnId, thread?.turns, source, {
+		const visibleEntries = this.transcriptEntries.filter(entry => entry.type !== 'item' || entry.item.type !== 'userContext'
+			|| entry.item.sourceUrl || !isChatArtifactInstruction(entry.item.name));
+		let transcript = withSessionSubagentActivities(chatTranscriptListItems(visibleEntries, latestTurnId, thread?.turns, source, {
 			archived: thread?.status === 'archived', hasOlderTurns: this.historyBoundary?.hasOlderTurns,
 		}, this.supportsConversationChangeReview ? this._changeSets : undefined), this.session, thread?.threadId);
 		if (thread && this.session) {
@@ -1085,7 +1095,7 @@ export class ChatWidgetModel extends Disposable {
 				if (preparation) await this.awaitOperationPreparation(preparation, operation);
 			}
 			const artifactContext = boundArtifact ? {
-				name: 'ash.boundArtifact',
+				name: boundArtifactContextName,
 				content: boundArtifact.resource.scheme === EXTERNAL_DOCUMENT_SCHEME
 					? 'This chat is bound to a confirmed external document. Read the current snapshot and its editing instructions before answering. For edits use the returned revision, then read again to verify. Only report a save when the provider confirms it. If disconnected, ask the user to reconnect through the plugin.'
 					: `This Session is bound to an editable Ash ${boundArtifact.kind} artifact. For creation or revision requests, read the open artifact, then apply edits to it with the provided tools and the returned revision. Preserve existing content outside the requested changes. Read the artifact again if the revision changed. Only report a change after the editor confirms it was saved. For questions, read the artifact and answer without editing.`,
@@ -1505,7 +1515,7 @@ export class ChatWidgetModel extends Disposable {
 
 	private acceptModelCatalog(catalog: readonly ModelCatalogEntry[]): void {
 		this.modelCatalog = catalog;
-		this._models = catalog.filter(entry => this.languageModels.isModelVisible(entry.model));
+		this._models = catalog.filter(entry => !missingDiscoveredContext(entry) && this.languageModels.isModelVisible(entry.model));
 		this.modelsError = undefined;
 		this.applyDefaultNewChatModel();
 	}
@@ -2280,6 +2290,10 @@ function activeTurn(thread: Thread | undefined): Turn | undefined {
 
 function isSteerableTurn(turn: Turn): boolean {
 	return (turn.kind === 'coding' || turn.kind === 'review') && (turn.status === 'running' || turn.status === 'waitingForApproval' || turn.status === 'waitingForUserInput');
+}
+
+function missingDiscoveredContext(entry: ModelCatalogEntry): boolean {
+	return entry.discovered === true && entry.contextWindow === null;
 }
 
 function sameModel(left: ModelRef | null | undefined, right: ModelRef | null | undefined): boolean {

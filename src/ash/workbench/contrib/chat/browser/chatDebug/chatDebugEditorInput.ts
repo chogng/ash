@@ -1,24 +1,22 @@
+import { chatDebugTitle } from '../../common/chatDebug.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { isRecord } from '../../../../../base/common/types.js';
-import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
+import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
 import type { IResourceEditorInput } from '../../../../common/editor.js';
 import { localize } from '../../../../../nls.js';
 
-/** Opens saved Session history, optionally at a durable Thread, Turn or event identity. */
-export const OpenAgentTraceCommandId = 'workbench.action.chat.openAgentDebugPanel';
+export type ChatDebugView = 'overview' | 'logs' | 'flowchart' | 'cache' | 'wirelog';
 
-export type AgentTraceView = 'overview' | 'logs' | 'flowchart' | 'cache' | 'wirelog';
-
-export interface AgentTraceLocation {
+export interface ChatDebugLocation {
 	readonly sessionId: string;
-	readonly viewHint?: AgentTraceView;
+	readonly viewHint?: ChatDebugView;
 	readonly filter?: string;
 	readonly threadId?: string;
 	readonly turnId?: string;
 	readonly eventId?: string;
 }
 
-function validateLocation(value: unknown): AgentTraceLocation {
+function validateLocation(value: unknown): ChatDebugLocation {
 	if (!isRecord(value) || typeof value.sessionId !== 'string' || !value.sessionId.trim() || value.sessionId === 'import') { return invalidLocation(); }
 	for (const key of ['sessionId', 'threadId', 'turnId', 'eventId']) {
 		const field = value[key];
@@ -27,15 +25,24 @@ function validateLocation(value: unknown): AgentTraceLocation {
 	if (value.viewHint !== undefined && (typeof value.viewHint !== 'string' || !['overview', 'logs', 'flowchart', 'cache', 'wirelog'].includes(value.viewHint))) { return invalidLocation(); }
 	if (value.filter !== undefined && (typeof value.filter !== 'string' || value.filter.length > 4096 || /[\u0000-\u001f\u007f]/.test(value.filter))) { return invalidLocation(); }
 	if ((value.turnId !== undefined || value.eventId !== undefined) && value.threadId === undefined) { return invalidLocation(); }
-	return value as unknown as AgentTraceLocation;
+	return value as unknown as ChatDebugLocation;
 }
 
 function invalidLocation(): never {
-	throw new Error(localize('agentTrace.invalidLocation', 'Invalid execution trace location. A Turn or event requires its Thread ID.'));
+	throw new Error(localize('chatDebug.invalidLocation', 'Invalid Agent Debug Logs location. A Turn or event requires its Thread ID.'));
 }
 
-/** Keeps the locator in editor identity so reopening or switching Turns restores the same target. */
-export function createAgentTraceResource(target?: string | AgentTraceLocation): URI {
+export type ChatDebugSessionTarget = string | ChatDebugLocation | URI | { readonly sessionResource: URI; };
+
+/** Both windows accept a catalog resource or an explicit saved location. */
+export function createChatDebugSessionResource(target?: ChatDebugSessionTarget, filter?: string): URI {
+	const resource = target && typeof target === 'object' && 'sessionResource' in target ? target.sessionResource : target;
+	const location = URI.isUri(resource) ? readChatDebugLocation(resource) : typeof resource === 'string' ? { sessionId: resource } : resource;
+	return createChatDebugResource(location && filter !== undefined ? { ...location, filter, viewHint: 'logs' } : location);
+}
+
+/** Live editor links distinguish individual sessions, turns, filters and events. */
+export function createChatDebugResource(target?: string | ChatDebugLocation): URI {
 	if (target === undefined) { return URI.from({ scheme: 'ash-agent-trace', path: '/import' }); }
 	const location = validateLocation(typeof target === 'string' ? { sessionId: target } : target);
 	const query: string[] = [];
@@ -45,7 +52,7 @@ export function createAgentTraceResource(target?: string | AgentTraceLocation): 
 	return URI.from({ scheme: 'ash-agent-trace', path: `/${location.sessionId}`, query: query.join('&') });
 }
 
-export function readAgentTraceLocation(resource: URI): AgentTraceLocation | undefined {
+export function readChatDebugLocation(resource: URI): ChatDebugLocation | undefined {
 	if (resource.scheme !== 'ash-agent-trace' || resource.authority || resource.fragment || !resource.path.startsWith('/')) { return invalidLocation(); }
 	if (resource.path === '/import' && !resource.query) { return undefined; }
 	const fields: Record<string, string> = { sessionId: resource.path.slice(1) };
@@ -63,22 +70,16 @@ export function readAgentTraceLocation(resource: URI): AgentTraceLocation | unde
 }
 
 export const chatDebugEditorId = 'workbench.editor.chatDebug';
-export const ResumeAgentTraceCommandId = 'ash.agentTrace.resume';
-const lastResourceKey = 'agentTrace.lastResource';
 
-export function rememberAgentTraceResource(storage: IStorageService, resource: URI): void {
-	readAgentTraceLocation(resource);
-	storage.store(lastResourceKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+export function createChatDebugInput(resource: URI): IResourceEditorInput {
+	readChatDebugLocation(resource);
+	return { resource, label: chatDebugTitle.value, readOnly: true, showBreadcrumbs: false };
 }
 
-export function readLastAgentTraceResource(storage: IStorageService): URI | undefined {
-	const value = storage.get(lastResourceKey, StorageScope.WORKSPACE);
-	if (value === undefined) { return undefined; }
-	try { const resource = URI.parse(value); readAgentTraceLocation(resource); return resource; }
-	catch { return undefined; }
-}
-
-export function createAgentTraceInput(resource: URI): IResourceEditorInput {
-	readAgentTraceLocation(resource);
-	return { resource, label: localize('chatDebugInputName', 'Agent Debug Logs'), readOnly: true, showBreadcrumbs: false };
-}
+// Restore the viewer without persisting the last inspected conversation or imported content.
+EditorInputSerializers.registerStatic({
+	typeId: chatDebugEditorId,
+	canSerialize: input => input.resource.scheme === 'ash-agent-trace',
+	serialize: () => '',
+	deserialize: () => createChatDebugInput(createChatDebugResource()),
+});

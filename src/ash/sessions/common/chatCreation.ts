@@ -1,5 +1,13 @@
 import type { ResolvedChatContext } from '../../workbench/services/chat/common/chatContextService.js';
-import type { ChatCreationKind } from '../../workbench/services/sessions/common/session.js';
+import { type ChatCreationKind, isChatCreationKind } from '../../workbench/services/sessions/common/session.js';
+
+export const boundArtifactContextName = 'ash.boundArtifact';
+const creationContextPrefix = 'ash.creation.';
+
+/** These persisted instructions still belong to the request when it is replayed. */
+export function isChatArtifactInstruction(name: string): boolean {
+	return name === boundArtifactContextName || (name.startsWith(creationContextPrefix) && isChatCreationKind(name.slice(creationContextPrefix.length)));
+}
 
 const creationInstructions: Record<ChatCreationKind, string> = {
 	docs: 'Create the document requested by the user. Your final reply must be the complete, standalone Markdown document, without an outer code fence. Do not reply with only a file path, a summary of what you created, or a completion notice. Ash converts the final reply into an editable Word document (.docx) when the turn completes.',
@@ -13,5 +21,5 @@ const creationInstructions: Record<ChatCreationKind, string> = {
 
 /** The stable context name survives accepted Turn persistence and history replay. */
 export function getChatCreationContext(kind: ChatCreationKind): ResolvedChatContext {
-	return { name: `ash.creation.${kind}`, content: creationInstructions[kind] };
+	return { name: creationContextPrefix + kind, content: creationInstructions[kind] };
 }

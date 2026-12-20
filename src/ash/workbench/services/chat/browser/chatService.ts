@@ -537,6 +537,9 @@ export class ChatService extends Disposable implements IChatService {
 }
 
 function toContextInput(context: ResolvedChatContext): AgentInput {
+	if (context.localAttachment) {
+		return { type: 'localAttachment', ...context.localAttachment };
+	}
 	if (context.chatReference) {
 		return { type: 'chatReference', name: context.name, ...context.chatReference };
 	}

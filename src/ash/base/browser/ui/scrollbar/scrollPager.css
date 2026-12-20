@@ -1,0 +1,57 @@
+.ash-scrollable-element.ash-scroll-pager {
+	container-type: inline-size;
+	--ash-scrollbar-fade-width: clamp(
+		var(--ash-spacing-size240),
+		9cqi,
+		calc(2 * var(--ash-spacing-size240))
+	);
+	/* Let the controls straddle the content edges. The viewport clips the row. */
+	display: flow-root;
+	overflow: visible;
+}
+
+.ash-scroll-pager > .ash-scrollbar-viewport {
+	position: relative;
+	margin: calc(-1 * var(--ash-spacing-size40))
+		calc(-1 * var(--ash-spacing-size80));
+	overscroll-behavior-x: contain;
+	scroll-padding-inline: var(--ash-scrollbar-fade-width);
+}
+
+.ash-scroll-pager > .ash-scrollbar-viewport > .ash-scrollbar-content {
+	display: flex;
+	gap: var(--ash-scroll-pager-gap, var(--ash-spacing-size80));
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+}
+
+.ash-scroll-pager > .ash-scroll-pager-control {
+	position: absolute;
+	top: var(--ash-scroll-pager-control-top, 50%);
+	z-index: 1;
+	width: var(--ash-spacing-size280);
+	height: var(--ash-spacing-size280);
+	padding: 0;
+	border-radius: var(--ash-cornerRadius-circle);
+	border-color: var(--ash-contrastBorder, var(--ash-border));
+	background-color: var(--ash-editor-background);
+	box-shadow: var(
+		--ash-fade-override,
+		0 var(--ash-spacing-size20) var(--ash-spacing-size80)
+			var(--ash-widget-shadow)
+	);
+}
+
+.ash-scroll-pager > .ash-scroll-pager-control.left {
+	left: 0;
+	translate: -50% -50%;
+}
+
+.ash-scroll-pager > .ash-scroll-pager-control.right {
+	right: 0;
+	translate: 50% -50%;
+}
+
+.ash-scroll-pager:not(.can-scroll-left) > .ash-scroll-pager-control.left,
+.ash-scroll-pager:not(.can-scroll-right) > .ash-scroll-pager-control.right {
+	display: none;
+}

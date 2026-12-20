@@ -110,7 +110,7 @@ const test = base.extend<{ traceModelFixture: TraceModelFixture; }>({
 /** The caption belongs to the evidence artifact, not the product UI. Screenshots
  * document asserted runtime state and never replace the scenario's assertions. */
 async function captureFixtureEvidence(page: Page, testInfo: TestInfo, name: string, state: string, scope: 'page' | 'trace'): Promise<void> {
-	const bounds = scope === 'trace' ? await page.locator('.ash-agent-trace').boundingBox() : null;
+	const bounds = scope === 'trace' ? await page.locator('.ash-chat-debug').boundingBox() : null;
 	await page.evaluate(({ state, bounds }) => {
 		const caption = document.createElement('aside');
 		caption.id = 'ash-trace-fixture-evidence-caption';
@@ -121,7 +121,7 @@ async function captureFixtureEvidence(page: Page, testInfo: TestInfo, name: stri
 	}, { state, bounds });
 	try {
 		const path = testInfo.outputPath(name);
-		if (scope === 'trace') { await page.locator('.ash-agent-trace').screenshot({ path }); }
+		if (scope === 'trace') { await page.locator('.ash-chat-debug').screenshot({ path }); }
 		else { await page.screenshot({ path }); }
 		await testInfo.attach(name, { path, contentType: 'image/png' });
 	} finally { await page.evaluate(() => document.getElementById('ash-trace-fixture-evidence-caption')?.remove()); }
@@ -130,7 +130,7 @@ async function captureFixtureEvidence(page: Page, testInfo: TestInfo, name: stri
 async function selectRecord(viewer: Locator, eventId: string): Promise<void> {
 	const filter = viewer.getByRole('textbox', { name: 'Filter execution events' });
 	await filter.fill(eventId);
-	await viewer.locator(`.ash-agent-trace-event[data-event-id="${eventId}"]`).click();
+	await viewer.locator(`.ash-chat-debug-event[data-event-id="${eventId}"]`).click();
 	await filter.fill('');
 }
 
@@ -140,7 +140,7 @@ function completedItem(events: readonly AgentTraceEvent[], type: string, callId:
 	return record!;
 }
 
-test('Execution Trace follows a controlled model through real tools, parallel children, returns and offline reopening', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, traceModelFixture }, testInfo) => {
+test('Agent Debug Logs follows a controlled model through real tools, parallel children, returns and offline reopening', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, traceModelFixture }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const connection = await connectTraceAppServer(application, page, testWorkspace.directory);
 	const { client } = connection;
@@ -154,8 +154,8 @@ test('Execution Trace follows a controlled model through real tools, parallel ch
 		const thread = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId });
 		await client.request(APP_SERVER_METHODS['session/request'], { commandId: 'fixture-start', sessionId, request: { type: 'startTurn', threadId, expectedSequence: thread.thread.sequence, input: [{ type: 'text', text: 'trace-fixture-parent-task: run the controlled demonstration.' }], model: { provider: 'custom-trace-fixture', model: 'gpt-6.1-sol' }, approvalMode: 'bypassPermissions', toolMode: 'direct' } });
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Trace controlled execution' }).click();
-		await new QuickAccess(page).runCommand('sessions.trace.open');
-		const viewer = page.locator('.ash-agent-trace');
+		await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanelForSession');
+		const viewer = page.locator('.ash-chat-debug');
 		await expect(viewer.getByRole('status')).toContainText('Live');
 		await expect.poll(async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread.turns.at(-1)?.status).toBe('completed');
 		const durable = parseAgentTrace((await client.request(APP_SERVER_METHODS['session/trace/read'], { sessionId, after: {}, limit: 500 })).trace);
@@ -187,42 +187,42 @@ test('Execution Trace follows a controlled model through real tools, parallel ch
 		await expect(viewer.getByRole('dialog', { name: 'Find and replace', exact: true })).toBeHidden();
 		await viewer.getByRole('tab', { name: 'Relations', exact: true }).click();
 		if (target.kind === 'browser') {
-			await expect(viewer.locator('.ash-agent-trace-relation').filter({ hasText: 'Result present in model input' }).filter({ hasText: 'fixture-shell' })).toHaveCount(1);
+			await expect(viewer.locator('.ash-chat-debug-relation').filter({ hasText: 'Result present in model input' }).filter({ hasText: 'fixture-shell' })).toHaveCount(1);
 			await workbench.setAppearance(application, 'dark', page);
 			await expect(page.locator('#app')).toHaveAttribute('data-color-theme', 'ash-dark');
 			await captureFixtureEvidence(page, testInfo, 'ash-dark-wide.png', 'Next model input contains the saved shell result; outgoing call continues to wait_agent', 'page');
 		}
-		await viewer.locator('.ash-agent-trace-relation').filter({ hasText: 'Result present in model input' }).filter({ hasText: 'fixture-shell' }).click();
-		await expect(viewer.getByRole('treeitem', { selected: true }).locator('.ash-agent-trace-event')).toHaveAttribute('data-event-id', result.eventId);
+		await viewer.locator('.ash-chat-debug-relation').filter({ hasText: 'Result present in model input' }).filter({ hasText: 'fixture-shell' }).click();
+		await expect(viewer.getByRole('treeitem', { selected: true }).locator('.ash-chat-debug-event')).toHaveAttribute('data-event-id', result.eventId);
 		await selectRecord(viewer, attempts[0].eventId);
 		await viewer.getByRole('tab', { name: 'Relations', exact: true }).click();
-		await viewer.locator('.ash-agent-trace-relation').filter({ hasText: 'Model requested tool' }).filter({ hasText: 'shell-command' }).click();
-		await expect(viewer.getByRole('treeitem', { selected: true }).locator('.ash-agent-trace-event')).toHaveAttribute('data-event-id', shell.eventId);
+		await viewer.locator('.ash-chat-debug-relation').filter({ hasText: 'Model requested tool' }).filter({ hasText: 'shell-command' }).click();
+		await expect(viewer.getByRole('treeitem', { selected: true }).locator('.ash-chat-debug-event')).toHaveAttribute('data-event-id', shell.eventId);
 		const returned = events.find(record => record.event.type === 'delegationResultReceived')!;
 		await selectRecord(viewer, returned.eventId);
 		await viewer.getByRole('tab', { name: 'Overview', exact: true }).click();
 		await expect(viewer.getByRole('tabpanel')).toContainText('trace-fixture-child-result');
 		await viewer.getByRole('tab', { name: 'Relations', exact: true }).click();
-		await viewer.locator('.ash-agent-trace-relation').filter({ hasText: 'Child result returned' }).click();
-		await expect(viewer.getByRole('treeitem', { selected: true }).locator('.ash-agent-trace-event')).toHaveAttribute('data-thread-id', String((returned.event.result as Record<string, unknown>).childThreadId));
+		await viewer.locator('.ash-chat-debug-relation').filter({ hasText: 'Child result returned' }).click();
+		await expect(viewer.getByRole('treeitem', { selected: true }).locator('.ash-chat-debug-event')).toHaveAttribute('data-thread-id', String((returned.event.result as Record<string, unknown>).childThreadId));
 		await viewer.getByRole('tab', { name: 'Raw record', exact: true }).click();
 		await expect(viewer.getByRole('tabpanel')).toContainText('delegationResultProduced');
 		const satisfied = events.find(record => record.event.type === 'agentJoinSatisfied')!;
 		await selectRecord(viewer, satisfied.eventId);
 		await viewer.getByRole('tab', { name: 'Relations', exact: true }).click();
-		await expect(viewer.locator('.ash-agent-trace-relation').filter({ hasText: 'Join satisfied' })).toHaveCount(3);
+		await expect(viewer.locator('.ash-chat-debug-relation').filter({ hasText: 'Join satisfied' })).toHaveCount(3);
 		if (target.kind === 'browser') {
 			await workbench.setAppearance(application, 'light', page);
 			await expect(page.locator('#app')).toHaveAttribute('data-color-theme', 'ash-light');
 			await captureFixtureEvidence(page, testInfo, 'ash-light-narrow.png', 'Saved join request and two returned child results satisfy the same parent join', 'trace');
 			await workbench.setAppearance(application, 'dark', page);
 		}
-		await page.getByRole('button', { name: 'Close Execution Trace', exact: true }).click();
-		await new QuickAccess(page).runCommand('sessions.trace.open');
+		await new QuickAccess(page).runCommand('workbench.action.closeActiveEditor');
+		await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanelForSession');
 		await expect(viewer.getByRole('status')).toContainText('Live');
 		await selectRecord(viewer, returned.eventId);
 		await viewer.getByRole('tab', { name: 'Relations', exact: true }).click();
-		await expect(viewer.locator('.ash-agent-trace-relation').filter({ hasText: 'Child result returned' })).toHaveCount(1);
+		await expect(viewer.locator('.ash-chat-debug-relation').filter({ hasText: 'Child result returned' })).toHaveCount(1);
 		let exportedPath: string;
 		const menu = new Menus(page);
 		if ('windows' in application) {
@@ -245,7 +245,7 @@ test('Execution Trace follows a controlled model through real tools, parallel ch
 		await expect(viewer.getByRole('status')).toHaveText('Imported · controlled-model.trace.json');
 		await selectRecord(viewer, returned.eventId);
 		await viewer.getByRole('tab', { name: 'Relations', exact: true }).click();
-		await expect(viewer.locator('.ash-agent-trace-relation').filter({ hasText: 'Child result returned' })).toHaveCount(1);
+		await expect(viewer.locator('.ash-chat-debug-relation').filter({ hasText: 'Child result returned' })).toHaveCount(1);
 		const boundary = JSON.stringify({ fixture: 'local HTTP Responses provider; no paid account', threadCount: durable.threads.length, parentAttempts: attempts.length, childAttempts: 2, shellToolCall: 'fixture-shell', childReturns: 2, joinSatisfied: true, savedPayloads: 15 });
 		await writeFile(testInfo.outputPath('controlled-model-boundary.json'), boundary + '\n');
 		await testInfo.attach('controlled-model-boundary', { path: testInfo.outputPath('controlled-model-boundary.json'), contentType: 'application/json' });
@@ -324,7 +324,7 @@ test('Chat widget routes a real provider usage limit to the model picker', { tag
 	} finally { await connection.close(); }
 });
 
-test('Execution Trace retains real model failure and cancellation during concurrent Threads and reopening', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, traceModelFixture }) => {
+test('Agent Debug Logs retains real model failure and cancellation during concurrent Threads and reopening', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, traceModelFixture }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const connection = await connectTraceAppServer(application, page, testWorkspace.directory);
 	const { client } = connection;
@@ -343,8 +343,8 @@ test('Execution Trace retains real model failure and cancellation during concurr
 		await expect.poll(() => traceModelFixture.held.length).toBe(1);
 		const failureThread = await start('failure');
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Trace interrupted execution' }).click();
-		await new QuickAccess(page).runCommand('sessions.trace.open');
-		const viewer = page.locator('.ash-agent-trace');
+		await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanelForSession');
+		const viewer = page.locator('.ash-chat-debug');
 		const running = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId: cancelThread });
 		await client.request(APP_SERVER_METHODS['session/request'], { commandId: 'fixture-interrupt', sessionId, request: { type: 'interruptTurn', threadId: cancelThread, turnId: running.thread.turns.at(-1)!.turnId, expectedSequence: running.thread.sequence } });
 		await expect.poll(async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId: cancelThread })).thread.turns.at(-1)?.status).toBe('interrupted');
@@ -358,14 +358,14 @@ test('Execution Trace retains real model failure and cancellation during concurr
 		await viewer.getByRole('tab', { name: 'Overview', exact: true }).click();
 		await expect(viewer.getByRole('tabpanel')).toContainText('model request was invalid');
 		await viewer.getByRole('button', { name: 'Errors only', exact: true }).click();
-		await expect(viewer.locator(`.ash-agent-trace-event[data-event-id="${failed.eventId}"]`)).toBeVisible();
-		await expect(viewer.locator(`.ash-agent-trace-event[data-event-id="${cancelled.eventId}"]`)).toHaveCount(0);
+		await expect(viewer.locator(`.ash-chat-debug-event[data-event-id="${failed.eventId}"]`)).toBeVisible();
+		await expect(viewer.locator(`.ash-chat-debug-event[data-event-id="${cancelled.eventId}"]`)).toHaveCount(0);
 		await viewer.getByRole('button', { name: 'Errors only', exact: true }).click();
 		await selectRecord(viewer, cancelled.eventId);
 		await viewer.getByRole('tab', { name: 'Raw record', exact: true }).click();
 		await expect(viewer.getByRole('tabpanel')).toContainText('modelAttemptCancelled');
-		await page.getByRole('button', { name: 'Close Execution Trace', exact: true }).click();
-		await new QuickAccess(page).runCommand('sessions.trace.open');
+		await new QuickAccess(page).runCommand('workbench.action.closeActiveEditor');
+		await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanelForSession');
 		await selectRecord(viewer, cancelled.eventId);
 		await viewer.getByRole('tab', { name: 'Raw record', exact: true }).click();
 		await expect(viewer.getByRole('tabpanel')).toContainText('modelAttemptCancelled');
@@ -373,7 +373,7 @@ test('Execution Trace retains real model failure and cancellation during concurr
 });
 
 for (const outcome of ['continued', 'denied', 'failed', 'cancelled'] as const) {
-	test(`Hook outcomes reach Chat and Execution Trace through real scripts and survive reopening (${outcome})`, { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }, testInfo) => {
+	test(`Hook outcomes reach Chat and Agent Debug Logs through real scripts and survive reopening (${outcome})`, { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }, testInfo) => {
 		test.setTimeout(180_000);
 		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		let connection: Awaited<ReturnType<typeof connectTraceAppServer>> | undefined = await connectTraceAppServer(application, page, testWorkspace.directory);
@@ -458,8 +458,8 @@ for (const outcome of ['continued', 'denied', 'failed', 'cancelled'] as const) {
 			}
 			await testInfo.attach('hook-completed.png', { body: await page.screenshot(), contentType: 'image/png' });
 			await testInfo.attach('hook-identities.json', { body: JSON.stringify({ running: runningEntry, completed: completedEntry }, null, 2), contentType: 'application/json' });
-			await new QuickAccess(page).runCommand('sessions.trace.open');
-			const viewer = page.locator('.ash-agent-trace');
+			await new QuickAccess(page).runCommand('workbench.action.chat.openAgentDebugPanelForSession');
+			const viewer = page.locator('.ash-chat-debug');
 			const capture = parseAgentTrace((await client.request(APP_SERVER_METHODS['session/trace/read'], { sessionId, after: {}, limit: 500 })).trace);
 			const events = capture.threads.find(thread => thread.threadId === threadId)!.events;
 			completedItem(events, 'toolCall', 'fixture-hook-tool');
@@ -472,7 +472,7 @@ for (const outcome of ['continued', 'denied', 'failed', 'cancelled'] as const) {
 			await expect(viewer.getByRole('tabpanel')).toContainText(turn.turnId);
 			await viewer.getByRole('tab', { name: 'Raw record', exact: true }).click();
 			await expect(viewer.getByRole('tabpanel')).toContainText(type);
-			await page.getByRole('button', { name: 'Close Execution Trace', exact: true }).click();
+			await new QuickAccess(page).runCommand('workbench.action.closeActiveEditor');
 			await original?.dispose();
 			await connection.close();
 			connection = undefined;

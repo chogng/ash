@@ -23,48 +23,22 @@
 		var(--ash-widget-shadow);
 }
 
-/* Continue the fixed chat header over the leading edge of the scrolling transcript. */
+.ash-chat-transcript-viewport {
+	--ash-fade-surface: var(
+		--ash-chat-transcript-surface,
+		var(--ash-editor-background)
+	);
+}
+
+/* Continue the fixed header over the transcript, and fade into the composer only while reading history. */
 .ash-chat-transcript-viewport::before {
 	content: "";
-	position: absolute;
-	inset: 0 0 auto;
 	block-size: var(--ash-chat-transcript-overlap, 0px);
-	z-index: 1;
-	pointer-events: none;
-	background: linear-gradient(
-		to bottom,
-		var(--ash-chat-transcript-surface, var(--ash-editor-background)),
-		transparent
-	);
 }
 
-:where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-	.ash-chat-transcript-viewport::before,
-:where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-	.ash-chat-transcript-viewport::after {
-	display: none;
-}
-
-@media (forced-colors: active) {
-	.ash-chat-transcript-viewport::before,
-	.ash-chat-transcript-viewport::after {
-		display: none;
-	}
-}
-
-/* The extended transcript ends at the input field, below the status and action rows. */
 .ash-chat-transcript-has-more-below::after {
 	content: "";
-	position: absolute;
-	inset: auto 0 0;
 	block-size: var(--ash-spacing-size160);
-	z-index: 1;
-	pointer-events: none;
-	background: linear-gradient(
-		to bottom,
-		transparent,
-		var(--ash-chat-transcript-surface, var(--ash-editor-background))
-	);
 }
 
 .ash-chat-transcript-viewport > .ash-scrollbar-viewport {

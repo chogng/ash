@@ -1,4 +1,5 @@
 export const OPEN_ASH_WINDOW_COMMAND_ID = 'agents.openAshWindow';
+export const CUSTOMIZE_SIDEBAR_COMMAND_ID = 'sessions.customizeSidebar';
 
 export const OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID = 'sessions.openKeyboardShortcuts';
 export const OPEN_SESSION_FILE_COMMAND_ID = 'workbench.action.agentSessions.openFileInEmptyEditor';

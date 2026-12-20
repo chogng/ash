@@ -208,6 +208,184 @@ fn local_tool_suite<B: SandboxBackend>(path: &std::path::Path, backend: B) -> Lo
 }
 
 #[test]
+fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
+    use ash_protocol::LocalAttachmentKind;
+    use ash_protocol::UserInput;
+    use std::path::Path;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let picked = outside.path().join("selected file.txt");
+    let other = outside.path().join("other.txt");
+    let folder = outside.path().join("shared");
+    let child = folder.join("nested/notes.txt");
+    fs::create_dir_all(child.parent().unwrap()).unwrap();
+    for path in [&picked, &other, &child] {
+        fs::write(path, "local text").unwrap();
+    }
+    let uri = |path: &Path| url::Url::from_file_path(path).unwrap().to_string();
+    let threads = Arc::new(ash_core::ThreadController::with_store(Arc::new(
+        ash_core::InMemoryThreadStore::default(),
+    )));
+    let session = SessionId::new("attachment-session").unwrap();
+    let thread = ThreadId::new("attachment-thread").unwrap();
+    let peer = ThreadId::new("peer-thread").unwrap();
+    let start = |target: &ThreadId, id: &str, input| {
+        threads
+            .start_turn(
+                target,
+                ash_core::StartTurnRequest {
+                    context_policy: Default::default(),
+                    advisor: None,
+                    kind: ash_protocol::TurnKind::Coding,
+                    instructions: ash_prompts::AGENT_INSTRUCTIONS.freeze(),
+                    command_id: ash_protocol::CommandId::new(id).unwrap(),
+                    expected_sequence: core_api::SequenceExpectation::Any,
+                    model: None,
+                    reasoning_effort: None,
+                    policy_revision: "test-policy".into(),
+                    approval_mode: ash_protocol::ApprovalMode::Manual,
+                    tool_mode: ash_protocol::ToolMode::Direct,
+                    tool_profile: None,
+                    activated_skills: Vec::new(),
+                    input,
+                },
+            )
+            .unwrap()
+            .turn_id
+    };
+    for target in [&thread, &peer] {
+        threads
+            .create_thread(ash_core::CreateThreadRequest {
+                execution_target: None,
+                agent_id: ash_protocol::AgentId::new("attachment-agent").unwrap(),
+                origin: Default::default(),
+                agent: None,
+                session_id: session.clone(),
+                thread_id: target.clone(),
+                title: "inspect attachments".into(),
+            })
+            .unwrap();
+    }
+    let config = super::super::LocalToolConfig::default();
+    let mut suite = text_edit_suite(workspace.path());
+    suite.permission_requests = Some(super::super::permission_requests::PermissionRequests {
+        threads: threads.clone(),
+        grants: suite.dir_grants.clone(),
+        authorization: suite.authorization.clone(),
+        profile: config.sandbox_configuration().unwrap().0,
+        requirements: config.requirements.unwrap().values,
+        enabled: false,
+        revision: ActionPolicyRevision::new("test-policy-v1"),
+    });
+    let resolve = |path: &Path, permission| {
+        suite.resolve(
+            path.to_str().unwrap(),
+            false,
+            Some(&session),
+            Some(&thread),
+            permission,
+        )
+    };
+    let file = crate::local_attachments::input(uri(&picked), LocalAttachmentKind::File).unwrap();
+    let directory =
+        crate::local_attachments::input(uri(&folder), LocalAttachmentKind::Directory).unwrap();
+    assert!(
+        crate::local_attachments::input(uri(&picked), LocalAttachmentKind::Directory).is_none()
+    );
+    assert!(
+        crate::local_attachments::input("https://example.org/a".into(), LocalAttachmentKind::File)
+            .is_none()
+    );
+    assert!(resolve(&picked, Permission::ReadFiles).is_err());
+
+    let turn = start(
+        &thread,
+        "select",
+        vec![
+            file,
+            directory,
+            UserInput::Context {
+                name: "other.txt".into(),
+                content: format!("File: {}", uri(&other)),
+                source_url: None,
+                local_attachment: None,
+            },
+        ],
+    );
+    let granted = resolve(&picked, Permission::ReadFiles).unwrap();
+    assert!(
+        !granted
+            .authorization
+            .path_policy()
+            .allows(Path::new("other.txt"), ash_file_access::PathOperation::Read)
+    );
+    assert!(resolve(&other, Permission::ReadFiles).is_err());
+    assert!(resolve(outside.path(), Permission::BrowseFiles).is_err());
+    assert!(resolve(&picked, Permission::WriteFiles).is_err());
+    assert!(resolve(&folder, Permission::ExecuteCommands).is_err());
+    assert!(resolve(&folder, Permission::SearchFiles).is_ok());
+    assert!(resolve(&folder, Permission::BrowseFiles).is_ok());
+    assert!(resolve(&child, Permission::ReadFiles).is_ok());
+    assert!(resolve(&child, Permission::WriteFiles).is_err());
+    assert!(resolve(&folder.join("../other.txt"), Permission::ReadFiles).is_err());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&other, folder.join("escape")).unwrap();
+        assert!(resolve(&folder.join("escape"), Permission::ReadFiles).is_err());
+    }
+    threads
+        .complete_turn(&thread, &turn, "done".into())
+        .unwrap();
+    let follow_up = || {
+        vec![UserInput::Text {
+            text: "read the file again".into(),
+        }]
+    };
+    start(&thread, "follow-up", follow_up());
+    start(&peer, "peer", follow_up());
+    assert!(resolve(&picked, Permission::ReadFiles).is_ok());
+    assert!(
+        suite
+            .resolve(
+                &uri(&child),
+                false,
+                Some(&session),
+                Some(&thread),
+                Permission::ReadFiles
+            )
+            .is_ok()
+    );
+    assert!(
+        suite
+            .resolve(
+                &uri(&child),
+                false,
+                Some(&session),
+                Some(&peer),
+                Permission::ReadFiles
+            )
+            .is_err()
+    );
+    let mut rewound = threads.read_thread(&thread).unwrap();
+    rewound.items.retain(|item| {
+        !matches!(item, ash_protocol::ThreadItem::UserContext { name, .. } if name == "selected file.txt")
+    });
+    assert!(
+        crate::local_attachments::authorize(&rewound, &picked, Permission::ReadFiles).is_none()
+    );
+    assert!(crate::local_attachments::authorize(&rewound, &child, Permission::ReadFiles).is_some());
+    rewound.items.retain(|item| item.turn_id() != &turn);
+    assert!(crate::local_attachments::authorize(&rewound, &child, Permission::ReadFiles).is_none());
+    #[cfg(unix)]
+    {
+        fs::rename(&folder, outside.path().join("original")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), &folder).unwrap();
+        assert!(resolve(&folder.join("other.txt"), Permission::ReadFiles).is_err());
+    }
+}
+
+#[test]
 fn relative_paths_do_not_move_to_an_extra_root_when_cwd_lacks_permission() {
     let cwd = tempfile::tempdir().unwrap();
     let extra = tempfile::tempdir().unwrap();

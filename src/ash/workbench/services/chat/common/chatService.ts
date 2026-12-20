@@ -162,7 +162,7 @@ export function getContextInputBudget(usage: ChatContextUsage): number | undefin
 	return budget !== undefined && budget > 0 ? budget : undefined;
 }
 
-/** User-facing Hook feedback; process evidence remains in Execution trace. */
+/** User-facing Hook feedback; process evidence remains in Agent Debug Logs. */
 export interface IChatHookPart {
 	readonly kind: 'hook';
 	/** The owning transcript's typed run, including status and Turn/tool identity. */

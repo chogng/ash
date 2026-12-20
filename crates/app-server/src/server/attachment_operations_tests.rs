@@ -232,3 +232,44 @@ fn call(server: &AppServer, connection: &mut super::ConnectionState, mut request
     request["id"] = json!(NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     crate::tests::call(server, connection, request)
 }
+
+#[test]
+fn local_attachments_require_the_desktop_host_even_on_queue_and_steering_routes() {
+    let server = crate::tests::server();
+    let attachment =
+        json!({"type":"localAttachment","uri":"file:///external/note.txt","kind":"file"});
+    let mut client = server.connection();
+    crate::tests::initialize(&server, &mut client);
+    for (method, params) in [
+        (
+            "session/request",
+            json!({
+                "commandId":"desktop-only","sessionId":"untrusted",
+                "request":{"type":"startTurn","threadId":"target","expectedSequence":1,"input":[attachment]}
+            }),
+        ),
+        (
+            "session/request",
+            json!({
+                "commandId":"desktop-steer","sessionId":"untrusted",
+                "request":{"type":"steerTurn","threadId":"target","turnId":"active","expectedSequence":1,"input":[attachment]}
+            }),
+        ),
+        (
+            "queue/enqueue",
+            json!({
+                "commandId":"desktop-queue","sessionId":"untrusted","threadId":"target","input":[attachment]
+            }),
+        ),
+    ] {
+        let reply = call(
+            &server,
+            &mut client,
+            json!({"jsonrpc":"2.0","method":method,"params":params}),
+        );
+        assert_eq!(
+            reply["error"]["message"], "PermissionRequired",
+            "{method}: {reply}"
+        );
+    }
+}

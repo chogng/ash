@@ -1,13 +1,38 @@
 .ash-chat-generated-image-result {
+	--ash-scroll-pager-gap: var(--ash-spacing-size120);
 	min-width: 0;
+	padding-inline: var(--ash-spacing-size80);
 }
 
-.ash-chat-generated-image-result > .ash-chat-media-attachments {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--ash-spacing-size120);
+.ash-chat-generated-image-result.multiple {
+	padding-inline: var(--ash-spacing-size160);
+}
+
+/* Keep each result's attachment lifetime while paging individual images. */
+.ash-chat-generated-image-result .ash-chat-media-attachments {
+	display: contents;
 }
 
 .ash-chat-generated-image-result .ash-chat-media {
-	max-width: 100%;
+	flex: none;
+	max-inline-size: 100cqi;
+}
+
+/* A complete image and its actions fit between the controls on narrow panes. */
+.ash-chat-generated-image-result.multiple .ash-chat-media {
+	max-inline-size: calc(100cqi - 2 * var(--ash-scrollbar-fade-width));
+}
+
+/* Keep the action row below its own preview even when the image is clickable. */
+.ash-chat-generated-image-result .ash-chat-media-preview-trigger:not([hidden]) {
+	display: block;
+	border-radius: var(--ash-cornerRadius-medium);
+	outline-offset: var(--ash-spacing-size20);
+}
+
+.ash-chat-generated-image-result
+	.ash-chat-media
+	> button:not(.ash-chat-media-preview-trigger) {
+	margin-block-start: var(--ash-spacing-size60);
+	margin-inline-end: var(--ash-spacing-size40);
 }

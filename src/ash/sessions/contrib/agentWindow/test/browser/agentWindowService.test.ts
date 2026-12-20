@@ -702,6 +702,21 @@ suite('AgentWindowService lifecycle and focus', () => {
 		});
 	}
 
+	for (const previous of ['sessions.open.trace', 'ash.chatDebug.resume']) {
+		test(`restores ${previous} via the Agent Debug Logs home command without an alias`, async () => {
+			using fixture = new EntryFixture();
+			const command = 'workbench.action.chat.openAgentDebugPanel';
+			fixture.storage.store('sessions.layout.activeEntry', previous, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+			using entry = CommandsRegistry.register(command, (_accessor, source) => {
+				assert.equal(source, 'restore');
+				return fixture.service.openEntry({ ...chatEntry, id: 'trace', content: 'editor', restoreCommand: command }, undefined, { source });
+			});
+			await fixture.service.restore();
+			assert.equal(fixture.storage.get('sessions.layout.activeEntry', StorageScope.WORKSPACE), command);
+			assert.equal(CommandsRegistry.hasCommand(previous), false);
+		});
+	}
+
 	test('restores an available saved entry without replacing it with Chat', async () => {
 		using fixture = new EntryFixture();
 		const command = 'test.sessions.restoreEntry';

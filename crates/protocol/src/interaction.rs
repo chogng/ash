@@ -46,4 +46,6 @@ pub use turn_interaction::InteractionDeadline;
 pub use turn_interaction::PendingInteraction;
 pub use turn_interaction::TurnInteraction;
 pub use user_input::CommandInterpretation;
+pub use user_input::LocalAttachment;
+pub use user_input::LocalAttachmentKind;
 pub use user_input::UserInput;

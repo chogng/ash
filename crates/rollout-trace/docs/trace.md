@@ -2,11 +2,11 @@
 
 Trace 是内置、可选的诊断能力：共享运行时继续拥有业务事实，Rust 组件按需采集和读取证据，TypeScript 工作台按需呈现，评测工具独立运行。后续根据实际 SDK 需求和收益决定哪些分析或界面适合发布为扩展。
 
-已实现后端采集、真实调用与账目关联、Chat Debug 按需加载，以及独立的评测审阅与实验比较。使用方式见 [Agent Debug Logs](../../../docs/chat-session-inspector.md#agent-debug-logs)、[配置](../../../docs/config.md#执行轨迹记录)、[rollout-trace](../README.md) 和[任务评测](../../../test/agent-eval/README.md)。未完成与未验证的范围集中在[第 9 节](#9-未完成与未验证的范围)，设计原因见 [提示词设计依据](../../prompts/docs/prompt-design.md#trace-的可选性和扩展边界)。
+已实现后端采集、真实调用与账目关联、Chat Debug 按需加载，以及独立的评测审阅与实验比较。使用方式见 [Agent Debug Logs](../../../docs/chat-session-inspector.md#agent-debug-logs)、[配置](../../../docs/config.md#agent-调试日志的详细记录)、[rollout-trace](../README.md) 和[任务评测](../../../test/agent-eval/README.md)。未完成与未验证的范围集中在[第 9 节](#9-未完成与未验证的范围)，设计原因见 [提示词设计依据](../../prompts/docs/prompt-design.md#trace-的可选性和扩展边界)。
 
 本文记录已实现的边界、设计依据与后续验收。具体契约以对应 owner 的源码为准；标明后续的能力不作为已可调用的 API。
 
-`rollout-trace` 拥有后端诊断采集与派生读取；Chat Debug 拥有前端 Agent Debug Logs，IDE 与 Agents Window 复用同一个编辑器；`agent-eval` 独立执行任务、验收成果并比较 harness 改动。OTel Trace viewer 保留在独立的 `contrib/trace`，用于性能 span。概览由 `rollout-trace` 根据已提交的模型账目归约，随原有 `session/trace/read` 返回，不增加服务或第二份账目。
+`rollout-trace` 拥有后端诊断采集与派生读取；`chatDebug` 模块提供前端 Agent 调试日志（Agent Debug Logs），IDE 与 Agents Window 复用同一个编辑器；`agent-eval` 独立执行任务、验收成果并比较 harness 改动。OTel Trace viewer 保留在独立的 `contrib/trace`，用于性能 span。概览由 `rollout-trace` 根据已提交的模型账目归约，随原有 `session/trace/read` 返回，不增加服务或第二份账目。
 
 概览绑定 Thread 游标及事件数量，只在与已加载捕获记录匹配时展示。按 Thread、Turn 和调用 ID 去重；相同账目只计一次，冲突身份排除并标明。输入、输出及缓存输入分别标明上报覆盖率；输入与输出总量仅统计同时上报两项的调用，不额外累加缓存或 reasoning。缺失上报保持未知，真实零值保留为零。数值使用十进制字符串，避免 JSON 客户端的大整数精度损失。失败 attempt 或未提交账目可能仍有未知用量，不能将账目小计解释为所有执行的完整用量。
 
@@ -18,7 +18,7 @@ Trace 是内置、可选的诊断能力：共享运行时继续拥有业务事�
 
 ## 1. 先明确“可选”的范围
 
-普通用户不必打开 Chat Debug，也不应因为页面被打包就启动详细采集、请求正文复制或持续查询。但运行时已有的历史、终态、授权、取消、续接和必要计量服务于产品本身，不能随诊断采集的停用一起移除。
+普通用户不必打开 Agent 调试日志，也不应因为页面被打包就启动详细采集、请求正文复制或持续查询。但运行时已有的历史、终态、授权、取消、续接和必要计量服务于产品本身，不能随诊断采集的停用一起移除。
 
 | 部分           | 当前或目标 owner                                        | 可选性与边界                                                                   |
 | -------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -58,7 +58,7 @@ Rust 内部贡献接口也不是可下载 Rust 动态库或稳定插件 ABI。�
 | 模型边界有真实语义证据                                       | [DiagnosticStream](../../core/src/diagnostic_model.rs)、[ModelStreamSink](../../core-api/src/model.rs)                                                                                                | 复用 prepared-request 和真实流事件边界，保留取消前输出；不让界面事后猜测输入         |
 | 详细记录关闭时模型正文不会由 start_attempt 序列化            | [Recorder](../src/recorder.rs)                                                                                                                                                                        | 保留快速关闭路径；另外检查 Hook 调用方等是否已在开关前构造 JSON 或复制正文           |
 | 启用时同步序列化、写文件和更新 manifest                      | 同一 Recorder 的 payload、append_event 和终态路径                                                                                                                                                     | 存储故障不会直接改写成功结果，但慢盘仍可能增加延迟；需要有界后台处理和实测           |
-| 采集配置归 profile runtime，修改需重启 App Server            | [配置契约](../../../docs/config.md#执行轨迹记录)、[组合入口](../../app-server/src/local.rs)                                                                                                           | 第一阶段保留生效时机，两个窗口共享实际状态；热切换不能由某个窗口单独实现             |
+| 采集配置归 profile runtime，修改需重启 App Server            | [配置契约](../../../docs/config.md#agent-调试日志的详细记录)、[组合入口](../../app-server/src/local.rs)                                                                                               | 第一阶段保留生效时机，两个窗口共享实际状态；热切换不能由某个窗口单独实现             |
 | 视图已有正文按需读取和关闭释放，代码注册仍在启动入口         | [Chat Debug action](../../../src/ash/workbench/contrib/chat/browser/actions/chatOpenAgentDebugPanelAction.ts)、[编辑器](../../../src/ash/workbench/contrib/chat/browser/chatDebug/chatDebugEditor.ts) | 运行中按需读取和模块按需加载是两件事；保留现有释放行为，再减少启动加载和默认导航占用 |
 | 任务评测已有独立 verifier、重复运行和证据覆盖                | [runner](../../../scripts/agent_eval.py)、[分析层](../../../scripts/agent_eval_trace.py)                                                                                                              | 在此基础上补实验条件和评分，不替换真实 Ash loop                                      |
 
@@ -150,13 +150,13 @@ Thread sequence、诊断 sequence 和 OTel span 身份各自保留语义。关�
 
 ## 7. TypeScript 界面与未来扩展 API
 
-Chat Debug 位于 `workbench/contrib/chat/browser/chatDebug`，复用编辑器、虚拟树、正文和关系页面。默认不占据常驻侧栏；显式打开时加载实现和样式，关闭后释放读取与订阅。
+Agent 调试日志的查看器位于 `workbench/contrib/chat/browser/chatDebug`，复用编辑器、虚拟树、正文和关系页面。默认不占据常驻侧栏；显式打开时加载实现和样式，关闭后释放读取与订阅。
 
 证据读取与显式传输采集契约为 Chat contribution 的 `IChatDebugService`，由 `AppServerChatDebugService` 借用既有 `IAgentThreadService`；底层沿用同一连接和订阅 owner，不建立执行状态副本。
 
 调试首页通过同一适配器读取 `IAgentSessionService` 的会话目录，仅缓存 URI 与标题用于展示，并通过编辑器服务打开所选会话。目录读取失败可显式重试；迟到的旧目录不能覆盖新结果。Overview 使用后端概览；Logs 保留执行树与按需正文；Flow Chart 只投影已保存关系，过滤与 Logs 共享，节点可定位回原事件；Cache Explorer 在同一 Thread、同一请求边界内比较相邻的已保存语义请求，导入捕获缺失的正文不会读取在线 Session。请求差异不证明提供方缓存未命中。Wire Log 通过 `diagnostics/wireLog/start`、`read`、`stop` 读取独立的后端连接级采集，语义模型请求不会冒充协议帧。采集默认关闭，显式开始后记录 renderer 与 App Server 的原始 JSONL 帧（不含换行符），覆盖 managed gateway 路由后的响应、通知和反向请求；输入在路由前观测，输出在成功写入后观测，序号表示观测顺序，不是跨线程因果顺序。它包含该连接所有会话；会话仅用于前端选择 provider 连接，不过滤或改写正文。后端按方向和 JSON-RPC ID 配对响应，采集外的关联保持未知。每连接最多一份原始正文总计 2 MiB / 2000 帧的内存采集，单帧保留最多 64 KiB UTF-8 前缀；分页最多 100 帧 / 256 KiB，截断和淘汰计数随结果返回。控制采集的请求及响应不记录。停止确认后不再追加，已停止的采集仍可读取；新采集替换旧采集，连接关闭释放全部内容，隐藏或关闭界面会停止采集。前端只保存可替换的展示快照，导入/导出 rollout trace 不混入此连接级数据。
 
-会话定位 URI 可以保留 `viewHint`（Overview、Logs、Flow Chart、Cache、Wire Log）与文本 `filter`，恢复打开时仍指向同一视图。Overview 的当前会话标题、状态、执行位置和时间由现有 Session 服务读取，与捕获中的历史指标分开呈现；返回 Chat 通过原有会话导航服务完成。Logs 的树形与列表视图共用事件身份、过滤和选区，支持展开、折叠与复制已保存记录。Cache 可按需调用共享只读 Diff 编辑器，差异计算和文本模型随视图隐藏释放，不会写回原始请求，也不会将文本差异解释成缓存未命中。
+会话定位 URI 可以保留 `viewHint`（Overview、Logs、Flow Chart、Cache、Wire Log）与文本 `filter`。打开链接可定位目标视图，窗口恢复时显示日志首页。Overview 的当前会话标题、状态、执行位置和时间由现有 Session 服务读取，与捕获中的历史指标分开呈现；返回 Chat 通过原有会话导航服务完成。Logs 的树形与列表视图共用事件身份、过滤和选区，支持展开、折叠与复制已保存记录。Cache 可按需调用共享只读 Diff 编辑器，差异计算和文本模型随视图隐藏释放，不会写回原始请求，也不会将文本差异解释成缓存未命中。
 
 Wire Log 的导出先确认后端采集停止，再读取全部保留帧；当前文本和方向筛选不限制导出。产物包含版本、连接身份、原始 UTF-8 帧、截断信息和丢弃计数；分页读取未完成时不保存部分产物。这里的连接内存采集和显式导出替代客户端的 AHP 文件监听机制；不在前端添加执行事件写入口或第二个诊断状态 owner。
 

@@ -1,14 +1,45 @@
 import { addDisposableListener } from '../../../../base/browser/dom.js';
+import { TaskQueue } from '../../../../base/common/async.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
-import { DEVELOPMENT_DIR_PERMISSIONS, hasDevelopmentPermissions, type IWorkspaceTrustApi } from '../../../../platform/workspace/common/workspaceTrust.js';
+import type { DesktopSessionFolder } from '../../../../platform/storage/common/profileStorageService.js';
+import { DEVELOPMENT_DIR_PERMISSIONS, hasDevelopmentPermissions, type IWorkspaceTrustApi, type WorkspaceTrustPermission } from '../../../../platform/workspace/common/workspaceTrust.js';
+
+type SessionFolderTrust = Pick<IWorkspaceTrustApi, 'readDirectory' | 'createGrant' | 'persistGrant'>;
+type OnConnectionState = (listener: (state: string) => void) => IDisposable;
+
+interface SessionFolderPermissions {
+	readonly path: string;
+	readonly permissions: readonly WorkspaceTrustPermission[] | undefined;
+}
+
+/** Serialize allocations because grants share the local profile's configuration revision. */
+export function createSessionFolderAllocator(
+	allocate: (id: string) => Promise<DesktopSessionFolder>,
+	trust: SessionFolderTrust,
+	onConnectionState: OnConnectionState,
+): (id: string) => Promise<string> {
+	const queue = new TaskQueue();
+	return id => queue.schedule(async () => {
+		const { path, created } = await allocate(id);
+		if (created) {
+			// Never upgrade an existing restriction. The provider checks trust again before use.
+			await authorizeSessionFolders(
+				trust, onConnectionState,
+				async missing => missing.every(folder => folder.path === path && folder.permissions === undefined),
+				[path], new AbortController().signal,
+			);
+		}
+		return path;
+	});
+}
 
 /** Confirms missing development grants and keeps the request bound to the captured host. */
 export async function authorizeSessionFolders(
-	trust: Pick<IWorkspaceTrustApi, 'readDirectory' | 'createGrant' | 'persistGrant'>,
-	onConnectionState: (listener: (state: string) => void) => IDisposable,
-	confirmFoldersTrust: (paths: readonly string[], signal: AbortSignal) => Promise<boolean>,
+	trust: SessionFolderTrust,
+	onConnectionState: OnConnectionState,
+	confirmFoldersTrust: (folders: readonly SessionFolderPermissions[], signal: AbortSignal) => Promise<boolean>,
 	paths: readonly string[],
 	signal: AbortSignal,
 	options?: { readonly onTrustDeclined?: () => void; readonly explicitGrant?: boolean; },
@@ -29,7 +60,7 @@ export async function authorizeSessionFolders(
 	const missing = existing.filter(folder => !folder.trusted);
 	if (!missing.length) return true;
 
-	const confirmed = await confirmFoldersTrust(missing.map(folder => folder.path), controller.signal);
+	const confirmed = await confirmFoldersTrust(missing, controller.signal);
 	throwIfCancelled(controller.signal);
 	if (!confirmed) {
 		options?.onTrustDeclined?.();

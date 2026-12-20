@@ -1,6 +1,5 @@
 import { observeSessionsChatInputExpanded } from '../../../common/configuration.js';
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
-import type { IAction } from '../../../../base/common/actions.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
 import { type DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -28,10 +27,6 @@ import './media/chatInput.css';
 import './media/chatInputCard.css';
 import './media/nativeChatInput.css';
 
-export interface ReplyChatDraftPicker extends ChatInputCompactControls {
-	getAttachMenuProjectActions?(): readonly IAction[] | undefined;
-}
-
 interface ReplyChatInputOptions {
 	readonly creationModel?: IChatWidgetModel & ChatCreationModel;
 	readonly placeholder?: string;
@@ -39,7 +34,7 @@ interface ReplyChatInputOptions {
 	readonly explicitModelSelection?: true;
 	readonly useWorkbenchModelManagement?: true;
 	readonly persistentDraftScope?: string;
-	readonly createDraftPicker?: (hosts: ChatInputControlHosts) => ReplyChatDraftPicker;
+	readonly createDraftPicker?: (hosts: ChatInputControlHosts) => ChatInputCompactControls;
 	readonly accessibilityHelp?: () => string;
 }
 
@@ -57,7 +52,6 @@ export class ReplyChatInputFactory {
 
 	create(container: HTMLElement, delegate: ChatInputDelegate, model: IChatWidgetModel, options: ReplyChatInputOptions): ChatInputPart {
 		let creation: ChatInputArtifactPill | undefined;
-		let draftPicker: ReplyChatDraftPicker | undefined;
 		const createDraftPicker = options.createDraftPicker;
 		const input = this.createInput(container, {
 			...delegate,
@@ -72,13 +66,12 @@ export class ReplyChatInputFactory {
 			useWorkbenchModelManagement: options.useWorkbenchModelManagement === true,
 			chatModelSlider: true,
 			renderCompactControls: hosts => {
-				draftPicker = createDraftPicker?.(hosts);
+				const draftPicker = createDraftPicker?.(hosts);
 				if (options.creationModel) creation = new ChatInputArtifactPill(hosts.contextKeyService, options.creationModel);
 				const actionViewItemProvider: ActionViewItemProvider = (action, presentation) => creation?.actionViewItemProvider(action, presentation)
 					?? draftPicker?.actionViewItemProvider?.(action, presentation);
 				return Object.assign(toDisposable(() => { creation?.dispose(); draftPicker?.dispose(); }), { actionViewItemProvider });
 			},
-			attachMenuHost: { getProjectActions: () => draftPicker?.getAttachMenuProjectActions?.() },
 			get inputLabel() { return options.inputLabel; },
 			accessibilityHelp: options.accessibilityHelp,
 		});
@@ -170,6 +163,7 @@ export class ReplyChatInputFactory {
 			}),
 		}, [], {
 			...options,
+			attachMenuHost: { mode: 'chat' },
 			layout: 'compact',
 			modelPickerPosition: 'inline',
 			alwaysExpanded: observeSessionsChatInputExpanded(this.configuration),

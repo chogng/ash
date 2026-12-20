@@ -15,10 +15,11 @@ import { basename, extUri } from '../../../../../base/common/resources.js';
 import { extname } from '../../../../../base/common/path.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
+import { Schemas } from '../../../../../base/common/network.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
-import { IFileSearchService } from '../../../../../platform/search/common/fileSearch.js';
-import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { isResourceDiffEditorInput, type IResourceEditorInput } from '../../../../common/editor.js';
 import { isBinaryDiffEditorInput } from '../../../../common/editor/diffEditorInput.js';
 import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
@@ -26,6 +27,7 @@ import { IWorkingCopyService } from '../../../../services/workingCopy/common/wor
 import { createImageAttachment } from '../chatImageUtils.js';
 import { extractSelection } from '../../../../../platform/opener/common/opener.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
+import { createFileReferenceVariableEntry, markLocalAttachment } from '../../common/attachments/chatVariableEntries.js';
 import { IChatContextService } from '../contextContrib/chatContextService.js';
 
 export type ImageTransferData = {
@@ -52,6 +54,8 @@ export interface IChatAttachmentResolveService {
 	resolveSymbolsAttachContext(symbols: readonly LanguageWorkspaceSymbol[], signal?: AbortSignal): Promise<ChatContextAttachment[]>;
 	resolveSourceControlHistoryItemAttachContext(data: readonly (SCMHistoryItemViewModelTreeElement | SCMHistoryItemChangeViewModelTreeElement)[]): ChatContextAttachment[];
 	resolveEditorAttachContext(editor: IResourceEditorInput, signal?: AbortSignal): Promise<ChatContextAttachment | undefined>;
+	/** A saved file can be referenced without reading it when the agent can use its path. */
+	resolveFileReference(resource: URI): ChatContextAttachment | undefined;
 	resolveResourceAttachContext(resource: URI, isDirectory: boolean, signal?: AbortSignal): Promise<ChatContextAttachment>;
 	resolveImageEditorAttachContext(resource: URI, data?: VSBuffer, mimeType?: string, signal?: AbortSignal): Promise<ChatContextAttachment | undefined>;
 	resolveImageAttachContext(images: readonly ImageTransferData[], signal?: AbortSignal): Promise<ChatContextAttachment[]>;
@@ -62,10 +66,9 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 	constructor(
 		@IFileService private readonly files: IFileService,
 		@IWorkingCopyService private readonly workingCopies: IWorkingCopyService,
-		@IFileSearchService private readonly search: IFileSearchService,
-		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 		@IChatContextService private readonly contexts: IChatContextService,
 		@IImageResizeService private readonly imageResize: IImageResizeService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
 	) { }
 
 	public async resolveEditorAttachContext(editor: IResourceEditorInput, signal?: AbortSignal): Promise<ChatContextAttachment | undefined> {
@@ -84,15 +87,13 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 		if (input.initialBytes || input.contentType === 'application/octet-stream') {
 			return undefined;
 		}
-		// A readonly editor's explicit content is its displayed version, even when a live
-		// working copy exists at the same URI. Editable inputs still use unsaved edits.
+		if (input.initialText === undefined && this.files.hasProvider(input.resource)) {
+			return this.capture(input.resource, false, signal);
+		}
+		// A read-only version belongs to the displayed editor, even if the same URI has a dirty working copy.
 		const snapshotText = input.readOnly && input.initialText !== undefined ? input.initialText
 			: this.workingCopies.get(input.resource).find(copy => copy.backupKind === 'text')?.backup() ?? input.initialText;
-		if (snapshotText === undefined && !this.files.hasProvider(input.resource)) {
-			return undefined;
-		}
-		// Versioned editors can supply their displayed text without a file provider.
-		return this.capture(input.resource, false, signal, snapshotText);
+		return snapshotText === undefined ? undefined : this.capture(input.resource, false, signal, snapshotText);
 	}
 
 
@@ -150,6 +151,16 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 				},
 			};
 		});
+	}
+
+	public resolveFileReference(resource: URI): ChatContextAttachment | undefined {
+		if (!this.contextKeys.getValue(IsSessionsWindowContext.key)) return undefined;
+		// A browser handle has a client-local virtual URI, not a path the agent can open.
+		const file = resource.scheme === Schemas.file && !resource.path.startsWith('/@browser/');
+		if ((!file && resource.scheme !== Schemas.ashRemote) || resource.fragment || resource.query) {
+			return undefined;
+		}
+		return createFileReferenceVariableEntry(resource);
 	}
 
 	public async resolveResourceAttachContext(resource: URI, isDirectory: boolean, signal?: AbortSignal): Promise<ChatContextAttachment> {
@@ -232,24 +243,14 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 		let name = basename(uri) || uri.path;
 		let content: string;
 		if (isDirectory) {
-			const folder = this.workspace.getWorkspaceFolder(resource);
-			if (!folder) {
-				throw new Error(localize('chat.context.folderUnavailable', 'The folder is outside the current workspace'));
-			}
-			const relative = resource.path.slice(folder.uri.path.replace(/\/$/u, '').length).replace(/^\//u, '');
-			const prefix = relative ? `${relative}/` : '';
-			const found = await this.search.glob({ resource: folder.uri, target: { type: 'workspace', dirId: folder.id } }, {
-				includePatterns: prefix ? [`${prefix.replace(/[\\*?{}[\]]/gu, '\\$&')}**`] : [],
-				excludePatterns: [],
-				maxResults: 1000,
-			}, signal);
-			// Directory context carries a bounded manifest, not copies of every file.
-			content = `Directory: ${resource.toString()}\nFiles:\n${found.matches.map(file => file.path.slice(prefix.length)).join('\n')}`;
-			if (found.totalMatches > found.matches.length) {
-				content += `\n… (${found.totalMatches - found.matches.length} additional files)`;
-			}
+			content = `Directory: ${resource.toString()}`;
 		} else {
-			content = snapshotText ?? this.workingCopies.get(uri).find(copy => copy.backupKind === 'text')?.backup() ?? (await this.files.readFile(uri)).content;
+			const copy = snapshotText === undefined ? this.workingCopies.get(uri).find(copy => copy.backupKind === 'text') : undefined;
+			if (snapshotText === undefined && !copy?.isDirty && !selection) {
+				const reference = this.resolveFileReference(resource);
+				if (reference) return reference;
+			}
+			content = snapshotText ?? copy?.backup() ?? (await this.files.readFile(uri)).content;
 			if (selection?.endLineNumber !== undefined) {
 				const lines = content.split(/\r\n|\r|\n/u);
 				const start = lines[selection.startLineNumber - 1];
@@ -280,7 +281,7 @@ export async function createChatFileAttachments(
 	files: readonly File[],
 	signal: AbortSignal,
 	supportsImages: () => boolean,
-	attachments: Pick<IChatAttachmentResolveService, 'resolveImageAttachContext'>,
+	attachments: Pick<IChatAttachmentResolveService, 'resolveImageAttachContext' | 'resolveFileReference'>,
 	onPreparingImage?: (file: File, mimeType: string) => void,
 ): Promise<readonly ChatContextAttachment[]> {
 	const batch = new AbortController();
@@ -293,6 +294,10 @@ export async function createChatFileAttachments(
 			// Native file transfers can omit MIME or supply only a generic binary type.
 			const mimeType = !file.type || file.type === Mimes.binary ? getMediaMime(file.name) : file.type;
 			const imageMimeType = mimeType && /^image\/(png|jpeg|gif|webp)$/u.test(mimeType) ? mimeType : undefined;
+			if (source.resource && !imageMimeType) {
+				const reference = attachments.resolveFileReference(source.resource);
+				if (reference) return markLocalAttachment(reference);
+			}
 			if (imageMimeType && !supportsImages()) throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
 			// Bound image allocation before reading; image processing also bounds the encoded result.
 			if (imageMimeType && file.size > 20 * 1024 * 1024) throw new Error(localize('chat.image.tooLarge', '{0} exceeds the 20 MB image limit', file.name));

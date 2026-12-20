@@ -27,6 +27,7 @@ const { ScrollableElement, Scrollbar } = await import(
 	'../../browser/ui/scrollbar/scrollbar.js'
 );
 const { DEFAULT_SCROLLBAR_SIZE, setGlobalDefaultScrollbarSize, SmoothScrollableElement } = await import('../../browser/ui/scrollbar/scrollableElement.js');
+const { ScrollPager } = await import('../../browser/ui/scrollbar/scrollPager.js');
 const { Scrollable } = await import('../../common/scrollable.js');
 
 test('Scrollbar arrows stop repeating when the pointer button is released outside', () => {
@@ -154,6 +155,59 @@ test('ScrollableElement exposes a persistent directional content container', () 
 
 	scrollable.dispose();
 	dom.window.close();
+});
+
+test('horizontal edges follow scrolling and resizing even with the track hidden', () => {
+	const { window } = new JSDOM('<!doctype html><body></body>');
+	try {
+		using scrollable = new ScrollableElement(window.document.body, { direction: 'horizontal', horizontal: 'hidden' });
+		const metrics = { width: 100, height: 50, scrollWidth: 300, scrollHeight: 50 };
+		installMetrics(scrollable.scrollableElement, metrics);
+		const edges = () => ['left', 'right'].filter(side => scrollable.element.classList.contains(`can-scroll-${side}`));
+		scrollable.layout();
+		assert.deepEqual(edges(), ['right']);
+		scrollable.scrollTo(80, 0);
+		assert.deepEqual(edges(), ['left', 'right']);
+		scrollable.scrollTo(199.75, 0);
+		assert.deepEqual(edges(), ['left']);
+		metrics.width = 300;
+		scrollable.layout();
+		assert.deepEqual(edges(), []);
+		metrics.width = 240;
+		scrollable.layout();
+		assert.deepEqual(edges(), ['right']);
+	} finally { window.close(); }
+});
+
+test('ScrollPager reveals the first clipped item in either direction without assuming uniform widths', () => {
+	const { window } = new JSDOM('<!doctype html><body class="ash-reduce-motion"></body>');
+	try {
+		const pager = new ScrollPager(window.document.body);
+		const viewport = pager.scrollableElement;
+		installMetrics(viewport, { width: 300, height: 60, scrollWidth: 520, scrollHeight: 60 });
+		viewport.style.scrollPaddingLeft = '30px';
+		viewport.getBoundingClientRect = () => new window.DOMRect(50, 0, 300, 60);
+		for (const [x, width] of [[0, 80], [90, 120], [220, 150], [380, 140]] as const) {
+			const item = h(window.document, 'button');
+			item.getBoundingClientRect = () => new window.DOMRect(50 + x - viewport.scrollLeft, 0, width, 60);
+			pager.contentElement.append(item);
+		}
+		const moves: ScrollToOptions[] = [];
+		Object.defineProperty(viewport, 'scrollBy', { value: (options: ScrollToOptions) => moves.push(options) });
+		pager.layout();
+		const right = requireElement(pager.element, 'button[aria-label="Scroll right"]');
+		const left = requireElement(pager.element, 'button[aria-label="Scroll left"]');
+		assert.equal(right.getAttribute('aria-controls'), viewport.id);
+		assert.equal(left.getAttribute('aria-controls'), viewport.id);
+		right.click();
+		pager.scrollTo(220, 0);
+		left.click();
+		assert.deepEqual(moves, [{ left: 190, behavior: 'instant' }, { left: -120, behavior: 'instant' }]);
+		pager.dispose();
+		assert.equal(window.document.body.childElementCount, 0);
+		right.click();
+		assert.equal(moves.length, 2);
+	} finally { window.close(); }
 });
 
 test('a horizontal viewport can leave vertical wheel gestures to its parent', () => {

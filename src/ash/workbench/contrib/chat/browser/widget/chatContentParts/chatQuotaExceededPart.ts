@@ -9,7 +9,6 @@ export class ChatQuotaExceededPart extends ChatErrorContentPart {
 	) {
 		const controls = h(article.ownerDocument, 'div', { className: 'ash-chat-quota-error-actions' });
 		super(article, item, classPrefix, onAction, controls);
-		if (item.secondaryAction) this.addAction(item.secondaryAction);
 		if (controls.childElementCount) article.append(controls);
 	}
 }

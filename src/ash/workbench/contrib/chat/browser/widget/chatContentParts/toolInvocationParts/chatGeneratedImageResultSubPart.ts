@@ -1,4 +1,5 @@
 import { h } from '../../../../../../../base/browser/dom.js';
+import { ScrollPager } from '../../../../../../../base/browser/ui/scrollbar/scrollPager.js';
 import { Emitter } from '../../../../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { IInstantiationService } from '../../../../../../../platform/instantiation/common/instantiation.js';
@@ -28,6 +29,7 @@ export function getGeneratedImageResultCount(content: readonly IChatListItem[]):
 /** Combines successful image results while the shared media owner retains reads, previews and URLs. */
 export class ChatGeneratedImageResultSubPart extends Disposable {
 	public readonly domNode: HTMLElement;
+	private readonly pager: ScrollPager;
 	private readonly media = this._register(new DisposableMap<string, DisposableStore & { readonly part: ChatAttachmentsContentPart; }>());
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeHeight = this.changed.event;
@@ -41,11 +43,14 @@ export class ChatGeneratedImageResultSubPart extends Disposable {
 		this.imageReveal = imageReveal;
 		this.domNode = h(document, 'section');
 		this.domNode.className = 'ash-chat-generated-image-result';
+		this.pager = this._register(new ScrollPager(this.domNode));
 		this._register(toDisposable(() => this.domNode.remove()));
 	}
 
 	public render(content: readonly IChatListItem[]): void {
-		this.domNode.setAttribute('aria-label', localize('chat.imageGeneration.results', 'Generated images ({0})', getGeneratedImageResultCount(content)));
+		const imageCount = getGeneratedImageResultCount(content);
+		this.domNode.classList.toggle('multiple', imageCount > 1);
+		this.domNode.setAttribute('aria-label', localize('chat.imageGeneration.results', 'Generated images ({0})', imageCount));
 		const results = getGeneratedImageResultSnapshot(content).map(result => ({
 			...result, id: JSON.stringify([result.item.attachmentSource, result.item.toolInvocation!.call.turnId, result.item.toolInvocation!.result!.itemId]),
 		}));
@@ -58,7 +63,8 @@ export class ChatGeneratedImageResultSubPart extends Disposable {
 				changed = true;
 			}
 		}
-		let next = this.domNode.firstChild;
+		const row = this.pager.contentElement;
+		let next = row.firstChild;
 		for (const result of results) {
 			const id = result.id;
 			let entry = this.media.get(id);
@@ -76,7 +82,7 @@ export class ChatGeneratedImageResultSubPart extends Disposable {
 			// Keep content indices unchanged so persisted media reads address the original result.
 			entry.part.updateVariables(result.content.map(part => part.type === 'imageUrl' || part.type === 'imageAttachment' ? part : { type: 'text', text: '' }), result.item.attachmentSource);
 			if (entry.part.domNode !== next) {
-				this.domNode.insertBefore(entry.part.domNode, next);
+				row.insertBefore(entry.part.domNode, next);
 				changed = true;
 			}
 			next = entry.part.domNode.nextSibling;

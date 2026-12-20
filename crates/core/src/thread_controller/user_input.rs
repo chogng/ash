@@ -118,6 +118,7 @@ pub(super) fn resolve_chat_references<'a>(
                     UserInput::Context {
                         name: name.clone(),
                         content,
+                        local_attachment: None,
                         source_url: None,
                     }
                 }
@@ -195,6 +196,7 @@ pub(super) fn validate<'a>(
                 name,
                 content,
                 source_url,
+                ..
             } if !name.trim().is_empty() && !content.trim().is_empty() => {
                 Some(Ok(ValidatedUserInput::Context {
                     name,

@@ -441,7 +441,8 @@
     "zoom-in": "E11C",
     "zoom-out": "E11D",
     "sheet": "E1BC",
-    "plugins": "E1BD"
+    "plugins": "E1BD",
+    "upload": "E1BE"
   },
   "sources": {
     "16": {
@@ -929,6 +930,7 @@
       "unlimited": "075d97c78d0e66dc0f7c3eb74f493e6b81a391e630581f76dd9b5c5a5bfe12ee",
       "unmute": "812f4b955c0b6187d0e95372af24ed9e17c0bf22deda84212f81c1dfb7dd3264",
       "unpin": "fd98d7e9d052ab6efcda9bdb37e5f43c843f6821ccc42cc03a7d6489fdbb33e7",
+      "upload": "5e6a60ba3f8a9b3f7b4383c544f93c420f5adc42a22c5fcae615de045e9ce53d",
       "verified": "3af03619b1d9cc03cb1acb06e4f906dfd227398289af55827e1a21580f67d499",
       "voice-mode": "948c790775cc074a76ff565621f3be0f5fe4613898b7b70cf49367bbe6fba264",
       "warning-filled": "3ea2d0d516987b75eba1c9dc4a6ebf87f2297c91efea48c9c563470f52ad02c1",
@@ -936,7 +938,7 @@
       "whiteboard": "d9d20658a83311062b83348db6c7bbbc4713e9f04014d9d2885ab406a1124172",
       "whitespace": "ca0f153b06e57df32aba2c349cc2ad22d057e91752ec8ba0f8af257c1f4c305f",
       "whole-word": "2e8b8eaaab3dd2afbde13ed54b9ae1e1269b0b74e8f4afe627f42d08409e038b",
-      "worktree": "a042a261952cf3a13225fa70a0bc49bd005894f0c81e6888f7d2587f6aca164c",
+      "worktree": "db134b5609ea58f916900d7d4e17e3d61d9b9618d8de64dbb68ba18e3413c6bf",
       "xls-green": "eae32a41013c1e4335ff42a41d7424280cbd5d21ca1c44075c625302b5eba5d6"
     },
     "32": {

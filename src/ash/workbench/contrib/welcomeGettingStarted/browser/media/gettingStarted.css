@@ -237,29 +237,6 @@ button.ash-getting-started-recent-content:focus-visible {
 		var(--ash-editor-background);
 }
 
-/* Ease into the opaque action surface without moving the path or covering the focus stroke. */
-.ash-getting-started-recent-actions::before {
-	content: "";
-	position: absolute;
-	inset-block: 0;
-	inset-inline-end: 100%;
-	width: var(--ash-spacing-size320);
-	background: inherit;
-	mask-image: linear-gradient(
-		to right,
-		transparent,
-		rgb(0 0 0 / 16%) 25%,
-		rgb(0 0 0 / 50%) 50%,
-		rgb(0 0 0 / 84%) 75%,
-		black
-	);
-	pointer-events: none;
-}
-
-.ash-getting-started-recent-actions:dir(rtl)::before {
-	transform: scaleX(-1);
-}
-
 .ash-getting-started-recent-item:hover .ash-getting-started-recent-actions,
 .ash-getting-started-recent-item:focus-within
 	.ash-getting-started-recent-actions {
@@ -271,11 +248,6 @@ button.ash-getting-started-recent-content:focus-visible {
 	.ash-getting-started-recent-actions {
 	/* Keyboard actions and their focus indicators must be visible immediately. */
 	transition: none;
-}
-
-.hc-black .ash-getting-started-recent-actions::before,
-.hc-light .ash-getting-started-recent-actions::before {
-	display: none;
 }
 
 .ash-getting-started-recent-actions .ash-action-label {

@@ -1,4 +1,3 @@
-import { FOCUS_NEW_SESSION_WORKSPACE_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { attachSessionGitHubReference } from './sessionChatInputToolbar.js';
 import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from './sessionsChatHistory.js';
@@ -8,7 +7,6 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { localize } from '../../../../nls.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -51,7 +49,7 @@ export class SharedChatInputComposer extends Disposable {
 		container: HTMLElement,
 		delegate: ChatInputDelegate,
 		model: ChatWidgetModel,
-		options: (SessionChatInputOptions & { readonly openWorkspacePicker?: () => void; }) | undefined,
+		options: SessionChatInputOptions | undefined,
 		@IContextMenuService contextMenus: IContextMenuService,
 		@IContextViewService contextViews: IContextViewService,
 		@IAccessibleViewService accessibleViews: IAccessibleViewService,
@@ -66,7 +64,7 @@ export class SharedChatInputComposer extends Disposable {
 		@ILanguageFeaturesService languageFeatures: ILanguageFeaturesService,
 	) {
 		super();
-		const { inputLabel, replyOnly, openWorkspacePicker, layout = 'compact' } = options ?? {};
+		const { inputLabel, replyOnly, layout = 'compact' } = options ?? {};
 		const hasFooter = layout === 'compact';
 		const permissionPicker: ChatInputPartOptions['primaryPermissionPicker'] = replyOnly ? undefined : {
 			action: {
@@ -133,14 +131,8 @@ export class SharedChatInputComposer extends Disposable {
 			},
 			attachGitHubReference: (kind, signal) => attachSessionGitHubReference(kind, model, github, quickInput, signal),
 			attachMenuHost: {
+				mode: hasFooter ? 'code' : undefined,
 				additionalActions: options?.additionalActions,
-				getWorkspaceAction: () => openWorkspacePicker && model.untitledSessionId && !model.isNestedDraft
-					&& !model.inputState.aiDisabled && model.inputState.phase !== 'submitting' ? {
-					id: FOCUS_NEW_SESSION_WORKSPACE_PICKER_COMMAND_ID,
-					label: localize({ bundle: 'ash.sessions', key: 'sessions.project.choose' }, 'Choose project'),
-					tooltip: '', icon: Lxicon.folder, enabled: true,
-					run: openWorkspacePicker,
-				} : undefined,
 			},
 			primaryPermissionPicker: permissionPicker,
 		} satisfies ChatInputPartOptions);

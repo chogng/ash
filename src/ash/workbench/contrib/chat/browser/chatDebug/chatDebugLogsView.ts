@@ -9,14 +9,14 @@ import { isRecord } from '../../../../../base/common/types.js';
 import { localize } from '../../../../../nls.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { defaultButtonStyles, defaultListStyles, defaultFindWidgetStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
-import { AgentTraceViewModel, eventLabel, type TraceEntry } from './agentTraceModel.js';
+import { ChatDebugViewModel, eventLabel, type ChatDebugEntry } from './chatDebugViewModel.js';
 import { LogsViewMode } from './chatDebugTypes.js';
 
 /** One widget owner for hierarchical and flat views of the same saved evidence. */
 export class ChatDebugLogsView extends Disposable {
 	readonly container: HTMLDivElement;
-	readonly tree: ObjectTree<TraceEntry>;
-	private model: AgentTraceViewModel | undefined;
+	readonly tree: ObjectTree<ChatDebugEntry>;
+	private model: ChatDebugViewModel | undefined;
 	private readonly rowLabels = new Map<HTMLElement, IconLabel>();
 	private mode = LogsViewMode.Tree;
 	private readonly modes = new Map<LogsViewMode, Button>();
@@ -45,12 +45,12 @@ export class ChatDebugLogsView extends Disposable {
 		}
 		this._register(new Button(toolbar, { ...defaultButtonStyles, presentation: 'quiet', size: 'small', iconOnly: true, icon: Lxicon.copy, title: localize('chatDebug.copyLogRow', 'Copy Selected Row'), label: localize('chatDebug.copyLogRow', 'Copy Selected Row'), onClick: () => { void this.copy(); } }));
 		this.status = h(document, 'p', { className: 'ash-chat-debug-notice' }); this.status.setAttribute('aria-live', 'polite'); this.status.hidden = true;
-		this.container = h(document, 'div', { className: 'ash-agent-trace-tree' });
+		this.container = h(document, 'div', { className: 'ash-chat-debug-tree' });
 		parent.append(toolbar, this.status, this.container);
-		this.tree = this._register(new ObjectTree<TraceEntry>(this.container, {
+		this.tree = this._register(new ObjectTree<ChatDebugEntry>(this.container, {
 			styles: defaultListStyles,
 			findWidgetStyles: defaultFindWidgetStyles,
-			ariaLabel: localize('agentTrace.timeline', 'Execution timeline'),
+			ariaLabel: localize('chatDebug.timeline', 'Execution timeline'),
 			scrolling: 'managed',
 			getHeight: () => 22,
 			indent: 12,
@@ -59,8 +59,7 @@ export class ChatDebugLogsView extends Disposable {
 			modelOptions: { identityProvider: { getId: entry => entry.id }, filter: { filter: entry => entry.kind === 'event' ? this.model!.matched.has(entry.id) : TreeVisibility.Recurse } },
 			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: entry => entry.label },
 			renderElement: entry => {
-				const root = h(document, 'span', { className: `ash-agent-trace-row ash-agent-trace-${entry.kind}` });
-				root.dataset.traceRow = entry.id;
+				const root = h(document, 'span', { className: `ash-chat-debug-row ash-chat-debug-${entry.kind}` });
 				root.dataset.threadId = entry.threadId;
 				if (entry.turnId) { root.dataset.turnId = entry.turnId; }
 				if (entry.key) { root.dataset.key = entry.key; }
@@ -69,13 +68,13 @@ export class ChatDebugLogsView extends Disposable {
 				const label = new IconLabel(root, { label: entry.label, description: entry.description, icon: entry.kind === 'thread' ? Lxicon.chat : type?.startsWith('model') ? Lxicon.sparkle : isRecord(entry.record?.event.item) && String(entry.record.event.item.type).startsWith('tool') ? Lxicon.terminal : Lxicon.history, title: [entry.threadId, entry.turnId, entry.record?.eventId, entry.record && eventLabel(entry.record, entry.performance)].filter(Boolean).join(' · ') });
 				this.rowLabels.set(root, label);
 				if (entry.failed) {
-					const failure = h(document, 'span', { className: 'ash-agent-trace-failure' });
-					failure.textContent = localize('agentTrace.failedShort', 'Failed'); root.append(failure);
+					const failure = h(document, 'span', { className: 'ash-chat-debug-failure' });
+					failure.textContent = localize('chatDebug.failedShort', 'Failed'); root.append(failure);
 				}
 				return root;
 			},
 			onDidRemoveRow: row => {
-				const root = row.querySelector<HTMLElement>('[data-trace-row]');
+				const root = row.querySelector<HTMLElement>('.ash-chat-debug-row');
 				if (root) { this.rowLabels.get(root)?.dispose(); this.rowLabels.delete(root); }
 			},
 		}));
@@ -88,7 +87,7 @@ export class ChatDebugLogsView extends Disposable {
 		this.tree.setChildren([]);
 	}
 
-	refreshList(model: AgentTraceViewModel, changed: boolean): void {
+	refreshList(model: ChatDebugViewModel, changed: boolean): void {
 		this.model = model;
 		if (changed) { this.tree.setChildren(this.mode === LogsViewMode.Tree ? model.roots : [...model.entries.values()].filter(entry => entry.kind === 'event').map(element => ({ element }))); }
 		else { this.tree.model.refilter(); }

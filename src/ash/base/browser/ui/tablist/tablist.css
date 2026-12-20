@@ -303,6 +303,10 @@
 }
 
 /* Overlay only a lone close button. Pinned tabs and other actions keep their normal slots. */
+.ash-tab .ash-tab-actions::before {
+	content: none;
+}
+
 .ash-tab-list-overlay-close .ash-tab-list-inset {
 	/* Leave paint space for the selected tab's shadow inside the scroll viewport. */
 	height: calc(var(--ash-tab-height) + var(--ash-spacing-size40));
@@ -336,10 +340,10 @@
 	> .ash-tab-actions {
 		position: absolute;
 		inset-inline-end: var(--ash-spacing-size20);
-		padding-right: 0;
+		padding-inline-end: 0;
 		inset-block: var(--ash-strokeThickness);
-		border-radius: 0 var(--ash-cornerRadius-small)
-			var(--ash-cornerRadius-small) 0;
+		border-start-end-radius: var(--ash-cornerRadius-small);
+		border-end-end-radius: var(--ash-cornerRadius-small);
 		/* Composite a translucent tab over the strip once so the label cannot bleed through. */
 		background-color: var(
 			--ash-tab-list-default-inactive-background,
@@ -361,15 +365,9 @@
 		}
 	}
 
-	/* Fade the same surface as the tab, leaving the label and focus ring intact. */
 	> .ash-tab-actions::before {
-		position: absolute;
-		inset-block: 0;
-		right: 100%;
-		width: var(--ash-spacing-size160);
 		content: "";
-		background: inherit;
-		mask-image: linear-gradient(to right, transparent, black);
+		width: var(--ash-spacing-size160);
 	}
 }
 

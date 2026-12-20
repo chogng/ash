@@ -17,14 +17,14 @@ import { IContextMenuService, IContextViewService } from '../../../../platform/c
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { ChatWidget, type IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
-import type { ChatInputControlHosts } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
+import type { ChatInputCompactControls, ChatInputControlHosts } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
 import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ChatWelcomeTitle } from './chatWelcomeTitle.js';
 import { ChatPromptStarters, getChatPromptStartersHelp } from './chatPromptStarters.js';
 import { IChatParagraphSources } from './chatParagraphSources.js';
 import type { IChatWidgetViewOptions } from '../../../../workbench/contrib/chat/browser/chat.js';
-import { ReplyChatInputFactory, type ReplyChatDraftPicker } from './replyChatInput.js';
+import { ReplyChatInputFactory } from './replyChatInput.js';
 import { getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
 import { ChatView } from '../../../../workbench/contrib/sessions/browser/chat/chatView.js';
 import { NewChatView } from './chatView.js';
@@ -56,7 +56,7 @@ export interface IChatViewSource {
 	readonly explicitModelSelection?: true;
 	readonly textOnly?: true;
 	readonly advanceWelcomePhrase?: false;
-	readonly createDraftPicker?: (instantiation: IInstantiationService, hosts: ChatInputControlHosts, visible: IObservable<boolean>, model: ICompactChatModel) => ReplyChatDraftPicker;
+	readonly createDraftPicker?: (instantiation: IInstantiationService, hosts: ChatInputControlHosts, visible: IObservable<boolean>, model: ICompactChatModel) => ChatInputCompactControls;
 	readonly accessibility: {
 		readonly focusContext: string;
 		readonly verbositySetting: AccessibilityVerbositySettingId;

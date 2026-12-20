@@ -1,3 +1,4 @@
+import '../../../../base/browser/ui/edgeFade.css';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { ArtifactVersionController } from '../../artifact/browser/artifactVersionController.js';
 import { DocsVersions, markdownVersions } from './docsVersions.js';
@@ -103,7 +104,7 @@ export class DocsEditorPane extends EditorPane {
 				}),
 			];
 		});
-		this.body = h(document, 'div', { className: 'ash-docs-workspace-body ash-artifact-surface' });
+		this.body = h(document, 'div', { className: 'ash-docs-workspace-body ash-artifact-surface ash-fade-vertical' });
 		const context = this._register(this.contextKeys.createScoped(this.root));
 		ArtifactKindContext.bindTo(context).set('docs');
 		const scopedInstantiation = this._register(this.instantiation.createChild(new ServiceCollection([IContextKeyService, context])));

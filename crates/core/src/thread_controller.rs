@@ -238,6 +238,11 @@ pub struct CreateThreadRequest {
     pub execution_target: Option<ash_protocol::SessionExecutionTarget>,
 }
 
+enum InitialCatalogVisibility {
+    Listed,
+    Deferred,
+}
+
 enum ForkDestination {
     CurrentSession,
     NewSession,
@@ -778,7 +783,7 @@ impl ThreadController {
         &self,
         command_id: &CommandId,
     ) -> Result<Option<ThreadSnapshot>, CoreError> {
-        let thread_id = command_thread_id("thread", command_id)?;
+        let thread_id = self.root_thread_id(command_id)?;
         match self.read_thread(&thread_id) {
             Ok(snapshot) => Ok(Some(snapshot)),
             Err(CoreError::NotFound(_)) => Ok(None),
@@ -792,7 +797,7 @@ impl ThreadController {
         binder: &dyn ThreadWorktreeBinder,
         request: StartThreadRequest,
     ) -> Result<ThreadSnapshot, CoreError> {
-        self.start_session_thread(binder, request, None)
+        self.start_session_thread(binder, request, InitialCatalogVisibility::Listed)
     }
 
     pub(crate) fn prepare_session_thread(
@@ -800,22 +805,14 @@ impl ThreadController {
         binder: &dyn ThreadWorktreeBinder,
         request: StartThreadRequest,
     ) -> Result<ThreadSnapshot, CoreError> {
-        let thread_id = command_thread_id("thread", &request.command_id)?;
-        self.start_session_thread(
-            binder,
-            request,
-            Some(ThreadEvent::SessionCatalogVisibilityChanged {
-                thread_id,
-                listed: false,
-            }),
-        )
+        self.start_session_thread(binder, request, InitialCatalogVisibility::Deferred)
     }
 
     fn start_session_thread(
         &self,
         binder: &dyn ThreadWorktreeBinder,
         request: StartThreadRequest,
-        initial_event: Option<ThreadEvent>,
+        visibility: InitialCatalogVisibility,
     ) -> Result<ThreadSnapshot, CoreError> {
         // An empty title opts a root Thread into automatic naming. Explicit names
         // still use the same validation as a rename.
@@ -829,7 +826,16 @@ impl ThreadController {
                 .validate()
                 .map_err(|error| CoreError::InvalidInput(error.into()))?;
         }
-        let thread_id = command_thread_id("thread", &request.command_id)?;
+        let thread_id = self.root_thread_id(&request.command_id)?;
+        let initial_events = match visibility {
+            InitialCatalogVisibility::Listed => Vec::new(),
+            InitialCatalogVisibility::Deferred => {
+                vec![ThreadEvent::SessionCatalogVisibilityChanged {
+                    thread_id: thread_id.clone(),
+                    listed: false,
+                }]
+            }
+        };
         let agent_id = self.select_agent_id(request.agent_id.as_ref(), &thread_id)?;
         let session_id = SessionId::new(thread_id.as_str().to_owned())
             .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
@@ -851,7 +857,7 @@ impl ThreadController {
                 execution_target: request.execution_target,
             },
             request.access,
-            initial_event.into_iter().collect(),
+            initial_events,
             Vec::new(),
         )
     }

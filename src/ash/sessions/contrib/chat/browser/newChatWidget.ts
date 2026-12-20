@@ -127,7 +127,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 							throw error;
 						}
 					},
-				}, model, replyOnly || input?.layout === 'compact-without-footer' ? input : { ...input, openWorkspacePicker: () => this.focusWorkspacePicker() });
+				}, model, input);
 				return composer.input;
 			}, {
 			// Before first send, the environment card reviews the selected checkout.

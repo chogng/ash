@@ -8,7 +8,7 @@ import { useBrowserTests } from '../../../../../../test/unit/browser/context.js'
 suite('composite browser component', () => {
 	const browserTests = useBrowserTests();
 	for (const locale of ['en', 'zh-CN']) {
-		test(`Agent Output keeps session identity, clears only its text and opens exact Trace events (${locale})`, async function () {
+		test(`Agent Output follows the current session, clears only its text and opens exact log events (${locale})`, async function () {
 			const { page } = browserTests;
 			const testInfo = browserTests.info;
 
@@ -19,14 +19,13 @@ suite('composite browser component', () => {
 			await page.evaluate(async () => {
 				await window.ashCompositeIntegration.open('ash.panel.output');
 				window.ashCompositeIntegration.resize(1200, 360);
-				window.ashCompositeIntegration.showAgentOutput();
+				window.ashCompositeIntegration.showOutputChannel('agent');
 			});
 			const channel = page.locator('[data-action-id="ash.output.selectChannel"] button');
-			await expect(channel).toContainText('Agent output fixture');
+			await expect(channel).toContainText('Agent');
 			const output = page.locator('[data-view-id="ash.output"]');
 			await expect(output).toContainText(locale === 'en' ? 'Turn started' : 'Turn 已开始');
-			await page.evaluate(() => window.ashCompositeIntegration.changeAgentSession('second'));
-			await expect(channel).toContainText('Agent output fixture');
+			await expect(output).toContainText('Agent output fixture');
 			const link = output.locator('.view-line').filter({ hasText: 'eventId=event-1' }).locator('span').last();
 			await link.hover();
 			await page.keyboard.down('ControlOrMeta');
@@ -42,8 +41,9 @@ suite('composite browser component', () => {
 			await expect.poll(() => page.evaluate(() => window.ashCompositeIntegration.outputState().text)).toContain('eventId=event-2');
 			expect(await page.evaluate(() => window.ashCompositeIntegration.outputState().text)).not.toContain('eventId=event-1');
 			await expect(follow).toHaveAttribute('aria-pressed', 'false');
-			await page.evaluate(() => window.ashCompositeIntegration.showAgentOutput());
-			await expect(channel).toContainText('Agent output second');
+			await page.evaluate(() => window.ashCompositeIntegration.changeAgentSession('second'));
+			await expect(output).toContainText('Agent output second');
+			await expect(output).not.toContainText('Agent output fixture');
 			await page.locator('.ash-workbench-panel').screenshot({ path: testInfo.outputPath(`agent-output-${locale}.png`) });
 			expect(errors).toEqual([]);
 		});

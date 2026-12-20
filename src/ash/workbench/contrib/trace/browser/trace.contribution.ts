@@ -51,14 +51,3 @@ AccessibleViewRegistry.register({
 			() => { if (focused instanceof HTMLElement && focused.isConnected) { focused.focus(); } }, AccessibilityVerbositySettingId.Trace);
 	},
 });
-
-Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
-	key: AccessibilityVerbositySettingId.TraceSettings,
-	defaultValue: true,
-	parse: value => { if (typeof value !== 'boolean') { throw new TypeError(localize({ bundle: 'ash.settings', key: 'trace.invalidVerbosity' }, 'Trace settings accessibility verbosity must be boolean.')); } return value; },
-	setting: {
-		valueType: 'boolean',
-		get title() { return localize({ bundle: 'ash.settings', key: 'trace.verbosity' }, 'Execution trace settings accessibility help'); },
-		get description() { return localize({ bundle: 'ash.settings', key: 'trace.verbosityDescription' }, 'Announce how to open accessibility help in execution trace settings.'); },
-	},
-});

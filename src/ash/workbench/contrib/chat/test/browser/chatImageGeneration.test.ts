@@ -231,7 +231,7 @@ suite('Chat image generation', () => {
 			expect((await download).suggestedFilename()).toMatch(/\.png$/);
 			await page.locator('.ash-chat-tool-invocation > summary').focus();
 			await page.evaluate(() => window.ashChatTranscriptIntegration.openAccessibleView(true));
-			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(locale === 'en' ? /Generated images appear outside/ : /生成的图片会显示在工具详情之外/);
+			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(locale === 'en' ? /Generated images appear outside.*Scroll right/ : /生成的图片会显示在工具详情之外.*向右滚动/);
 			await page.keyboard.press('Escape');
 			await page.evaluate(() => { document.querySelector<HTMLElement>('main')!.style.width = '180px'; window.ashChatTranscriptIntegration.recreateTranscript(); });
 			await expect(result.locator('img')).toBeVisible();
@@ -241,6 +241,80 @@ suite('Chat image generation', () => {
 			await page.screenshot({ path: info.outputPath(`image-${locale}-${theme}.png`) });
 		});
 	}
+
+	test('a generated gallery pages individual images and keeps the controls with each image', async () => {
+		const { page, info } = browserTests;
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.goto('/chatTranscript.html');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showImageGeneration('success', 3));
+		const gallery = page.getByRole('region', { name: 'Generated images (3)' });
+		const images = gallery.locator('img');
+		const left = gallery.getByRole('button', { name: 'Scroll left' });
+		const right = gallery.getByRole('button', { name: 'Scroll right' });
+		await expect(images).toHaveCount(3);
+		await expect(images.first()).toBeInViewport({ ratio: 1 });
+		await expect(left).toBeHidden();
+		await expect(right).toBeVisible();
+		expect(await images.evaluateAll(nodes => new Set(nodes.map(node => node.getBoundingClientRect().top)).size)).toBe(1);
+		await right.click();
+		await expect(images.nth(1)).toBeInViewport({ ratio: 1 });
+		await expect(left).toBeVisible();
+		await expect(right).toBeVisible();
+		await gallery.screenshot({ path: info.outputPath('gallery-middle.png') });
+		await right.press('Enter');
+		await expect(right).toBeHidden();
+		await expect(images.last()).toBeInViewport({ ratio: 1 });
+		await expect(gallery.getByRole('button', { name: 'Open image' }).last()).toBeFocused();
+		await left.click();
+		await expect(images.nth(1)).toBeInViewport({ ratio: 1 });
+		await left.press('Enter');
+		await expect(left).toBeHidden();
+		await expect(gallery.getByRole('button', { name: 'Open image' }).first()).toBeFocused();
+		await page.locator('main').first().evaluate(node => node.style.width = '320px');
+		await expect(images.first()).toBeInViewport({ ratio: 1 });
+		await right.click();
+		await expect(images.nth(1)).toBeInViewport({ ratio: 1 });
+		const image = (await images.nth(1).boundingBox())!;
+		const previous = (await left.boundingBox())!;
+		const next = (await right.boundingBox())!;
+		expect(image.x).toBeGreaterThan(previous.x + previous.width);
+		expect(image.x + image.width).toBeLessThan(next.x);
+		await expect(right.locator('.ash-icon')).toBeVisible();
+		await page.mouse.move(0, 0);
+		await gallery.screenshot({ path: info.outputPath('gallery-narrow.png') });
+		await page.locator('main').first().evaluate(node => node.style.width = '1200px');
+		await expect(left).toBeHidden();
+		await expect(right).toBeHidden();
+		await expect(images.last()).toBeInViewport({ ratio: 1 });
+	});
+
+	test('the gallery returns focus to the paged image after closing its popup', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/chatTranscript.html?sentImageViewer&workbench&locale=zh-CN');
+		await page.evaluate(() => {
+			window.ashChatTranscriptIntegration.setTheme('light');
+			window.ashChatTranscriptIntegration.showImageGeneration('success', 2);
+		});
+		const gallery = page.getByRole('region', { name: '生成的图片（2）' });
+		const preview = gallery.locator('.ash-chat-media-preview-trigger').last();
+		await gallery.getByRole('button', { name: '向右滚动' }).press('Enter');
+		await expect(preview).toBeFocused();
+		await expect(preview).toBeInViewport({ ratio: 1 });
+		const image = (await preview.boundingBox())!;
+		const download = (await gallery.getByRole('button', { name: '下载', exact: true }).last().boundingBox())!;
+		expect(download.y).toBeGreaterThan(image.y + image.height);
+		expect(download.x).toBeCloseTo(image.x, 0);
+		await gallery.screenshot({ path: info.outputPath('gallery-preview.png') });
+		await preview.press('Enter');
+		const dialog = page.getByRole('dialog').filter({ has: page.locator('.ash-image-preview-popup-viewport') });
+		await expect(dialog.locator('.ash-image-viewer-image')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+		await expect(preview).toBeFocused();
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setTheme('hc'));
+		await expect(gallery.getByRole('button', { name: '向左滚动' })).toBeVisible();
+		await expect(gallery.locator('.ash-scrollbar-viewport')).toHaveCSS('mask-image', 'none');
+	});
 
 	test('multiple stored images read canonical coordinates from a Thread source and release pending reads on removal', async () => {
 		const { page } = browserTests;

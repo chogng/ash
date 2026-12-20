@@ -216,6 +216,8 @@ pub enum ModelExecutionAvailability {
     Retired,
     ModelUnavailable,
     ConnectionUnavailable,
+    /// The connection is ready, but its effective context budget cannot accept input.
+    ContextUnavailable,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

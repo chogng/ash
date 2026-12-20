@@ -1,0 +1,85 @@
+/* Inherit the contrast override through shadow roots, including popup menus.
+   "none" disables both content masks and the generated surface overlays. */
+[data-color-scheme] {
+	--ash-fade-override: initial;
+}
+
+.ash-high-contrast,
+.hc-black,
+.hc-light,
+[data-color-scheme="hcDark"],
+[data-color-scheme="hcLight"] {
+	--ash-fade-override: none;
+}
+
+@media (forced-colors: active) {
+	:root,
+	[data-color-scheme] {
+		--ash-fade-override: none;
+	}
+}
+
+/* Resolve the stops on the masked element itself. Its owner decides when to
+   apply the mask (overflow, scroll position, focus) and can animate its bounds. */
+.ash-fade-horizontal {
+	--ash-horizontal-fade: var(
+		--ash-fade-override,
+		linear-gradient(
+			var(--ash-fade-direction, to right),
+			transparent,
+			black var(--ash-fade-start),
+			black calc(100% - var(--ash-fade-end)),
+			transparent
+		)
+	);
+}
+
+/* Overlays fade the surface above the content. Keep their hit area empty. */
+.ash-fade-actions::before,
+.ash-fade-vertical::before,
+.ash-fade-vertical::after {
+	display: var(--ash-fade-override, block);
+	position: absolute;
+	pointer-events: none;
+	mask-image: linear-gradient(
+		var(--ash-fade-direction),
+		transparent,
+		rgb(0 0 0 / 16%),
+		rgb(0 0 0 / 50%),
+		rgb(0 0 0 / 84%),
+		black
+	);
+}
+
+/* Join the inline end actions to the row with the same composited background. */
+.ash-fade-actions::before {
+	--ash-fade-direction: to right;
+	content: "";
+	inset-block: 0;
+	inset-inline-end: 100%;
+	width: var(--ash-spacing-size320);
+	background: inherit;
+}
+
+[dir="rtl"] .ash-fade-actions::before,
+.ash-fade-actions[dir="rtl"]::before {
+	--ash-fade-direction: to left;
+}
+
+/* The positioned host sets content and height on each edge it needs. */
+.ash-fade-vertical::before,
+.ash-fade-vertical::after {
+	inset-inline: 0;
+	z-index: 1;
+	background: var(--ash-fade-surface);
+}
+
+.ash-fade-vertical::before {
+	--ash-fade-direction: to top;
+	top: 0;
+}
+
+.ash-fade-vertical::after {
+	--ash-fade-direction: to bottom;
+	bottom: 0;
+}

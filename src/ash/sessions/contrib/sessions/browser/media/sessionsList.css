@@ -221,29 +221,20 @@
 	);
 }
 
-[dir="rtl"] :is(.ash-sessions-list-row, .ash-sessions-list-project-row) {
-	--sessions-row-title-fade-direction: to left;
+[dir="rtl"] .ash-sessions-list-title-overflows {
+	--ash-fade-direction: to left;
 	--sessions-row-title-scroll-direction: 1;
 	--sessions-row-title-mask-start: left;
 	--sessions-row-title-mask-end: right;
 }
 
 .ash-sessions-list-title-overflows {
-	--sessions-row-title-fade-width: var(--ash-spacing-size240);
+	--ash-fade-start: var(--ash-spacing-size120);
+	--ash-fade-end: var(--ash-spacing-size240);
 	text-overflow: var(--sessions-row-title-overflow, clip);
-	/* Fade the glyphs over the single row background. */
-	mask-image: var(
-		--sessions-row-title-mask,
-		linear-gradient(
-			var(--sessions-row-title-fade-direction, to right),
-			transparent,
-			#000 var(--ash-spacing-size120),
-			#000 calc(100% - var(--sessions-row-title-fade-width)),
-			transparent
-		)
-	);
+	mask-image: var(--ash-horizontal-fade);
 	/* Keep the leading fade outside the viewport until the text moves. */
-	mask-size: calc(100% + var(--ash-spacing-size120)) 100%;
+	mask-size: calc(100% + var(--ash-fade-start)) 100%;
 	mask-repeat: no-repeat;
 	mask-position: var(--sessions-row-title-mask-start, right);
 }
@@ -284,7 +275,7 @@
 
 	100% {
 		/* Move the trailing fade outside the viewport as the last glyphs arrive. */
-		mask-size: calc(100% + var(--sessions-row-title-fade-width)) 100%;
+		mask-size: calc(100% + var(--ash-fade-end)) 100%;
 	}
 }
 
@@ -300,13 +291,11 @@
 }
 
 .ash-high-contrast :is(.ash-sessions-list-row, .ash-sessions-list-project-row) {
-	--sessions-row-title-mask: none;
 	--sessions-row-title-overflow: ellipsis;
 }
 
 @media (forced-colors: active) {
 	:is(.ash-sessions-list-row, .ash-sessions-list-project-row) {
-		--sessions-row-title-mask: none;
 		--sessions-row-title-overflow: ellipsis;
 	}
 }

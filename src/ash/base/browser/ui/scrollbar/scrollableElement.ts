@@ -1,3 +1,4 @@
+import '../edgeFade.css';
 import './scrollbar.css';
 import { localize } from '../../../../nls.js';
 import { RunOnceScheduler } from '../../../common/async.js';
@@ -159,6 +160,7 @@ export class ScrollableElement extends Disposable {
 			element.setAttribute('aria-label', options.ariaLabel);
 		}
 		viewport.className = 'ash-scrollbar-viewport';
+		if (this.options.direction === 'horizontal') viewport.classList.add('ash-fade-horizontal');
 		if (options.scrollbarTabStop === false) viewport.tabIndex = -1;
 		content.className = 'ash-scrollbar-content';
 		horizontal.setVisibility(scrollbarVisibility(this.options.horizontal));
@@ -537,6 +539,12 @@ export class ScrollableElement extends Disposable {
 	private commitState(next: ScrollableElementState): void {
 		const previous = this._state;
 		this._state = next;
+		if (this.options.direction === 'horizontal') {
+			// Extents are rounded to CSS pixels, even when the position is fractional.
+			const left = Math.round(next.left);
+			this.element.classList.toggle('can-scroll-left', left > 0);
+			this.element.classList.toggle('can-scroll-right', left < next.maximumLeft);
+		}
 		this.render();
 		if (previous.left === next.left && previous.top === next.top) return;
 		const previousPosition = {

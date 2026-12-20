@@ -1,0 +1,17 @@
+import type { IReader } from '../../../../base/common/observable.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import type { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+
+export function usesChatSelection(contexts: IContextKeyService): boolean {
+	return contexts.getValue(AgentWindowModeContext.key) === 'chat' && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND);
+}
+
+/** A draft in one mode must never expose a conversation retained by the other mode. */
+export function getChatDebugSession(sessions: ISessionsService, chat: boolean, reader?: IReader): IActiveSessionThread | undefined {
+	const selection = chat ? sessions.getChatSelection(reader) : sessions.getSelection(reader).activeSelection;
+	return selection?.kind === 'session' ? selection.active : undefined;
+}

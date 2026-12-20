@@ -49,7 +49,7 @@ export interface IBooleanSetting extends ISettingBase {
 
 export interface INumberSetting extends ISettingBase {
 	readonly valueType: 'number';
-	readonly control?: 'percentageSlider';
+	readonly control?: 'percentage' | 'percentageSlider';
 	readonly configuration: IRegisteredConfiguration<number>;
 	readonly binding?: SettingValueBinding<number>;
 	readonly minimum: number;

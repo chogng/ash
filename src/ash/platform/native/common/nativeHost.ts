@@ -157,7 +157,7 @@ export interface IOpenAgentsWindowOptions {
 	readonly draft?: {
 		readonly text: string;
 		/** Optional resource is the original source URI; content is a snapshot or an instruction catalog path. */
-		readonly contexts: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly content: string; readonly resource?: string; readonly chatReference?: true; readonly terminalSnapshot?: ITerminalOutputSnapshot; readonly reference?: { readonly start: number; readonly end: number; }; }[];
+		readonly contexts: readonly { readonly id: string; readonly kind: string; readonly name: string; readonly content: string; readonly resource?: string; readonly fileReference?: true; readonly localAttachment?: true; readonly chatReference?: true; readonly terminalSnapshot?: ITerminalOutputSnapshot; readonly reference?: { readonly start: number; readonly end: number; }; }[];
 	};
 }
 
@@ -317,7 +317,20 @@ export function validateOpenAgentsWindow(value: unknown): IOpenAgentsWindowOptio
 		for (const context of fields.contexts) {
 			if (!context || typeof context !== 'object' || Array.isArray(context)) throw new TypeError('Invalid Agents Window context');
 			const attachment = context as Record<string, unknown>;
-			if (!['content', 'id', 'kind', 'name'].every(key => typeof attachment[key] === 'string') || Object.keys(attachment).some(key => !['content', 'id', 'kind', 'name', 'resource', 'chatReference', 'terminalSnapshot', 'reference'].includes(key)) || attachment.resource !== undefined && typeof attachment.resource !== 'string') throw new TypeError('Invalid Agents Window context');
+			if (!['content', 'id', 'kind', 'name'].every(key => typeof attachment[key] === 'string') || Object.keys(attachment).some(key => !['content', 'id', 'kind', 'name', 'resource', 'fileReference', 'localAttachment', 'chatReference', 'terminalSnapshot', 'reference'].includes(key)) || attachment.resource !== undefined && typeof attachment.resource !== 'string') throw new TypeError('Invalid Agents Window context');
+			if (attachment.fileReference !== undefined && (attachment.fileReference !== true || attachment.kind !== 'file'
+				|| typeof attachment.resource !== 'string' || !['file', 'ash-remote'].includes(URI.parse(attachment.resource, true).scheme)
+				|| attachment.content !== '')) {
+				throw new TypeError('Invalid Agents Window file reference');
+			}
+			if (attachment.localAttachment !== undefined) {
+				const uri = typeof attachment.resource === 'string' ? URI.parse(attachment.resource, true) : undefined;
+				if (attachment.localAttachment !== true || !uri || uri.scheme !== 'file' || uri.authority || uri.query || uri.fragment
+					|| !uri.path.startsWith('/') || uri.path.startsWith('/@browser/')
+					|| !(attachment.fileReference || attachment.kind === 'directory' && attachment.content === `Directory: ${uri.toString()}`)) {
+					throw new TypeError('Invalid local attachment');
+				}
+			}
 			if (attachment.chatReference !== undefined && (attachment.chatReference !== true || attachment.kind !== 'chatReference'
 				|| typeof attachment.resource !== 'string' || !attachment.resource || attachment.content !== '')) {
 				throw new TypeError('Invalid Agents Window chat reference');

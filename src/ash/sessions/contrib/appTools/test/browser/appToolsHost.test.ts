@@ -44,6 +44,10 @@ suite('appTools browser component', () => {
 				await expect(text).toHaveCSS('transform', 'none');
 				await expect(short.locator('.ash-sessions-list-title-viewport')).toHaveCSS('mask-image', 'none');
 			}
+			await page.emulateMedia({ forcedColors: 'active' });
+			const title = list.getByRole('button', { name: rootTitle, exact: true }).locator('.ash-sessions-list-title-viewport');
+			await expect(title).toHaveCSS('mask-image', 'none');
+			await expect(title).toHaveCSS('text-overflow', 'ellipsis');
 		});
 	}
 

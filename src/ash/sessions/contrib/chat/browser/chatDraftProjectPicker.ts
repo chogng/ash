@@ -65,7 +65,6 @@ MenusRegistry.appendMenuItem(MenuId.ChatInput, {
 
 /** The draft outlives individual view items rebuilt by the input menu. */
 export class ChatDraftProjectPicker extends Disposable {
-	private item: ChatDraftProjectPickerActionViewItem | undefined;
 	readonly actionViewItemProvider: ActionViewItemProvider;
 
 	constructor(
@@ -87,12 +86,8 @@ export class ChatDraftProjectPicker extends Disposable {
 		}));
 		this.actionViewItemProvider = action => {
 			if (action.id !== projectPickerId) return undefined;
-			return this.item = instantiation.createInstance(ChatDraftProjectPickerActionViewItem, source);
+			return instantiation.createInstance(ChatDraftProjectPickerActionViewItem, source);
 		};
-	}
-
-	getAttachMenuProjectActions(): readonly IAction[] | undefined {
-		return this.item?.getAttachMenuProjectActions();
 	}
 }
 
@@ -168,12 +163,6 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 		}));
 	}
 
-	getAttachMenuProjectActions(): readonly IAction[] | undefined {
-		const state = this.source.state.get();
-		if (this.isDisposed || !state || !this.action.enabled) return undefined;
-		return this.getProjectActions(state, this.draftGuard(state));
-	}
-
 	private draftGuard(state: ChatDraftProjectPickerState): () => boolean {
 		return () => !this.isDisposed && this.action.enabled && this.source.state.get()?.identity === state.identity;
 	}
@@ -235,5 +224,5 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 }
 
 export function getChatDraftProjectPickerHelp(): string {
-	return localize('sessions.chat.projectPicker.help', 'In a new chat, use the project picker next to the attachment button or choose Add to project in the attachment menu. Use the arrow keys to choose a project and press Enter. Use Tab to reach Clear project and press Enter to remove it from the draft. Sending adds the chat to the selected project.');
+	return localize('sessions.chat.projectPicker.help', 'In a new chat, use the project picker next to the attachment button. Use the arrow keys to choose a project and press Enter. Use Tab to reach Clear project and press Enter to remove it from the draft. Sending adds the chat to the selected project.');
 }

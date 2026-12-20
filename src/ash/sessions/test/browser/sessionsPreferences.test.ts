@@ -61,7 +61,6 @@ import type { INativeHostApi } from '../../../platform/native/common/nativeHost.
 import { IMainProcessService } from '../../../platform/ipc/common/mainProcessService.js';
 import { projectMaterialFilesChannel, projectMaterialFilesLocation, resolveProjectMaterialFilesDirectory, type ProjectMaterialFilesConfiguration, type ProjectMaterialFilesRelocationResult } from '../../../platform/projects/common/projectMaterialFiles.js';
 import { INativeHostService } from '../../../workbench/common/services.js';
-import { ITraceSettingsService } from '../../../platform/trace/common/traceSettingsService.js';
 import { IFileDialogService, type IOpenDialogOptions } from '../../../platform/dialogs/common/dialogs.js';
 import { IAccountService, type AccountState, type AccountLoginCompletion, type AccountLoginChallenge, type AccountLoginMethod, type ProviderSubscriptionQuota, type ProviderSubscriptionRenewal } from '../../../platform/accounts/common/accountService.js';
 import { IGitHubService } from '../../../platform/github/common/githubService.js';
@@ -442,7 +441,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		grant: unsupportedExtensionAction, revokeGrant: unsupportedExtensionAction, uninstall: unsupportedExtensionAction,
 	});
 	const commandRegistry = new CommandRegistry();
-	const simulatedCommands = new Set(['agentSession.delete', 'workbench.action.terminal.selectDefaultProfile', 'workbench.action.manageAccounts']);
+	const simulatedCommands = new Set(['agentSession.delete', 'workbench.action.chat.openAgentDebugPanelForSession', 'workbench.action.terminal.selectDefaultProfile', 'workbench.action.manageAccounts']);
 	using inheritedCommands = commandRegistry.registerMany([...CommandsRegistry.getCommands().values()].filter(command => !simulatedCommands.has(command.id)));
 	using commands = new CommandService(services, commandRegistry);
 	services.registerInstance(ICommandService, commands);
@@ -488,7 +487,6 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IPathService, createTestPathService({}, workspace));
 	services.registerInstance(IAppServerRemoteAgentService, { connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnectionState: Event.None, onDidChangeConnection: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
-	services.registerInstance(ITraceSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, configured: null, recording: { type: 'disabled' } }), configure: async () => { } });
 	using codebaseChanged = new Emitter<void>();
 	let codebaseConfig: CodebaseConfigurationSnapshot = { revision: 7, generation: 7, codebase: { automaticContext: 'off' } };
 	let grepEngine: ContentSearchEngine = 'tgrep';
@@ -552,7 +550,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const { ITrustedDomainService } = await import('../../../workbench/contrib/url/common/trustedDomainService.js');
 	const { TrustedDomainService } = await import('../../../workbench/contrib/url/browser/trustedDomainService.js');
 	services.registerSingleton(ITrustedDomainService, () => services.createInstance(TrustedDomainService));
-	services.registerInstance(IAgentSessionService, { onDidChangeSession: Event.None, onDidDeleteSession: Event.None, listAgents: async () => ({ agents: [], diagnostics: [] }), readRoleCatalog: async () => ({ agents: [], diagnostics: [] }) } as unknown as IAgentSessionService);
+	services.registerInstance(IAgentSessionService, {
+		onDidChangeSession: Event.None, onDidDeleteSession: Event.None, listAgents: async () => ({ agents: [], diagnostics: [] }),
+		readRoleCatalog: async () => ({ agents: [], diagnostics: [] }),
+		list: async () => ({ sessions: [{ sessionId: 'trace-1', title: 'Review changes', status: 'active', manager: { statusChangedAtUnixMs: 1000 } }] }),
+	} as unknown as IAgentSessionService);
 	services.registerInstance(ITeamsManagementService, { teams: constObservable([]), refresh: async () => { } } as unknown as ITeamsManagementService);
 	services.registerInstance(ISessionsService, { onDidChange: Event.None, openThread: async () => { throw new Error('Unexpected team conversation navigation'); } } as unknown as ISessionsService);
 	const archived = [
@@ -818,6 +820,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		if (descriptor?.editorInput) preferences.focus();
 	});
 	const settingsPage = () => window.document.querySelector<HTMLElement>('.ash-sessions-settings');
+	const traceRequests: unknown[] = [];
+	using traceCommand = commandRegistry.register('workbench.action.chat.openAgentDebugPanelForSession', (_accessor, target) => {
+		assert.equal(settingsPage(), null, 'Settings closes before navigating to the trace');
+		traceRequests.push(target);
+	});
 	const back = () => settingsPage()!.querySelector<HTMLButtonElement>('.ash-sessions-settings-back')!.click();
 	await preferences.open();
 	assert.deepEqual(unexpectedErrors, [], 'opening Preferences must render the settings page');
@@ -2164,6 +2171,19 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(defaultsDialog.isConnected, false);
 	assert.equal(window.document.activeElement, manageDefaults);
 	back();
+	await preferences.open({ section: 'execution-trace' });
+	await new Promise(resolve => setImmediate(resolve));
+	const traceRow = () => settingsPage()!.querySelector<HTMLButtonElement>('[data-settings-tree-item-id="chatDebug.session.trace-1"] button')!;
+	assert.equal(traceRow().getAttribute('aria-label'), 'Show Agent Debug Logs for Review changes');
+	assert.equal(settingsPage()!.querySelector('details.ash-settings-section-disclosure'), null);
+	await preferences.open({ section: 'general' });
+	await preferences.open({ query: '@id:chatDebug.session.trace-1' });
+	assert.ok(traceRow());
+	await preferences.open({ section: 'execution-trace' });
+	traceRow().click();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(traceRequests, [{ sessionId: 'trace-1' }]);
+	assert.equal(editorReveals, revealsBeforeRestore);
 	await preferences.open({ section: 'archived-chats' });
 	const archivePanel = () => window.document.querySelector<HTMLElement>('[data-settings-tree-group-id="archived-chats.section.settings"]')!;
 	const archivedChatNode = '[data-settings-tree-item-id="archivedChats.local.archived-chat"]';

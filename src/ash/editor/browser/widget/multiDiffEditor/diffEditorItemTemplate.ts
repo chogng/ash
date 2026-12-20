@@ -1,3 +1,4 @@
+import '../../../../base/browser/ui/edgeFade.css';
 import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -102,7 +103,7 @@ export class DiffEditorItemTemplate extends Disposable {
 		headerDomNode.append(this.incompleteStatusDomNode);
 		if (workbenchUIElementFactory || onOpenEditor) {
 			const actionsDomNode = h(ownerDocument, 'div');
-			actionsDomNode.className = 'stanza-multi-diff-editor-file-actions';
+			actionsDomNode.className = 'stanza-multi-diff-editor-file-actions ash-fade-actions';
 			headerDomNode.append(actionsDomNode);
 			if (onOpenEditor) {
 				const open = h(ownerDocument, 'button');

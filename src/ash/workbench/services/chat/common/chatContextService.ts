@@ -7,6 +7,7 @@ import type { IMarkdownString } from '../../../../base/common/htmlContent.js';
 import { localize } from '../../../../nls.js';
 
 export interface ResolvedChatContext {
+	readonly localAttachment?: { readonly uri: string; readonly kind: 'file' | 'directory'; };
 	readonly sourceUrl?: string;
 	readonly name: string;
 	readonly content: string;
@@ -24,6 +25,10 @@ export interface ChatContextAttachment {
 	readonly terminalSnapshot?: ITerminalOutputSnapshot;
 	readonly id: string;
 	readonly kind: string;
+	/** The file itself is referenced. Older file attachments may carry a text snapshot at the same URI. */
+	readonly fileReference?: true;
+	/** Set by a native selection, never inferred from text, a URL or clipboard metadata. */
+	readonly localAttachment?: true;
 	/** Original source for opening an attachment. */
 	readonly resource?: URI;
 	readonly name: string;
@@ -62,7 +67,10 @@ export function parseChatToolSelection(content: string): string[] {
 export async function resolveChatContextAttachment(attachment: ChatContextAttachment): Promise<ResolvedChatContext> {
 	const snapshot = await attachment.resolve();
 	const sourceUrl = attachment.kind === 'transcriptContext' && attachment.resource?.scheme === 'https' ? attachment.resource.toString() : undefined;
-	return { ...snapshot, ...(sourceUrl ? { sourceUrl } : {}), ...(attachment.reference ? { reference: attachment.reference } : {}) };
+	const localAttachment = attachment.localAttachment && attachment.resource?.scheme === 'file'
+		&& (attachment.kind === 'directory' || attachment.kind === 'file' && attachment.fileReference)
+		? { kind: attachment.kind, uri: attachment.resource.toString() } as const : undefined;
+	return { ...snapshot, ...(localAttachment ? { localAttachment } : {}), ...(sourceUrl ? { sourceUrl } : {}), ...(attachment.reference ? { reference: attachment.reference } : {}) };
 }
 
 /** A host-owned producer borrows the destination draft's cancellation signal. */
@@ -81,13 +89,15 @@ export interface IChatContextTarget {
 /** Serializes attachments for drafts, clipboard and window handoff. */
 export async function captureChatDraft(text: string, attachments: readonly ChatContextAttachment[]): Promise<NonNullable<IOpenAgentsWindowOptions['draft']>> {
 	const contexts = await Promise.all(attachments.map(async attachment => {
-		const resolved = await attachment.resolve();
+		const resolved = attachment.fileReference ? undefined : await attachment.resolve();
 		return {
 			id: attachment.id,
 			kind: attachment.kind,
 			name: attachment.name,
-			content: resolved.content,
-			...(resolved.chatReference ? { chatReference: true as const } : {}),
+			content: resolved?.content ?? '',
+			...(attachment.localAttachment ? { localAttachment: true as const } : {}),
+			...(attachment.fileReference ? { fileReference: true as const } : {}),
+			...(resolved?.chatReference ? { chatReference: true as const } : {}),
 			...(attachment.resource ? { resource: attachment.resource.toString() } : {}),
 			...(attachment.terminalSnapshot ? { terminalSnapshot: attachment.terminalSnapshot } : {}),
 			...(attachment.reference ? { reference: attachment.reference } : {}),

@@ -337,6 +337,44 @@
 	grid-template-columns: minmax(0, 1fr) fit-content(55%);
 }
 
+.ash-sessions-settings-page
+	.ash-settings-list-row:has(.ash-settings-list-open) {
+	min-height: 0;
+	padding: 0;
+	column-gap: 0;
+
+	> .ash-settings-section-actions:empty {
+		display: none;
+	}
+}
+
+.ash-sessions-settings-page .ash-settings-list-open {
+	justify-content: space-between;
+	gap: var(--ash-spacing-size160);
+	min-height: calc(
+		var(--ash-sessions-control-height) + var(--ash-spacing-size160)
+	);
+	padding-inline: var(--ash-spacing-size160);
+	text-align: start;
+
+	&:enabled:hover {
+		background: var(--ash-toolbar-hoverBackground);
+	}
+
+	> .ash-configuration-setting-title {
+		max-inline-size: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	> .ash-configuration-setting-description {
+		flex: none;
+		font-size: var(--ash-fontSize-body2);
+		font-variant-numeric: tabular-nums;
+	}
+}
+
 .ash-settings-list-row .ash-configuration-setting-title,
 .ash-settings-list-row .ash-settings-section-status {
 	margin: 0;
@@ -526,6 +564,13 @@
 }
 
 @container sessions-settings-page (max-width: 420px) {
+	.ash-sessions-settings-page .ash-settings-list-open {
+		flex-direction: column;
+		align-items: start;
+		gap: var(--ash-spacing-size40);
+		padding-block: var(--ash-spacing-size80);
+	}
+
 	.ash-sessions-settings-page
 		.ash-configuration-setting:not(
 			.ash-configuration-toggle-setting,

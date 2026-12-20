@@ -2,7 +2,8 @@ import { expandChatModelList } from './chatModelPicker.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { Page } from '@playwright/test';
-import { writeFile } from 'node:fs/promises';
+import type { BaseWindow, OpenDialogOptions } from 'electron';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '../../../automation/test.js';
@@ -49,6 +50,56 @@ test('Chat search only lists unsent input after leaving the conversation', { tag
 	await search.click();
 	await expect(dialog).toBeVisible();
 	await expect(drafts).toHaveCount(0);
+});
+
+test('Chat and Code open file and folder choosers directly and keep their own attachments', { tag: ['@electron-ui'] }, async ({ application, workbench }, testInfo) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const page = await workbench.openAgentsWindow('electron', 'chat');
+	const agents = new Workbench(page);
+	const chat = page.locator('.ash-native-chat-widget:visible');
+	const code = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
+	const attach = async (composer: typeof chat, name: string, ...moreFolders: string[]) => {
+		const folders = [name, ...moreFolders];
+		const paths = folders.map(folder => testInfo.outputPath(folder));
+		await Promise.all(paths.map(path => mkdir(path)));
+		const add = composer.getByRole('button', { name: 'Add context', exact: true });
+		await add.click();
+		const chooser = page.waitForEvent('filechooser');
+		await page.getByRole('menuitem', { name: 'Upload', exact: true }).click();
+		const file = testInfo.outputPath(name + '.txt');
+		await writeFile(file, '');
+		await (await chooser).setFiles(file);
+		await expect(composer.locator('.ash-chat-code-reference')).toHaveText(name + '.txt');
+		await composer.getByRole('button', { name: 'Open ' + name + '.txt', exact: true }).hover();
+		await expect(page.locator('.ash-hover')).toContainText('file:///');
+		await page.mouse.move(0, 0);
+		const original = await application.evaluateHandle(({ dialog }) => dialog.showOpenDialog);
+		try {
+			await application.evaluate(({ dialog }, filePaths) => {
+				dialog.showOpenDialog = async (owner: BaseWindow | OpenDialogOptions, options?: OpenDialogOptions) => {
+					const request = options ?? owner;
+					if (!('properties' in request) || !request.properties?.includes('openDirectory') || request.properties.includes('openFile') || !request.properties.includes('multiSelections')) {
+						throw new Error('Expected a folder-only picker with multiple selection');
+					}
+					return { canceled: false, filePaths };
+				};
+			}, paths);
+			await add.click();
+			await page.getByRole('menuitem', { name: 'Add folder', exact: true }).click();
+			await expect(page.getByRole('dialog').getByRole('combobox')).toHaveCount(0);
+			await expect(composer.locator('.ash-chat-code-reference')).toHaveText([name + '.txt', ...folders]);
+		} finally {
+			await application.evaluate(({ dialog }, saved) => { dialog.showOpenDialog = saved; }, original);
+			await original.dispose();
+		}
+	};
+	await attach(chat, 'brief', 'ideas');
+	await agents.switchAgentWindowMode('code');
+	await attach(code, 'notes');
+	await agents.switchAgentWindowMode('chat');
+	await expect(chat.locator('.ash-chat-code-reference')).toHaveText(['brief.txt', 'brief', 'ideas']);
+	await agents.switchAgentWindowMode('code');
+	await expect(code.locator('.ash-chat-code-reference')).toHaveText(['notes.txt', 'notes']);
 });
 
 test('Chat keeps the unsent draft when selecting and clearing a project beside attachments', { tag: ['@electron-app-server'] }, async ({ application, testWorkspace, workbench }) => {
@@ -165,8 +216,9 @@ test('Code sidebar stays clear while Search restores unsent drafts', { tag: ['@b
 	await page.screenshot({ path: testInfo.outputPath('code-draft-history.png') });
 });
 
-for (const locale of ['en', 'zh-CN']) {
-	test(`Sessions file preparation and source drafts survive submission and reopen in ${locale}`, { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, webAppServer, workbench, restartWorkbench, testWorkspace }, testInfo) => {
+for (const [mode, locale] of [['code', 'en'], ['code', 'zh-CN'], ['chat', 'en']] as const) {
+	const name = mode === 'chat' ? 'Chat reads selected external attachments through tools' : `Sessions file preparation and source drafts survive submission and reopen in ${locale}`;
+	test(name, { tag: mode === 'chat' ? ['@electron-app-server'] : ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, webAppServer, workbench, restartWorkbench, testWorkspace }, testInfo) => {
 		test.setTimeout(180_000);
 		if (locale === 'zh-CN') {
 			await workbench.quickaccess.runCommand('workbench.action.configureLocale');
@@ -176,11 +228,21 @@ for (const locale of ['en', 'zh-CN']) {
 			({ application, workbench } = await restartWorkbench());
 		}
 		const copy = locale === 'zh-CN'
-			? { code: '代码', picker: '选择聊天模型', auto: '自动', open: '打开 draft-source.txt', addContext: '添加上下文', attachments: '搜索附件', rename: '会话名称', detach: '在新窗口中打开' }
-			: { code: 'Code', picker: 'Choose a chat model', auto: 'Auto', open: 'Open draft-source.txt', addContext: 'Add context', attachments: 'Search attachments', rename: 'Session name', detach: 'Open in new window' };
+			? { code: '代码', picker: '选择聊天模型', auto: '自动', open: '打开 draft-source.txt', addContext: '添加上下文', upload: '上传', folder: '添加文件夹', rename: '会话名称', detach: '在新窗口中打开' }
+			: { code: 'Code', picker: 'Choose a chat model', auto: 'Auto', open: 'Open draft-source.txt', addContext: 'Add context', upload: 'Upload', folder: 'Add folder', rename: 'Session name', detach: 'Open in new window' };
 		const provider = 'custom-sessions-draft-fixture';
 		const model = { provider, model: 'sessions-draft-model' };
 		const requests: unknown[] = [];
+		const file = testInfo.outputPath('saved.txt');
+		const folder = testInfo.outputPath('external-folder');
+		const child = join(folder, 'nested', 'child.txt');
+		const fileMarker = 'external_file_read_only_by_tool';
+		const childMarker = 'external_child_read_only_by_tool';
+		const calls = target.kind === 'electron' ? [
+			{ name: 'read_file', args: { path: pathToFileURL(file).href, offset: null, limit: null } },
+			{ name: 'glob', args: { path: pathToFileURL(folder).href, pattern: '**/*.txt' } },
+			{ name: 'read_file', args: { path: child, offset: null, limit: null } },
+		] : [];
 		const server = createServer(async (request, response) => {
 			if (request.method === 'GET') {
 				response.writeHead(200, { 'content-type': 'application/json' });
@@ -191,7 +253,12 @@ for (const locale of ['en', 'zh-CN']) {
 			for await (const chunk of request) chunks.push(Buffer.from(chunk));
 			requests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
 			response.writeHead(200, { 'content-type': 'text/event-stream' });
-			response.end('data: {"id":"draft-fixture","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Synthetic attachment received"},"finish_reason":null}]}\n\ndata: {"id":"draft-fixture","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+			const call = calls[requests.length - 1];
+			const delta = call ? {
+				tool_calls: [{ index: 0, id: 'read-' + requests.length, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }],
+			} : { content: 'Synthetic attachment received' };
+			const chunk = (delta: unknown, finish_reason: string | null) => `data: ${JSON.stringify({ id: 'draft-fixture', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+			response.end(chunk(delta, null) + chunk({}, call ? 'tool_calls' : 'stop') + 'data: [DONE]\n\n');
 		});
 		await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 		// Keep the fixture connection in a stable realm while the product navigates and reopens.
@@ -210,31 +277,67 @@ for (const locale of ['en', 'zh-CN']) {
 			await client.request(APP_SERVER_METHODS['provider/configure'], { commandId: 'draft-provider', expectedRevision: config.revision, config: { connection: provider, provider, baseUrl: `http://127.0.0.1:${address.port}/v1`, custom: { name: 'Isolated draft fixture', protocol: 'chatCompletions', order: 0, contextWindow: 272_000 }, modelContext: { [model.model]: { contextWindow: 272_000 } } } });
 			await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: provider, apiKey: 'synthetic-fixture-key' });
 			const project = 'Draft fixture project';
-			await client.request(APP_SERVER_METHODS['project/create'], {
-				commandId: 'draft-fixture-project', projectId: randomUUID(), name: project, description: '', scope: 'code',
-				materials: [{ kind: 'folder', name: basename(testWorkspace.directory), path: pathToFileURL(testWorkspace.directory).href }],
-			});
+			if (mode === 'code' && target.kind === 'electron') {
+				await client.request(APP_SERVER_METHODS['project/create'], {
+					commandId: 'draft-fixture-project', projectId: randomUUID(), name: project, description: '', scope: 'code',
+					materials: [{ kind: 'folder', name: basename(testWorkspace.directory), path: pathToFileURL(testWorkspace.directory).href }],
+				});
+			}
 			const settings = await readUserSettings(workbench.page);
 			await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'models.hidden': [{ ...model, visible: true }] }), settings.revision);
-			let page = await workbench.openAgentsWindow(target.kind, 'code');
-			await page.locator('[data-action-id="sessions.newSession"] button').click();
-			const active = () => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
+			let page = await workbench.openAgentsWindow(target.kind, mode);
+			if (mode === 'code') await page.locator('[data-action-id="sessions.newSession"] button').click();
+			const active = () => page.locator(mode === 'chat' ? '.ash-native-chat-widget:visible .ash-chat' : '.ash-sessions-chat-slot.active:visible .ash-chat');
 			const titlebar = page.locator('.ash-sessions-titlebar-widget');
 			await expect(active()).toHaveAttribute('data-untitled-session-id', /.+/u);
-			await expect(titlebar).toBeHidden();
-			const workspacePicker = active().locator('.ash-sessions-workspace-picker');
-			await workspacePicker.press('ArrowDown');
-			await page.getByRole('menuitemradio', { name: project, exact: true }).click();
-			await expect(workspacePicker).toContainText(project);
+			if (mode === 'code') {
+				await expect(titlebar).toBeHidden();
+				const workspacePicker = active().locator('.ash-sessions-workspace-picker');
+				if (target.kind === 'electron') {
+					await workspacePicker.press('ArrowDown');
+					await page.getByRole('menuitemradio', { name: project, exact: true }).click();
+					await expect(workspacePicker).toContainText(project);
+				} else {
+					// The browser uses the workspace authorized by its host.
+					await expect.poll(() => workspacePicker.getAttribute('aria-label')).toContain(testWorkspace.directory);
+				}
+			}
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
 			const picker = page.getByRole('dialog', { name: copy.picker, exact: true });
 			await expandChatModelList(picker);
-			const automatic = picker.getByRole('switch', { name: copy.auto, exact: true });
-			if (await automatic.isChecked()) await automatic.press('Space');
-			const search = picker.getByRole('searchbox').or(picker.getByRole('combobox'));
-			await search.fill(model.model);
-			await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
-			await search.press('Enter');
+			if (mode === 'chat') {
+				await picker.getByRole('menuitemradio', { name: model.model, exact: true }).click();
+			} else {
+				const automatic = picker.getByRole('switch', { name: copy.auto, exact: true });
+				if (await automatic.isChecked()) await automatic.press('Space');
+				const search = picker.getByRole('searchbox').or(picker.getByRole('combobox'));
+				await search.fill(model.model);
+				await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
+				await search.press('Enter');
+			}
+			if (target.kind === 'electron') {
+				if (!('windows' in application)) throw new Error('Expected Electron');
+				await mkdir(join(folder, 'nested'), { recursive: true });
+				await writeFile(child, childMarker);
+				await writeFile(file, fileMarker);
+				await active().getByRole('button', { name: copy.addContext, exact: true }).click();
+				const upload = page.waitForEvent('filechooser');
+				await page.getByRole('menuitem', { name: copy.upload, exact: true }).press('Enter');
+				await (await upload).setFiles(file);
+				await expect(active().locator('.ash-chat-code-reference')).toHaveText('saved.txt');
+				const original = await application.evaluateHandle(({ dialog }) => dialog.showOpenDialog);
+				try {
+					await application.evaluate(({ dialog }, path) => {
+						dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+					}, folder);
+					await active().getByRole('button', { name: copy.addContext, exact: true }).click();
+					await page.getByRole('menuitem', { name: copy.folder, exact: true }).press('Enter');
+					await expect(active().locator('.ash-chat-code-reference')).toHaveText(['saved.txt', 'external-folder']);
+				} finally {
+					await application.evaluate(({ dialog }, saved) => { dialog.showOpenDialog = saved; }, original);
+					await original.dispose();
+				}
+			}
 			const marker = 'sessions_attachment_snapshot_20261012';
 			// Submit in the paste task, before FileReader can finish. This exercises the
 			// real form entry, asynchronous file read and backend acceptance without stubbing a service.
@@ -255,9 +358,25 @@ for (const locale of ['en', 'zh-CN']) {
 			const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread;
 			await expect.poll(async () => (await read()).turns.at(-1)?.status).toBe('completed');
 			const accepted = await read();
-			expect(accepted.turns.flatMap(turn => turn.items).filter(item => item.type === 'userContext').map(item => ({ name: item.name, content: item.content }))).toEqual([{ name: 'pasted-source.txt', content: marker }]);
+			const expected = [{ name: 'pasted-source.txt', content: marker }];
+			if (target.kind === 'electron') {
+				const uri = pathToFileURL(file).href;
+				expected.unshift({ name: 'saved.txt', content: 'File: ' + uri }, { name: 'external-folder', content: 'Directory: ' + pathToFileURL(folder).href });
+				expect(JSON.stringify(requests[0])).toContain(uri);
+				expect(JSON.stringify(requests[0])).toContain(pathToFileURL(folder).href);
+				expect(JSON.stringify(requests[0])).not.toContain('child.txt');
+				expect(JSON.stringify(requests[0])).not.toContain(fileMarker);
+				expect(JSON.stringify(requests[0])).not.toContain(childMarker);
+				expect(JSON.stringify(requests[1])).toContain(fileMarker);
+				expect(JSON.stringify(requests[2])).toContain('child.txt');
+				expect(JSON.stringify(requests[2])).not.toContain(childMarker);
+				expect(JSON.stringify(requests[3])).toContain(childMarker);
+			}
+			expect(accepted.turns.flatMap(turn => turn.items).filter(item => item.type === 'userContext').map(item => ({ name: item.name, content: item.content }))).toEqual(expected);
 			expect(requests.some(request => JSON.stringify(request).includes(marker))).toBe(true);
 			await expect(active().locator('.ash-chat-input-attachment-item')).toHaveCount(0);
+			await writeFile(testInfo.outputPath('model-requests.json'), JSON.stringify(requests, null, 2));
+			if (mode === 'chat') return;
 			const title = titlebar.locator('.ash-sessions-titlebar-conversation-title');
 			const more = titlebar.locator('.ash-sessions-titlebar-more');
 			await expect(title).toBeVisible();
@@ -276,7 +395,6 @@ for (const locale of ['en', 'zh-CN']) {
 			await expect(page.getByRole('menuitem', { name: copy.detach, exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
 			await testInfo.attach('accepted-thread', { body: JSON.stringify(accepted, null, 2), contentType: 'application/json' });
-			await writeFile(testInfo.outputPath('model-requests.json'), JSON.stringify(requests, null, 2));
 
 			await writeFile(join(testWorkspace.directory, 'draft-source.txt'), 'original draft source snapshot\n');
 			await page.locator('[data-action-id="sessions.newSession"] button').click();
@@ -286,16 +404,17 @@ for (const locale of ['en', 'zh-CN']) {
 			await commands.select('draft-source.txt');
 			await new Editor(page.locator('[data-part="editor"]')).waitForEditorContents(text => text.trimEnd() === 'original draft source snapshot');
 			await active().getByRole('button', { name: copy.addContext, exact: true }).click();
-			await page.getByRole('menuitem', { name: copy.attachments, exact: true }).press('Enter');
-			const attachments = page.getByRole('dialog', { name: copy.attachments, exact: true });
-			await expect(attachments).toBeVisible();
-			await attachments.getByRole('combobox').fill('draft-source.txt');
-			await expect(attachments.getByRole('option')).toHaveCount(1);
-			await attachments.getByRole('combobox').press('Enter');
+			const chooser = page.waitForEvent('filechooser');
+			await page.getByRole('menuitem', { name: copy.upload, exact: true }).press('Enter');
+			await (await chooser).setFiles(join(testWorkspace.directory, 'draft-source.txt'));
 			const source = () => active().getByRole('button', { name: copy.open, exact: true });
 			await expect(source()).toBeVisible();
 			await source().hover();
 			await expect(page.locator('.ash-hover')).toContainText('draft-source.txt');
+			if (target.kind === 'electron') {
+				await expect(page.locator('.ash-hover')).toContainText('file:///');
+				await expect(page.locator('.ash-hover')).not.toContainText('original draft source snapshot');
+			}
 			const sourceUri = (await page.locator('.ash-hover').innerText()).trim();
 			await page.mouse.move(0, 0);
 			const editor = new Editor(active());

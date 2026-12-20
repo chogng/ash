@@ -7,7 +7,9 @@ import { Disposable, DisposableStore, toDisposable } from '../../../../../base/c
 import type { URI } from '../../../../../base/common/uri.js';
 import { localize } from '../../../../../nls.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IChatDebugService } from '../../common/chatDebugService.js';
+import { traceIdLabel } from './chatDebugViewModel.js';
 
 /** Session discovery is an explicit catalog read, independent of capture recording. */
 export class ChatDebugHomeView extends Disposable {
@@ -19,10 +21,16 @@ export class ChatDebugHomeView extends Disposable {
 	private readonly list: HTMLElement;
 	private readonly status: HTMLElement;
 	private readonly scroll: ScrollableElement;
+	private lastOpenedSession: URI | undefined;
 	private visible = false;
 	private revision = 0;
 
-	constructor(parent: HTMLElement, searchOptions: InputBoxOptions | undefined, @IChatDebugService private readonly service: IChatDebugService) {
+	constructor(
+		parent: HTMLElement,
+		searchOptions: InputBoxOptions | undefined,
+		@IChatDebugService private readonly service: IChatDebugService,
+		@IChatSessionNavigationService private readonly navigation: IChatSessionNavigationService,
+	) {
 		super();
 		const document = parent.ownerDocument;
 		this.container = h(document, 'section', { className: 'ash-chat-debug-home' });
@@ -91,12 +99,19 @@ export class ChatDebugHomeView extends Disposable {
 			const title = this.service.getHistoricalSessionTitle(resource) ?? '';
 			return `${title} ${resource.path}`.toLocaleLowerCase().includes(query);
 		});
+		// Promote only entries from the current catalog, keeping all other rows in their original order.
+		const active = this.navigation.getActiveConversation()?.sessionId;
+		for (const path of [this.lastOpenedSession?.path, active && '/' + active]) {
+			if (!path) continue;
+			const index = resources.findIndex(resource => resource.path === path);
+			if (index > 0) resources.unshift(...resources.splice(index, 1));
+		}
 		this.status.textContent = resources.length ? localize('chatDebug.sessionCount', '{0} sessions', resources.length) : localize('chatDebug.noSessions', 'No matching sessions. You can also import a saved trace from More Actions.');
 		for (const resource of resources) {
 			this.rows.add(new Button(this.list, {
 				...defaultButtonStyles, presentation: 'secondary',
-				label: this.service.getHistoricalSessionTitle(resource) || resource.path.slice(1),
-				onClick: () => this.navigate.fire(resource),
+				label: this.service.getHistoricalSessionTitle(resource) || traceIdLabel(resource.path.slice(1)),
+				onClick: () => { this.lastOpenedSession = resource; this.navigate.fire(resource); },
 			}));
 		}
 		this.scroll.layout();

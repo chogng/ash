@@ -1,8 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 export async function customizeSidebar(page: Page): Promise<Locator> {
-	await page.getByRole('button', { name: /^(Accounts|账户)$/ }).click({ button: 'right' });
-	await page.getByRole('menuitem', { name: /^(Customize Sidebar|自定义侧边栏)…$/ }).click();
+	await page.locator('.ash-sessions-navigation').getByRole('button', { name: /^(More|更多)$/ }).click();
 	return page.getByRole('dialog', { name: /^(Customize Sidebar|自定义侧边栏)$/ });
 }
 

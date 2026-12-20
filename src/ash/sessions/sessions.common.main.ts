@@ -73,7 +73,7 @@ import '../workbench/contrib/github/browser/github.contribution.js';
 import '../workbench/contrib/bulkEdit/browser/bulkEditService.js';
 import { registerBulkEditView } from '../workbench/contrib/bulkEdit/browser/preview/bulkEdit.contribution.js';
 import '../workbench/contrib/trace/browser/trace.contribution.js';
-import '../workbench/contrib/output/browser/output.contribution.js';
+import { registerOutputView } from '../workbench/contrib/output/browser/output.contribution.js';
 import './contrib/files/browser/files.contribution.js';
 import './contrib/fileTreeView/browser/fileTreeView.contribution.js';
 import './contrib/editor/browser/editor.contribution.js';
@@ -83,7 +83,7 @@ import './contrib/changes/browser/changes.contribution.js';
 import './contrib/bot/browser/bots.contribution.js';
 import './contrib/codeReview/browser/codeReview.contribution.js';
 import './contrib/codeReview/browser/reviewComparison.contribution.js';
-import './contrib/trace/browser/trace.contribution.js';
+import './contrib/chatDebug/browser/chatDebug.contribution.js';
 import './contrib/canvasEditor/browser/canvasEditor.contribution.js';
 import './contrib/artifact/browser/artifact.contribution.js';
 import './contrib/docs/browser/docs.contribution.js';
@@ -128,6 +128,7 @@ import { ContextKeyExpr } from '../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../nls.js';
 import { Menus } from './browser/menus.js';
 import { AgentWindowModeContext } from './common/contextkeys.js';
+import { CUSTOMIZE_SIDEBAR_COMMAND_ID } from './common/sessionCommands.js';
 import { InstantiationType, registerSingleton } from '../platform/instantiation/common/extensions.js';
 import { SessionsWorkspaceFolderLabelService } from '../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
 import { IWorkspaceFolderLabelService } from '../workbench/services/workspaces/common/workspaceFolderLabelService.js';
@@ -154,8 +155,17 @@ MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 	group: 'more', order: 30, when: AgentWindowModeContext.isEqualTo('code'),
 });
 
+MenusRegistry.appendMenuItem(Menus.ActivityBar, {
+	command: {
+		id: CUSTOMIZE_SIDEBAR_COMMAND_ID, title: localize2('sessions.activity.more', 'More'), icon: Lxicon.ellipsis,
+		tooltip: localize2('sessions.sidebar.customize', 'Customize Sidebar…'),
+	},
+	group: 'navigation', order: 100,
+});
+
 activateEditorFeatures();
 
+registerOutputView(SessionsViewRegistry, ViewContainerLocation.AuxiliaryBar);
 registerBulkEditView(SessionsViewRegistry, ViewContainerLocation.AuxiliaryBar);
 
 registerCollabActions(accessor => accessor.get(ICommandService).executeCommand('sessions.open.collaboration'), AgentWindowModeContext.isEqualTo('code'));

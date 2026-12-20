@@ -1,3 +1,4 @@
+import '../../../../../base/browser/ui/edgeFade.css';
 import './media/agentsessionsviewer.css';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { setupLabelHover } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
@@ -213,7 +214,7 @@ class AgentSessionRow extends Disposable {
 			});
 		};
 		const actions = h(document, 'div');
-		actions.className = 'ash-agent-session-actions';
+		actions.className = 'ash-agent-session-actions ash-fade-actions';
 		this.domNode.append(actions);
 		this.more = this._register(new Button(actions, {
 			...defaultButtonStyles, buttonSecondaryForeground: 'currentColor', presentation: 'quiet', icon: Lxicon.ellipsis, iconOnly: true,

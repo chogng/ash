@@ -661,8 +661,45 @@ suite('chatContextActions browser component', () => {
 		]));
 	});
 
+	test('Code uploads local files and images together', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?codeMenu&inlineCode=1');
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		await page.getByRole('button', { name: 'Add context', exact: true }).click();
+		const chooser = page.waitForEvent('filechooser');
+		await page.getByRole('menuitem', { name: 'Upload', exact: true }).click();
+		await (await chooser).setFiles([
+			{ name: 'brief.txt', mimeType: 'text/plain', buffer: Buffer.from('Uploaded brief') },
+			{ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg==', 'base64') },
+		]);
+		await expect(page.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
+		await expect(page.getByRole('img', { name: 'photo.png', exact: true })).toBeVisible();
+	});
+
+	for (const mode of ['Chat', 'Code']) test(`${mode} attaches a local folder directly as one reference`, async () => {
+		const { page } = browserTests;
+		await page.goto(mode === 'Chat' ? '/chatInput.html?compact&agentScreenshot&draftProject' : '/chatInput.html?codeMenu');
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		const browse = async () => {
+			await page.getByRole('button', { name: 'Add context', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'Add folder', exact: true }).click();
+			await expect(page.getByRole('dialog')).toHaveCount(0);
+		};
+		const input = page.getByRole('textbox', { name: 'Chat message', exact: true });
+		await input.fill('Review ');
+		await browse();
+		await expect(input).toBeFocused();
+		await expect(input).toHaveValue('Review ');
+		await browse();
+		await expect(input).toHaveValue('Review Brief ');
+		await page.locator('[data-action-id="ash.chat.input.send"] button').press('Enter');
+		await expect(page.getByLabel('Submission')).toHaveText(JSON.stringify([
+			{ name: 'Brief', content: 'Directory: file:///outside/Brief' },
+		]));
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
-		test(`folder attachments carry their scope and manifest and allow going back in ${locale}`, async function () {
+		test(`folder attachments carry only their URI and allow going back in ${locale}`, async function () {
 			const { page } = browserTests;
 
 			await page.goto(`/chatInput.html?locale=${locale}`);
@@ -679,7 +716,7 @@ suite('chatContextActions browser component', () => {
 			await picker.getByRole('option', { name: /src \/workspace/ }).click();
 			await expect(picker).toHaveCount(0);
 			await page.locator('[data-action-id="ash.chat.input.send"] button').press('Enter');
-			await expect(page.getByLabel('Submission')).toHaveText(JSON.stringify([{ name: 'src', content: 'Directory: file:///workspace/src\nFiles:\nnested.txt' }]));
+			await expect(page.getByLabel('Submission')).toHaveText(JSON.stringify([{ name: 'src', content: 'Directory: file:///workspace/src' }]));
 		});
 	}
 

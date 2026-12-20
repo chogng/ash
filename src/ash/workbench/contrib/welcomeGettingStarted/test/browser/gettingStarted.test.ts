@@ -447,6 +447,16 @@ suite('gettingStarted browser component', () => {
 			const idleBackground = await row.evaluate(element => getComputedStyle(element).backgroundColor);
 			await row.hover();
 			await expect(actions).toHaveCSS('opacity', '1');
+			if (theme.startsWith('hc')) {
+				await expect(actions).toHaveCSS('display', 'none', { pseudo: 'before' });
+			} else {
+				await expect(actions).toHaveCSS('width', '32px', { pseudo: 'before' });
+				await expect(actions).toHaveCSS('pointer-events', 'none', { pseudo: 'before' });
+				await expect(actions).toHaveCSS('mask-image', /linear-gradient\(to right/, { pseudo: 'before' });
+				await actions.evaluate(node => node.setAttribute('dir', 'rtl'));
+				await expect(actions).toHaveCSS('mask-image', /linear-gradient\(to left/, { pseudo: 'before' });
+				await actions.evaluate(node => node.removeAttribute('dir'));
+			}
 			expect(await row.evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe(idleBackground);
 			expect(await open.boundingBox()).toEqual(before);
 			await open.focus();

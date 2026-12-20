@@ -1,6 +1,8 @@
 import { workbenchInstantiationService } from '../../../../test/browser/workbenchTestServices.js';
 import { ITextModelService } from '../../../../../editor/common/services/resolverService.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { registerOutputChannelCommands } from '../../browser/outputActions.js';
 import { IOutputService } from '../../../../services/output/common/output.js';
 import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import assert from 'node:assert/strict';
@@ -28,6 +30,25 @@ suite('Output shutdown', () => {
 		assert.throws(() => first.loadModel(), /disposed/);
 		assert.throws(() => second.loadModel(), /disposed/);
 	});
+});
+
+test('Output registers channel commands for existing and new channels and removes them on disposal', () => {
+	using resources = new DisposableStore();
+	const services = workbenchInstantiationService(resources);
+	const output = services.get(IOutputService);
+	using first = output.createChannel({ id: 'first', label: 'First' });
+	using commands = registerOutputChannelCommands(output);
+	using agent = output.createChannel({ id: 'agent', label: 'Agent' });
+	const reveals: string[] = [];
+	using listener = output.onDidRequestShowChannel(event => reveals.push(event.channel.id + ':' + event.focus));
+	services.invokeFunction(CommandsRegistry.getCommand('workbench.action.output.show.agent')!);
+	assert.equal(output.activeChannel, agent);
+	assert.deepEqual(reveals, ['agent:preserve']);
+	agent.dispose();
+	assert.equal(CommandsRegistry.hasCommand('workbench.action.output.show.agent'), false);
+	assert.ok(CommandsRegistry.hasCommand('workbench.action.output.show.first'));
+	commands.dispose();
+	assert.equal(CommandsRegistry.hasCommand('workbench.action.output.show.first'), false);
 });
 
 test('OutputService registers, updates, reveals, and removes independent channels', () => {

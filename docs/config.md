@@ -105,10 +105,11 @@ inputMode = "standard"
 Config 和 App Server 将 `[gui]`、`[tui]` 作为不透明键值表保存，不校验字段含义。更新任一表时，
 前端必须先读取当前值、保留自己不认识的键，再携带 `expectedRevision` 替换完整表；两个表彼此独立。
 
-## 执行轨迹记录
+## Agent 调试日志的详细记录
 
-`[agent.trace]` 保存当前后端 profile 的详细请求与响应记录偏好。目录必须是 App Server 所在
-机器上的绝对路径；开启时必填。关闭记录可保留原目录，执行历史仍正常保存。
+IDE 的「设置 → 聊天 → Agent 调试日志」将详细记录偏好写入当前 App Server 配置文件
+`config.toml` 的 `[agent.trace]`。远程连接修改远端配置。启用时须填写 App Server 所在机器上的
+绝对目录路径，只有本地连接支持选择目录。关闭记录可保留原目录，执行历史仍正常保存。
 
 ```toml
 [agent.trace]
@@ -116,8 +117,9 @@ enabled = true
 directory = "/absolute/path/to/recordings"
 ```
 
-配置由 `config/read` 与带 revision 的 `config/update.trace` 管理，两个图形设置入口共用同一份
-配置，不写入前端 `settings.json`。记录器由 profile runtime 创建，所有目录 host 共用该记录器；
+设置页分别显示已保存的配置、当前记录状态和待重启提示。外部配置改变后，须刷新才能保存。
+配置由 `config/read` 与带 revision 的 `config/update.trace` 管理，不写入前端 `settings.json`。
+记录器由 profile runtime 创建，所有目录 host 共用该记录器。
 修改只在重启拥有 Thread 的 App Server 后生效，不中断进行中的 Turn。重开窗口可能复用原后端。
 没有 `[agent.trace]` 时沿用启动环境变量 `ASH_ROLLOUT_TRACE_ROOT`；一旦显式保存配置，即以该配置为准，
 关闭记录也覆盖环境变量。`config/update.trace = null` 写入显式关闭，避免重置操作重新启用环境变量。
