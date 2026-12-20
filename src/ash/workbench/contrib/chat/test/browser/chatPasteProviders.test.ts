@@ -152,20 +152,16 @@ test('A model change while the last text file is reading rejects an already deco
 		},
 	});
 	let supportsImages = true;
-	let imageDecoded = false;
-	const imageChecked = new DeferredPromise<void>();
-	const preparing = createChatFileAttachments([file('Captured text', 'slow.txt'), file(new Uint8Array([1]), 'capture.PNG', '')], new AbortController().signal, () => {
-		if (imageDecoded) void imageChecked.complete();
-		return supportsImages;
-	}, {
+	const imageDecoded = new DeferredPromise<void>();
+	const preparing = createChatFileAttachments([file('Captured text', 'slow.txt'), file(new Uint8Array([1]), 'capture.PNG', '')], new AbortController().signal, () => supportsImages, {
 		resolveResourceAttachContext: resolver.resolveResourceAttachContext.bind(resolver),
 		resolveFileReference: () => undefined,
 		resolveImageAttachContext: async () => {
-			imageDecoded = true;
+			void imageDecoded.complete();
 			return [{ id: 'image', kind: 'image', name: 'capture.PNG', resolve: async () => ({ name: 'capture.PNG', kind: 'image', content: 'data:image/png;base64,captured' }) }];
 		},
 	});
-	await imageChecked.p;
+	await imageDecoded.p;
 	supportsImages = false;
 	releaseText();
 	await assert.rejects(preparing, /does not support images/u);

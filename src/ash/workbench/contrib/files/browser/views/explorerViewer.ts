@@ -1,4 +1,9 @@
 import { InputBox, searchBoxOptions, type SearchBoxVariant } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { DataTransfers } from '../../../../../base/browser/dnd.js';
+import { UriList } from '../../../../../base/common/dataTransfer.js';
+import { Mimes } from '../../../../../base/common/mime.js';
+import { Schemas } from '../../../../../base/common/network.js';
+import { CodeDataTransfers } from '../../../../../platform/dnd/browser/dnd.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { compareFileNames, compareFileNamesUnicode } from '../../../../../base/common/comparers.js';
 import { basename, dirname, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
@@ -339,13 +344,15 @@ export class FileDragAndDrop extends AbstractDisposable implements TreeDragAndDr
 		if (!event.dataTransfer) return;
 		const resources = this.resolveItems(data.elements).map(item => ({ resource: item.resource, isDirectory: item.kind === FileKind.Directory }));
 		this.instantiationService.invokeFunction(fillEditorsDragData, resources, event);
+		const paths = resources.filter(({ resource }) => resource.scheme === Schemas.file).map(({ resource }) => resource.fsPath);
+		if (paths.length) event.dataTransfer.setData(CodeDataTransfers.FILES, JSON.stringify(paths));
 	}
 
 	public onDragOver(data: TreeDragData<ExplorerItem>, target: ExplorerItem | undefined, _index: number | undefined, _sector: unknown, event: DragEvent): boolean | TreeDragOverReaction {
 		const directory = this.getDirectory(this.segmentTarget(target, event));
 		const copy = this.isCopy(event) || data.kind === 'native';
 		if (!this.configuration.getValue<boolean>('explorer.enableDragAndDrop') || !directory || this.files.hasCapability(directory, FileSystemProviderCapabilities.Readonly)) return false;
-		if (data.elements.some(item => !(item instanceof ExplorerItem)) || !data.elements.length && !data.types.includes('Files') && !data.types.includes('text/uri-list')) return false;
+		if (data.elements.some(item => !(item instanceof ExplorerItem)) || !data.elements.length && ![DataTransfers.FILES, Mimes.uriList, DataTransfers.INTERNAL_URI_LIST].some(type => data.types.includes(type))) return false;
 		const sources = data.kind === 'internal' ? this.resolveItems(data.elements) : data.elements;
 		if (sources.some(item => this.isRoot(item) || item.kind === FileKind.Directory && extUriBiasedIgnorePathCase.isEqualOrParent(directory, item.resource) || !copy && extUriBiasedIgnorePathCase.isEqual(dirname(item.resource), directory))) return false;
 		return { accept: true, effect: copy ? 'copy' : 'move', autoExpand: true, ...(target?.kind === FileKind.File ? { bubble: 'up' as const } : {}) };
@@ -356,7 +363,7 @@ export class FileDragAndDrop extends AbstractDisposable implements TreeDragAndDr
 		const directory = this.getDirectory(this.segmentTarget(target, event))!;
 		const copy = this.isCopy(event) || data.kind === 'native';
 		const workspaceId = this.workspace.getWorkspace().id;
-		const uris = data.kind === 'native' && !data.files.length ? event.dataTransfer?.getData('text/uri-list') ?? '' : '';
+		const uris = data.kind === 'native' && !data.files.length ? event.dataTransfer?.getData(DataTransfers.INTERNAL_URI_LIST) || event.dataTransfer?.getData(Mimes.uriList) || '' : '';
 		void this.performDrop({ ...data, elements: data.kind === 'internal' ? this.resolveItems(data.elements) : data.elements }, directory, copy, workspaceId, uris).catch(error => {
 			if (!isCancellationError(error)) this.onError(error);
 		});
@@ -390,7 +397,7 @@ export class FileDragAndDrop extends AbstractDisposable implements TreeDragAndDr
 			if (workspaceId !== this.workspace.getWorkspace().id) transfer.cancel();
 		});
 		const imported: ExplorerItem[] = [];
-		for (const line of uriList.split(/\r?\n/).filter(line => line && !line.startsWith('#'))) {
+		for (const line of UriList.parse(uriList).filter(Boolean)) {
 			const resource = URI.parse(line);
 			if (resource.scheme !== 'file') throw new TypeError(localize('files.invalidDropURI', 'Invalid dropped file URI.'));
 			const stat = await this.files.stat(resource);

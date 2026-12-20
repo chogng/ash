@@ -73,11 +73,7 @@ export class DragAndDropObserver extends Disposable {
 	}
 }
 
-export function containsDragType(
-	event: DragEvent,
-	type: string,
-): boolean {
-	return [...(event.dataTransfer?.types ?? [])].some(
-		(candidate) => candidate.toLowerCase() === type.toLowerCase(),
-	);
+export function containsDragType(event: DragEvent, ...dragTypes: string[]): boolean {
+	const types = event.dataTransfer?.types.map(type => type.toLowerCase());
+	return dragTypes.some(type => types?.includes(type.toLowerCase()));
 }

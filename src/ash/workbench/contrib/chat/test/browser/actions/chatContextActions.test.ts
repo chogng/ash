@@ -237,7 +237,8 @@ suite('chatContextActions browser component', () => {
 				return Object.fromEntries(dataTransfer.types.map(type => [type, dataTransfer.getData(type)]));
 			});
 			assert.equal(transfer['text/uri-list'], attachment.resource);
-			assert.deepEqual(JSON.parse(transfer.resourceurls!), [attachment.resource]);
+			assert.equal(transfer['application/vnd.code.uri-list'], attachment.resource);
+			assert.equal(transfer.resourceurls, attachment.kind === 'directory' ? undefined : JSON.stringify([attachment.resource]));
 			assert.equal(transfer['application/vnd.chat.attachment+json'], undefined);
 			assert.ok(!Object.values(transfer).some(value => value.includes(attachment.content)));
 			await source.click({ button: 'right' });

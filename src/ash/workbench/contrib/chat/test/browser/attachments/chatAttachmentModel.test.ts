@@ -92,15 +92,20 @@ test('Clearing an empty draft cancels waiters and rejects results that ignore ca
 	assert.deepEqual(model.attachments.map(entry => entry.id), ['new-draft']);
 });
 
-test('Preparation failure rejects a waiting submission and retains existing context', async () => {
+test('Preparation failure cancels sibling reads, rejects the waiting submission and retains existing context', async () => {
 	using model = new ChatAttachmentModel();
 	model.addContext(attachment('existing'));
 	const result = new DeferredPromise<readonly ChatContextAttachment[]>();
-	const acquiring = model.acquireContext(() => result.p);
+	const cancelled = new DeferredPromise<void>();
+	const acquiring = model.acquireContext(signal => {
+		signal.addEventListener('abort', () => void cancelled.complete(), { once: true });
+		return result.p;
+	});
 	const waiting = model.resolvePendingContext();
 	const rejected = Promise.all([assert.rejects(acquiring, /invalid file/u), assert.rejects(waiting, /invalid file/u)]);
 	await result.error(new Error('invalid file'));
 	await rejected;
+	assert.equal(cancelled.isSettled, true);
 	assert.deepEqual(model.attachments.map(entry => entry.id), ['existing']);
 	assert.equal(model.hasPendingContext, false);
 });

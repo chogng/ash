@@ -1,6 +1,5 @@
 import './media/multiEditorTabsControl.css';
-import { DataTransfers } from '../../../../base/browser/dnd.js';
-import { CodeDataTransfers } from '../../../../platform/dnd/browser/dnd.js';
+import { fillEditorsDragData } from '../../dnd.js';
 import { EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, type IResourceEditorInput } from '../../../common/editor.js';
 import { TAB_CLOSE_ACTION_ID, type TabListOptions } from '../../../../base/browser/ui/tablist/tabList.js';
 import { addDisposableListener, isElement } from '../../../../base/browser/dom.js';
@@ -81,11 +80,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 					delegate.startDrag(editor.input);
 					if (!event.dataTransfer) return;
 					event.dataTransfer.effectAllowed = 'copyMove';
-					event.dataTransfer.setData(DataTransfers.TEXT, editor.instanceId);
-					const selected = this.model.selectedEditorIds;
-					const others = this.model.entries.filter(entry => selected.has(entry.instanceId) && entry.instanceId !== editor.instanceId);
-					const editors = [editor, ...others].map(({ input, instanceId }) => ({ resource: input.resource.toString(), instanceId }));
-					event.dataTransfer.setData(CodeDataTransfers.EDITORS, JSON.stringify(editors));
+					instantiationService.invokeFunction(fillEditorsDragData, this.model.selectedEditors, event);
 				},
 				onDragEnter: (_target, _position, event) => {
 					this.previewedInput = undefined;

@@ -7,6 +7,10 @@ export function getSessionsChatInputLayoutHelp(): string {
 	return localize('sessions.chat.inputLayout.help', 'Chat and Code start with two lines for text and controls below. In Settings under Appearance, choose Single line to put the controls beside short drafts. Use Chat width to resize messages and the input box together.');
 }
 
+export function getChatAttachmentHelp(): string {
+	return localize('sessions.chat.attachmentPreparationHelp', 'On desktop, dropping or pasting local files and folders attaches their paths. Sending grants this chat read access to each file and the contents of each folder. Images include their data. Pasting a path as text grants no access. Sending and draft handoff wait for attachments. Leaving this chat cancels unfinished transfers and keeps completed attachments in the draft. A failed transfer keeps the draft unsent.');
+}
+
 export const CHAT_HISTORY_PAGE_TURNS = 20;
 // A full page of plain prompt/reply pairs should mount only the rows near the viewport.
 export const CHAT_HISTORY_VIRTUALIZE_FROM = 2 * CHAT_HISTORY_PAGE_TURNS;

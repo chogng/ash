@@ -13,7 +13,7 @@ import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { captureChatDraft, resolveChatContextAttachment } from '../../../../../services/chat/common/chatContextService.js';
 import { markLocalAttachment, restoreChatVariableEntry } from '../../../common/attachments/chatVariableEntries.js';
 import { validateOpenAgentsWindow } from '../../../../../../platform/native/common/nativeHost.js';
-import { IFileService } from '../../../../../../platform/files/common/files.js';
+import { FileKind, IFileService } from '../../../../../../platform/files/common/files.js';
 import { ImageResizeService } from '../../../../../../platform/imageResize/browser/imageResizeService.js';
 import { IImageResizeService } from '../../../../../../platform/imageResize/common/imageResizeService.js';
 import { getSingletonServiceDescriptors } from '../../../../../../platform/instantiation/common/extensions.js';
@@ -27,14 +27,14 @@ import { ChatContextService, IChatContextService } from '../../../browser/contex
 import { ChatContextPickService, IChatContextPickService } from '../../../browser/attachments/chatContextPickService.js';
 import { IExtensionService } from '../../../../../services/extensions/common/extensionService.js';
 
-function services(resources: DisposableStore, read: () => Promise<string>, options: { readonly text?: string; readonly files?: IFileService; } = {}): InstantiationService {
+function services(resources: DisposableStore, read: () => Promise<string>, options: { readonly text?: string; readonly files?: IFileService; readonly workingCopies?: IWorkingCopyService; } = {}): InstantiationService {
 	const owner = resources.add(new InstantiationService());
 	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatAttachmentResolveService)![1];
 	owner.registerCollection(new ServiceCollection([IChatAttachmentResolveService, descriptor]));
-	owner.registerInstance(IFileService, options.files ?? { hasProvider: () => true, readFile: async () => ({ content: await read() }) } as unknown as IFileService);
+	owner.registerInstance(IFileService, options.files ?? { hasProvider: () => true, stat: async () => ({ kind: FileKind.File }), readFile: async () => ({ content: await read() }) } as unknown as IFileService);
 	owner.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 	owner.registerInstance(IImageResizeService, new ImageResizeService());
-	owner.registerInstance(IWorkingCopyService, {
+	owner.registerInstance(IWorkingCopyService, options.workingCopies ?? {
 		get: () => options.text === undefined ? [] : [{ backupKind: 'text', isDirty: true, backup: () => options.text }],
 	} as unknown as IWorkingCopyService);
 	owner.registerInstance(IChatContextPickService, new ChatContextPickService());
@@ -65,6 +65,33 @@ test('Agent Window file references survive drafts and submission without reading
 	const legacy = restoreChatVariableEntry({ ...entry, fileReference: undefined, content: 'Original snapshot' });
 	assert.equal((await legacy.resolve()).content, 'Original snapshot');
 	assert.throws(() => validateOpenAgentsWindow({ draft: { ...draft, contexts: [{ ...entry, resource: 'command:other' }] } }));
+});
+
+test('Open text editors skip file metadata and only snapshot unsaved or selected text', async () => {
+	using resources = new DisposableStore();
+	const resource = URI.file('/workspace/a.ts');
+	let backups = 0;
+	const copy = { backupKind: 'text', isDirty: false, backup: () => { backups++; return 'open text'; } };
+	const owner = services(resources, async () => assert.fail('Open editors must not read disk'), {
+		workingCopies: { get: (uri: URI) => uri.toString() === resource.toString() ? [copy] : [] } as unknown as IWorkingCopyService,
+		files: {
+			hasProvider: () => true,
+			stat: async () => assert.fail('An open text file needs no directory lookup'),
+		} as unknown as IFileService,
+	});
+	IsSessionsWindowContext.bindTo(owner.get(IContextKeyService)).set(true);
+	const resolver = owner.get(IChatAttachmentResolveService);
+	const saved = await resolver.resolveEditorAttachContext({ resource });
+	assert.equal(saved?.fileReference, true);
+	assert.equal(backups, 0);
+	const version = await resolver.resolveEditorAttachContext({ resource: URI.file('/workspace/history.png'), readOnly: true, initialText: 'displayed text' });
+	assert.equal((await version!.resolve()).content, 'displayed text');
+	const selection = await resolver.resolveEditorAttachContext({ resource: resource.with({ fragment: '1,1-1,5' }) });
+	assert.equal((await selection!.resolve()).content, 'open');
+	copy.isDirty = true;
+	const dirty = await resolver.resolveEditorAttachContext({ resource });
+	assert.equal((await dirty!.resolve()).content, 'open text');
+	assert.equal(backups, 2);
 });
 
 test('Agent Window file references carry local read consent only from a native selection, including restored drafts', async () => {
@@ -243,7 +270,7 @@ suite('Displayed editor attachment versions', () => {
 suite('Dropped source ranges', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
-	for (const eol of ['\n', '\r\n']) test(`source range captures the working copy with ${JSON.stringify(eol)} and keeps its original URI`, async () => {
+	for (const eol of ['\n', '\r\n', '\r']) test(`source range captures the working copy with ${JSON.stringify(eol)} and keeps its original URI`, async () => {
 		using resources = new DisposableStore();
 		const text = ['first line', 'let captured = 42;', 'last line'].join(eol);
 		const owner = services(resources, async () => { assert.fail('Dirty source ranges must not read disk'); }, { text });
@@ -272,7 +299,7 @@ suite('Dropped source ranges', () => {
 		assert.deepEqual(reads, ['file:///workspace/source.ts']);
 	});
 
-	for (const range of ['1,1-9,1', '2,1-1,2', '1,1-1,200']) test(`unavailable source range ${range} rejects without a misleading whole-file snapshot`, async () => {
+	for (const range of ['1,1-9,1', '2,1-1,2', '1,1-1,200', '1,7-2,4', '1,4-1,2']) test(`unavailable source range ${range} rejects without a misleading whole-file snapshot`, async () => {
 		using resources = new DisposableStore();
 		const owner = services(resources, async () => 'first\nsecond');
 		await assert.rejects(owner.get(IChatAttachmentResolveService).resolveResourceAttachContext(URI.parse(`file:///workspace/source.ts#${range}`), false), /source range/u);

@@ -1,8 +1,10 @@
 import type { ISandboxGlobals } from '../../../base/parts/sandbox/electron-browser/sandboxTypes.js';
 import { URI } from '../../../base/common/uri.js';
-import type { ITextEditorSelection } from '../../editor/common/editor.js';
+import type { ITextEditorSelection, ITextResourceEditorInput } from '../../editor/common/editor.js';
 import { containsDragType, DataTransfers } from '../../../base/browser/dnd.js';
-import { UriList } from '../../../base/common/dataTransfer.js';
+import { distinct } from '../../../base/common/arrays.js';
+import { parse } from '../../../base/common/marshalling.js';
+import { extractSelection } from '../../opener/common/opener.js';
 
 export interface IResourceStat {
 	readonly resource: URI;
@@ -20,36 +22,39 @@ export const CodeDataTransfers = {
 	CHAT_REFERENCE: 'application/vnd.code.chat-reference',
 } as const;
 
-export interface IDraggedResourceEditorInput {
-	readonly resource: URI;
-	readonly instanceId?: string;
-}
+/** Workbench formats can overlap. Keep the editor selection when CodeFiles also lists its path. */
+export function extractEditorsDropData(event: DragEvent): ITextResourceEditorInput[] {
+	const transfer = event.dataTransfer;
+	if (!transfer) return [];
 
-const editorFormats = [CodeDataTransfers.EDITORS, DataTransfers.RESOURCES, CodeDataTransfers.FILES, DataTransfers.INTERNAL_URI_LIST];
-
-export function containsEditorsDropData(event: DragEvent): boolean {
-	return editorFormats.some(format => containsDragType(event, format));
-}
-
-/** Read the most specific Workbench representation. Native files are owned by the drop target. */
-export function extractEditorsDropData(transfer: DataTransfer): IDraggedResourceEditorInput[] {
-	for (const format of editorFormats) {
-		const data = transfer.getData(format);
-		if (!data) continue;
-		if (data.length > 32 * 1024 * 1024) throw new RangeError('Resource transfer too large');
-		const entries: unknown = format === DataTransfers.INTERNAL_URI_LIST ? UriList.parse(data).filter(Boolean) : JSON.parse(data);
-		if (!Array.isArray(entries) || entries.length > 1000) throw new TypeError('Invalid resource transfer');
-		if (!entries.length) continue;
-		return entries.map(entry => {
-			if (format === CodeDataTransfers.EDITORS) {
-				if (typeof entry?.resource !== 'string') throw new TypeError('Invalid editor resource');
-				return { resource: URI.parse(entry.resource, true), instanceId: typeof entry.instanceId === 'string' ? entry.instanceId : undefined };
-			}
-			if (typeof entry !== 'string') throw new TypeError('Invalid resource');
-			return { resource: format === CodeDataTransfers.FILES ? URI.file(entry) : URI.parse(entry, true) };
-		});
+	const editors: ITextResourceEditorInput[] = [];
+	const rawEditors = transfer.getData(CodeDataTransfers.EDITORS);
+	const rawResources = transfer.getData(DataTransfers.RESOURCES);
+	try {
+		if (rawEditors) {
+			const inputs = parse(rawEditors) as ITextResourceEditorInput[];
+			editors.push(...inputs.filter(input => URI.isUri(input?.resource)));
+		} else if (rawResources) {
+			const resources: string[] = JSON.parse(rawResources);
+			editors.push(...resources.map(value => {
+				const { uri, selection } = extractSelection(URI.parse(value, true));
+				return { resource: uri, options: { selection } };
+			}));
+		}
+	} catch {
+		// Ignore invalid transfers. CodeFiles is independent of the editor data.
 	}
-	return [];
+
+	const rawFiles = transfer.getData(CodeDataTransfers.FILES);
+	if (rawFiles) {
+		try {
+			const paths: string[] = JSON.parse(rawFiles);
+			editors.push(...paths.map(path => ({ resource: URI.file(path) })));
+		} catch {
+			// Ignore invalid transfers.
+		}
+	}
+	return distinct(editors, editor => editor.resource.toString());
 }
 
 /** A session drag lends an identity to this renderer without exposing its transcript. */

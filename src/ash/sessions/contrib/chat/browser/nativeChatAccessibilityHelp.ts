@@ -1,6 +1,5 @@
-import { getChatAttachmentHelp } from './sessionsChatAccessibilityHelp.js';
 import { localize } from '../../../../nls.js';
-import { getSessionsChatInputLayoutHelp } from '../../../browser/chatPresentation.js';
+import { getChatAttachmentHelp, getSessionsChatInputLayoutHelp } from '../../../browser/chatPresentation.js';
 
 /** Product-specific help appended by the shared input's accessibility provider. */
 export function getNativeChatAccessibilityHelp(): string {

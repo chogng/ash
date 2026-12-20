@@ -5,7 +5,7 @@ import { testWorkbenchHostServices } from '../../../../../test/common/workbenchH
 import { IHostService } from '../../../../../services/host/browser/host.js';
 import { TestHostService } from '../../../../../services/host/test/browser/testHostService.js';
 import { Orientation } from '../../../../../../base/browser/ui/sash/sash.js';
-import { LocalSelectionTransfer } from '../../../../../../platform/dnd/browser/dnd.js';
+import { extractEditorsDropData, LocalSelectionTransfer } from '../../../../../../platform/dnd/browser/dnd.js';
 import { DraggedEditorIdentifier } from '../../editorTabDragAndDrop.js';
 import { ILabelService } from '../../../../../../platform/label/common/label.js';
 import { LabelService } from '../../../../../services/label/common/labelService.js';
@@ -1281,9 +1281,19 @@ for (const scenario of [
 			for (const index of scenario.selected.slice(1)) labels[index]!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, ctrlKey: true, metaKey: true }));
 			const tabs = [...group.domNode.querySelectorAll<HTMLElement>('.ash-tab')];
 			tabs.forEach((tab, index) => { tab.getBoundingClientRect = () => new dom.window.DOMRect(index * 100, 0, 100, 35); });
-			tabs[scenario.primary]!.dispatchEvent(new dom.window.MouseEvent('dragstart', { bubbles: true }));
+			const data = new Map<string, string>();
+			const drag = new dom.window.MouseEvent('dragstart', { bubbles: true });
+			Object.defineProperty(drag, 'dataTransfer', {
+				value: {
+					setData: (key: string, value: string) => data.set(key, value),
+					getData: (key: string) => data.get(key) ?? '',
+					setDragImage() { },
+				}
+			});
+			tabs[scenario.primary]!.dispatchEvent(drag);
 			const selected = scenario.selected.includes(scenario.primary) ? scenario.selected : [scenario.primary];
 			assert.deepEqual(group.selectedInputs, selected.map(index => inputs[index]));
+			assert.deepEqual(extractEditorsDropData(drag as DragEvent).map(editor => editor.resource), group.selectedInputs.map(input => input.resource));
 			const target = scenario.target === undefined ? group.domNode.querySelector('[role="tablist"]')! : tabs[scenario.target]!;
 			target.dispatchEvent(new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true, clientX: scenario.target === undefined ? 600 : scenario.target * 100 + (scenario.after ? 75 : 25), altKey: 'copy' in scenario, ctrlKey: 'copy' in scenario }));
 			assert.deepEqual(group.inputs, scenario.expected.map(index => inputs[index]));

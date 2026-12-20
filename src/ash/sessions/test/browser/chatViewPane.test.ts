@@ -1405,9 +1405,13 @@ for (const mode of ['chat', 'code'] as const) for (const gesture of ['drop', 'pa
 			return file;
 		});
 		const items = [{ kind: 'string' }, ...files.map(file => ({ kind: 'file', webkitGetAsEntry: () => ({ isDirectory: file.name === 'folder.png' }) }))];
+		const formats: Record<string, string> = {
+			ResourceURLs: JSON.stringify(['file:///outside/empty.txt', 'file:///outside/folder.png/']),
+			'text/uri-list': 'file:///outside/empty.txt\r\nfile:///outside/folder.png/\r\nfile:///workspace/other',
+		};
 		const transfer = {
-			types: ['Files', 'text/uri-list'], files, items,
-			getData: (type: string) => type === 'text/uri-list' ? 'file:///outside/empty.txt\r\nfile:///outside/folder.png/\r\nfile:///workspace/other' : '',
+			types: ['Files', ...Object.keys(formats)], files, items,
+			getData: (type: string) => formats[type] ?? '',
 		};
 		const event = new browserEnvironment.window.Event(gesture, { bubbles: true, cancelable: true });
 		Object.defineProperty(event, gesture === 'paste' ? 'clipboardData' : 'dataTransfer', { value: transfer });
@@ -1448,17 +1452,20 @@ for (const mode of ['chat', 'code'] as const) test(`Sessions ${mode} resolves Wo
 	input.render(fixture.model.inputState);
 	const drop = (formats: Record<string, string>) => {
 		const event = new browserEnvironment.window.Event('drop', { bubbles: true, cancelable: true });
-		Object.defineProperty(event, 'dataTransfer', { value: {
-			types: Object.keys(formats), files: [], items: [], getData: (type: string) => formats[type] ?? '',
-		} });
+		Object.defineProperty(event, 'dataTransfer', {
+			value: {
+				types: Object.keys(formats), files: [], items: [], getData: (type: string) => formats[type] ?? '',
+			}
+		});
 		input.composerForm.dispatchEvent(event);
 		return event.defaultPrevented;
 	};
 	assert.equal(drop({ 'text/plain': '/workspace/other' }), false);
 	assert.equal(drop({ 'text/uri-list': 'file:///workspace/other' }), false);
 	assert.equal(drop({
-		ResourceURLs: JSON.stringify(['file:///workspace/selected.txt', 'file:///workspace/folder']),
-		CodeFiles: JSON.stringify(['/workspace/selected.txt']),
+		CodeEditors: JSON.stringify([{ resource: URI.file('/workspace/selected.txt') }]),
+		ResourceURLs: JSON.stringify(['file:///workspace/selected.txt']),
+		CodeFiles: JSON.stringify([URI.file('/workspace/selected.txt').fsPath, URI.file('/workspace/folder').fsPath]),
 		'text/uri-list': 'file:///workspace/other',
 	}), true);
 	const contexts = (await input.captureDraft())!.draft.contexts;
@@ -1466,6 +1473,24 @@ for (const mode of ['chat', 'code'] as const) test(`Sessions ${mode} resolves Wo
 		['file:///workspace/selected.txt', 'file', true],
 		['file:///workspace/folder', 'directory', true],
 	]);
+
+	assert.equal(drop({ 'application/vnd.code.uri-list': '# folder\r\nfile:///workspace/second\r\n' }), true);
+	const folder = (await input.captureDraft())!.draft.contexts.find(item => item.resource === 'file:///workspace/second');
+	assert.equal(folder?.kind, 'directory');
+	assert.equal(folder.localAttachment, true);
+
+	const transfer = LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>();
+	const resource = URI.file('/workspace/history.txt');
+	const version = { resource, readOnly: true, initialText: 'Displayed version' };
+	transfer.setData([new DraggedEditorIdentifier({} as DraggedEditorIdentifier['source'], version)], DraggedEditorIdentifier.prototype);
+	try {
+		assert.equal(drop({ CodeEditors: JSON.stringify([{ resource }]) }), true);
+	} finally {
+		transfer.clearData(DraggedEditorIdentifier.prototype);
+	}
+	const history = (await input.captureDraft())!.draft.contexts.find(item => item.resource === resource.toString());
+	assert.equal(history?.content, 'Displayed version');
+	assert.equal(history.localAttachment, undefined);
 });
 
 test('Only active bundled providers may contribute a Chat workbench for their own built-in skill', async () => {

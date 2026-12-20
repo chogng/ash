@@ -4,9 +4,9 @@ import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { createUuid } from '../../../../../base/common/uuid.js';
 import { getMediaMime, Mimes } from '../../../../../base/common/mime.js';
 import { getPathForFile } from '../../../../../platform/dnd/browser/dnd.js';
-import { Range } from '../../../../../editor/common/core/range.js';
+import { Range, type IRange } from '../../../../../editor/common/core/range.js';
 import type { LanguageWorkspaceSymbol } from '../../../../../editor/common/languages.js';
-import { withSelection } from '../../../../../platform/opener/common/opener.js';
+import { extractSelection, withSelection } from '../../../../../platform/opener/common/opener.js';
 import { readWorkspaceSymbolSource } from '../../../search/common/search.js';
 import { SCMHistoryItemUri, type SCMHistoryItemViewModelTreeElement, type SCMHistoryItemChangeViewModelTreeElement } from '../../../scm/common/history.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
@@ -18,14 +18,14 @@ import { localize } from '../../../../../nls.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
-import { IFileService } from '../../../../../platform/files/common/files.js';
+import { FileKind, IFileService } from '../../../../../platform/files/common/files.js';
 import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
 import { isResourceDiffEditorInput, type IResourceEditorInput } from '../../../../common/editor.js';
 import { isBinaryDiffEditorInput } from '../../../../common/editor/diffEditorInput.js';
 import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
+import type { IWorkingCopy } from '../../../../services/workingCopy/common/workingCopy.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { createImageAttachment } from '../chatImageUtils.js';
-import { extractSelection } from '../../../../../platform/opener/common/opener.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { createFileReferenceVariableEntry, markLocalAttachment } from '../../common/attachments/chatVariableEntries.js';
 import { IChatContextService } from '../contextContrib/chatContextService.js';
@@ -53,7 +53,7 @@ export interface IChatAttachmentResolveService {
 	resolveUntitledEditorAttachContext(editor: IResourceEditorInput, signal?: AbortSignal): Promise<ChatContextAttachment | undefined>;
 	resolveSymbolsAttachContext(symbols: readonly LanguageWorkspaceSymbol[], signal?: AbortSignal): Promise<ChatContextAttachment[]>;
 	resolveSourceControlHistoryItemAttachContext(data: readonly (SCMHistoryItemViewModelTreeElement | SCMHistoryItemChangeViewModelTreeElement)[]): ChatContextAttachment[];
-	resolveEditorAttachContext(editor: IResourceEditorInput, signal?: AbortSignal): Promise<ChatContextAttachment | undefined>;
+	resolveEditorAttachContext(editor: IResourceEditorInput, signal?: AbortSignal, supportsImages?: boolean): Promise<ChatContextAttachment | undefined>;
 	/** A saved file can be referenced without reading it when the agent can use its path. */
 	resolveFileReference(resource: URI): ChatContextAttachment | undefined;
 	resolveResourceAttachContext(resource: URI, isDirectory: boolean, signal?: AbortSignal): Promise<ChatContextAttachment>;
@@ -71,34 +71,44 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 	) { }
 
-	public async resolveEditorAttachContext(editor: IResourceEditorInput, signal?: AbortSignal): Promise<ChatContextAttachment | undefined> {
+	public async resolveEditorAttachContext(editor: IResourceEditorInput, signal?: AbortSignal, supportsImages?: boolean): Promise<ChatContextAttachment | undefined> {
 		if (isBinaryDiffEditorInput(editor)) {
 			return undefined;
 		}
 		const input = isResourceDiffEditorInput(editor) ? editor.modified : editor;
 		const provided = await this.resolveProviderContext(input.resource, signal, input.languageId, input.editorId);
 		if (provided) return provided;
-		if (input.resource.scheme === 'untitled') return this.resolveUntitledEditorAttachContext(input, signal);
+		if (input.resource.scheme === Schemas.untitled) return this.resolveUntitledEditorAttachContext(input, signal);
+		const { uri } = extractSelection(input.resource);
+		// Open text models already identify files. Only untyped resources need a directory lookup.
+		const copy = this.workingCopies.get(uri).find(copy => copy.backupKind === 'text');
+		if (input.initialText !== undefined && !input.initialBytes) {
+			return input.contentType === Mimes.binary ? undefined : this.resolveEditorSnapshot(input, copy, signal);
+		}
+		const fileBacked = !input.initialBytes && this.files.hasProvider(uri);
+		const stat = fileBacked && !copy ? await this.files.stat(uri) : undefined;
+		if (stat?.kind === FileKind.Directory) return this.capture(input.resource, true, signal);
+		if (stat && stat.kind !== FileKind.File) return undefined;
+
 		const imageData = input.initialBytes ? VSBuffer.wrap(new Uint8Array(input.initialBytes)) : undefined;
-		const image = await this.resolveImageEditorAttachContext(input.resource, imageData, input.contentType, signal);
+		const image = await this.resolveImageEditorAttachContext(uri, imageData, input.contentType, signal, supportsImages, stat?.sizeBytes);
 		if (image) {
 			return image;
 		}
-		if (input.initialBytes || input.contentType === 'application/octet-stream') {
+		if (input.initialBytes || input.contentType === Mimes.binary) {
 			return undefined;
 		}
-		if (input.initialText === undefined && this.files.hasProvider(input.resource)) {
-			return this.capture(input.resource, false, signal);
-		}
-		// A read-only version belongs to the displayed editor, even if the same URI has a dirty working copy.
-		const snapshotText = input.readOnly && input.initialText !== undefined ? input.initialText
-			: this.workingCopies.get(input.resource).find(copy => copy.backupKind === 'text')?.backup() ?? input.initialText;
-		return snapshotText === undefined ? undefined : this.capture(input.resource, false, signal, snapshotText);
+		return fileBacked ? this.capture(input.resource, false, signal, copy) : this.resolveEditorSnapshot(input, copy, signal);
 	}
 
-
 	public async resolveUntitledEditorAttachContext(editor: IResourceEditorInput, signal?: AbortSignal): Promise<ChatContextAttachment | undefined> {
-		const content = editor.readOnly && editor.initialText !== undefined ? editor.initialText : this.workingCopies.get(editor.resource).find(copy => copy.backupKind === 'text')?.backup() ?? editor.initialText;
+		const copy = this.workingCopies.get(extractSelection(editor.resource).uri).find(copy => copy.backupKind === 'text');
+		return this.resolveEditorSnapshot(editor, copy, signal);
+	}
+
+	private async resolveEditorSnapshot(editor: IResourceEditorInput, copy: IWorkingCopy | undefined, signal?: AbortSignal): Promise<ChatContextAttachment | undefined> {
+		// A displayed read-only version can share a URI with a different working copy.
+		const content = editor.readOnly && editor.initialText !== undefined ? editor.initialText : copy?.backup() ?? editor.initialText;
 		return content === undefined ? undefined : this.capture(editor.resource, false, signal, content);
 	}
 
@@ -110,15 +120,8 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 			if (source === undefined) throw new Error(localize('chat.context.symbolChanged', 'The symbol source changed. Search again to attach its current code.'));
 			const data = symbol.data as { source?: unknown; declarationRange?: unknown; } | undefined;
 			const range = data?.source === 'codebaseSymbols' && Range.isIRange(data.declarationRange) ? Range.lift(data.declarationRange) : symbol.range;
-			const lines = source.split(/\r\n|\r|\n/u);
-			const first = lines[range.startLineNumber - 1];
-			const last = lines[range.endLineNumber - 1];
-			if (first === undefined || last === undefined || range.startColumn < 1 || range.endColumn < 1 || range.startColumn > first.length + 1 || range.endColumn > last.length + 1
-				|| range.endLineNumber < range.startLineNumber || range.endLineNumber === range.startLineNumber && range.endColumn < range.startColumn) {
-				throw new Error(localize('chat.context.symbolRangeUnavailable', 'The symbol source range is no longer available'));
-			}
-			const code = range.startLineNumber === range.endLineNumber ? first.slice(range.startColumn - 1, range.endColumn - 1)
-				: [first.slice(range.startColumn - 1), ...lines.slice(range.startLineNumber, range.endLineNumber - 1), last.slice(0, range.endColumn - 1)].join('\n');
+			const code = getTextInRange(source, range)?.replace(/\r\n?/gu, '\n');
+			if (code === undefined) throw new Error(localize('chat.context.symbolRangeUnavailable', 'The symbol source range is no longer available'));
 			if (!code.trim()) throw new Error(localize('chat.context.symbolEmpty', 'The symbol has no source text to attach'));
 			const resource = withSelection(symbol.resource, range);
 			const name = symbol.name;
@@ -164,18 +167,17 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 	}
 
 	public async resolveResourceAttachContext(resource: URI, isDirectory: boolean, signal?: AbortSignal): Promise<ChatContextAttachment> {
-		if (!isDirectory) {
-			const provided = await this.resolveProviderContext(resource, signal);
-			if (provided) return provided;
-			const image = await this.resolveImageEditorAttachContext(extractSelection(resource).uri, undefined, undefined, signal);
-			if (image) {
-				return { ...image, resource };
-			}
-		}
-		return this.capture(resource, isDirectory, signal);
+		if (isDirectory) return this.capture(resource, true, signal);
+		const provided = await this.resolveProviderContext(resource, signal);
+		if (provided) return provided;
+		const { uri } = extractSelection(resource);
+		const image = await this.resolveImageEditorAttachContext(uri, undefined, undefined, signal);
+		if (image) return { ...image, resource };
+		const copy = this.workingCopies.get(uri).find(copy => copy.backupKind === 'text');
+		return this.capture(resource, false, signal, copy);
 	}
 
-	public async resolveImageEditorAttachContext(resource: URI, data?: VSBuffer, mimeType?: string, signal?: AbortSignal): Promise<ChatContextAttachment | undefined> {
+	public async resolveImageEditorAttachContext(resource: URI, data?: VSBuffer, mimeType?: string, signal?: AbortSignal, supportsImages = true, sizeBytes?: number): Promise<ChatContextAttachment | undefined> {
 		mimeType = Object.values(imageMimeTypes).includes(mimeType ?? '') ? mimeType : imageMimeTypes[extname(resource.path).toLowerCase()];
 		if (!mimeType) {
 			return undefined;
@@ -183,17 +185,18 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 		if (signal?.aborted) {
 			throw new CancellationError();
 		}
+		if (!supportsImages) throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
 		const name = basename(resource);
 		let bytes: Uint8Array | undefined = data?.buffer;
 		if (!bytes) {
-			if (!this.files.hasProvider(resource)) {
-				return undefined;
+			if (sizeBytes === undefined) {
+				if (!this.files.hasProvider(resource)) return undefined;
+				sizeBytes = (await this.files.stat(resource)).sizeBytes;
 			}
-			const stat = await this.files.stat(resource);
 			if (signal?.aborted) {
 				throw new CancellationError();
 			}
-			if (stat.sizeBytes > 20 * 1024 * 1024) {
+			if (sizeBytes > 20 * 1024 * 1024) {
 				throw new Error(localize('chat.image.tooLarge', '{0} exceeds the 20 MB image limit', name));
 			}
 			bytes = (await this.files.readFileBytes(resource)).bytes;
@@ -235,7 +238,7 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 		};
 	}
 
-	private async capture(resource: URI, isDirectory: boolean, signal?: AbortSignal, snapshotText?: string): Promise<ChatContextAttachment> {
+	private async capture(resource: URI, isDirectory: boolean, signal?: AbortSignal, source?: IWorkingCopy | string): Promise<ChatContextAttachment> {
 		if (signal?.aborted) {
 			throw new CancellationError();
 		}
@@ -245,23 +248,15 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 		if (isDirectory) {
 			content = `Directory: ${resource.toString()}`;
 		} else {
-			const copy = snapshotText === undefined ? this.workingCopies.get(uri).find(copy => copy.backupKind === 'text') : undefined;
-			if (snapshotText === undefined && !copy?.isDirty && !selection) {
+			if (typeof source !== 'string' && !source?.isDirty && !selection) {
 				const reference = this.resolveFileReference(resource);
 				if (reference) return reference;
 			}
-			content = snapshotText ?? copy?.backup() ?? (await this.files.readFile(uri)).content;
+			content = typeof source === 'string' ? source : source?.backup() ?? (await this.files.readFile(uri)).content;
 			if (selection?.endLineNumber !== undefined) {
-				const lines = content.split(/\r\n|\r|\n/u);
-				const start = lines[selection.startLineNumber - 1];
-				const end = lines[selection.endLineNumber - 1];
-				const endColumn = selection.endColumn ?? 1;
-				if (start === undefined || end === undefined || selection.startColumn > start.length + 1 || endColumn > end.length + 1
-					|| selection.endLineNumber < selection.startLineNumber || selection.endLineNumber === selection.startLineNumber && endColumn < selection.startColumn) {
-					throw new Error(localize('chat.attach.rangeUnavailable', 'The source range for {0} is no longer available.', name));
-				}
-				const offsets = [0, ...[...content.matchAll(/\r\n|\r|\n/gu)].map(match => match.index + match[0].length)];
-				content = content.slice(offsets[selection.startLineNumber - 1]! + selection.startColumn - 1, offsets[selection.endLineNumber - 1]! + endColumn - 1);
+				const selected = getTextInRange(content, { ...selection, endLineNumber: selection.endLineNumber, endColumn: selection.endColumn ?? 1 });
+				if (selected === undefined) throw new Error(localize('chat.attach.rangeUnavailable', 'The source range for {0} is no longer available.', name));
+				content = selected;
 				name += ` (${selection.startLineNumber}${selection.endLineNumber === selection.startLineNumber ? '' : `-${selection.endLineNumber}`})`;
 			}
 			if (content.includes('\0') || !content.trim()) {
@@ -276,7 +271,26 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 	}
 }
 
-export type ChatFileSource = File | { readonly directory: URI };
+/** Scan up to the selection once, keeping the source line endings without indexing the entire file. */
+function getTextInRange(source: string, range: IRange): string | undefined {
+	const eol = /\r\n?|\n/gu;
+	let line = 1;
+	const offsetAt = (lineNumber: number, column: number) => {
+		if (lineNumber < line || column < 1) return undefined;
+		while (line < lineNumber) {
+			if (!eol.test(source)) return undefined;
+			line++;
+		}
+		const start = eol.lastIndex;
+		const offset = start + column - 1;
+		return offset <= source.length && !/[\r\n]/u.test(source.slice(start, offset)) ? offset : undefined;
+	};
+	const start = offsetAt(range.startLineNumber, range.startColumn);
+	const end = offsetAt(range.endLineNumber, range.endColumn);
+	return start !== undefined && end !== undefined && start <= end ? source.slice(start, end) : undefined;
+}
+
+export type ChatFileSource = File | { readonly directory: URI; };
 
 /** Read directory metadata while the paste or drop event still owns the transfer. */
 export function getChatTransferFiles(transfer: DataTransfer): readonly ChatFileSource[] {
@@ -298,51 +312,42 @@ export async function createChatFileAttachments(
 	attachments: Pick<IChatAttachmentResolveService, 'resolveImageAttachContext' | 'resolveFileReference' | 'resolveResourceAttachContext'>,
 	onPreparingImage?: (file: File, mimeType: string) => void,
 ): Promise<readonly ChatContextAttachment[]> {
-	const batch = new AbortController();
-	signal = AbortSignal.any([signal, batch.signal]);
-	try {
-		const prepared = await Promise.all(files.map(async file => {
-			if (signal.aborted) throw new CancellationError();
-			if ('directory' in file) {
-				return markLocalAttachment(await attachments.resolveResourceAttachContext(file.directory, true, signal));
-			}
-			const path = getPathForFile(file);
-			const source = path ? { resource: URI.file(path) } : {};
-			// Native file transfers can omit MIME or supply only a generic binary type.
-			const mimeType = !file.type || file.type === Mimes.binary ? getMediaMime(file.name) : file.type;
-			const imageMimeType = mimeType && /^image\/(png|jpeg|gif|webp)$/u.test(mimeType) ? mimeType : undefined;
-			if (source.resource && !imageMimeType) {
-				const reference = attachments.resolveFileReference(source.resource);
-				if (reference) return markLocalAttachment(reference);
-			}
-			if (imageMimeType && !supportsImages()) throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
-			// Bound image allocation before reading; image processing also bounds the encoded result.
-			if (imageMimeType && file.size > 20 * 1024 * 1024) throw new Error(localize('chat.image.tooLarge', '{0} exceeds the 20 MB image limit', file.name));
-			if (imageMimeType && file.size > 0) onPreparingImage?.(file, imageMimeType);
-			const bytes = await readFile(file, signal);
-			if (!bytes.length) throw new Error(localize('chat.attach.empty', '{0} is empty', file.name));
-			if (imageMimeType) {
-				const [attachment] = await attachments.resolveImageAttachContext([{ name: file.name, data: bytes, mimeType: imageMimeType, ...source }], signal);
-				if (signal.aborted) throw new CancellationError();
-				if (!supportsImages()) throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
-				return attachment!;
-			}
-			let content: string;
-			try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-			catch { throw new Error(localize('chat.attach.binary', '{0} must be a UTF-8 text file or a PNG, JPEG, GIF, or WebP image', file.name)); }
-			if (content.includes('\0') || !content.trim()) throw new Error(localize('chat.context.invalidText', '{0} must contain nonempty UTF-8 text', file.name));
-			return { id: createUuid(), kind: 'file', name: file.name, ...source, resolve: async () => ({ name: file.name, content }) };
-		}));
-		// A text read can outlive image decoding; apply the current policy to the complete batch.
+	const prepared = await Promise.all(files.map(async file => {
 		if (signal.aborted) throw new CancellationError();
-		if (prepared.some(attachment => attachment.kind === 'image') && !supportsImages()) {
-			throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
+		if ('directory' in file) {
+			return markLocalAttachment(await attachments.resolveResourceAttachContext(file.directory, true, signal));
 		}
-		return prepared;
-	} catch (error) {
-		batch.abort();
-		throw error;
+		const path = getPathForFile(file);
+		const source = path ? { resource: URI.file(path) } : {};
+		// Native file transfers can omit MIME or supply only a generic binary type.
+		const mimeType = !file.type || file.type === Mimes.binary ? getMediaMime(file.name) : file.type;
+		const imageMimeType = mimeType && /^image\/(png|jpeg|gif|webp)$/u.test(mimeType) ? mimeType : undefined;
+		if (source.resource && !imageMimeType) {
+			const reference = attachments.resolveFileReference(source.resource);
+			if (reference) return markLocalAttachment(reference);
+		}
+		if (imageMimeType && !supportsImages()) throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
+		// Bound image allocation before reading; image processing also bounds the encoded result.
+		if (imageMimeType && file.size > 20 * 1024 * 1024) throw new Error(localize('chat.image.tooLarge', '{0} exceeds the 20 MB image limit', file.name));
+		if (imageMimeType && file.size > 0) onPreparingImage?.(file, imageMimeType);
+		const bytes = await readFile(file, signal);
+		if (!bytes.length) throw new Error(localize('chat.attach.empty', '{0} is empty', file.name));
+		if (imageMimeType) {
+			const [attachment] = await attachments.resolveImageAttachContext([{ name: file.name, data: bytes, mimeType: imageMimeType, ...source }], signal);
+			return attachment!;
+		}
+		let content: string;
+		try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+		catch { throw new Error(localize('chat.attach.binary', '{0} must be a UTF-8 text file or a PNG, JPEG, GIF, or WebP image', file.name)); }
+		if (content.includes('\0') || !content.trim()) throw new Error(localize('chat.context.invalidText', '{0} must contain nonempty UTF-8 text', file.name));
+		return { id: createUuid(), kind: 'file', name: file.name, ...source, resolve: async () => ({ name: file.name, content }) };
+	}));
+	// A text read can outlive image decoding; apply the current policy to the complete batch.
+	if (signal.aborted) throw new CancellationError();
+	if (prepared.some(attachment => attachment.kind === 'image') && !supportsImages()) {
+		throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
 	}
+	return prepared;
 }
 
 function readFile(file: File, signal: AbortSignal): Promise<Uint8Array> {

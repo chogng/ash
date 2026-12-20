@@ -849,14 +849,13 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			stopEvent(event);
 			const before = this.attachmentModel.attachments;
 			const signal = this.inputLifecycle.signal;
-			const source = contextKeys.getValue(IsSessionsWindowContext.key) && !delegate.draft ? transfer : [...transfer.files];
-			void this.attachFiles(source, signal).then(() => {
+			void this.attachFiles(contextKeys.getValue(IsSessionsWindowContext.key) ? transfer : [...transfer.files], signal).then(() => {
 				if (!signal.aborted && !this.isDisposed) {
 					this.userImages.didAttachImages({ inputUri: this.inputUri, attachmentIds: getAddedImageIds(before, this.attachmentModel.attachments), gesture: 'paste' });
 				}
 			});
 		}, true));
-		this._register(instantiationService.createInstance(ChatDragAndDrop, this, () => this.supportsImages(), () => this.state.conversation,
+		this._register(instantiationService.createInstance(ChatDragAndDrop, this, () => this.state.conversation,
 			(files: readonly ChatFileSource[], signal: AbortSignal) => this.prepareFiles(files, signal)))
 			.addOverlay(this.inputContainer, this.inputContainer, delegate.draft ? () => this.state.draft?.canAttachFiles === true : undefined);
 		if (!surface.attachmentToolbar) {
@@ -1592,7 +1591,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 					availableFileSystems: ['file'],
 				});
 				const attachments = await Promise.all((resources ?? []).map(resource => this.attachmentResolver.resolveResourceAttachContext(resource, true, signal)));
-				return isNative ? attachments.map(markLocalAttachment) : attachments;
+				return attachments.map(markLocalAttachment);
 			}, lifecycle);
 			if (folders.length > 1) announceStatus(localize('chat.context.filesAdded', 'Added {0} attachments', folders.length));
 			else if (folders[0]) announceStatus(localize('chat.context.added', 'Added {0}', folders[0].name));

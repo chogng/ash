@@ -97,7 +97,7 @@ pub(crate) fn authorize(
             else {
                 continue;
             };
-            if !snapshot.items.iter().any(|item| {
+            if !snapshot.items.iter().rev().any(|item| {
                 matches!(item,
                     ThreadItem::UserContext {
                         client_id: Some(id), turn_id, name: label, content: text, ..
@@ -123,29 +123,32 @@ fn authorize_path(
     permission: Permission,
 ) -> Option<(Authorization, PathBuf)> {
     let canonical = &attachment.canonical_path;
-    if canonicalize_native(&attachment.path).ok()? != *canonical {
-        return None;
-    }
-    let (root, relative, policy) = match attachment.kind {
+    let (dir, root, relative, policy) = match attachment.kind {
         LocalAttachmentKind::File => {
             if permission != Permission::ReadFiles
                 || !suffix.as_os_str().is_empty()
+                || canonicalize_native(&attachment.path).ok()? != *canonical
                 || !canonical.is_file()
             {
                 return None;
             }
             let name = Path::new(canonical.file_name()?);
+            let parent = canonical.parent()?;
             (
-                canonical.parent()?,
+                Dir::open_local(parent).ok()?,
+                parent,
                 name,
                 PathAccessPolicy::for_exact_file(name).ok()?,
             )
         }
-        LocalAttachmentKind::Directory => {
-            (canonical.as_path(), suffix, PathAccessPolicy::default())
-        }
+        // Opening the selected path resolves it again. Check that binding against the original.
+        LocalAttachmentKind::Directory => (
+            Dir::open_local(&attachment.path).ok()?,
+            canonical.as_path(),
+            suffix,
+            PathAccessPolicy::default(),
+        ),
     };
-    let dir = Dir::open_local(root).ok()?;
     if dir.canonical_path() != root {
         return None;
     }

@@ -52,7 +52,11 @@ export class ChatAttachmentModel extends Disposable {
 				if (!accept) this.addContext(...attachments);
 				if (controller.signal.aborted) return;
 				resolve(accepted ?? attachments.map(attachment => this.entries.get(attachment.id) ?? attachment));
-			}).catch(reject);
+			}).catch(error => {
+				// Preserve the failing read's error before cancelling the other reads in this batch.
+				reject(error);
+				controller.abort();
+			});
 		});
 		this.pending.set(operation, { controller, editsMessage: accept !== undefined });
 		const settled = () => {

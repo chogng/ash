@@ -343,7 +343,7 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
         }]
     };
     start(&thread, "follow-up", follow_up());
-    start(&peer, "peer", follow_up());
+    let peer_turn = start(&peer, "peer", follow_up());
     assert!(resolve(&picked, Permission::ReadFiles).is_ok());
     assert!(
         suite
@@ -367,6 +367,9 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
             )
             .is_err()
     );
+    threads
+        .complete_turn(&peer, &peer_turn, "done".into())
+        .unwrap();
     let mut rewound = threads.read_thread(&thread).unwrap();
     rewound.items.retain(|item| {
         !matches!(item, ash_protocol::ThreadItem::UserContext { name, .. } if name == "selected file.txt")
@@ -379,6 +382,27 @@ fn local_attachments_only_authorize_visible_user_selections_in_this_thread() {
     assert!(crate::local_attachments::authorize(&rewound, &child, Permission::ReadFiles).is_none());
     #[cfg(unix)]
     {
+        let selected = outside.path().join("selected-link");
+        std::os::unix::fs::symlink(&folder, &selected).unwrap();
+        let linked =
+            crate::local_attachments::input(uri(&selected), LocalAttachmentKind::Directory)
+                .unwrap();
+        start(&peer, "select-link", vec![linked]);
+        let snapshot = threads.read_thread(&peer).unwrap();
+        let canonical_child = fs::canonicalize(&child).unwrap();
+        for path in [&selected.join("nested/notes.txt"), &canonical_child] {
+            assert!(
+                crate::local_attachments::authorize(&snapshot, path, Permission::ReadFiles)
+                    .is_some()
+            );
+        }
+        fs::remove_file(&selected).unwrap();
+        std::os::unix::fs::symlink(outside.path(), &selected).unwrap();
+        assert!(
+            crate::local_attachments::authorize(&snapshot, &canonical_child, Permission::ReadFiles)
+                .is_none()
+        );
+
         fs::rename(&folder, outside.path().join("original")).unwrap();
         std::os::unix::fs::symlink(outside.path(), &folder).unwrap();
         assert!(resolve(&folder.join("other.txt"), Permission::ReadFiles).is_err());

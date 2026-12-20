@@ -185,9 +185,10 @@ test('Explorer drag policy moves a selection once, copies without overwrite, and
 	const drag = { dataTransfer: { setData: (type: string, value: string) => { formats.set(type, value); } } } as DragEvent;
 	dnd.onDragStart(data, drag);
 	const uris = data.elements.map(item => item.resource.toString());
-	assert.equal(formats.get('text/uri-list'), uris.join('\r\n'));
-	assert.deepEqual(JSON.parse(formats.get('ResourceURLs')!), uris);
-	assert.deepEqual(JSON.parse(formats.get('CodeFiles')!), [child.resource.fsPath, a.resource.fsPath]);
+	assert.equal(formats.get('text/uri-list'), uris[0]);
+	assert.equal(formats.get('application/vnd.code.uri-list'), uris.join('\r\n'));
+	assert.deepEqual(JSON.parse(formats.get('ResourceURLs')!), uris.slice(1));
+	assert.deepEqual(JSON.parse(formats.get('CodeFiles')!), data.elements.map(item => item.resource.fsPath));
 	const move = { ctrlKey: false, altKey: false } as DragEvent;
 	const copy = { ctrlKey: !isMacintosh, altKey: isMacintosh } as DragEvent;
 	assert.equal(dnd.getDragURI(new ExplorerItem(root, 'root', FileKind.Directory)), undefined);

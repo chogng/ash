@@ -1,13 +1,9 @@
 import { localize } from '../../../../nls.js';
-import { getSessionsChatInputLayoutHelp } from '../../../browser/chatPresentation.js';
+import { getChatAttachmentHelp, getSessionsChatInputLayoutHelp } from '../../../browser/chatPresentation.js';
 import { getSessionsListAttentionHelp, getSessionsListGroupingHelp, getSessionsListNavigationHelp } from '../../sessions/browser/views/sessionsListActions.js';
 
 export function getAshShareAccessibilityHelp(): string {
 	return localize('sessions.chat.shareAccessibilityHelp', 'For a saved Ash chat, choose Share in the title bar to preview a read-only snapshot. Use Tab to reach Valid for and choose a duration, then choose Create Link. The same dialog shows the link. Choose Copy Link to copy it or press Escape to close the dialog. Choose Share again to copy the link or change its duration. To revoke a link, use Revoke Ash Share Link from the Command Palette.');
-}
-
-export function getChatAttachmentHelp(): string {
-	return localize('sessions.chat.attachmentPreparationHelp', 'On desktop, dropping or pasting local files and folders attaches their paths. Sending grants this chat read access to each file and the contents of each folder. Images include their data. Pasting a path as text grants no access. Sending and draft handoff wait for attachments. Leaving this chat cancels unfinished transfers and keeps completed attachments in the draft. A failed transfer keeps the draft unsent.');
 }
 
 /** Product-specific help appended by the shared input's accessibility provider. */

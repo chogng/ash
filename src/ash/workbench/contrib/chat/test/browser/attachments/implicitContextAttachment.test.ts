@@ -8,7 +8,7 @@ import { test } from 'mocha';
 import { Emitter } from '../../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../../base/common/uri.js';
-import { IFileService } from '../../../../../../platform/files/common/files.js';
+import { FileKind, IFileService } from '../../../../../../platform/files/common/files.js';
 import { ImageResizeService } from '../../../../../../platform/imageResize/browser/imageResizeService.js';
 import { IImageResizeService } from '../../../../../../platform/imageResize/common/imageResizeService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
@@ -40,7 +40,7 @@ function setup(resources: DisposableStore, read: (resource: URI) => Promise<stri
 		get activeEditor() { return activeEditor; },
 		openEditor: async () => { }, focusActiveEditor() { },
 	});
-	services.registerInstance(IFileService, { hasProvider: () => true, readFile: async (resource: URI) => ({ content: await read(resource) }) } as unknown as IFileService);
+	services.registerInstance(IFileService, { hasProvider: () => true, stat: async () => ({ kind: FileKind.File }), readFile: async (resource: URI) => ({ content: await read(resource) }) } as unknown as IFileService);
 	services.registerInstance(IWorkingCopyService, { get: () => unsaved === undefined ? [] : [{ backupKind: 'text', backup: () => unsaved }] } as unknown as IWorkingCopyService);
 	services.registerInstance(IChatContextPickService, new ChatContextPickService());
 	services.registerInstance(IExtensionService, { activateByEvent: async () => { } } as unknown as IExtensionService);
