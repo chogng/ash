@@ -10,9 +10,10 @@ import '../contrib/files/electron-browser/fileActions.contribution.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../common/contributions.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../platform/configuration/common/configurationRegistry.js';
+import { isMacintosh, isWindows } from '../../base/common/platform.js';
 import { Registry } from '../../platform/registry/common/platform.js';
 import {
-	DEFAULT_STARTUP_WINDOW, STARTUP_WINDOW_SETTING, RESTORE_WINDOWS_SETTING, WINDOW_ZOOM_LEVEL_SETTING,
+	DEFAULT_STARTUP_WINDOW, RUN_ON_STARTUP_SETTING, STARTUP_WINDOW_SETTING, RESTORE_WINDOWS_SETTING, WINDOW_ZOOM_LEVEL_SETTING,
 	WINDOW_ZOOM_PER_WINDOW_SETTING, NEW_WINDOW_DIMENSIONS_SETTING, RESTORE_FULLSCREEN_SETTING,
 	parseNewWindowDimensions, parseRestoreFullscreen, parseRestoreWindowsSetting, parseStartupWindow, type RestoreWindowsSetting,
 } from '../../platform/window/common/window.js';
@@ -69,19 +70,36 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 	},
 });
 
+if (isWindows || isMacintosh) {
+	Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
+		key: RUN_ON_STARTUP_SETTING,
+		defaultValue: false,
+		parse: value => {
+			if (typeof value !== 'boolean') throw new TypeError('Run on startup must be a boolean');
+			return value;
+		},
+		scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'boolean' },
+		setting: {
+			valueType: 'boolean',
+			get title() { return localize('window.runOnStartup.title', 'Run on startup'); },
+			get description() { return localize('window.runOnStartup.description', 'Start Ash when you sign in.'); },
+		},
+	});
+}
+
 Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
 	key: STARTUP_WINDOW_SETTING,
 	defaultValue: DEFAULT_STARTUP_WINDOW,
 	parse: parseStartupWindow,
 	scope: ConfigurationScope.APPLICATION,
-	schema: { type: 'string', enum: ['default', 'ide', 'agents'] },
+	schema: { type: 'string', enum: ['ide', 'agents'] },
 	setting: {
 		valueType: 'select',
-		get title() { return localize('window.startupWindow.title', 'Open on startup'); },
+		get title() { return localize('window.startupWindow.title', 'Startup window'); },
 		get description() { return localize('window.startupWindow.description', 'Choose which window opens when Ash starts. Takes effect next launch. Opening a project directly takes priority.'); },
 		get options() {
 			return [
-				{ value: 'default', label: localize('window.startupWindow.default', 'Default') },
 				{ value: 'ide', label: localize('window.startupWindow.ide', 'IDE') },
 				{ value: 'agents', label: localize('window.startupWindow.agents', 'Agent window') },
 			] as const;

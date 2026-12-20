@@ -72,7 +72,7 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ILanguagePackService } from '../../../../platform/languagePacks/common/languagePacks.js';
 import { LocalizationConfiguration } from '../../../../workbench/services/localization/common/locale.js';
-import { STARTUP_WINDOW_SETTING } from '../../../../platform/window/common/window.js';
+import { RUN_ON_STARTUP_SETTING, STARTUP_WINDOW_SETTING } from '../../../../platform/window/common/window.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry, Extensions } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -346,7 +346,7 @@ export class SessionsPreferences extends Disposable {
 					AccessibleViewProviderId.SessionsSettings,
 					{ type: AccessibleViewType.Help },
 					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
-						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In Desktop app, Open on startup chooses the window that opens when Ash starts. Choose Manage next to Storage to set the folder for project file copies.') : '')
+						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In Desktop app, Startup window chooses the window that opens when Ash starts. Choose Manage next to Storage to set the folder for project file copies.') : '')
 						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Models lists models from all connected providers. Use Settings search to find a model.', modelsTitle(), apiKeysTitle.value, subscriptionsTitle()) + '\n\n'
 						+ localize('sessions.settings.theme.help', 'In Appearance, Theme switches between System, Light, and Dark.') + ' '
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
@@ -1033,12 +1033,15 @@ export class SessionsPreferences extends Disposable {
 		}];
 		const startupWindow = isNative ? defaults.all.find(setting => setting.id === STARTUP_WINDOW_SETTING) : undefined;
 		const generalSettings: readonly ISetting[] = [
-			...startupWindow ? [{
+			...isNative && (isWindows || isMacintosh) ? [{ ...defaults.get(RUN_ON_STARTUP_SETTING), hideDescription: true }] : [],
+			...startupWindow?.valueType === 'select' ? [{
 				...startupWindow,
-				description: localize('sessions.settings.startupWindow.description', 'Takes effect on the next launch. Opening a project directly takes priority.'),
+				control: 'segmentedIcons' as const,
+				options: startupWindow.options.map(option => ({ ...option, icon: option.value === 'ide' ? Lxicon.ideWindow : Lxicon.agentWindow })),
+				hideDescription: true,
 			}] : [],
 			...defaults.all.filter(setting => setting.tags?.includes(SESSIONS_GENERAL_SETTINGS_TAG)),
-			...isNative ? [defaults.get(ScreenshotGlobalShortcutSetting)] : [],
+			...isNative ? [{ ...defaults.get(ScreenshotGlobalShortcutSetting), hideDescription: true }] : [],
 			{ ...defaults.get(LocalizationConfiguration.locale), hideDescription: true },
 		];
 		const notificationGroups: readonly ISettingsGroup[] = [{

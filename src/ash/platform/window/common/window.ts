@@ -166,9 +166,10 @@ export const DEFAULT_TITLE_BAR_STYLE: TitleBarStyleConfiguration = 'custom';
 export const SessionsWindowTitlebarHeight = 44;
 export type RestoreWindowsSetting = 'preserve' | 'all' | 'folders' | 'one' | 'none';
 export const RESTORE_WINDOWS_SETTING = 'window.restoreWindows';
+export const RUN_ON_STARTUP_SETTING = 'window.runOnStartup';
 export const STARTUP_WINDOW_SETTING = 'window.startupWindow';
-export type StartupWindow = 'default' | 'ide' | 'agents';
-export const DEFAULT_STARTUP_WINDOW: StartupWindow = 'default';
+export type StartupWindow = 'ide' | 'agents';
+export const DEFAULT_STARTUP_WINDOW: StartupWindow = 'ide';
 export const NEW_WINDOW_DIMENSIONS_SETTING = 'window.newWindowDimensions';
 export const RESTORE_FULLSCREEN_SETTING = 'window.restoreFullscreen';
 export const CONFIRM_BEFORE_CLOSE_SETTING = 'window.confirmBeforeClose';
@@ -190,7 +191,8 @@ export function parseRestoreWindowsSetting(value: unknown): RestoreWindowsSettin
 }
 
 export function parseStartupWindow(value: unknown): StartupWindow {
-	if (value === 'default' || value === 'ide' || value === 'agents') return value;
+	if (value === 'default') return DEFAULT_STARTUP_WINDOW;
+	if (value === 'ide' || value === 'agents') return value;
 	throw new TypeError(`Unknown startup window: ${String(value)}`);
 }
 

@@ -12,6 +12,15 @@ import type { ElectronLaunchOptions } from '../../../automation/electron.js';
 import type { EditorPartsState } from '../../../../src/ash/workbench/browser/parts/editor/editorParts.js';
 
 
+// An update restart restores both window kinds regardless of the selected startup window.
+async function quitForUpdate(session: ElectronApplicationLaunchResult, userDataDirectory: string): Promise<void> {
+	const updateRestartVersion = await session.application.evaluate(({ app }) => app.getVersion());
+	await session.quit();
+	const path = join(userDataDirectory, 'state.json');
+	const state = JSON.parse(await readFile(path, 'utf8'));
+	await writeFile(path, JSON.stringify({ ...state, updateRestartVersion }));
+}
+
 for (const scaleFactor of [1, 1.25, 1.5, 1.75, 2]) {
 	test(`Desktop retains logical Workbench and Agents geometry at ${scaleFactor * 100}% display scaling`, { tag: ['@electron-ui'] }, async ({ }, testInfo) => {
 		test.setTimeout(90_000);
@@ -59,7 +68,7 @@ for (const scaleFactor of [1, 1.25, 1.5, 1.75, 2]) {
 			// Fractional DPI rounds the operating-system frame to physical pixels.
 			await expect.poll(() => geometryDelta(application!, requested, 'current')).toBeLessThanOrEqual(2);
 			const expected = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBounds());
-			await session.quit();
+			await quitForUpdate(session, userDataDirectory);
 			application = undefined;
 
 			const statePath = join(userDataDirectory, 'state.json');
@@ -99,7 +108,7 @@ for (const scaleFactor of [1, 1.25, 1.5, 1.75, 2]) {
 			});
 			await expect.poll(() => geometryDelta(application!, expected, 'current')).toBeLessThanOrEqual(2);
 			for (let restart = 0; restart < 2; restart++) {
-				await session.quit();
+				await quitForUpdate(session, userDataDirectory);
 				application = undefined;
 				session = await launch(userDataDirectory, undefined, [`--force-device-scale-factor=${scaleFactor}`]);
 				application = session.application;
@@ -448,7 +457,7 @@ for (const restoreFullscreen of [false, true]) {
 			await new Workbench(page).openAgentsWindow('electron');
 			await application.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.setFullScreen(true); });
 			await expect.poll(() => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(window => window.isFullScreen()))).toEqual([true, true]);
-			await session.quit();
+			await quitForUpdate(session, userDataDirectory);
 			session = await launch(userDataDirectory, undefined, undefined, { windowMode: 'active' });
 			application = session.application;
 			await expect.poll(() => application.windows().length).toBe(2);
@@ -502,9 +511,9 @@ test('Desktop startup window setting is shared across IDE and Agent settings wit
 		await workbench.settingsEditor.selectGroup('workbench');
 		await workbench.settingsEditor.selectCategory('startup');
 		const setting = workbench.settingsEditor.element.locator('[data-settings-item-id="window.startupWindow"]');
-		await expect(setting).toContainText('启动时打开');
+		await expect(setting).toContainText('启动窗口');
 		const select = setting.getByRole('combobox');
-		await expect(select).toHaveText('默认');
+		await expect(select).toHaveText('IDE');
 		await select.focus();
 		await select.press('Space');
 		await page.keyboard.press('End');
@@ -526,15 +535,16 @@ test('Desktop startup window setting is shared across IDE and Agent settings wit
 		await expect(agentSettings.getByRole('button', { name: '刷新', exact: true })).toBeVisible();
 		await agents.getByRole('button', { name: '返回桌面应用', exact: true }).click();
 		await expect(manage).toBeFocused();
-		const agentSelect = agentSettings.locator('[data-settings-item-id="window.startupWindow"]').getByRole('combobox');
-		await expect(agentSelect).toContainText('Agent 窗口');
-		await agentSelect.focus();
-		await agentSelect.press('Space');
-		await agents.keyboard.press('Home');
-		await agents.keyboard.press('ArrowDown');
-		await agents.keyboard.press('Enter');
-		await expect(agentSelect).toBeFocused();
-		await expect.poll(async () => JSON.parse(await readFile(settingsPath, 'utf8'))['window.startupWindow']).toBe('ide');
+		const startup = agentSettings.getByRole('toolbar', { name: '启动窗口', exact: true });
+		const agentWindow = startup.getByRole('button', { name: 'Agent 窗口', exact: true });
+		await expect(agentWindow).toHaveAttribute('aria-pressed', 'true');
+		await agentWindow.press('ArrowLeft');
+		const ide = startup.getByRole('button', { name: 'IDE', exact: true });
+		await expect(ide).toBeFocused();
+		await ide.press('Enter');
+		await expect(ide).toHaveAttribute('aria-pressed', 'true');
+		await expect(ide).toBeFocused();
+		await expect.poll(async () => JSON.parse(await readFile(settingsPath, 'utf8'))['window.startupWindow']).toBeUndefined();
 		await testInfo.attach('startup-window-setting', { body: await agents.screenshot(), contentType: 'image/png' });
 		await session.quit();
 
@@ -584,7 +594,7 @@ for (const startupWindow of ['default', 'ide', 'agents'] as const) {
 
 			session = await launch(userDataDirectory);
 			const restored = await session.application.firstWindow();
-			if (startupWindow === 'ide') {
+			if (startupWindow !== 'agents') {
 				await new Workbench(restored).waitForReady();
 				await expect(restored.locator('.ash-sessions-window')).toHaveCount(0);
 			} else {
@@ -602,7 +612,7 @@ test('Desktop restores the Agents window after switching projects', { tag: ['@el
 	const firstProject = testInfo.outputPath('first-project');
 	const nextProject = testInfo.outputPath('next-project');
 	await Promise.all([firstProject, nextProject, join(userDataDirectory, 'profile')].map(path => mkdir(path, { recursive: true })));
-	await writeFile(join(userDataDirectory, 'profile', 'settings.json'), '{"window.restoreWindows":"one"}');
+	await writeFile(join(userDataDirectory, 'profile', 'settings.json'), '{"window.restoreWindows":"one","window.startupWindow":"agents"}');
 	let session = await launch(userDataDirectory, firstProject, ['--agents-window']);
 	try {
 		const agents = await session.application.firstWindow();
@@ -611,11 +621,11 @@ test('Desktop restores the Agents window after switching projects', { tag: ['@el
 		await installMainChannelTestClient(agents);
 
 		expect(await agents.evaluate(() => globalThis.ashTestMainProcess.call('browserView', 'getBrowserViews', []))).toEqual([]);
-		await expect.poll(() => workspaceFolder(agents)).toBe(firstProject);
+		await expect.poll(() => workspaceFolder(agents)).toBe(URI.file(firstProject).fsPath);
 		await session.application.evaluate(({ app }, folder) => {
 			app.emit('second-instance', {}, [process.execPath, app.getAppPath(), '--agents-window', '--folder', folder], process.cwd(), {});
 		}, nextProject);
-		await expect.poll(() => workspaceFolder(agents)).toBe(nextProject);
+		await expect.poll(() => workspaceFolder(agents)).toBe(URI.file(nextProject).fsPath);
 		expect(session.application.windows()).toHaveLength(1);
 		// Check the live checkpoint before quit can write a replacement snapshot.
 		await expect.poll(async () => {
@@ -632,7 +642,7 @@ test('Desktop restores the Agents window after switching projects', { tag: ['@el
 		await installMainChannelTestClient(restored);
 
 		expect(await restored.evaluate(() => globalThis.ashTestMainProcess.call('browserView', 'getBrowserViews', []))).toEqual([]);
-		await expect.poll(() => workspaceFolder(restored)).toBe(nextProject);
+		await expect.poll(() => workspaceFolder(restored)).toBe(URI.file(nextProject).fsPath);
 		expect(session.application.windows()).toHaveLength(1);
 	} finally {
 		await session.close();
@@ -649,7 +659,7 @@ for (const workspaceKind of ['untrusted folder', 'missing folder', 'folderless p
 		await mkdir(join(userDataDirectory, 'profile'), { recursive: true });
 		if (workspaceKind === 'untrusted folder') await mkdir(folder);
 		if (workspaceKind === 'folderless project') await writeFile(configuration, '{"folders":[]}');
-		await writeFile(join(userDataDirectory, 'profile', 'settings.json'), '{"window.restoreWindows":"one"}');
+		await writeFile(join(userDataDirectory, 'profile', 'settings.json'), '{"window.restoreWindows":"one","window.startupWindow":"agents"}');
 		const workspace = workspaceKind === 'folderless project'
 			? { id: 'restored-agents', configPath: URI.file(configuration).toString() }
 			: { id: 'restored-agents', uri: URI.file(folder).toString() };
@@ -788,7 +798,7 @@ test('Desktop restores open Workbench and Agents windows and honors startup inte
 			await agentsWindow.evaluate(window => window.focus());
 			await expect.poll(() => agentsWindow.evaluate(window => window.isFocused())).toBe(true);
 		} finally { await agentsWindow.dispose(); }
-		await session.quit();
+		await quitForUpdate(session, userDataDirectory);
 		application = undefined;
 
 		const saved = JSON.parse(await readFile(join(userDataDirectory, 'state.json'), 'utf8')) as { windowSession: { active: number; windows: { kind: string; modeId?: string; }[]; }; };
@@ -805,6 +815,7 @@ test('Desktop restores open Workbench and Agents windows and honors startup inte
 		await expect(application.windows().find(page => page !== application!.windows()[0])!.locator('.ash-sessions-window')).toBeVisible();
 		await application.windows()[0]!.close();
 		await expect.poll(() => application!.windows().length).toBe(1);
+		await writeFile(join(userDataDirectory, 'profile', 'settings.json'), '{"window.startupWindow":"agents"}');
 		await session.quit();
 		application = undefined;
 		session = await launch(userDataDirectory);
@@ -831,7 +842,7 @@ test('Desktop restores open Workbench and Agents windows and honors startup inte
 			await reopenedAgentWindow.evaluate(window => window.focus());
 			await expect.poll(() => reopenedAgentWindow.evaluate(window => window.isFocused())).toBe(true);
 		} finally { await reopenedAgentWindow.dispose(); }
-		await writeFile(join(userDataDirectory, 'profile', 'settings.json'), '{"window.restoreWindows":"one"}\n');
+		await writeFile(join(userDataDirectory, 'profile', 'settings.json'), '{"window.restoreWindows":"one","window.startupWindow":"agents"}\n');
 		await session.quit();
 		application = undefined;
 

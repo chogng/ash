@@ -16,7 +16,7 @@ registry.registerConfiguration<boolean>({
 	setting: {
 		included: isNative,
 		valueType: 'boolean',
-		get title() { return localize('screenshot.builtin.global.title', "Allow the snapshot shortcut in the background"); },
+		get title() { return localize('screenshot.builtin.global.title', "Quick snapshot from anywhere"); },
 		get description() { return localize('screenshot.builtin.global.description', "Use the screen snapshot shortcut in other apps. Press Enter or double-click the selection to copy it to the clipboard."); },
 	},
 });

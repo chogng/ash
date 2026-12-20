@@ -517,7 +517,7 @@
     "appWindowScreenshotSetup.verbosityDescription": "在应用窗口快照设置中提示无障碍帮助的打开方式。",
     "appWindowScreenshotHint.help": "按 Tab 聚焦“附加应用窗口快照”或“关闭提示”，按 Enter 执行动作。按 Escape 关闭提示并返回消息输入框。",
     "screenshot.builtin.code.command": "快照：生成代码图片",
-    "screenshot.builtin.global.title": "允许在后台使用快照快捷键",
+    "screenshot.builtin.global.title": "在任意应用中快速快照",
     "screenshot.builtin.global.description": "在其他应用中也能使用屏幕快照快捷键。按 Enter 或双击选区即可复制到剪贴板。",
     "screenshot.builtin.accessibility.title": "快照无障碍帮助",
     "screenshot.builtin.accessibility.description": "拍摄快照时播报打开无障碍帮助的方法。",

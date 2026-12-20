@@ -671,8 +671,23 @@ test('Sessions Desktop app settings switch the interface language in place and p
 	await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
 	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop app', exact: true }).click();
-	await expect(settings.getByRole('combobox', { name: 'Open on startup', exact: true })).toBeVisible();
-	await expect(settings.getByRole('group', { name: 'Open on startup', exact: true })).toContainText('Takes effect on the next launch.');
+	const runOnStartup = settings.getByRole('switch', { name: 'Run on startup', exact: true });
+	const supportsLoginItems = process.platform === 'win32' || process.platform === 'darwin';
+	if (supportsLoginItems) {
+		await expect(settings.getByRole('group', { name: 'Run on startup', exact: true }).locator('.ash-configuration-setting-description:visible')).toHaveCount(0);
+		await expect(runOnStartup).not.toBeChecked();
+		await runOnStartup.press('Space');
+		await expect(runOnStartup).toBeChecked();
+	} else {
+		await expect(runOnStartup).toHaveCount(0);
+	}
+	const startup = settings.getByRole('toolbar', { name: 'Startup window', exact: true });
+	await expect(startup.getByRole('button')).toHaveCount(2);
+	await expect(startup.locator('[data-ash-icon-id="ide-window"]')).toBeVisible();
+	await expect(startup.locator('[data-ash-icon-id="agent-window"]')).toBeVisible();
+	await expect(startup.getByRole('button', { name: 'IDE', exact: true })).toBeVisible();
+	await expect(startup.getByRole('button', { name: 'Agent window', exact: true })).toBeVisible();
+	await expect(settings.getByRole('group', { name: 'Startup window', exact: true }).locator('.ash-configuration-setting-description:visible')).toHaveCount(0);
 	await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop App', exact: true })).toHaveCount(0);
 	const language = settings.getByRole('combobox', { name: 'Interface language', exact: true });
 	await expect(language).toHaveText('English');
@@ -680,7 +695,7 @@ test('Sessions Desktop app settings switch the interface language in place and p
 	await page.getByRole('option', { name: '简体中文', exact: true }).click();
 	const liveSettings = page.getByRole('region', { name: '设置', exact: true });
 	await expect(liveSettings.getByRole('combobox', { name: '界面语言', exact: true })).toBeFocused();
-	await expect(liveSettings.getByRole('combobox', { name: '启动时打开', exact: true })).toBeVisible();
+	await expect(liveSettings.getByRole('toolbar', { name: '启动窗口', exact: true })).toBeVisible();
 	await expect(liveSettings.getByRole('switch', { name: '显示聊天提示', exact: true })).toBeVisible();
 	await sessionsSettingsNavigation(liveSettings).getByRole('button', { name: '返回应用', exact: true }).click();
 	await expect(page.locator('[data-action-id="sessions.newSession"] button')).toHaveAccessibleName(/新建(聊天|会话)/u);
@@ -695,8 +710,14 @@ test('Sessions Desktop app settings switch the interface language in place and p
 	await settingsItem.click();
 	await expect(page.getByRole('combobox', { name: '界面语言', exact: true })).toHaveText('简体中文');
 	const chineseSettings = page.getByRole('region', { name: '设置', exact: true });
-	await expect(chineseSettings.getByRole('combobox', { name: '启动时打开', exact: true })).toBeVisible();
-	await expect(chineseSettings.getByRole('group', { name: '启动时打开', exact: true })).toContainText('下次启动生效。直接打开项目时，以项目为准。');
+	if (supportsLoginItems) {
+		const login = chineseSettings.getByRole('switch', { name: '开机自启', exact: true });
+		await expect(login).toBeChecked();
+		await login.press('Space');
+		await expect(login).not.toBeChecked();
+	}
+	await expect(chineseSettings.getByRole('toolbar', { name: '启动窗口', exact: true })).toBeVisible();
+	await expect(chineseSettings.getByRole('group', { name: '启动窗口', exact: true }).locator('.ash-configuration-setting-description:visible')).toHaveCount(0);
 	await expect(chineseSettings.getByText('选择 Ash 界面使用的语言。')).toBeHidden();
 	await page.screenshot({ path: testInfo.outputPath('general-settings.png'), scale: 'css' });
 	await chineseSettings.getByRole('button', { name: '管理存储', exact: true }).click();

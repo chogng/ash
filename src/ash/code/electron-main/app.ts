@@ -150,7 +150,7 @@ import { DiskFileSystemProvider } from '../../platform/files/node/diskFileSystem
 import { DiskFileSystemProviderClient, LOCAL_FILE_SYSTEM_CHANNEL_NAME } from '../../platform/files/common/diskFileSystemProviderClient.js';
 import { IWindowsMainService, type IOpenConfiguration } from '../../platform/windows/electron-main/windows.js';
 import {
-	DEFAULT_STARTUP_WINDOW, RESTORE_WINDOWS_SETTING, STARTUP_WINDOW_SETTING, TitleBarSetting,
+	DEFAULT_STARTUP_WINDOW, RESTORE_WINDOWS_SETTING, RUN_ON_STARTUP_SETTING, STARTUP_WINDOW_SETTING, TitleBarSetting,
 	parseStartupWindow, parseTitleBarStyle, type StartupWindow, type TitleBarStyleConfiguration,
 } from '../../platform/window/common/window.js';
 import { WindowsStateHandler, WindowSessionStateHandler, type IWindowSessionEntry, type IWindowSessionWindow } from '../../platform/windows/electron-main/windowsStateHandler.js';
@@ -855,6 +855,20 @@ export class AshApplication extends Disposable {
 			void storage.cleanUpStorage(protectedIds).catch(error => this.logService.error('storage', 'Failed to clean up Desktop storage', error));
 			void this.loggerService.cleanUpLogs().catch(error => this.logService.error('logs', 'Failed to clean up Desktop logs', error));
 		}, 30_000);
+		if (app.isPackaged && (process.platform === 'win32' || process.platform === 'darwin')) {
+			const configuration = this.services.configuration;
+			const updateLoginItem = (): void => {
+				try {
+					app.setLoginItemSettings({ openAtLogin: configuration.getValue(RUN_ON_STARTUP_SETTING) === true });
+				} catch (error) {
+					this.logService.error('startup', 'Failed to update login item', error);
+				}
+			};
+			this._register(configuration.onDidChangeConfiguration(event => {
+				if (event.affectsConfiguration(RUN_ON_STARTUP_SETTING)) updateLoginItem();
+			}));
+			updateLoginItem();
+		}
 		this.createTray();
 		await this.drainPendingWindowLaunches();
 		if (process.platform === 'win32') {
@@ -901,7 +915,7 @@ export class AshApplication extends Disposable {
 			return;
 		}
 		// Explicit launch targets and app restarts retain their own window intent.
-		const startupWindow = launch.explicit || wasUpdated ? DEFAULT_STARTUP_WINDOW
+		const startupWindow = launch.explicit || wasUpdated ? undefined
 			: parseStartupWindow(this.services.configuration.getValue(STARTUP_WINDOW_SETTING) ?? DEFAULT_STARTUP_WINDOW);
 		await this.restoreWindowSession(workspaces, launch.explicit, wasUpdated, startupWindow);
 		if (launch.explicit) {
@@ -915,9 +929,9 @@ export class AshApplication extends Disposable {
 		}
 	}
 
-	private async restoreWindowSession(workspaces: WorkspacesManagementMainService, hasExplicitTarget: boolean, wasUpdated: boolean, startupWindow: StartupWindow = DEFAULT_STARTUP_WINDOW): Promise<void> {
+	private async restoreWindowSession(workspaces: WorkspacesManagementMainService, hasExplicitTarget: boolean, wasUpdated: boolean, startupWindow?: StartupWindow): Promise<void> {
 		let session = this.windowSessionStateHandler.readSession();
-		if (session && startupWindow !== 'default') {
+		if (session && startupWindow !== undefined) {
 			// Filter before applying restore policy so "last active" can still restore
 			// the selected window type when the other type was focused at shutdown.
 			const active = session.windows[session.active];

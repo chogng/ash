@@ -422,7 +422,7 @@ test('screenshot shortcut reports occupancy, retains a working global binding an
 		await workbench.settingsEditor.selectGroup('workbench');
 		await workbench.settingsEditor.selectCategory('screenshot');
 		let settings = page.getByRole('dialog', { name: 'Ash Settings', exact: true });
-		const background = settings.getByRole('switch', { name: 'Allow the snapshot shortcut in the background', exact: true });
+		const background = settings.getByRole('switch', { name: 'Quick snapshot from anywhere', exact: true });
 		await expect(background).toBeChecked();
 		await background.press('Space');
 		await expect(background).not.toBeChecked();
@@ -492,7 +492,7 @@ test('screenshot shortcut reports occupancy, retains a working global binding an
 		await workbench.settingsEditor.selectGroup('workbench');
 		await workbench.settingsEditor.selectCategory('screenshot');
 		settings = page.getByRole('dialog', { name: 'Ash Settings', exact: true });
-		const disableBackground = settings.getByRole('switch', { name: 'Allow the snapshot shortcut in the background', exact: true });
+		const disableBackground = settings.getByRole('switch', { name: 'Quick snapshot from anywhere', exact: true });
 		await disableBackground.focus(); await disableBackground.press('Space');
 		await expect.poll(() => saved.evaluate(state => state.callbacks.size)).toBe(0);
 	} finally {

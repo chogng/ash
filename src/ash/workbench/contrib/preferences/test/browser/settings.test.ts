@@ -161,7 +161,7 @@ const { HoverConfiguration } = await import('../../../../../platform/hover/commo
 const { SashConfiguration } = await import('../../../sash/common/sash.js');
 const { DictationConfiguration } = await import('../../../chat/common/constants.js');
 const { WorkbenchConfiguration } = await import('../../../../common/configuration.js');
-const { isMacintosh, isWeb } = await import('../../../../../base/common/platform.js');
+const { isMacintosh, isWeb, isWindows } = await import('../../../../../base/common/platform.js');
 const workbenchStyleSettings = [
 	WorkbenchConfiguration.modernUI, WorkbenchConfiguration.modernUIDensity, WorkbenchConfiguration.modernUIUppercaseViewHeaders,
 	...(isMacintosh ? [WorkbenchConfiguration.fontAliasing] : []),
@@ -2231,15 +2231,23 @@ test('settingsLayout is the single projection from registered settings to catego
 	assert.deepEqual(styleCard?.settings.map(setting => setting.id), workbenchStyleSettings);
 	assert.equal(findSettingCategory(layout, 'chat.viewSessions.orientation'), 'layout');
 	assert.equal(findSettingCategory(layout, StartupEditorConfigurationKey), 'startup');
+	if (isWindows || isMacintosh) {
+		assert.equal(findSettingCategory(layout, 'window.runOnStartup'), 'startup');
+		const runOnStartup = defaults.get('window.runOnStartup');
+		assert.equal(runOnStartup.valueType, 'boolean');
+		assert.equal(runOnStartup.configuration.defaultValue, false);
+		assert.equal(runOnStartup.configuration.scope, ConfigurationScope.APPLICATION);
+		assert.throws(() => runOnStartup.configuration.parse('true'), /boolean/);
+	}
 	assert.equal(findSettingCategory(layout, 'window.startupWindow'), 'startup');
 	const startupWindow = defaults.get('window.startupWindow');
 	assert.equal(startupWindow.valueType, 'select');
-	assert.equal(startupWindow.configuration.defaultValue, 'default');
+	assert.equal(startupWindow.configuration.defaultValue, 'ide');
 	assert.equal(startupWindow.configuration.scope, ConfigurationScope.APPLICATION);
 	if (startupWindow.valueType === 'select') {
 		assert.deepEqual(
 			startupWindow.options.map(option => option.value),
-			['default', 'ide', 'agents'],
+			['ide', 'agents'],
 		);
 	}
 	assert.throws(() => startupWindow.configuration.parse('unknown'), /Unknown startup window/);
@@ -2253,8 +2261,8 @@ test('settingsLayout is the single projection from registered settings to catego
 	assert.equal(chinese?.bundles['ash.settings']?.['categories.startup.label'], '启动');
 	assert.equal(chinese?.bundles.ash?.['settings.workbench.startup.group.label'], '启动时的编辑器');
 	assert.equal(chinese?.bundles.ash?.['window.restoreWindows.all'], '全部窗口');
-	assert.equal(chinese?.bundles.ash?.['window.startupWindow.title'], '启动时打开');
-	assert.equal(chinese?.bundles.ash?.['window.startupWindow.default'], '默认');
+	assert.equal(chinese?.bundles.ash?.['window.startupWindow.title'], '启动窗口');
+	assert.equal(chinese?.bundles.ash?.['window.runOnStartup.title'], '开机自启');
 	assert.equal(chinese?.bundles.ash?.['window.startupWindow.agents'], 'Agent 窗口');
 	assert.equal(chinese?.bundles.ash?.['window.newWindowDimensions.title'], '新窗口尺寸');
 	assert.equal(chinese?.bundles.ash?.['window.restoreFullscreen.title'], '恢复全屏');

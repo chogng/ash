@@ -1716,6 +1716,13 @@
       "rendering": "multicolor"
     },
     {
+      "id": "agent-window",
+      "files": {
+        "20": "20/agent-window.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "appearance",
       "files": {
         "20": "20/appearance.svg"
@@ -1929,6 +1936,13 @@
       "id": "human-review",
       "files": {
         "20": "20/human-review.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "ide-window",
+      "files": {
+        "20": "20/ide-window.svg"
       },
       "rendering": "symbolic"
     },

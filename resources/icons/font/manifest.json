@@ -444,7 +444,9 @@
     "plugins": "E1BD",
     "upload": "E1BE",
     "moon": "E1BF",
-    "sun": "E1C0"
+    "sun": "E1C0",
+    "agent-window": "E1C1",
+    "ide-window": "E1C2"
   },
   "sources": {
     "16": {
@@ -668,6 +670,7 @@
       "account": "85216e0fc59531ac9434b4ce67f94ac4557cf977ca9ea47325d2410bc3e40d81",
       "add-small": "2cbae964d98b0b514933cc192def4f50b11d2e5c8b68d5a38de43bf5d9bbf8d3",
       "add": "e97b759728470c1be303e726bffc8f505b600c33c869fe4d951263a52323a443",
+      "agent-window": "6c09f5b47ee2fb5508282c2da76bfa2760a01097f0749ff2efbedaa6fb4924c2",
       "align-center": "72eae65e64bed3861f182f3d8525bee31d86f4e600c4fbae89cd34e1ed8c9c13",
       "align-left": "79a1bceeb69a71c5cb9ff50249d585bdd2dd59697b29933665c7f6f519feaafa",
       "align-right": "12435536978a33216364eb41a3db0f0e0b245b6e8a50bb100283fa97e2ed6b1e",
@@ -799,6 +802,7 @@
       "hook": "11308e4b730aec34329a3365834052ce496ab34cf428e7e5385178d4db49f975",
       "hourglass": "8a8d12ebf7c0a5bd88fb8ce8fa06e5a0002419e3c3cb7628e73a8d094124f558",
       "human-review": "02fb6876c21b60e6f0e8e00aa341721ac9d27e0d92b4d0fdb2eed2d2c61922b0",
+      "ide-window": "17074b2db8b0a493d6eb244137c4db2f1a681e63165b1976b0354d8614a001f3",
       "image-simple": "05486387915f00018bf451afa3d918a497984c41cadbe0636061f52b0f62a6c4",
       "image": "44e4ec524824b48d5ea3e28553c1e80b3f28955d76f138fd6c932ec6d77377b7",
       "in-progress": "d969db029a824b10363fdcf67d7dcb758a6d373e63de8fd23abf096cf5027936",

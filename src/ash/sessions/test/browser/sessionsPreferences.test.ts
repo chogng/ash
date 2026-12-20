@@ -1980,10 +1980,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(restoredSwitch.checked, false);
 		await assert.rejects(configuration.updateValue('sessions.design.usePointerCursor', 'false'), /必须是布尔值/u);
 		await preferences.open({ section: 'general' });
-		const startupWindow = '[data-configuration-key="window.startupWindow"] [role="combobox"]';
+		const startupWindow = '[data-configuration-key="window.startupWindow"][role="toolbar"]';
 		const projectFilesItemId = 'sessions.projects.localFilesLocation';
 		const projectFilesItem = `[data-settings-tree-item-id="${projectFilesItemId}"]`;
-		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动时打开');
+		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动窗口');
 		assert.equal(settingsPage()?.querySelector(projectFilesItem), null);
 		assert.equal(storageReads, 0, 'viewing Desktop app does not measure storage');
 		const dataGroup = window.document.querySelector('[role="group"][aria-label="数据"]');
@@ -2125,7 +2125,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.ok(settingsToolbar.querySelector('button[aria-label="更多操作"]'));
 		assert.equal(settingsPage()?.querySelector('[aria-label="取消归档 Archived Chat fixture"]')?.textContent, '取消归档');
 		await preferences.open({ query: '@id:window.startupWindow' });
-		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动时打开');
+		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动窗口');
 		await preferences.open({ query: '@id:sessions.artifacts.storageLocation' });
 		assert.equal(settingsPage()?.querySelector('[data-settings-tree-item-id="sessions.artifacts.storageLocation"] .ash-configuration-setting-title')?.textContent, 'Artifact 存储位置');
 		await preferences.open({ query: `@id:${projectFilesItemId}` });
