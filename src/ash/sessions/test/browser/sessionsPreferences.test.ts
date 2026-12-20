@@ -843,17 +843,18 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(configuration.getValue(LocalizationConfiguration.locale), 'zh-CN');
 	assert.equal(languageControl.textContent, '简体中文');
 	assert.equal(languageControl.getAttribute('aria-label'), '界面语言');
-	assert.equal(window.document.querySelector('[data-settings-category-id="general"]')?.textContent, '通用');
+	assert.equal(window.document.querySelector('[data-settings-category-id="general"]')?.textContent, '桌面应用');
 	assert.equal(settingsPage()!.getAttribute('aria-label'), '设置');
-	assert.equal(settingsPage()!.querySelector('.ash-sessions-settings-page-title')?.textContent, '通用');
+	assert.equal(settingsPage()!.querySelector('.ash-sessions-settings-page-title')?.textContent, '桌面应用');
+	assert.equal(settingsPage()!.querySelector('[data-settings-item-id="keyboard-shortcuts"]')?.textContent, '快捷键管理');
 	assert.equal(window.document.querySelector('.ash-sessions-settings-back')?.textContent, '返回应用');
 	assert.equal(window.document.querySelector('.ash-sessions-settings-search input')?.getAttribute('placeholder'), '搜索');
 	await locale.clearLocalePreference();
 	assert.equal(languageControl.getAttribute('aria-label'), 'Interface language');
-	assert.equal(window.document.querySelector('[data-settings-category-id="general"]')?.textContent, 'General');
-	assert.equal(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'), null, 'General keeps voice settings on their own page');
+	assert.equal(window.document.querySelector('[data-settings-category-id="general"]')?.textContent, 'Desktop app');
+	assert.equal(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'), null, 'Desktop app keeps voice settings on their own page');
 	for (const key of ['accessibility.verbosity.sessionsActivityBar', 'accessibility.verbosity.sessionsSettings', 'accessibility.verbosity.executionSettings', 'accessibility.verbosity.resourceEditor']) {
-		assert.equal(window.document.querySelector(`[data-configuration-key="${key}"]`), null, 'General omits per-surface accessibility hint switches');
+		assert.equal(window.document.querySelector(`[data-configuration-key="${key}"]`), null, 'Desktop app omits per-surface accessibility hint switches');
 		assert.equal(configuration.getValue(key), true, 'accessibility hints stay enabled by default');
 	}
 	assert.equal(window.document.querySelector('[data-settings-item-id="workbench.settings.editor"]'), null, 'the default editor preference belongs to IDE settings');
@@ -866,7 +867,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const profileGroup = categoryButton('profile').parentElement!;
 	assert.equal(profileGroup.parentElement?.firstElementChild, profileGroup);
 	assert.deepEqual([...profileGroup.children], [categoryButton('profile')]);
-	assert.equal(profileGroup.nextElementSibling, categoryButton('general').closest('[role="group"]'));
+	assert.equal(profileGroup.nextElementSibling, categoryButton('appearance').closest('[role="group"]'));
+	assert.equal(profileGroup.parentElement?.lastElementChild, categoryButton('general').parentElement);
 	await preferences.open({ query: '@id:profile.usage' });
 	assert.ok(settingsPage()?.querySelector('.ash-profile-usage'));
 	categoryButton('profile').click();
@@ -928,14 +930,14 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton(id).closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
 	}
 	assert.equal(categoryButton('projects'), null);
-	assert.equal(categoryButton('keyboard-shortcuts').textContent, 'Shortcuts');
-	assert.ok(categoryButton('storage'));
+	assert.equal(categoryButton('keyboard-shortcuts'), null);
+	assert.equal(categoryButton('storage'), null);
 	assert.equal(categoryButton('desktop-app'), null);
 	assert.equal(categoryButton('tab'), null);
 	await preferences.open({ section: 'browser' });
 	assert.ok(window.document.querySelector('[data-settings-item-id="workbench.browser.openLinks"]'));
 	assert.ok(window.document.querySelector('[data-settings-item-id="workbench.browser.askBeforeDownload"]'));
-	for (const id of ['appearance', 'keyboard-shortcuts', 'design', 'dictation', 'general']) {
+	for (const id of ['appearance', 'design', 'dictation', 'general']) {
 		await preferences.open({ section: id });
 		assert.equal(categoryButton(id).getAttribute('aria-current'), 'page', `reopening navigates to ${id}`);
 		assert.equal(categoryButton(id).getAttribute('aria-controls'), 'ash-sessions-settings-content');
@@ -943,6 +945,17 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const groupKeys = (id: string) => Array.from(window.document.querySelectorAll(`[data-settings-tree-group-id="sessions.category.${id}"] [data-settings-item-id]`), row => row.getAttribute('data-settings-item-id'));
 	assert.deepEqual(groupKeys('general.group.chat'), ['chat.tips.enabled', 'chat.autoFollowReplies', 'sessions.chatTimeline.display']);
 	assert.deepEqual(groupKeys('general.group.editor'), ['sessions.diffEditor.viewMode', 'sessions.diffEditor.wordWrap', 'sessions.editor.wordWrap']);
+	const manageShortcuts = () => settingsPage()!.querySelector<HTMLButtonElement>('[aria-label="Manage keyboard shortcuts"]');
+	assert.equal(manageShortcuts()?.textContent, 'Manage');
+	assert.equal(manageShortcuts()?.closest('[data-settings-item-id]')?.nextElementSibling?.getAttribute('data-settings-item-id'), 'storage');
+	await commands.executeCommand('sessions.manage.keyboard-shortcuts');
+	assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
+	assert.equal(settingsToolbar.querySelector('h1')?.textContent, 'Keyboard shortcuts');
+	assert.equal(manageShortcuts(), null);
+	settingsToolbar.querySelector<HTMLButtonElement>('[aria-label="Back to Desktop app"]')!.click();
+	assert.equal(settingsToolbar.childElementCount, 0);
+	assert.equal(window.document.activeElement, manageShortcuts());
+	assert.equal(settingsPage()!.querySelector('h1')?.textContent, 'Desktop app');
 	await preferences.open({ section: 'appearance' });
 	assert.deepEqual(groupKeys('appearance.group.colors'), ['sessions.backgroundColor', 'workbench.colorCustomizations']);
 	assert.deepEqual(groupKeys('appearance.group.chat'), ['sessions.chat.width', 'sessions.chat.inputLayout']);
@@ -1916,14 +1929,17 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		const projectFilesItem = `[data-settings-tree-item-id="${projectFilesItemId}"]`;
 		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动时打开');
 		assert.equal(settingsPage()?.querySelector(projectFilesItem), null);
-		assert.equal(storageReads, 0, 'viewing General does not measure storage');
+		assert.equal(storageReads, 0, 'viewing Desktop app does not measure storage');
 		const dataGroup = window.document.querySelector('[role="group"][aria-label="数据"]');
 		assert.ok(dataGroup);
-		assert.deepEqual([...dataGroup.querySelectorAll('[data-settings-category-id]')].map(button => button.textContent), ['已归档', '存储']);
-		await preferences.open({ section: 'storage' });
+		assert.deepEqual([...dataGroup.querySelectorAll('[data-settings-category-id]')].map(button => button.textContent), ['已归档']);
+		const manageStorage = settingsPage()!.querySelector<HTMLButtonElement>('[aria-label="管理存储"]')!;
+		assert.equal(manageStorage.textContent, '管理');
+		manageStorage.click();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		const storagePanel = window.document.querySelector<HTMLElement>('[data-settings-tree-group-id="storage.section.settings"]')!;
-		assert.equal(categoryButton('storage').textContent, '存储');
+		assert.equal(settingsToolbar.querySelector('h1')?.textContent, '存储');
+		assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
 		assert.equal(storageReads, 1);
 		const breakdown = storagePanel.querySelector('.ash-settings-section-breakdown')!;
 		assert.equal(breakdown.getAttribute('aria-label'), '磁盘占用');
@@ -1963,8 +1979,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(projectFilesDescription.textContent, `${projectFilesExplanation}\n${selectedProjectFilesFolder}`);
 		assert.equal(storageReads, 2, 'changing the directory measures the new location without refreshing');
 		assert.equal(breakdown.querySelector('.ash-settings-breakdown-legend > li:last-child')?.textContent, `项目文件副本 · ${kb(4_000)}`);
-		await preferences.open({ section: 'general' });
-		await preferences.open({ section: 'storage' });
+		settingsToolbar.querySelector<HTMLButtonElement>('[aria-label="返回桌面应用"]')!.click();
+		assert.equal(window.document.activeElement, manageStorage);
+		await commands.executeCommand('sessions.manage.storage');
 		assert.equal(breakdown.querySelector('.ash-settings-breakdown-total')?.textContent, kb(15_000));
 		assert.equal(storageReads, 2, 'returning to storage shows the previous measurement');
 		const header = breakdown.querySelector('.ash-settings-breakdown-header')!;
@@ -2058,14 +2075,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await preferences.open({ query: `@id:${projectFilesItemId}` });
 		assert.equal(settingsPage()?.querySelector(projectFilesItem)?.querySelector('.ash-configuration-setting-title')?.textContent, '项目文件副本');
 		await preferences.open({ section: 'general' });
-		categoryButton('general').focus();
-		categoryButton('general').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
-		assert.equal(window.document.activeElement, categoryButton('storage'));
+		categoryButton('archived-chats').focus();
+		categoryButton('archived-chats').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+		assert.equal(window.document.activeElement, categoryButton('general'));
 		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 		assert.equal(window.document.activeElement, categoryButton('profile'));
 		assert.equal(categoryButton('profile').textContent, '个人资料');
-		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-		assert.equal(window.document.activeElement, categoryButton('general'));
 		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 		assert.equal(window.document.activeElement, categoryButton('appearance'));
 		await preferences.open({ section: 'memory' });
@@ -2139,7 +2154,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await preferences.open({ section: 'general' });
 	back();
 	await preferences.open({ section: 'storage' });
-	assert.equal(categoryButton('storage').getAttribute('aria-current'), 'page');
+	assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
+	assert.equal(settingsToolbar.querySelector('h1')?.textContent, 'Storage');
 	back();
 	const revealsBeforeRestore = editorReveals;
 	await preferences.open({ section: 'memory' });

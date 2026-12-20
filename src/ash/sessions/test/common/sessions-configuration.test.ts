@@ -40,7 +40,7 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 		for (const [key, label] of Object.entries({
 			'sessions.settings.section.basics': '基础',
 			'sessions.settings.section.assistant': '助手',
-			'sessions.settings.general': '通用',
+			'sessions.settings.desktopApp': '桌面应用',
 			'sessions.settings.appearance': '外观',
 			'sessions.settings.agents': '智能体',
 			'sessions.settings.section.tools': '工具',

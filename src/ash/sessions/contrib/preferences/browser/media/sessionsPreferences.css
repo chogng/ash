@@ -133,7 +133,8 @@
 		var(--ash-contrastBorder, var(--ash-settings-itemSeparator));
 }
 
-.ash-sessions-settings-scrolled-title {
+.ash-sessions-settings-scrolled-title,
+.ash-sessions-settings-breadcrumb {
 	display: flex;
 	align-items: center;
 	box-sizing: border-box;
@@ -149,6 +150,9 @@
 		var(--ash-spacing-size160),
 		var(--ash-sessions-settings-toolbar-trailing-inset)
 	);
+}
+
+.ash-sessions-settings-scrolled-title {
 	animation: ash-sessions-settings-scrolled-title-in 120ms ease-out;
 }
 
@@ -235,7 +239,7 @@
 	flex: 1;
 	min-height: 0;
 	overflow: hidden;
-	margin-top: var(--ash-spacing-size120);
+	margin-block: var(--ash-spacing-size120);
 }
 
 .ash-sessions-settings-navigation-scrollable,
@@ -247,7 +251,6 @@
 	display: flex;
 	flex-direction: column;
 	gap: var(--ash-spacing-size160);
-	padding-block-end: var(--ash-spacing-size120);
 	padding-inline-end: var(--ash-sessions-sidebar-row-inset);
 }
 
@@ -288,6 +291,33 @@
 	min-height: 0;
 	box-sizing: border-box;
 	container: sessions-settings-page / inline-size;
+}
+
+.ash-sessions-settings-breadcrumb {
+	gap: var(--ash-spacing-size120);
+	color: var(--ash-description-foreground);
+
+	> .ash-button {
+		--ash-button-secondaryBackground: transparent;
+		flex-shrink: 0;
+		margin-inline-end: calc(-1 * var(--ash-spacing-size80));
+		color: var(--ash-foreground);
+	}
+
+	> .ash-sessions-settings-page-title {
+		margin: 0;
+		padding: 0;
+		font-size: var(--ash-fontSize-body1);
+		font-weight: var(--ash-fontWeight-regular);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+
+		&:focus-visible {
+			outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+			outline-offset: var(--ash-spacing-size40);
+		}
+	}
 }
 
 .ash-sessions-settings-page-content {

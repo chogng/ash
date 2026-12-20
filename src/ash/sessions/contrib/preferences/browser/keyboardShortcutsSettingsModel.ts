@@ -27,8 +27,8 @@ import { IKeybindingEditingService } from '../../../../workbench/services/keybin
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { createShortcutMatcher, getSessionsKeyboardShortcutGroups, onDidChangeSessionsShortcuts } from './sessionsKeyboardShortcuts.js';
 
-export const keyboardShortcutsSettingsTitle = localize2('sessions.shortcuts.settings', 'Shortcuts');
-const categoryId = 'keyboard-shortcuts';
+export const keyboardShortcutsSettingsTitle = localize2('sessions.shortcuts.settings', 'Keyboard shortcuts');
+export const keyboardShortcutsCategory = 'keyboard-shortcuts';
 const filterMenuId = 'filter';
 const shortcutFilters = [
 	{ id: 'modified', label: localize('sessions.shortcuts.modified', 'Modified') },
@@ -46,8 +46,8 @@ function keyLabel(binding: ResolvedKeybinding): string {
 }
 
 class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFormModel {
-	readonly categoryId = categoryId;
-	readonly title = keyboardShortcutsSettingsTitle.value;
+	readonly categoryId = keyboardShortcutsCategory;
+	get title() { return keyboardShortcutsSettingsTitle.value; }
 	readonly groupId = null;
 	readonly hideInnerTitle = true;
 	readonly description = '';
@@ -338,7 +338,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 }
 
 registerSettingsSection({
-	id: categoryId, categoryId, host: 'sessions',
+	id: keyboardShortcutsCategory, categoryId: keyboardShortcutsCategory, host: 'sessions',
 	createForm: (instantiation, context, owner) => owner.add(instantiation.createInstance(KeyboardShortcutsSettingsModel, context.overlayContainer ?? context.container)),
 	accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,

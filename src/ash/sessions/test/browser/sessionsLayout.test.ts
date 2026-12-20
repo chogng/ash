@@ -1814,7 +1814,7 @@ suite('sessions browser component', () => {
 		await accounts.click();
 		await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 		const navigation = sessionsSettingsNavigation(page.locator('.ash-sessions-settings'));
-		await navigation.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+		await page.getByRole('button', { name: 'Manage keyboard shortcuts' }).click();
 		await navigation.getByRole('searchbox').fill(command);
 		const setting = page.locator('.ash-settings-shortcut-row').filter({ hasText: 'Unclassified Shortcut' });
 		await expect(setting).toHaveCount(0);
@@ -2023,13 +2023,26 @@ suite('sessions browser component', () => {
 		const settings = page.locator('.ash-sessions-settings');
 		await expect(settings).toBeVisible();
 		const navigation = sessionsSettingsNavigation(settings);
-		const category = navigation.getByRole('navigation').getByRole('button', { name: label, exact: true });
+		const category = navigation.getByRole('navigation').getByRole('button', { name: chinese ? '桌面应用' : 'Desktop app', exact: true });
+		const manage = settings.getByRole('button', { name: chinese ? '管理快捷键' : 'Manage keyboard shortcuts', exact: true });
+		const toolbar = page.locator('.ash-sessions-settings-toolbar');
+		const parent = toolbar.getByRole('button', { name: chinese ? '返回桌面应用' : 'Back to Desktop app', exact: true });
+		const shortcutsTitle = chinese ? '快捷键' : 'Keyboard shortcuts';
+		const heading = toolbar.getByRole('heading', { name: shortcutsTitle, level: 1, exact: true });
+		await expect(navigation.getByRole('button', { name: label, exact: true })).toHaveCount(0);
 		await category.click();
+		await expect(manage).toHaveText(chinese ? '管理' : 'Manage');
+		await page.screenshot({ path: info.outputPath('sessions-desktop-app.png') });
+		await manage.press('Enter');
 		await expect(category).toHaveAttribute('aria-current', 'page');
 		const edit = settings.getByRole('button', { name: chinese ? /编辑.*全局搜索/ : /Edit shortcut for .*Global Search/ });
 		await expect(edit).toBeVisible();
-		await expect(settings.getByRole('heading', { name: label, level: 1, exact: true })).toHaveCSS('clip-path', 'inset(50%)');
-		await expect(settings.locator('.ash-sessions-settings-page')).toHaveAccessibleName(label);
+		await expect(heading).toBeFocused();
+		await expect(heading).toHaveCSS('clip-path', 'none');
+		await expect(settings.locator('.ash-sessions-settings-page')).toHaveAccessibleName(shortcutsTitle);
+		await expect(parent).toBeVisible();
+		const titleY = (await heading.boundingBox())!.y;
+		expect(titleY).toBeLessThan((await settings.boundingBox())!.y);
 		const scrollViewport = settings.locator('.ash-sessions-settings-page-scrollable > .ash-scrollbar-viewport');
 		const searchBar = settings.locator('.ash-settings-heading-search');
 		const initialY = (await searchBar.boundingBox())!.y;
@@ -2044,6 +2057,7 @@ suite('sessions browser component', () => {
 			await scrollViewport.evaluate((node, y) => { node.scrollTop = y; }, top);
 			await expect.poll(divider).toBe(top ? 'solid' : 'none');
 			if (top === 160) await checkDividerWidth();
+			expect((await heading.boundingBox())!.y).toBe(titleY);
 			expect((await searchBar.boundingBox())!.y).toBe(initialY);
 		}
 		const shortcutTools = settings.getByRole('toolbar', { name: chinese ? '全局搜索' : 'Global Search', exact: true });
@@ -2153,8 +2167,11 @@ suite('sessions browser component', () => {
 		await expect(fixed.getByRole('button')).toHaveCount(0);
 		await expect(edit).toHaveCount(0);
 		await searchSettings.press('Escape');
-		await navigation.getByRole('button', { name: chinese ? '通用' : 'General', exact: true }).click();
-		await category.click();
+		await parent.click();
+		await expect(manage).toBeFocused();
+		await expect(edit).toHaveCount(0);
+		await manage.click();
+		await expect(parent).toBeVisible();
 		await shortcutRow.hover();
 		await edit.click();
 		const recording = page.getByRole('dialog', { name: chinese ? /编辑.*全局搜索/ : /Edit shortcut for .*Global Search/ });
@@ -2221,7 +2238,9 @@ suite('sessions browser component', () => {
 		await page.keyboard.press('Escape');
 		await accounts.click();
 		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
-		await category.click();
+		await searchSettings.fill(shortcutsTitle);
+		await manage.click();
+		await expect(searchSettings).toHaveValue('');
 		await shortcutRow.hover();
 		await reset.click();
 		await expect(reset).toHaveCount(0);
@@ -2233,7 +2252,7 @@ suite('sessions browser component', () => {
 		const retained = await settings.evaluateHandle(element => Array.from(element.querySelectorAll('.ash-settings-shortcut-row kbd, .ash-settings-shortcut-row button')));
 		await localSearch.fill('no-matching-shortcut-12345');
 		await expect(rows).toHaveCount(0);
-		await expect(settings.getByRole('heading', { name: label, level: 1, exact: true })).toHaveCSS('clip-path', 'inset(50%)');
+		await expect(heading).toHaveCSS('clip-path', 'none');
 		const inputBox = settings.locator('.ash-settings-heading-search .ash-input-box');
 		await expect(inputBox.getByRole('button')).toHaveCount(0);
 		expect((await inputBox.boundingBox())!.width - (await localSearch.boundingBox())!.width).toBeLessThan(4);
@@ -2478,7 +2497,7 @@ suite('sessions browser component', () => {
 		await expect(settings.locator('[data-configuration-key="chat.notifyWindowOnResponseReceived"]')).toHaveCount(0);
 		await expect(settings.locator('[data-configuration-key="sessions.showApplicationBadge"]')).toHaveCount(0);
 
-		await navigation.getByRole('button', { name: '通用', exact: true }).click();
+		await navigation.getByRole('button', { name: '桌面应用', exact: true }).click();
 		await expect(notifyOnSuccess).toHaveCount(0);
 		await notifications.click();
 		await expect(notifyOnFailure).not.toBeChecked();
@@ -2716,7 +2735,7 @@ suite('sessions browser component', () => {
 			await expect(settings.locator('.ash-editor-pane-toolbar')).toHaveCount(0);
 			const back = sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true });
 			await expect(back).toBeVisible();
-			const general = sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true });
+			const general = sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop app', exact: true });
 			const returnBounds = (await back.boundingBox())!;
 			const categoryBounds = (await general.boundingBox())!;
 			expect(returnBounds.x).toBe(categoryBounds.x);
@@ -2852,7 +2871,7 @@ suite('sessions browser component', () => {
 			const height = (await language.boundingBox())!.height;
 			for (const width of [1440, 540]) {
 				await page.setViewportSize({ width, height: 900 });
-				await navigation.getByRole('button', { name: 'General', exact: true }).click();
+				await navigation.getByRole('button', { name: 'Desktop app', exact: true }).click();
 				const switchRight = await right(tips);
 				await navigation.getByRole('button', { name: 'Models', exact: true }).click();
 				await expect(model.getByRole('button', { name: 'Context size for Layout fixture' })).toBeVisible();
@@ -2896,8 +2915,8 @@ suite('sessions browser component', () => {
 			const top = await viewport.evaluate(node => { node.scrollTop = 12; return node.scrollTop; });
 			expect(top).toBeGreaterThan(0);
 			for (const [option, label, general, tips, lang] of [
-				['简体中文', '界面语言', '通用', '显示聊天提示', 'zh-CN'],
-				['English', 'Interface language', 'General', 'Show Chat tips', 'en'],
+				['简体中文', '界面语言', '桌面应用', '显示聊天提示', 'zh-CN'],
+				['English', 'Interface language', 'Desktop app', 'Show Chat tips', 'en'],
 			]) {
 				await language.press('Enter');
 				await page.getByRole('option', { name: option, exact: true }).click();
@@ -2941,11 +2960,13 @@ suite('sessions browser component', () => {
 			await expect(settings.getByRole('group', { name: 'Interface language', exact: true })).toHaveCSS('background-color', transparent);
 			await expect(location).toHaveCSS('background-color', transparent);
 			await page.keyboard.press('Tab');
+			await expect(settings.getByRole('button', { name: 'Manage keyboard shortcuts' })).toBeFocused();
+			await page.keyboard.press('Tab');
 			await expect(tips).toBeFocused();
 			await expect(location).toHaveCSS('border-color', transparent);
 		});
 
-		test('General keeps concise rows searchable and separates adjacent settings in each theme', async function () {
+		test('Desktop app keeps concise rows searchable and separates adjacent settings in each theme', async function () {
 			const { page } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			const location = settings.getByRole('group', { name: 'Terminal default location', exact: true });
@@ -2997,9 +3018,14 @@ suite('sessions browser component', () => {
 			const archive = data.getByRole('button', { name: 'Archived', exact: true });
 			await expect(basics.getByRole('button', { name: 'Archived', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Storage', exact: true })).toHaveCount(0);
+			await expect(settings.getByRole('button', { name: 'Manage storage', exact: true })).toHaveCount(0);
 			await basics.getByRole('button', { name: 'Voice', exact: true }).press('ArrowDown');
 			await expect(navigation.getByRole('button', { name: 'Models', exact: true })).toBeFocused();
 			await page.keyboard.press('End');
+			const desktopApp = navigation.getByRole('button', { name: 'Desktop app', exact: true });
+			await expect(desktopApp).toBeFocused();
+			await expect(desktopApp).toHaveAttribute('aria-current', 'page');
+			await desktopApp.press('ArrowUp');
 			await expect(archive).toBeFocused();
 			await expect(archive).toHaveAttribute('aria-current', 'page');
 			await expect(settings.getByRole('heading', { name: 'Archived', exact: true, level: 1 })).toBeVisible();
@@ -3009,7 +3035,7 @@ suite('sessions browser component', () => {
 			const { page } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
-			await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeFocused();
+			await expect(settings.getByRole('heading', { name: 'Desktop app', exact: true, level: 1 })).toBeFocused();
 			await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).not.toBeFocused();
 			for (const category of await navigation.locator('[data-settings-category-id]').all()) {
 				await category.click();
@@ -3017,9 +3043,9 @@ suite('sessions browser component', () => {
 				await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
 			}
 			for (const [section, categories] of [
-				['Basics', ['General', 'Appearance', 'Shortcuts', 'Voice']],
+				['Basics', ['Appearance', 'Voice']],
 				['Assistant', ['Models', 'API Keys', 'Subscriptions', 'Agents']],
-				['Tools', ['Tool catalog', 'Design', 'Browser']],
+				['Tools', ['Tool catalog', 'Design']],
 				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
 			] as const) {
 				const group = navigation.getByRole('group', { name: section });
@@ -3027,6 +3053,7 @@ suite('sessions browser component', () => {
 					await expect(group.getByRole('button', { name: category, exact: true }).locator('.ash-icon')).toHaveCount(1);
 				}
 			}
+			await expect(navigation.getByRole('button', { name: 'Browser', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Computer Use', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Snapshot', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Account', exact: true })).toHaveCount(0);
@@ -3068,11 +3095,11 @@ suite('sessions browser component', () => {
 			await expect(settings).toHaveCount(0);
 			await page.getByRole('button', { name: 'Accounts', exact: true }).click();
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-			await navigation.getByRole('button', { name: 'General', exact: true }).click();
+			await navigation.getByRole('button', { name: 'Desktop app', exact: true }).click();
 			await expect(hooksSection).toHaveCount(0);
-			await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeVisible();
-			await expect(navigation.getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'page');
-			await expect(navigation.getByRole('button', { name: 'General' })).toHaveCSS('background-color', 'rgb(212, 212, 212)');
+			await expect(settings.getByRole('heading', { name: 'Desktop app', exact: true, level: 1 })).toBeVisible();
+			await expect(navigation.getByRole('button', { name: 'Desktop app' })).toHaveAttribute('aria-current', 'page');
+			await expect(navigation.getByRole('button', { name: 'Desktop app' })).toHaveCSS('background-color', 'rgb(212, 212, 212)');
 			await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
 			await expect(settings.locator('[data-configuration-key="accessibility.verbosity.sessionsActivityBar"]')).toHaveCount(0);
 			await expect(settings.locator('[data-configuration-key="accessibility.verbosity.sessionsSettings"]')).toHaveCount(0);
@@ -3090,11 +3117,12 @@ suite('sessions browser component', () => {
 			await navigation.getByRole('button', { name: 'Appearance' }).click();
 			await expect(settings.getByRole('heading', { name: 'Layout', exact: true })).toBeVisible();
 			await expect(settings.locator('[data-configuration-key="sessions.activityBar.compact"]')).toHaveCount(0);
-			await navigation.getByRole('button', { name: 'General' }).click();
+			await navigation.getByRole('button', { name: 'Desktop app' }).click();
 			await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Archived', exact: true })).toBeVisible();
 			await expect(navigation.getByRole('button', { name: 'Worktree', exact: true })).toHaveCount(0);
-			await expect(navigation.getByRole('button', { name: 'Desktop App', exact: true })).toHaveCount(0);
+			await expect(navigation.getByRole('button').last()).toHaveAccessibleName('Desktop app');
+			await expect(navigation.getByRole('button', { name: 'Keyboard shortcuts', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('group', { name: 'Management', exact: true })).toHaveCount(0);
 			await navigation.getByRole('button', { name: 'Appearance' }).click();
 			await expect(settings.getByRole('heading', { name: 'Layout', exact: true })).toBeVisible();
@@ -3159,7 +3187,7 @@ suite('sessions browser component', () => {
 			const editorBounds = await editor.boundingBox();
 			await page.keyboard.press('ControlOrMeta+,');
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
-			await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeFocused();
+			await expect(settings.getByRole('heading', { name: 'Desktop app', exact: true, level: 1 })).toBeFocused();
 			await expect(sidebar).toHaveAttribute('data-active-composite', 'sessions.settings.navigation');
 			await expect.poll(() => sidebar.boundingBox()).toEqual({
 				x: 0,
@@ -4932,20 +4960,20 @@ suite('sessions browser component', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`General persists keyboard changes to automatic reply following (${locale})`, async () => {
+		test(`Desktop app persists keyboard changes to automatic reply following (${locale})`, async () => {
 			const { page } = browserTests;
 			const chinese = locale === 'zh-CN';
 			await page.goto(`/sessions.html?locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			const dialog = page.getByRole('region', { name: chinese ? '设置' : 'Settings', exact: true });
-			const openGeneral = async () => {
+			const openDesktopApp = async () => {
 				await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
 				await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
-				await sessionsSettingsNavigation(dialog).getByRole('button', { name: chinese ? '通用' : 'General', exact: true }).click();
+				await sessionsSettingsNavigation(dialog).getByRole('button', { name: chinese ? '桌面应用' : 'Desktop app', exact: true }).click();
 			};
 			const preference = dialog.getByRole('switch', { name: chinese ? '自动跟随新回复' : 'Automatically follow new replies', exact: true });
 
-			await openGeneral();
+			await openDesktopApp();
 			await expect(dialog.getByRole('heading', { name: chinese ? '编辑器' : 'Editor', exact: true })).toBeVisible();
 			await expect(preference).toHaveAttribute('aria-checked', 'true');
 			await preference.press('Space');
@@ -4956,7 +4984,7 @@ suite('sessions browser component', () => {
 			await page.keyboard.press('Escape');
 			await expect(dialog).toBeHidden();
 			await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
-			await openGeneral();
+			await openDesktopApp();
 			await expect(preference).toHaveAttribute('aria-checked', 'false');
 			await preference.press('Space');
 			await expect(preference).toBeEnabled();
@@ -4984,7 +5012,7 @@ suite('sessions browser component', () => {
 		await expect(root).toHaveClass(/ash-reduce-motion/);
 		const duration = await motion.evaluate(element => parseFloat(getComputedStyle(element).transitionDuration));
 		expect(duration).toBeCloseTo(0.00001, 7);
-		await navigation.getByRole('button', { name: chinese ? '通用' : 'General', exact: true }).click();
+		await navigation.getByRole('button', { name: chinese ? '桌面应用' : 'Desktop app', exact: true }).click();
 		await navigation.getByRole('searchbox').fill('@id:sessions.reduceMotion');
 		await expect(motion).toHaveText(chinese ? '开启' : 'On');
 		await page.emulateMedia({ reducedMotion: 'reduce' });

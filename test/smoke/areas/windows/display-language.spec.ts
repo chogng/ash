@@ -223,7 +223,7 @@ test('Agents settings switch languages in both directions without replacing the 
 	const page = await workbench.openAgentsWindow(target.kind);
 	await new QuickAccess(page).runCommand('workbench.action.openSettings');
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
-	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop app', exact: true }).click();
 	const language = settings.getByRole('combobox', { name: 'Interface language', exact: true });
 	await language.press('Enter');
 	await settings.getByRole('option', { name: '简体中文', exact: true }).click();

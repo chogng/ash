@@ -2267,7 +2267,7 @@ test(
 			await page.mouse.wheel(0, 300);
 			await expect.poll(() => navigationViewport.evaluate(viewport => viewport.scrollTop)).toBeGreaterThan(0);
 			await expect(contentViewport).toHaveJSProperty('scrollTop', contentScrollTop);
-			await navigation.getByRole('button', { name: 'General' }).click();
+			await navigation.getByRole('button', { name: 'Desktop app' }).click();
 			await expect(contentViewport).toHaveJSProperty('scrollTop', 0);
 		} finally {
 			await page.setViewportSize(originalViewport);
@@ -2375,7 +2375,7 @@ test(
 		await page.getByRole('menuitem', { name: 'Settings' }).click();
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await expect(settings).toBeVisible();
-		await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: 'Desktop app', exact: true, level: 1 })).toBeVisible();
 		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true })).toBeVisible();
 		const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
 		await expect(navigation.locator('.ash-scrollbar-viewport')).toHaveCSS('scrollbar-width', 'none');
@@ -2409,7 +2409,7 @@ test(
 		await expect(settings.locator('[data-configuration-key="dictation.cloudProvider"]')).toHaveCount(0);
 		await expect(settings.getByRole('group', { name: 'Local dictation models' })).toBeVisible();
 		await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toBeVisible();
-		await navigation.getByRole('button', { name: 'General' }).click();
+		await navigation.getByRole('button', { name: 'Desktop app' }).click();
 		await expect(
 			settings.locator('[data-configuration-key="accessibility.verbosity.sessionsActivityBar"]'),
 		).toHaveCount(0);

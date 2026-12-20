@@ -75,7 +75,7 @@ test('Agent Window download history opens from Browser settings and returns keyb
 
 test.describe('Settings in Simplified Chinese', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
-	test('Desktop snapshot settings keep the background toggle in General and the shared shortcut in Keyboard Shortcuts', { tag: ['@electron-ui'] }, async ({ application, target, workbench }, testInfo) => {
+	test('Desktop snapshot settings keep the background toggle in Desktop app and the shared shortcut in Keyboard Shortcuts', { tag: ['@electron-ui'] }, async ({ application, target, workbench }, testInfo) => {
 		if (!('browserWindow' in application)) throw new Error('Expected Electron');
 		const profile = await application.evaluate(() => process.env.ASH_HOME);
 		if (!profile) throw new Error('Test profile missing');
@@ -98,7 +98,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(settings.getByRole('heading', { name: '电脑操控', exact: true })).toHaveCount(1);
 		await settings.getByRole('button', { name: '打开快照设置', exact: true }).click();
 		await expect(navigation.getByRole('button', { name: '快照', exact: true })).toHaveCount(0);
-		const general = navigation.getByRole('button', { name: '通用', exact: true });
+		const general = navigation.getByRole('button', { name: '桌面应用', exact: true });
 		await expect(general).toHaveAttribute('aria-current', 'page');
 		const background = settings.getByRole('switch', { name: '允许在后台使用快照快捷键', exact: true });
 		await expect(background).toBeFocused();
@@ -113,7 +113,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(settings.getByRole('button', { name: '修改快捷键', exact: true })).toHaveCount(0);
 		await settings.screenshot({ path: testInfo.outputPath('screenshot-settings.png') });
 
-		await navigation.getByRole('button', { name: '快捷键', exact: true }).click();
+		await settings.getByRole('button', { name: '管理快捷键', exact: true }).click();
 		const row = settings.locator('.ash-settings-shortcut-row').filter({ hasText: '屏幕快照' });
 		const defaults = process.platform === 'darwin' ? ['⌃', '⌘', 'A'] : ['Ctrl', 'Alt', 'S'];
 		await expect(row.locator('kbd')).toHaveText(defaults);
@@ -147,7 +147,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		await page.keyboard.press('ControlOrMeta+,');
 		const settings = page.getByRole('region', { name: '设置', exact: true });
 		const navigation = sessionsSettingsNavigation(settings);
-		await navigation.getByRole('button', { name: '存储', exact: true }).click();
+		await settings.getByRole('button', { name: '管理存储', exact: true }).click();
 		const projectFiles = settings.locator('[data-settings-tree-item-id="sessions.projects.localFilesLocation"]');
 		await expect(projectFiles).toHaveCount(1);
 		await expect(projectFiles.getByRole('button', { name: '更改项目文件副本目录', exact: true })).toBeVisible();
@@ -188,7 +188,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(providerTabs).toHaveCount(0);
 		await expect(page.getByRole('button', { name: '测试模型', exact: true })).toBeVisible();
 		await expect(models).toHaveAttribute('aria-current', 'page');
-		await navigation.getByRole('button', { name: '通用', exact: true }).click();
+		await navigation.getByRole('button', { name: '桌面应用', exact: true }).click();
 		await expect(catalog).toHaveCount(0);
 		await new QuickAccess(page).runCommand('workbench.action.chat.manage');
 		await expect(models).toHaveAttribute('aria-current', 'page');
@@ -517,7 +517,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page.keyboard.press('ControlOrMeta+,');
 		const configuration = page.getByRole('region', { name: '设置', exact: true });
-		await expect(configuration.getByRole('heading', { name: '通用', exact: true })).toBeFocused();
+		await expect(configuration.getByRole('heading', { name: '桌面应用', exact: true })).toBeFocused();
 		await expect(sessionsSettingsNavigation(configuration).getByRole('searchbox')).not.toBeFocused();
 		await expect(sessionsSettingsNavigation(configuration).getByRole('button', { name: '钩子', exact: true })).toBeVisible();
 		await new Workbench(page).quickaccess.runCommand('sessions.manage.hooks');
@@ -665,12 +665,12 @@ test.describe('Sessions Memory in Simplified Chinese', () => {
 	});
 });
 
-test('Sessions General settings switch the interface language in place and persist it', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench, reloadWorkbench }, testInfo) => {
+test('Sessions Desktop app settings switch the interface language in place and persist it', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench, reloadWorkbench }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	await page.getByRole('button', { name: 'Accounts', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
-	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop app', exact: true }).click();
 	await expect(settings.getByRole('combobox', { name: 'Open on startup', exact: true })).toBeVisible();
 	await expect(settings.getByRole('group', { name: 'Open on startup', exact: true })).toContainText('Takes effect on the next launch.');
 	await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop App', exact: true })).toHaveCount(0);
@@ -699,7 +699,7 @@ test('Sessions General settings switch the interface language in place and persi
 	await expect(chineseSettings.getByRole('group', { name: '启动时打开', exact: true })).toContainText('下次启动生效。直接打开项目时，以项目为准。');
 	await expect(chineseSettings.getByText('选择 Ash 界面使用的语言。')).toBeHidden();
 	await page.screenshot({ path: testInfo.outputPath('general-settings.png'), scale: 'css' });
-	await sessionsSettingsNavigation(chineseSettings).getByRole('button', { name: '存储', exact: true }).click();
+	await chineseSettings.getByRole('button', { name: '管理存储', exact: true }).click();
 	const projectFiles = chineseSettings.locator('[data-settings-tree-item-id="sessions.projects.localFilesLocation"]');
 	await expect(projectFiles.getByText('项目文件副本', { exact: true })).toBeVisible();
 	await expect(projectFiles.getByRole('button', { name: '更改项目文件副本目录', exact: true })).toBeEnabled();
@@ -890,7 +890,7 @@ test('Sessions Modified Settings refreshes after external writes, reset and wind
 	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Filter Settings', exact: true }).press('Enter');
 	await settings.getByRole('menuitem', { name: 'Clear Filters', exact: true }).press('Enter');
 	await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toHaveValue('');
-	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop app', exact: true }).click();
 	await expect(settings.locator('[data-settings-item-id="chat.disableAIFeatures"]').getByRole('switch')).not.toBeChecked();
 	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 	await testInfo.attach('sessions-modified-settings-diagnostics', { body: JSON.stringify(runningApplication.diagnostics), contentType: 'application/json' });
@@ -937,7 +937,7 @@ test('Sessions setting menus copy their current registered value as JSON', async
 			await sessionsPage.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 			await expect(settings).toHaveCount(1);
 			await expect(settings.locator('.ash-context-view')).toHaveCount(1);
-			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true }).click();
+			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Desktop app', exact: true }).click();
 		};
 		const row = settings.locator('[data-settings-item-id="chat.disableAIFeatures"]');
 		const more = row.getByRole('button', { name: /^More actions/u });
