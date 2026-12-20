@@ -1,4 +1,5 @@
 import { basename, extUri } from '../../../../../base/common/resources.js';
+import { isNative } from '../../../../../base/common/platform.js';
 import { URI } from '../../../../../base/common/uri.js';
 import type { ThemeIcon } from '../../../../../base/common/themables.js';
 import type { IMarkdownString } from '../../../../../base/common/htmlContent.js';
@@ -32,7 +33,7 @@ export interface IChatRequestWorkspaceVariableEntry {
 /** Only a local file or directory chosen in the native UI can convey read consent. */
 export function markLocalAttachment(entry: ChatContextAttachment): ChatContextAttachment {
 	const uri = entry.resource;
-	if (uri?.scheme !== 'file' || uri.authority || uri.query || uri.fragment || uri.path.startsWith('/@browser/')
+	if (!isNative || uri?.scheme !== 'file' || uri.authority || uri.query || uri.fragment || uri.path.startsWith('/@browser/')
 		|| !(entry.fileReference || entry.kind === 'directory')) return entry;
 	return { ...entry, localAttachment: true };
 }

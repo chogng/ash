@@ -1,7 +1,8 @@
 import type { ISandboxGlobals } from '../../../base/parts/sandbox/electron-browser/sandboxTypes.js';
-import type { URI } from '../../../base/common/uri.js';
+import { URI } from '../../../base/common/uri.js';
 import type { ITextEditorSelection } from '../../editor/common/editor.js';
-import { containsDragType } from '../../../base/browser/dnd.js';
+import { containsDragType, DataTransfers } from '../../../base/browser/dnd.js';
+import { UriList } from '../../../base/common/dataTransfer.js';
 
 export interface IResourceStat {
 	readonly resource: URI;
@@ -18,6 +19,38 @@ export const CodeDataTransfers = {
 	SCM_HISTORY_ITEM: 'scm-history-item',
 	CHAT_REFERENCE: 'application/vnd.code.chat-reference',
 } as const;
+
+export interface IDraggedResourceEditorInput {
+	readonly resource: URI;
+	readonly instanceId?: string;
+}
+
+const editorFormats = [CodeDataTransfers.EDITORS, DataTransfers.RESOURCES, CodeDataTransfers.FILES, DataTransfers.INTERNAL_URI_LIST];
+
+export function containsEditorsDropData(event: DragEvent): boolean {
+	return editorFormats.some(format => containsDragType(event, format));
+}
+
+/** Read the most specific Workbench representation. Native files are owned by the drop target. */
+export function extractEditorsDropData(transfer: DataTransfer): IDraggedResourceEditorInput[] {
+	for (const format of editorFormats) {
+		const data = transfer.getData(format);
+		if (!data) continue;
+		if (data.length > 32 * 1024 * 1024) throw new RangeError('Resource transfer too large');
+		const entries: unknown = format === DataTransfers.INTERNAL_URI_LIST ? UriList.parse(data).filter(Boolean) : JSON.parse(data);
+		if (!Array.isArray(entries) || entries.length > 1000) throw new TypeError('Invalid resource transfer');
+		if (!entries.length) continue;
+		return entries.map(entry => {
+			if (format === CodeDataTransfers.EDITORS) {
+				if (typeof entry?.resource !== 'string') throw new TypeError('Invalid editor resource');
+				return { resource: URI.parse(entry.resource, true), instanceId: typeof entry.instanceId === 'string' ? entry.instanceId : undefined };
+			}
+			if (typeof entry !== 'string') throw new TypeError('Invalid resource');
+			return { resource: format === CodeDataTransfers.FILES ? URI.file(entry) : URI.parse(entry, true) };
+		});
+	}
+	return [];
+}
 
 /** A session drag lends an identity to this renderer without exposing its transcript. */
 export class DraggedChatReferenceIdentifier {

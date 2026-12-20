@@ -3,6 +3,7 @@ import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import { containsDragType, DataTransfers } from '../../../../../base/browser/dnd.js';
+import { UriList } from '../../../../../base/common/dataTransfer.js';
 import { Mimes, getMediaMime } from '../../../../../base/common/mime.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { extUri } from '../../../../../base/common/resources.js';
@@ -11,13 +12,13 @@ import { isDefined } from '../../../../../base/common/types.js';
 import { CancellationError, isCancellationError } from '../../../../../base/common/errors.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { CodeDataTransfers, extractChatReferenceDropData, getPathForFile, LocalSelectionTransfer } from '../../../../../platform/dnd/browser/dnd.js';
+import { CodeDataTransfers, containsEditorsDropData, extractChatReferenceDropData, extractEditorsDropData, getPathForFile, type IDraggedResourceEditorInput } from '../../../../../platform/dnd/browser/dnd.js';
 import { FileKind, IFileService } from '../../../../../platform/files/common/files.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { extractSelection } from '../../../../../platform/opener/common/opener.js';
-import { DraggedEditorIdentifier } from '../../../../browser/parts/editor/editorTabDragAndDrop.js';
+import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { resolveDraggedEditor } from '../../../../browser/parts/editor/editorDropData.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
-import type { IResourceEditorInput } from '../../../../common/editor.js';
 import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { createChatReferenceVariableEntry, markLocalAttachment } from '../../common/attachments/chatVariableEntries.js';
@@ -28,10 +29,8 @@ import { resolveChatReferenceDrop } from './chatReferenceDrop.js';
 
 interface ResourceDrop {
 	readonly files: readonly ChatFileSource[];
-	readonly resources: readonly URI[];
+	readonly resources: readonly IDraggedResourceEditorInput[];
 }
-
-type ChatDrop = ResourceDrop | { readonly editors: readonly IResourceEditorInput[]; };
 
 /** Receives source resources; preparation, captured content and undo belong to the original composer. */
 export class ChatDragAndDrop extends Disposable {
@@ -40,6 +39,7 @@ export class ChatDragAndDrop extends Disposable {
 		private readonly supportsImages: () => boolean,
 		private readonly getConversation: () => ChatInputState['conversation'],
 		private readonly prepareFiles: (files: readonly ChatFileSource[], signal: AbortSignal) => Promise<readonly ChatContextAttachment[]>,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IChatUserImageAttachmentService private readonly userImages: IChatUserImageAttachmentService,
 		@IFileService private readonly files: IFileService,
@@ -62,7 +62,7 @@ export class ChatDragAndDrop extends Disposable {
 			const canDrop = canDropFilesOnly ? canDropFilesOnly() && containsDragType(event, DataTransfers.FILES)
 				: containsDragType(event, CodeDataTransfers.CHAT_REFERENCE)
 					? this.getChatReference(event) !== undefined
-					: hasResourceTransfer(event) || getDraggedEditors(event).length > 0;
+					: this.hasResourceTransfer(event);
 			if (!canDrop) {
 				overlay.hidden = true;
 				return;
@@ -100,36 +100,35 @@ export class ChatDragAndDrop extends Disposable {
 				], true);
 				return;
 			}
-			const editors = getDraggedEditors(event);
-			if (!editors.length && !hasResourceTransfer(event)) return;
-			let drop: ChatDrop;
+			if (!this.hasResourceTransfer(event)) return;
+			let drop: ResourceDrop;
 			try {
 				// Native transfer values are readable only during this event, before any await.
-				drop = editors.length ? { editors: editors.map(editor => editor.input) } : readResourceDrop(event.dataTransfer, !!this.contextKeys.getValue(IsSessionsWindowContext.key));
+				drop = readResourceDrop(event.dataTransfer, this.inSessions);
 			} catch (error) {
 				event.preventDefault();
 				event.stopPropagation();
 				this.reportError(error);
 				return;
 			}
-			if (!('editors' in drop) && !drop.files.length && !drop.resources.length) return;
+			if (!drop.files.length && !drop.resources.length) return;
 			event.preventDefault();
 			event.stopPropagation();
-			void this.accept(signal => this.resolveDrop(drop, signal));
+			void this.accept(signal => this.resolveResourceDrop(drop, signal));
 		}, true));
+	}
+
+	private get inSessions(): boolean {
+		return !!this.contextKeys.getValue(IsSessionsWindowContext.key);
+	}
+
+	private hasResourceTransfer(event: DragEvent): boolean {
+		return containsDragType(event, DataTransfers.FILES) || containsEditorsDropData(event) || (!this.inSessions && containsDragType(event, Mimes.uriList));
 	}
 
 	private getChatReference(event: DragEvent) {
 		const data = extractChatReferenceDropData(event);
 		return data && resolveChatReferenceDrop(data.resource, this.getConversation(), this.navigation);
-	}
-
-	private async resolveDrop(drop: ChatDrop, signal: AbortSignal): Promise<readonly ChatContextAttachment[]> {
-		if ('editors' in drop) {
-			const attachments = await Promise.all(drop.editors.map(editor => this.resolver.resolveEditorAttachContext(editor, signal)));
-			return attachments.filter(isDefined).map(markLocalAttachment);
-		}
-		return this.resolveResourceDrop(drop, signal);
 	}
 
 	private async accept(prepare: (signal: AbortSignal) => Promise<readonly ChatContextAttachment[]>, isChatReference = false): Promise<void> {
@@ -160,20 +159,29 @@ export class ChatDragAndDrop extends Disposable {
 
 	private async resolveResourceDrop(drop: ResourceDrop, signal: AbortSignal) {
 		const [resources, native] = await Promise.all([
-			Promise.all(drop.resources.map(async resource => {
+			Promise.all(drop.resources.map(async input => {
 				if (signal.aborted) throw new CancellationError();
+				const { resource } = input;
+				const editor = input.instanceId && this.instantiation.invokeFunction(resolveDraggedEditor, input);
+				if (editor) {
+					const entry = await this.resolver.resolveEditorAttachContext(editor, signal);
+					return entry && markLocalAttachment(entry);
+				}
+				if (!isAttachableResource(resource)) return undefined;
 				const uri = extractSelection(resource).uri;
 				const hasProvider = this.files.hasProvider(uri);
-				const directory = hasProvider && (await this.files.stat(uri)).kind === FileKind.Directory;
+				const kind = hasProvider ? (await this.files.stat(uri)).kind : undefined;
+				const directory = kind === FileKind.Directory;
 				if (hasProvider && !directory && /^image\/(png|jpeg|gif|webp)$/u.test(getMediaMime(uri.path) ?? '') && !this.supportsImages()) {
 					throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
 				}
 				if (signal.aborted) throw new CancellationError();
-				return this.resolver.resolveResourceAttachContext(resource, directory, signal);
+				const entry = await this.resolver.resolveResourceAttachContext(resource, directory, signal);
+				return this.inSessions && kind === entry.kind ? markLocalAttachment(entry) : entry;
 			})),
 			this.prepareFiles(drop.files, signal),
 		]);
-		return [...resources, ...native];
+		return [...resources.filter(isDefined), ...native];
 	}
 
 	private reportError(error: unknown, isChatReference = false): void {
@@ -185,53 +193,45 @@ export class ChatDragAndDrop extends Disposable {
 	}
 }
 
-function getDraggedEditors(event: DragEvent): readonly DraggedEditorIdentifier[] {
-	if (!containsDragType(event, DataTransfers.TEXT)) return [];
-	// Workbench tab drags keep the real inputs in the renderer so versioned content is preserved.
-	const editors = LocalSelectionTransfer.getInstance<DraggedEditorIdentifier>().getData(DraggedEditorIdentifier.prototype);
-	if (!editors || !editors[0]?.source || editors[0].wholeGroup) return [];
-	return editors;
-}
-
-function hasResourceTransfer(event: DragEvent): boolean {
-	return [DataTransfers.FILES, DataTransfers.RESOURCES, Mimes.uriList].some(type => containsDragType(event, type));
-}
-
-function readResourceDrop(transfer: DataTransfer, preferNativeFiles: boolean): ResourceDrop {
-	const encoded = transfer.getData(DataTransfers.RESOURCES);
-	const uriList = transfer.getData(Mimes.uriList);
-	const invalid = () => new Error(localize('chat.attach.invalidDrop', 'The dropped resources are invalid.'));
-	if (encoded.length + uriList.length > 32 * 1024 * 1024) throw invalid();
-	let values: string[];
-	if (encoded) {
-		let data: unknown;
-		try { data = JSON.parse(encoded); } catch { throw invalid(); }
-		if (!Array.isArray(data) || !data.every(value => typeof value === 'string')) throw invalid();
-		values = data;
-	} else values = uriList.split(/\r?\n/u).map(value => value.trim()).filter(value => value && !value.startsWith('#'));
-	if (values.length + transfer.files.length > 1000) throw invalid();
-	const resources = new Map<string, URI>();
-	for (const value of values) {
-		let resource: URI;
-		try { resource = URI.parse(value); } catch { throw invalid(); }
-		if (![Schemas.file, Schemas.ashRemote, Schemas.untitled, Schemas.vscodeUserData].includes(resource.scheme)) {
-			if (encoded) throw invalid();
-			continue;
+function readResourceDrop(transfer: DataTransfer, inSessions: boolean): ResourceDrop {
+	const resources = new Map<string, IDraggedResourceEditorInput>();
+	try {
+		const inputs = extractEditorsDropData(transfer);
+		// The standalone IDE also accepts plain URI lists as snapshot sources.
+		if (!inSessions && !inputs.length) {
+			const uriList = transfer.getData(Mimes.uriList);
+			if (uriList.length > 32 * 1024 * 1024) throw new RangeError('URI list too large');
+			for (const value of UriList.parse(uriList)) {
+				if (!value.trim()) continue;
+				const resource = URI.parse(value.trim(), true);
+				if (isAttachableResource(resource)) inputs.push({ resource });
+			}
 		}
-		resources.set(extUri.getComparisonKey(resource), resource);
+		if (inputs.length + transfer.files.length > 1000) throw new RangeError('Too many dropped resources');
+		for (const input of inputs) {
+			if (!input.instanceId && !isAttachableResource(input.resource)) throw new TypeError('Unsupported resource');
+			resources.set(extUri.getComparisonKey(input.resource), input);
+		}
+	} catch {
+		throw new Error(localize('chat.attach.invalidDrop', 'The dropped resources are invalid.'));
 	}
-	const aliases = new Set([...resources.values()].map(resource => extUri.getComparisonKey(extractSelection(resource).uri)));
+	const aliases = new Set([...resources.values()].map(({ resource }) => extUri.getComparisonKey(extractSelection(resource).uri)));
 	const files = getChatTransferFiles(transfer).filter(file => {
 		if ('directory' in file) {
 			resources.delete(extUri.getComparisonKey(file.directory));
+			resources.delete(extUri.getComparisonKey(file.directory.with({ path: file.directory.path + '/' })));
 			return true;
 		}
 		const path = getPathForFile(file);
 		if (!path) return true;
 		const key = extUri.getComparisonKey(URI.file(path));
 		// Keep ranges as editor snapshots. A matching plain URI must not force a workspace read.
-		if (preferNativeFiles && resources.delete(key)) return true;
+		if (inSessions && resources.delete(key)) return true;
 		return !aliases.has(key);
 	});
 	return { files, resources: [...resources.values()] };
+}
+
+function isAttachableResource(resource: URI): boolean {
+	return [Schemas.file, Schemas.ashRemote, Schemas.untitled, Schemas.vscodeUserData].includes(resource.scheme);
 }

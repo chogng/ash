@@ -23,6 +23,7 @@ import { IProgressService } from '../../../../../platform/progress/common/progre
 import { IDecorationsService } from '../../../../services/decorations/common/decorations.js';
 import { IWorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import { fillEditorsDragData } from '../../../../browser/dnd.js';
 import { DEFAULT_LABELS_CONTAINER, ResourceLabels, IResourceIconRenderer } from '../../../../browser/labels.js';
 import { ExplorerItem } from '../../common/explorerModel.js';
 import { ExplorerFileNestingSettingId, ExplorerFileNestingTrie } from '../../common/explorerFileNestingTrie.js';
@@ -320,6 +321,7 @@ export class FileDragAndDrop extends AbstractDisposable implements TreeDragAndDr
 		@IPathService private readonly paths: IPathService,
 		@IProgressService private readonly progress: IProgressService,
 		@IWorkingCopyFileService private readonly workingCopyFiles: IWorkingCopyFileService,
+		@IInstantiationService private readonly instantiationService: IInstantiationService,
 	) { super(); }
 
 	protected disposeCore(): void { this.lifetime.dispose(true); }
@@ -335,7 +337,8 @@ export class FileDragAndDrop extends AbstractDisposable implements TreeDragAndDr
 
 	public onDragStart(data: TreeDragData<ExplorerItem>, event: DragEvent): void {
 		if (!event.dataTransfer) return;
-		event.dataTransfer.setData('text/uri-list', this.resolveItems(data.elements).map(item => item.resource.toString()).join('\r\n'));
+		const resources = this.resolveItems(data.elements).map(item => ({ resource: item.resource, isDirectory: item.kind === FileKind.Directory }));
+		this.instantiationService.invokeFunction(fillEditorsDragData, resources, event);
 	}
 
 	public onDragOver(data: TreeDragData<ExplorerItem>, target: ExplorerItem | undefined, _index: number | undefined, _sector: unknown, event: DragEvent): boolean | TreeDragOverReaction {

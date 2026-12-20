@@ -22,6 +22,8 @@ suite('Sessions Chat accessibility help', () => {
 			await expect(content).toBeVisible();
 			const text = await content.inputValue();
 			expect(text).toMatch(locale === 'en' ? /Upload for files and photos or Add folder/ : /「上传」可添加文件和照片，选择「添加文件夹」/);
+			expect(text).toMatch(locale === 'en' ? /dropping or pasting local files and folders attaches their paths/ : /拖入或粘贴本地文件和文件夹会引用路径/);
+			expect(text).toMatch(locale === 'en' ? /Pasting a path as text grants no access/ : /粘贴纯文本路径不会授权/);
 			expect(text).not.toMatch(/Search attachments|搜索附件/);
 			expect(text).toMatch(locale === 'en' ? /project picker below the message input/ : /在输入框下方选择项目/);
 			expect(text).not.toMatch(locale === 'en' ? /If a draft has an artifact type/ : /草稿有作品类型时/);

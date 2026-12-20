@@ -3,7 +3,18 @@ import { containsDragType, DataTransfers } from '../../../../base/browser/dnd.js
 import { Mimes } from '../../../../base/common/mime.js';
 import { URI } from '../../../../base/common/uri.js';
 import { createUuid } from '../../../../base/common/uuid.js';
-import { getPathForFile } from '../../../../platform/dnd/browser/dnd.js';
+import { getPathForFile, type IDraggedResourceEditorInput } from '../../../../platform/dnd/browser/dnd.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
+
+/** Keep a local tab's displayed version without putting its contents in DataTransfer. */
+export function resolveDraggedEditor(accessor: ServicesAccessor, input: IDraggedResourceEditorInput): IResourceEditorInput | undefined {
+	for (const group of accessor.get(IEditorGroupsService).groups) {
+		const editor = group.editors.find(editor => editor.instanceId === input.instanceId && editor.input.resource.toString() === input.resource.toString());
+		if (editor) return editor.input;
+	}
+	return undefined;
+}
 
 /** Returns whether a native drag exposes resources the editor can open. */
 export function containsExternalEditorDrop(event: DragEvent): boolean {

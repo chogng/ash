@@ -1391,10 +1391,7 @@ for (const mode of ['chat', 'code'] as const) for (const gesture of ['drop', 'pa
 		IsSessionsWindowContext.bindTo(fixture.services.get(IContextKeyService)).set(true);
 		fixture.services.registerInstance(IFileService, {
 			hasProvider: () => true,
-			stat: async (uri: URI) => {
-				assert.equal(uri.path, '/workspace/other');
-				return { kind: FileKind.Directory };
-			},
+			stat: async () => assert.fail('Native files do not require a workspace lookup'),
 		} as unknown as IFileService);
 		fixture.services.registerSingleton(IChatAttachmentResolveService, () => fixture.services.createInstance(ChatAttachmentResolveService));
 		using owner = new DisposableStore();
@@ -1410,7 +1407,7 @@ for (const mode of ['chat', 'code'] as const) for (const gesture of ['drop', 'pa
 		const items = [{ kind: 'string' }, ...files.map(file => ({ kind: 'file', webkitGetAsEntry: () => ({ isDirectory: file.name === 'folder.png' }) }))];
 		const transfer = {
 			types: ['Files', 'text/uri-list'], files, items,
-			getData: (type: string) => type === 'text/uri-list' ? 'file:///outside/empty.txt\r\nfile:///outside/folder.png\r\nfile:///workspace/other' : '',
+			getData: (type: string) => type === 'text/uri-list' ? 'file:///outside/empty.txt\r\nfile:///outside/folder.png/\r\nfile:///workspace/other' : '',
 		};
 		const event = new browserEnvironment.window.Event(gesture, { bubbles: true, cancelable: true });
 		Object.defineProperty(event, gesture === 'paste' ? 'clipboardData' : 'dataTransfer', { value: transfer });
@@ -1431,10 +1428,45 @@ for (const mode of ['chat', 'code'] as const) for (const gesture of ['drop', 'pa
 			{ kind: 'directory', uri: 'file:///outside/folder.png' },
 			{ kind: 'file', uri: 'file:///outside/data.bin' },
 		];
-		assert.deepEqual(sent.map(item => item.localAttachment), gesture === 'drop' ? [undefined, ...expected] : expected);
-		assert.deepEqual(sent.slice(-3).map(item => item.content), ['File: file:///outside/empty.txt', 'Directory: file:///outside/folder.png', 'File: file:///outside/data.bin']);
+		assert.deepEqual(sent.map(item => item.localAttachment), expected);
+		assert.deepEqual(sent.map(item => item.content), ['File: file:///outside/empty.txt', 'Directory: file:///outside/folder.png', 'File: file:///outside/data.bin']);
 	});
 }
+
+for (const mode of ['chat', 'code'] as const) test(`Sessions ${mode} resolves Workbench drops without a local Explorer selection`, async () => {
+	using fixture = await sessionsInputFixture();
+	fixture.disposeInput();
+	IsSessionsWindowContext.bindTo(fixture.services.get(IContextKeyService)).set(true);
+	fixture.services.registerInstance(IFileService, {
+		hasProvider: () => true,
+		stat: async (resource: URI) => ({ kind: resource.path.endsWith('.txt') ? FileKind.File : FileKind.Directory }),
+	} as unknown as IFileService);
+	fixture.services.registerSingleton(IChatAttachmentResolveService, () => fixture.services.createInstance(ChatAttachmentResolveService));
+	using owner = new DisposableStore();
+	using composer = mode === 'code' ? fixture.services.createInstance(SharedChatInputComposer, document.body, fixture.delegate, fixture.model, undefined) : undefined;
+	using input = composer?.input ?? fixture.services.createInstance(ReplyChatInputFactory).createSessionInput(document.body, fixture.delegate, fixture.model, owner);
+	input.render(fixture.model.inputState);
+	const drop = (formats: Record<string, string>) => {
+		const event = new browserEnvironment.window.Event('drop', { bubbles: true, cancelable: true });
+		Object.defineProperty(event, 'dataTransfer', { value: {
+			types: Object.keys(formats), files: [], items: [], getData: (type: string) => formats[type] ?? '',
+		} });
+		input.composerForm.dispatchEvent(event);
+		return event.defaultPrevented;
+	};
+	assert.equal(drop({ 'text/plain': '/workspace/other' }), false);
+	assert.equal(drop({ 'text/uri-list': 'file:///workspace/other' }), false);
+	assert.equal(drop({
+		ResourceURLs: JSON.stringify(['file:///workspace/selected.txt', 'file:///workspace/folder']),
+		CodeFiles: JSON.stringify(['/workspace/selected.txt']),
+		'text/uri-list': 'file:///workspace/other',
+	}), true);
+	const contexts = (await input.captureDraft())!.draft.contexts;
+	assert.deepEqual(contexts.map(item => [item.resource, item.kind, item.localAttachment]), [
+		['file:///workspace/selected.txt', 'file', true],
+		['file:///workspace/folder', 'directory', true],
+	]);
+});
 
 test('Only active bundled providers may contribute a Chat workbench for their own built-in skill', async () => {
 	const { workbenchSpec } = await import('../../contrib/chat/browser/pluginWorkbenches.js');

@@ -351,29 +351,35 @@ for (const [mode, locale] of [['code', 'en'], ['code', 'zh-CN'], ['chat', 'en']]
 				const editor = new Editor(active());
 				await editor.waitForEditorFocus();
 				const references = active().locator('.ash-chat-code-reference');
-				const drop = mode === 'chat' ? transferredFolder : transferredFile;
-				const paste = mode === 'chat' ? transferredFile : transferredFolder;
 				const bounds = (await editor.element.boundingBox())!;
 				const session = await page.context().newCDPSession(page);
 				try {
 					for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
 						await session.send('Input.dispatchDragEvent', {
 							type, x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2,
-							data: { items: [], files: [drop], dragOperationsMask: 1 },
+							data: { items: [], files: [transferredFolder], dragOperationsMask: 1 },
 						});
 					}
 				} finally {
 					await session.detach();
 				}
-				await expect(references).toHaveText(['saved.txt', 'external-folder', basename(drop)]);
-				const savedClipboard = await application.evaluateHandle(({ clipboard }) => clipboard.read());
+				await expect(references).toHaveText(['saved.txt', 'external-folder', 'transfer.png']);
+				// Use a disk-backed File without replacing the system clipboard.
+				const source = await page.evaluateHandle(() => {
+					const input = document.createElement('input');
+					input.type = 'file';
+					return input;
+				});
 				try {
-					await application.evaluate(({ clipboard, ClipboardItem }, uri) => clipboard.write([new ClipboardItem({ 'text/uri-list': uri })]), pathToFileURL(paste).href);
-					await editor.input.press('ControlOrMeta+v');
-					await expect(references).toHaveText(['saved.txt', 'external-folder', basename(drop), basename(paste)]);
+					await source.setInputFiles(transferredFile);
+					await editor.input.evaluate((element, source) => {
+						const clipboardData = new DataTransfer();
+						clipboardData.items.add(source.files![0]!);
+						element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+					}, source);
+					await expect(references).toHaveText(['saved.txt', 'external-folder', 'transfer.png', 'transfer.txt']);
 				} finally {
-					await application.evaluate(({ clipboard }, saved) => saved.length ? clipboard.write(saved) : clipboard.clear(), savedClipboard);
-					await savedClipboard.dispose();
+					await source.dispose();
 				}
 			}
 			const marker = 'sessions_attachment_snapshot_20261012';
@@ -399,12 +405,12 @@ for (const [mode, locale] of [['code', 'en'], ['code', 'zh-CN'], ['chat', 'en']]
 			const expected = [{ name: 'pasted-source.txt', content: marker }];
 			if (target.kind === 'electron') {
 				const uri = pathToFileURL(file).href;
-				const transferred = [
-					{ name: 'transfer.txt', content: 'File: ' + pathToFileURL(transferredFile).href },
+				expected.unshift(
+					{ name: 'saved.txt', content: 'File: ' + uri },
+					{ name: 'external-folder', content: 'Directory: ' + pathToFileURL(folder).href },
 					{ name: 'transfer.png', content: 'Directory: ' + pathToFileURL(transferredFolder).href },
-				];
-				expected.unshift(...(mode === 'chat' ? transferred.reverse() : transferred));
-				expected.unshift({ name: 'saved.txt', content: 'File: ' + uri }, { name: 'external-folder', content: 'Directory: ' + pathToFileURL(folder).href });
+					{ name: 'transfer.txt', content: 'File: ' + pathToFileURL(transferredFile).href },
+				);
 				expect(JSON.stringify(requests[0])).toContain(uri);
 				expect(JSON.stringify(requests[0])).toContain(pathToFileURL(folder).href);
 				expect(JSON.stringify(requests[0])).not.toContain('child.txt');

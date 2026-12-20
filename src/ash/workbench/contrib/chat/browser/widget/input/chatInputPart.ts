@@ -32,6 +32,7 @@ import { OPEN_CHAT_PERMISSIONS_COMMAND_ID, type ChatChangedFileTarget } from '..
 import type { IChatAcceptInputOptions } from '../../chat.js';
 import { RawContextKey, type IContextKey } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 import type { IChatWidgetModel } from '../chatWidget.js';
 import type { ILifecycleService } from '../../../../../services/lifecycle/common/lifecycle.js';
@@ -844,11 +845,12 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}));
 		this._register(addDisposableListener(this.inputContainer, 'paste', event => {
 			const transfer = event.clipboardData;
-			if (!transfer?.files.length) return;
+			if (!transfer?.files?.length) return;
 			stopEvent(event);
 			const before = this.attachmentModel.attachments;
 			const signal = this.inputLifecycle.signal;
-			void this.attachFiles(transfer, signal).then(() => {
+			const source = contextKeys.getValue(IsSessionsWindowContext.key) && !delegate.draft ? transfer : [...transfer.files];
+			void this.attachFiles(source, signal).then(() => {
 				if (!signal.aborted && !this.isDisposed) {
 					this.userImages.didAttachImages({ inputUri: this.inputUri, attachmentIds: getAddedImageIds(before, this.attachmentModel.attachments), gesture: 'paste' });
 				}
