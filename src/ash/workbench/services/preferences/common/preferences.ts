@@ -2,6 +2,7 @@ import { EditorOpenSource, type IEditorOptions } from '../../../../platform/edit
 import type { IEditorPane } from '../../../common/editor.js';
 import { ConfigurationTarget } from '../../../../platform/configuration/common/configuration.js';
 import type { Event } from '../../../../base/common/event.js';
+import type { Icon } from '../../../../base/common/icon.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IRegisteredConfiguration } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -69,6 +70,7 @@ export interface INumberWithOptionsSetting extends ISettingBase {
 
 export interface ISelectSetting extends ISettingBase {
 	readonly valueType: 'select';
+	readonly control?: 'segmented' | 'segmentedIcons';
 	readonly configuration: IRegisteredConfiguration<string | boolean>;
 	readonly binding?: SettingValueBinding<string | boolean>;
 	readonly options: readonly ISelectSettingOption[];
@@ -140,6 +142,7 @@ export type ISetting = IConfiguredSetting | IBoundStringArraySetting;
 export interface ISelectSettingOption {
 	readonly value: string | boolean;
 	readonly label: string;
+	readonly icon?: Icon;
 }
 
 export interface ISettingsGroup {

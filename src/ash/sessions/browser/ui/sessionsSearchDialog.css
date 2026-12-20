@@ -1,7 +1,6 @@
 .ash-sessions-search-shell.ash-dialog {
 	max-height: calc(100vh - 64px);
 	border-radius: var(--ash-cornerRadius-xxLarge);
-	background: var(--ash-editor-background);
 }
 
 .ash-sessions-search-shell > .ash-dialog-header {

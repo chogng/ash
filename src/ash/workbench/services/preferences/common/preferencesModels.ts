@@ -256,6 +256,7 @@ function registeredSetting(configuration: IRegisteredConfiguration, schema: ICon
 			return {
 				...base,
 				valueType: 'select',
+				control: schema.control,
 				configuration: configuration as IRegisteredConfiguration<string | boolean>,
 				get options() { return schema.options; },
 			};

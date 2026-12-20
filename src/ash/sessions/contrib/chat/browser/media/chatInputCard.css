@@ -1,8 +1,10 @@
 .ash-sessions-chat-input-card {
 	--ash-chat-input-min-height: 0px;
 	--ash-chat-input-border: var(--ash-border);
-	--ash-chat-input-focus-border: var(--ash-border);
+	--ash-chat-input-focus-border: var(--ash-widget-border);
 	--ash-chat-input-shadow: var(--ash-sessions-inputShadow);
+	--ash-chat-input-background: var(--ash-sessions-raisedBackground);
+	--ash-chat-input-highlight: var(--ash-sessions-raised-highlight);
 	--ash-chat-input-radius: var(--ash-cornerRadius-xLarge);
 	--stanza-suggest-border-radius: var(--ash-chat-input-radius);
 	--stanza-suggest-function-kind-display: none;
@@ -13,6 +15,33 @@
 
 .ash-sessions-chat-input-card.stacked {
 	--ash-chat-input-padding: var(--ash-spacing-size160);
+}
+
+.ash-workbench[data-color-scheme="dark"]
+	.ash-sessions-window
+	.ash-sessions-chat-input-card.floating-card {
+	box-shadow:
+		var(--ash-chat-input-highlight),
+		0 2px 8px -2px
+			color-mix(in srgb, var(--ash-chat-input-shadow) 45%, transparent),
+		0 16px 40px -12px
+			color-mix(in srgb, var(--ash-chat-input-shadow) 65%, transparent);
+}
+
+.ash-workbench[data-color-scheme="dark"]
+	.ash-sessions-window
+	.ash-sessions-chat-input-card.floating-card:is(
+		:hover,
+		:focus-within,
+		.focused
+	) {
+	border-color: var(--ash-widget-border);
+	box-shadow:
+		var(--ash-chat-input-highlight),
+		0 4px 12px -2px
+			color-mix(in srgb, var(--ash-chat-input-shadow) 55%, transparent),
+		0 20px 48px -12px
+			color-mix(in srgb, var(--ash-chat-input-shadow) 75%, transparent);
 }
 
 .ash-sessions-chat-input > .ash-chat-input-footer {

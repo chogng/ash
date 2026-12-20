@@ -10,6 +10,7 @@ import { autorun, type IObservable } from '../../../base/common/observable.js';
 import { localize } from '../../../nls.js';
 import type { ISessionChatView } from '../../../workbench/contrib/sessions/browser/chat/chatView.js';
 import type { IActiveSessionThread, IUntitledChatSession } from '../../../workbench/services/sessions/common/session.js';
+import { sessionsChatWidthValue, type SessionsChatWidth } from '../../common/configuration.js';
 import type { SessionsConversationKind } from '../../services/sessions/common/sessionsConversation.js';
 
 export interface ISessionsConversationPane extends ISessionChatView {
@@ -22,7 +23,7 @@ export interface ISessionsConversationPane extends ISessionChatView {
 interface ISessionViewOptions<TSelection, TChat extends ISessionChatView> {
 	readonly selection: TSelection;
 	readonly kind: SessionsConversationKind;
-	readonly chatWidth: IObservable<number>;
+	readonly chatWidth: IObservable<SessionsChatWidth>;
 	readonly createPane: (kind: SessionsConversationKind, container: HTMLElement, panelId: string, selection: TSelection) => TChat;
 	readonly bindPane?: (pane: TChat, selection: TSelection) => void;
 	readonly shouldRecreatePane?: (previous: TSelection, next: TSelection) => boolean;
@@ -57,7 +58,7 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 		this.paneContainer.classList.add('ash-session-pane');
 		this._register(toDisposable(() => this.element.remove()));
 		this._register(autorun(reader => {
-			this.element.style.setProperty('--ash-sessions-conversation-width', `${options.chatWidth.read(reader)}vw`);
+			this.element.style.setProperty('--ash-sessions-conversation-width', sessionsChatWidthValue(options.chatWidth.read(reader)));
 		}));
 		try {
 			this.attachPane(this.getOrCreatePane(this.kind));

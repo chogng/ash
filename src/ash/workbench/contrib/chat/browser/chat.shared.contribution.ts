@@ -402,12 +402,13 @@ configurationRegistry.registerConfiguration<'queue' | 'steer'>({
 	},
 	setting: {
 		valueType: 'select',
+		control: 'segmented',
 		get title() { return localize('chat.queuePicker.defaultTitle', 'Follow-up message action'); },
-		get description() { return localize('chat.queuePicker.defaultDescription', 'Choose what Enter and the send button do while a task is running. Hold Alt to use the other action.'); },
+		get description() { return localize('chat.queuePicker.defaultDescription', 'Choose what Enter and the send button do while a task is running: Queue waits for completion; Steer adds instructions to it. Hold Alt to use the other action.'); },
 		get options() {
 			return [
-				{ value: 'queue' as const, label: localize('chat.queuePicker.queue', 'Add to Queue') },
-				{ value: 'steer' as const, label: localize('chat.queuePicker.steer', 'Steer with Message') },
+				{ value: 'queue' as const, label: localize('chat.queuePicker.optionQueue', 'Queue') },
+				{ value: 'steer' as const, label: localize('chat.queuePicker.optionSteer', 'Steer') },
 			];
 		},
 	},

@@ -4,6 +4,7 @@ import { generateUuid } from '../../base/common/uuid.js';
 interface SettingRowOptions {
 	readonly presentation?: 'general' | 'field';
 	readonly toggle?: boolean;
+	readonly segmented?: boolean;
 	readonly listItem?: boolean;
 }
 
@@ -15,6 +16,7 @@ export function createSettingRow(document: Document, options: SettingRowOptions 
 	if (!field) {
 		if (!options.listItem) element.setAttribute('role', 'group');
 		if (options.toggle) element.classList.add('ash-configuration-toggle-setting');
+		if (options.segmented) element.classList.add('ash-configuration-segmented-setting');
 	}
 	return { element, copy };
 }

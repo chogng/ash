@@ -87,6 +87,8 @@ import { createServiceIdentifier, IInstantiationService } from '../../../../plat
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ThemeConfigurationSettings } from '../../../../workbench/services/themes/common/themeConfiguration.js';
+import { SystemColorThemePreference } from '../../../../workbench/common/theme.js';
+import { darkColorTheme, lightColorTheme } from '../../../../platform/theme/common/colorTheme.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { URI } from '../../../../base/common/uri.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
@@ -346,6 +348,7 @@ export class SessionsPreferences extends Disposable {
 					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In Desktop app, Open on startup chooses the window that opens when Ash starts. Choose Manage next to Storage to set the folder for project file copies.') : '')
 						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Models lists models from all connected providers. Use Settings search to find a model.', modelsTitle(), apiKeysTitle.value, subscriptionsTitle()) + '\n\n'
+						+ localize('sessions.settings.theme.help', 'In Appearance, Theme switches between System, Light, and Dark.') + ' '
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
 						+ localize('sessions.settings.notificationsHelp', 'In Notifications, choose whether to receive alerts when scheduled tasks succeed or fail. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
 					() => focused.focus(),
@@ -931,12 +934,29 @@ export class SessionsPreferences extends Disposable {
 		const defaults = new DefaultSettings();
 		const colors = defaults.get(ThemeConfigurationSettings.colorCustomizations);
 		if (colors.valueType !== 'stringMap') throw new TypeError('Color customizations must be a string map');
+		const colorTheme = defaults.get(ThemeConfigurationSettings.colorTheme);
+		if (colorTheme.valueType !== 'select') throw new TypeError('Color theme must be a select setting');
+		const systemThemeLabel = localize('sessions.settings.theme.system', 'System');
+		const lightThemeLabel = localize('sessions.settings.theme.light', 'Light');
+		const darkThemeLabel = localize('sessions.settings.theme.dark', 'Dark');
+		const themeSetting: ISelectSetting = {
+			...colorTheme,
+			control: 'segmentedIcons',
+			title: localize('sessions.settings.theme', 'Theme'),
+			keywords: [...colorTheme.keywords ?? [], colorTheme.title, systemThemeLabel, lightThemeLabel, darkThemeLabel],
+			options: [
+				{ value: SystemColorThemePreference, label: systemThemeLabel, icon: Lxicon.desktop },
+				{ value: lightColorTheme.id, label: lightThemeLabel, icon: Lxicon.sun },
+				{ value: darkColorTheme.id, label: darkThemeLabel, icon: Lxicon.moon },
+			],
+		};
 		const chatTitle = localize('sessions.settings.chat', 'Chat');
 		const generalGroups: readonly ISettingsGroup[] = [{
 			id: 'chat',
 			title: chatTitle,
 			description: '',
 			settings: [
+				defaults.get(ChatConfiguration.RequestQueueingDefaultAction),
 				defaults.get(ChatConfiguration.TipsEnabled),
 				defaults.get(ChatConfiguration.AutoFollowReplies),
 				defaults.get(PROMPT_TIMELINE_DISPLAY_SETTING),
@@ -968,6 +988,7 @@ export class SessionsPreferences extends Disposable {
 			title: localize('sessions.settings.colors', 'Colors'),
 			description: '',
 			settings: [
+				themeSetting,
 				defaults.get(SessionsConfiguration.backgroundColor),
 				...(isWindows && environment.runtime === 'electron' ? [defaults.get(SessionsConfiguration.sidebarMica)] : []),
 				{

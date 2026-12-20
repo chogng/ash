@@ -1,4 +1,5 @@
 import type { SettingsPageRenderer } from '../../browser/settingsTree.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { mock } from 'node:test';
 import { FileUserDataProvider } from '../../../../../platform/userData/common/fileUserDataProvider.js';
@@ -3573,6 +3574,19 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	await preferences.openSettings({ section: 'interaction' });
 	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Interaction');
 	assert.ok(root.querySelector(`[data-settings-item-id="${HoverConfiguration.delay}"]`));
+	{
+		const followUpRow = root.querySelector<HTMLElement>('[data-settings-item-id="chat.requestQueuing.defaultAction"]')!;
+		assert.ok(followUpRow.classList.contains('ash-configuration-segmented-setting'));
+		const followUpButtons = [...followUpRow.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')];
+		assert.deepEqual(followUpButtons.map(button => button.textContent), ['Queue', 'Steer']);
+		assert.deepEqual(followUpButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'true']);
+		followUpButtons[0]!.click();
+		await nextTurn();
+		assert.equal(configuration.getValue('chat.requestQueuing.defaultAction'), 'queue');
+		assert.deepEqual(followUpButtons.map(button => button.getAttribute('aria-pressed')), ['true', 'false']);
+		await configuration.updateValue('chat.requestQueuing.defaultAction', undefined);
+		assert.deepEqual(followUpButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'true']);
+	}
 	assert.equal(root.querySelector('[data-settings-item-id="update.policy"]'), null);
 	assert.equal(root.querySelector('[data-settings-category-id="appearance"]')?.closest('.ash-tree-row')?.hasAttribute('aria-expanded') ?? false, false);
 	assert.equal(root.querySelector('[data-settings-category-id="layout"]')?.closest('.ash-tree-row')?.hasAttribute('aria-expanded') ?? false, false);
@@ -5108,4 +5122,67 @@ test('Models Settings keeps checks silent and removes the recovery row after exp
 	await nextTurn();
 	assert.deepEqual(mutations, ['authorize']);
 	assert.ok(!content.getNodes().flatMap(group => group.children ?? []).some(node => node.element.id === 'models.credentials.storage'));
+});
+
+test('segmentedIcons select setting renders equal-width icon options, updates labels, and clears selection for custom values', async () => {
+	using resources = new DisposableStore();
+	const root = h(browserEnvironment.window.document, 'div');
+	browserEnvironment.window.document.body.append(root);
+	resources.add(toDisposable(() => root.remove()));
+	const services = resources.add(new InstantiationService());
+	const configuration = resources.add(new WorkspaceService());
+	services.registerInstance(ConfigurationServiceId, configuration);
+	const { BrowserClipboardService } = await import('../../../../../platform/clipboard/browser/clipboardService.js');
+	services.registerInstance(ClipboardServiceId, resources.add(new BrowserClipboardService(undefined)));
+	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
+	services.registerInstance(IContextMenuService, {
+		contextMenuStyle: 'custom' as const,
+		showContextMenu() { },
+		hideContextMenu() { },
+		onDidShowContextMenu: Event.None,
+		onDidHideContextMenu: Event.None,
+	});
+	services.registerInstance(IHoverService, resources.add(new HoverService(configuration, services.get(IContextViewService), services.get(IContextMenuService))));
+	const base = new DefaultSettings().get(WorkbenchConfiguration.colorTheme);
+	assert.equal(base.valueType, 'select');
+	const setting = {
+		...base,
+		control: 'segmentedIcons' as const,
+		title: 'Theme',
+		options: [
+			{ value: 'system', label: 'System', icon: Lxicon.desktop },
+			{ value: 'ash-light', label: 'Light', icon: Lxicon.sun },
+			{ value: 'ash-dark', label: 'Dark', icon: Lxicon.moon },
+		],
+	};
+	const widget = resources.add(instantiateSettingWidget(root, setting, { onStatus() { } }, services));
+	root.append(widget.domNode);
+	const control = widget.domNode.querySelector<HTMLElement>('[role="toolbar"]')!;
+	assert.ok(control.classList.contains('ash-segmented-control-icon'));
+	assert.equal(control.classList.contains('ash-segmented-control-content'), false);
+	const buttons = [...control.querySelectorAll<HTMLButtonElement>('button')];
+	assert.deepEqual(buttons.map(button => button.getAttribute('aria-label')), ['System', 'Light', 'Dark']);
+	assert.deepEqual(buttons.map(button => button.textContent), ['', '', '']);
+	assert.deepEqual(buttons.map(button => button.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id')), ['desktop', 'sun', 'moon']);
+	assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false']);
+	buttons[2]!.click();
+	await nextTurn();
+	assert.equal(configuration.getValue(WorkbenchConfiguration.colorTheme), 'ash-dark');
+	assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['false', 'false', 'true']);
+	await configuration.updateValue(WorkbenchConfiguration.colorTheme, 'ash-high-contrast-light');
+	assert.ok(control.classList.contains('ash-segmented-control-unselected'));
+	assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['false', 'false', 'false']);
+	widget.update({
+		...setting,
+		title: '主题',
+		options: [
+			{ value: 'system', label: '系统', icon: Lxicon.desktop },
+			{ value: 'ash-light', label: '浅色', icon: Lxicon.sun },
+			{ value: 'ash-dark', label: '深色', icon: Lxicon.moon },
+		],
+	});
+	assert.equal(control.getAttribute('aria-label'), '主题');
+	assert.deepEqual(buttons.map(button => button.getAttribute('aria-label')), ['系统', '浅色', '深色']);
+	await configuration.updateValue(WorkbenchConfiguration.colorTheme, undefined);
+	assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false']);
 });

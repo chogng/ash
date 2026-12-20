@@ -124,8 +124,15 @@
 	display: none;
 }
 
-.ash-configuration-setting.ash-configuration-toggle-setting {
+.ash-configuration-setting.ash-configuration-toggle-setting,
+.ash-configuration-setting.ash-configuration-segmented-setting {
 	grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ash-configuration-segmented-setting > .ash-segmented-control {
+	justify-self: end;
+	min-width: 0;
+	max-width: 100%;
 }
 
 .ash-configuration-toggle-setting > .ash-switch {

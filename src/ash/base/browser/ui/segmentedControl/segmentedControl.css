@@ -6,30 +6,31 @@
 	position: relative;
 	display: inline-grid;
 	flex: 0 0 auto;
+	box-sizing: border-box;
 	grid-template-columns: repeat(
 		var(--ash-segmented-control-count),
 		minmax(0, 1fr)
 	);
 	align-items: stretch;
-	padding: 0;
+	padding: var(--ash-spacing-size20);
 	border-radius: var(--ash-cornerRadius-large);
 	background: var(--ash-toolbar-hoverBackground);
 	color: var(--ash-foreground);
 }
 
-/* A single selection surface moves beneath stationary, equally sized options. */
+/* A single selection surface moves beneath stationary options inside the inset track. */
 .ash-segmented-control::before {
 	position: absolute;
-	inset-block: 0;
-	inset-inline-start: 0;
+	inset-block: var(--ash-spacing-size20);
+	inset-inline-start: var(--ash-spacing-size20);
 	box-sizing: border-box;
-	width: calc(100% / var(--ash-segmented-control-count));
+	width: calc(
+		(100% - 2 * var(--ash-spacing-size20)) /
+			var(--ash-segmented-control-count)
+	);
 	border: var(--ash-strokeThickness) solid
 		var(--ash-widget-border, transparent);
-	border-radius: var(
-		--ash-button-border-radius,
-		var(--ash-cornerRadius-medium)
-	);
+	border-radius: var(--ash-cornerRadius-medium);
 	background: var(--ash-editor-background);
 	content: "";
 	translate: calc(
@@ -37,6 +38,11 @@
 			var(--ash-segmented-control-direction)
 	);
 	pointer-events: none;
+}
+
+.ash-segmented-control-unselected::before,
+.ash-segmented-control-content:not(.ash-segmented-control-measured)::before {
+	display: none;
 }
 
 [dir="rtl"] .ash-segmented-control {
@@ -61,20 +67,30 @@
 	display: inline-flex;
 	box-sizing: border-box;
 	min-width: var(--ash-spacing-size320);
-	min-height: var(--ash-spacing-size280);
+	min-height: var(--ash-spacing-size240);
 	align-items: center;
 	justify-content: center;
 	gap: var(--ash-spacing-size40);
 	padding: 0 var(--ash-spacing-size80);
 	border: var(--ash-strokeThickness) solid transparent;
-	border-radius: var(
-		--ash-button-border-radius,
-		var(--ash-cornerRadius-medium)
-	);
+	border-radius: var(--ash-cornerRadius-medium);
 	background: transparent;
 	color: inherit;
 	font: inherit;
 	cursor: pointer;
+}
+
+.ash-segmented-control > .ash-segmented-control-option:not(.checked) {
+	color: var(--ash-description-foreground);
+}
+
+.ash-segmented-control
+	> .ash-segmented-control-option:not(.checked):hover:enabled {
+	color: inherit;
+}
+
+.ash-segmented-control > .ash-segmented-control-option.checked {
+	color: inherit;
 }
 
 .ash-segmented-control-icon {
@@ -84,9 +100,36 @@
 
 .ash-segmented-control-icon > .ash-segmented-control-option {
 	min-width: 0;
-	width: var(--ash-spacing-size280);
-	height: var(--ash-spacing-size280);
+	width: var(--ash-spacing-size240);
+	height: var(--ash-spacing-size240);
 	padding: 0;
+}
+
+.ash-segmented-control-content {
+	--ash-segmented-control-indicator-offset: 0px;
+	--ash-segmented-control-indicator-width: 0px;
+
+	display: inline-flex;
+	align-items: stretch;
+}
+
+.ash-segmented-control-content.ash-segmented-control-measured::before {
+	inset-inline-start: auto;
+	left: 0;
+	width: var(--ash-segmented-control-indicator-width);
+	translate: var(--ash-segmented-control-indicator-offset);
+}
+
+.ash-segmented-control-content > .ash-segmented-control-option {
+	flex: 0 0 auto;
+	min-width: 0;
+	padding: 0 var(--ash-spacing-size100);
+}
+
+.ash-segmented-control-content:not(.ash-segmented-control-measured)
+	> .ash-segmented-control-option.checked {
+	border-color: var(--ash-widget-border, transparent);
+	background: var(--ash-editor-background);
 }
 
 .ash-segmented-control-label {
@@ -112,20 +155,31 @@
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 
-.hc-black .ash-segmented-control-option,
-.hc-light .ash-segmented-control-option {
+.hc-black .ash-segmented-control > .ash-segmented-control-option,
+.hc-light .ash-segmented-control > .ash-segmented-control-option {
 	border-color: var(--ash-contrastBorder);
 }
 
+.hc-black .ash-segmented-control > .ash-segmented-control-option:not(.checked),
+.hc-light .ash-segmented-control > .ash-segmented-control-option:not(.checked) {
+	color: var(--ash-foreground);
+}
+
 .hc-black .ash-segmented-control::before,
-.hc-light .ash-segmented-control::before {
+.hc-light .ash-segmented-control::before,
+.hc-black
+	.ash-segmented-control-content:not(.ash-segmented-control-measured)
+	> .ash-segmented-control-option.checked,
+.hc-light
+	.ash-segmented-control-content:not(.ash-segmented-control-measured)
+	> .ash-segmented-control-option.checked {
 	border-color: var(--ash-focusBorder);
 	background: var(--ash-foreground);
 	transition: none;
 }
 
-.hc-black .ash-segmented-control-option.checked,
-.hc-light .ash-segmented-control-option.checked {
+.hc-black .ash-segmented-control > .ash-segmented-control-option.checked,
+.hc-light .ash-segmented-control > .ash-segmented-control-option.checked {
 	color: var(--ash-editor-background);
 }
 
@@ -142,12 +196,37 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.ash-segmented-control::before {
+	.ash-segmented-control:not(
+			.ash-segmented-control-content,
+			.ash-reduce-motion *,
+			.hc-black *,
+			.hc-light *
+		)::before {
 		transition: translate
 			var(
 				--ash-segmented-control-transition-duration,
 				var(--ash-animation-durationFast)
 			)
 			ease-out;
+	}
+
+	.ash-segmented-control-content.ash-segmented-control-animated:not(
+			.ash-reduce-motion *,
+			.hc-black *,
+			.hc-light *
+		)::before {
+		transition:
+			translate
+				var(
+					--ash-segmented-control-transition-duration,
+					var(--ash-animation-durationFast)
+				)
+				ease-out,
+			width
+				var(
+					--ash-segmented-control-transition-duration,
+					var(--ash-animation-durationFast)
+				)
+				ease-out;
 	}
 }

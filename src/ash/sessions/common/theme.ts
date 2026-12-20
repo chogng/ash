@@ -1,14 +1,15 @@
 import { Color } from '../../base/common/color.js';
-import { lightColorTheme } from '../../platform/theme/common/colorTheme.js';
+import { darkColorTheme, lightColorTheme } from '../../platform/theme/common/colorTheme.js';
 import type { ColorDefaults, ColorValue } from '../../platform/theme/common/colorRegistry.js';
 import { mix, registerColor, transparent } from '../../platform/theme/common/colorUtils.js';
-import { inputBackground, primaryButtonBackground } from '../../platform/theme/common/colors/inputColors.js';
-import { actionBarToggledBackground, hoverBorder, tabListActiveBackground } from '../../platform/theme/common/colors/componentColors.js';
-import { accentForeground, contrastBorder, descriptionForeground, foreground, mutedForeground } from '../../platform/theme/common/colors/baseColors.js';
-import { editorBackground } from '../../platform/theme/common/colors/editorColors.js';
+import { inputBackground, inputBorder, primaryButtonBackground } from '../../platform/theme/common/colors/inputColors.js';
+import { actionBarToggledBackground, dialogBackground, dialogShadow, hoverBackground, hoverBorder, hoverShadow, tabListActiveBackground, textCodeBlockBackground, toolbarHoverBackground } from '../../platform/theme/common/colors/componentColors.js';
+import { accentForeground, border, contrastBorder, descriptionForeground, foreground, mutedForeground, widgetBorder, widgetShadow } from '../../platform/theme/common/colors/baseColors.js';
+import { editorBackground, widgetBackground as editorWidgetBackground } from '../../platform/theme/common/colors/editorColors.js';
+import { menuBackground, menuForeground, menuHoverBackground } from '../../platform/theme/common/colors/menuColors.js';
+import { quickInputBackground } from '../../platform/theme/common/colors/quickpickColors.js';
 import { chartsBlue, chartsGreen, chartsOrange, chartsPurple, chartsRed, chartsYellow } from '../../platform/theme/common/colors/chartsColors.js';
 import { listActiveSelectionBackground, listActiveSelectionForeground, listInactiveSelectionBackground } from '../../platform/theme/common/colors/listColors.js';
-import { menuForeground } from '../../platform/theme/common/colors/menuColors.js';
 import { ColorScheme } from '../../platform/theme/common/theme.js';
 import type { IColorTheme } from '../../platform/theme/common/themeService.js';
 import { localize } from '../../nls.js';
@@ -60,8 +61,63 @@ export function getSessionsWindowColorOverrides(theme: IColorTheme, backgroundCo
 		overrides[editorBackground] = sessionsConversationBackground;
 		overrides['auxiliaryBar.background'] = sessionsConversationBackground;
 		if (backgroundColor === 'cool') overrides[sessionsConversationBackground] = Color.white;
+	} else if (theme.id === darkColorTheme.id) {
+		// Window overrides run after customization. Only replace the stock Ash Dark values.
+		for (const [id, value] of Object.entries(getSessionsDarkPalette())) {
+			const stock = darkColorTheme.getColorCss(id);
+			if (stock !== undefined && theme.getColorCss(id) === stock) overrides[id] = value;
+		}
+		if (theme.defines(descriptionForeground) && !theme.defines(pageDescriptionForeground)) {
+			overrides[pageDescriptionForeground] = descriptionForeground;
+		}
 	}
 	return overrides;
+}
+
+/** Content is darkest, the sidebar one step lighter, and raised surfaces lighter again. */
+function getSessionsDarkPalette(): Readonly<Record<string, ColorValue>> {
+	const content = '#0f0f0e';
+	const sidebar = '#171716';
+	const raised = '#1f1f1e';
+	const hover = transparent(Color.white, 0.08);
+	return {
+		[foreground]: '#ececeb',
+		[descriptionForeground]: '#a6a6a3',
+		[mutedForeground]: '#888885',
+		[menuForeground]: '#ececeb',
+		'titleBar.foreground': '#ececeb',
+		'titleBar.actionForeground': '#a6a6a3',
+		'statusBar.foreground': '#ececeb',
+		[editorBackground]: content,
+		'workbench.background': content,
+		'auxiliaryBar.background': content,
+		'titleBar.background': content,
+		'statusBar.background': content,
+		'sideBar.background': sidebar,
+		'activityBar.background': sidebar,
+		'panel.background': sidebar,
+		'editor.tabBackground': sidebar,
+		'editorGroupHeader.tabsBackground': sidebar,
+		[textCodeBlockBackground]: sidebar,
+		[menuBackground]: raised,
+		[quickInputBackground]: raised,
+		[dialogBackground]: raised,
+		[hoverBackground]: raised,
+		[editorWidgetBackground]: raised,
+		[inputBackground]: raised,
+		[sessionsRaisedBackground]: raised,
+		[border]: transparent(Color.white, 0.08),
+		[inputBorder]: transparent(Color.white, 0.1),
+		[widgetBorder]: transparent(Color.white, 0.12),
+		[widgetShadow]: transparent(Color.black, 0.65),
+		[dialogShadow]: transparent(Color.black, 0.72),
+		[hoverShadow]: transparent(Color.black, 0.55),
+		[sessionsInputShadow]: Color.black,
+		[sessionsSelectionBackground]: '#2c2c2a',
+		[menuHoverBackground]: hover,
+		'titleBar.hoverBackground': hover,
+		[toolbarHoverBackground]: hover,
+	};
 }
 
 // Sessions keeps black tooltips in every theme; the shared hover defaults belong to Workbench.
@@ -171,12 +227,34 @@ const pageSeparator = registerColor('sessions.page.separator', {
 });
 
 // Input cards keep their elevation when a theme changes the shadow of general floating widgets.
-registerColor('sessions.inputShadow', {
+const sessionsInputShadow = registerColor('sessions.inputShadow', {
 	dark: '#00000066',
 	light: '#00000029',
 	hcDark: null,
 	hcLight: null,
 }, { description: 'Shadow around the Sessions input card.', owner: 'sessions.chat' });
+
+const sessionsRaisedBackground = registerColor('sessions.raisedBackground', {
+	dark: inputBackground,
+	light: inputBackground,
+	hcDark: inputBackground,
+	hcLight: inputBackground,
+}, {
+	description: localize('sessions.raisedBackground', 'Background of the input card and other raised surfaces in the Agent Window.'),
+	owner: 'sessions',
+});
+
+// Dark surfaces read as raised through a lit top edge; light and high contrast themes rely on borders.
+registerColor('sessions.raisedHighlight', {
+	dark: transparent(Color.white, 0.09),
+	light: null,
+	hcDark: null,
+	hcLight: null,
+}, {
+	description: localize('sessions.raisedHighlight', 'Highlight along the top edge of raised surfaces in the Agent Window.'),
+	owner: 'sessions',
+	needsTransparency: true,
+});
 
 registerColor('sessions.modelPicker.maximumForeground', {
 	dark: '#bf9aff', light: '#8242e3', hcDark: accentForeground, hcLight: accentForeground,

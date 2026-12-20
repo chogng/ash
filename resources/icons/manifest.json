@@ -2052,6 +2052,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "moon",
+      "files": {
+        "20": "20/moon.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "motion",
       "files": {
         "20": "20/motion.svg"
@@ -2139,6 +2146,13 @@
       "id": "strikethrough",
       "files": {
         "20": "20/strikethrough.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "sun",
+      "files": {
+        "20": "20/sun.svg"
       },
       "rendering": "symbolic"
     },

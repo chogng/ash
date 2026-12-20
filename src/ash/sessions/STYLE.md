@@ -113,6 +113,7 @@ Agent Window 只选用共享 `Button` 的三种变体。窗口通过 CSS 变量�
 
 - 用所属层的语义 token 区分表面、输入、选中、悬停与状态。标题栏透明，侧栏的 `sideBar.background` 和主内容区底色在各自列内延伸至窗口顶边。标题栏保留窗口拖动区，正文从窗口控件下方开始。贴边页面透出 Desktop Editor Area 的背景，独立底色由文档、画布或工具自己绘制。
 - `.ash-sessions-page` 将 `sessions.page.foreground` 和 `sessions.page.descriptionForeground` 映射到通用主文字和说明色。标题、正文、行标签和可切换的页签使用主文字色，摘要用说明色。交互时需要加强说明文字对比度，可用 `--ash-sessions-page-highlight-description`。条目分隔线用 `sessions.page.separator`。插件详情用主文字色的双倍线宽下划线标记当前页签。
+- 深色主题用明度分出三层：内容区最暗，侧栏亮一级，输入卡片、菜单、弹窗和通知等浮起表面再亮一级。分隔线和描边用白色半透明。浮起表面在顶边加 1px 白色半透明高光，配合深色投影，不依赖半透明材质表达层次。窗口配色只替换 Ash Dark 的默认值。浮起表面底色来自 `sessions.raisedBackground`，高光色来自 `sessions.raisedHighlight`，投影沿用 `widget.shadow` 和 `sessions.inputShadow`。高对比度下不显示高光和投影。
 - Ash Light 下，灰色表面的说明文字应比白色正文区的说明文字更深。侧栏分组标签、Chat 和 Code 输入提示共用这一层级，提示中的 Markdown 正文保持同色。保留用户显式指定的主题配色。
 - 侧栏、列表与工具栏选中按钮共用 `sessions.selectionBackground`。持续选中、悬停与键盘焦点各自可辨。高对比度用明确轮廓。
 - 编辑器标签使用 20px 图标，标签之间无分隔线。未选中时默认透明、无边框，悬停时显示轻微底色。选中时使用圆角细边框，浅色主题加轻阴影，深色主题用 `sessions.selectionBackground` 提亮。悬停或键盘聚焦时，标题末尾渐隐，关闭按钮覆盖在右侧，标签宽度保持不变。

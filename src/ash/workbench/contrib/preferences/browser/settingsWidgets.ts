@@ -18,6 +18,7 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { AnchorAlignment, ContextViewFocusRestore, ContextViewHideReason, type IContextViewProvider } from '../../../../base/browser/ui/contextview/contextview.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox, type SelectOption } from '../../../../base/browser/ui/selectbox/selectbox.js';
+import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { Action, type IAction } from '../../../../base/common/actions.js';
@@ -212,12 +213,12 @@ abstract class AbstractSettingWidget<TSetting extends IConfiguredSetting, TValue
 	private readonly titleDomNode: HTMLSpanElement;
 	private pendingFocus: HTMLElement | undefined;
 
-	protected constructor(container: HTMLElement, descriptor: TSetting, binding: SettingValueBinding<TValue>, private readonly options: SettingWidgetOptions, private readonly configuration: IConfigurationService, private readonly instantiationService: IInstantiationService, kind?: 'select' | 'toggle') {
+	protected constructor(container: HTMLElement, descriptor: TSetting, binding: SettingValueBinding<TValue>, private readonly options: SettingWidgetOptions, private readonly configuration: IConfigurationService, private readonly instantiationService: IInstantiationService, kind?: 'select' | 'segmented' | 'toggle') {
 		super();
 		const document = container.ownerDocument;
 		this.descriptor = descriptor;
 		this.presentation = settingPresentation(descriptor);
-		const { element, copy } = createSettingRow(document, { toggle: kind === 'toggle' });
+		const { element, copy } = createSettingRow(document, { toggle: kind === 'toggle', segmented: kind === 'segmented' });
 		this.domNode = element;
 		this.domNode.classList.add(`ash-${this.presentation}-setting`);
 		if (kind === 'select' && this.presentation === 'editor') this.domNode.classList.add('ash-editor-setting-select-row');
@@ -680,6 +681,54 @@ class SelectSettingWidget extends AbstractSettingWidget<ISelectSetting, string |
 		if (!sameSelectOptions(this.select.options, options)) this.select.setOptions(options);
 		this.select.value = String(state.value);
 		this.select.enabled = !state.isPending && !this.hasPolicyValue;
+	}
+}
+
+class SegmentedSettingWidget extends AbstractSettingWidget<ISelectSetting, string | boolean> {
+	private readonly control: SegmentedControl<string>;
+
+	constructor(container: HTMLElement, descriptor: ISelectSetting, options: SettingWidgetOptions,
+		@IConfigurationService configurationService: IConfigurationService,
+		@IHoverService hoverService: IHoverService,
+		@IInstantiationService instantiationService: IInstantiationService,
+	) {
+		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService, 'segmented');
+		const initial = String(this.model.state.value);
+		const icons = descriptor.control === 'segmentedIcons';
+		const items = descriptor.options.map(option => ({ id: String(option.value), label: option.label, icon: option.icon }));
+		this.control = this._register(new SegmentedControl<string>(this.domNode, {
+			ariaLabel: descriptor.title,
+			items,
+			selectedId: items.some(item => item.id === initial) ? initial : undefined,
+			presentation: icons ? 'icon' : 'label',
+			sizing: icons ? 'equal' : 'content',
+			hoverDelegate: hoverService,
+			onActivate: value => void this.handleSelection(value),
+		}));
+		this.control.domNode.dataset.configurationKey = descriptor.id;
+		this.bindState(state => this.renderState(state));
+	}
+
+	public override focus(): void {
+		this.control.focus();
+	}
+
+	protected updateControl(descriptor: ISelectSetting): void {
+		this.control.setLabels(descriptor.title, descriptor.options.map(option => ({ id: String(option.value), label: option.label })));
+	}
+
+	private async handleSelection(value: string): Promise<void> {
+		const option = this.descriptor.options.find(candidate => String(candidate.value) === value);
+		if (!option || this.model.state.isPending || Object.is(option.value, this.model.state.value)) return;
+		await this.updateSetting(option.value);
+	}
+
+	private renderState(state: SettingState<string | boolean>): void {
+		const value = String(state.value);
+		const known = this.descriptor.options.some(option => String(option.value) === value);
+		this.control.setSelection(known ? value : undefined);
+		this.control.setBusy(state.isPending);
+		this.control.setEnabled(!this.hasPolicyValue);
 	}
 }
 
@@ -1784,7 +1833,9 @@ export function createSettingWidget(container: HTMLElement, setting: ISetting, o
 		case 'numberWithOptions':
 			return instantiationService.createInstance(NumberWithOptionsSettingWidget, container, setting, options);
 		case 'select':
-			return instantiationService.createInstance(SelectSettingWidget, container, setting, options);
+			return setting.control === 'segmented' || setting.control === 'segmentedIcons'
+				? instantiationService.createInstance(SegmentedSettingWidget, container, setting, options)
+				: instantiationService.createInstance(SelectSettingWidget, container, setting, options);
 		case 'text':
 			return instantiationService.createInstance(TextSettingWidget, container, setting, options);
 		case 'array':

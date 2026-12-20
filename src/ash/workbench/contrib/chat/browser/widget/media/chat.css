@@ -262,7 +262,7 @@
 	border: var(--ash-strokeThickness) solid
 		var(--ash-chat-input-border, var(--ash-input-border));
 	border-radius: var(--ash-chat-input-radius, var(--ash-cornerRadius-large));
-	background: var(--ash-input-background);
+	background: var(--ash-chat-input-background, var(--ash-input-background));
 }
 
 .ash-chat-input-container > :is(.ash-toolbar, .ash-chat-staged-files) {
@@ -292,6 +292,7 @@
 
 .ash-chat-input-container.floating-card {
 	box-shadow:
+		var(--ash-chat-input-highlight, inset 0 0 transparent),
 		0 2px 8px
 			color-mix(in srgb, var(--ash-chat-input-shadow) 20%, transparent),
 		0 8px 24px
@@ -304,6 +305,7 @@
 .ash-chat-input-container.floating-card:is(:hover, :focus-within, .focused) {
 	border-color: var(--ash-widget-border);
 	box-shadow:
+		var(--ash-chat-input-highlight, inset 0 0 transparent),
 		0 4px 12px
 			color-mix(in srgb, var(--ash-chat-input-shadow) 28%, transparent),
 		0 12px 32px

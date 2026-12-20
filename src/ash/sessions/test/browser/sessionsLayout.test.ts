@@ -1154,7 +1154,7 @@ suite('sessions browser component', () => {
 			await expect(sidebar.locator('.ash-sessions-list:visible')).toHaveCSS('background-color', color);
 		};
 		for (const [theme, color] of [
-			['ash-dark', 'rgb(37, 37, 38)'],
+			['ash-dark', 'rgb(31, 31, 30)'],
 			['ash-high-contrast-dark', 'rgb(0, 0, 0)'],
 			['ash-high-contrast-light', 'rgb(255, 255, 255)'],
 			['ash-light', 'rgb(255, 255, 255)'],
@@ -2679,7 +2679,7 @@ suite('sessions browser component', () => {
 			const black = 'rgb(0, 0, 0)';
 			for (const [theme, idle, hover, border, focused, focusBorder] of [
 				['ash-light', 'rgb(232, 232, 231)', 'rgb(228, 228, 228)', clear, white, 'rgb(0, 120, 212)'],
-				['ash-dark', 'rgb(46, 46, 47)', 'rgb(50, 50, 51)', clear, 'rgb(49, 49, 49)', 'rgb(0, 127, 212)'],
+				['ash-dark', 'rgb(32, 32, 31)', 'rgb(37, 37, 36)', clear, 'rgb(31, 31, 30)', 'rgb(0, 127, 212)'],
 				['ash-high-contrast-light', white, white, black, white, black],
 				['ash-high-contrast-dark', black, black, white, black, white],
 			] as const) {
@@ -2961,6 +2961,8 @@ suite('sessions browser component', () => {
 			await expect(location).toHaveCSS('background-color', transparent);
 			await page.keyboard.press('Tab');
 			await expect(settings.getByRole('button', { name: 'Manage keyboard shortcuts' })).toBeFocused();
+			await page.keyboard.press('Tab');
+			await expect(settings.getByRole('toolbar', { name: 'Follow-up message action' }).getByRole('button', { name: 'Steer', pressed: true })).toBeFocused();
 			await page.keyboard.press('Tab');
 			await expect(tips).toBeFocused();
 			await expect(location).toHaveCSS('border-color', transparent);
@@ -4031,8 +4033,8 @@ suite('sessions browser component', () => {
 		for (const theme of ['ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await setTheme(theme);
 			if (theme === 'ash-dark') {
-				await expect.poll(shellBackground).toBe('#1e1e1e');
-				await expectCheckedTools('rgb(65, 65, 65)');
+				await expect.poll(shellBackground).toBe('#0f0f0e');
+				await expectCheckedTools('rgb(44, 44, 42)');
 			}
 			const readColors = () => page.evaluate(() => ({
 				conversation: getComputedStyle(document.querySelector('[data-part="sessions"]')!).backgroundColor,
@@ -4054,11 +4056,14 @@ suite('sessions browser component', () => {
 
 
 	for (const locale of ['en', 'zh-CN']) test(`Workspace mode selection slides behind stationary icons (${locale})`, async function () {
-		const { page } = browserTests;
+		const { page, info: testInfo } = browserTests;
 		if (locale === 'zh-CN') await page.goto('/sessions.html?catalog&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		const control = page.locator('.ash-window-mode-control');
+		if (locale === 'en') {
+			await page.locator('[data-part="titlebar"]').screenshot({ path: testInfo.outputPath('titlebar-window-mode-light.png') });
+		}
 		const buttons = control.getByRole('button');
 		const chat = buttons.nth(0);
 		const code = buttons.nth(1);
@@ -4090,7 +4095,8 @@ suite('sessions browser component', () => {
 		}));
 		expect(motion.translate).toBeGreaterThan(0);
 		expect(motion.translate).toBeLessThan(100);
-		expect(motion.width).toBeCloseTo(initialSize!.width / 2, 1);
+		expect(motion.width).toBeCloseTo((await code.boundingBox())!.width, 1);
+		expect(Math.round(initialSize!.height)).toBe(28);
 		await expect(code).toHaveAttribute('aria-pressed', 'true');
 		expect((await slider()).translate).toBe('100%');
 		expect(await iconBounds()).toEqual(initialBounds);
@@ -4176,7 +4182,7 @@ suite('sessions browser component', () => {
 		};
 		for (const [theme, color] of [
 			['ash-light', 'rgb(229, 229, 229)'],
-			['ash-dark', 'rgb(43, 43, 43)'],
+			['ash-dark', 'rgba(255, 255, 255, 0.08)'],
 			['ash-high-contrast-dark', 'rgb(255, 255, 255)'],
 			['ash-high-contrast-light', 'rgb(0, 0, 0)'],
 		] as const) {
@@ -5024,6 +5030,200 @@ suite('sessions browser component', () => {
 		await expect(root).toHaveClass(/ash-reduce-motion/);
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		await expect(root).toHaveClass(/ash-enable-motion/);
+	});
+
+	for (const locale of ['en', 'zh-CN']) test(`Sessions Appearance switches theme presets with an icon segmented control (${locale})`, async () => {
+		const { page, info: testInfo } = browserTests;
+		const chinese = locale === 'zh-CN';
+		await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto(`/sessions.html?catalog&locale=${locale}`);
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
+		const settings = page.locator('.ash-sessions-settings');
+		const navigation = sessionsSettingsNavigation(settings);
+		await navigation.getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
+		const colorsGroup = settings.locator('[data-settings-tree-group-id="sessions.category.appearance.group.colors"]');
+		const row = colorsGroup.locator('[data-settings-item-id]').first();
+		await expect(row).toHaveAttribute('data-settings-item-id', 'workbench.colorTheme');
+		await row.scrollIntoViewIfNeeded();
+		const control = row.getByRole('toolbar', { name: chinese ? '主题' : 'Theme', exact: true });
+		await expect(control).toHaveClass(/\bash-segmented-control-icon\b/);
+		const buttons = control.getByRole('button');
+		const labels = chinese ? ['系统', '浅色', '深色'] : ['System', 'Light', 'Dark'];
+		const iconIds = ['desktop', 'sun', 'moon'];
+		await expect(buttons).toHaveCount(3);
+		for (let i = 0; i < 3; i++) {
+			await expect(buttons.nth(i)).toHaveAccessibleName(labels[i]!);
+			const icon = buttons.nth(i).locator('.ash-icon');
+			await expect(icon).toHaveAttribute('data-ash-icon-id', iconIds[i]!);
+			await expect(icon).toHaveCSS('font-size', '20px');
+			await expect(icon).toHaveCSS('font-family', /Ash UI Variable/);
+		}
+		await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true');
+		await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'false');
+		await expect(buttons.nth(2)).toHaveAttribute('aria-pressed', 'false');
+		const controlBox = (await control.boundingBox())!;
+		expect(Math.round(controlBox.height)).toBe(28);
+		await settings.locator('.ash-sessions-settings-page').screenshot({ path: testInfo.outputPath(`appearance-theme-system-${locale}.png`) });
+		await buttons.nth(2).click();
+		await expect(buttons.nth(2)).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.locator('html')).toHaveAttribute('data-color-theme', 'ash-dark');
+		await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
+		if (!chinese) {
+			await settings.locator('.ash-sessions-settings-page').screenshot({ path: testInfo.outputPath('appearance-theme-dark-en.png') });
+		}
+		await buttons.nth(2).focus();
+		await buttons.nth(2).press('ArrowLeft');
+		await expect(buttons.nth(1)).toBeFocused();
+		await buttons.nth(1).press('Enter');
+		await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true');
+		await expect(buttons.nth(1)).toBeFocused();
+		await expect(page.locator('html')).toHaveAttribute('data-color-theme', 'ash-light');
+		await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'light');
+		if (!chinese) {
+			await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-light'));
+			await expect(control).toHaveClass(/\bash-segmented-control-unselected\b/);
+			await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'false');
+			await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'false');
+			await expect(buttons.nth(2)).toHaveAttribute('aria-pressed', 'false');
+			await settings.locator('.ash-sessions-settings-page').screenshot({ path: testInfo.outputPath('appearance-theme-hc-light-en.png') });
+			await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
+			await settings.locator('.ash-sessions-settings-page').screenshot({ path: testInfo.outputPath('appearance-theme-hc-dark-en.png') });
+		}
+		await buttons.nth(0).click();
+		await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.locator('html')).toHaveAttribute('data-color-theme', 'ash-light');
+		await page.emulateMedia({ colorScheme: 'dark' });
+		await expect(page.locator('html')).toHaveAttribute('data-color-theme', 'ash-dark');
+		await page.emulateMedia({ colorScheme: 'light' });
+		await expect(page.locator('html')).toHaveAttribute('data-color-theme', 'ash-light');
+		await buttons.nth(1).hover();
+		await expect(page.getByRole('tooltip')).toHaveText(labels[1]!);
+		await navigation.getByRole('button', { name: chinese ? '桌面应用' : 'Desktop app', exact: true }).click();
+		await navigation.getByRole('searchbox').fill('@id:workbench.colorTheme');
+		await expect(control).toBeVisible();
+		await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true');
+	});
+
+	for (const locale of ['en', 'zh-CN']) test(`Sessions Appearance switches chat width presets with a segmented control (${locale})`, async () => {
+		const { page, info: testInfo } = browserTests;
+		const chinese = locale === 'zh-CN';
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto(`/sessions.html?catalog&locale=${locale}`);
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
+		const settings = page.locator('.ash-sessions-settings');
+		const navigation = sessionsSettingsNavigation(settings);
+		await navigation.getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
+		const row = settings.locator('[data-settings-item-id="sessions.chat.width"]');
+		await row.scrollIntoViewIfNeeded();
+		const control = row.getByRole('toolbar', { name: chinese ? '聊天宽度' : 'Chat width', exact: true });
+		const buttons = control.getByRole('button');
+		const labels = chinese ? ['窄', '默认', '宽', '铺满'] : ['Narrow', 'Default', 'Wide', 'Fill'];
+		await expect(buttons).toHaveText(labels);
+		await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true');
+		await expect(control).toHaveClass(/\bash-segmented-control-measured\b/);
+		expect(await control.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(0);
+		const labelOverflow = await control.locator('.ash-segmented-control-label').evaluateAll(nodes => nodes.some(node => node.scrollWidth > node.clientWidth));
+		expect(labelOverflow).toBe(false);
+		const controlBox = (await control.boundingBox())!;
+		expect(Math.round(controlBox.height)).toBe(28);
+		const buttonWidths = await buttons.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
+		if (!chinese) expect(buttonWidths[3]).toBeLessThan(buttonWidths[1]);
+		await settings.locator('.ash-sessions-settings-page').screenshot({ path: testInfo.outputPath(`appearance-chat-width-${locale}.png`) });
+		await control.evaluate(element => {
+			(window as unknown as { __disabledDuringSwitch?: boolean; }).__disabledDuringSwitch = false;
+			const observer = new MutationObserver(() => {
+				if (element.querySelector('button:disabled')) (window as unknown as { __disabledDuringSwitch?: boolean; }).__disabledDuringSwitch = true;
+			});
+			observer.observe(element, { subtree: true, attributes: true, attributeFilter: ['disabled'] });
+			(window as unknown as { __stopWidthObserver?: () => void; }).__stopWidthObserver = () => observer.disconnect();
+		});
+		const slot = page.locator('.ash-sessions-chat-slot').first();
+		await expect(slot).toHaveCSS('--ash-sessions-conversation-width', '768px');
+		await buttons.nth(0).click();
+		await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true');
+		const transitionProperties = await control.evaluate(element => element.getAnimations({ subtree: true })
+			.filter((animation): animation is CSSTransition => 'transitionProperty' in animation)
+			.map(animation => animation.transitionProperty));
+		expect(transitionProperties).toContain('translate');
+		expect(transitionProperties).toContain('width');
+		await expect(slot).toHaveCSS('--ash-sessions-conversation-width', '600px');
+		await buttons.nth(0).press('ArrowRight');
+		await buttons.nth(1).press('ArrowRight');
+		await expect(buttons.nth(2)).toBeFocused();
+		await buttons.nth(2).press('Enter');
+		await expect(buttons.nth(2)).toHaveAttribute('aria-pressed', 'true');
+		await expect(buttons.nth(2)).toBeFocused();
+		await expect(slot).toHaveCSS('--ash-sessions-conversation-width', '960px');
+		await buttons.nth(3).click();
+		await expect(buttons.nth(3)).toHaveAttribute('aria-pressed', 'true');
+		await expect(slot).toHaveCSS('--ash-sessions-conversation-width', '100%');
+		const disabledDuringSwitch = await page.evaluate(() => {
+			(window as unknown as { __stopWidthObserver?: () => void; }).__stopWidthObserver?.();
+			return (window as unknown as { __disabledDuringSwitch?: boolean; }).__disabledDuringSwitch;
+		});
+		expect(disabledDuringSwitch).toBe(false);
+		await navigation.getByRole('button', { name: chinese ? '桌面应用' : 'Desktop app', exact: true }).click();
+		await navigation.getByRole('searchbox').fill('@id:sessions.chat.width');
+		await expect(control).toBeVisible();
+		await expect(buttons.nth(3)).toHaveAttribute('aria-pressed', 'true');
+	});
+
+	for (const locale of ['en', 'zh-CN']) test(`Sessions Desktop app switches follow-up message action with a segmented control (${locale})`, async () => {
+		const { page, info: testInfo } = browserTests;
+		const chinese = locale === 'zh-CN';
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto(`/sessions.html?catalog&locale=${locale}`);
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
+		const settings = page.locator('.ash-sessions-settings');
+		const navigation = sessionsSettingsNavigation(settings);
+		const chatGroup = settings.locator('[data-settings-tree-group-id="sessions.category.general.group.chat"]');
+		const row = chatGroup.locator('[data-settings-item-id]').first();
+		await expect(row).toHaveAttribute('data-settings-item-id', 'chat.requestQueuing.defaultAction');
+		await row.scrollIntoViewIfNeeded();
+		const control = row.getByRole('toolbar', { name: chinese ? '追加消息操作' : 'Follow-up message action', exact: true });
+		const buttons = control.getByRole('button');
+		const labels = chinese ? ['排队', '引导'] : ['Queue', 'Steer'];
+		await expect(buttons).toHaveText(labels);
+		await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'false');
+		await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true');
+		await expect(control).toHaveClass(/\bash-segmented-control-measured\b/);
+		const labelOverflow = await control.locator('.ash-segmented-control-label').evaluateAll(nodes => nodes.some(node => node.scrollWidth > node.clientWidth));
+		expect(labelOverflow).toBe(false);
+		const controlBox = (await control.boundingBox())!;
+		expect(Math.round(controlBox.height)).toBe(28);
+		await settings.locator('.ash-sessions-settings-page').screenshot({ path: testInfo.outputPath(`general-follow-up-action-${locale}.png`) });
+		if (!chinese) {
+			for (const theme of ['ash-dark', 'ash-high-contrast-light'] as const) {
+				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+				await settings.locator('.ash-sessions-settings-page').screenshot({ path: testInfo.outputPath(`general-follow-up-action-${theme}.png`) });
+			}
+			await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		}
+		await buttons.nth(0).click();
+		await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true');
+		await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'false');
+		await navigation.getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
+		await navigation.getByRole('button', { name: chinese ? '桌面应用' : 'Desktop app', exact: true }).click();
+		await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true');
+		await buttons.nth(0).focus();
+		await buttons.nth(0).press('ArrowRight');
+		await expect(buttons.nth(1)).toBeFocused();
+		await buttons.nth(1).press('Enter');
+		await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true');
+		await expect(buttons.nth(1)).toBeFocused();
+		await navigation.getByRole('searchbox').fill('@id:chat.requestQueuing.defaultAction');
+		const filteredControl = settings.locator('[data-settings-item-id="chat.requestQueuing.defaultAction"]').getByRole('toolbar', { name: chinese ? '追加消息操作' : 'Follow-up message action', exact: true });
+		await expect(filteredControl).toBeVisible();
+		await expect(filteredControl.getByRole('button').nth(1)).toHaveAttribute('aria-pressed', 'true');
 	});
 
 	test('Chinese project and recent headings follow the selected interface font', async () => {

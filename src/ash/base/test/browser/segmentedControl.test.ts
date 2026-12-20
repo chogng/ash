@@ -69,6 +69,46 @@ suite('SegmentedControl contract', () => {
 		dom.window.close();
 	});
 
+	test('supports unselected state, disabling and focusing without losing per-item disabled state', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		const activations: string[] = [];
+		using control = new SegmentedControl(dom.window.document.body, {
+			ariaLabel: 'Width', selectedId: undefined,
+			items: [{ id: 'narrow', label: 'Narrow' }, { id: 'default', label: 'Default', disabled: true }, { id: 'wide', label: 'Wide' }],
+			onActivate: id => activations.push(id),
+		});
+		const buttons = [...control.domNode.querySelectorAll('button')];
+		assert.ok(control.domNode.classList.contains('ash-segmented-control-unselected'));
+		assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['false', 'false', 'false']);
+		assert.deepEqual(buttons.map(button => button.tabIndex), [0, -1, -1]);
+		control.focus();
+		assert.equal(dom.window.document.activeElement, buttons[0]);
+		control.setSelection('wide');
+		assert.ok(!control.domNode.classList.contains('ash-segmented-control-unselected'));
+		assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['false', 'false', 'true']);
+		control.setEnabled(false);
+		assert.deepEqual(buttons.map(button => button.disabled), [true, true, true]);
+		buttons[0]!.click();
+		assert.deepEqual(activations, []);
+		control.setEnabled(true);
+		assert.deepEqual(buttons.map(button => button.disabled), [false, true, false]);
+		control.setBusy(true);
+		assert.equal(control.domNode.getAttribute('aria-busy'), 'true');
+		assert.deepEqual(buttons.map(button => button.disabled), [false, true, false]);
+		buttons[0]!.click();
+		assert.deepEqual(activations, []);
+		control.setBusy(false);
+		assert.equal(control.domNode.hasAttribute('aria-busy'), false);
+		buttons[0]!.click();
+		assert.deepEqual(activations, ['narrow']);
+		control.focus();
+		assert.equal(dom.window.document.activeElement, buttons[2]);
+		control.setSelection(undefined);
+		assert.ok(control.domNode.classList.contains('ash-segmented-control-unselected'));
+		control.dispose();
+		dom.window.close();
+	});
+
 	test('disposal removes listeners, hover registrations and the owned root', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		let registrations = 0;
@@ -124,12 +164,13 @@ suite('SegmentedControl rendered component', () => {
 				await page.evaluate(() => window.ashSegmentedControlIntegration.select('split'));
 				const geometry = await text.evaluate(element => {
 					const bounds = element.getBoundingClientRect();
+					const padding = Number.parseFloat(getComputedStyle(element).paddingLeft);
 					const selected = element.querySelector('.checked')!.getBoundingClientRect();
 					const slider = getComputedStyle(element, '::before');
-					return { width: bounds.width, selectedX: selected.x - bounds.x, selectedWidth: selected.width, sliderWidth: Number.parseFloat(slider.width), translate: slider.translate, duration: slider.transitionDuration };
+					return { width: bounds.width, height: bounds.height, padding, selectedX: selected.x - bounds.x, selectedWidth: selected.width, sliderWidth: Number.parseFloat(slider.width), translate: slider.translate, duration: slider.transitionDuration };
 				});
-				expect(geometry).toMatchObject({ width, translate: '300%', duration: '0s' });
-				expect(geometry.selectedX).toBeCloseTo(width * 3 / 4, 1);
+				expect(geometry).toMatchObject({ width, height: 28, padding: 2, translate: '300%', duration: '0s' });
+				expect(geometry.selectedX).toBeCloseTo(geometry.padding + (width - geometry.padding * 2) * 3 / 4, 1);
 				expect(geometry.sliderWidth).toBeCloseTo(geometry.selectedWidth, 1);
 				await buttons.nth(0).hover();
 				await expect(buttons.nth(0)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -156,11 +197,16 @@ suite('SegmentedControl rendered component', () => {
 				await icons.getByRole('button').nth(2).click();
 				await expect(icons.getByRole('button').nth(2)).toHaveAttribute('aria-pressed', 'true');
 				const square = await icons.evaluate(element => {
+					const bounds = element.getBoundingClientRect();
 					const slider = getComputedStyle(element, '::before');
 					const button = element.querySelector('.checked')!.getBoundingClientRect();
-					return [slider.width, slider.height, button.width, button.height];
+					return { height: bounds.height, sliderWidth: Number.parseFloat(slider.width), sliderHeight: Number.parseFloat(slider.height), buttonWidth: button.width, buttonHeight: button.height };
 				});
-				expect(square).toEqual(['28px', '28px', 28, 28]);
+				expect(square.height).toBe(28);
+				expect(square.sliderWidth).toBeCloseTo(24, 1);
+				expect(square.sliderHeight).toBeCloseTo(24, 1);
+				expect(square.buttonWidth).toBe(24);
+				expect(square.buttonHeight).toBe(24);
 				expect(await icons.locator('.ash-icon').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))).toEqual(initial);
 			}
 		}

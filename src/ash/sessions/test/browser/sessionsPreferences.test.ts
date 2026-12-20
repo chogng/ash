@@ -943,8 +943,21 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton(id).getAttribute('aria-controls'), 'ash-sessions-settings-content');
 	}
 	const groupKeys = (id: string) => Array.from(window.document.querySelectorAll(`[data-settings-tree-group-id="sessions.category.${id}"] [data-settings-item-id]`), row => row.getAttribute('data-settings-item-id'));
-	assert.deepEqual(groupKeys('general.group.chat'), ['chat.tips.enabled', 'chat.autoFollowReplies', 'sessions.chatTimeline.display']);
+	assert.deepEqual(groupKeys('general.group.chat'), ['chat.requestQueuing.defaultAction', 'chat.tips.enabled', 'chat.autoFollowReplies', 'sessions.chatTimeline.display']);
 	assert.deepEqual(groupKeys('general.group.editor'), ['sessions.diffEditor.viewMode', 'sessions.diffEditor.wordWrap', 'sessions.editor.wordWrap']);
+	{
+		const followUpRow = window.document.querySelector<HTMLElement>('[data-settings-item-id="chat.requestQueuing.defaultAction"]')!;
+		assert.ok(followUpRow.classList.contains('ash-configuration-segmented-setting'));
+		const followUpButtons = [...followUpRow.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')];
+		assert.deepEqual(followUpButtons.map(button => button.textContent), ['Queue', 'Steer']);
+		assert.deepEqual(followUpButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'true']);
+		followUpButtons[0]!.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(configuration.getValue('chat.requestQueuing.defaultAction'), 'queue');
+		assert.deepEqual(followUpButtons.map(button => button.getAttribute('aria-pressed')), ['true', 'false']);
+		await configuration.updateValue('chat.requestQueuing.defaultAction', undefined);
+		assert.deepEqual(followUpButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'true']);
+	}
 	const manageShortcuts = () => settingsPage()!.querySelector<HTMLButtonElement>('[aria-label="Manage keyboard shortcuts"]');
 	assert.equal(manageShortcuts()?.textContent, 'Manage');
 	assert.equal(manageShortcuts()?.closest('[data-settings-item-id]')?.nextElementSibling?.getAttribute('data-settings-item-id'), 'storage');
@@ -957,10 +970,53 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(window.document.activeElement, manageShortcuts());
 	assert.equal(settingsPage()!.querySelector('h1')?.textContent, 'Desktop app');
 	await preferences.open({ section: 'appearance' });
-	assert.deepEqual(groupKeys('appearance.group.colors'), ['sessions.backgroundColor', 'workbench.colorCustomizations']);
+	assert.deepEqual(groupKeys('appearance.group.colors'), ['workbench.colorTheme', 'sessions.backgroundColor', 'workbench.colorCustomizations']);
 	assert.deepEqual(groupKeys('appearance.group.chat'), ['sessions.chat.width', 'sessions.chat.inputLayout']);
 	assert.deepEqual(groupKeys('appearance.group.editor'), []);
 	assert.deepEqual(groupKeys('appearance.group.accessibility'), ['sessions.reduceMotion']);
+	{
+		const themeRow = window.document.querySelector<HTMLElement>('[data-settings-item-id="workbench.colorTheme"]')!;
+		assert.ok(themeRow.classList.contains('ash-configuration-segmented-setting'));
+		const themeControl = themeRow.querySelector<HTMLElement>('[role="toolbar"]')!;
+		assert.ok(themeControl.classList.contains('ash-segmented-control-icon'));
+		const themeButtons = [...themeControl.querySelectorAll<HTMLButtonElement>('button')];
+		assert.deepEqual(themeButtons.map(button => button.getAttribute('aria-label')), ['System', 'Light', 'Dark']);
+		assert.deepEqual(themeButtons.map(button => button.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id')), ['desktop', 'sun', 'moon']);
+		assert.deepEqual(themeButtons.map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false']);
+		themeButtons[1]!.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(configuration.getValue('workbench.colorTheme'), 'ash-light');
+		assert.deepEqual(themeButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'true', 'false']);
+		themeButtons[2]!.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(configuration.getValue('workbench.colorTheme'), 'ash-dark');
+		assert.deepEqual(themeButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'false', 'true']);
+		await configuration.updateValue('workbench.colorTheme', 'ash-high-contrast-dark');
+		assert.deepEqual(themeButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'false', 'false']);
+		assert.ok(themeControl.classList.contains('ash-segmented-control-unselected'));
+		themeButtons[0]!.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(configuration.getValue('workbench.colorTheme'), 'system');
+		assert.deepEqual(themeButtons.map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false']);
+		await configuration.updateValue('workbench.colorTheme', undefined);
+		assert.deepEqual(themeButtons.map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false']);
+	}
+	{
+		const widthRow = window.document.querySelector<HTMLElement>('[data-settings-item-id="sessions.chat.width"]')!;
+		assert.ok(widthRow.classList.contains('ash-configuration-segmented-setting'));
+		const widthButtons = [...widthRow.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')];
+		assert.deepEqual(widthButtons.map(button => button.textContent), ['Narrow', 'Default', 'Wide', 'Fill']);
+		assert.deepEqual(widthButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false']);
+		widthButtons[2]!.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(configuration.getValue('sessions.chat.width'), 'wide');
+		assert.deepEqual(widthButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'false', 'true', 'false']);
+		widthButtons[3]!.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(configuration.getValue('sessions.chat.width'), 'fill');
+		await configuration.updateValue('sessions.chat.width', undefined);
+		assert.deepEqual(widthButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false']);
+	}
 	for (const [key, initialLabel, optionLabel, savedValue] of [
 		['sessions.interfaceFontFamily', 'Ash Sans', 'System font', 'system'],
 		['sessions.pageTitleFontFamily', 'Ash Serif', 'Follow interface font', 'interface'],

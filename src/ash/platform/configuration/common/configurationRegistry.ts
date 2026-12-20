@@ -51,6 +51,7 @@ export interface INumberConfigurationSettingSchema extends IConfigurationSetting
 
 export interface ISelectConfigurationSettingSchema<T extends string | boolean = string> extends IConfigurationSettingSchemaBase {
 	readonly valueType: 'select';
+	readonly control?: 'segmented';
 	readonly options: readonly { readonly value: T; readonly label: string; }[];
 }
 

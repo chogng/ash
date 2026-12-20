@@ -26,6 +26,9 @@
 	--ash-menu-divider-gap: var(--ash-spacing-size40);
 	--ash-sessions-soft-shadow: 0 2px 8px
 		color-mix(in srgb, var(--ash-sessions-inputShadow) 30%, transparent);
+	/* Dark themes light the top edge of raised surfaces; other themes leave it transparent. */
+	--ash-sessions-raised-highlight: inset 0 var(--ash-strokeThickness) 0
+		var(--ash-sessions-raisedHighlight, transparent);
 	--ash-menu-divider-inset: var(--ash-spacing-size160);
 	--ash-menu-trailing-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize-large);
@@ -452,7 +455,9 @@
 
 .ash-sessions-window .ash-context-view-hover:has(> .ash-hover-compact) {
 	border-radius: var(--ash-cornerRadius-medium);
-	box-shadow: 0 2px 8px var(--ash-hover-shadow);
+	box-shadow:
+		var(--ash-sessions-raised-highlight),
+		0 2px 8px var(--ash-hover-shadow);
 }
 
 .ash-sessions-window .ash-context-view-hover > .ash-hover-compact {
@@ -505,7 +510,8 @@
 .ash-sessions-window
 	.ash-context-view-default:has(> .ash-chat-context-details) {
 	border-radius: var(--ash-cornerRadius-xLarge);
-	box-shadow: var(--ash-sessions-soft-shadow);
+	box-shadow:
+		var(--ash-sessions-raised-highlight), var(--ash-sessions-soft-shadow);
 }
 
 .ash-workbench:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
@@ -583,6 +589,66 @@
 				color-mix(in srgb, var(--ash-widget-shadow) 89%, transparent),
 			0 2px 6px
 				color-mix(in srgb, var(--ash-widget-shadow) 55%, transparent);
+	}
+}
+
+.ash-workbench[data-color-scheme="dark"]
+	.ash-sessions-window
+	:is(
+		.ash-context-view-menu,
+		.ash-context-view > .ash-action-widget,
+		.ash-context-view-default:has(> .ash-select-box-list)
+	) {
+	border-color: var(--ash-widget-border);
+	box-shadow: var(
+		--ash-menu-contrast-shadow,
+		var(--ash-sessions-raised-highlight),
+		0 2px 8px -2px
+			color-mix(in srgb, var(--ash-widget-shadow) 70%, transparent),
+		0 16px 40px -10px var(--ash-widget-shadow)
+	);
+}
+
+.ash-workbench[data-color-scheme="dark"]
+	.ash-sessions-window
+	:is(.ash-quick-widget, .ash-quick-pick) {
+	box-shadow:
+		var(--ash-sessions-raised-highlight),
+		0 2px 8px -2px
+			color-mix(in srgb, var(--ash-widget-shadow) 70%, transparent),
+		0 16px 40px -10px var(--ash-widget-shadow);
+}
+
+@supports (backdrop-filter: blur(20px)) and
+	(background-color: color-mix(in srgb, currentColor 80%, transparent)) {
+	@media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+		:is(
+				.ash-frosted-glass.ash-sessions-window,
+				.ash-frosted-glass:not(
+						.ash-reduce-transparency,
+						.ash-high-contrast,
+						.hc-black,
+						.hc-light
+					)
+					.ash-sessions-window
+			):not(
+				.ash-reduce-transparency,
+				.ash-high-contrast,
+				.hc-black,
+				.hc-light
+			)
+			:is(
+				.ash-quick-widget,
+				.ash-quick-pick,
+				.ash-quick-pick-attached-results,
+				.ash-context-view-menu,
+				.ash-hover,
+				.ash-dialog,
+				.ash-notifications-center,
+				.ash-notification
+			) {
+			backdrop-filter: blur(20px) saturate(1.6);
+		}
 	}
 }
 
@@ -1073,6 +1139,14 @@
 }
 
 /* The directory permission prompt can open before the Sessions workbench exists. */
+.ash-sessions-window .ash-dialog,
+.ash-sessions-directory-permission-dialog {
+	box-shadow:
+		var(--ash-sessions-raised-highlight, inset 0 0 transparent),
+		0 12px 36px
+			var(--ash-dialog-style-dialog-shadow, var(--ash-dialog-shadow));
+}
+
 .ash-sessions-window .ash-dialog-form,
 .ash-sessions-directory-permission-dialog.ash-dialog-form {
 	--ash-dialog-form-padding: var(--ash-spacing-size200)
@@ -1097,7 +1171,7 @@
 
 :is(.hc-black, .hc-light)
 	:is(
-		:where(.ash-sessions-window) .ash-dialog-form,
+		:where(.ash-sessions-window) .ash-dialog,
 		.ash-sessions-directory-permission-dialog
 	) {
 	border-color: var(--ash-contrastBorder);

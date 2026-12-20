@@ -1,5 +1,6 @@
 import './segmentedControl.css';
 import { addDisposableListener, getWindow, h } from '../../dom.js';
+import { observeResize } from '../../observer.js';
 import { Disposable, toDisposable } from '../../../common/lifecycle.js';
 import type { Icon } from '../../../common/icon.js';
 import { getHoverDelegate, type IHoverDelegate } from '../hover/hoverDelegate.js';
@@ -16,15 +17,16 @@ export interface SegmentedControlItem<T extends string> {
 export interface SegmentedControlOptions<T extends string> {
 	readonly ariaLabel: string;
 	readonly items: readonly SegmentedControlItem<T>[];
-	readonly selectedId: T;
+	readonly selectedId: T | undefined;
 	readonly presentation?: 'label' | 'icon';
+	readonly sizing?: 'equal' | 'content';
 	readonly hoverDelegate?: IHoverDelegate;
 	/** Requests activation, including reactivation of the current item. Does not commit selection. */
 	readonly onActivate: (id: T) => void;
 }
 
 /**
- * A manually activated, single-selection toolbar with equal-width segments.
+ * A manually activated, single-selection toolbar with equal-width or content-sized segments.
  * The caller owns selection and commits it with setSelection after activation succeeds.
  * Arrow keys move focus independently; Enter and Space activate the focused button.
  */
@@ -32,23 +34,34 @@ export class SegmentedControl<T extends string> extends Disposable {
 	readonly domNode: HTMLDivElement;
 	private readonly buttons: readonly HTMLButtonElement[];
 	private readonly items: readonly SegmentedControlItem<T>[];
+	private readonly sizing: 'equal' | 'content';
+	private selectedIndex: number;
+	private enabled = true;
+	private busy = false;
+	private measured = false;
 
 	constructor(container: HTMLElement, options: SegmentedControlOptions<T>) {
 		const ids = new Set(options.items.map(item => item.id));
-		const selectedIndex = options.items.findIndex(item => item.id === options.selectedId);
+		const selectedIndex = options.selectedId === undefined
+			? -1
+			: options.items.findIndex(item => item.id === options.selectedId);
 		if (options.items.length < 2 || ids.size !== options.items.length) {
 			throw new TypeError('SegmentedControl requires at least two items with unique IDs');
 		}
-		if (selectedIndex < 0) throw new RangeError(`Selected segment is not available: ${options.selectedId}`);
+		if (options.selectedId !== undefined && selectedIndex < 0) throw new RangeError(`Selected segment is not available: ${options.selectedId}`);
 		const presentation = options.presentation ?? 'label';
+		const sizing = options.sizing ?? 'equal';
 		if (presentation === 'icon' && options.items.some(item => !item.icon)) {
 			throw new TypeError('Icon segments require an icon for every item');
 		}
 		super();
 		this.items = options.items;
+		this.sizing = sizing;
+		this.selectedIndex = selectedIndex;
 		const group = h(container.ownerDocument, 'div');
 		this.domNode = group;
 		group.className = `ash-segmented-control ash-segmented-control-${presentation}`;
+		if (sizing === 'content') group.classList.add('ash-segmented-control-content');
 		group.setAttribute('role', 'toolbar');
 		group.setAttribute('aria-label', options.ariaLabel);
 		group.setAttribute('aria-orientation', 'horizontal');
@@ -73,14 +86,18 @@ export class SegmentedControl<T extends string> extends Disposable {
 			}
 			this._register(hovers.setupDelayedHover(button, () => ({ content: button.getAttribute('aria-label') ?? item.label })));
 			this._register(addDisposableListener(button, 'click', () => {
-				if (!button.disabled) options.onActivate(item.id);
+				if (!button.disabled && !this.busy) options.onActivate(item.id);
 			}));
 			group.append(button);
 			return button;
 		});
-		this.applySelection(selectedIndex);
+		this.applySelection(false);
 		this._register(addDisposableListener(group, 'keydown', event => this.onKeyDown(event)));
 		container.append(group);
+		if (sizing === 'content') {
+			this._register(observeResize([group, ...this.buttons], () => this.syncContentIndicator(false)));
+			this.syncContentIndicator(false);
+		}
 	}
 
 	/** Relabel existing segments without moving focus or changing the selected item. */
@@ -93,25 +110,81 @@ export class SegmentedControl<T extends string> extends Disposable {
 			const text = button.querySelector('.ash-segmented-control-label');
 			if (text) text.textContent = label;
 		}
+		if (this.sizing === 'content') this.syncContentIndicator(false);
+	}
+
+	/** Enables or disables the control while preserving per-item disabled flags. */
+	setEnabled(enabled: boolean): void {
+		if (this.enabled === enabled) return;
+		this.enabled = enabled;
+		this.buttons.forEach((button, index) => {
+			button.disabled = !enabled || this.items[index]!.disabled === true;
+		});
+		this.applySelection(false);
+	}
+
+	/** Blocks activation during an in-flight save without flashing disabled styling or blurring focus. */
+	setBusy(busy: boolean): void {
+		if (this.busy === busy) return;
+		this.busy = busy;
+		if (busy) this.domNode.setAttribute('aria-busy', 'true');
+		else this.domNode.removeAttribute('aria-busy');
+	}
+
+	/** Focuses the active or first enabled segment. */
+	focus(): void {
+		const target = this.buttons.find(button => button.tabIndex === 0 && !button.disabled)
+			?? this.buttons.find(button => !button.disabled);
+		target?.focus();
 	}
 
 	/** Projects the owner's selection without requesting activation or moving focus. */
-	setSelection(id: T): void {
-		const index = this.items.findIndex(item => item.id === id);
-		if (index < 0) throw new RangeError(`Selected segment is not available: ${id}`);
-		this.applySelection(index);
+	setSelection(id: T | undefined): void {
+		const index = id === undefined ? -1 : this.items.findIndex(item => item.id === id);
+		if (id !== undefined && index < 0) throw new RangeError(`Selected segment is not available: ${id}`);
+		const previous = this.selectedIndex;
+		this.selectedIndex = index;
+		this.applySelection(this.measured && previous >= 0 && index >= 0 && previous !== index);
 	}
 
-	private applySelection(index: number): void {
-		const focusIndex = this.buttons[index]!.disabled ? this.buttons.findIndex(button => !button.disabled) : index;
+	private applySelection(animate: boolean): void {
+		const hasSelection = this.selectedIndex >= 0;
+		const focusIndex = hasSelection && !this.buttons[this.selectedIndex]!.disabled
+			? this.selectedIndex
+			: this.buttons.findIndex(button => !button.disabled);
 		this.buttons.forEach((button, i) => {
-			const selected = i === index;
+			const selected = hasSelection && i === this.selectedIndex;
 			button.classList.toggle('checked', selected);
 			button.setAttribute('aria-pressed', String(selected));
 			button.tabIndex = i === focusIndex ? 0 : -1;
 		});
-		// CSS uses segment count and index so resizing and RTL need no geometry observers.
-		this.domNode.style.setProperty('--ash-segmented-control-selected-index', String(index));
+		this.domNode.classList.toggle('ash-segmented-control-unselected', !hasSelection);
+		if (hasSelection) {
+			// Equal-width mode derives position from count and index; content mode measures the active button.
+			this.domNode.style.setProperty('--ash-segmented-control-selected-index', String(this.selectedIndex));
+		}
+		if (this.sizing === 'content') this.syncContentIndicator(animate);
+	}
+
+	private syncContentIndicator(animate: boolean): void {
+		if (this.selectedIndex < 0) {
+			this.domNode.classList.remove('ash-segmented-control-animated');
+			return;
+		}
+		const button = this.buttons[this.selectedIndex]!;
+		const groupRect = this.domNode.getBoundingClientRect();
+		const buttonRect = button.getBoundingClientRect();
+		if (groupRect.width <= 0 || buttonRect.width <= 0) {
+			this.measured = false;
+			this.domNode.classList.remove('ash-segmented-control-measured', 'ash-segmented-control-animated');
+			return;
+		}
+		const offset = buttonRect.left - groupRect.left - this.domNode.clientLeft;
+		this.domNode.classList.toggle('ash-segmented-control-animated', animate && this.measured);
+		this.domNode.style.setProperty('--ash-segmented-control-indicator-offset', `${offset}px`);
+		this.domNode.style.setProperty('--ash-segmented-control-indicator-width', `${buttonRect.width}px`);
+		this.measured = true;
+		this.domNode.classList.add('ash-segmented-control-measured');
 	}
 
 	private onKeyDown(event: KeyboardEvent): void {

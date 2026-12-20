@@ -442,7 +442,9 @@
     "zoom-out": "E11D",
     "sheet": "E1BC",
     "plugins": "E1BD",
-    "upload": "E1BE"
+    "upload": "E1BE",
+    "moon": "E1BF",
+    "sun": "E1C0"
   },
   "sources": {
     "16": {
@@ -841,6 +843,7 @@
       "mic": "71823c9f635f287e684966edfc6529af8def20645fab23bf2a842e8a645ec562",
       "minimize": "2695370df05e7f03db5339db30903ae6e9f09866e74f7df78e956f5941deeeff",
       "model": "23d25040ba11e3da6e796ea83bc1169d9f1749c77ed08d79de49b0e7915a4718",
+      "moon": "ccbafb16a0296ab3c6caef0f9f09b58fe86b45e1017230888a17449134249b53",
       "mosaic": "2ac8e40a00a25c535331876f591ca4d8d66634127259c9ad12a39d8c6a60feb2",
       "motion": "f85f3cd88134756bb838ddab94cfdbb7deaff8af189bfc37cef0bddf743fc25c",
       "mute": "178c3c9ed56e0d560db66dbc75ee40622513c74c68f6d98e7c1a1b92e0020c05",
@@ -906,6 +909,7 @@
       "square": "0e3aff25a7be133faea69ba211a897252dce18b371a55630724dc6c212a07d26",
       "stop-circle": "1d1d1274d4b916e9207d3a1ceb96def0e751fdae280ff2e61203763debb3530b",
       "strikethrough": "c3595b756cef54c723083d68f05a55b9e881879128bb8edb4d9cbbf3bbb8e57d",
+      "sun": "1967d35b46c78615c42efc43084bf93ae3b8c3840357f9bbb9ff69d9a636492b",
       "swarm": "48bb6dddb50ff71c9e787b053d3e22151d9f6bd94e39655245527c0acc7f6e9f",
       "symbol-color": "4c6b0867f799e8952bc108f52b93a6854ff0969e745e42e237c7850f532f508d",
       "symbol-method": "00afdc6db299fa17924f40f5b2605bd9a5a9054017affe0888b23663626437e2",

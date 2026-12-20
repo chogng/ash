@@ -644,6 +644,10 @@
 	max-width: 100%;
 }
 
+.ash-sessions-settings-page .ash-segmented-control-icon {
+	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
+}
+
 .ash-sessions-settings-page
 	:is(
 		.ash-select-box-field > .ash-select-box-button,
