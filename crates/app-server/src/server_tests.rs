@@ -5487,13 +5487,21 @@ fn updates_are_broadcast_to_other_subscribed_connections() {
             "params":{"sessionId":session_id,"afterSequence":3}
         }),
     );
-    assert_eq!(
-        session_subscription["result"]["threadProjections"][0]["thread"]["threadId"],
-        thread_id
+    // session/create already started a root. The additional thread can occur in either position.
+    let result = &session_subscription["result"];
+    assert!(
+        result["threadProjections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|projection| projection["thread"]["threadId"] == thread_id)
     );
-    assert_eq!(
-        session_subscription["result"]["agentTree"]["roots"][0]["threadId"],
-        thread_id
+    assert!(
+        result["agentTree"]["roots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|root| root["threadId"] == thread_id)
     );
     call(
         &server,
@@ -5521,20 +5529,32 @@ fn updates_are_broadcast_to_other_subscribed_connections() {
     );
     wait_for_latest_turn(&server, thread_id, TurnStatus::Completed);
 
-    let notifications = server.drain_notifications(&mut observer);
-    assert!(
-        notifications
-            .iter()
-            .any(|value| value.contains("\"method\":\"session/changed\""))
-    );
-    assert!(notifications.iter().any(|value| {
-        value.contains("\"method\":\"session/thread/update\"") && value.contains("\"agentMessage\"")
-    }));
-    assert!(notifications.iter().any(|value| {
-        value.contains("\"method\":\"session/thread/update\"")
-            && value.contains("\"itemDelta\"")
-            && value.contains("\"streamCursor\"")
-    }));
+    // A completed turn can be visible just before its final notification is published.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut changed = false;
+    let mut message = false;
+    let mut delta = false;
+    loop {
+        for payload in server.drain_notifications(&mut observer) {
+            let notification: serde_json::Value = serde_json::from_str(&payload).unwrap();
+            let params = &notification["params"];
+            changed |= notification["method"] == "session/changed";
+            if notification["method"] == "session/thread/update" && params["threadId"] == thread_id
+            {
+                let update = &params["update"];
+                message |= update["event"]["item"]["type"] == "agentMessage";
+                delta |= update["type"] == "itemDelta" && !params["streamCursor"].is_null();
+            }
+        }
+        if changed && message && delta {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "missing broadcast for {thread_id}: changed={changed}, message={message}, delta={delta}"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
 }
 
 #[test]
