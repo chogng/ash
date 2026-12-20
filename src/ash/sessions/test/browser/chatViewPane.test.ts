@@ -2,6 +2,8 @@ import { SEND_IN_BACKGROUND_COMMAND_ID } from '../../../workbench/contrib/sessio
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../services/workspace/browser/sessionFolderTrustRetryService.js';
 import { ISessionContext } from '../../services/sessions/browser/sessionContext.js';
+import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
+import { resolveChatContextAttachment, type ResolvedChatContext } from '../../../workbench/services/chat/common/chatContextService.js';
 import { AgentWindowModeContext } from '../../common/contextkeys.js';
 import { unavailableOperation } from '../../../platform/agentHost/browser/disconnectedAppServer.js';
 import { createDisconnectedLocalGitService } from '../../../platform/git/browser/appServerLocalGitService.js';
@@ -1378,6 +1380,61 @@ for (const surface of ['chat', 'cowork'] as const) test(`Sessions ${surface} rec
 	assert.equal(restored.text, captured.text);
 	assert.deepEqual(restored.contexts, captured.contexts);
 });
+
+for (const mode of ['chat', 'code'] as const) for (const gesture of ['drop', 'paste'] as const) {
+	test(`Sessions ${mode} grants read access only to native files and folders on ${gesture}`, async () => {
+		let sent: ResolvedChatContext[] = [];
+		using fixture = await sessionsInputFixture(async (_text, _skills, contexts) => {
+			sent = await Promise.all((contexts ?? []).map(resolveChatContextAttachment));
+		});
+		fixture.disposeInput();
+		IsSessionsWindowContext.bindTo(fixture.services.get(IContextKeyService)).set(true);
+		fixture.services.registerInstance(IFileService, {
+			hasProvider: () => true,
+			stat: async (uri: URI) => {
+				assert.equal(uri.path, '/workspace/other');
+				return { kind: FileKind.Directory };
+			},
+		} as unknown as IFileService);
+		fixture.services.registerSingleton(IChatAttachmentResolveService, () => fixture.services.createInstance(ChatAttachmentResolveService));
+		using owner = new DisposableStore();
+		using composer = mode === 'code' ? fixture.services.createInstance(SharedChatInputComposer, document.body, fixture.delegate, fixture.model, undefined) : undefined;
+		using input = composer?.input ?? fixture.services.createInstance(ReplyChatInputFactory).createSessionInput(document.body, fixture.delegate, fixture.model, owner);
+		input.render(fixture.model.inputState);
+		input.appendToDraft('Review ');
+		const files = ['empty.txt', 'folder.png', 'data.bin'].map(name => {
+			const file = new browserEnvironment.window.File([], name);
+			Object.defineProperty(file, 'path', { value: '/outside/' + name });
+			return file;
+		});
+		const items = [{ kind: 'string' }, ...files.map(file => ({ kind: 'file', webkitGetAsEntry: () => ({ isDirectory: file.name === 'folder.png' }) }))];
+		const transfer = {
+			types: ['Files', 'text/uri-list'], files, items,
+			getData: (type: string) => type === 'text/uri-list' ? 'file:///outside/empty.txt\r\nfile:///outside/folder.png\r\nfile:///workspace/other' : '',
+		};
+		const event = new browserEnvironment.window.Event(gesture, { bubbles: true, cancelable: true });
+		Object.defineProperty(event, gesture === 'paste' ? 'clipboardData' : 'dataTransfer', { value: transfer });
+		input.composerForm.dispatchEvent(event);
+		assert.equal(event.defaultPrevented, true);
+		items.length = 0;
+		files.length = 0;
+		const draft = (await input.captureDraft())!.draft;
+		const model = input.inputEditor!.getModel()!;
+		model.undo();
+		assert.equal(model.getValue(), 'Review ');
+		assert.equal(input.attachmentModel.size, 0);
+		model.redo();
+		assert.deepEqual((await input.captureDraft())!.draft, draft);
+		await input.acceptInput();
+		const expected = [
+			{ kind: 'file', uri: 'file:///outside/empty.txt' },
+			{ kind: 'directory', uri: 'file:///outside/folder.png' },
+			{ kind: 'file', uri: 'file:///outside/data.bin' },
+		];
+		assert.deepEqual(sent.map(item => item.localAttachment), gesture === 'drop' ? [undefined, ...expected] : expected);
+		assert.deepEqual(sent.slice(-3).map(item => item.content), ['File: file:///outside/empty.txt', 'Directory: file:///outside/folder.png', 'File: file:///outside/data.bin']);
+	});
+}
 
 test('Only active bundled providers may contribute a Chat workbench for their own built-in skill', async () => {
 	const { workbenchSpec } = await import('../../contrib/chat/browser/pluginWorkbenches.js');

@@ -276,12 +276,26 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 	}
 }
 
-/** Captures browser/native files for both file selection and drag-and-drop admission. */
+export type ChatFileSource = File | { readonly directory: URI };
+
+/** Read directory metadata while the paste or drop event still owns the transfer. */
+export function getChatTransferFiles(transfer: DataTransfer): readonly ChatFileSource[] {
+	const items = [...transfer.items ?? []].filter(item => item.kind === 'file');
+	return [...transfer.files].map((file, index) => {
+		if (items[index]?.webkitGetAsEntry?.()?.isDirectory) {
+			const path = getPathForFile(file);
+			if (path) return { directory: URI.file(path) };
+		}
+		return file;
+	});
+}
+
+/** Prepares a picker, paste or drop as one ordered batch. */
 export async function createChatFileAttachments(
-	files: readonly File[],
+	files: readonly ChatFileSource[],
 	signal: AbortSignal,
 	supportsImages: () => boolean,
-	attachments: Pick<IChatAttachmentResolveService, 'resolveImageAttachContext' | 'resolveFileReference'>,
+	attachments: Pick<IChatAttachmentResolveService, 'resolveImageAttachContext' | 'resolveFileReference' | 'resolveResourceAttachContext'>,
 	onPreparingImage?: (file: File, mimeType: string) => void,
 ): Promise<readonly ChatContextAttachment[]> {
 	const batch = new AbortController();
@@ -289,6 +303,9 @@ export async function createChatFileAttachments(
 	try {
 		const prepared = await Promise.all(files.map(async file => {
 			if (signal.aborted) throw new CancellationError();
+			if ('directory' in file) {
+				return markLocalAttachment(await attachments.resolveResourceAttachContext(file.directory, true, signal));
+			}
 			const path = getPathForFile(file);
 			const source = path ? { resource: URI.file(path) } : {};
 			// Native file transfers can omit MIME or supply only a generic binary type.

@@ -236,12 +236,19 @@ for (const [mode, locale] of [['code', 'en'], ['code', 'zh-CN'], ['chat', 'en']]
 		const file = testInfo.outputPath('saved.txt');
 		const folder = testInfo.outputPath('external-folder');
 		const child = join(folder, 'nested', 'child.txt');
+		const transferredFile = testInfo.outputPath('transfer.txt');
+		const transferredFolder = testInfo.outputPath('transfer.png');
+		const transferredChild = join(transferredFolder, 'inside.txt');
+		const transferMarker = 'transferred_file_only_read_by_tool';
+		const transferChildMarker = 'transferred_child_only_read_by_tool';
 		const fileMarker = 'external_file_read_only_by_tool';
 		const childMarker = 'external_child_read_only_by_tool';
 		const calls = target.kind === 'electron' ? [
 			{ name: 'read_file', args: { path: pathToFileURL(file).href, offset: null, limit: null } },
 			{ name: 'glob', args: { path: pathToFileURL(folder).href, pattern: '**/*.txt' } },
 			{ name: 'read_file', args: { path: child, offset: null, limit: null } },
+			{ name: 'read_file', args: { path: transferredFile, offset: null, limit: null } },
+			{ name: 'read_file', args: { path: transferredChild, offset: null, limit: null } },
 		] : [];
 		const server = createServer(async (request, response) => {
 			if (request.method === 'GET') {
@@ -337,6 +344,37 @@ for (const [mode, locale] of [['code', 'en'], ['code', 'zh-CN'], ['chat', 'en']]
 					await application.evaluate(({ dialog }, saved) => { dialog.showOpenDialog = saved; }, original);
 					await original.dispose();
 				}
+
+				await mkdir(transferredFolder);
+				await writeFile(transferredFile, transferMarker);
+				await writeFile(transferredChild, transferChildMarker);
+				const editor = new Editor(active());
+				await editor.waitForEditorFocus();
+				const references = active().locator('.ash-chat-code-reference');
+				const drop = mode === 'chat' ? transferredFolder : transferredFile;
+				const paste = mode === 'chat' ? transferredFile : transferredFolder;
+				const bounds = (await editor.element.boundingBox())!;
+				const session = await page.context().newCDPSession(page);
+				try {
+					for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+						await session.send('Input.dispatchDragEvent', {
+							type, x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2,
+							data: { items: [], files: [drop], dragOperationsMask: 1 },
+						});
+					}
+				} finally {
+					await session.detach();
+				}
+				await expect(references).toHaveText(['saved.txt', 'external-folder', basename(drop)]);
+				const savedClipboard = await application.evaluateHandle(({ clipboard }) => clipboard.read());
+				try {
+					await application.evaluate(({ clipboard, ClipboardItem }, uri) => clipboard.write([new ClipboardItem({ 'text/uri-list': uri })]), pathToFileURL(paste).href);
+					await editor.input.press('ControlOrMeta+v');
+					await expect(references).toHaveText(['saved.txt', 'external-folder', basename(drop), basename(paste)]);
+				} finally {
+					await application.evaluate(({ clipboard }, saved) => saved.length ? clipboard.write(saved) : clipboard.clear(), savedClipboard);
+					await savedClipboard.dispose();
+				}
 			}
 			const marker = 'sessions_attachment_snapshot_20261012';
 			// Submit in the paste task, before FileReader can finish. This exercises the
@@ -361,6 +399,11 @@ for (const [mode, locale] of [['code', 'en'], ['code', 'zh-CN'], ['chat', 'en']]
 			const expected = [{ name: 'pasted-source.txt', content: marker }];
 			if (target.kind === 'electron') {
 				const uri = pathToFileURL(file).href;
+				const transferred = [
+					{ name: 'transfer.txt', content: 'File: ' + pathToFileURL(transferredFile).href },
+					{ name: 'transfer.png', content: 'Directory: ' + pathToFileURL(transferredFolder).href },
+				];
+				expected.unshift(...(mode === 'chat' ? transferred.reverse() : transferred));
 				expected.unshift({ name: 'saved.txt', content: 'File: ' + uri }, { name: 'external-folder', content: 'Directory: ' + pathToFileURL(folder).href });
 				expect(JSON.stringify(requests[0])).toContain(uri);
 				expect(JSON.stringify(requests[0])).toContain(pathToFileURL(folder).href);
@@ -371,6 +414,10 @@ for (const [mode, locale] of [['code', 'en'], ['code', 'zh-CN'], ['chat', 'en']]
 				expect(JSON.stringify(requests[2])).toContain('child.txt');
 				expect(JSON.stringify(requests[2])).not.toContain(childMarker);
 				expect(JSON.stringify(requests[3])).toContain(childMarker);
+				expect(JSON.stringify(requests[0])).not.toContain(transferMarker);
+				expect(JSON.stringify(requests[0])).not.toContain(transferChildMarker);
+				expect(JSON.stringify(requests[4])).toContain(transferMarker);
+				expect(JSON.stringify(requests[5])).toContain(transferChildMarker);
 			}
 			expect(accepted.turns.flatMap(turn => turn.items).filter(item => item.type === 'userContext').map(item => ({ name: item.name, content: item.content }))).toEqual(expected);
 			expect(requests.some(request => JSON.stringify(request).includes(marker))).toBe(true);

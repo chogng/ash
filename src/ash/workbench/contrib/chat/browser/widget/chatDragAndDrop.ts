@@ -10,24 +10,25 @@ import { Schemas } from '../../../../../base/common/network.js';
 import { isDefined } from '../../../../../base/common/types.js';
 import { CancellationError, isCancellationError } from '../../../../../base/common/errors.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { CodeDataTransfers, extractChatReferenceDropData, getPathForFile, LocalSelectionTransfer } from '../../../../../platform/dnd/browser/dnd.js';
 import { FileKind, IFileService } from '../../../../../platform/files/common/files.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { extractSelection } from '../../../../../platform/opener/common/opener.js';
 import { DraggedEditorIdentifier } from '../../../../browser/parts/editor/editorTabDragAndDrop.js';
+import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import type { IResourceEditorInput } from '../../../../common/editor.js';
 import type { ChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { createChatReferenceVariableEntry, markLocalAttachment } from '../../common/attachments/chatVariableEntries.js';
-import { IChatAttachmentResolveService } from '../attachments/chatAttachmentResolveService.js';
+import { getChatTransferFiles, IChatAttachmentResolveService, type ChatFileSource } from '../attachments/chatAttachmentResolveService.js';
 import type { IChatInputPart } from './input/chatInputPart.js';
 import type { ChatInputState } from './input/chatInput.js';
 import { resolveChatReferenceDrop } from './chatReferenceDrop.js';
 
 interface ResourceDrop {
-	readonly files: readonly File[];
+	readonly files: readonly ChatFileSource[];
 	readonly resources: readonly URI[];
-	readonly nativeResources: ReadonlyMap<string, FileKind | undefined>;
 }
 
 type ChatDrop = ResourceDrop | { readonly editors: readonly IResourceEditorInput[]; };
@@ -38,7 +39,8 @@ export class ChatDragAndDrop extends Disposable {
 		private readonly target: IChatInputPart,
 		private readonly supportsImages: () => boolean,
 		private readonly getConversation: () => ChatInputState['conversation'],
-		private readonly prepareFiles: (files: readonly File[], signal: AbortSignal) => Promise<readonly ChatContextAttachment[]>,
+		private readonly prepareFiles: (files: readonly ChatFileSource[], signal: AbortSignal) => Promise<readonly ChatContextAttachment[]>,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IChatUserImageAttachmentService private readonly userImages: IChatUserImageAttachmentService,
 		@IFileService private readonly files: IFileService,
 		@IChatAttachmentResolveService private readonly resolver: IChatAttachmentResolveService,
@@ -103,7 +105,7 @@ export class ChatDragAndDrop extends Disposable {
 			let drop: ChatDrop;
 			try {
 				// Native transfer values are readable only during this event, before any await.
-				drop = editors.length ? { editors: editors.map(editor => editor.input) } : readResourceDrop(event.dataTransfer);
+				drop = editors.length ? { editors: editors.map(editor => editor.input) } : readResourceDrop(event.dataTransfer, !!this.contextKeys.getValue(IsSessionsWindowContext.key));
 			} catch (error) {
 				event.preventDefault();
 				event.stopPropagation();
@@ -125,7 +127,7 @@ export class ChatDragAndDrop extends Disposable {
 	private async resolveDrop(drop: ChatDrop, signal: AbortSignal): Promise<readonly ChatContextAttachment[]> {
 		if ('editors' in drop) {
 			const attachments = await Promise.all(drop.editors.map(editor => this.resolver.resolveEditorAttachContext(editor, signal)));
-			return attachments.filter(isDefined);
+			return attachments.filter(isDefined).map(markLocalAttachment);
 		}
 		return this.resolveResourceDrop(drop, signal);
 	}
@@ -162,15 +164,12 @@ export class ChatDragAndDrop extends Disposable {
 				if (signal.aborted) throw new CancellationError();
 				const uri = extractSelection(resource).uri;
 				const hasProvider = this.files.hasProvider(uri);
-				const key = extUri.getComparisonKey(resource);
-				const kind = drop.nativeResources.get(key) ?? (hasProvider ? (await this.files.stat(uri)).kind : undefined);
-				const directory = kind === FileKind.Directory;
+				const directory = hasProvider && (await this.files.stat(uri)).kind === FileKind.Directory;
 				if (hasProvider && !directory && /^image\/(png|jpeg|gif|webp)$/u.test(getMediaMime(uri.path) ?? '') && !this.supportsImages()) {
 					throw new Error(localize('chat.image.unsupported', 'The selected model does not support images'));
 				}
 				if (signal.aborted) throw new CancellationError();
-				const attachment = await this.resolver.resolveResourceAttachContext(resource, directory, signal);
-				return drop.nativeResources.has(key) ? markLocalAttachment(attachment) : attachment;
+				return this.resolver.resolveResourceAttachContext(resource, directory, signal);
 			})),
 			this.prepareFiles(drop.files, signal),
 		]);
@@ -198,7 +197,7 @@ function hasResourceTransfer(event: DragEvent): boolean {
 	return [DataTransfers.FILES, DataTransfers.RESOURCES, Mimes.uriList].some(type => containsDragType(event, type));
 }
 
-function readResourceDrop(transfer: DataTransfer): ResourceDrop {
+function readResourceDrop(transfer: DataTransfer, preferNativeFiles: boolean): ResourceDrop {
 	const encoded = transfer.getData(DataTransfers.RESOURCES);
 	const uriList = transfer.getData(Mimes.uriList);
 	const invalid = () => new Error(localize('chat.attach.invalidDrop', 'The dropped resources are invalid.'));
@@ -210,8 +209,7 @@ function readResourceDrop(transfer: DataTransfer): ResourceDrop {
 		if (!Array.isArray(data) || !data.every(value => typeof value === 'string')) throw invalid();
 		values = data;
 	} else values = uriList.split(/\r?\n/u).map(value => value.trim()).filter(value => value && !value.startsWith('#'));
-	const native = [...transfer.files];
-	if (values.length + native.length > 1000) throw invalid();
+	if (values.length + transfer.files.length > 1000) throw invalid();
 	const resources = new Map<string, URI>();
 	for (const value of values) {
 		let resource: URI;
@@ -223,22 +221,17 @@ function readResourceDrop(transfer: DataTransfer): ResourceDrop {
 		resources.set(extUri.getComparisonKey(resource), resource);
 	}
 	const aliases = new Set([...resources.values()].map(resource => extUri.getComparisonKey(extractSelection(resource).uri)));
-	const nativeResources = new Map<string, FileKind | undefined>();
-	const items = [...transfer.items].filter(item => item.kind === 'file');
-	const files = native.filter((file, index) => {
+	const files = getChatTransferFiles(transfer).filter(file => {
+		if ('directory' in file) {
+			resources.delete(extUri.getComparisonKey(file.directory));
+			return true;
+		}
 		const path = getPathForFile(file);
 		if (!path) return true;
-		const resource = URI.file(path);
-		const key = extUri.getComparisonKey(resource);
-		// A native drop can identify an external folder before the workspace can stat it.
-		const entry = items[index]?.webkitGetAsEntry?.();
-		const kind = entry?.isDirectory ? FileKind.Directory : entry?.isFile ? FileKind.File : undefined;
-		nativeResources.set(key, kind);
-		if (kind === FileKind.Directory) {
-			resources.set(key, resource);
-			return false;
-		}
+		const key = extUri.getComparisonKey(URI.file(path));
+		// Keep ranges as editor snapshots. A matching plain URI must not force a workspace read.
+		if (preferNativeFiles && resources.delete(key)) return true;
 		return !aliases.has(key);
 	});
-	return { files, resources: [...resources.values()], nativeResources };
+	return { files, resources: [...resources.values()] };
 }

@@ -101,7 +101,7 @@ import { ChatAttachmentModel } from '../../attachments/chatAttachmentModel.js';
 import { ChatDynamicVariableModel } from '../../attachments/chatDynamicVariables.js';
 import { projectChatDraftReferences } from '../../../common/attachments/chatInlineAttachments.js';
 import { ChatWidgetPasteTarget } from '../../attachments/chatWidgetPasteTarget.js';
-import { createChatFileAttachments, IChatAttachmentResolveService } from '../../attachments/chatAttachmentResolveService.js';
+import { createChatFileAttachments, getChatTransferFiles, IChatAttachmentResolveService, type ChatFileSource } from '../../attachments/chatAttachmentResolveService.js';
 import { CopyPasteController } from '../../../../../../editor/contrib/dropOrPasteInto/browser/copyPasteController.js';
 import { SuggestController } from '../../../../../../editor/contrib/suggest/browser/suggestController.js';
 import type { ModelReasoningEffort } from '../../../../../services/chat/common/modelCatalog.js';
@@ -842,19 +842,19 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.inputChanges.fire();
 		}));
 		this._register(addDisposableListener(this.inputContainer, 'paste', event => {
-			const files = [...(event.clipboardData?.files ?? [])];
-			if (files.length === 0) return;
+			const transfer = event.clipboardData;
+			if (!transfer?.files.length) return;
 			stopEvent(event);
 			const before = this.attachmentModel.attachments;
 			const signal = this.inputLifecycle.signal;
-			void this.attachFiles(files, signal).then(() => {
+			void this.attachFiles(transfer, signal).then(() => {
 				if (!signal.aborted && !this.isDisposed) {
 					this.userImages.didAttachImages({ inputUri: this.inputUri, attachmentIds: getAddedImageIds(before, this.attachmentModel.attachments), gesture: 'paste' });
 				}
 			});
 		}, true));
 		this._register(instantiationService.createInstance(ChatDragAndDrop, this, () => this.supportsImages(), () => this.state.conversation,
-			(files: readonly File[], signal: AbortSignal) => this.prepareFiles(files, signal)))
+			(files: readonly ChatFileSource[], signal: AbortSignal) => this.prepareFiles(files, signal)))
 			.addOverlay(this.inputContainer, this.inputContainer, delegate.draft ? () => this.state.draft?.canAttachFiles === true : undefined);
 		if (!surface.attachmentToolbar) {
 			// The regular composer places input menu actions alongside its model and execution controls.
@@ -1223,20 +1223,23 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 
 	/** Reports preparation failures once. Pending submissions still observe the original rejection. */
-	async attachFiles(files: readonly File[], signal?: AbortSignal): Promise<void> {
-		if (this.isDisposed || !this.visible || files.length === 0) return;
+	async attachFiles(source: readonly File[] | DataTransfer, signal?: AbortSignal): Promise<void> {
+		if (this.isDisposed || !this.visible) return;
 		try {
-			await this.addFiles(files, signal);
+			await this.addFiles(source, signal);
 		} catch (error) {
 			if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(localize('chat.attach.failed', 'Could not attach files: {0}', String(error)));
 		}
 	}
 
-	private async addFiles(files: readonly File[], signal?: AbortSignal): Promise<void> {
+	private async addFiles(source: readonly File[] | DataTransfer, signal?: AbortSignal): Promise<void> {
 		if (this.delegate.draft) {
-			if (this.state.draft?.canAttachFiles && !signal?.aborted) await this.delegate.draft.attachFiles(files);
+			const files = 'files' in source ? [...source.files] : source;
+			if (files.length && this.state.draft?.canAttachFiles && !signal?.aborted) await this.delegate.draft.attachFiles(files);
 			return;
 		}
+		const files = 'files' in source ? getChatTransferFiles(source) : source;
+		if (!files.length) return;
 		await this.acquireContext(draftSignal => this.prepareFiles(files, draftSignal), signal);
 		if (!this.isDisposed && this.visible && !signal?.aborted) announceStatus(localize('chat.context.filesAdded', 'Added {0} attachments', files.length));
 	}
@@ -1273,7 +1276,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		};
 	}
 
-	private async prepareFiles(files: readonly File[], signal: AbortSignal): Promise<readonly ChatContextAttachment[]> {
+	private async prepareFiles(files: readonly ChatFileSource[], signal: AbortSignal): Promise<readonly ChatContextAttachment[]> {
 		using previews = new DisposableStore();
 		using cancelPreviews = addDisposableListener(signal, 'abort', () => previews.dispose());
 		return await createChatFileAttachments(files, signal, () => this.supportsImages(), this.attachmentResolver, (file, mimeType) => {

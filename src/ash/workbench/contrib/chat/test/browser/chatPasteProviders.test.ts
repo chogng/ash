@@ -38,6 +38,7 @@ test('Agent Window uploads reference empty and binary files by path and read onl
 		const files = [file('', 'empty.txt'), file(new Uint8Array([255, 0]), 'data.bin'), file(new Uint8Array([1]), 'photo.png', 'image/png')];
 		for (const item of files) Object.defineProperty(item, 'path', { value: '/outside/' + item.name });
 		const attachments = await createChatFileAttachments(files, new AbortController().signal, () => true, {
+			resolveResourceAttachContext: resolver.resolveResourceAttachContext.bind(resolver),
 			resolveFileReference: resource => resolver.resolveFileReference(resource),
 			resolveImageAttachContext: async ([image]) => {
 				assert.deepEqual([...image!.data], [1]);
@@ -123,6 +124,7 @@ for (const change of ['model', 'cancellation'] as const) {
 		const controller = new AbortController();
 		let supportsImages = true;
 		const preparing = createChatFileAttachments([file('Captured text'), file(new Uint8Array([1]), 'capture.PNG', '')], controller.signal, () => supportsImages, {
+			resolveResourceAttachContext: resolver.resolveResourceAttachContext.bind(resolver),
 			resolveFileReference: () => undefined,
 			resolveImageAttachContext: async (images, signal) => {
 				assert.equal(images[0]!.mimeType, 'image/png');
@@ -156,6 +158,7 @@ test('A model change while the last text file is reading rejects an already deco
 		if (imageDecoded) void imageChecked.complete();
 		return supportsImages;
 	}, {
+		resolveResourceAttachContext: resolver.resolveResourceAttachContext.bind(resolver),
 		resolveFileReference: () => undefined,
 		resolveImageAttachContext: async () => {
 			imageDecoded = true;
