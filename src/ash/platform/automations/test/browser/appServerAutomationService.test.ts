@@ -73,7 +73,7 @@ test('Automation results read only the recorded Turn in a continued conversation
 	} finally { service.dispose(); }
 });
 
-test('Scheduled effort reaches the host only when supported and stays optional for older tasks', async () => {
+test('Task descriptions are saved directly while reasoning effort requires host support', async () => {
 	const writes: unknown[] = [];
 	const client = {
 		capabilities: { contracts: {} as Record<string, { version: number; }> },
@@ -82,7 +82,7 @@ test('Scheduled effort reaches the host only when supported and stays optional f
 	};
 	using service = new AppServerAutomationService(client as unknown as AppServerProtocolClient);
 	const plan = {
-		title: 'Review', prompt: 'Review changes', directory: '/workspace', session: { type: 'new' as const },
+		title: 'Review', description: 'Weekly summary', prompt: 'Review changes', directory: '/workspace', session: { type: 'new' as const },
 		model: { provider: 'fixture', model: 'review' }, schedule: { type: 'once' as const, at: 1 },
 	};
 	await service.save('review', 0, plan, 'enabled');

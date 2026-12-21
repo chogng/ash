@@ -25,7 +25,8 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import { conversationMenuActions } from '../../../../browser/agentSessionsModel.js';
 import { IChatWorkspaceListModel } from '../../../chat/browser/chatListModel.js';
 import type { SessionsCatalogRow } from '../../../sessions/browser/views/sessionsCatalogList.js';
-import { sessionListProjectActions, startRowRename } from '../../../sessions/browser/views/sessionsListActions.js';
+import { startRowRename } from '../../../../browser/parts/titlebar/inlineRenameInput.js';
+import { sessionListProjectActions } from '../../../sessions/browser/views/sessionsListActions.js';
 import { IProjectDialogService } from '../projectDialogService.js';
 
 interface RecentItem extends IDisposable {

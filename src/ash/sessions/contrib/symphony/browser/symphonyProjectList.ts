@@ -1,3 +1,4 @@
+import { IMenuService } from '../../../../platform/actions/common/actions.js';
 import type { ContextMenuAnchor, IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -40,11 +41,12 @@ export class SymphonyProjectList extends ProjectCatalog {
 	constructor(
 		parent: HTMLElement, focusBoard: () => void,
 		@ISymphonyService symphony: ISymphonyService,
+		@IMenuService menuService: IMenuService,
 		@IContextMenuService menus: IContextMenuService,
 		@IContextKeyService context: IContextKeyService,
 		@ICommandService commands: ICommandService,
 	) {
-		super(parent, menus, {
+		super(parent, menus, menuService, context, {
 			emptyDescription: localize('symphony.welcomeDescription', 'Create a project to add issues or pull them from GitHub.'),
 			create: () => commands.executeCommand(SymphonyProjectCommands.create),
 			sortOrder: () => symphony.sidebarPreferences.get().sortOrder,

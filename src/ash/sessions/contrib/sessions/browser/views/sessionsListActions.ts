@@ -1,63 +1,12 @@
 import type { ISessionListOrganization, ISessionProjectOrganization } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
-import { getActiveElement } from '../../../../../base/browser/dom.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
-import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
-import type { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
-import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { menuDeleteKey } from '../../../../browser/menus.js';
-import { renderInlineRenameInput, showInlineRenameInput } from '../../../../browser/parts/titlebar/inlineRenameInput.js';
 import { getProjectMenuHelp } from '../../../projects/browser/projectsActions.js';
 import type { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { newProjectLabel } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import type { CatalogProjectCreator } from './sessionsCatalogList.js';
-
-export function startRowRename(row: HTMLElement, store: DisposableStore, notifications: INotificationService, options: {
-	readonly name: string;
-	readonly label?: string;
-	readonly rename: (title: string) => Promise<void>;
-	readonly validate?: (title: string) => string | undefined;
-	readonly finish: (restoreFocus: boolean) => void;
-}): HTMLInputElement {
-	const { name, rename, finish, validate = (title: string): string | undefined => title && Array.from(title).length <= 256
-		? undefined : localize('sessions.titlebar.invalidName', 'Enter a name with 1 to 256 characters.') } = options;
-	let saving = false;
-	const save = async (): Promise<void> => {
-		if (saving) return;
-		const title = input.value.trim();
-		const error = validate(title);
-		if (error) {
-			input.setCustomValidity(error);
-			input.setAttribute('aria-invalid', 'true');
-			input.reportValidity();
-			return;
-		}
-		if (title === name) {
-			finish(true);
-			return;
-		}
-		saving = input.readOnly = true;
-		try {
-			await rename(title);
-			finish(getActiveElement(input.ownerDocument) === input);
-		} catch (error) {
-			if (!store.isDisposed) {
-				saving = input.readOnly = false;
-				notifications.error(toErrorMessage(error));
-				if (getActiveElement(input.ownerDocument) !== input) finish(false);
-			}
-		}
-	};
-	const input = renderInlineRenameInput(row, {
-		label: options.label ?? localize('sessions.titlebar.sessionName', 'Session name'),
-		onAccept: () => { void save(); },
-		onCancel: () => { if (!saving) finish(true); },
-		onBlur: () => { if (!saving) finish(false); },
-	}, store);
-	showInlineRenameInput(input, name);
-	return input;
-}
 
 export function getSessionsListNavigationHelp(): string {
 	return localize({ bundle: 'ash.sessions', key: 'sessions.list.navigationHelp' }, 'Press Home in the sidebar to reach New Chat in Chat or New Session in Code. Press Enter or Space to start a draft. Press Down Arrow to move into the list. The shortcut to start a draft is {0}.', '<keybinding:sessions.newSession>');

@@ -36,6 +36,7 @@ export class AutomationDialog extends Disposable {
 	private readonly form: HTMLFormElement;
 	private readonly dialog: Dialog;
 	private readonly name: HTMLInputElement;
+	private readonly description: HTMLInputElement;
 	private readonly prompt: HTMLTextAreaElement;
 	private readonly directory?: HTMLInputElement;
 	private providerId: string;
@@ -44,6 +45,7 @@ export class AutomationDialog extends Disposable {
 	private model: ModelRef | undefined;
 	private initialModel: ModelRef | undefined;
 	private reasoningEffort: ModelReasoningEffort | undefined;
+	private modelPicker?: ModelPickerWidget;
 	private readonly project?: SelectBox;
 	private readonly schedule: SelectBox;
 	private readonly selectors: SelectBox[] = [];
@@ -77,6 +79,8 @@ export class AutomationDialog extends Disposable {
 		this.form.dataset.automationKind = chat ? 'chat' : 'code';
 		this.name = this.input(this.form, localize('automations.title', 'Title'));
 		this.name.maxLength = 200;
+		this.description = this.input(this.form, localize('automations.description', 'Description'), false);
+		this.description.maxLength = 1000;
 		const composer = h(document, 'div', { className: 'ash-automation-composer' });
 		this.form.append(composer);
 		this.prompt = h(document, 'textarea', { className: 'ash-sessions-text-field' });
@@ -124,7 +128,7 @@ export class AutomationDialog extends Disposable {
 		this.reasoningEffort = initial?.target?.reasoningEffort;
 		if (this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID || !options.existing && providers.some(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID)) {
 			this.initialModel = this.model = initial?.target?.model;
-			this.renderModelPicker(toolbar, instantiation, primary.models, !initial?.target);
+			this.renderModelPicker(toolbar, instantiation, primary.models, !initial?.target?.model);
 		}
 		const timing = h(document, 'div', { className: 'ash-automation-timing' });
 		const section = h(document, 'div', { className: 'ash-automation-schedule' });
@@ -210,6 +214,7 @@ export class AutomationDialog extends Disposable {
 		this.time = this._register(new SchedulePicker(timing, 'time', localize('automations.time', 'Time')));
 		this.time.value = '09:00';
 		this.name.value = initial?.name ?? '';
+		this.description.value = initial?.description ?? '';
 		this.prompt.value = initial?.prompt ?? '';
 		const schedule = initial?.schedule;
 		const range = schedule && 'range' in schedule ? schedule.range : undefined;
@@ -292,6 +297,11 @@ export class AutomationDialog extends Disposable {
 			}
 		}
 		if (!this.form.reportValidity()) return;
+		if (this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID && !this.model) {
+			if (!this.message.textContent) this.message.textContent = localize('automations.chooseModel', 'Select a model.');
+			this.modelPicker?.focus();
+			return;
+		}
 		this.dialog.formBusy = true;
 		try {
 			const result = this.read();
@@ -358,6 +368,7 @@ export class AutomationDialog extends Disposable {
 			: this.conversation.value === 'new' ? { type: 'new' } : JSON.parse(this.conversation.value!);
 		const value = {
 			name: this.name.value.trim(),
+			description: this.description.value.trim() || undefined,
 			prompt: this.prompt.value.trim(),
 			enabled: (this.options.existing ?? this.options.initialValues)?.enabled ?? true,
 			schedule: this.readSchedule(),
@@ -392,8 +403,8 @@ export class AutomationDialog extends Disposable {
 		return h(document, 'div', { className: 'ash-automation-text-field' }, label, control);
 	}
 
-	private input(parent: HTMLElement, label: string): HTMLInputElement {
-		const input = h(parent.ownerDocument, 'input', { className: 'ash-sessions-text-field', attributes: { 'aria-label': label, 'aria-required': 'true' } });
+	private input(parent: HTMLElement, label: string, required = true): HTMLInputElement {
+		const input = h(parent.ownerDocument, 'input', { className: 'ash-sessions-text-field', attributes: { 'aria-label': label, 'aria-required': String(required) } });
 		parent.append(this.textField(label, input));
 		return input;
 	}
@@ -406,30 +417,45 @@ export class AutomationDialog extends Disposable {
 
 	private renderModelPicker(toolbar: HTMLElement, instantiation: IInstantiationService, models: ILanguageModelsService, useDefaults: boolean): void {
 		const changed = this._register(new Emitter<void>());
+		const chooseModelError = localize('automations.chooseModel', 'Select a model.');
 		let catalog: readonly ModelCatalogEntry[] = [];
+		let defaultVisible: readonly ModelCatalogEntry[] = [];
 		let preferred: (() => ModelRef | undefined) | undefined;
+		const fallbackModel = (): ModelRef | undefined => {
+			for (const candidate of [preferred?.(), models.getDefaultNewChatModel(defaultVisible)]) {
+				const entry = findModelForChatInput(catalog, candidate);
+				if (entry && isTaskModel(entry)) return entry.model;
+			}
+			for (const list of [defaultVisible, catalog]) {
+				for (const item of list) {
+					const entry = findModelForChatInput(catalog, item.model);
+					if (entry && isTaskModel(entry)) return entry.model;
+				}
+			}
+			return undefined;
+		};
 		const applyDefault = () => {
 			if (!preferred) return;
-			const entry = findModelForChatInput(catalog, preferred());
-			this.initialModel = this.model = entry && isTaskModel(entry) ? entry.model : undefined;
+			this.initialModel = this.model = fallbackModel();
+			if (this.model && this.message.textContent === chooseModelError) this.message.textContent = '';
 			changed.fire();
 		};
 		if (this.directory) this._register(addDisposableListener(this.directory, 'input', applyDefault));
 		if (this.conversation) this._register(this.conversation.onDidSelect(applyDefault));
 		if (this.provider) this._register(this.provider.onDidSelect(applyDefault));
 		const select = (model: ModelRef | undefined, effort: ModelReasoningEffort | undefined) => {
+			if (!model) return;
 			preferred = undefined;
 			useDefaults = false;
 			this.model = model;
 			this.reasoningEffort = effort;
+			if (this.message.textContent === chooseModelError) this.message.textContent = '';
 			changed.fire();
-			if (!model && !catalog.some(isTaskModel)) this.prompt.focus();
 		};
-		const picker = this._register(instantiation.createInstance(ModelPickerWidget, {
+		const picker = this.modelPicker = this._register(instantiation.createInstance(ModelPickerWidget, {
 			menuOnly: true,
-			noModelLabel: localize('automations.noModel', 'None'),
 			onDidChangePresentation: changed.event,
-			canSelectModel: () => !!this.model || catalog.some(isTaskModel),
+			canSelectModel: () => catalog.some(isTaskModel),
 			getModels: () => catalog.filter(isTaskModel),
 			getSelectedModel: () => this.model,
 			getSelectedModelEntry: () => findModelForChatInput(catalog, this.model),
@@ -449,7 +475,8 @@ export class AutomationDialog extends Disposable {
 				if (this.isDisposed || revision !== current) return;
 				catalog = items;
 				if (this.message.textContent === loadError) this.message.textContent = '';
-				if (visible && items.length) {
+				if (visible && items.some(isTaskModel)) {
+					defaultVisible = visible;
 					preferred = this.newConversationModel(instantiation, models, visible);
 					useDefaults = false;
 					applyDefault();

@@ -1,4 +1,6 @@
-import { observableValue, type IObservable } from '../../../../base/common/observable.js';
+import type { IAction } from '../../../../base/common/actions.js';
+import type { Icon } from '../../../../base/common/icon.js';
+import { derived, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { getLxiconDefinition } from '../../../../base/common/lxiconsUtil.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import type { Event } from '../../../../base/common/event.js';
@@ -34,7 +36,24 @@ export interface ISessionsListNotice {
 	dismiss(): void;
 }
 
+/** A destination in Recents that owns its navigation and actions independently of a session. */
+export interface ISessionsListRecentItem {
+	readonly id: string;
+	readonly title: string;
+	readonly description: string;
+	readonly sidebarIcon: Icon;
+	readonly createdAt: number;
+	readonly updatedAt: number;
+	readonly selected: boolean;
+	open(): void;
+	getActions(): IAction[];
+}
+
+type SessionsListRecentSource = IObservable<readonly ISessionsListRecentItem[]>;
+
 export interface ISessionsListModelService {
+	readonly recentItems: SessionsListRecentSource;
+	registerRecentItems(items: SessionsListRecentSource): IDisposable;
 	readonly notices: IObservable<readonly ISessionsListNotice[]>;
 	showNotice(notice: ISessionsListNotice): IDisposable;
 	readonly onDidChange: Event<void>;
@@ -86,6 +105,14 @@ const catalogRowIconPrefix = 'sessions.chat.icon:';
 
 /** Owns profile-local list filters, pins, and manual row order. */
 export class SessionsListModelService implements ISessionsListModelService {
+	private readonly recentSources = observableValue<readonly SessionsListRecentSource[]>(this, []);
+	readonly recentItems = derived(reader => this.recentSources.read(reader).flatMap(items => items.read(reader)));
+
+	registerRecentItems(items: SessionsListRecentSource): IDisposable {
+		this.recentSources.set([...this.recentSources.get(), items]);
+		return toDisposable(() => this.recentSources.set(this.recentSources.get().filter(source => source !== items)));
+	}
+
 	readonly onDidChange: Event<void>;
 	private readonly activeNotices = observableValue<readonly ISessionsListNotice[]>(this, []);
 	readonly notices = this.activeNotices;

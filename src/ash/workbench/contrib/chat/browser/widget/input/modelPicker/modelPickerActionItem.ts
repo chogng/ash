@@ -35,7 +35,7 @@ export interface IModelPickerDelegate {
 export interface IModelMenuDelegate extends Omit<IModelPickerDelegate, 'menuOnly' | 'chatModelSlider' | 'getModelsError' | 'openSettings'> {
 	readonly menuOnly: true;
 	readonly chatModelSlider?: false;
-	readonly noModelLabel: string;
+	readonly noModelLabel?: string;
 	selectModel(model: ModelRef | undefined): Promise<void>;
 }
 

@@ -1,0 +1,57 @@
+.ash-titlebar-breadcrumbs {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	color: var(--ash-description-foreground);
+}
+
+.ash-titlebar-breadcrumbs > .ash-button {
+	height: var(--ash-toolbar-actionSize);
+	min-width: 0;
+	padding-block: 0;
+	color: inherit;
+}
+
+.ash-titlebar-breadcrumbs > .ash-button:is(:hover, :focus-visible) {
+	color: var(--ash-foreground);
+}
+
+.ash-titlebar-breadcrumbs > :is(.ash-button:first-child, .ash-toolbar) {
+	flex: none;
+}
+
+.ash-titlebar-breadcrumbs
+	> :is(.ash-action-widget-dropdown, .ash-icon-chevron-right-compact) {
+	box-sizing: border-box;
+	flex: none;
+	width: var(--ash-toolbar-actionSize);
+	height: var(--ash-toolbar-actionSize);
+	padding: 0;
+}
+
+.ash-titlebar-breadcrumbs
+	.ash-button.icon-only
+	.ash-icon-chevron-right-compact {
+	width: 1em;
+	height: 1em;
+}
+
+.ash-titlebar-breadcrumbs > .ash-icon-chevron-right-compact,
+.ash-titlebar-breadcrumbs
+	.ash-button.icon-only
+	.ash-icon-label-icon
+	> .ash-icon-chevron-right-compact {
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
+.ash-titlebar-breadcrumbs > [hidden] {
+	display: none;
+}
+
+.ash-titlebar-breadcrumbs > .ash-inline-rename-input {
+	font-size: inherit;
+}
+
+.ash-titlebar-breadcrumb-picker > .ash-action-widget-status {
+	padding: 0 var(--ash-spacing-size160) var(--ash-spacing-size120);
+}

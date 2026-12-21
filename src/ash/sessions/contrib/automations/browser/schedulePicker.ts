@@ -34,9 +34,9 @@ export class SchedulePicker extends Disposable {
 		}));
 		const field = box.element;
 		field.classList.add('ash-automation-date-time');
+		field.dataset.schedulePicker = type;
 		const input = this.input = box.inputElement;
 		if (placeholder) {
-			input.size = type === 'date' ? 13 : 20;
 			this._register(box.onDidChange(() => this.validateDate()));
 		}
 		if (type !== 'date') input.setAttribute('aria-required', 'true');

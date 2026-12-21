@@ -54,6 +54,7 @@ export interface AutomationDefinition {
 	readonly reasoningEffort?: ModelReasoningEffort;
 	readonly projectId?: string;
 	readonly title: string;
+	readonly description?: string;
 	readonly prompt: string;
 	readonly directory: string;
 	readonly session: AutomationSession;

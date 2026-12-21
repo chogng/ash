@@ -278,6 +278,8 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 		contents.on('zoom-changed', onZoom);
 		const onNavigation = (_event: unknown, url: string, inPlace: boolean, mainFrame: boolean): void => {
 			if (!mainFrame || inPlace) return;
+			// The native buttons outlive the document that owned the dialog backdrop.
+			this.controls.setDimmed(false);
 			this.rendererGone = false;
 			this.errorPrompt?.abort();
 			this.errorPrompt = undefined;

@@ -102,6 +102,10 @@ pub enum AutomationSession {
 #[serde(rename_all = "camelCase")]
 pub struct AutomationDefinition {
     pub title: String,
+    /// Displayed below the task title and excluded from the execution prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
     pub prompt: String,
     /// Explicit local execution directory for Code, empty for a profile-host Chat.
     pub directory: String,

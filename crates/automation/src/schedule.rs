@@ -20,6 +20,13 @@ pub fn validate_definition(definition: &AutomationDefinition) -> Result<(), Auto
             "reasoning effort requires an explicit model".into(),
         ));
     }
+    if let Some(description) = &definition.description
+        && (description.contains('\0') || description.chars().count() > 1_000)
+    {
+        return Err(AutomationError::Invalid(
+            "description contains a null character or exceeds 1000 characters".into(),
+        ));
+    }
     for (label, value, max) in [
         ("title", definition.title.as_str(), 200),
         ("prompt", definition.prompt.as_str(), 100_000),

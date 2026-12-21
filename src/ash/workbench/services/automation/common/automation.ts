@@ -23,6 +23,7 @@ export interface IAutomationDescriptor {
 	readonly kind?: 'pullRequestFollowUp';
 	readonly id: string;
 	readonly name: string;
+	readonly description?: string;
 	readonly prompt: string;
 	readonly target: AutomationTarget;
 	readonly schedule: IAutomationSchedule;
@@ -39,7 +40,7 @@ export interface IAutomationRun {
 	readonly providerId: string;
 	readonly revision: number;
 	/** Immutable inputs captured by the host when this run was created. */
-	readonly definition: { readonly name: string; readonly prompt: string; readonly target: AutomationTarget; readonly schedule: IAutomationSchedule; };
+	readonly definition: Pick<IAutomationDescriptor, 'name' | 'description' | 'prompt' | 'target' | 'schedule'>;
 	readonly status: 'pending' | 'running' | 'needsInput' | 'stopping' | 'completed' | 'failed' | 'stopped' | 'skipped';
 	readonly scheduledAt: number;
 	readonly startedAt: number | null;

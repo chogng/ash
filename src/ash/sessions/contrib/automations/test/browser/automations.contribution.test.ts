@@ -1,6 +1,7 @@
+import '../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';
 import { IProjectsViewService } from '../../../projects/browser/projectsViewService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
-import { IMenuService } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, isMenuItem, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
 import { codeConversationWorkspaceKey } from '../../../../common/codeConversationDefaults.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
@@ -49,6 +50,8 @@ import { StorageScope, StorageTarget } from '../../../../../platform/storage/com
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { SCHEDULED_CUSTOM_VIEW_ID } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 import '../../../sessions/browser/sessions.contribution.js';
+import { AutomationSessionsListingContribution } from '../../../sessions/browser/automationSessionsListing.js';
+import { IChatService } from '../../../../../workbench/services/chat/common/chatService.js';
 import { AutomationsCardsWidget, AutomationsCustomViewContribution } from '../../../sessions/browser/views/automationsView.js';
 import { registerAutomationsAccessibility } from '../../../sessions/browser/views/automationsAccessibility.js';
 import { automationPlanStatus } from '../../../sessions/browser/views/automationCataloguePresentation.js';
@@ -482,6 +485,7 @@ test('Catalogue and history ordering changes retain card identity and keyboard f
 		value.services.registerInstance(IAutomationRunner, value.services.createInstance(AutomationRunner));
 		value.services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 		const storage = value.resources.add(new BrowserStorageService({ ownerWindow: browserEnvironment.window as unknown as Window, workspaceId: 'automation-card-order', flushInterval: 0 }));
+		value.services.registerInstance(ICustomViewService, value.resources.add(new CustomViewService(undefined, new NullLoggerService(), storage)));
 		value.services.registerInstance(IStorageService, storage);
 		value.services.registerInstance(ISessionsListModelService, value.services.createInstance(SessionsListModelService));
 		value.services.registerInstance(ISessionsManagementService, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
@@ -608,6 +612,7 @@ test('Scheduled shows both modes together and opens each result in its owning mo
 		} as unknown as IChatSessionNavigationService);
 		value.services.registerInstance(ISessionsManagementService, { sessions: [], onDidChange: Event.None } as unknown as ISessionsManagementService);
 		value.services.registerInstance(IStorageService, value.resources.add(new BrowserStorageService({ ownerWindow: browserEnvironment.window as unknown as Window, workspaceId: 'scheduled-scopes', flushInterval: 0 })));
+		value.services.registerInstance(ICustomViewService, value.resources.add(new CustomViewService(undefined, new NullLoggerService(), value.services.get(IStorageService))));
 		value.services.registerInstance(ISessionsListModelService, value.services.createInstance(SessionsListModelService));
 		value.services.registerInstance(IChatWidgetService, { onDidChangeWidgets: Event.None, getAllWidgets: () => [] } as unknown as IChatWidgetService);
 		value.services.registerInstance(ISessionProviderScopeService, { onDidChangeScopes: Event.None, getScopes: () => [] } as unknown as ISessionProviderScopeService);
@@ -669,6 +674,60 @@ test('Run cancellation after admission stops the host run once; disposing the fr
 		host.store.dispose();
 		await observing;
 		assert.deepEqual(host.stops, ['run']);
+	} finally { value.resources.dispose(); }
+});
+
+test('Reloading the Scheduled view module keeps a single breadcrumb action', async () => {
+	const actions = () => MenusRegistry.getMenuItems(Menus.TitleBarCenterLeft).filter(isMenuItem).map(item => item.command.id);
+	assert.deepEqual(actions(), ['sessions.titlebar.breadcrumbs']);
+	await import(new URL('../../../sessions/browser/views/automationsView.js?reload', import.meta.url).href);
+	assert.deepEqual(actions(), ['sessions.titlebar.breadcrumbs']);
+});
+
+test('Recents tracks each enabled plan by provider before any run and preserves its identity across edits', async () => {
+	const value = fixture();
+	try {
+		const contexts = value.resources.add(new ContextKeyService());
+		contexts.setContext('sessions.agentWindowMode', 'chat');
+		value.services.registerInstance(IContextKeyService, contexts);
+		const dom = new JSDOM('', { url: 'https://scheduled-recents.test' });
+		value.resources.add(toDisposable(() => dom.window.close()));
+		const storage = value.resources.add(new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'scheduled-recents', flushInterval: 0 }));
+		const views = value.resources.add(new CustomViewService(undefined, new NullLoggerService(), storage));
+		const list = new SessionsListModelService(storage);
+		value.services.registerInstance(ICustomViewService, views);
+		value.services.registerInstance(ISessionsListModelService, list);
+		value.services.registerInstance(IAutomationDialogService, { showAutomationDialog: async () => undefined });
+		value.services.registerInstance(IChatService, { onDidSubmitRequest: Event.None } as unknown as IChatService);
+		value.services.registerInstance(ISessionsManagementService, { sessions: [] } as unknown as ISessionsManagementService);
+		const first = value.host('one');
+		const second = value.host('two');
+		value.resources.add(value.services.createInstance(AutomationsCustomViewContribution));
+		const listing = value.resources.add(value.services.createInstance(AutomationSessionsListingContribution));
+		await value.facade.refresh();
+
+		const entries = () => list.recentItems.get();
+		const task = value.facade.automations.get().find(plan => plan.name === 'two')!;
+		const entry = entries().find(row => row.title === 'two')!;
+		assert.equal(new Set(entries().map(row => row.id)).size, 2);
+		entry.open();
+		assert.equal(views.activeCustomView.get()?.id, SCHEDULED_CUSTOM_VIEW_ID);
+		assert.equal(contexts.getValue('sessions.scheduledTaskSelected'), true);
+		await value.facade.updateAutomation(task.id, { name: 'one' });
+		assert.deepEqual(entries().map(row => row.title), ['one', 'one']);
+		assert.deepEqual(entries().filter(row => row.selected).map(row => row.id), [entry.id]);
+		await value.facade.updateAutomation(task.id, { enabled: false });
+		assert.equal(contexts.getValue('sessions.scheduledTaskSelected'), false);
+		assert.equal(entries().length, 1);
+		assert.notEqual(entries()[0]!.id, entry.id);
+		await value.facade.updateAutomation(task.id, { enabled: true });
+		first.registration.dispose();
+		assert.deepEqual(entries().map(row => row.id), [entry.id]);
+		assert.deepEqual(first.requests, []);
+		assert.deepEqual(second.requests, []);
+		assert.deepEqual(value.facade.runs.get(), []);
+		listing.dispose();
+		assert.deepEqual(entries(), []);
 	} finally { value.resources.dispose(); }
 });
 
@@ -880,9 +939,13 @@ suite('automations browser component', () => {
 			expect(createBounds!.left - cancelBounds!.right).toBeCloseTo(8);
 			expect(createBounds!.top).toBeCloseTo(cancelBounds!.top);
 			await expect(name).toBeFocused();
+			const description = dialog.getByLabel(zh ? '描述' : 'Description', { exact: true });
 			const instructions = dialog.getByLabel(zh ? '指令' : 'Instructions', { exact: true });
 			const fill = await instructions.evaluate(element => getComputedStyle(element).backgroundColor);
 			await expect(instructions).toHaveCSS('border-radius', '8px');
+			await page.keyboard.press('Tab');
+			await expect(description).toBeFocused();
+			await description.fill('  Weekly change summary  ');
 			await page.keyboard.press('Tab');
 			await expect(instructions).toBeFocused();
 			await expect(instructions).toHaveCSS('outline-style', 'solid');
@@ -906,11 +969,15 @@ suite('automations browser component', () => {
 			await dialog.screenshot({ path: browserTests.info.outputPath('automation-dialog.png') });
 			await dialog.getByRole('button', { name: zh ? '创建' : 'Create', exact: true }).press('Enter');
 			await expect(dialog).toHaveCount(0);
-			expect(await page.evaluate(() => window.ashAutomations.saved[0]?.directory)).toBe('/captured');
+			expect(await page.evaluate(() => window.ashAutomations.saved[0])).toMatchObject({
+				directory: '/captured', description: 'Weekly change summary', prompt: 'Review changes',
+			});
 			await expect(page.getByRole('button', { name: 'Keyboard review', exact: true })).toBeVisible();
 			await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'Keyboard review');
 			const content = await page.evaluate(() => window.ashAutomations.help());
 			expect(content.help).toContain('Tab');
+			expect(content.help).toContain(zh ? '重命名' : 'Rename');
+			expect(content.view).toContain('Weekly change summary\nReview changes');
 			expect(content.view).toContain(zh ? '需要输入' : 'Needs input');
 			await page.locator('.ash-automation-history').getByRole('button', { name: zh ? '停止运行' : 'Stop run', exact: true }).press('Enter');
 			const card = page.getByRole('article', { name: 'Scheduled review' });
@@ -979,9 +1046,9 @@ suite('automations browser component', () => {
 
 		await page.goto('/automations.html?locale=zh-CN&theme=dark');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.getByRole('button', { name: 'Scheduled review', exact: true }).press('Enter');
-		const edit = page.getByRole('button', { name: '编辑定时任务', exact: true });
-		await edit.press('Enter');
+		const more = page.getByRole('article', { name: 'Scheduled review' }).getByRole('button', { name: '更多操作' });
+		await more.press('Enter');
+		await page.getByRole('menuitem', { name: '编辑', exact: true }).press('Enter');
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('标题', { exact: true }).fill('Unsaved edit');
 		await page.evaluate(() => window.ashAutomations.rejectSave());
@@ -994,8 +1061,39 @@ suite('automations browser component', () => {
 		await page.keyboard.press('Escape');
 		await page.getByRole('button', { name: '放弃更改', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
-		await expect(edit).toBeFocused();
+		await expect(more).toBeFocused();
 		expect(await page.evaluate(() => window.ashAutomations.saved)).toEqual([]);
+	});
+
+	test('A task description survives rename and can be cleared without changing the instructions', async () => {
+		const { page } = browserTests;
+		await page.goto('/automations.html?catalogue=1&chat=1');
+		const card = page.getByRole('article', { name: 'Daily briefing', exact: true });
+		await card.getByRole('button', { name: 'Daily briefing', exact: true }).click();
+		const trail = page.getByRole('navigation', { name: 'Scheduled', exact: true });
+		await trail.getByRole('button', { name: 'More Actions' }).click();
+		await page.getByRole('menuitem', { name: 'Rename' }).click();
+		const input = trail.getByRole('textbox', { name: 'Title' });
+		await input.fill('Team briefing');
+		await input.press('Enter');
+		const details = page.getByRole('region', { name: 'Scheduled task details' });
+		await expect(details.getByRole('heading', { name: 'Team briefing' })).toBeVisible();
+		await expect(details.getByText('A morning overview of the team’s priorities.')).toBeVisible();
+		await trail.getByRole('button', { name: 'Scheduled', exact: true }).click();
+		const renamed = page.getByRole('article', { name: 'Team briefing' });
+		await renamed.getByRole('button', { name: 'More Actions' }).click();
+		await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+		const dialog = page.getByRole('dialog');
+		const description = dialog.getByLabel('Description', { exact: true });
+		await expect(description).toHaveValue('A morning overview of the team’s priorities.');
+		await dialog.screenshot({ path: browserTests.info.outputPath('scheduled-edit-description.png') });
+		await description.fill('   ');
+		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		await renamed.getByRole('button', { name: 'Team briefing', exact: true }).click();
+		await expect(details.locator('.ash-automation-description')).toBeHidden();
+		await expect(details.getByText('Summarize project activity, flag blockers, and suggest the next priorities.')).toBeVisible();
+		expect(await page.evaluate(() => window.ashAutomations.saved[1])).not.toHaveProperty('description');
 	});
 
 	test('Automations retains saved cards but disables mutations when its host disconnects', async function () {
@@ -1322,6 +1420,148 @@ suite('automations browser component', () => {
 		await expect(page.getByRole('article')).toHaveCount(1);
 	});
 
+	test('Scheduled breadcrumbs keep a short title separate from the toolbar menu', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/automations.html?title=1');
+		const card = page.getByRole('article');
+		const cardMore = card.getByRole('button', { name: 'More Actions' });
+		await cardMore.hover();
+		const hover = await cardMore.evaluate(button => getComputedStyle(button).backgroundColor);
+		await card.getByRole('button', { name: '1', exact: true }).hover();
+		await page.mouse.down();
+		await page.evaluate(() => window.ashAutomations.refresh());
+		await page.mouse.up();
+		const trail = page.locator('.ash-sessions-titlebar-center-left').getByRole('navigation', { name: 'Scheduled', exact: true });
+		const separator = trail.locator('[data-ash-icon-id="chevron-right-compact"]');
+		await expect(separator).toHaveCSS('font-size', '12px');
+		await expect(separator).toHaveCSS('width', '28px');
+		await expect(separator).toHaveCSS('height', '28px');
+		const current = trail.locator('[aria-current="page"]');
+		const more = trail.getByRole('button', { name: 'More Actions', exact: true });
+		await more.hover();
+		await expect(page.getByRole('tooltip')).toHaveText('More Actions');
+		await page.screenshot({ path: info.outputPath('scheduled-title-more.png'), clip: { x: 0, y: 0, width: 510, height: 120 } });
+		const title = (await current.boundingBox())!;
+		const button = (await more.boundingBox())!;
+		expect(button.width).toBe(28);
+		expect(button.height).toBe(28);
+		expect(title.width).toBeGreaterThanOrEqual(24);
+		expect(title.y).toBeCloseTo(button.y);
+		expect(title.height).toBe(button.height);
+		expect(title.x + title.width).toBeCloseTo(button.x);
+		await expect(more).toHaveCSS('background-color', hover);
+		await expect(more.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
+		await more.click();
+		await page.mouse.move(0, 0);
+		await expect(more).toHaveAttribute('aria-expanded', 'true');
+		await expect(more).toHaveCSS('background-color', hover);
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+	});
+
+	test('Scheduled breadcrumbs truncate a long title without moving the root or hiding More', async () => {
+		const { page } = browserTests;
+		const title = '每周项目进度汇总'.repeat(8);
+		await page.goto(`/automations.html?locale=zh-CN&theme=hcDark&title=${encodeURIComponent(title)}`);
+		await page.getByRole('article').getByRole('button', { name: title, exact: true }).press('Enter');
+		const trail = page.getByRole('navigation', { name: '定时任务', exact: true });
+		const root = trail.getByRole('button', { name: '定时任务', exact: true });
+		const current = trail.locator('[aria-current="page"]');
+		const more = trail.getByRole('button', { name: '更多操作' });
+		await expect(current).toHaveText(title);
+		const left = (await root.boundingBox())!.x;
+		await page.setViewportSize({ width: 360, height: 720 });
+		await expect(more).toBeInViewport({ ratio: 1 });
+		expect((await root.boundingBox())!.x).toBe(left);
+		expect(await current.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+		await current.hover();
+		await expect(page.getByRole('tooltip')).toHaveText(title + '\n双击重命名');
+		await root.press('End');
+		await expect(more).toBeFocused();
+		await more.press('Home');
+		await expect(root).toBeFocused();
+	});
+
+	test('Scheduled breadcrumb menu follows the selected task and returns to the list after deletion', async function () {
+		const { page } = browserTests;
+		await page.goto('/automations.html?locale=zh-CN');
+		await page.getByRole('button', { name: 'Scheduled review', exact: true }).click();
+		const trail = page.getByRole('navigation', { name: '定时任务', exact: true });
+		const root = trail.getByRole('button', { name: '定时任务', exact: true });
+		const more = trail.getByRole('button', { name: '更多操作', exact: true });
+		await expect(more).toHaveCSS('width', '28px');
+		await expect(more).toHaveCSS('height', '28px');
+		await root.press('ArrowRight');
+		await expect(more).toBeFocused();
+		await more.press('ArrowLeft');
+		await expect(root).toBeFocused();
+		await more.press('Enter');
+		await expect(page.getByRole('menuitem')).toHaveText(['重命名', '删除']);
+		await expect(page.getByRole('menuitem').locator('.ash-icon')).toHaveCount(0);
+		const remove = page.getByRole('menuitem', { name: '删除' });
+		await expect(remove).toBeDisabled();
+		await page.getByRole('menuitem', { name: '重命名' }).press('Enter');
+		const input = trail.getByRole('textbox', { name: '标题' });
+		await expect(input).toBeFocused();
+		await expect(input).toHaveValue('Scheduled review');
+		for (const invalid of ['   ', '报'.repeat(67)]) {
+			await input.fill(invalid);
+			await input.press('Enter');
+			await expect(input).toHaveAttribute('aria-invalid', 'true');
+			await expect(input).toHaveJSProperty('validationMessage', '请输入标题，长度不能超过 200 字节。');
+		}
+		await input.press('Escape');
+		await expect(more).toBeFocused();
+		const current = trail.locator('[aria-current="page"]');
+		await expect(current).toHaveText('Scheduled review');
+		await current.dblclick();
+		await input.fill('  Weekly review  ');
+		await input.press('Enter');
+		await expect(current).toHaveText('Weekly review');
+		await expect(page.getByRole('heading', { name: 'Weekly review' })).toBeVisible();
+		expect(await page.evaluate(() => window.ashAutomations.saved[0])).toMatchObject({ title: 'Weekly review', prompt: 'Review changes' });
+		await expect(more).toBeFocused();
+		await page.evaluate(() => window.ashAutomations.finish());
+		await more.click();
+		await expect(remove).toBeEnabled();
+		await remove.click();
+		await expect(trail).toHaveCount(0);
+		await expect(page.getByRole('heading', { name: '创建第一个定时任务' })).toBeVisible();
+	});
+
+	test('Scheduled task details place history beside instructions and keep Run now next to the switch', async function () {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 800, height: 720 });
+		await page.goto('/automations.html?catalogue=1&chat=1');
+		await page.getByRole('button', { name: 'Daily briefing', exact: true }).click();
+		const details = page.getByRole('region', { name: 'Scheduled task details' });
+		const title = (await details.getByRole('heading', { name: 'Daily briefing' }).boundingBox())!;
+		const description = (await details.getByText('A morning overview of the team’s priorities.').boundingBox())!;
+		expect(description.x).toBeCloseTo(title.x);
+		expect(description.y).toBeGreaterThan(title.y + title.height);
+		const run = details.getByRole('button', { name: 'Run now' });
+		await expect(run).toHaveClass(/ash-button-primary/);
+		const button = (await run.boundingBox())!;
+		const toggle = (await details.locator('.ash-switch').boundingBox())!;
+		expect(button.x + button.width).toBeLessThan(toggle.x);
+		expect(button.y + button.height / 2).toBeCloseTo(toggle.y + toggle.height / 2, 0);
+		const history = details.getByRole('heading', { name: 'Run history' });
+		const instructions = details.getByRole('heading', { name: 'Instructions' });
+		const left = (await history.boundingBox())!;
+		expect(left.y).toBeGreaterThan(description.y + description.height);
+		const right = (await instructions.boundingBox())!;
+		expect(left.x + left.width).toBeLessThan(right.x);
+		expect(left.y).toBeCloseTo(right.y);
+		await expect(details.getByText('Repeats', { exact: true })).toBeVisible();
+		await expect(details.getByText('Task type', { exact: true })).toHaveCount(0);
+		await expect(details.getByText('Next run', { exact: true })).toHaveCount(0);
+		await expect(details.getByText('Run on', { exact: true })).toHaveCount(0);
+		await page.screenshot({ path: browserTests.info.outputPath('scheduled-task-columns.png') });
+		await page.setViewportSize({ width: 360, height: 740 });
+		expect((await instructions.boundingBox())!.y).toBeGreaterThan((await history.boundingBox())!.y);
+		expect(await details.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+	});
+
 	test('Scheduled task details preserve the executed version and keep results inside the independent page', async function () {
 		const { page } = browserTests;
 
@@ -1333,13 +1573,27 @@ suite('automations browser component', () => {
 		await title.press('Enter');
 		const details = page.getByRole('region', { name: '定时任务详情' });
 		await expect(details).toContainText('Updated instructions');
-		await expect(details.locator('dd').nth(2)).toHaveText('2');
+		await expect(details.locator('.ash-automation-card-actions button')).toHaveCount(1);
+		await expect(details).not.toContainText('任务版本');
+		await expect(details).not.toContainText('关闭窗口后');
+		const trail = page.getByRole('navigation', { name: '定时任务', exact: true });
+		await expect(trail.locator('[aria-current]')).toHaveText('Updated review');
+		await expect(page.locator('.ash-catalog-header')).toBeHidden();
+		const schedule = details.getByRole('switch', { name: '按计划运行' });
+		await expect(schedule).toBeChecked();
+		await schedule.press('Space');
+		await expect(schedule).not.toBeChecked();
+		await expect(schedule).toBeEnabled();
+		await schedule.press('Space');
+		await expect(schedule).toBeChecked();
+		await expect(schedule).toBeEnabled();
 		await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automation-task-details.png') });
 		await details.locator('.ash-automation-detail-history button').press('Enter');
+		await expect(trail.getByRole('button', { name: '更多操作' })).toHaveCount(0);
 		await expect(details.getByRole('heading', { name: 'Scheduled review', exact: true })).toBeFocused();
 		await expect(details).toContainText('Review changes');
 		await expect(details).not.toContainText('Updated instructions');
-		await expect(details.locator('dd').nth(2)).toHaveText('1');
+		await expect(details.locator('dt', { hasText: '任务版本' }).locator('+ dd')).toHaveText('1');
 		await expect(details.locator('.ash-automation-result')).toContainText('Added regression coverage');
 		await expect(details.getByRole('list')).toContainText('src/scheduler.test.ts · +24 −0');
 		expect(await page.evaluate(() => window.ashAutomations.opened)).toEqual([]);
@@ -1349,9 +1603,17 @@ suite('automations browser component', () => {
 		expect(await page.locator('.ash-custom-view-page').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 		await details.locator('.ash-automation-result').scrollIntoViewIfNeeded();
 		await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automation-run-narrow.png') });
-		await details.getByRole('button', { name: '返回定时任务详情', exact: true }).press('Enter');
-		await details.getByRole('button', { name: '返回定时任务列表', exact: true }).press('Enter');
+		await trail.getByRole('button', { name: 'Updated review' }).press('Enter');
+		await expect(trail.getByRole('button', { name: '更多操作' })).toBeVisible();
+		await expect(schedule).toBeVisible();
+		await trail.getByRole('button', { name: '定时任务', exact: true }).press('Enter');
+		await expect(page.locator('.ash-catalog-header')).toBeVisible();
+		await expect(trail).toHaveCount(0);
 		await expect(title).toBeFocused();
+		await title.press('Enter');
+		await page.evaluate(() => window.ashAutomations.refresh());
+		await expect(trail).toHaveCount(1);
+		await expect(trail.locator('[aria-current]')).toHaveText('Updated review');
 	});
 
 	test('Create with Ash hides the side pane and opens a separate unsent task draft', async function () {
@@ -1412,6 +1674,14 @@ suite('automations browser component', () => {
 		const once = dialog.getByLabel('Date and time', { exact: true });
 		await expect(once).toHaveAttribute('placeholder', 'MM/DD/YYYY HH:mm');
 		await once.locator('..').screenshot({ path: browserTests.info.outputPath('schedule-once.png') });
+		const onceSlack = await once.evaluate((node: HTMLInputElement) => {
+			const style = getComputedStyle(node);
+			const context = document.createElement('canvas').getContext('2d')!;
+			context.font = style.font;
+			return node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - context.measureText(node.placeholder).width;
+		});
+		expect(onceSlack).toBeGreaterThanOrEqual(0);
+		expect(onceSlack).toBeLessThanOrEqual(20);
 		await once.fill('12/31/2032 23:59');
 		await once.press('Space');
 		await page.keyboard.press('ArrowRight');
@@ -1438,12 +1708,13 @@ suite('automations browser component', () => {
 			await dates.first().hover();
 			for (const input of await dates.all()) {
 				await expect(input).toHaveAttribute('placeholder', hint);
-				expect(await input.evaluate((node: HTMLInputElement) => {
+				expect(await input.evaluate((node: HTMLInputElement, isEnglish: boolean) => {
 					const style = getComputedStyle(node);
 					const context = document.createElement('canvas').getContext('2d')!;
 					context.font = style.font;
-					return context.measureText(node.placeholder).width <= node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-				})).toBe(true);
+					const slack = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - context.measureText(node.placeholder).width;
+					return slack >= 0 && (!isEnglish || slack <= 20);
+				}, locale === 'en')).toBe(true);
 			}
 			await dates.first().focus();
 			await page.locator('.ash-automation-range').screenshot({ path: browserTests.info.outputPath('schedule-dates-' + locale + '.png') });
@@ -1522,7 +1793,7 @@ suite('automations browser component', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashAutomations.newChatTask());
 		const dialog = page.getByRole('dialog');
-		for (const title of ['Title', 'Instructions']) {
+		for (const title of ['Title', 'Description', 'Instructions']) {
 			const label = dialog.getByText(title, { exact: true });
 			const field = dialog.getByRole('textbox', { name: title, exact: true });
 			const row = (await label.boundingBox())!;
@@ -1716,14 +1987,15 @@ suite('automations browser component', () => {
 		await page.evaluate(() => window.ashAutomations.editChatTask());
 		await expect(model).toHaveText(second.displayName);
 		await model.click();
+		await expect(page.getByRole('menuitemradio', { name: 'None' })).toHaveCount(0);
 		const search = page.getByRole('searchbox', { name: 'Search models' });
-		await search.fill('none');
+		await search.fill('first');
 		await search.press('Enter');
-		await expect(model).toHaveText('Select model');
+		await expect(model).toHaveText(first.displayName);
 		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 		await page.evaluate(() => window.ashAutomations.editChatTask());
-		await expect(model).toHaveText('Select model');
+		await expect(model).toHaveText(first.displayName);
 		await dialog.getByRole('button', { name: 'Cancel' }).click();
 		await expect(dialog).toHaveCount(0);
 
@@ -1736,8 +2008,23 @@ suite('automations browser component', () => {
 			await window.ashAutomations.setChatDefault('auto');
 			window.ashAutomations.newChatTask();
 		});
-		await expect(model).toHaveText('Select model');
+		await expect(model).toHaveText(second.displayName);
 		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog).toHaveCount(0);
+
+		await page.evaluate(() => {
+			window.ashAutomations.setLocalModels([]);
+			window.ashAutomations.newChatTask();
+		});
+		await expect(model).toHaveText('Select model');
+		await expect(model).toBeDisabled();
+		await dialog.getByLabel('Title', { exact: true }).fill('Empty catalog');
+		await dialog.getByLabel('Instructions').fill('Needs a model');
+		await dialog.getByRole('button', { name: 'Create' }).click();
+		await expect(dialog).toBeVisible();
+		await expect(dialog.getByRole('status', { name: 'Save status' })).toHaveText('Select a model.');
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await page.getByRole('button', { name: 'Discard', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 	});
 
@@ -1788,21 +2075,19 @@ suite('automations browser component', () => {
 		const bounds = (await popup.boundingBox())!;
 		const trigger = (await project.boundingBox())!;
 		expect(bounds.y - trigger.y - trigger.height).toBeCloseTo(2, 0);
-		expect((await selected.boundingBox())!.y - bounds.y).toBe(7);
+		// The light theme draws the popup outline with a shadow outside the list.
+		expect((await selected.boundingBox())!.y - (await list.boundingBox())!.y).toBe(6);
 		await list.getByText('Briefings', { exact: true }).click();
-		await expect(model).toHaveText('Select model');
+		await expect(model).toHaveText('Review model');
 		const none = page.getByRole('menuitemradio', { name: 'None' });
 		await model.press('Enter');
 		const search = page.getByRole('searchbox', { name: 'Search models' });
 		await expect(search).toBeFocused();
 		const review = page.getByRole('menuitemradio', { name: 'Review model' });
-		await expect(page.getByRole('menuitemradio')).toHaveCount(2);
-		await expect(none).toBeChecked();
-		await expect(review).not.toBeChecked();
-		await page.screenshot({ path: browserTests.info.outputPath('scheduled-model-picker.png') });
-		await search.fill('o');
+		await expect(page.getByRole('menuitemradio')).toHaveCount(1);
 		await expect(none).toHaveCount(0);
-		await expect(review).toBeVisible();
+		await expect(review).toBeChecked();
+		await page.screenshot({ path: browserTests.info.outputPath('scheduled-model-picker.png') });
 		await search.fill('review');
 		await review.click();
 		await expect(model).toContainText('Review model');
@@ -1820,21 +2105,20 @@ suite('automations browser component', () => {
 		await expect(model).toContainText('Review model');
 		await model.click();
 		await expect(review).toBeChecked();
-		await expect(none).not.toBeChecked();
+		await expect(none).toHaveCount(0);
 		await expect(model).toHaveCSS('text-decoration-line', 'none');
 		expect(await rowMetrics(review)).toEqual(selectRow);
 		await expect(page.getByRole('slider')).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await expect(model).toBeFocused();
-		await model.press('Enter');
-		await search.press('ArrowDown');
-		await expect(none).toBeFocused();
-		await none.press('Enter');
-		await expect(model).toBeFocused();
-		await expect(model).toHaveText('Select model');
+		await project.click();
+		await list.getByText('No project', { exact: true }).click();
 		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
-		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1)?.model)).toBeUndefined();
+		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1))).toMatchObject({
+			model: { provider: 'fixture', model: 'review' },
+		});
+		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1)?.projectId)).toBeUndefined();
 	});
 
 	for (const theme of ['light', 'hcDark'] as const) {
@@ -1881,17 +2165,16 @@ suite('automations browser component', () => {
 				});
 				expect(dimensions).toEqual({ overflow: 0, scrolls: true, checkFits: true });
 			};
-			await expect(rows).toHaveCount(11);
-			await expect(rows.first()).toHaveAccessibleName('不指定');
+			await expect(rows).toHaveCount(10);
+			await expect(rows.first()).toHaveAccessibleName('K2.8 Preview');
 			await expect(rows.first()).toBeChecked();
 			await expect(rows.nth(7)).toBeInViewport({ ratio: 1 });
 			await expect(rows.nth(8)).not.toBeInViewport({ ratio: 1 });
-			await expect(rows.nth(1)).toHaveAccessibleName('K2.8 Preview');
-			await expect(rows.nth(1)).toHaveAccessibleDescription(/kimi-desktop/);
-			await expect(rows.nth(4)).toHaveAccessibleName('GPT-5.6-Luna');
-			await expect(rows.nth(4).locator('[data-ash-icon-id="openai"]')).toBeVisible();
-			await expect(rows.nth(8)).toHaveAccessibleName('Shared team-a');
-			await expect(rows.nth(9)).toHaveAccessibleName('Shared team-b');
+			await expect(rows.first()).toHaveAccessibleDescription(/kimi-desktop/);
+			await expect(rows.nth(3)).toHaveAccessibleName('GPT-5.6-Luna');
+			await expect(rows.nth(3).locator('[data-ash-icon-id="openai"]')).toBeVisible();
+			await expect(rows.nth(7)).toHaveAccessibleName('Shared team-a');
+			await expect(rows.nth(8)).toHaveAccessibleName('Shared team-b');
 			await page.mouse.wheel(0, 250);
 			await expect(rows.last()).toBeInViewport({ ratio: 1 });
 			await expect(rows.first()).not.toBeInViewport();
@@ -1900,7 +2183,7 @@ suite('automations browser component', () => {
 			await expect(rows.first()).toBeFocused();
 			await page.keyboard.press('ArrowDown');
 			await page.keyboard.press('Enter');
-			await expect(trigger).toHaveText('K2.8 Preview');
+			await expect(trigger).toHaveText('K3');
 			await trigger.click();
 			await expect(rows.nth(1)).toBeChecked();
 			await checkLayout();
@@ -1908,7 +2191,7 @@ suite('automations browser component', () => {
 			await expect(scrollbar).toHaveCSS('opacity', '1');
 			await page.screenshot({ path: browserTests.info.outputPath('scheduled-model-selected.png') });
 			await search.press('Enter');
-			await expect(trigger).toHaveText('K2.8 Preview');
+			await expect(trigger).toHaveText('K3');
 			await trigger.click();
 			await page.setViewportSize({ width: 320, height: 600 });
 			await checkLayout();
@@ -1932,7 +2215,7 @@ suite('automations browser component', () => {
 			await expect(trigger).toHaveText('K2.8 Preview');
 			await expect(trigger).toBeFocused();
 			await trigger.press('Enter');
-			await expect(rows.nth(1)).toBeChecked();
+			await expect(rows.first()).toBeChecked();
 			await search.fill('team-b');
 			await expect(rows).toHaveCount(1);
 			await page.evaluate(() => window.ashAutomations.setLocalModels([{ model: { provider: 'team-a', model: 'one' }, displayName: 'Shared', longContext: null }]));
@@ -2014,17 +2297,17 @@ suite('automations browser component', () => {
 		await page.evaluate(() => window.ashAutomations.editChatTask());
 		await expect(trigger).toHaveAccessibleName('GPT-6-Luna 低');
 		await trigger.click();
-		await page.getByRole('menuitemradio', { name: '不指定' }).click();
+		await expect(page.getByRole('menuitemradio', { name: '不指定' })).toHaveCount(0);
+		await page.getByRole('menuitemradio', { name: 'Other 0' }).click();
 		await expect(chevron).toBeVisible();
-		await page.screenshot({ path: browserTests.info.outputPath('scheduled-model-empty.png') });
 		await trigger.click();
 		await expect(slider).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await dialog.getByRole('button', { name: '保存', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
-		const cleared = await page.evaluate(() => window.ashAutomations.saved.at(-1));
-		expect(cleared).not.toHaveProperty('model');
-		expect(cleared).not.toHaveProperty('reasoningEffort');
+		const switched = await page.evaluate(() => window.ashAutomations.saved.at(-1));
+		expect(switched?.model).toEqual({ provider: 'openai', model: 'other-0' });
+		expect(switched).not.toHaveProperty('reasoningEffort');
 		await page.evaluate(() => window.ashAutomations.newChatTask());
 		await expect(trigger).toHaveAccessibleName('GPT-6-Luna 中');
 	});
@@ -2100,7 +2383,7 @@ suite('automations browser component', () => {
 		await expect(slider).toHaveAttribute('aria-valuetext', 'Medium');
 		await slider.press('ArrowLeft');
 		await expect(trigger).toHaveAccessibleName('Second None');
-		await expect(page.getByRole('menuitemradio', { name: 'None' })).not.toBeChecked();
+		await expect(page.getByRole('menuitemradio', { name: 'None' })).toHaveCount(0);
 		await page.setViewportSize({ width: 320, height: 600 });
 		await expect(slider).toBeInViewport({ ratio: 1 });
 		await page.screenshot({ path: browserTests.info.outputPath('scheduled-effort-narrow.png') });
@@ -2143,22 +2426,24 @@ suite('automations browser component', () => {
 		await expect(trigger).toHaveText('Backend');
 		await page.evaluate(() => window.ashAutomations.setLocalModels(undefined));
 		await expect(dialog.getByRole('status', { name: 'Save status' })).toHaveText('Could not load Model.');
-		await trigger.click();
-		await page.getByRole('menuitemradio', { name: 'None' }).click();
 		await expect(trigger).toBeDisabled();
-		await expect(dialog.getByLabel('Instructions')).toBeFocused();
 		await page.evaluate(items => window.ashAutomations.setLocalModels(items), entries);
 		await expect(trigger).toBeEnabled();
 		await directory.fill('/project');
-		await expect(trigger).toHaveText('Select model');
+		await expect(trigger).toHaveText('Backend');
 		await dialog.getByLabel('Title', { exact: true }).fill('Review');
 		await dialog.getByLabel('Instructions').fill('Review changes');
 		await dialog.getByRole('button', { name: 'Create' }).click();
 		await expect(dialog).toHaveCount(0);
-		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1)?.model)).toBeUndefined();
+		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1)?.model)).toEqual(entries[0]!.model);
 		await page.evaluate(() => window.ashAutomations.setCodeDefaults({ workspaces: {} }));
 		await open();
 		await expect(trigger).toHaveText('Last');
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog).toHaveCount(0);
+		await page.evaluate(() => window.ashAutomations.rememberCodeModel(null));
+		await open();
+		await expect(trigger).toHaveText('Backend');
 		await dialog.getByRole('button', { name: 'Cancel' }).click();
 		await expect(dialog).toHaveCount(0);
 	});
@@ -2174,24 +2459,18 @@ suite('automations browser component', () => {
 		await dialog.getByLabel('Title', { exact: true }).fill('Scheduled review');
 		await dialog.getByLabel('Instructions').fill('Review changes');
 		const trigger = dialog.locator('.ash-chat-input-model-action');
-		await expect(trigger).toHaveText('Select model');
-		await trigger.click();
-		await page.getByRole('menuitemradio', { name: 'Review model' }).click();
+		await expect(trigger).toHaveText('Review model');
 		await page.evaluate(() => window.ashAutomations.setLocalModels(undefined));
 		const status = dialog.getByRole('status', { name: 'Save status' });
 		await expect(status).toHaveText('Could not load Model.');
 		await expect(trigger).toHaveText('review');
-		await trigger.click();
-		await expect(page.getByRole('menuitemradio', { name: 'None' })).toBeEnabled();
-		await page.keyboard.press('Escape');
+		await expect(trigger).toBeDisabled();
 		await page.evaluate(() => window.ashAutomations.setLocalModels([{
 			model: { provider: 'fixture', model: 'review' }, displayName: 'Review model', longContext: null, retirement: {},
 		}]));
 		await expect(status).toBeHidden();
 		await expect(trigger).toHaveText('Review model');
-		await trigger.click();
-		await expect(page.getByRole('menuitemradio', { name: 'None' })).toBeEnabled();
-		await page.keyboard.press('Escape');
+		await expect(trigger).toBeDisabled();
 		await dialog.getByRole('button', { name: 'Create' }).click();
 		await expect(dialog).toHaveCount(0);
 		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1))).toMatchObject({
@@ -2227,18 +2506,18 @@ suite('automations browser component', () => {
 		await page.goto('/automations.html?catalogue=1&chat=1');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashAutomations.rememberCodeModel({ provider: 'fixture', model: 'review' }));
-		await page.getByRole('button', { name: 'Daily briefing', exact: true }).click();
-		await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
+		await page.getByRole('article', { name: 'Daily briefing' }).getByRole('button', { name: /more actions/i }).click();
+		await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
 		const dialog = page.getByRole('dialog');
 		await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Daily briefing copy');
-		await expect(dialog.locator('.ash-chat-input-model-action')).toHaveText('Select model');
+		await expect(dialog.getByLabel('Description', { exact: true })).toHaveValue('A morning overview of the team’s priorities.');
+		await expect(dialog.locator('.ash-chat-input-model-action')).toHaveText('Review model');
 		await expect(dialog.getByLabel('Time', { exact: true })).toHaveValue('09:00');
 		await expect(dialog.getByLabel('Enabled', { exact: true })).toHaveCount(0);
 		await expect(dialog.locator('.ash-automation-schedule-preview')).toHaveCount(0);
 		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 		expect(await page.evaluate(() => window.ashAutomations.saved[0]?.schedule)).toMatchObject({ timezone: 'America/Los_Angeles' });
-		await page.getByRole('button', { name: 'Back to scheduled tasks' }).click();
 		const copy = page.getByRole('article', { name: 'Daily briefing copy' });
 		await expect(copy.getByRole('img', { name: 'Disabled' })).toBeVisible();
 		const localZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);

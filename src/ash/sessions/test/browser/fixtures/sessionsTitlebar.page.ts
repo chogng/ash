@@ -8,6 +8,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { IMenuService, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../platform/actions/common/menuService.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ContextKeyService, IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../../platform/contextview/browser/contextViewService.js';
@@ -44,7 +45,9 @@ const contextMenus: IContextMenuService = {
 };
 services.registerInstance(IContextMenuService, contextMenus);
 const views = resources.add(new BrowserContextViewService(root));
-services.registerInstance(IHoverService, resources.add(new HoverService(resources.add(new TestConfigurationService()), views, contextMenus)));
+const configuration = resources.add(new TestConfigurationService());
+services.registerInstance(IConfigurationService, configuration);
+services.registerInstance(IHoverService, resources.add(new HoverService(configuration, views, contextMenus)));
 const theme = resources.add(new TestThemeService(lightColorTheme));
 services.registerInstance(IThemeService, theme);
 resources.add(bindTestColorTheme(theme, root));

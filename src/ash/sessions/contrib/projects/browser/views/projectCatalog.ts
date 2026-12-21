@@ -12,6 +12,11 @@ import { defaultButtonStyles } from '../../../../../platform/theme/browser/defau
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import type { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { Icon } from '../../../../../base/common/icon.js';
+import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import type { IMenuService } from '../../../../../platform/actions/common/actions.js';
+import type { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { Menus } from '../../../../browser/menus.js';
+import { ProjectSortContext } from '../projectsActions.js';
 import type { ProjectSortOrder } from '../projectsViewService.js';
 import '../media/projectsList.css';
 
@@ -29,7 +34,7 @@ export class ProjectCatalog extends Disposable {
 	protected readonly query = observableValue(this, '');
 	private readonly date = new Intl.DateTimeFormat(getNLSLanguage(), { month: 'short', day: 'numeric' });
 
-	constructor(parent: HTMLElement, menus: IContextMenuService, actions: {
+	constructor(parent: HTMLElement, menus: IContextMenuService, menuService: IMenuService, context: IContextKeyService, actions: {
 		emptyDescription: string;
 		create(): void;
 		sortOrder(): ProjectSortOrder;
@@ -70,15 +75,11 @@ export class ProjectCatalog extends Disposable {
 		const sort = this._register(new Button(toolbar, {
 			...defaultButtonStyles, presentation: 'quiet', label: localize('projects.sort', 'Sort projects'), iconOnly: true, icon: Lxicon.sort,
 		}));
-		const choice = (order: ProjectSortOrder, label: string) => ({
-			id: 'projects.sort.' + order, label, tooltip: '', enabled: true, checked: actions.sortOrder() === order,
-			run: () => actions.sort(order),
-		});
-		this._register(new DropdownMenu(sort.element, () => [
-			choice('updated', localize('projects.sortUpdated', 'Last updated')),
-			choice('created', localize('projects.sortCreated', 'Date created')),
-			choice('name', localize('projects.sortName', 'Alphabetical')),
-		], {
+		this._register(new DropdownMenu(sort.element, () => {
+			using sortContext = context.createScoped(sort.element);
+			ProjectSortContext.bindTo(sortContext).set(actions.sortOrder());
+			return getFlatContextMenuActions(menuService.getMenuActions(Menus.ProjectSort, { arg: actions.sort }, sortContext));
+		}, {
 			showContextMenu: delegate => menus.showContextMenu({
 				...delegate, autoSelectFirstItem: true, menuTarget: { element: toolbar },
 				getCheckedActionsRepresentation: () => 'radio',

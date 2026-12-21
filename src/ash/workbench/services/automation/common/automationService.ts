@@ -7,6 +7,7 @@ export type AutomationCatalogueState = 'loading' | 'ready' | 'unavailable' | 'er
 
 export interface ICreateAutomationOptions {
 	readonly name: string;
+	readonly description?: string;
 	readonly prompt: string;
 	readonly schedule: IAutomationSchedule;
 	readonly target: AutomationTarget;
@@ -15,6 +16,7 @@ export interface ICreateAutomationOptions {
 
 export interface IUpdateAutomationOptions {
 	readonly name?: string;
+	readonly description?: string;
 	readonly prompt?: string;
 	readonly schedule?: IAutomationSchedule;
 	readonly target?: AutomationTarget;

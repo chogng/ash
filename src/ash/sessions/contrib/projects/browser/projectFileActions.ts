@@ -2,9 +2,8 @@ import { SubmenuAction, type IAction } from '../../../../base/common/actions.js'
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isMacintosh, isWeb, isWindows } from '../../../../base/common/platform.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { joinContextMenuGroups, MenusRegistry, type IMenuService } from '../../../../platform/actions/common/actions.js';
+import { joinContextMenuGroups, type IMenuService } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { INativeHostService } from '../../../../workbench/common/services.js';
@@ -37,7 +36,7 @@ export async function confirmProjectFileRemoval(dialogs: IDialogService, names: 
 	})).confirmed;
 }
 
-const actions = [
+export const projectFileActions = [
 	{ key: 'rename', group: '2_organize', menuShortcut: 'R', icon: Lxicon.edit, title: localize2('sessions.list.rename', 'Rename') },
 	{ key: 'remove', group: '4_manage', menuShortcut: menuDeleteKey, icon: Lxicon.trash, title: localize2('projects.delete', 'Delete'), destructive: true },
 	{
@@ -47,19 +46,15 @@ const actions = [
 				: localize2({ bundle: 'ash', key: 'files.revealInLinux' }, 'Open Containing Folder')
 	},
 ] as const;
-type FileAction = typeof actions[number]['key'];
+type FileAction = typeof projectFileActions[number]['key'];
 type FileMenuTarget = Partial<Record<FileAction, () => void | Promise<void>>>;
 
-CommandsRegistry.registerMany(actions.map(({ key }) => ({
+CommandsRegistry.registerMany(projectFileActions.map(({ key }) => ({
 	id: `sessions.projectFile.${key}`,
 	handler: (_accessor, target) => {
 		const run = (target as FileMenuTarget | undefined)?.[key];
 		if (typeof run === 'function') return run();
 	},
-})));
-MenusRegistry.appendMenuItems(actions.map(({ key, group, menuShortcut, ...presentation }, order) => ({
-	id: Menus.ProjectFileContext,
-	item: { command: { id: `sessions.projectFile.${key}`, ...presentation }, group, menuShortcut, order, when: ContextKeyExpr.has(`projectFile.${key}`) },
 })));
 
 export const revealCommand = 'sessions.projectFile.revealResource';
@@ -73,7 +68,7 @@ CommandsRegistry.register(revealCommand, async (accessor, reveal) => {
 export function projectFileMenuActions(menus: IMenuService, context: IContextKeyService | undefined, fileActions: FileMenuTarget,
 	destinations: ProjectFileOperations['destinations'], run: (operation: () => Promise<void>) => Promise<void>): IAction[] {
 	context?.bufferChangeEvents(() => {
-		for (const { key } of actions) context.setContext(`projectFile.${key}`, !!fileActions[key]);
+		for (const { key } of projectFileActions) context.setContext(`projectFile.${key}`, !!fileActions[key]);
 	});
 	const contributed = menus.getMenuActions(Menus.ProjectFileContext, { arg: fileActions }, context);
 	const targets = destinations?.map(({ id, title, move }): IAction => ({

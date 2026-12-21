@@ -1,7 +1,7 @@
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { localize, localize2 } from '../../../../nls.js';
+import { localize } from '../../../../nls.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
@@ -11,14 +11,12 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IProjectService, type Project, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import type { ConversationProjectEditor, SessionsCatalogProject } from '../../sessions/browser/views/sessionsCatalogList.js';
-import { projectMenuKeys, sidebarProjectActions, unpinProjectAction, type SidebarProjectAction } from './projectMenuActions.js';
-import { IProjectsViewService, type CatalogProjectAppearance } from './projectsViewService.js';
+import { sidebarProjectActions, type SidebarProjectAction } from './projectMenuActions.js';
+import { IProjectsViewService, type ProjectSortOrder, type CatalogProjectAppearance } from './projectsViewService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
-import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import type { IContextMenuMenuDelegate, IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { menuDeleteKey, Menus } from '../../../browser/menus.js';
+import { menuDeleteKey } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
 export const CREATE_PROJECT_COMMAND = 'sessions.createProject';
@@ -60,6 +58,15 @@ export async function readCatalogProjectEdit(
 	return { catalogId, title, appearance: appearance! };
 }
 
+export const ProjectSortContext = new RawContextKey<ProjectSortOrder>('projects.sortOrder', 'updated');
+export const projectSortOrders = ['updated', 'created', 'name'] as const;
+CommandsRegistry.registerMany(projectSortOrders.map(order => ({
+	id: `projects.sort.${order}`,
+	handler: (_accessor, sort) => {
+		if (typeof sort === 'function') return sort(order);
+	},
+})));
+
 export const SidebarProjectPinStateContext = new RawContextKey<'unpinned' | 'pinned' | 'busy'>('sidebarProject.pinState', 'unpinned');
 
 export function getProjectMenuHelp(): string {
@@ -79,69 +86,9 @@ CommandsRegistry.registerMany(sidebarProjectActions.map(({ key }) => ({
 	},
 })));
 
-function registerSidebarProjectActions(menuId: MenuId): void {
-	const toolbar = menuId === Menus.ProjectItemToolbar;
-	const isChat = toolbar || menuId === Menus.SidebarChatProjectContext;
-	for (const { key, group, order, title, ...appearance } of sidebarProjectActions) {
-		if (isChat && key === 'manageBots') continue;
-		if (key === 'copy' && menuId !== Menus.SidebarChatProjectContext) continue;
-		const id = `sessions.sidebarProject.${key}`;
-		const when = ContextKeyExpr.has(`sidebarProject.${key}`);
-		if (toolbar && (key === 'pin' || key === 'unpin')) {
-			MenusRegistry.appendMenuItem(menuId, {
-				command: {
-					id, ...appearance,
-					title: key === 'pin' ? localize2('projects.pin', 'Pin project') : localize2('projects.unpin', 'Unpin project'),
-					toggled: ContextKeyExpr.has('sidebarProject.unpin'),
-				},
-				group: 'navigation', order, when,
-			});
-		}
-		MenusRegistry.appendMenuItem(menuId, {
-			command: {
-				id, title, ...appearance,
-				precondition: isChat && (key === 'rename' || key === 'edit') ? ContextKeyExpr.not('sidebarProject.busy') : undefined,
-			},
-			menuShortcut: projectMenuKeys[key],
-			group, order, when,
-		});
-	}
-}
-
-registerSidebarProjectActions(Menus.ProjectItemToolbar);
-registerSidebarProjectActions(Menus.SidebarChatProjectContext);
-registerSidebarProjectActions(Menus.SidebarCodeProjectContext);
-const projectPinEnabled = SidebarProjectPinStateContext.isEqualTo('pinned');
-MenusRegistry.appendMenuItems([{
-	id: Menus.SessionSectionToolbar,
-	item: {
-		command: {
-			id: `sessions.sidebarProject.${unpinProjectAction.key}`,
-			title: localize2('projects.unpin', 'Unpin project'),
-			icon: unpinProjectAction.icon,
-			precondition: projectPinEnabled,
-		},
-		group: 'navigation',
-		order: 1,
-		when: ContextKeyExpr.or(projectPinEnabled, SidebarProjectPinStateContext.isEqualTo('busy')),
-	},
-}]);
-
 export function bindProjectMenuContext(context: IContextKeyService, target: SidebarProjectMenuTarget): void {
 	context.bufferChangeEvents(() => {
 		for (const { key } of sidebarProjectActions) context.setContext(`sidebarProject.${key}`, !!target.actions[key]);
-	});
-}
-
-export function showSidebarProjectMenu(contextMenus: IContextMenuService, context: IContextKeyService,
-	mode: 'chat' | 'code', target: SidebarProjectMenuTarget, presentation: Pick<IContextMenuMenuDelegate, 'getAnchor' | 'menuTarget' | 'autoSelectFirstItem'>): void {
-	bindProjectMenuContext(context, target);
-	contextMenus.showContextMenu({
-		menuId: mode === 'code' ? Menus.SidebarCodeProjectContext : Menus.SidebarChatProjectContext,
-		contextKeyService: context,
-		menuActionOptions: { arg: target },
-		...presentation,
-		iconPlacement: 'none',
 	});
 }
 

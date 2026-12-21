@@ -38,6 +38,71 @@ test('Scheduled opens an unsent Ash draft in Code and preserves the Chat draft',
 	await composer.waitForEditorContents(text => text === original);
 });
 
+test('Enabling a task lists its details in both Chat and Code before the first run', { tag: ['@electron-app-server'] }, async ({ workbench, target, application, webAppServer, testWorkspace }, testInfo) => {
+	const connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
+	try {
+		await connection.client.request(methods['automation/write'], {
+			commandId: 'scheduled-entry', id: 'scheduled-1', expectedRevision: 0, status: 'paused',
+			definition: {
+				title: '1', description: 'A daily overview of meetings and deadlines.', prompt: 'Check the agenda', directory: '', session: { type: 'newChat' },
+				schedule: { type: 'once', at: Date.now() + 7 * 86400000 },
+			},
+		});
+		const page = await workbench.openAgentsWindow(target.kind, 'chat');
+		const entry = page.locator('[data-part="sidebar"]').getByRole('button', { name: '1', exact: true });
+		const trail = page.locator('.ash-sessions-titlebar-center-left').getByRole('navigation', { name: 'Scheduled', exact: true });
+		const details = page.getByRole('region', { name: 'Scheduled task details' });
+		const enabled = details.getByRole('switch');
+		await openSidebarItem(page, 'Scheduled');
+		await page.getByRole('article', { name: '1', exact: true }).getByRole('button', { name: '1', exact: true }).click();
+		await expect(enabled).not.toBeChecked();
+		await expect(entry).toHaveCount(0);
+		await enabled.press('Space');
+		await expect(entry).toHaveAttribute('aria-current', 'page');
+		await expect(entry).toHaveAccessibleDescription('Scheduled');
+		await trail.getByRole('button', { name: 'Scheduled', exact: true }).click();
+		await expect(entry).toHaveAttribute('aria-current', 'false');
+		await entry.press('Enter');
+		await expect(details).toContainText('No runs yet');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await entry.click();
+		await expect(trail.locator('[aria-current="page"]')).toHaveText('1');
+		await expect(entry).toHaveAttribute('aria-current', 'page');
+		await expect(details).toContainText('No runs yet');
+		await entry.click({ button: 'right' });
+		const menu = page.getByRole('menu').filter({ hasText: 'Duplicate' });
+		await expect(menu.getByRole('menuitem')).toHaveText(['Disable', 'Edit', 'Duplicate', 'Delete']);
+		await menu.getByRole('menuitem', { name: 'Disable' }).click();
+		await expect(entry).toHaveCount(0);
+		await expect(enabled).not.toBeChecked();
+		await enabled.press('Space');
+		await expect(entry).toBeVisible();
+		const more = trail.getByRole('button', { name: 'More Actions' });
+		await more.click();
+		const titleMenu = page.getByRole('menu').filter({ hasText: 'Rename' });
+		await expect(titleMenu.getByRole('menuitem')).toHaveText(['Rename', 'Delete']);
+		await titleMenu.getByRole('menuitem', { name: 'Rename' }).click();
+		const input = trail.getByRole('textbox', { name: 'Title' });
+		await input.fill('Morning briefing');
+		await input.press('Enter');
+		const renamed = page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Morning briefing', exact: true });
+		await expect(renamed).toHaveAttribute('aria-current', 'page');
+		await expect(details.getByRole('heading', { name: 'Morning briefing' })).toBeVisible();
+		await expect(details.getByText('A daily overview of meetings and deadlines.')).toBeVisible();
+		await expect(details.getByText('Check the agenda')).toBeVisible();
+		const clip = await page.evaluate(() => ({ x: 0, y: 0, width: innerWidth, height: Math.min(innerHeight, 420) }));
+		await page.screenshot({ path: testInfo.outputPath('scheduled-details.png'), clip });
+		await more.click();
+		await expect(titleMenu).toBeVisible();
+		await page.screenshot({ path: testInfo.outputPath('scheduled-breadcrumb-menu.png'), clip });
+		await titleMenu.getByRole('menuitem', { name: 'Delete' }).click();
+		await expect(renamed).toHaveCount(0);
+		await expect(trail).toHaveCount(0);
+	} finally {
+		await connection.close();
+	}
+});
+
 test('Scheduled dispatches Chat and Code at the same deadline and opens both results across modes', { tag: ['@electron-app-server'] }, async ({ workbench, target, application, webAppServer, testWorkspace }, testInfo) => {
 	test.setTimeout(180_000);
 	const model = { provider: 'custom-scheduled-fixture', model: 'scheduled-model' };
@@ -117,6 +182,7 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			const form = page.locator('.ash-automation-form');
 			await expect(form).toHaveAttribute('data-automation-kind', task.kind);
 			await form.getByLabel('Title', { exact: true }).fill(task.title);
+			await form.getByLabel('Description', { exact: true }).fill('Morning status report');
 			await form.getByLabel('Instructions').fill(task.prompt);
 			if (task.kind === 'code') await form.getByLabel('Directory').fill(testWorkspace.directory);
 			await expect(form.locator('.ash-chat-input-model-action')).toHaveText(task.kind === 'chat' ? model.model : defaultModel.model);
@@ -149,6 +215,8 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 		for (const task of tasks) {
 			const run = runs.find(item => item.definition.title === task.title);
 			if (!run?.sessionId || !run.threadId) throw new Error('Missing destination for ' + task.title);
+			expect(run.definition.description).toBe('Morning status report');
+			expect(run.definition.prompt).toBe(task.prompt);
 			if (task.kind === 'chat') {
 				expect(run.definition).toMatchObject({ projectId: 'briefings' });
 				const { project } = await client.request(methods['project/read'], { projectId: 'briefings' });
@@ -160,7 +228,7 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			expect(run.definition.session.type).toBe(task.kind === 'chat' ? 'newChat' : 'new');
 			const { sessionId, threadId } = run;
 			const { session } = await client.request(methods['session/read'], { sessionId });
-			expect(session).toMatchObject({ kind: task.kind, source: 'automation' });
+			expect(session).toMatchObject({ access: task.kind === 'chat' ? 'profile' : 'workspace', source: 'automation' });
 			if (task.kind === 'code') expect(session.executionTarget).toEqual({ type: 'local', root: testWorkspace.directory });
 			const { thread } = await client.request(methods['session/thread/read'], { sessionId, threadId });
 			const turn = thread.turns.find(turn => turn.turnId === run.turnId);
@@ -190,13 +258,22 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 		await page.getByRole('menuitemradio', { name: 'Completed', exact: true }).click();
 		await expect(page.getByRole('article')).toHaveCount(2);
 		await page.getByRole('article', { name: tasks[0].title }).getByRole('button', { name: tasks[0].title }).click();
+		const trail = page.locator('.ash-sessions-titlebar-center-left').getByRole('navigation', { name: 'Scheduled', exact: true });
+		await expect(trail.locator('[aria-current="page"]')).toHaveText(tasks[0].title);
+		await expect(trail.getByRole('button', { name: 'More Actions' })).toBeEnabled();
+		await page.getByRole('region', { name: 'Scheduled task details' }).getByRole('button', { name: /Completed/ }).click();
 		await expect(page.locator('.ash-automation-details .ash-automation-state')).toHaveText('Completed');
-		await page.getByRole('button', { name: 'Back to scheduled tasks' }).click();
+		await expect(trail.locator('[aria-current="page"]')).toHaveText('Result');
+		await expect(trail.getByRole('button', { name: 'More Actions' })).toHaveCount(0);
+		await trail.getByRole('button', { name: 'Scheduled', exact: true }).click();
+		await expect(trail).toHaveCount(0);
 		for (const task of tasks) {
 			if (task.kind === 'code') await chatScheduled.click();
 			await row(task.title).getByRole('button', { name: task.action, exact: true }).click();
-			await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: task.mode, exact: true })).toHaveAttribute('aria-pressed', 'true');
+			// Local workspace sessions also open in Chat when reached from its Scheduled page.
+			await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true })).toHaveAttribute('aria-pressed', 'true');
 			await expect(page.locator('.ash-chat-item-agentMessage').filter({ hasText: task.answer })).toBeVisible();
+			await expect(trail).toHaveCount(0);
 			await page.screenshot({ path: testInfo.outputPath(task.kind + '.png') });
 		}
 	} finally {

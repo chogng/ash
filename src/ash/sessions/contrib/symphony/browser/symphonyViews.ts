@@ -4,11 +4,10 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
-import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { cancelOnDispose } from '../../../../base/common/cancellation.js';
@@ -25,7 +24,6 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -48,7 +46,8 @@ import { ITeamsManagementService } from '../../../../workbench/services/teams/co
 import { Menus } from '../../../browser/menus.js';
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
 import { bindSidebarNavigation, sidebarNavigationRenderer, updateSidebarRows } from '../../../browser/parts/sidebar/sidebarRenderers.js';
-import { ProjectBreadcrumbsBase } from '../../projects/browser/projectBreadcrumbs.js';
+import { projectBreadcrumbs } from '../../projects/browser/projectBreadcrumbs.js';
+import { ITitlebarBreadcrumbsService } from '../../titlebarBreadcrumbs/browser/titlebarBreadcrumbsService.js';
 import { accessibleIssues, boardStatus, SymphonyBoard } from './symphonyBoard.js';
 import { defaultDisplay, sameDisplay, symphonyIcon } from './symphonyDisplay.js';
 import { SymphonyDisplayMenu } from './symphonyDisplayMenu.js';
@@ -75,58 +74,6 @@ function projectActionViewItemProvider(menus: IContextMenuService): ActionViewIt
 			? new DropdownMenuActionViewItem(action, () => action.actions, provider, iconOptions)
 			: createActionViewItem(action, menus, iconOptions);
 	};
-}
-
-export class SymphonyProjectBreadcrumbs extends ProjectBreadcrumbsBase {
-	constructor(
-		action: IAction, options: ActionViewItemOptions,
-		@IActionWidgetService widgets: IActionWidgetService,
-		@ISymphonyService private readonly symphony: ISymphonyService,
-		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@IContextKeyService private readonly contextKeys: IContextKeyService,
-		@IContextMenuService private readonly menus: IContextMenuService,
-		@IHoverService private readonly hoverService: IHoverService,
-	) {
-		super(action, options, widgets);
-	}
-
-	override render(container: HTMLElement): void {
-		const { symphony } = this;
-		const { current, switcher, menuHost } = this.renderTrail(container, () => {
-			const state = symphony.state.get();
-			return sortedProjects(state.projects, symphony.sidebarPreferences.get()).map(project => ({
-				id: 'symphony.open.' + project.id, label: project.projectRecord.name, tooltip: '', icon: symphonyIcon,
-				checked: project.id === state.project?.id, enabled: true, run: () => symphony.selectProject(project.id),
-			}));
-		}, () => actions.focus());
-		current.classList.add('ash-inline-rename-title');
-		current.setAttribute('role', 'heading');
-		current.setAttribute('aria-level', '1');
-		current.setAttribute('aria-live', 'polite');
-		this._register(this.hoverService.setupDelayedHover(current, () => {
-			const project = symphony.state.get().project;
-			return { content: [project?.projectRecord.name, project?.directory].filter(Boolean).join('\n') };
-		}, { appearance: { compact: true } }));
-		const context = this._register(this.contextKeys.createScoped(menuHost));
-		const actions = this._register(this.instantiation.createInstance(MenuWorkbenchToolBar, menuHost, Menus.SymphonyProjectHeaderToolbar, {
-			ariaLabel: localize('symphony.projectActions', 'Project actions'),
-			contextKeyService: context,
-			menuOptions: { shouldForwardArgs: true },
-			actionViewItemProvider: projectActionViewItemProvider(this.menus),
-		} satisfies IMenuWorkbenchToolBarOptions));
-		const pinned = SymphonyProjectPinnedContext.bindTo(context);
-		const record = derived(reader => symphony.state.read(reader).project?.projectRecord);
-		const projectId = derived(reader => symphony.state.read(reader).project?.id);
-		this._register(autorun(reader => updateText(current, record.read(reader)?.name ?? '')));
-		this._register(autorun(reader => {
-			switcher.hide();
-			actions.context = projectId.read(reader);
-		}));
-		this._register(autorun(reader => {
-			const id = projectId.read(reader);
-			pinned.set(id !== undefined && symphony.sidebarPreferences.read(reader).pinned.includes(id));
-		}));
-	}
 }
 
 interface ProjectNavigationItem {
@@ -362,6 +309,8 @@ export class SymphonyMonitorEditor extends EditorPane {
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@ITitlebarBreadcrumbsService private readonly breadcrumbs: ITitlebarBreadcrumbsService,
+		@IMenuService private readonly menuService: IMenuService,
 		@IThemeService theme: IThemeService, @IStorageService storage: IStorageService,
 	) {
 		super('sessions.editor.symphony', theme, storage);
@@ -412,6 +361,32 @@ export class SymphonyMonitorEditor extends EditorPane {
 		parent.append(this.domNode); super.create(this.domNode);
 		const context = this._register(this.contextKeys.createScoped(this.domNode));
 		context.createKey('sessionsSymphonyFocused', true);
+		const pinned = SymphonyProjectPinnedContext.bindTo(context);
+		this._register(this.breadcrumbs.registerProvider({
+			...projectBreadcrumbs(() => {
+				const state = this.symphony.state.get();
+				return sortedProjects(state.projects, this.symphony.sidebarPreferences.get()).map(project => ({
+					id: 'symphony.open.' + project.id, label: project.projectRecord.name, tooltip: '', icon: symphonyIcon,
+					checked: project.id === state.project?.id, enabled: true, run: () => this.symphony.selectProject(project.id),
+				}));
+			}),
+			when: InSymphonyContext!,
+			root: { label: localize('symphony.projects', 'Projects'), run: () => this.backToProjects() },
+			menuLabel: localize('symphony.projectActions', 'Project actions'),
+			heading: true,
+			path: derived(reader => {
+				const project = this.visible.read(reader) ? this.symphony.state.read(reader).project : undefined;
+				if (!project) return undefined;
+				const name = project.projectRecord.name;
+				return {
+					id: project.id, current: name, tooltip: [name, project.directory].filter(Boolean).join('\n'),
+					getActions: () => {
+						pinned.set(this.symphony.sidebarPreferences.get().pinned.includes(project.id));
+						return getFlatContextMenuActions(this.menuService.getMenuActions(Menus.SymphonyProjectContext, { arg: project.id }, context));
+					},
+				};
+			}),
+		}));
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
 			if (!this.domNode.contains(event.relatedTarget as Node) && this.configuration.getValue<boolean>(AccessibilityVerbositySettingId.Symphony)) {
 				status(localize('symphony.helpHint', 'Press Alt+F1 for Symphony keyboard help.'));

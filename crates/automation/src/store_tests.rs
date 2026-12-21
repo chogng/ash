@@ -13,6 +13,7 @@ fn request(directory: &Path) -> AutomationWrite {
         status: AutomationStatus::Enabled,
         definition: AutomationDefinition {
             title: "Check build".into(),
+            description: None,
             prompt: "Inspect the build".into(),
             directory: directory.to_string_lossy().into_owned(),
             session: AutomationSession::New,
@@ -27,6 +28,32 @@ fn request(directory: &Path) -> AutomationWrite {
             },
         },
     }
+}
+
+#[test]
+fn task_description_is_optional_and_preserved_in_the_run_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let store = AutomationStore::open(&path).unwrap();
+    let mut plan = request(dir.path());
+    assert!(
+        serde_json::to_value(&plan.definition)
+            .unwrap()
+            .get("description")
+            .is_none()
+    );
+    plan.definition.description = Some("x".repeat(1_001));
+    assert!(validate_definition(&plan.definition).is_err());
+    plan.definition.description = Some("Daily build report".into());
+    store.write(&plan, time(0)).unwrap();
+    assert!(store.poll(time(59_000), time(60_000)).unwrap());
+    drop(store);
+    let reopened = AutomationStore::open(&path).unwrap();
+    assert_eq!(reopened.list().unwrap()[0].definition, plan.definition);
+    assert_eq!(
+        reopened.active_runs().unwrap()[0].definition,
+        plan.definition
+    );
 }
 
 #[test]

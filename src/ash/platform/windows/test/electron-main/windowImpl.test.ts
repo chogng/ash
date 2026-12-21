@@ -611,6 +611,20 @@ test('CodeWindow keeps buffered messages for the next document when a ready subs
 });
 
 
+test('CodeWindow clears dialog dimming only when replacing the main document', async function () {
+	if (process.platform !== 'win32' && process.platform !== 'linux') this.skip();
+	using host = createHost();
+	await host.load(packagedEntry);
+	const colors: string[] = [];
+	host.win.setTitleBarOverlay = overlay => colors.push(overlay.color);
+	host.updateWindowControls({ backgroundColor: '#ffffff', backdropColor: '#00000080', dimmed: true });
+	host.win.navigate(true);
+	host.win.navigate(false, false);
+	assert.deepEqual(colors, ['#ffffff', '#7e7e7e']);
+	host.win.navigate();
+	assert.equal(colors.at(-1), '#ffffff');
+});
+
 test('CodeWindow reports one accepted load and ignores subframe and in-place navigation', async () => {
 	using host = createHost();
 	const reasons: LoadReason[] = [];

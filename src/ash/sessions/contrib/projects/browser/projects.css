@@ -14,50 +14,6 @@
 	display: none;
 }
 
-.ash-projects-breadcrumbs {
-	display: flex;
-	align-items: center;
-	min-width: 0;
-	color: var(--ash-description-foreground);
-}
-
-.ash-projects-breadcrumbs > .ash-button {
-	flex: none;
-	color: inherit;
-}
-
-.ash-projects-breadcrumbs > .ash-button:is(:hover, :focus-visible) {
-	color: var(--ash-foreground);
-}
-
-.ash-projects-breadcrumbs > .ash-action-widget-dropdown {
-	padding: var(--ash-spacing-size20);
-}
-
-.ash-projects-breadcrumbs
-	.ash-button.icon-only
-	.ash-icon-chevron-right-compact {
-	width: 1em;
-	height: 1em;
-	font-size: var(--ash-lxiconFontSize-compact);
-}
-
-.ash-projects-breadcrumbs > .ash-dropdown-menu-action-view-item {
-	flex: none;
-}
-
-.ash-projects-breadcrumbs > [hidden] {
-	display: none;
-}
-
-.ash-projects-breadcrumbs > .ash-inline-rename-input {
-	font-size: inherit;
-}
-
-.ash-project-switcher > .ash-action-widget-status {
-	padding: 0 var(--ash-spacing-size160) var(--ash-spacing-size120);
-}
-
 .ash-projects.project-detail-open .ash-projects-main {
 	min-width: 0;
 	overflow-y: auto;
@@ -116,18 +72,12 @@
 	display: flex;
 	flex: 0 0 auto;
 	align-items: center;
-	justify-content: space-between;
-	gap: var(--ash-spacing-size80);
 	margin-block-end: var(--ash-spacing-size200);
 }
 
 .ash-projects-page-tabs {
 	flex: 1 1 auto;
 	min-inline-size: 0;
-}
-
-.ash-projects-page-actions {
-	flex: 0 0 auto;
 }
 
 .ash-projects.project-detail-open .ash-projects-body,

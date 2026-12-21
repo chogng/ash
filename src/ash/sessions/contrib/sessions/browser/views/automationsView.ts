@@ -1,3 +1,4 @@
+import type { IContextMenuProvider } from '../../../../../base/browser/contextmenu.js';
 import { IProjectsViewService } from '../../../projects/browser/projectsViewService.js';
 import { SessionsSearchBox } from '../../../../browser/ui/sessionsSearchBox.js';
 import { createCatalogDropdown } from '../../../../browser/ui/catalogPage.js';
@@ -13,6 +14,7 @@ import { defaultButtonStyles } from '../../../../../platform/theme/browser/defau
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { IAgentWorkbenchLayoutService } from '../../../../browser/workbench.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { ITitlebarBreadcrumbsService, type BreadcrumbPath } from '../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbsService.js';
 import { Action2, IMenuService, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { getFlatActionBarActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -20,17 +22,19 @@ import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contex
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../browser/menus.js';
+import { scheduledTaskId, scheduledTaskMenu, scheduledTaskState } from './scheduledTask.js';
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { SCHEDULED_CUSTOM_VIEW_ID, matchesScheduledScope } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 import { automationPlanStatusLabel, automationRunStatusLabel, registerAutomationsAccessibility } from './automationsAccessibility.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { TabList } from '../../../../../base/browser/ui/tablist/tabList.js';
-import { Action, Separator, type IAction } from '../../../../../base/common/actions.js';
+import { Action, type IAction } from '../../../../../base/common/actions.js';
 import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { win32 } from '../../../../../base/common/path.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
+import { Switch } from '../../../../../base/browser/ui/toggle/toggle.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { isWeb } from '../../../../../base/common/platform.js';
@@ -74,10 +78,6 @@ const statusFilters = ['all', 'running', 'disabled', 'completed'] as const;
 
 type Collection = 'yours' | 'templates';
 type StatusFilter = typeof statusFilters[number];
-
-function toggleLabel(enabled: boolean): string {
-	return enabled ? localize('automations.disable', 'Disable') : localize('automations.enable', 'Enable');
-}
 
 interface PlanCard {
 	readonly lifetime: DisposableStore;
@@ -126,6 +126,44 @@ export class AutomationsCardsWidget extends Disposable {
 	private readonly search: SessionsSearchBox;
 	private readonly templates: readonly HTMLButtonElement[];
 	readonly controls: HTMLElement;
+	private readonly planMenuProvider: IContextMenuProvider = {
+		showContextMenu: delegate => this.menus.showContextMenu({
+			...delegate, gap: 8, iconPlacement: 'leading-with-trailing-check',
+		}),
+	};
+	readonly breadcrumbs = derived<BreadcrumbPath | undefined>(reader => {
+		const selected = this.selection.read(reader);
+		if (!selected) return undefined;
+		const planId = selected.kind === 'plan' ? selected.id : selected.planId;
+		if (!planId) {
+			const run = this.displayRuns.read(reader).find(run => run.id === selected.id);
+			return { id: selected.id, current: run?.definition.name ?? localize('automations.runUnavailable', 'Run unavailable') };
+		}
+		const plan = this.displayPlans.read(reader).find(plan => plan.id === planId);
+		const name = plan?.name ?? localize('automations.deleted', 'Deleted task');
+		if (selected.kind === 'run') return {
+			id: selected.id,
+			parents: [{ label: name, run: () => this.openPlan(planId) }],
+			current: localize('automations.result', 'Result'),
+		};
+		if (!plan || plan.kind) return { id: planId, current: name };
+		this.automations.availableProviders.read(reader);
+		this.pendingChanged.read(reader);
+		return {
+			id: planId, current: name,
+			busy: this.pending.has(planId),
+			getActions: rename => this.planMenu(plan, rename),
+			rename: this.automations.canUpdateAutomation(planId) ? {
+				label: localize('automations.title', 'Title'),
+				validate: value => value && new TextEncoder().encode(value).length <= 200
+					? undefined : localize('automations.invalidTitle', 'Enter a title of up to 200 bytes.'),
+				run: async value => {
+					const result = await this.automations.updateAutomationIfUnchanged(planId, { name: value }, plan);
+					if (result.kind === 'conflict') throw new Error(localize('automations.editConflict', 'This task changed. Refresh it before saving.'));
+				},
+			} : undefined,
+		};
+	});
 	private readonly collection = observableValue<Collection>(this, 'yours');
 	private readonly tabs: TabList<Collection>;
 	private readonly query = observableValue(this, '');
@@ -159,6 +197,7 @@ export class AutomationsCardsWidget extends Disposable {
 		@IMenuService menuService: IMenuService,
 		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IOpenerService private readonly opener: IOpenerService,
+		@ICustomViewService private readonly views: ICustomViewService,
 	) {
 		super();
 		const catalog = projects.state.get();
@@ -443,45 +482,16 @@ export class AutomationsCardsWidget extends Disposable {
 		if (this.automations.canUpdateAutomation(id)) void this.perform(id, () => this.automations.updateAutomation(id, { enabled }));
 	}
 
-	private editPlan(id: string, duplicate = false): void {
-		const plan = this.automations.getAutomation(id);
-		if (!plan || plan.kind) return;
-		if (duplicate) {
-			void this.perform('duplicate:' + id, () => this.dialogs.showAutomationDialog({
-				initialValues: {
-					name: localize('automations.copyName', '{0} copy', plan.name), prompt: plan.prompt, target: plan.target, schedule: plan.schedule, enabled: false,
-				},
-			}));
-		} else {
-			void this.perform('edit:' + id, () => this.dialogs.showAutomationDialog({ existing: plan }));
-		}
-	}
-
-	private planMenu(plan: IAutomationDescriptor): IAction[] {
-		const { id } = plan;
-		const idle = !this.pending.has(id);
-		const canUpdate = idle && this.automations.canUpdateAutomation(id);
-		const toggle: IAction = {
-			id: 'scheduled.toggle', label: toggleLabel(plan.enabled), tooltip: '', enabled: canUpdate,
-			icon: plan.enabled ? Lxicon.prohibit : Lxicon.clockface, run: () => this.setEnabled(id, !plan.enabled),
-		};
-		if (plan.kind) return [toggle];
-		return Separator.join([toggle], [
-			{
-				id: 'scheduled.edit', label: localize('scheduled.editAction', 'Edit'), tooltip: '', icon: Lxicon.edit,
-				enabled: canUpdate && !this.pending.has('edit:' + id), run: () => this.editPlan(id),
+	private planMenu(plan: IAutomationDescriptor, rename?: () => void): IAction[] {
+		return scheduledTaskMenu(plan, this.automations, this.dialogs, {
+			pending: this.pending,
+			rename,
+			perform: (key, operation) => { void this.perform(key, operation); },
+			onDeleted: id => {
+				const selected = this.selection.get();
+				if (!this.isDisposed && selected?.kind === 'plan' && selected.id === id) this.backToList();
 			},
-			{
-				id: 'scheduled.duplicate', label: localize('automations.duplicate', 'Duplicate'), tooltip: '', icon: Lxicon.copy,
-				enabled: idle && this.automations.canCreateAutomation(plan.target.providerId) && !this.pending.has('duplicate:' + id),
-				run: () => this.editPlan(id, true),
-			},
-			{
-				id: 'scheduled.delete', label: localize('automations.delete', 'Delete'), tooltip: '', icon: Lxicon.trash, destructive: true,
-				enabled: idle && this.automations.canDeleteAutomation(id),
-				run: () => { if (this.automations.canDeleteAutomation(id)) void this.perform(id, () => this.automations.deleteAutomation(id)); },
-			},
-		]);
+		});
 	}
 
 	private createCard(id: string): PlanCard {
@@ -489,14 +499,10 @@ export class AutomationsCardsWidget extends Disposable {
 		const lifetime = new DisposableStore();
 		const element = h(document, 'article', { className: 'ash-automation-card', attributes: { 'data-automation-id': id } });
 		const title = h(document, 'button', { className: 'ash-automation-card-title', attributes: { type: 'button' } });
-		lifetime.add(addDisposableListener(title, 'click', () => this.openDetails({ kind: 'plan', id })));
+		lifetime.add(addDisposableListener(title, 'click', () => this.openPlan(id)));
 		const header = h(document, 'div', { className: 'ash-automation-card-header' }, h(document, 'h3', {}, title));
 		const run = lifetime.add(this.createRunAction(id));
-		const toolbar = lifetime.add(new WorkbenchToolBar(header, {
-			showContextMenu: delegate => this.menus.showContextMenu({
-				...delegate, gap: 8, iconPlacement: 'leading-with-trailing-check',
-			}),
-		}, {
+		const toolbar = lifetime.add(new WorkbenchToolBar(header, this.planMenuProvider, {
 			tabNavigation: 'each-action',
 			actionViewItemProvider: (action, options) => new ButtonActionViewItem(action, { ...options, iconOnly: true }),
 		}));
@@ -528,7 +534,8 @@ export class AutomationsCardsWidget extends Disposable {
 				card = this.createCard(plan.id);
 				this.cards.set(plan.id, card);
 			}
-			card.title.textContent = plan.name;
+			// A focus change can refresh the catalogue between pointer down and click.
+			if (card.title.textContent !== plan.name) card.title.textContent = plan.name;
 			card.element.dataset.enabled = String(plan.enabled);
 			const { target } = plan;
 			const host = providers.find(provider => provider.id === target.providerId)?.label ?? localize('automations.hostOffline', 'Host unavailable');
@@ -549,7 +556,7 @@ export class AutomationsCardsWidget extends Disposable {
 			const location = [mode, destination, multipleHosts && host].filter(Boolean).join(' · ');
 			card.directory.textContent = location;
 			card.element.hidden = (filter !== 'all' && status !== filter)
-				|| ![plan.name, plan.prompt, location, target.directory, host].some(value => value.toLocaleLowerCase().includes(query));
+				|| ![plan.name, plan.description, plan.prompt, location, target.directory, host].some(value => value?.toLocaleLowerCase().includes(query));
 			card.prompt.textContent = plan.prompt;
 			card.schedule.textContent = this.scheduleLabel(plan.schedule, timezone);
 			this.updateRunAction(card.run, plan.id, status, runs);
@@ -698,12 +705,17 @@ export class AutomationsCardsWidget extends Disposable {
 		this.attention.hidden = items.length === 0;
 	}
 
-	public showRun(runId: string | undefined): void {
-		if (runId) {
-			this.openDetails({ kind: 'run', id: runId });
-		} else {
+	private openPlan(id: string): void {
+		this.views.showCustomView(SCHEDULED_CUSTOM_VIEW_ID, { state: scheduledTaskState(id), preserveFocus: true });
+	}
+
+	public showDestination(state: string | undefined): void {
+		if (!state) {
 			this.selection.set(undefined, undefined);
+			return;
 		}
+		const id = scheduledTaskId(state);
+		this.openDetails(id === undefined ? { kind: 'run', id: state } : { kind: 'plan', id });
 	}
 
 	private openDetails(selection: AutomationSelection): void {
@@ -713,106 +725,81 @@ export class AutomationsCardsWidget extends Disposable {
 		this.focus();
 	}
 
+	backToList(): void {
+		this.views.showCustomView(SCHEDULED_CUSTOM_VIEW_ID, { preserveFocus: true });
+		if (this.returnFocus?.isConnected) this.returnFocus.focus();
+		if (!this.returnFocus || getActiveElement(this.element.ownerDocument) !== this.returnFocus) this.focus();
+	}
+
 	private renderDetails(selected: AutomationSelection | undefined): void {
 		this.detailLifetime.clear();
 		this.details.replaceChildren();
+		this.controls.hidden = !!selected;
 		if (!selected) return;
 		const lifetime = new DisposableStore();
 		this.detailLifetime.value = lifetime;
 		const document = this.element.ownerDocument;
-		const backToTask = selected.kind === 'run' && selected.planId;
-		lifetime.add(new Button(this.details, {
-			...defaultButtonStyles,
-			presentation: 'secondary',
-			label: backToTask ? localize('scheduled.backToTask', 'Back to scheduled task') : localize('scheduled.backToList', 'Back to scheduled tasks'),
-			onClick: () => {
-				if (selected.kind === 'run' && selected.planId) this.openDetails({ kind: 'plan', id: selected.planId });
-				else {
-					this.selection.set(undefined, undefined);
-					if (this.returnFocus?.isConnected) this.returnFocus.focus();
-					if (!this.returnFocus || getActiveElement(document) !== this.returnFocus) this.focus();
-				}
-			},
-		}));
 		const header = h(document, 'div', { className: 'ash-automation-section-heading' });
 		const heading = h(document, 'h2', { properties: { tabIndex: -1 } });
-		const state = h(document, 'span', { className: 'ash-automation-state' });
-		header.append(heading, state);
+		header.append(heading);
+		this.details.append(header);
 		const actions = h(document, 'div', { className: 'ash-automation-card-actions' });
 		const facts = h(document, 'dl', { className: 'ash-automation-facts' });
 		const prompt = h(document, 'p', { className: 'ash-automation-prompt' });
-		this.details.append(header, actions, facts, h(document, 'h3', {}, localize('automations.instructions', 'Instructions')), prompt);
-		const fact = (label: string): HTMLElement => {
+		const instructions = h(document, 'h3', {}, localize('automations.instructions', 'Instructions'));
+		const fact = (label: string | HTMLElement): HTMLElement => {
 			const value = h(document, 'dd');
 			const group = h(document, 'div');
-			group.append(h(document, 'dt', {}, label), value);
+			group.append(typeof label === 'string' ? h(document, 'dt', {}, label) : label, value);
 			facts.append(group);
 			return value;
 		};
 		const directory = fact(localize('automations.directory', 'Directory'));
-		const schedule = fact(localize('automations.schedule', 'Schedule'));
-		const revision = fact(localize('automations.version', 'Task version'));
-		const mode = fact(localize('scheduled.scope', 'Task type'));
+		const scheduleHeading = h(document, 'dt', {}, localize('automations.schedule', 'Schedule'));
+		const schedule = fact(scheduleHeading);
+		const mode = selected.kind === 'run' ? fact(localize('scheduled.scope', 'Task type')) : undefined;
 		const updateTarget = (target: AutomationTarget | undefined) => {
-			mode.textContent = target ? taskModeLabel(target) : '';
+			if (mode) mode.textContent = target ? taskModeLabel(target) : '';
 			directory.parentElement!.hidden = !target || target.session.type === 'newChat';
 			directory.textContent = target?.directory ?? '';
 		};
 		if (selected.kind === 'plan') {
-			const next = fact(localize('automations.nextRunHeading', 'Next run'));
-			const host = fact(localize('automations.provider', 'Run on'));
-			const edit = lifetime.add(new Button(actions, {
-				...defaultButtonStyles,
-				label: localize('scheduled.edit', 'Edit scheduled task'),
-				presentation: 'secondary',
-				onClick: () => this.editPlan(selected.id),
-			}));
+			const description = h(document, 'p', { className: 'ash-automation-description' });
+			header.append(actions, description);
 			const run = lifetime.add(this.createRunAction(selected.id));
-			lifetime.add(new ButtonActionViewItem(run, { buttonStyles: defaultButtonStyles, buttonPresentation: 'secondary' })).render(actions);
-			const duplicate = lifetime.add(new Button(actions, {
-				...defaultButtonStyles,
-				presentation: 'secondary',
-				label: localize('automations.duplicate', 'Duplicate'),
-				onClick: () => this.editPlan(selected.id, true),
+			lifetime.add(new ButtonActionViewItem(run, { buttonStyles: defaultButtonStyles, buttonPresentation: 'primary' })).render(actions);
+			const toggle = lifetime.add(new Switch(actions, {
+				ariaLabel: localize('scheduled.enableSchedule', 'Run on schedule'),
+				onChange: enabled => this.setEnabled(selected.id, enabled),
 			}));
-			const toggle = lifetime.add(new Button(actions, {
-				...defaultButtonStyles,
-				presentation: 'secondary',
-				label: '',
-				onClick: () => {
-					const plan = this.automations.getAutomation(selected.id);
-					if (plan) this.setEnabled(plan.id, !plan.enabled);
-				},
-			}));
-			this.details.append(h(document, 'p', { className: 'ash-automation-section-description' }, localize('automations.executionRules', 'Closing this window keeps enabled schedules on their host. The device must be awake and the host running. Missed recurring runs and overlapping runs are skipped; a missed one-time task runs after recovery.')));
-			this.details.append(h(document, 'h3', {}, localize('automations.history', 'Run history')));
 			const history = h(document, 'div', { className: 'ash-automation-detail-history' });
-			const empty = h(document, 'p', {}, this.emptyHistoryLabel());
-			this.details.append(history, empty);
+			const empty = h(document, 'p', { className: 'ash-automation-empty-history' }, this.emptyHistoryLabel());
+			const historyHeading = h(document, 'h3', {}, localize('automations.history', 'Run history'));
+			this.details.append(h(document, 'div', { className: 'ash-automation-plan-body' },
+				h(document, 'section', {}, historyHeading, history, empty),
+				h(document, 'section', {}, instructions, prompt, facts)));
 			const links = new Map<string, Button>();
 			lifetime.add(toDisposable(() => { for (const button of links.values()) button.dispose(); }));
 			lifetime.add(autorun(reader => {
 				const plan = this.automations.automations.read(reader).find(plan => plan.id === selected.id);
 				this.pendingChanged.read(reader);
 				const runs = this.displayRuns.read(reader).filter(run => run.automationId === selected.id);
-				const providers = this.automations.availableProviders.read(reader);
+				this.automations.availableProviders.read(reader);
 				heading.textContent = plan?.name ?? localize('automations.deleted', 'Deleted task');
+				description.textContent = plan?.description ?? '';
+				description.hidden = !plan?.description;
 				const status = plan && automationPlanStatus(plan, runs);
-				state.textContent = status ? automationPlanStatusLabel(status) : '';
 				prompt.textContent = plan?.prompt ?? '';
 				updateTarget(plan?.target);
 				schedule.textContent = plan ? this.scheduleLabel(plan.schedule) : '';
-				revision.textContent = plan ? String(plan.revision) : '';
-				next.parentElement!.hidden = plan?.nextRunAt == null;
-				next.textContent = plan?.nextRunAt == null ? '' : new Date(plan.nextRunAt).toLocaleString(getNLSLanguage());
-				const provider = providers.find(provider => provider.id === plan?.target.providerId);
-				host.textContent = provider?.label ?? localize('automations.hostOffline', 'Host unavailable');
-				edit.enabled = !plan?.kind && this.automations.canUpdateAutomation(selected.id) && !this.pending.has('edit:' + selected.id);
+				scheduleHeading.textContent = plan && plan.schedule.type !== 'manual' && plan.schedule.type !== 'once'
+					? localize('automations.repeats', 'Repeats') : localize('automations.schedule', 'Schedule');
 				this.updateRunAction(run, selected.id, status, runs);
-				duplicate.enabled = !plan?.kind && !!provider && !this.pending.has('duplicate:' + selected.id);
-				toggle.label = toggleLabel(!!plan?.enabled);
-				toggle.enabled = this.automations.canUpdateAutomation(selected.id) && !this.pending.has(selected.id);
+				toggle.busy = this.pending.has(selected.id);
+				if (!toggle.busy) toggle.checked = !!plan?.enabled;
+				toggle.enabled = !!plan && this.automations.canUpdateAutomation(selected.id);
 				empty.hidden = runs.length > 0;
+				history.hidden = !runs.length;
 				for (const [id, button] of links) if (!runs.some(run => run.id === id)) { button.dispose(); links.delete(id); }
 				for (const item of runs) {
 					let button = links.get(item.id);
@@ -825,13 +812,18 @@ export class AutomationsCardsWidget extends Disposable {
 						});
 						links.set(item.id, button);
 					}
-					button.label = localize('automations.runLink', '{0} · {1} · Version {2}', new Date(item.scheduledAt).toLocaleString(getNLSLanguage()), automationRunStatusLabel(item.status), item.revision);
+					const label = localize('automations.runLink', '{0} · {1} · Version {2}', new Date(item.scheduledAt).toLocaleString(getNLSLanguage()), automationRunStatusLabel(item.status), item.revision);
+					if (button.label !== label) button.label = label;
 				}
 				this.orderRows(history, runs.map(run => links.get(run.id)!.element));
 			}));
 		} else {
+			const state = h(document, 'span', { className: 'ash-automation-state' });
+			header.append(state);
+			this.details.append(actions, facts, instructions, prompt);
 			const notice = h(document, 'p', { className: 'ash-automation-notice', attributes: { role: 'status' } });
 			actions.after(notice);
+			const revision = fact(localize('automations.version', 'Task version'));
 			const scheduled = fact(localize('automations.scheduledTime', 'Scheduled time'));
 			const started = fact(localize('automations.startedTime', 'Started'));
 			const finished = fact(localize('automations.finishedTime', 'Finished'));
@@ -1006,6 +998,7 @@ export class AutomationsCustomView extends AbstractCustomView {
 	constructor(
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ICustomViewService private readonly views: ICustomViewService,
+		@ITitlebarBreadcrumbsService private readonly breadcrumbs: ITitlebarBreadcrumbsService,
 	) {
 		super();
 		this.title = constObservable(localize('scheduled.title', 'Scheduled'));
@@ -1016,10 +1009,15 @@ export class AutomationsCustomView extends AbstractCustomView {
 		this.widget = widget;
 		container.append(widget.element);
 		catalogToolbar?.append(widget.controls);
+		this._register(this.breadcrumbs.registerProvider({
+			when: ContextKeyExpr.has('sessions.activity.scheduledSelected'),
+			root: { label: this.title.get(), run: () => widget.backToList() },
+			path: widget.breadcrumbs,
+		}));
 		this._register(autorun(reader => {
 			const opening = this.views.activeCustomViewOpen.read(reader);
 			if (opening?.descriptor.id === SCHEDULED_CUSTOM_VIEW_ID) {
-				widget.showRun(opening.state);
+				widget.showDestination(opening.state);
 			}
 		}));
 	}

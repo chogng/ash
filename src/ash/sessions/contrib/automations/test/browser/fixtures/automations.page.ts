@@ -33,6 +33,8 @@ import type { IRemoteAgentHostConnectionInfo, IRemoteAgentHostProtocolClient } f
 import { BrowserLayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
 import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
+import { IHostService } from '../../../../../../workbench/services/host/browser/host.js';
+import { TestHostService } from '../../../../../../workbench/services/host/test/browser/testHostService.js';
 import { QuickInputService } from '../../../../../../platform/quickinput/browser/quickInputService.js';
 import { AgentHostFileSystemProvider } from '../../../../../../platform/agentHost/common/agentHostFileSystemProvider.js';
 import { AgentHostFileSystemService, IAgentHostFileSystemService } from '../../../../../../workbench/services/agentHost/common/agentHostFileSystemService.js';
@@ -45,6 +47,7 @@ import { TestNotificationService } from '../../../../../../../../test/fixtures/b
 import '../../../../../../base/browser/ui/styles.css';
 import '../../../../../../workbench/browser/media/style.css';
 import '../../../../../browser/media/style.css';
+import '../../../../../browser/parts/media/titlebarpart.css';
 import { setARIAContainer } from '../../../../../../base/browser/ui/aria/aria.js';
 import { addDisposableListener } from '../../../../../../base/browser/dom.js';
 import { Emitter, Event } from '../../../../../../base/common/event.js';
@@ -68,6 +71,11 @@ import { IThemeService } from '../../../../../../platform/theme/common/themeServ
 import { bindTestColorTheme } from '../../../../../../../../test/fixtures/browser/themeFixture.js';
 import { lightColorTheme, darkColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
+import { Menus } from '../../../../../browser/menus.js';
+import '../../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';
+import { ITitlebarBreadcrumbsService } from '../../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbsService.js';
+import { MenuWorkbenchToolBar } from '../../../../../../platform/actions/browser/toolbar.js';
+import { IActionViewItemService } from '../../../../../../platform/actions/browser/actionViewItemService.js';
 import { IMenuService } from '../../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../../platform/actions/common/menuService.js';
 import { CommandService } from '../../../../../../workbench/services/commands/common/commandService.js';
@@ -174,7 +182,7 @@ let plans: Automation[] = [{
 	updatedAt: 1,
 	nextRunAt: null,
 	definition: {
-		title: 'Scheduled review',
+		title: parameters.get('title') ?? 'Scheduled review',
 		prompt: 'Review changes',
 		directory: '/saved',
 		session: { type: 'new' },
@@ -213,6 +221,7 @@ if (parameters.has('catalogue')) {
 		...initial, id: 'briefing', status: 'paused', createdAt: 2,
 		definition: {
 			...initial.definition, title: 'Daily briefing',
+			description: 'A morning overview of the team’s priorities.',
 			prompt: 'Summarize project activity, flag blockers, and suggest the next priorities.',
 			directory: '/projects/workspace',
 			schedule: { type: 'weekly', timezone: 'America/Los_Angeles', weekdays: [1, 2, 3, 4, 5], hour: 9, minute: 0 }
@@ -360,7 +369,7 @@ if (parameters.get('available') !== '0') {
 	resources.add(registry.registerProvider({ id, label: 'Local host', order: 0, automations: store } as unknown as ISessionsProvider));
 }
 
-for (const [id, descriptor] of getSingletonServiceDescriptors()) if ([IAutomationService, IAutomationRunner, IAutomationDialogService, ICustomViewService].includes(id as typeof IAutomationService)) {
+for (const [id, descriptor] of getSingletonServiceDescriptors()) if ([IAutomationService, IAutomationRunner, IAutomationDialogService, ICustomViewService, IActionViewItemService, ITitlebarBreadcrumbsService].includes(id as typeof IAutomationService)) {
 	services.registerSingleton(id, () => services.createInstance(descriptor));
 }
 
@@ -431,6 +440,7 @@ const hover = resources.add(new HoverService(services.get(IConfigurationService)
 resources.add(setHoverDelegate(hover));
 
 if (parameters.has('hosts')) {
+	services.registerInstance(IHostService, new TestHostService());
 	services.registerInstance(IFileService, resources.add(new FileService()));
 	const files = resources.add(new AgentHostFileSystemProvider({ api: renderer.fs, resourceApi: renderer.resource }));
 	services.registerInstance(IAgentHostFileSystemService, resources.add(services.createInstance(AgentHostFileSystemService, files, undefined)));
@@ -475,6 +485,12 @@ if (parameters.has('hosts')) {
 
 }
 
+const titlebar = document.createElement('div');
+titlebar.className = 'ash-sessions-titlebar-center-left';
+root.append(titlebar);
+resources.add(services.createInstance(MenuWorkbenchToolBar, titlebar, Menus.TitleBarCenterLeft, {
+	ariaLabel: 'Title bar navigation', contextKeyService: contexts, toolbarOptions: { primaryGroup: () => true },
+}));
 const part = resources.add(services.createInstance(CustomViewGridPart, root));
 part.domNode.style.cssText = 'height:100%;width:100%';
 
@@ -489,7 +505,7 @@ resources.add(autorun(reader => {
 resources.add(addDisposableListener(window, 'resize', () => part.layout({ width: innerWidth, height: innerHeight })));
 
 services.registerInstance(IAgentWindowService, {} as IAgentWindowService);
-const host = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['sessions.contrib.automationsCustomView']));
+const host = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['sessions.contrib.automationsCustomView', 'sessions.titlebar.breadcrumbs']));
 
 host.advance(WorkbenchPhase.BlockRestore);
 

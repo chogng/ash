@@ -1,3 +1,4 @@
+import { IMenuService } from '../../../../../platform/actions/common/actions.js';
 import { MenuWorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { menuDeleteKey, Menus } from '../../../../browser/menus.js';
 import { textMenuProvider } from '../../../../../base/browser/contextmenu.js';
@@ -18,7 +19,7 @@ import { IContextKeyService } from '../../../../../platform/contextkey/browser/c
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
 import { IProjectDialogService } from '../projectDialogService.js';
-import { ProjectsActions, bindProjectMenuContext, type SidebarProjectMenuTarget, showSidebarProjectMenu, type ChatProjectEdit } from '../projectsActions.js';
+import { ProjectsActions, bindProjectMenuContext, type SidebarProjectMenuTarget, type ChatProjectEdit } from '../projectsActions.js';
 import type { ProjectsEditor } from '../projectsEditor.js';
 import { IProjectsViewService, type ProjectsState } from '../projectsViewService.js';
 import { ProjectCatalog } from './projectCatalog.js';
@@ -46,10 +47,11 @@ export class ProjectsList extends ProjectCatalog {
 		@IAccessibleViewService accessible: IAccessibleViewService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
+		@IMenuService menuService: IMenuService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IContextKeyService private readonly context: IContextKeyService,
 	) {
-		super(parent, menus, {
+		super(parent, menus, menuService, context, {
 			emptyDescription: localize('projects.welcomeDescription', 'Projects keep chats, files, and instructions together.'),
 			create: () => this.actions.createProject(),
 			sortOrder: () => projects.state.get().sortOrder,
@@ -129,7 +131,7 @@ export class ProjectsList extends ProjectCatalog {
 						type === AccessibleViewType.View
 							? [this.showArchived.get() ? archivedTitle : title, this.body.innerText].filter(Boolean).join('\n')
 							: localize('projects.listHelp', 'Use Tab to reach the project actions toolbar. Search projects filters by name. Choose Sort projects to change the order, or New project to create a project. Use the arrow keys to move between cards. Press Enter to open details and choose Projects in the title bar to return to the list. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.')
-							+ '\n\n' + localize('projects.cardMenuShortcutHelp', 'Press Shift+F10 on a project card to open its menu. While the menu is open, press P to pin or unpin, E to edit the project name or settings, A to archive, or {0} to open the delete confirmation.', menuDeleteKey),
+							+ '\n\n' + localize('projects.cardMenuShortcutHelp', 'Press Shift+F10 on a project card to open its menu. While the menu is open, press P to pin or unpin, D to duplicate, E to edit the project name or settings, A to archive, or {0} to open the delete confirmation.', menuDeleteKey),
 						() => {
 							if (focused.isConnected) focused.focus();
 							else if (!this.restoreRowFocus(row)) this.focus();
@@ -172,8 +174,13 @@ export class ProjectsList extends ProjectCatalog {
 				if (trigger === 'open') restore();
 			};
 			return {
-				projectId: key, actions: {
-					pin: !pinned ? toggle : undefined, unpin: pinned ? toggle : undefined,
+				projectId: key,
+				actions: {
+					pin: pinned ? undefined : toggle,
+					unpin: pinned ? toggle : undefined,
+					copy: localProject && (async () => {
+						if (await this.projects.duplicate(key) && this.editor.isVisible()) this.editor.focus();
+					}),
 					...this.actions.projectMenuActions(project, restore, () => this.focus()),
 				},
 			};
@@ -189,7 +196,9 @@ export class ProjectsList extends ProjectCatalog {
 		}));
 		toolbar.element.classList.add('ash-project-card-actions');
 		toolbar.element.inert = state.busy;
-		const menu = (keyboard: boolean) => showSidebarProjectMenu(this.menus, context, 'chat', target('open'), {
+		const menu = (keyboard: boolean) => this.menus.showContextMenu({
+			menuId: Menus.ProjectCardContext, contextKeyService: context,
+			menuActionOptions: { arg: target('open') }, iconPlacement: 'none',
 			getAnchor: () => open, menuTarget: { element: card }, autoSelectFirstItem: keyboard,
 		});
 		this.bindCardMenu(open, keyboard => { if (!state.busy) menu(keyboard); });

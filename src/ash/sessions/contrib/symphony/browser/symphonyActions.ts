@@ -1,7 +1,3 @@
-import { combinedDisposable } from '../../../../base/common/lifecycle.js';
-import { autorun, derived } from '../../../../base/common/observable.js';
-import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
-import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize2 } from '../../../../nls.js';
 import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -17,7 +13,7 @@ import { projectMenuKeys, sidebarProjectActions } from '../../projects/browser/p
 import { symphonyIcon } from './symphonyDisplay.js';
 import { InSymphonyContext, SymphonyCanCreateProjectContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
 import { ISymphonyService, SymphonyNavigationId, SymphonyMonitorResource, SymphonyProjectsViewId } from './symphonyService.js';
-import { SymphonyMonitorEditor, SymphonyProjectBreadcrumbs, type SymphonyProjectsView } from './symphonyViews.js';
+import { SymphonyMonitorEditor, type SymphonyProjectsView } from './symphonyViews.js';
 
 const title = localize2('symphony.title', 'Symphony');
 
@@ -60,28 +56,15 @@ function getSymphonyEditor(accessor: ServicesAccessor): SymphonyMonitorEditor | 
 	return editor instanceof SymphonyMonitorEditor ? editor : undefined;
 }
 
-const projectSelected = 'sessions.symphony.projectSelected';
 const backToProjects = 'sessions.symphony.backToProjects';
 
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: backToProjects, title: localize2('symphony.projects', 'Projects'),
-			menu: { id: Menus.TitleBarCenterLeft, group: 'navigation', when: ContextKeyExpr.and(InSymphonyContext, ContextKeyExpr.has(projectSelected)) },
 		});
 	}
 	override run(accessor: ServicesAccessor): void { getSymphonyEditor(accessor)?.backToProjects(); }
-});
-
-registerWorkbenchContribution('sessions.symphony.titleBar', WorkbenchPhase.BlockRestore, accessor => {
-	const symphony = accessor.get(ISymphonyService);
-	const selected = accessor.get(IContextKeyService).createKey<boolean>(projectSelected, false);
-	const hasProject = derived(reader => !!symphony.state.read(reader).project);
-	return combinedDisposable(
-		autorun(reader => selected.set(hasProject.read(reader))),
-		accessor.get(IActionViewItemService).register(Menus.TitleBarCenterLeft, backToProjects, (action, options, instantiation) =>
-			instantiation.createInstance(SymphonyProjectBreadcrumbs, action, options)),
-	);
 });
 
 registerAction2(class CreateSymphonyProject extends Action2 {
@@ -133,15 +116,10 @@ for (const [order, label, index] of [
 	});
 }
 
-for (const [id, title] of [
-	[Menus.SymphonyProjectRowToolbar, localize2('symphony.moreProjectActions', 'More project actions')],
-	[Menus.SymphonyProjectHeaderToolbar, localize2('symphony.projectActions', 'Project actions')],
-] as const) {
-	MenusRegistry.appendMenuItem(id, {
-		submenu: Menus.SymphonyProjectContext, title, icon: Lxicon.ellipsis,
-		group: 'navigation', order: 2, when: InSymphonyContext,
-	});
-}
+MenusRegistry.appendMenuItem(Menus.SymphonyProjectRowToolbar, {
+	submenu: Menus.SymphonyProjectContext, title: localize2('symphony.moreProjectActions', 'More project actions'), icon: Lxicon.ellipsis,
+	group: 'navigation', order: 2, when: InSymphonyContext,
+});
 
 const symphonyProjectActions = sidebarProjectActions.filter(action =>
 	action.key === 'pin' || action.key === 'unpin' || action.key === 'edit' || action.key === 'archive' || action.key === 'remove');

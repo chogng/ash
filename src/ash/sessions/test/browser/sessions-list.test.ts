@@ -1,3 +1,4 @@
+import '../../contrib/projects/browser/projects.contribution.js';
 import { TestSessionsList } from './testSessionsList.js';
 import type { IProjectsViewService } from '../../contrib/projects/browser/projectsViewService.js';
 import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, renameProject } from '../../contrib/projects/browser/projectsActions.js';
@@ -112,6 +113,11 @@ test('project menus and toolbar follow language changes without registering acti
 		assert.deepEqual(labels(Menus.SidebarCodeProjectContext), ['Unpin', 'Rename', 'Edit', 'Manage Bots', 'Archive', 'Delete']);
 		assert.deepEqual(labels(Menus.ProjectFileContext), ['Rename', 'Delete']);
 		assert.equal(toolbar.getActions()[0][1][0].label, 'Unpin project');
+		context.setContext('sidebarProject.copy', true);
+		const card = ['Unpin', 'Duplicate', 'Edit', 'Archive', 'Delete'];
+		assert.deepEqual(labels(Menus.ProjectCardContext), card);
+		assert.deepEqual(labels(Menus.ProjectItemToolbar), ['Unpin project', ...card]);
+		assert.deepEqual(labels(Menus.ProjectTitleContext), ['Rename', 'Edit', 'Archive', 'Delete']);
 	} finally {
 		resetNlsResolver();
 	}

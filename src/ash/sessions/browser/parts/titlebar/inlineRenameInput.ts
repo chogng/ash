@@ -1,17 +1,65 @@
 import './media/inlineRenameInput.css';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { toErrorMessage } from '../../../../base/common/errorMessage.js';
+import type { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { localize } from '../../../../nls.js';
 import { toDisposable, type DisposableStore } from '../../../../base/common/lifecycle.js';
 
-export function setupRenameTitleHover(title: HTMLElement) {
+export function setupRenameTitleHover(title: HTMLElement, getTooltip?: () => string | undefined) {
 	title.classList.add('ash-inline-rename-title');
 	return getHoverDelegate().setupDelayedHover(title, () => {
 		const name = title.textContent ?? '';
-		if (!title.classList.contains('editable')) return { content: name };
+		if (!title.classList.contains('editable')) return { content: getTooltip?.() ?? name };
 		const hint = localize('sessions.titlebar.renameHint', 'Double-click to rename');
 		return { content: title.scrollWidth > title.clientWidth ? `${name}\n${hint}` : hint };
 	});
+}
+
+export function startRowRename(row: HTMLElement, store: DisposableStore, notifications: INotificationService, options: {
+	readonly name: string;
+	readonly label?: string;
+	readonly rename: (title: string) => Promise<void>;
+	readonly validate?: (title: string) => string | undefined;
+	readonly finish: (restoreFocus: boolean) => void;
+}): HTMLInputElement {
+	const { name, rename, finish, validate = (title: string): string | undefined => title && Array.from(title).length <= 256
+		? undefined : localize('sessions.titlebar.invalidName', 'Enter a name with 1 to 256 characters.') } = options;
+	let saving = false;
+	const save = async (): Promise<void> => {
+		if (saving) return;
+		const title = input.value.trim();
+		const error = validate(title);
+		if (error) {
+			input.setCustomValidity(error);
+			input.setAttribute('aria-invalid', 'true');
+			input.reportValidity();
+			return;
+		}
+		if (title === name) {
+			finish(true);
+			return;
+		}
+		saving = input.readOnly = true;
+		try {
+			await rename(title);
+			finish(getActiveElement(input.ownerDocument) === input);
+		} catch (error) {
+			if (!store.isDisposed) {
+				saving = input.readOnly = false;
+				notifications.error(toErrorMessage(error));
+				if (getActiveElement(input.ownerDocument) !== input) finish(false);
+			}
+		}
+	};
+	const input = renderInlineRenameInput(row, {
+		label: options.label ?? localize('sessions.titlebar.sessionName', 'Session name'),
+		onAccept: () => { void save(); },
+		onCancel: () => { if (!saving) finish(true); },
+		onBlur: () => { if (!saving) finish(false); },
+	}, store);
+	showInlineRenameInput(input, name);
+	return input;
 }
 
 interface InlineRenameInputOptions {

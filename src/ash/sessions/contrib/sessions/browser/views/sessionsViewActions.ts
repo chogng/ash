@@ -65,7 +65,7 @@ registerAction2(class ManageScheduledTasksAction extends Action2 {
 			title: localize2('scheduled.title', 'Scheduled'),
 			icon: Lxicon.hourglass,
 			precondition: scheduledAvailable,
-			toggled: ContextKeyExpr.has('sessions.activity.scheduledSelected'),
+			toggled: ContextKeyExpr.and(ContextKeyExpr.has('sessions.activity.scheduledSelected'), ContextKeyExpr.not('sessions.scheduledTaskSelected')),
 			menu: { id: Menus.ActivityBar, group: 'navigation', order: 20, when: scheduledAvailable },
 		});
 	}

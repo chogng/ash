@@ -8,7 +8,7 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { Action, type IAction } from '../../../../base/common/actions.js';
+import type { IAction } from '../../../../base/common/actions.js';
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, derived, observableValue, type IReader } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -17,9 +17,7 @@ import { AccessibilityVerbositySettingId } from '../../../../platform/accessibil
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IMenuService } from '../../../../platform/actions/common/actions.js';
-import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { Menus } from '../../../browser/menus.js';
 import { groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectMemoryMode } from '../../sessions/browser/views/sessionsCatalogList.js';
@@ -29,7 +27,12 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ProjectChatInput } from './projectChatInput.js';
 import { IProjectDialogService } from './projectDialogService.js';
 import { ProjectMaterials } from './projectMaterials.js';
-import { ProjectsActions, bindProjectMenuContext, type ChatProjectEdit, type ProjectRenameTarget, type SidebarProjectMenuTarget } from './projectsActions.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { ITitlebarBreadcrumbsService } from '../../titlebarBreadcrumbs/browser/titlebarBreadcrumbsService.js';
+import { projectBreadcrumbs } from './projectBreadcrumbs.js';
+import { projectNameLabel, validateProjectName } from './projectName.js';
+import { ProjectsActions, bindProjectMenuContext, renameProject, type ChatProjectEdit, type ProjectRenameTarget } from './projectsActions.js';
 import { resolveProjectAppearance } from './projectAppearance.js';
 import { ProjectsList } from './views/projectsList.js';
 import { ProjectRecents } from './views/projectRecents.js';
@@ -50,7 +53,7 @@ interface ProjectDetail extends IDisposable {
 export class ProjectsEditor extends EditorPane implements IEditorPane {
 	public readonly id = 'sessions.editor.projects';
 	public readonly showEditorTab = false;
-	readonly projectTitle = observableValue<{ id: string; name: string; rename?: ProjectRenameTarget; hasActions: boolean; busy: boolean; } | undefined>(this, undefined);
+	private readonly projectTitle = observableValue<{ id: string; name: string; rename?: ProjectRenameTarget; hasActions: boolean; busy: boolean; } | undefined>(this, undefined);
 	public domNode!: HTMLElement;
 	private readonly content = this._register(new DisposableStore());
 	private readonly projectDetail = this._register(new MutableDisposable<ProjectDetail>());
@@ -66,7 +69,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private readonly tabPrefix = generateUuid();
 	private activeTab: ProjectTab = 'overview';
 	private tabItems!: readonly TabListItem<ProjectTab>[];
-	private pinAction!: Action;
 	private readonly projectInputs = this._register(new DisposableMap<string, ProjectChatInput>());
 	private readonly catalogDetailsRequest = this._register(new MutableDisposable());
 	private readonly catalogDetailsLoad = observableValue<{ readonly key: string; readonly phase: 'loading' | 'loaded' | 'error'; } | undefined>(this, undefined);
@@ -88,9 +90,30 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		@IChatListCatalog private readonly chatCatalog: IChatListCatalog,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
 		@IMenuService private readonly menus: IMenuService,
-		@IContextMenuService private readonly contextMenus: IContextMenuService,
+		@ITitlebarBreadcrumbsService breadcrumbs: ITitlebarBreadcrumbsService,
+		@IProjectService projectService: IProjectService,
 	) {
 		super('sessions.editor.projects', themeService, storageService);
+		this._register(breadcrumbs.registerProvider({
+			...projectBreadcrumbs(() => this.getProjectChoices()),
+			when: ContextKeyExpr.has('sessions.activity.projectsSelected'),
+			root: { label: localize('projects.title', 'Projects'), run: () => this.backToProjects() },
+			menuLabel: localize('projects.titleMenu', 'Project menu'),
+			path: derived(reader => {
+				if (!this.shown.read(reader)) return undefined;
+				const title = this.projectTitle.read(reader);
+				if (!title) return undefined;
+				const target = title.rename;
+				return {
+					id: title.id, current: title.name, busy: title.busy,
+					getActions: title.hasActions ? this.getTitleActions.bind(this) : undefined,
+					rename: target && {
+						label: projectNameLabel(), validate: validateProjectName,
+						run: (name: string, signal: AbortSignal) => renameProject(projectService, target, name, signal),
+					},
+				};
+			}),
+		}));
 	}
 
 	public override create(parent: HTMLElement): void {
@@ -202,32 +225,24 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this.list.restoreProject(selectedId ?? conversationProjectId);
 	}
 
-	public getTitleActions(rename: () => void, restore: () => boolean): IAction[] {
+	private getTitleActions(rename: () => void, restore: () => boolean): IAction[] {
 		const title = this.projectTitle.get();
 		if (!title || title.busy || !this.isVisible()) return [];
 		const current = this.list.sortedProjects.get().find(project => project.key === title.id);
 		if (!current) return [];
-		const target: SidebarProjectMenuTarget = {
-			projectId: title.id,
-			actions: {
-				rename: title.rename && rename,
-				copy: current.localProject && (async () => {
-					if (await this.projects.duplicate(title.id) && this.isVisible()) this.focusPage();
-				}),
-				...this.projectActions.projectMenuActions(current, restore, () => {
-					if (!this.isVisible()) return;
-					const { selectedId, conversationProjectId } = this.projects.state.get();
-					if (conversationProjectId === title.id) this.backToProjects();
-					else if (!selectedId && !conversationProjectId) this.list.focus();
-				}),
-			},
-		};
+		const actions = this.projectActions.projectMenuActions(current, restore, () => {
+			if (!this.isVisible()) return;
+			const { selectedId, conversationProjectId } = this.projects.state.get();
+			if (conversationProjectId === title.id) this.backToProjects();
+			else if (!selectedId && !conversationProjectId) this.list.focus();
+		});
+		const target = { projectId: title.id, actions: { ...actions, rename: title.rename && rename } };
 		using context = this.contextKeys.createScoped(this.pageHeader);
 		bindProjectMenuContext(context, target);
-		return getFlatContextMenuActions(this.menus.getMenuActions(Menus.SidebarChatProjectContext, { arg: target }, context));
+		return getFlatContextMenuActions(this.menus.getMenuActions(Menus.ProjectTitleContext, { arg: target }, context));
 	}
 
-	public getProjectChoices(): IAction[] {
+	private getProjectChoices(): IAction[] {
 		const title = this.projectTitle.get();
 		if (!title || title.busy || !this.isVisible()) return [];
 		return this.list.sortedProjects.get().map(({ key, title: name, localProject, appearance }) => {
@@ -245,8 +260,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private createPageHeader(document: Document): void {
 		this.pageHeader = h(document, 'header', { className: 'ash-projects-page-header' });
 		const navigation = h(document, 'div', { className: 'ash-projects-page-tabs' });
-		const actions = h(document, 'div', { className: 'ash-projects-page-actions' });
-		this.pageHeader.append(navigation, actions);
+		this.pageHeader.append(navigation);
 		this.tabs = this._register(new TabList<ProjectTab>(navigation, {
 			ariaLabel: localize('projects.tabs', 'Project pages'),
 			presentation: 'navigation',
@@ -258,16 +272,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		] as const).map(({ value, label }) => ({
 			id: value, value, label, tabId: `${this.tabPrefix}-${value}`, panelId: `${this.tabPrefix}-${value}-panel`,
 		}));
-		this.pinAction = this._register(new Action('projects.toggleCurrentPin', '', '', false, () => {
-			const { selected, conversationProjectId, busy } = this.projects.state.get();
-			const id = selected?.id ?? conversationProjectId;
-			if (id && !busy) this.projects.togglePinned(id);
-		}));
-		this.pinAction.icon = Lxicon.pin;
-		const toolbar = this._register(new WorkbenchToolBar(actions, this.contextMenus, {
-			ariaLabel: localize('projects.toolbar', 'Project actions'),
-		}));
-		toolbar.setActions([this.pinAction]);
 	}
 
 	private selectTab(tab: ProjectTab): void {
@@ -455,7 +459,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		const isLocal = state.selectedId === id;
 		this.renderProjectComposer(conversations, id, isLocal ? undefined : conversationProject?.composer, isLocal);
 		if (isLocal && !localProject) {
-			this.updatePinAction(id, true);
 			instructions.replaceChildren(this.renderProjectInstructions(undefined, undefined, true));
 			this.renderProjectMemory(memory, undefined);
 			files.append(h(files.ownerDocument, 'p', { className: 'ash-projects-muted' },
@@ -477,7 +480,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		if (localProject || conversationProject) this.renderProjectMemory(memory, () => {
 			openMemory(() => memory.querySelector<HTMLButtonElement>('[data-project-control="memory"]')?.focus());
 		}, data?.memoryMode);
-		this.updatePinAction(id, state.busy);
 		if (localProject) {
 			instructions.replaceChildren(this.renderProjectInstructions(localProject.description,
 				() => this.showProjectDialog({ project: localProject, instructionsOnly: true })));
@@ -502,15 +504,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 				rows: [], isCurrent: () => false,
 			}, this.content));
 		}
-	}
-
-	private updatePinAction(id: string, busy: boolean): void {
-		const pinned = this.projects.isPinned(id);
-		this.pinAction.label = pinned ? localize('projects.unpin', 'Unpin project') : localize('projects.pin', 'Pin project');
-		this.pinAction.tooltip = this.pinAction.label;
-		this.pinAction.icon = pinned ? Lxicon.pinFilled : Lxicon.pin;
-		this.pinAction.checked = pinned;
-		this.pinAction.enabled = !busy;
 	}
 
 	private renderProjectMemory(section: HTMLElement, openMemory: (() => void) | undefined, mode?: CatalogProjectMemoryMode): void {

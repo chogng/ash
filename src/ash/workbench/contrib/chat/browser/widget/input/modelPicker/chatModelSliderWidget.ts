@@ -254,7 +254,7 @@ export class ChatModelSliderWidget extends Disposable {
 			return !win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 		};
 		const animateViewSwitch = (
-			before: { readonly top: number; readonly bottom: number; readonly height: number; readonly above: boolean } | undefined,
+			before: { readonly top: number; readonly bottom: number; readonly height: number; readonly above: boolean; } | undefined,
 			incoming: HTMLElement | undefined,
 		): boolean => {
 			if (!before || before.height <= 0 || !incoming) return false;
@@ -343,7 +343,7 @@ export class ChatModelSliderWidget extends Disposable {
 			const showEffortCard = !!delegate.menuOnly || !isDrawerExpanded;
 			const focusRendered = (
 				target: 'models' | 'menu' | 'model' | 'effort' | 'auto' | undefined,
-				controls: { search?: InputBox; menu?: Menu; modelButton?: HTMLButtonElement; track?: HTMLElement; auto?: Switch },
+				controls: { search?: InputBox; menu?: Menu; modelButton?: HTMLButtonElement; track?: HTMLElement; auto?: Switch; },
 			) => {
 				if (target === 'models') {
 					this.focusModelPicker(root);
@@ -403,7 +403,7 @@ export class ChatModelSliderWidget extends Disposable {
 						tooltip: '', enabled: true, run: () => select(entry),
 					};
 				});
-				const noModel: IAction | undefined = delegate.menuOnly ? {
+				const noModel: IAction | undefined = delegate.menuOnly && delegate.noModelLabel ? {
 					id: 'chat.modelPicker.none', label: delegate.noModelLabel, icon: Lxicon.prohibit,
 					checked: !activeSelectedRef, tooltip: '', enabled: true, run: () => select(undefined),
 				} : undefined;
@@ -490,7 +490,7 @@ export class ChatModelSliderWidget extends Disposable {
 						if (event.key === 'ArrowDown' || event.key === 'Enter') {
 							stopEvent(event);
 							if (event.key === 'ArrowDown') menu!.focus(first);
-							else if (noModel && !filterText.trim()) this.hide();
+							else if (delegate.menuOnly && !filterText.trim()) this.hide();
 							else menu!.trigger(first);
 						}
 					}));

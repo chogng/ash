@@ -293,6 +293,7 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 		return {
 			id: this.identity(value.id),
 			name: value.definition.title,
+			description: value.definition.description,
 			...(value.definition.condition ? { kind: 'pullRequestFollowUp' as const } : {}),
 			prompt: value.definition.prompt,
 			target: target(this.providerId, value.definition),
@@ -310,6 +311,7 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 			...value,
 			definition: {
 				name: value.definition.title,
+				description: value.definition.description,
 				prompt: value.definition.prompt,
 				schedule: value.definition.schedule,
 				target: target(this.providerId, value.definition),
@@ -358,6 +360,7 @@ function target(providerId: string, { directory, session, model, reasoningEffort
 function definition(options: ICreateAutomationOptions): AutomationDefinition {
 	return {
 		title: options.name,
+		...(options.description && { description: options.description }),
 		prompt: options.prompt,
 		directory: options.target.directory,
 		session: options.target.session,

@@ -26,7 +26,8 @@ import { AbstractDisposable, DisposableMap, DisposableStore, type IDisposable, M
 import { SessionActionFeedback } from '../sessionActionFeedback.js';
 import { createProjectContinuationAction, projectContinuationTarget } from '../projectContinuation.js';
 import { getSessionsListEntries, sessionSortTime } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListFilters.js';
-import { sessionListProjectActions, sessionProjectOrganization, startRowRename, type SessionListOrganization, type SessionListProjectOrganization } from './sessionsListActions.js';
+import { startRowRename } from '../../../../browser/parts/titlebar/inlineRenameInput.js';
+import { sessionListProjectActions, sessionProjectOrganization, type SessionListOrganization, type SessionListProjectOrganization } from './sessionsListActions.js';
 import { DomWidget } from '../../../../../platform/domWidget/browser/domWidget.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -415,6 +416,7 @@ export class SessionsList extends DomWidget {
 		}
 		this._register(autorun(reader => {
 			customViews.activeCustomView.read(reader);
+			if (!this.entry) listModel.recentItems.read(reader);
 			this.attention.read(reader);
 			if (!this.catalog) this.projectPreferences.state.read(reader);
 			if (!this.catalog && mode === 'code') sessionService.pendingArchives.read(reader);
@@ -1382,6 +1384,15 @@ export class SessionsList extends DomWidget {
 			return item;
 		};
 		const projectById = new Map(catalogProjects.map(project => [project.key, project]));
+		// These rows share the catalog renderer and sorting, but have no conversation to move or archive.
+		for (const entry of this.entry ? [] : this.listModel.recentItems.get()) {
+			const row: SessionsCatalogRow = { ...entry, open: () => entry.open(), organization: () => undefined };
+			this.catalogRows.set(row.id, row);
+			const item = renderCatalogRow(row, row.id, []);
+			item.button.setAttribute('aria-description', entry.description);
+			item.setContextMenu(() => entry.getActions());
+			contributedRecent.push([item.domNode, undefined]);
+		}
 		for (const row of catalogEntries.values()) {
 			place(row.id, row.groupingContext, (key, section) => {
 				const project = section.startsWith('project:') ? projectById.get(section.slice(8)) : undefined;

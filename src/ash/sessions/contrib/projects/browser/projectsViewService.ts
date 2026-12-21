@@ -146,8 +146,11 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 	}
 	public duplicate(id: string): Promise<boolean> {
 		const state = this.state.get();
-		if (state.selected?.id !== id) return Promise.resolve(false);
-		return this.mutate(() => duplicateProject(this.services, id, state.projects), current => current.selectedId === id);
+		const fromList = !state.selectedId && !state.conversationProjectId;
+		if (fromList ? !state.projects.some(project => project.id === id && !project.archived) : state.selected?.id !== id) {
+			return Promise.resolve(false);
+		}
+		return this.mutate(() => duplicateProject(this.services, id, state.projects), current => current.selectedId === state.selectedId && !current.conversationProjectId);
 	}
 	public update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<boolean> {
 		return this.mutate(() => this.projects.update(project, name, description, materials));

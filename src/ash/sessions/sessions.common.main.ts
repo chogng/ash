@@ -102,6 +102,7 @@ import './contrib/customize/browser/customize.contribution.js';
 import './contrib/symphony/browser/symphony.contribution.js';
 import './contrib/automations/browser/automations.contribution.js';
 import './contrib/sessions/browser/sessions.contribution.js';
+import './contrib/titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';
 import './contrib/layout/browser/layout.contribution.js';
 import './contrib/agentWindow/browser/agentWindow.contribution.js';
 import './contrib/pdf/browser/pdf.contribution.js';

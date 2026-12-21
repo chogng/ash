@@ -12,12 +12,18 @@
 	gap: var(--ash-spacing-size160);
 	min-width: 0;
 }
+.ash-catalog-header:has(.ash-automation-controls[hidden]) {
+	display: none;
+}
 .ash-sessions-window .ash-automation-section-heading {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
 	gap: var(--ash-spacing-size80) var(--ash-spacing-size160);
+}
+.ash-sessions-window .ash-automation-description {
+	grid-column: 1 / -1;
+	color: var(--ash-description-foreground);
 }
 .ash-sessions-window .ash-automations h2 {
 	font-size: var(--ash-fontSize-heading3);
@@ -28,7 +34,6 @@
 	margin: 0;
 	overflow-wrap: anywhere;
 }
-.ash-sessions-window .ash-automation-section-description,
 .ash-sessions-window .ash-automation-empty-history {
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-label1);
@@ -333,10 +338,57 @@
 	gap: var(--ash-spacing-size240);
 	min-width: 0;
 }
-.ash-sessions-window .ash-automation-details > .ash-button {
-	align-self: flex-start;
+.ash-sessions-window .ash-automation-details {
+	container-type: inline-size;
+	padding-block-start: var(--ash-spacing-size200);
+}
+.ash-sessions-window
+	.ash-automation-section-heading
+	> .ash-automation-card-actions {
+	align-items: center;
+	gap: var(--ash-spacing-size120);
+}
+.ash-sessions-window .ash-automation-plan-body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(232px, 34%);
+	gap: var(--ash-spacing-size240);
+	border-block-start: var(--ash-strokeThickness) solid var(--ash-border);
+	padding-block-start: var(--ash-spacing-size240);
+}
+.ash-sessions-window .ash-automation-plan-body > section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
+	min-width: 0;
+}
+.ash-sessions-window .ash-automation-plan-body > section + section {
+	border-inline-start: var(--ash-strokeThickness) solid var(--ash-border);
+	padding-inline-start: var(--ash-spacing-size240);
+}
+.ash-sessions-window .ash-automation-plan-body .ash-automation-facts {
+	grid-template-columns: minmax(0, 1fr);
+	border-block-end: none;
+	padding-block-end: 0;
+	margin-block-start: var(--ash-spacing-size80);
+}
+.ash-sessions-window .ash-automation-detail-history > .ash-button {
+	max-width: 100%;
+	text-align: start;
+}
+@container (max-width: 600px) {
+	.ash-sessions-window .ash-automation-plan-body {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.ash-sessions-window .ash-automation-plan-body > section + section {
+		border-inline-start: none;
+		padding-inline-start: 0;
+		border-block-start: var(--ash-strokeThickness) solid var(--ash-border);
+		padding-block-start: var(--ash-spacing-size240);
+	}
 }
 .ash-sessions-window .ash-automation-details h2 {
+	min-width: 0;
+	overflow-wrap: anywhere;
 	font-size: var(--ash-fontSize-heading2);
 }
 .ash-sessions-window .ash-automation-details h3 {
