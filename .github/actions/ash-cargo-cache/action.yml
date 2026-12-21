@@ -6,8 +6,8 @@ runs:
     - shell: bash
       run: |
         set -euo pipefail
-        jobs=20
-        if [[ "$RUNNER_OS" == Windows ]]; then jobs=14; fi
+        jobs=32
+        if [[ "$RUNNER_OS" == Windows ]]; then jobs=26; fi
         target="$RUNNER_WORKSPACE/.ash-cargo"
         mkdir -p "$target"
         echo "CARGO_TARGET_DIR=$target" >> "$GITHUB_ENV"
