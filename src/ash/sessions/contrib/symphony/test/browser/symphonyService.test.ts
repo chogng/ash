@@ -4,14 +4,16 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IStorageService, type IStorageValueChangeEvent, type StorageScope, type StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog, type SymphonyConversation, type SymphonyProjectRecord, type SymphonySnapshot, type SymphonyWorkflow } from '../../../../../platform/symphony/common/symphonyService.js';
 import { computePullRequestIcon } from '../../../../../workbench/common/chatPullRequest.js';
+import { TestNotificationService } from '../../../../../workbench/services/notification/test/common/testNotificationService.js';
 import { accessibleIssues } from '../../browser/symphonyBoard.js';
 import { defaultDisplay, displayPropertyLabels, readDisplay, sameDisplay } from '../../browser/symphonyDisplay.js';
 import { issueActions, issueTarget, issueTextChanges, type IssueAction } from '../../browser/symphonyIssueActions.js';
 import { issueBlocks, layoutIssues } from '../../browser/symphonyIssueLayout.js';
-import { configurableSources, githubRepository, issueColumn, projectIssueCounts, projectIssues, pullSources, sortedProjects, SymphonyService } from '../../browser/symphonyService.js';
+import { configurableSources, githubRepository, issueColumn, projectIssueCounts, projectIssues, pullSources, sortedProjects, SymphonyService, syncIntervals } from '../../browser/symphonyService.js';
 
 const workflow = (id: string, directory: string): SymphonyWorkflow => ({
 	id, directory, planFirst: false, tracker: 'local',
@@ -30,6 +32,12 @@ function backend(read: () => Promise<SymphonySnapshot>, messages: ISymphonyBacke
 }
 
 suite('Built-in Symphony presentation', () => {
+	test('sync choices omit the old five-minute interval and preserve supported overrides', () => {
+		assert.deepEqual(syncIntervals(5), [10, 15, 30, 60]);
+		assert.deepEqual(syncIntervals(30), [10, 15, 30, 60]);
+		assert.deepEqual(syncIntervals(20), [10, 15, 20, 30, 60]);
+	});
+
 	test('GitHub actions follow each viewer permission and keep the selected issue state distinct from task controls', async () => {
 		const editor = {
 			revision: 'v1', title: 'Fix', body: 'first\r\nsecond', state: 'open', labels: [], assignees: [],
@@ -100,6 +108,8 @@ suite('Built-in Symphony presentation', () => {
 		const api = backend(async () => snapshot, async id => ({ conversation: conversation(id), description: '', messages: [] }), projects, changed.event);
 		using services = new InstantiationService();
 		services.registerInstance(ISymphonyBackendService, api);
+		using notifications = new TestNotificationService();
+		services.registerInstance(INotificationService, notifications);
 		services.registerInstance(IStorageService, storage);
 		using service = services.createInstance(SymphonyService);
 		await service.refresh();
@@ -146,7 +156,8 @@ suite('Built-in Symphony presentation', () => {
 			...host,
 			get projects() { return available ? host.projects : undefined; },
 		};
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		using watching = service.watch();
 		await service.refresh();
 		await service.refresh();
@@ -184,7 +195,8 @@ suite('Built-in Symphony presentation', () => {
 			const index = issues.findIndex(item => item.id === id);
 			return issues[index] = { ...issues[index], identifier: repo + '#' + requests.length, issueState: 'open' };
 		};
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		await service.refresh();
 		service.selectProject('project:delivery');
 		const results: unknown[] = [];
@@ -214,7 +226,8 @@ suite('Built-in Symphony presentation', () => {
 			? { workflows: [workflow('workflow', '/canonical')], conversations: [issue] }
 			: { workflows: [], conversations: [] }, async () => ({ conversation: issue, description: '', messages: [] }), projects);
 		api.submit = async (_directory, _title, _prompt, _mode, owner) => { assert.equal(owner, project.id); submissions++; return issue; };
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		await service.refresh();
 		service.selectProject('project:delivery');
 		assert.equal(await service.submit({ directory: '/source', template: 'maintenance' }, 'First', '', 'backlog', project.id), true);
@@ -233,11 +246,14 @@ suite('Built-in Symphony presentation', () => {
 			list: async () => [project],
 			edit: async (record, details) => project = { ...record, ...details, revision: record.revision + 1 },
 		});
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		await service.refresh();
 		const target = { repository: 'ash/repo', directory: '/project', requiredLabels: ['documentation'] };
 		api.pull = async () => { throw new Error('Invalid folder'); };
 		assert.equal(await service.pull(project, target), false);
+		assert.deepEqual(notifications.model.getNotifications().map(item => item.message), ['Invalid folder']);
+		assert.equal(service.state.get().error, undefined);
 		assert.deepEqual(project.sourceFolders, []);
 		assert.deepEqual(project.repositoryUrls, []);
 		api.pull = async (request, owner) => { assert.deepEqual(request, target); assert.equal(owner, project.id); };
@@ -246,6 +262,42 @@ suite('Built-in Symphony presentation', () => {
 		assert.deepEqual(project.repositoryUrls, ['https://github.com/ash/repo']);
 		assert.equal(await service.pull(project, target), true);
 		assert.equal(project.revision, 2);
+	});
+
+	test('only the requesting window notifies once per failed pull, including fast failures and retries', async () => {
+		const storage = { keys: () => [], onDidChangeValue: Event.None, get: () => undefined, store: () => { } } as unknown as IStorageService;
+		const repository = 'ash/repo';
+		const project = { ...projectRecord('one', 'One', '/project'), repositoryUrls: ['https://github.com/' + repository] };
+		const source: SymphonyWorkflow = { ...workflow('github', '/project'), tracker: 'github', repository, projectId: project.id };
+		let current: SymphonyWorkflow = { ...source, pullError: 'Earlier failure' };
+		const api = backend(async () => ({ workflows: [current], conversations: [] }), async () => assert.fail(), { list: async () => [project] });
+		using notifications = new TestNotificationService();
+		const errors: string[] = [];
+		notifications.error = message => errors.push(String(message));
+		using service = new SymphonyService(api, storage, notifications);
+		using other = new SymphonyService(api, storage, notifications);
+		await service.refresh();
+		service.selectProject('project:one');
+		api.pull = async () => { current = { ...source, pullRequested: true }; };
+		assert.equal(await service.pull(project, { repository, directory: '/project', requiredLabels: [] }), true);
+		service.selectProject(undefined);
+		assert.deepEqual(errors, []);
+		current = { ...source, pullError: 'Rate limited' };
+		await other.refresh();
+		assert.deepEqual(errors, []);
+		await service.refresh();
+		await service.refresh();
+		assert.deepEqual(errors, ['ash/repo: Rate limited']);
+		assert.equal(service.state.get().workflows[0].error, undefined);
+		api.pull = async () => { current = { ...source, pullError: 'Timed out' }; };
+		assert.equal(await service.pull(project, { workflowId: source.id }), true);
+		assert.deepEqual(errors, ['ash/repo: Rate limited', 'ash/repo: Timed out']);
+		api.pull = async () => { current = { ...source }; };
+		assert.equal(await service.pull(project, { workflowId: source.id }), true);
+		current = { ...source, error: 'Scheduled sync failed' };
+		await service.refresh();
+		assert.equal(service.state.get().workflows[0].error, 'Scheduled sync failed');
+		assert.equal(errors.length, 2);
 	});
 
 	test('recognizes GitHub remotes, de-duplicates imported sources and isolates projects sharing a folder', async () => {
@@ -259,7 +311,8 @@ suite('Built-in Symphony presentation', () => {
 		const two = projectRecord('two', 'Two', '/shared');
 		const api = backend(async () => ({ workflows: [source], conversations: [] }), async () => assert.fail(), { list: async () => [one, two] });
 		const storage = { keys: () => [], onDidChangeValue: Event.None, get: () => undefined, store: () => { } } as unknown as IStorageService;
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		await service.refresh();
 		const projects = service.state.get().projects;
 		assert.deepEqual(pullSources(projects[0]).map(item => item.label), ['ash/repo', 'ash/second']);
@@ -309,7 +362,8 @@ suite('Built-in Symphony presentation', () => {
 		api.submit = async (...args) => { commands.push(args); return issue; };
 		api.control = async (...args) => { commands.push(args); };
 		const storage = { keys: () => [], onDidChangeValue: Event.None, get: () => undefined, store: () => { } } as unknown as IStorageService;
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		await service.refresh();
 		assert.deepEqual(service.state.get().projects.map(p => p.workflows), [[source], []]);
 		assert.equal(issueColumn(issue), 'humanReview');
@@ -361,7 +415,8 @@ suite('Built-in Symphony presentation', () => {
 			},
 		});
 		api.pull = async () => { snapshot = { ...snapshot, workflows: [...snapshot.workflows, github] }; };
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		const currentIssues = () => {
 			const state = service.state.get();
 			return projectIssues(state.conversations, state.project).map(item => item.id);
@@ -384,7 +439,7 @@ suite('Built-in Symphony presentation', () => {
 		assert.equal(await service.pull(one, { workflowId: github.id }), true);
 		assert.deepEqual(service.state.get().project?.workflows.map(workflow => workflow.id), ['github', 'first', 'builtin']);
 
-		using reopened = new SymphonyService(api, storage);
+		using reopened = new SymphonyService(api, storage, notifications);
 		await reopened.refresh();
 		assert.equal(reopened.state.get().project?.directory, URI.file(first.directory).fsPath);
 		assert.equal(await reopened.archiveProject(one), true);
@@ -444,7 +499,8 @@ suite('Built-in Symphony presentation', () => {
 			await pending.p;
 			return { conversation: second, description: 'Details', messages: [] };
 		}, { list: async () => [projectRecord('delivery', 'Delivery')] });
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		await service.refresh();
 		assert.equal(reads, 0);
 		service.selectProject('project:delivery');
@@ -478,7 +534,8 @@ suite('Built-in Symphony presentation', () => {
 			}
 			await second.complete(); return { conversation: conversation(id, next.id), description: 'Second task', messages: [{ id: 'two-message', role: 'assistant', text: 'Second' }] };
 		}, { list: async () => [projectRecord('one', 'one', first.directory), projectRecord('two', 'two', next.directory)] });
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		stored.set('sessions.symphony.projectId', 'one');
 		const refresh = service.refresh();
 		await readingPrevious.p;
@@ -495,7 +552,8 @@ suite('Built-in Symphony presentation', () => {
 	test('unavailable hosts show a useful state without starting another transport', async () => {
 		const stored = new Map<string, string>();
 		const storage = { keys: () => [], onDidChangeValue: Event.None, get: (key: string) => stored.get(key), store: (key: string, value: string) => stored.set(key, value) } as unknown as IStorageService;
-		using service = new SymphonyService(undefined, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(undefined, storage, notifications);
 		await service.refresh();
 		assert.equal(service.available, false);
 		assert.match(service.state.get().error!, /App Server/u);
@@ -506,7 +564,8 @@ suite('Built-in Symphony presentation', () => {
 		const storage = { keys: () => [], onDidChangeValue: Event.None, get: (key: string) => stored.get(key), store: (key: string, value: string) => stored.set(key, value) } as unknown as IStorageService;
 		const api = backend(async () => ({ workflows: [], conversations: [conversation('one')] }), async () => ({ conversation: conversation('one'), description: '', messages: [] }));
 		api.control = async () => { throw new Error('Could not stop'); };
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		await service.refresh();
 		await service.control('one', 'pause');
 		await service.refresh();
@@ -521,6 +580,18 @@ suite('Symphony issue display', () => {
 	const review = { ...conversation('ASH-12'), title: 'Review', priority: 1, labels: ['fix', 'review'], assignees: ['Lee', 'Sam'], milestone: 'Beta', stage: 'inReview' } as const;
 	const urgent = { ...conversation('ASH-3'), title: 'Urgent', priority: 0, labels: ['fix'], creator: 'Dee', assignees: ['Sam'], parentIssueId: review.id };
 	const issues = [review, urgent, conversation('ASH-4')];
+
+	const hideEmpty = { ...defaultDisplay, showEmptyColumns: false };
+
+	test('empty projects show the same status columns before and after the first issue', () => {
+		const empty = layoutIssues(project, [], defaultDisplay, '');
+		assert.equal(empty.visible, true);
+		assert.deepEqual(empty.columns.map(column => column.id), ['backlog', 'todo', 'inProgress', 'attention', 'humanReview', 'inReview', 'done']);
+		assert.ok(empty.columns.every(column => column.count === 0));
+		assert.equal(issueBlocks(empty, defaultDisplay).filter(block => block.type === 'cell').length, empty.columns.length);
+		assert.deepEqual(layoutIssues(project, [urgent], defaultDisplay, '').columns.map(column => column.id), empty.columns.map(column => column.id));
+		assert.equal(layoutIssues(undefined, [], defaultDisplay, '').visible, false);
+	});
 
 	test('groups development and maintenance issues from one repository by their selected workflow', () => {
 		const source = { ...project.workflows[0], tracker: 'github' as const, repository: 'owner/repo' };
@@ -538,7 +609,7 @@ suite('Symphony issue display', () => {
 			...review, creator: 'Dee', issueState: 'Open', issueUrl: URI.parse('https://github.com/ash-fixture/delivery/issues/12'),
 			createdAtMs: Date.UTC(2024, 1), updatedAtMs: Date.UTC(2025, 1), dueAtMs: Date.UTC(2026, 1), statusChangedAtMs: Date.now(),
 		};
-		const display = { ...defaultDisplay, properties: Object.keys(displayPropertyLabels) as (keyof typeof displayPropertyLabels)[] };
+		const display = { ...hideEmpty, properties: Object.keys(displayPropertyLabels) as (keyof typeof displayPropertyLabels)[] };
 		const grid = layoutIssues(project, [issue], display, '');
 		const text = accessibleIssues(grid, display, 'Delivery', () => [{
 			uri: URI.parse('https://github.com/ash-fixture/delivery/pull/7'), owner: 'ash-fixture', repo: 'delivery', number: 7,
@@ -569,20 +640,20 @@ suite('Symphony issue display', () => {
 		assert.deepEqual(drafts.hiddenColumns, []);
 	});
 
-	test('restored empty columns survive an empty scope without replacing first issue onboarding', () => {
+	test('restored empty columns survive an empty scope when empty columns are disabled', () => {
 		const backlog = { ...conversation('Draft'), stage: 'todo', status: 'paused' } as const;
 		const active = { scope: 'active', visibility: new Map([['inProgress', true]]) } as const;
-		const restored = layoutIssues(project, [backlog], defaultDisplay, '', active);
+		const restored = layoutIssues(project, [backlog], hideEmpty, '', active);
 		assert.equal(restored.matched, 0);
 		assert.equal(restored.visible, true);
 		assert.deepEqual(restored.columns.map(column => column.id), ['inProgress']);
-		assert.equal(layoutIssues(project, [], defaultDisplay, '', active).visible, false);
-		assert.equal(layoutIssues(project, [backlog], defaultDisplay, '', { ...active, visibility: new Map() }).visible, false);
+		assert.equal(layoutIssues(project, [], hideEmpty, '', active).visible, true);
+		assert.equal(layoutIssues(project, [backlog], hideEmpty, '', { ...active, visibility: new Map() }).visible, false);
 	});
 
 	test('hidden statuses keep counts and omit their cards and empty secondary rows', () => {
 		const visibility = new Map([['humanReview', false], ['done', true]]);
-		const display = { ...defaultDisplay, rows: 'assignee' } as const;
+		const display = { ...hideEmpty, rows: 'assignee' } as const;
 		const layout = layoutIssues(project, issues, display, '', { scope: 'all', visibility });
 		assert.deepEqual(layout.columns.map(c => c.id), ['inProgress', 'done']);
 		assert.equal(layout.hiddenColumns.find(c => c.id === 'humanReview')?.count, 1);
@@ -610,9 +681,9 @@ suite('Symphony issue display', () => {
 	test('filters children, matches tracker fields and enumerates empty workflow stages only on request', () => {
 		assert.deepEqual(layoutIssues(project, issues, defaultDisplay, 'dee').items, [urgent]);
 		assert.deepEqual(layoutIssues(project, issues, { ...defaultDisplay, showSubIssues: false }, 'sam').items, [review]);
-		assert.deepEqual(layoutIssues(project, issues, defaultDisplay, 'beta').columns.map(group => group.id), ['humanReview']);
-		assert.deepEqual(layoutIssues(project, issues, defaultDisplay, 'missing').columns, []);
-		assert.deepEqual(layoutIssues(project, issues, { ...defaultDisplay, showEmptyColumns: true }, 'missing').columns.map(group => group.id),
+		assert.deepEqual(layoutIssues(project, issues, hideEmpty, 'beta').columns.map(group => group.id), ['humanReview']);
+		assert.deepEqual(layoutIssues(project, issues, hideEmpty, 'missing').columns, []);
+		assert.deepEqual(layoutIssues(project, issues, defaultDisplay, 'missing').columns.map(group => group.id),
 			['backlog', 'todo', 'inProgress', 'attention', 'humanReview', 'inReview', 'done']);
 	});
 
@@ -662,12 +733,13 @@ suite('Symphony issue display', () => {
 				return first = { ...first, revision: 2, defaultDisplay: display };
 			},
 		});
-		using service = new SymphonyService(api, storage);
+		using notifications = new TestNotificationService();
+		using service = new SymphonyService(api, storage, notifications);
 		await service.refresh();
 		service.selectProject(project.id);
 		const list = { ...defaultDisplay, layout: 'list' } as const;
 		service.setDisplay(list);
-		using opened = new SymphonyService(api, storage);
+		using opened = new SymphonyService(api, storage, notifications);
 		await opened.refresh();
 		assert.deepEqual(opened.display.get(), list);
 		const saving = service.setDefaultDisplay();

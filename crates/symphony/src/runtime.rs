@@ -1,8 +1,10 @@
-use crate::Issue;
+use crate::IssueBatch;
 use crate::Job;
 use crate::Observation;
 use crate::Review;
 use crate::Store;
+use crate::SyncError;
+use crate::SyncInput;
 use crate::Workflow;
 use crate::store::SchedulerSnapshot;
 use crate::store::active;
@@ -21,8 +23,9 @@ pub trait Executor: Send + Sync + 'static {
     fn poll(
         &self,
         workflow: &Workflow,
+        input: &SyncInput,
         cancellation: &CancellationToken,
-    ) -> Result<Vec<Issue>, String>;
+    ) -> Result<IssueBatch, SyncError>;
     fn review(
         &self,
         job: &Job,
@@ -120,7 +123,7 @@ struct Scheduler {
     store: Arc<Store>,
     executor: Arc<dyn Executor>,
     cancellation: CancellationToken,
-    polls: Workers<(Workflow, Result<Vec<Issue>, String>)>,
+    polls: Workers<(Workflow, Result<IssueBatch, SyncError>)>,
     reviews: Workers<(Job, Result<Review, String>)>,
     executions: Workers<(Job, Result<Observation, String>)>,
     retry_at: BTreeMap<String, u64>,
@@ -216,16 +219,19 @@ impl Scheduler {
         for (workflow, result) in self.polls.finished(self.executor.as_ref()) {
             completed = true;
             let saved = match result {
-                Ok(issues) => self.store.ingest(&workflow, issues, now),
+                Ok(issues) => self.store.apply_sync(&workflow, issues, now),
                 Err(error) => self
                     .store
                     .poll_error(&workflow.id, &workflow.digest, error, now),
             };
             if let Err(error) = saved {
                 let message = error.to_string();
-                let _ = self
-                    .store
-                    .poll_error(&workflow.id, &workflow.digest, message.clone(), now);
+                let _ = self.store.poll_error(
+                    &workflow.id,
+                    &workflow.digest,
+                    message.clone().into(),
+                    now,
+                );
                 self.executor.report_error(&message);
             }
         }
@@ -262,22 +268,26 @@ impl Scheduler {
             if self.cancellation.is_cancelled() {
                 break;
             }
-            if !inputs.poll_due(plan, now) {
+            if self.polls.handles.len() >= self.polls.limit {
+                break;
+            }
+            if !inputs.poll_due(plan, now) || self.polls.handles.contains_key(&plan.workflow.id) {
                 continue;
             }
             let workflow = plan.workflow.clone();
+            let input = inputs.sync_input(plan);
             let executor = Arc::clone(&self.executor);
             let token = self.cancellation.clone();
             if let Err(error) =
                 self.polls
                     .try_start(&plan.workflow.id, "ash-symphony-tracker", move || {
-                        let result = executor.poll(&workflow, &token);
+                        let result = executor.poll(&workflow, &input, &token);
                         (workflow, result)
                     })
                 && let Err(error) = self.store.poll_error(
                     &plan.workflow.id,
                     &plan.workflow.digest,
-                    error.to_string(),
+                    error.to_string().into(),
                     now,
                 )
             {

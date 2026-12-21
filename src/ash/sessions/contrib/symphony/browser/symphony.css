@@ -80,6 +80,35 @@
 	gap: var(--ash-spacing-size120);
 }
 
+.ash-symphony-issue-fields {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-symphony-issue-fields > .ash-symphony-field {
+	flex: 1 1 7.5em;
+}
+
+.ash-symphony-issue-fields .ash-select-box-field {
+	width: 100%;
+}
+
+.ash-symphony-issue-labels .ash-button {
+	max-width: 100%;
+	font: inherit;
+}
+
+.ash-symphony-issue-fields > .ash-symphony-label-picker {
+	flex-basis: 100%;
+	min-width: 0;
+}
+
+.ash-symphony-issue-fields > [hidden] {
+	display: none;
+}
+
 .ash-symphony-project-form {
 	gap: var(--ash-spacing-size160);
 }
@@ -349,20 +378,6 @@
 .ash-symphony-board-notice h2 {
 	font: inherit;
 	color: var(--ash-description-foreground);
-}
-
-.ash-symphony-board-notice.first-issue {
-	flex-direction: column;
-	flex-wrap: nowrap;
-}
-
-.ash-symphony-board-notice.first-issue h2 {
-	color: var(--ash-foreground);
-	font-weight: var(--ash-fontWeight-semiBold);
-}
-
-.ash-symphony-board-notice .ash-symphony-actions {
-	justify-content: center;
 }
 
 .ash-symphony-board.ash-scrollable-element {

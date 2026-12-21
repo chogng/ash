@@ -157,9 +157,11 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
     let submitted = call(
         &server,
         &mut first,
-        json!({"jsonrpc":"2.0","id":3,"method":"symphony/submit","params":{"commandId":"submit","directory":root.path(),"title":"Hello","prompt":"Say hello"}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"symphony/submit","params":{"commandId":"submit","directory":root.path(),"title":"Hello","prompt":"Say hello","priority":0,"labels":["release, blockers"]}}),
     );
     assert!(submitted.get("error").is_none(), "{submitted}");
+    assert_eq!(submitted["result"]["priority"], 0);
+    assert_eq!(submitted["result"]["labels"], json!(["release, blockers"]));
     let created = submitted["result"]["createdAtMs"].as_u64().unwrap();
     assert!(created > 0);
     assert_eq!(submitted["result"]["statusChangedAtMs"], created);

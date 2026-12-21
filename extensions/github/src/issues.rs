@@ -334,48 +334,17 @@ impl GitHub {
         repository: &Repository,
         number: u64,
     ) -> Result<IssueMetadata> {
-        if number == 0 {
-            return Err(Error::InvalidInput("Issue number must be positive".into()));
-        }
-        let issue: IssueMetadata = self
-            .api(
-                repository,
-                HttpMethod::Get,
-                &crate::endpoint(repository, &format!("issues/{number}")),
-                None,
-            )
-            .await?;
-        if issue.issue.number != number
-            || issue.node_id.is_empty()
-            || issue.issue.pull_request.is_some()
-        {
-            return Err(Error::InvalidResponse(
-                "Expected a GitHub issue with a stable identity".into(),
-            ));
-        }
-        Ok(issue)
+        issue_metadata(repository, number, async |endpoint| {
+            self.api(repository, HttpMethod::Get, endpoint, None).await
+        })
+        .await
     }
 
     pub async fn issue_labels(&self, repository: &Repository) -> Result<Vec<IssueLabel>> {
-        let mut labels = Vec::new();
-        for page in 1..=100 {
-            let rows: Vec<IssueLabel> = self
-                .api(
-                    repository,
-                    HttpMethod::Get,
-                    &crate::endpoint(repository, &format!("labels?per_page=100&page={page}")),
-                    None,
-                )
-                .await?;
-            let complete = rows.len() < 100;
-            labels.extend(rows);
-            if complete {
-                return Ok(labels);
-            }
-        }
-        Err(Error::OperationFailed(
-            "Repository label list exceeds 10000 labels".into(),
-        ))
+        label_pages(repository, async |endpoint| {
+            self.api(repository, HttpMethod::Get, endpoint, None).await
+        })
+        .await
     }
 
     pub async fn issue_assignees(&self, repository: &Repository) -> Result<Vec<IssueAssignee>> {
@@ -621,6 +590,81 @@ impl GitHub {
         }
         Ok(branch)
     }
+}
+
+pub(super) async fn issue_page(
+    repository: &Repository,
+    labels: &[String],
+    state: IssueState,
+    page: u32,
+    fetch: impl AsyncFn(&str) -> Result<Vec<Issue>>,
+) -> Result<IssuePage> {
+    if page == 0 || page > 10_000 {
+        return Err(Error::InvalidInput(
+            "Issue page must be between 1 and 10000".into(),
+        ));
+    }
+    validate_names(labels, &[])?;
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query
+        .append_pair("state", state.as_str())
+        .append_pair("sort", "updated")
+        .append_pair("direction", "desc")
+        .append_pair("per_page", "100")
+        .append_pair("page", &page.to_string());
+    if !labels.is_empty() {
+        query.append_pair("labels", &labels.join(","));
+    }
+    let endpoint = crate::endpoint(repository, &format!("issues?{}", query.finish()));
+    let rows = fetch(&endpoint).await?;
+    let next_page = (rows.len() == 100 && page < 10_000).then_some(page + 1);
+    Ok(IssuePage {
+        issues: rows
+            .into_iter()
+            .filter(|issue| issue.pull_request.is_none())
+            .collect(),
+        next_page,
+        notice: String::new(),
+    })
+}
+
+pub(super) async fn issue_metadata(
+    repository: &Repository,
+    number: u64,
+    fetch: impl AsyncFn(&str) -> Result<IssueMetadata>,
+) -> Result<IssueMetadata> {
+    if number == 0 {
+        return Err(Error::InvalidInput("Issue number must be positive".into()));
+    }
+    let issue = fetch(&crate::endpoint(repository, &format!("issues/{number}"))).await?;
+    if issue.issue.number != number
+        || issue.node_id.is_empty()
+        || issue.issue.pull_request.is_some()
+    {
+        return Err(Error::InvalidResponse(
+            "Expected a GitHub issue with a stable identity".into(),
+        ));
+    }
+    Ok(issue)
+}
+
+pub(super) async fn label_pages(
+    repository: &Repository,
+    fetch: impl AsyncFn(&str) -> Result<Vec<IssueLabel>>,
+) -> Result<Vec<IssueLabel>> {
+    let mut labels = Vec::new();
+    for page in 1..=100 {
+        let endpoint = crate::endpoint(repository, &format!("labels?per_page=100&page={page}"));
+        let rows = fetch(&endpoint).await?;
+        let complete = rows.len() < 100;
+        labels.extend(rows);
+        if complete {
+            return Ok(labels);
+        }
+    }
+    Err(Error::OperationFailed(
+        "Repository label list exceeds 10000 labels".into(),
+    ))
 }
 
 fn string(value: &serde_json::Value, pointer: &str) -> Result<String> {

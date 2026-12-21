@@ -833,11 +833,12 @@ impl ash_symphony::Executor for ProfileAppServerRegistry {
     fn poll(
         &self,
         workflow: &ash_symphony::Workflow,
+        input: &ash_symphony::SyncInput,
         cancellation: &ash_async_utils::CancellationToken,
-    ) -> Result<Vec<ash_symphony::Issue>, String> {
+    ) -> Result<ash_symphony::IssueBatch, ash_symphony::SyncError> {
         let server = self.server_for(self.local_options(Path::new(&workflow.directory)))?;
-        let issues = server.poll_symphony(workflow, cancellation)?;
-        server.cleanup_terminal_symphony(workflow, &issues, cancellation)?;
+        let issues = server.poll_symphony(workflow, input, cancellation)?;
+        server.cleanup_terminal_symphony(workflow, &issues.issues, cancellation)?;
         Ok(issues)
     }
 

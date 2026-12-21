@@ -4,11 +4,38 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { cancelOnDispose } from '../../../../base/common/cancellation.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import type { IGitHubService } from '../../../../platform/github/common/githubService.js';
+import { GitHubError, GitHubErrorCode, type IGitHubService } from '../../../../platform/github/common/githubService.js';
 import { defaultButtonStyles, defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+
+export function labelFetchError(error: unknown): string {
+	if (isCancellationError(error)) return localize('symphony.labelsCancelled', 'Fetching labels was cancelled.');
+	switch (error instanceof GitHubError ? error.code : undefined) {
+		case GitHubErrorCode.AuthenticationRequired:
+			return localize('symphony.labelsAuthentication', 'Could not fetch labels. Sign in to GitHub again.');
+		case GitHubErrorCode.PermissionDenied:
+			return localize('symphony.labelsDenied', 'Could not fetch labels. GitHub denied read access to this repository’s labels.');
+		case GitHubErrorCode.NotFound:
+			return localize('symphony.labelsNotFound', 'Could not fetch labels. Repository not found. For a private repository, sign in with an account that has access.');
+		case GitHubErrorCode.RateLimited:
+			return localize('symphony.labelsRateLimited', 'Could not fetch labels. GitHub’s rate limit was reached. Try again later.');
+		case GitHubErrorCode.TimedOut:
+			return localize('symphony.labelsTimedOut', 'Could not fetch labels. The GitHub request timed out. Try again.');
+		case GitHubErrorCode.Unavailable:
+			return localize('symphony.labelsUnavailable', 'Could not fetch labels. GitHub is unavailable. Check the network and the GitHub extension.');
+		case GitHubErrorCode.InvalidInput:
+			return localize('symphony.labelsInvalid', 'Could not fetch labels. The repository owner or name is invalid.');
+		case GitHubErrorCode.Conflict:
+			return localize('symphony.labelsConflict', 'Could not fetch labels. The repository changed. Try again.');
+		case GitHubErrorCode.OperationFailed:
+			return localize('symphony.labelsResponse', 'Could not fetch labels. GitHub did not return a valid label list.');
+		default:
+			return localize('symphony.labelsFailed', 'Could not fetch labels. Try again.');
+	}
+}
 
 /** A pull draft belongs to one repository. Only submitting the dialog changes the saved filter. */
 export class SymphonyLabelPicker extends Disposable {
@@ -136,9 +163,9 @@ export class SymphonyLabelPicker extends Disposable {
 				? localize('symphony.labelMatch', 'Issues must have all selected labels. Select up to 32.')
 				: localize('symphony.noLabels', 'This repository has no labels.');
 			this.render();
-		} catch {
+		} catch (error) {
 			if (request.isDisposed) return;
-			this.status.textContent = localize('symphony.labelsFailed', 'Could not fetch labels. Check repository access and try again.');
+			this.status.textContent = labelFetchError(error);
 		} finally {
 			if (!request.isDisposed) {
 				this.request.clear();

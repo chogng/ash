@@ -169,7 +169,7 @@ function snapshot(value: SnapshotDto): SymphonySnapshot {
 		if (tracker !== 'local' && tracker !== 'github') continue;
 		workflows.push({
 			...workflow, tracker, autoDispatch: workflow.autoDispatch ?? false,
-			pullRequested: workflow.pullRequested ?? false, error: workflow.error ?? undefined,
+			pullRequested: workflow.pullRequested ?? false, pullError: issueError(workflow.pullError), error: issueError(workflow.error),
 		});
 	}
 	const workflowIds = new Set(workflows.map(workflow => workflow.id));
@@ -191,8 +191,21 @@ function conversation(value: ConversationDto): SymphonyConversation {
 	};
 }
 
-function issueError(error: ConversationDto['error']): string | undefined {
+function issueError(error: string | null | undefined): string | undefined {
 	switch (error) {
+		case 'symphony.pullAuthentication': return localize('symphony.pullAuthentication', 'Could not pull issues. Sign in to GitHub again.');
+		case 'symphony.pullDenied': return localize('symphony.pullDenied', 'Could not pull issues. GitHub denied access to issues in this repository.');
+		case 'symphony.pullNotFound': return localize('symphony.pullNotFound', 'Could not pull issues. GitHub could not find the repository or issue. For private repositories, sign in with an account that has access.');
+		case 'symphony.pullRateLimited': return localize('symphony.pullRateLimited', 'Could not pull issues. GitHub rate limit reached. Try again later.');
+		case 'symphony.pullTimedOut': return localize('symphony.pullTimedOut', 'Could not pull issues. The GitHub request timed out. Try again.');
+		case 'symphony.pullUnavailable': return localize('symphony.pullUnavailable', 'Could not pull issues. GitHub is unavailable. Check the network connection and the GitHub extension.');
+		case 'symphony.pullInvalid': return localize('symphony.pullInvalid', 'Could not pull issues. Check the repository name, issue number and selected labels.');
+		case 'symphony.pullConflict': return localize('symphony.pullConflict', 'Could not pull issues. The repository changed. Try again.');
+		case 'symphony.pullCancelled': return localize('symphony.pullCancelled', 'Issue pull canceled.');
+		case 'symphony.pullResponse': return localize('symphony.pullResponse', 'Could not pull issues. GitHub returned an invalid issue response.');
+		case 'symphony.pullIssueLimit': return localize('symphony.pullIssueLimit', 'The pull exceeds 2,000 issues, including closed issues. Narrow the selection with labels.');
+		case 'symphony.pullPageLimit': return localize('symphony.pullPageLimit', 'The pull exceeds 100 pages for one issue state. Narrow the selection with labels.');
+		case 'symphony.pullFailed': return localize('symphony.pullFailed', 'Could not pull issues. Try again.');
 		case 'symphony.planUnfinished': return localize('symphony.planUnfinished', 'The agent paused with unfinished steps. Review the plan in the session before resuming.');
 		case 'symphony.reworkLimit': return localize('symphony.reworkLimit', 'Automatic revisions have reached the limit. Review the pull request before resuming.');
 		default: return error ?? undefined;

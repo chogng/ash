@@ -152,7 +152,7 @@ export function layoutIssues(project: SymphonyProject | undefined, issues: reado
 		const occupied = new Set(matches.map(issueColumn));
 		for (const stage of stages) {
 			if (!inScope(stage.id, view.scope)) continue;
-			const visible = view.visibility.get(stage.id) ?? (emptyColumns || occupied.has(stage.id));
+			const visible = view.visibility.get(stage.id) ?? (!issues.length || emptyColumns || occupied.has(stage.id));
 			addGroup(visible ? columns : hidden, stage);
 		}
 	}
@@ -197,7 +197,7 @@ export function layoutIssues(project: SymphonyProject | undefined, issues: reado
 	const hiddenColumns = [...hidden.values()];
 	if (display.reverseColumns) hiddenColumns.reverse();
 	// A restored empty column stays visible even when the current scope has no matches.
-	const visible = issues.length > 0 && (matches.length > 0 || primary.length > 0);
+	const visible = matches.length > 0 || primary.length > 0 || (!issues.length && hiddenColumns.length > 0);
 	return { items, hiddenColumns, matched: matches.length, visible, columns: primary, rows: sortedGroups(rows, display.rows), workflows };
 }
 

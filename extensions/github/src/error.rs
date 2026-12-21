@@ -13,11 +13,15 @@ pub(crate) fn validate_status<'a>(
         403 if throttled => Err(Error::RateLimited),
         403 => Err(Error::PermissionDenied),
         404 => Err(Error::NotFound),
+        408 | 504 => Err(Error::TimedOut),
         409 => Err(Error::Conflict("GitHub resource changed".into())),
         422 => Err(Error::InvalidInput(
             "GitHub rejected the request parameters".into(),
         )),
         429 => Err(Error::RateLimited),
+        500..=599 => Err(Error::Unavailable(format!(
+            "GitHub request failed with HTTP {status}"
+        ))),
         _ => Err(Error::OperationFailed(format!(
             "GitHub request failed with HTTP {status}"
         ))),

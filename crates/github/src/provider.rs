@@ -51,6 +51,11 @@ pub enum GitHubRequest {
         state: IssueState,
         page: u32,
     },
+    SyncIssues {
+        repository: Repository,
+        query: IssueSyncQuery,
+        page: u32,
+    },
     SearchIssues {
         repository: Repository,
         state: IssueState,
@@ -370,6 +375,7 @@ impl GitHubRequest {
             | Self::ShareLink(_)
             | Self::Commit { .. }
             | Self::Issues { .. }
+            | Self::SyncIssues { .. }
             | Self::SearchIssues { .. }
             | Self::Issue { .. }
             | Self::Comments { .. }
@@ -419,6 +425,7 @@ pub enum GitHubResponse {
     ShareLink(String),
     Commit(Commit),
     Issues(IssuePage),
+    SyncIssues(IssueSyncPage),
     SearchIssues(IssuePage),
     Issue(IssueSnapshot),
     Comments(Page<Comment>),

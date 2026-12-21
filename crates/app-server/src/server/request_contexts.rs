@@ -742,11 +742,10 @@ impl super::symphony_operations::SymphonyRequestProcessorContext for AppServer {
 }
 
 impl super::symphony_tracker::SymphonyTrackerRequestProcessorContext for AppServer {
-    fn github_client(
+    fn github_processor(
         &self,
-        cancellation: &ash_async_utils::CancellationToken,
-    ) -> Result<github::GitHub, RpcError> {
-        AppServer::github_client(self, cancellation)
+    ) -> Result<&super::github_processor::GitHubRequestProcessor, RpcError> {
+        AppServer::github_processor(self).map(AsRef::as_ref)
     }
 }
 

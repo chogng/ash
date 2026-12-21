@@ -4,6 +4,7 @@ mod checks;
 mod dispatch;
 mod error;
 mod forks;
+mod issue_sync;
 mod issues;
 mod links;
 mod managed_settings;
@@ -90,35 +91,10 @@ impl GitHub {
         state: IssueState,
         page: u32,
     ) -> Result<IssuePage> {
-        if page == 0 || page > 10_000 {
-            return Err(Error::InvalidInput(
-                "Issue page must be between 1 and 10000".into(),
-            ));
-        }
-        issues::validate_names(labels, &[])?;
-        let mut query = url::form_urlencoded::Serializer::new(String::new());
-        query
-            .append_pair("state", state.as_str())
-            .append_pair("sort", "updated")
-            .append_pair("direction", "desc")
-            .append_pair("per_page", "100")
-            .append_pair("page", &page.to_string());
-        if !labels.is_empty() {
-            query.append_pair("labels", &labels.join(","));
-        }
-        let endpoint = crate::endpoint(repository, &format!("issues?{}", query.finish()));
-        let rows: Vec<Issue> = self
-            .api(repository, HttpMethod::Get, &endpoint, None)
-            .await?;
-        let next_page = (rows.len() == 100 && page < 10_000).then_some(page + 1);
-        Ok(IssuePage {
-            issues: rows
-                .into_iter()
-                .filter(|issue| issue.pull_request.is_none())
-                .collect(),
-            next_page,
-            notice: String::new(),
+        issues::issue_page(repository, labels, state, page, async |endpoint| {
+            self.api(repository, HttpMethod::Get, endpoint, None).await
         })
+        .await
     }
 
     /// Searches only the supplied repository and issue state. Numeric input is an exact lookup.

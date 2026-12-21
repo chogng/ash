@@ -4,18 +4,27 @@ use super::symphony_operations::error;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_async_utils::CancellationToken;
 use ash_symphony::Issue;
+use ash_symphony::IssueBatch;
 use ash_symphony::PublishError;
+use ash_symphony::SyncCheckpoint;
+use ash_symphony::SyncError;
+use ash_symphony::SyncInput;
 use ash_symphony::Tracker;
 use ash_symphony::Workflow;
+use github::IssueSyncData;
+use github::IssueSyncQuery;
 use std::collections::BTreeMap;
 
 /// Coordinates the existing owners needed by the symphony tracker adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait SymphonyTrackerRequestProcessorContext: Send + Sync {
-    fn github_client(
+    fn github_processor(
         &self,
-        cancellation: &ash_async_utils::CancellationToken,
-    ) -> Result<github::GitHub, RpcError>;
+    ) -> Result<&super::github_processor::GitHubRequestProcessor, RpcError>;
+
+    fn github_client(&self, cancellation: &CancellationToken) -> Result<github::GitHub, RpcError> {
+        self.github_processor()?.client(cancellation)
+    }
 }
 
 pub(super) struct SymphonyTrackerRequestProcessor<
@@ -41,6 +50,7 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
         repo: &str,
         title: &str,
         body: &str,
+        labels: &[String],
         cancellation: &CancellationToken,
     ) -> Result<Issue, PublishError<RpcError>> {
         let (owner, name) = repo
@@ -51,7 +61,7 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
         let request = github::CreateIssue {
             title,
             body,
-            labels: &[],
+            labels,
             assignees: &[],
         };
         let github = self
@@ -86,90 +96,15 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
     pub(crate) fn poll_symphony(
         &self,
         workflow: &Workflow,
+        input: &SyncInput,
         cancellation: &CancellationToken,
-    ) -> Result<Vec<Issue>, String> {
-        match &workflow.tracker {
-            Tracker::Local => Ok(Vec::new()),
-            Tracker::Github { repo } => {
-                let (owner, name) = repo.split_once('/').ok_or("Invalid GitHub repository")?;
-                let github = self
-                    .context
-                    .github_client(cancellation)
-                    .map_err(|error| error.to_string())?;
-                let repository = github::Repository::new(
-                    github.authorization().host.clone(),
-                    owner.into(),
-                    name.into(),
-                )
-                .map_err(|error| error.to_string())?;
-                let runtime =
-                    super::request_dispatch::runtime().map_err(|error| error.to_string())?;
-                let mut issues = Vec::new();
-                // Until the first explicit pull, refresh only issues posted from this board.
-                if workflow.published_only {
-                    for id in &workflow.published_ids {
-                        if let Some(issue) = self.refresh_symphony(workflow, id, cancellation)? {
-                            issues.push(issue);
-                        }
-                    }
-                    return Ok(issues);
-                }
-                // GitHub treats commas as separators. The scheduler still checks
-                // every selected name, including names the API cannot express.
-                let labels: Vec<_> = workflow
-                    .required_labels
-                    .iter()
-                    .filter(|name| !name.contains(','))
-                    .cloned()
-                    .collect();
-                // Read both states before reconciling. A failed page never retires existing work.
-                for state in [github::IssueState::Open, github::IssueState::Closed] {
-                    let mut page = 1;
-                    loop {
-                        cancellation.check().map_err(|error| error.to_string())?;
-                        let result = runtime
-                            .block_on(github.issues(&repository, &labels, state, page))
-                            .map_err(|_| {
-                                "GitHub issue polling failed; check account access".to_owned()
-                            })?;
-                        for issue in result
-                            .issues
-                            .into_iter()
-                            .filter(|issue| issue.pull_request.is_none())
-                        {
-                            issues.push(tracked_issue(repo, issue));
-                        }
-                        if issues.len() > 2000 {
-                            return Err(
-                                "GitHub workflow exceeds 2000 issues; select a smaller repository"
-                                    .into(),
-                            );
-                        }
-                        match result.next_page {
-                            Some(next) if next > page && next <= 100 => page = next,
-                            Some(_) => {
-                                return Err(
-                                    "GitHub issue pagination exceeds the workflow limit".into()
-                                );
-                            }
-                            None => break,
-                        }
-                    }
-                }
-                // Import filters do not remove issues deliberately created in this project.
-                if !labels.is_empty() {
-                    for id in &workflow.published_ids {
-                        if !issues.iter().any(|issue| &issue.id == id)
-                            && let Some(issue) =
-                                self.refresh_symphony(workflow, id, cancellation)?
-                        {
-                            issues.push(issue);
-                        }
-                    }
-                }
-                Ok(issues)
-            }
-        }
+    ) -> Result<IssueBatch, SyncError> {
+        let Tracker::Github { repo } = &workflow.tracker else {
+            return Ok(IssueBatch::default());
+        };
+        self.read_tracker(repo, cancellation, async |reader, repository| {
+            poll_issues(reader, repository, repo, workflow, input, cancellation).await
+        })?
     }
 
     pub(crate) fn refresh_symphony(
@@ -178,35 +113,256 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
         id: &str,
         cancellation: &CancellationToken,
     ) -> Result<Option<Issue>, String> {
-        match &workflow.tracker {
-            Tracker::Github { repo } => {
-                let number = id
-                    .strip_prefix(&format!("{repo}#"))
-                    .and_then(|number| number.parse().ok())
-                    .ok_or("Invalid GitHub issue ID")?;
-                let (owner, name) = repo.split_once('/').ok_or("Invalid GitHub repository")?;
-                let github = self
-                    .context
-                    .github_client(cancellation)
-                    .map_err(|error| error.to_string())?;
-                let repository = github::Repository::new(
-                    github.authorization().host.clone(),
-                    owner.into(),
-                    name.into(),
-                )
-                .map_err(|error| error.to_string())?;
-                let result = super::request_dispatch::runtime()
-                    .map_err(|error| error.to_string())?
-                    .block_on(github.issue(&repository, number));
-                match result {
-                    Ok(snapshot) => Ok(Some(tracked_issue(repo, snapshot.issue))),
-                    Err(github::Error::NotFound) => Ok(None),
-                    Err(_) => Err("GitHub issue refresh failed; check account access".into()),
-                }
-            }
-            Tracker::Local => Ok(None),
+        let Tracker::Github { repo } = &workflow.tracker else {
+            return Ok(None);
+        };
+        self.read_tracker(repo, cancellation, async |reader, repository| {
+            refresh_issue(reader, repository, repo, id).await
+        })
+    }
+
+    fn read_tracker<T>(
+        &self,
+        repo: &str,
+        cancellation: &CancellationToken,
+        read: impl AsyncFn(&github::IssueReader, &github::Repository) -> github::Result<T>,
+    ) -> Result<T, String> {
+        let (owner, name) = repo.split_once('/').ok_or("symphony.pullInvalid")?;
+        let processor = self.context.github_processor().map_err(pull_error)?;
+        let runtime = super::request_dispatch::runtime().map_err(|_| "symphony.pullUnavailable")?;
+        let read = &read;
+        runtime
+            .block_on(
+                processor.read_repository(None, None, cancellation, |reader| async move {
+                    let host = reader
+                        .authorization()
+                        .map_or("github.com", |grant| &grant.host);
+                    let repository =
+                        github::Repository::new(host.into(), owner.into(), name.into())?;
+                    read(&reader, &repository).await
+                }),
+            )
+            .map_err(pull_error)
+    }
+}
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+// GitHub's since is exclusive and has second precision. Anchor it before page
+// one, not at the end of pagination, and replay the boundary idempotently.
+const OVERLAP_MS: u64 = 120_000;
+
+fn sync_queries(
+    repo: &str,
+    workflow: &Workflow,
+    input: &SyncInput,
+    previous: Option<&SyncCheckpoint>,
+    started: u64,
+    full: bool,
+) -> github::Result<Vec<IssueSyncQuery>> {
+    let mut queries = Vec::new();
+    // After a long absence the open baseline plus checks of known jobs bounds
+    // the cost independently of how many unrelated issues have closed since.
+    if let Some(cursor) = previous
+        && (!full || started.saturating_sub(cursor.since_ms) < DAY_MS)
+    {
+        // A remote label filter would hide removals. Apply it locally.
+        queries.push(IssueSyncQuery::Changes {
+            since_ms: cursor.since_ms,
+            etag: cursor.etag.clone(),
+        });
+    }
+    if full {
+        if !workflow.published_only {
+            // GitHub treats commas as separators. The scheduler checks every name.
+            queries.push(IssueSyncQuery::Open {
+                labels: workflow
+                    .required_labels
+                    .iter()
+                    .filter(|name| !name.contains(','))
+                    .cloned()
+                    .collect(),
+            });
+        }
+        // Page boundaries can move. Confirm missing open jobs individually
+        // before closing anything, including jobs outside the label filter.
+        for id in input.tracked.union(&workflow.published_ids) {
+            queries.push(IssueSyncQuery::Tracked {
+                number: issue_number(repo, id)?,
+            });
         }
     }
+
+    Ok(queries)
+}
+
+async fn poll_issues(
+    reader: &github::IssueReader,
+    repository: &github::Repository,
+    repo: &str,
+    workflow: &Workflow,
+    input: &SyncInput,
+    cancellation: &CancellationToken,
+) -> github::Result<Result<IssueBatch, SyncError>> {
+    let started = ash_symphony::now();
+    let account_id = reader.authorization().map(|grant| grant.account_id.clone());
+    let previous = input
+        .checkpoint
+        .as_ref()
+        .filter(|c| c.account_id == account_id);
+    let full = previous.is_none_or(|c| started.saturating_sub(c.last_full_ms) >= DAY_MS);
+    let queries = sync_queries(repo, workflow, input, previous, started, full)?;
+    let mut checkpoint = SyncCheckpoint {
+        account_id,
+        since_ms: started.saturating_sub(OVERLAP_MS),
+        last_full_ms: previous
+            .filter(|_| !full)
+            .map_or(started, |c| c.last_full_ms),
+        etag: None,
+    };
+    let mut batch = IssueBatch::default();
+    let mut issues = BTreeMap::<String, Issue>::new();
+    for (index, query) in queries.into_iter().enumerate() {
+        if let IssueSyncQuery::Tracked { number } = &query
+            && issues.contains_key(&format!("{repo}#{number}"))
+        {
+            continue;
+        }
+        for page in 1..=100 {
+            cancellation.check().map_err(|_| github::Error::Cancelled)?;
+            if batch.retry_at_ms > 0 {
+                return Ok(Err(limited(batch.retry_at_ms)));
+            }
+            let result = reader.sync_issues(repository, query.clone(), page).await?;
+            batch.retry_at_ms = result.retry_at_ms.unwrap_or_default();
+            if index == 0 && page == 1 {
+                checkpoint.since_ms = result
+                    .server_time_ms
+                    .unwrap_or(started)
+                    .saturating_sub(OVERLAP_MS);
+            }
+            let (rows, more, etag) = match result.data {
+                IssueSyncData::RateLimited => return Ok(Err(limited(batch.retry_at_ms))),
+                IssueSyncData::Unchanged => {
+                    let IssueSyncQuery::Changes {
+                        since_ms,
+                        etag: Some(ref etag),
+                    } = query
+                    else {
+                        return Err(github::Error::InvalidResponse(
+                            "Unexpected GitHub 304".into(),
+                        ));
+                    };
+                    checkpoint.since_ms = since_ms;
+                    checkpoint.etag = Some(etag.clone());
+                    break;
+                }
+                IssueSyncData::Missing => {
+                    // An ID alone cannot distinguish an inaccessible repository
+                    // from a deleted issue. Require a successful list on this read.
+                    let IssueSyncQuery::Tracked { number } = query else {
+                        return Err(github::Error::NotFound);
+                    };
+                    if workflow.published_only || reader.authorization().is_none() {
+                        return Err(github::Error::NotFound);
+                    }
+                    batch.missing.insert(format!("{repo}#{number}"));
+                    break;
+                }
+                IssueSyncData::Page { issues, more, etag } => (issues, more, etag),
+            };
+            // Only an empty, single-page delta can be reused without a body.
+            // A validator on the first page says nothing about later pages.
+            if let IssueSyncQuery::Changes { since_ms, .. } = &query
+                && page == 1
+                && !more
+                && rows.is_empty()
+                && etag.is_some()
+            {
+                checkpoint.since_ms = *since_ms;
+                checkpoint.etag = etag;
+            }
+            for row in rows {
+                if row.number == 0 || !matches!(row.state.as_str(), "open" | "closed") {
+                    return Err(github::Error::InvalidResponse(
+                        "Invalid issue in sync".into(),
+                    ));
+                }
+                let issue = tracked_issue(repo, row);
+                if !input.tracked.contains(&issue.id)
+                    && !input.retired.contains(&issue.id)
+                    && !workflow.published_ids.contains(&issue.id)
+                    && !workflow.active(&issue)
+                {
+                    continue;
+                }
+                if issues
+                    .get(&issue.id)
+                    .is_none_or(|old| old.updated_at_ms() <= issue.updated_at_ms())
+                {
+                    issues.insert(issue.id.clone(), issue);
+                }
+            }
+            if issues.len() > 2000 {
+                return Ok(Err("symphony.pullIssueLimit".into()));
+            }
+            if !more {
+                break;
+            }
+            if page == 100 {
+                return Ok(Err("symphony.pullPageLimit".into()));
+            }
+        }
+    }
+    batch.issues = issues.into_values().collect();
+    batch.checkpoint = checkpoint;
+    Ok(Ok(batch))
+}
+
+fn issue_number(repo: &str, id: &str) -> github::Result<u64> {
+    id.strip_prefix(&format!("{repo}#"))
+        .and_then(|number| number.parse().ok())
+        .ok_or_else(|| github::Error::InvalidInput("Invalid GitHub issue ID".into()))
+}
+
+fn limited(retry_at_ms: u64) -> SyncError {
+    SyncError {
+        message: "symphony.pullRateLimited".into(),
+        retry_at_ms,
+    }
+}
+
+async fn refresh_issue(
+    reader: &github::IssueReader,
+    repository: &github::Repository,
+    repo: &str,
+    id: &str,
+) -> github::Result<Option<Issue>> {
+    let number = issue_number(repo, id)?;
+    match reader.issue_metadata(repository, number).await {
+        Ok(metadata) => Ok(Some(tracked_issue(repo, metadata.issue))),
+        // A signed-out 404 may hide an entire private repository.
+        Err(github::Error::NotFound) if reader.authorization().is_some() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+// Only stable, localizable reasons are persisted in the scheduler store.
+fn pull_error(error: RpcError) -> String {
+    use AppServerErrorName::*;
+    match error.message {
+        AccountAuthenticationRequired => "symphony.pullAuthentication",
+        GitHubPermissionDenied => "symphony.pullDenied",
+        GitHubRateLimited => "symphony.pullRateLimited",
+        GitHubNotFound => "symphony.pullNotFound",
+        GitHubTimedOut => "symphony.pullTimedOut",
+        AccountUnavailable | GitHubUnavailable => "symphony.pullUnavailable",
+        InvalidParams => "symphony.pullInvalid",
+        GitHubConflict => "symphony.pullConflict",
+        RequestCancelled => "symphony.pullCancelled",
+        GitHubOperationFailed => "symphony.pullResponse",
+        _ => "symphony.pullFailed",
+    }
+    .into()
 }
 
 pub(super) fn tracked_issue(repo: &str, issue: github::Issue) -> Issue {

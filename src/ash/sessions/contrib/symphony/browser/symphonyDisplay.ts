@@ -49,7 +49,7 @@ export const orderingLabels: Record<SymphonyOrdering, ILocalizedString> = {
 export const defaultDisplay: SymphonyDisplayOptions = {
 	layout: 'board', columns: 'status', rows: 'none', ordering: 'priority',
 	reverseColumns: false, reverseOrdering: false, completedByRecency: false,
-	showSubIssues: true, showEmptyColumns: false,
+	showSubIssues: true, showEmptyColumns: true,
 	properties: ['id', 'status', 'assignee', 'priority', 'project', 'dueDate', 'labels', 'created', 'pullRequests'],
 };
 

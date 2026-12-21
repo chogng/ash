@@ -531,6 +531,51 @@ impl GitHubRequestProcessor {
         Ok(response)
     }
 
+    /// A tracker without an explicit host follows the active account, including Enterprise.
+    pub(super) async fn read_repository<T, F: Future<Output = github::Result<T>>>(
+        &self,
+        host: Option<&str>,
+        account_id: Option<&str>,
+        cancellation: &CancellationToken,
+        read: impl Fn(github::IssueReader) -> F,
+    ) -> Result<T, RpcError> {
+        let client = match account_id {
+            Some(id) => self.selected_client(cancellation, id),
+            None => self.client(cancellation),
+        };
+        // Explicit accounts and Enterprise hosts always use their bound grant.
+        let target = host.or_else(|| {
+            client
+                .as_ref()
+                .ok()
+                .map(|client| client.authorization().host.as_str())
+        });
+        let allow_public = account_id.is_none()
+            && target.is_none_or(|host| host.eq_ignore_ascii_case("github.com"));
+        let refusal = match client {
+            Ok(client) => match read(client.issue_reader()).await {
+                Err(
+                    error @ (github::Error::AuthenticationRequired
+                    | github::Error::PermissionDenied),
+                ) if allow_public => Some(error),
+                result => return result.map_err(github_error),
+            },
+            Err(error)
+                if allow_public
+                    && error.message == AppServerErrorName::AccountAuthenticationRequired =>
+            {
+                None
+            }
+            Err(error) => return Err(error),
+        };
+        // Start at page one. If GitHub hides a private repo, preserve the account's refusal.
+        let reader = github::IssueReader::public(self.provider.clone(), cancellation.clone());
+        match (read(reader).await, refusal) {
+            (Err(github::Error::NotFound), Some(error)) => Err(github_error(error)),
+            (result, _) => result.map_err(github_error),
+        }
+    }
+
     pub(super) async fn request(
         &self,
         method: ClientMethod,
@@ -575,22 +620,33 @@ impl GitHubRequestProcessor {
             .map_err(github_error)?;
             return result(&GitHubShareLinkResult { url });
         }
+        if method == ClientMethod::GitHubLabelsList {
+            let p: GitHubRepositoryParams = decode(params)?;
+            let repository =
+                github::Repository::new(p.repository.host, p.repository.owner, p.repository.name)
+                    .map_err(github_error)?;
+            let repository = &repository;
+            let labels = self
+                .read_repository(
+                    Some(&repository.host),
+                    p.account_id.as_deref(),
+                    cancellation,
+                    |reader| async move { reader.issue_labels(repository).await },
+                )
+                .await?;
+            return result(&GitHubLabelsResult {
+                labels: labels.into_iter().map(label).collect(),
+            });
+        }
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct AccountSelection {
             account_id: Option<String>,
         }
         let selection: AccountSelection = decode(params)?;
-        let client = if let Some(account_id) = selection.account_id {
-            github::GitHub::for_selected_account(
-                Arc::clone(&self.credentials),
-                Arc::clone(&self.provider),
-                cancellation.clone(),
-                &account_id,
-            )
-            .map_err(github_authentication_error)?
-        } else {
-            self.client(cancellation)?
+        let client = match selection.account_id {
+            Some(id) => self.selected_client(cancellation, &id)?,
+            None => self.client(cancellation)?,
         };
         // DTOs terminate here. Domain validation and remote effects belong to the selected GitHub extension.
         macro_rules! operation {
@@ -1226,16 +1282,6 @@ impl GitHubRequestProcessor {
                         latest_check_at_unix_ms: checks.latest_check_at_unix_ms,
                         unreported_required_checks: checks.unreported_required_checks,
                     })
-                })
-            }
-            ClientMethod::GitHubLabelsList => {
-                operation!(GitHubRepositoryParams, |p, repository| {
-                    client
-                        .issue_labels(&repository)
-                        .await
-                        .map(|labels| GitHubLabelsResult {
-                            labels: labels.into_iter().map(label).collect(),
-                        })
                 })
             }
             ClientMethod::GitHubLabelCreate => operation!(GitHubLabelParams, |p, repository| {

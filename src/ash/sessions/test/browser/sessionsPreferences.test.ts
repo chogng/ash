@@ -543,7 +543,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(IChatSessionNavigationService, { createNewConversation: () => { throw new Error('Unexpected draft creation'); }, revision: 0, getActiveConversation: () => undefined, getConversations: () => [], captureActiveDraft: async () => undefined, openConversation: async () => { }, startVoiceConversation: async () => { throw new Error('Unexpected voice start'); }, appendToActiveDraft: () => { } });
 	using storage = new BrowserStorageService({ ownerWindow: window as unknown as Window, workspaceId: 'sessions-preferences', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
-	using symphony = new SymphonyService(undefined, storage);
+	using symphony = new SymphonyService(undefined, storage, notifications);
 	services.registerInstance(ISymphonyService, symphony);
 	using views = new CustomViewService(undefined, new NullLoggerService(), storage);
 	services.registerInstance(ICustomViewService, views);

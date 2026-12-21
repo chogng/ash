@@ -1,11 +1,13 @@
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
-import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { toErrorMessage } from '../../../../base/common/errorMessage.js';
+import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { derived, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { parseGitHubLinkPath } from '../../../../platform/github/common/githubUrls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import {
 	ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog,
@@ -60,6 +62,10 @@ export interface SymphonyViewState extends SymphonySnapshot {
 	readonly error: string | undefined;
 }
 export type PublicationResult = { id: string; identifier: string; } | { id: string; error: string; };
+interface PendingPull {
+	readonly projectId: string;
+	readonly target: SymphonyPullTarget;
+}
 
 export interface ISymphonyService {
 	readonly state: IObservable<SymphonyViewState>;
@@ -173,6 +179,12 @@ export function sourceName(workflow: SymphonyWorkflow): string {
 
 export type SymphonyRepositorySource = SymphonyWorkflow & { readonly projectId: string; readonly repository: string; readonly automation: SymphonyAutomation; };
 
+export function syncIntervals(current: number | undefined): readonly number[] {
+	const minutes = new Set([10, 15, 30, 60]);
+	if (current !== undefined && current >= 10) minutes.add(current);
+	return [...minutes].sort((a, b) => a - b);
+}
+
 export function configurableSources(project: SymphonyProject): readonly SymphonyRepositorySource[] {
 	return project.workflows.filter((source): source is SymphonyRepositorySource =>
 		source.projectId === project.projectRecord.id && !!source.repository && !!source.automation);
@@ -233,10 +245,13 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	private commandError: string | undefined;
 	private selectionGeneration = 0;
 	private pollingGeneration = 0;
+	private readonly pendingPulls = new Set<PendingPull>();
+	private readonly pullWatch = this._register(new MutableDisposable<IDisposable>());
 
 	constructor(
 		@ISymphonyBackendService private readonly backend: ISymphonyBackend | undefined,
 		@IStorageService private readonly storage: IStorageService,
+		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
 		this.sidebarPreferences.set(this.readSidebarPreferences());
@@ -315,8 +330,11 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 			// The scheduler polls every second. Refresh the separate project catalog on notifications.
 			const projectCatalog = backend.projects;
 			const catalog = projectCatalog ? this.catalog ??= projectCatalog.list() : undefined;
+			// An in-flight read can still contain the result of the previous pull.
+			const pulls = [...this.pendingPulls];
 			const [snapshot, summaries] = await Promise.all([backend.read(), catalog]);
 			if (this.isDisposed) { return; }
+			this.finishPulls(pulls, snapshot.workflows);
 			const previous = this.view.get();
 			const projects = projectBoards(snapshot.workflows, summaries?.filter(project => !project.archived) ?? []);
 			const archivedProjects = summaries?.filter(project => project.archived) ?? [];
@@ -367,12 +385,20 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 			if (!this.isDisposed) return this.refresh();
 		});
 	}
-	private async mutate(action: () => Promise<unknown>): Promise<boolean> {
+	private async mutate(action: () => Promise<unknown>, failure: 'inline' | 'notification' = 'inline'): Promise<boolean> {
 		if (this.view.get().loading || this.isDisposed || !this.available) return false;
 		this.commandError = undefined;
 		this.view.set({ ...this.view.get(), loading: true, error: undefined });
 		try { await action(); await (this.refreshing ?? Promise.resolve()); await this.refresh(); return true; }
-		catch (error) { if (!this.isDisposed) { this.commandError = String(error); this.view.set({ ...this.view.get(), error: this.commandError }); } return false; }
+		catch (error) {
+			if (this.isDisposed) return false;
+			if (failure === 'notification') this.notifications.error(toErrorMessage(error));
+			else {
+				this.commandError = String(error);
+				this.view.set({ ...this.view.get(), error: this.commandError });
+			}
+			return false;
+		}
 		finally { if (!this.isDisposed) { this.view.set({ ...this.view.get(), loading: false }); } }
 	}
 	public get projectCatalog(): ISymphonyProjectCatalog | undefined { return this.backend?.projects; }
@@ -500,11 +526,32 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	public async enable(workflowId: string, enabled: boolean, settings: { projectId: string; automation?: SymphonyAutomation; }): Promise<boolean> {
 		return this.mutate(() => this.backend!.enable(workflowId, enabled, settings));
 	}
+	private finishPulls(pulls: readonly PendingPull[], workflows: readonly SymphonyWorkflow[]): void {
+		if (!pulls.length) return;
+		const failed = new Set<SymphonyWorkflow>();
+		for (const pull of pulls) {
+			const { target, projectId } = pull;
+			const source = workflows.find(workflow => workflow.projectId === projectId && ('workflowId' in target
+				? workflow.id === target.workflowId : workflow.repository === target.repository));
+			if (source?.pullRequested) continue;
+			this.pendingPulls.delete(pull);
+			if (source?.pullError) failed.add(source);
+		}
+		if (!this.pendingPulls.size) this.pullWatch.clear();
+		for (const source of failed) {
+			this.notifications.error(localize('symphony.workflowError', '{0}: {1}', sourceName(source), source.pullError));
+		}
+	}
 	public async pull(project: SymphonyProjectRecord, target: SymphonyPullTarget): Promise<boolean> {
 		return this.mutate(async () => {
 			// Let the scheduler validate the repository and host directory before
 			// saving either in the catalog. Retries coalesce into the same pull.
 			await this.backend!.pull(target, project.id);
+			// Only the window that requested this pull reports its result, even if the board closes.
+			if (!this.isDisposed) {
+				this.pendingPulls.add({ projectId: project.id, target });
+				this.pullWatch.value ??= this.watch();
+			}
 			if ('workflowId' in target) return;
 			const addRepository = !project.repositoryUrls.some(url => githubRepository(url) === target.repository);
 			const addFolder = !project.sourceFolders.length;
@@ -517,6 +564,6 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 				});
 				this.catalog = undefined;
 			}
-		});
+		}, 'notification');
 	}
 }
