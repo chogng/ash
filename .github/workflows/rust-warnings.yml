@@ -42,7 +42,13 @@ jobs:
 
   warnings:
     name: ${{ matrix.runner }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
+       matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -57,8 +63,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
+      - uses: ./.github/actions/ash-cargo-cache
+        if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: ". -> .build/cargo"
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -69,7 +80,9 @@ jobs:
         shell: bash
         run: |
           # rust-cache prunes gn_out but retains V8's build-script fingerprint.
-          cargo clean --package v8 --profile ci-test
+          if [[ "${{ runner.environment }}" == github-hosted ]]; then
+            cargo clean --package v8 --profile ci-test
+          fi
           cargo fetch --locked
 
       - uses: ./.github/actions/setup-ubuntu-apt
@@ -154,12 +167,22 @@ jobs:
     if: needs.changes.outputs.tui == 'true'
     # Only trusted events use the self-hosted runner; pull_request and
     # merge_group run untrusted code and stay on hosted runners.
-    runs-on: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch') && 'ash-linux' || 'ubuntu-24.04' }}
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
+      - uses: ./.github/actions/ash-cargo-cache
+        if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: ". -> .build/cargo"
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -170,7 +193,9 @@ jobs:
         shell: bash
         run: |
           # rust-cache prunes gn_out but retains V8's build-script fingerprint.
-          cargo clean --package v8 --profile ci-test
+          if [[ "${{ runner.environment }}" == github-hosted ]]; then
+            cargo clean --package v8 --profile ci-test
+          fi
           cargo fetch --locked
 
       - uses: ./.github/actions/setup-ubuntu-apt

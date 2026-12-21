@@ -3,6 +3,7 @@ name: Self-hosted smoke
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - .github/workflows/self-hosted-smoke.yml
 
@@ -15,11 +16,18 @@ permissions:
 
 jobs:
   smoke:
+    if: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) }}
     name: Smoke (ash-linux)
     runs-on: [self-hosted, Linux, X64, ash-linux]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Check runner environment
         run: |
@@ -42,3 +50,29 @@ jobs:
             https://registry.npmmirror.com; do
             curl -s -o /dev/null -m 10 -w "$url -> %{http_code} %{time_total}s\n" "$url"
           done
+
+  compile:
+    if: >-
+      github.repository == 'chogng/ash' && github.event_name == 'workflow_dispatch' &&
+      github.actor == 'chogng' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ash-linux, ash-windows, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ash-cargo-cache
+        if: runner.environment == 'self-hosted'
+      - name: Compile and test MCP child
+        shell: bash
+        run: |
+          set -euo pipefail
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          rustc -Vv
+          time "$python" -B scripts/cargo.py test --locked --profile ci-test -p ash-arg0 --lib --test mcp_child

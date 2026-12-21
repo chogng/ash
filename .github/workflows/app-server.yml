@@ -14,7 +14,13 @@ concurrency:
 jobs:
   tests:
     name: Backend tests (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
+       matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -28,7 +34,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-just
+      - uses: ./.github/actions/ash-cargo-cache
+        if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: ". -> .build/cargo"
           shared-key: app-server-tests-${{ matrix.runner }}
@@ -47,7 +56,9 @@ jobs:
       - name: Restore complete V8 inputs and fetch the locked backend graph
         # rust-cache retains build-script fingerprints but prunes V8's gn_out.
         run: |
-          cargo clean --package v8 --profile ci-test
+          if [[ "${{ runner.environment }}" == github-hosted ]]; then
+            cargo clean --package v8 --profile ci-test
+          fi
           cargo fetch --locked
       - name: Test backend domain and host libraries
         run: just test ash-app-server-runtime -p ash-app-server -p ash-app-server-daemon --lib --profile ci-test --locked
@@ -56,7 +67,12 @@ jobs:
 
   stdio-lifecycle:
     name: stdio and SSH lifecycle (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      (matrix.runner == 'ubuntu-24.04' && 'ash-linux') || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -64,8 +80,13 @@ jobs:
         runner: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
+      - uses: ./.github/actions/ash-cargo-cache
+        if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: ". -> .build/cargo"
           shared-key: stdio-lifecycle-${{ matrix.runner }}
@@ -77,7 +98,9 @@ jobs:
         shell: bash
         run: |
           # rust-cache prunes gn_out but retains V8's build-script fingerprint.
-          cargo clean --package v8 --profile ci-test
+          if [[ "${{ runner.environment }}" == github-hosted ]]; then
+            cargo clean --package v8 --profile ci-test
+          fi
           cargo fetch --locked
 
       - uses: ./.github/actions/setup-ubuntu-apt
