@@ -2,6 +2,11 @@ name: Self-hosted smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      pool:
+        description: Run twice on every dedicated Ash runner
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -17,7 +22,7 @@ permissions:
 jobs:
   smoke:
     if: >-
-      ${{ github.repository == 'chogng/ash' &&
+      ${{ !inputs.pool && github.repository == 'chogng/ash' &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) }}
@@ -76,7 +81,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ash-linux, ash-windows, ubuntu-24.04, windows-2025]
+        runner: >-
+          ${{ fromJSON(inputs.pool &&
+          '["ash-linux-1","ash-linux-2","ash-linux-3","ash-windows-1","ash-windows-2","ash-windows-3"]' ||
+          '["ash-linux","ash-windows","ubuntu-24.04","windows-2025"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -89,9 +97,13 @@ jobs:
         if: runner.environment == 'self-hosted'
       - name: Compile and test MCP child
         shell: bash
-        run: |
+        run: &compile |
           set -euo pipefail
           python=python3
           if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
           rustc -Vv
           time "$python" -B scripts/cargo.py test --locked --profile ci-test -p ash-arg0 --lib --test mcp_child
+      - name: Repeat with the same Cargo target
+        if: inputs.pool
+        shell: bash
+        run: *compile

@@ -6,12 +6,14 @@ runs:
     - shell: bash
       run: |
         set -euo pipefail
-        jobs=32
-        if [[ "$RUNNER_OS" == Windows ]]; then jobs=26; fi
+        jobs=12
+        if [[ "$RUNNER_OS" == Windows ]]; then jobs=10; fi
         target="$RUNNER_WORKSPACE/.ash-cargo"
         mkdir -p "$target"
         echo "CARGO_TARGET_DIR=$target" >> "$GITHUB_ENV"
         echo "CARGO_BUILD_JOBS=$jobs" >> "$GITHUB_ENV"
+        echo "Runner $RUNNER_NAME workspace $RUNNER_WORKSPACE"
+        echo "Cargo home ${CARGO_HOME:-$HOME/.cargo}"
         echo "Cargo target $target ($jobs jobs)"
         rustc -Vv
         cargo -V
