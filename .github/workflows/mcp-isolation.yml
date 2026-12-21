@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/mcp-isolation.yml"
+      - ".github/actions/setup-ubuntu-apt/action.yml"
       - "crates/arg0/**"
       - "crates/ext/mcp/**"
       - "crates/exec-server*/**"
@@ -62,11 +63,13 @@ jobs:
         with:
           override: false
           rustflags: ""
-      - name: Install Linux isolation dependencies
+      - uses: ./.github/actions/setup-ubuntu-apt
+        if: runner.os == 'Linux'
+        with:
+          dependencies: isolation
+      - name: Locate Bubblewrap
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends bubblewrap slirp4netns netcat-openbsd libdbus-1-dev libssl-dev pkg-config
           echo "ASH_BWRAP_PATH=$(command -v bwrap)" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-linux-sandbox
         if: runner.os == 'Linux'
