@@ -40,6 +40,11 @@ suite('Projects toolbar', () => {
 		await more.click();
 		const menu = page.getByRole('menu');
 		await expect(menu.getByText('Unpin', { exact: true })).toBeVisible();
+		await more.click();
+		await expect(menu).toBeHidden();
+		await expect(more).toHaveAttribute('aria-expanded', 'false');
+		await expect(more).toHaveCSS('opacity', '1');
+		await more.press('Shift+F10');
 		await menu.getByText('Rename', { exact: true }).click();
 		await expect(recents.getByRole('textbox')).toHaveValue('Recent chat');
 		await page.keyboard.press('Escape');
@@ -1112,6 +1117,10 @@ suite('Projects toolbar', () => {
 			await search.press('Escape');
 			await expect(trigger).toBeFocused();
 			await expect(search).toBeHidden();
+			await filter.click();
+			await expect(menu.getByRole('menuitemradio')).toHaveCount(3);
+			await filter.click();
+			await expect(menu).toBeHidden();
 			await filter.press('Enter');
 			await expect(menu.getByRole('menuitemradio')).toHaveCount(3);
 			const sortName = chinese ? '按名称' : 'Alphabetical';

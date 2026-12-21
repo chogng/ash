@@ -1555,6 +1555,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			?? this.element.querySelector<HTMLElement>('[data-action-id="ash.chat.input.attach"] button')
 			?? this.element.querySelector<HTMLElement>('[data-action-id="ash.chat.input.attach"]')
 			?? this.inputContainer;
+		if (this.attachMenu.value?.anchor === targetAnchor) {
+			this.attachMenu.value.show(selectFirstItem);
+			return;
+		}
 		this.attachMenu.value = this.instantiationService.createInstance(ChatInputAttachMenu, {
 			anchor: targetAnchor,
 			onUploadFiles: () => this.triggerUploadOrAddFiles(),

@@ -1287,17 +1287,75 @@ for (const locale of ['en', 'zh-CN']) {
 }
 
 for (const locale of ['en', 'zh-CN']) {
+	test(`Chat and Code row menus close on a second click with frosted glass (${locale})`, async ({ page }) => {
+		await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&locale=${locale}`);
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		// The desktop frosted glass contribution is absent in the browser fixture.
+		await page.addStyleTag({ content: '.ash-context-view-menu { backdrop-filter: blur(14px); }' });
+		const chinese = locale === 'zh-CN';
+		const list = page.locator('.ash-sessions-list:visible');
+		const menu = page.getByRole('menu');
+		const checkToggle = async (row: Locator, more: Locator) => {
+			await more.hover();
+			const hover = await row.evaluate(element => getComputedStyle(element).backgroundColor);
+			await more.click();
+			await expect(menu).toBeVisible();
+			await expect(more).toHaveAttribute('aria-expanded', 'true');
+			// Sample at dismissal so a transient loss of the row highlight cannot go unnoticed.
+			const onDismiss = await more.evaluateHandle(button => {
+				const state = { background: '' };
+				const observer = new MutationObserver(() => {
+					observer.disconnect();
+					state.background = getComputedStyle(button.closest('[role="treeitem"]')!).backgroundColor;
+				});
+				observer.observe(button, { attributes: true, attributeFilter: ['aria-expanded'] });
+				return state;
+			});
+			// The same button must receive the second click without losing hover.
+			expect(await more.evaluate(button => button.matches(':hover'))).toBe(true);
+			await page.mouse.down();
+			await page.mouse.up();
+			await expect(menu).toHaveCount(0);
+			await expect(more).toHaveAttribute('aria-expanded', 'false');
+			expect(await onDismiss.evaluate(state => state.background)).toBe(hover);
+			await onDismiss.dispose();
+			await expect(row).toHaveCSS('background-color', hover);
+			await more.click();
+			await expect(menu).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(menu).toHaveCount(0);
+			await expect(more).toBeFocused();
+		};
+		for (const mode of ['chat', 'code']) {
+			if (mode === 'code') {
+				await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+			}
+			const project = list.getByRole('treeitem', { name: /^Search project fixture/, level: 2 });
+			const more = project.getByRole('button', { name: chinese ? '更多项目操作' : 'More project actions', exact: true });
+			await project.hover();
+			if (mode === 'code') {
+				await more.click();
+				await page.getByRole('menuitem', { name: chinese ? '置顶' : 'Pin', exact: true }).click();
+				await project.hover();
+			}
+			await checkToggle(project, more);
+			const conversation = list.getByRole('treeitem', { name: 'Task from Host B', exact: true });
+			await conversation.hover();
+			await checkToggle(conversation, conversation.getByRole('button', { name: chinese ? '更多操作' : 'More actions', exact: true }));
+		}
+	});
+
 	test(`Code sidebar highlights the project while its menu is open (${locale})`, async ({ page }) => {
 		await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const chinese = locale === 'zh-CN';
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
 		const list = page.locator('.ash-sessions-list:visible');
-		const project = list.getByRole('button', { name: 'Code project fixture', exact: true });
-		const projectRow = list.getByRole('treeitem', { name: 'Code project fixture', exact: true });
+		const project = list.getByRole('button', { name: 'Search project fixture', exact: true });
+		const projectRow = list.getByRole('treeitem', { name: 'Search project fixture', exact: true });
 		const more = projectRow.getByRole('button', { name: chinese ? '更多项目操作' : 'More project actions', exact: true });
-		const conversation = list.getByRole('button', { name: 'Task from Host A', exact: true });
-		const conversationRow = list.getByRole('treeitem', { name: 'Task from Host A', exact: true });
+		const conversationRow = list.getByRole('treeitem', { name: 'Task from Host A', exact: true, level: 3 });
+		const conversation = conversationRow.getByRole('button', { name: 'Task from Host A', exact: true });
 		const conversationMore = conversationRow.getByRole('button', { name: chinese ? '更多操作' : 'More actions', exact: true });
 		const pin = page.getByRole('menuitem', { name: chinese ? '置顶' : 'Pin', exact: true });
 		const transparent = 'rgba(0, 0, 0, 0)';

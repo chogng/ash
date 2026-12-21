@@ -1,3 +1,4 @@
+import { DropdownMenu } from '../../../../../base/browser/ui/dropdown/dropdown.js';
 import { ToolbarSearchActionViewItem } from '../../../../browser/ui/toolbarSearchActionViewItem.js';
 import { SessionsSearchBox } from '../../../../browser/ui/sessionsSearchBox.js';
 import { MenuWorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
@@ -99,25 +100,21 @@ export class ProjectsList extends Disposable {
 		}));
 		const sort = this._register(new Button(toolbar, {
 			...defaultButtonStyles, presentation: 'quiet', label: localize('projects.sort', 'Sort projects'), iconOnly: true, icon: Lxicon.sort,
-			onClick: () => {
-				const choice = (order: ProjectSortOrder, label: string) => ({
-					id: 'projects.sort.' + order, label, tooltip: '', enabled: true, checked: projects.state.get().sortOrder === order,
-					run: () => projects.setSortOrder(order),
-				});
-				this.menus.showContextMenu({
-					getAnchor: () => sort.element, autoSelectFirstItem: true,
-					menuTarget: { element: toolbar, getExpandedTrigger: () => sort.element },
-					getCheckedActionsRepresentation: () => 'radio',
-					getActions: () => [
-						choice('updated', localize('projects.sortUpdated', 'Last updated')),
-						choice('created', localize('projects.sortCreated', 'Date created')),
-						choice('name', localize('projects.sortName', 'Alphabetical')),
-					],
-				});
-			},
 		}));
-		sort.element.setAttribute('aria-haspopup', 'menu');
-		sort.element.setAttribute('aria-expanded', 'false');
+		const choice = (order: ProjectSortOrder, label: string) => ({
+			id: 'projects.sort.' + order, label, tooltip: '', enabled: true, checked: projects.state.get().sortOrder === order,
+			run: () => projects.setSortOrder(order),
+		});
+		this._register(new DropdownMenu(sort.element, () => [
+			choice('updated', localize('projects.sortUpdated', 'Last updated')),
+			choice('created', localize('projects.sortCreated', 'Date created')),
+			choice('name', localize('projects.sortName', 'Alphabetical')),
+		], {
+			showContextMenu: delegate => this.menus.showContextMenu({
+				...delegate, autoSelectFirstItem: true, menuTarget: { element: toolbar },
+				getCheckedActionsRepresentation: () => 'radio',
+			}),
+		}));
 		this.create = this._register(new Button(toolbar, {
 			...defaultButtonStyles, presentation: 'primary', label: localize('projects.newProject', 'New project'),
 			onClick: () => this.actions.createProject(),

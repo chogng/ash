@@ -424,6 +424,8 @@ test('published files move between a reply footer pill and a menu without losing
 		menu!.onHide?.(false);
 		assert.equal(multiple.getAttribute('aria-expanded'), 'false');
 
+		multiple.click();
+		assert.equal(menu!.cancellationToken?.isCancellationRequested, false);
 		widget.render([reply]);
 		assert.equal(footerButton(), null);
 		assert.equal(menu!.cancellationToken?.isCancellationRequested, true);

@@ -1,8 +1,10 @@
-import type { ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
+import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
-import { cancelOnDispose } from '../../../../../base/common/cancellation.js';
+import { DropdownMenu } from '../../../../../base/browser/ui/dropdown/dropdown.js';
+import type { IAction } from '../../../../../base/common/actions.js';
+import { cancelOnDispose, CancellationToken } from '../../../../../base/common/cancellation.js';
 import { formatTimeAgo } from '../../../../../base/common/date.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
@@ -103,21 +105,29 @@ export class ProjectRecents extends Disposable {
 		const more = store.add(new Button(item, {
 			...defaultButtonStyles, presentation: 'quiet', size: 'small', iconOnly: true, icon: Lxicon.ellipsis,
 			label: localize('sessions.titlebar.moreChatActions', 'More chat actions'),
-			onClick: event => void this.showMenu(row, open, more.element, more.element, event.detail === 0),
 		}));
-		more.element.setAttribute('aria-haspopup', 'menu');
-		more.element.setAttribute('aria-expanded', 'false');
+		const dropdown = store.add(new DropdownMenu(more.element, token => this.getActions(row, open, token), {
+			showContextMenu: delegate => this.showMenu(item, more.element, delegate),
+		}));
+		const showContextMenu = async (event?: MouseEvent) => {
+			const anchor = event ? { x: event.clientX, y: event.clientY, targetWindow: getWindow(item) } : open;
+			const actions = await this.getActions(row, open, CancellationToken.None);
+			if (actions.length) this.showMenu(item, open, {
+				getAnchor: () => anchor, getActions: () => actions, autoSelectFirstItem: !event,
+			});
+		};
 		store.add(addDisposableListener(item, 'contextmenu', event => {
 			if (more.element.hidden || item.querySelector('input')) return;
 			event.preventDefault();
 			event.stopPropagation();
-			void this.showMenu(row, open, more.element, { x: event.clientX, y: event.clientY, targetWindow: getWindow(item) }, false);
+			void showContextMenu(event);
 		}));
 		store.add(addDisposableListener(item, 'keydown', event => {
 			if (more.element.hidden || item.querySelector('input') || !(event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) return;
 			event.preventDefault();
 			event.stopPropagation();
-			void this.showMenu(row, open, more.element, event.target === open ? open : more.element, true);
+			if (event.target === more.element) dropdown.show(true);
+			else void showContextMenu();
 		}));
 		const updateTime = (now: number) => {
 			const timestamp = row.updatedAt ?? row.createdAt;
@@ -142,7 +152,21 @@ export class ProjectRecents extends Disposable {
 		});
 	}
 
-	private async showMenu(row: SessionsCatalogRow, open: HTMLElement, more: HTMLElement, anchor: ContextMenuAnchor, keyboard: boolean): Promise<void> {
+	private showMenu(item: HTMLElement, trigger: HTMLElement, delegate: IContextMenuDelegate): void {
+		const menu = this.menu.value;
+		if (!menu || menu.isDisposed || !item.isConnected) return delegate.onHide?.(true);
+		const cancellationToken = cancelOnDispose(menu);
+		if (delegate.cancellationToken) menu.add(delegate.cancellationToken.onCancellationRequested(() => menu.dispose()));
+		this.contextMenus.showContextMenu({
+			...delegate, iconPlacement: 'none', menuTarget: { element: item }, cancellationToken,
+			onHide: (cancelled, reason) => {
+				delegate.onHide?.(cancelled, reason);
+				if (cancelled && reason !== ContextViewHideReason.OutsidePointer) trigger.focus();
+			},
+		});
+	}
+
+	private async getActions(row: SessionsCatalogRow, open: HTMLElement, token: CancellationToken): Promise<IAction[]> {
 		const item = open.parentElement!;
 		const menu = this.menu.value = new DisposableStore();
 		const controller = new AbortController();
@@ -152,8 +176,9 @@ export class ProjectRecents extends Disposable {
 			if (!isCancellationError(error)) this.notifications.error(toErrorMessage(error));
 		};
 		try {
+			using listener = token.onCancellationRequested(() => controller.abort());
 			const navigation = await row.getActions?.(controller.signal);
-			if (menu.isDisposed || !item.isConnected) return;
+			if (menu.isDisposed || controller.signal.aborted || !item.isConnected) return [];
 			const project = row.organization()?.project;
 			const creator = project?.creator;
 			const projectMenu = project && sessionListProjectActions(this.commands, project, async run => {
@@ -180,17 +205,10 @@ export class ProjectRecents extends Disposable {
 					}
 				};
 			});
-			if (!actions.length) return;
-			this.contextMenus.showContextMenu({
-				getAnchor: () => anchor, getActions: () => actions, iconPlacement: 'none',
-				menuTarget: { element: item, getExpandedTrigger: () => more },
-				autoSelectFirstItem: keyboard, cancellationToken: cancelOnDispose(menu),
-				onHide: (cancelled, reason) => {
-					if (cancelled && reason !== ContextViewHideReason.OutsidePointer) (anchor === more ? more : open).focus();
-				},
-			});
+			return actions;
 		} catch (error) {
-			if (!menu.isDisposed) report(error);
+			if (!menu.isDisposed && !controller.signal.aborted) report(error);
+			return [];
 		}
 	}
 }

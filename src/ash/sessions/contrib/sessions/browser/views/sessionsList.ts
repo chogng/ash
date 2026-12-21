@@ -10,7 +10,7 @@ import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolba
 import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { CHANGE_SESSION_GROUP_APPEARANCE } from './sessionGroupAppearancePicker.js';
-import { addDisposableListener, getWindow, h, isNode } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, isHTMLElement, isNode } from '../../../../../base/browser/dom.js';
 import { setAriaAttribute, status } from '../../../../../base/browser/ui/aria/aria.js';
 import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
@@ -49,9 +49,9 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../../pla
 import { projectFolders, IProjectService, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextView.js';
+import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, renameProject, showSidebarProjectMenu, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
+import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, renameProject, bindProjectMenuContext, type SidebarProjectMenuTarget, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
 import { validateProjectName } from '../../../projects/browser/projectName.js';
 import { IProjectsViewService, type CatalogProjectAppearance } from '../../../projects/browser/projectsViewService.js';
 import { WorkbenchList } from '../../../../../platform/list/browser/listService.js';
@@ -61,10 +61,10 @@ import { defaultButtonStyles } from '../../../../../platform/theme/browser/defau
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import { isContextMenuTriggerExpanded, type ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
+import type { IContextMenuDelegate, ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
 import { Menus } from '../../../../browser/menus.js';
 import type { SessionsCatalogAccessibility, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogProjectOperations, SessionsCatalogRow } from './sessionsCatalogList.js';
-import { cancelOnDispose, CancellationTokenSource, type CancellationToken } from '../../../../../base/common/cancellation.js';
+import { cancelOnDispose, CancellationTokenSource, CancellationToken } from '../../../../../base/common/cancellation.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -754,16 +754,17 @@ export class SessionsList extends DomWidget {
 		};
 	}
 
-	private async showCatalogMenu(row: SessionsCatalogRow, item: SessionListItem, anchor: ContextMenuAnchor): Promise<void> {
-		if (row.disabled || row.actionsDisabled) return;
+	private async getCatalogActions(row: SessionsCatalogRow, item: SessionListItem, token: CancellationToken): Promise<IAction[]> {
+		if (row.disabled || row.actionsDisabled) return [];
 		const controller = new AbortController();
 		this.catalogMenu.value = toDisposable(() => controller.abort());
 		try {
+			using listener = token.onCancellationRequested(() => controller.abort());
 			const navigation = await row.getActions?.(controller.signal);
-			if (controller.signal.aborted || !item.domNode.isConnected) return;
+			if (controller.signal.aborted || !item.domNode.isConnected) return [];
 			const project = row.organization()?.project;
 			const session = row.sessionId && this.sessionService.sessions.find(session => session.sessionId === row.sessionId);
-			this.showConversationMenu(item, anchor, {
+			return this.getConversationActions(item, {
 				target: row.sessionId ? { sessionId: row.sessionId } : { catalogId: row.id },
 				catalog: row, pinned: row.pinned,
 				projectMenu: project && this.projectMenu(item, project),
@@ -775,6 +776,7 @@ export class SessionsList extends DomWidget {
 			});
 		} catch (error) {
 			if (!controller.signal.aborted) this.notifications.error(toErrorMessage(error));
+			return [];
 		}
 	}
 
@@ -795,25 +797,20 @@ export class SessionsList extends DomWidget {
 		}, creator && createProject ? () => createProject(creator, restoreFocus) : undefined);
 	}
 
-	private showRowMenu(item: SessionListItem, anchor: ContextMenuAnchor,
-		delegate: Omit<IContextMenuMenuDelegate, 'getAnchor' | 'menuTarget' | 'autoSelectFirstItem'>): void {
-		const trigger = item.getMenuTrigger(anchor);
+	private showRowMenu(item: SessionListItem, delegate: IContextMenuDelegate): void {
+		const menu = this.rowMenu.value = new DisposableStore();
+		const cancellationToken = cancelOnDispose(menu);
+		if (delegate.cancellationToken) menu.add(delegate.cancellationToken.onCancellationRequested(() => menu.dispose()));
 		this.contextMenus.showContextMenu({
-			...delegate,
-			getAnchor: () => anchor,
-			menuTarget: { element: item.domNode, getExpandedTrigger: trigger === item.moreButton ? () => item.moreButton : undefined },
-			iconPlacement: 'none',
-			autoSelectFirstItem: trigger === item.button || !!trigger?.matches(':focus-visible'),
-			getActions: () => (delegate.getActions?.() ?? []).map(action => action.id === 'agentSession.archive' ? {
-				...action,
-				run: () => this.feedback.archive(item.domNode, () => action.run()),
-			} : action),
+			...delegate, cancellationToken,
+			menuTarget: { element: item.domNode }, iconPlacement: 'none',
 			onHide: (cancelled, reason) => {
+				if (this.rowMenu.value === menu) this.rowMenu.clear();
 				delegate.onHide?.(cancelled, reason);
-				if (reason === ContextViewHideReason.OutsidePointer) {
-					item.dismissMenuFromPointer();
-				} else if (cancelled && trigger?.isConnected) {
-					trigger.focus({ preventScroll: true });
+				if (reason === ContextViewHideReason.OutsidePointer) item.dismissMenuFromPointer();
+				else if (cancelled) {
+					const trigger = delegate.getAnchor();
+					if (isHTMLElement(trigger) && trigger.isConnected) trigger.focus({ preventScroll: true });
 				}
 			},
 		});
@@ -852,7 +849,7 @@ export class SessionsList extends DomWidget {
 		});
 	}
 
-	private showLocalProjectMenu(title: string, project: ProjectSummary, row: SessionListSection, anchor: ContextMenuAnchor): void {
+	private getLocalProjectActions(title: string, project: ProjectSummary, row: SessionListSection, anchor: ContextMenuAnchor): IAction[] {
 		const editCode = this.editCodeProject;
 		const editChat = this.editCatalogProject;
 		const manageBots = this.manageProjectBots;
@@ -860,7 +857,7 @@ export class SessionsList extends DomWidget {
 			: editChat && ((restoreFocus: () => void) => editChat(async () => ({
 				project: await this.projectService.read(project.id),
 			}), restoreFocus));
-		this.showProjectMenu(project.id, title, {
+		return this.getProjectActions(project.id, title, {
 			localProject: project,
 			archive: () => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.id, 'local'),
 			remove: { removesContents: false, run: () => this.projectService.remove(project) },
@@ -874,10 +871,10 @@ export class SessionsList extends DomWidget {
 		restoreFocus();
 	}
 
-	private showProjectMenu(projectId: string, title: string, operations: SessionsCatalogProjectOperations & { readonly localProject?: ProjectSummary; },
+	private getProjectActions(projectId: string, title: string, operations: SessionsCatalogProjectOperations & { readonly localProject?: ProjectSummary; },
 		row: SessionListSection, anchor: ContextMenuAnchor, edit?: (restoreFocus: () => void) => Promise<void>,
-		manageBots?: (restoreFocus: () => void) => Promise<void>): void {
-		if (!this.menuContext) return;
+		manageBots?: (restoreFocus: () => void) => Promise<void>): IAction[] {
+		if (!this.menuContext) return [];
 		const { archive, remove } = operations;
 		const target = operations.localProject ?? operations.editDetails;
 		const trigger = row.getMenuTrigger(anchor);
@@ -895,7 +892,7 @@ export class SessionsList extends DomWidget {
 			if (clearPin && this.projectPreferences.isPinned(projectId)) this.projectPreferences.togglePinned(projectId);
 			this.focus();
 		};
-		showSidebarProjectMenu(this.contextMenus, this.menuContext, this.mode, {
+		const menuTarget: SidebarProjectMenuTarget = {
 			projectId,
 			actions: {
 				pin: pinned ? undefined : () => setPinned(true),
@@ -909,11 +906,10 @@ export class SessionsList extends DomWidget {
 					await runRemoval(() => remove.run(), true);
 				} : undefined,
 			},
-		}, {
-			getAnchor: () => anchor,
-			menuTarget: { element: row.domNode, getExpandedTrigger: trigger === row.moreButton ? () => row.moreButton : undefined },
-			autoSelectFirstItem: trigger === row.button || !!trigger?.matches(':focus-visible'),
-		});
+		};
+		bindProjectMenuContext(this.menuContext, menuTarget);
+		const menuId = this.mode === 'code' ? Menus.SidebarCodeProjectContext : Menus.SidebarChatProjectContext;
+		return getFlatContextMenuActions(this.menus.getMenuActions(menuId, { arg: menuTarget }, this.menuContext));
 	}
 
 	private renameRow(
@@ -958,20 +954,19 @@ export class SessionsList extends DomWidget {
 		}));
 	}
 
-	private showItemMenu(selection: SessionsViewSelection, item: SessionListItem, anchor: ContextMenuAnchor): void {
+	private getItemActions(selection: SessionsViewSelection, item: SessionListItem): IAction[] {
 		this.catalogMenu.clear();
 		const order = this.tree.orderActions(item.domNode, 'row');
 		if (selection.kind === 'untitled') {
-			this.showConversationMenu(item, anchor, {
+			return this.getConversationActions(item, {
 				target: { untitledSessionId: selection.session.untitledSessionId },
 				groups: [['2_organize', order]],
 			});
-			return;
 		}
 		const { session, threadId } = selection.active;
 		const project = this.getOrganization(item.domNode)?.project;
 		const destination = this.mode === 'code' ? projectContinuationTarget(selection.active, this.projects, project?.current) : undefined;
-		this.showConversationMenu(item, anchor, {
+		return this.getConversationActions(item, {
 			target: { sessionId: session.sessionId, threadId },
 			pinned: this.listModel.isSessionPinned(session),
 			copy: sessionCopyOperations(selection.active, this.commands),
@@ -984,43 +979,39 @@ export class SessionsList extends DomWidget {
 		});
 	}
 
-	private showConversationMenu(item: SessionListItem, anchor: ContextMenuAnchor, options: ConversationMenuOptions & { readonly catalog?: SessionsCatalogRow; }): void {
-		if (!this.menuContext) return;
-		const menu = this.rowMenu.value = new DisposableStore();
-		const context = menu.add(this.menuContext.createScoped(item.domNode));
+	private getConversationActions(item: SessionListItem, options: ConversationMenuOptions & { readonly catalog?: SessionsCatalogRow; }): IAction[] {
+		if (!this.menuContext) return [];
+		using context = this.menuContext.createScoped(item.domNode);
 		const { target, catalog: row } = options;
-		this.showRowMenu(item, anchor, {
-			cancellationToken: cancelOnDispose(menu),
-			getActions: () => conversationMenuActions(this.mode, this.menus, this.commands, context, this.sessionService, this.configuration, options).map(action => {
-				if (action.id === 'agentSession.rename' && row?.rename && 'catalogId' in target) {
-					const rename = row.rename;
-					return { ...action, run: () => this.renameRow(item, row.title, rename, row.validateRename) };
-				}
-				const sessionActions = this.sessionActions;
-				if (action.id === 'agentSession.rename' && sessionActions && !('catalogId' in target)) {
-					return {
-						...action,
-						run: () => {
-							const captured = sessionActions.resolveTarget(target);
-							this.renameRow(item, captured.title, async title => {
-								await sessionActions.renameSession((await captured.resolve()).sessionId, title);
-							});
-						},
-					};
-				}
-				if (action.id === 'sessions.list.togglePin') return {
-					...action, run: async () => {
-						const catalogId = this.catalogRows.get(SessionsListTree.id(item.domNode))?.id;
-						const id = await action.run();
-						if (catalogId !== undefined) this.revealAfterPin(item, { catalogId });
-						else if (typeof id === 'string') this.revealAfterPin(item, { sessionId: id });
-					}
+		return conversationMenuActions(this.mode, this.menus, this.commands, context, this.sessionService, this.configuration, options).map(action => {
+			if (action.id === 'agentSession.archive') return {
+				...action, run: () => this.feedback.archive(item.domNode, () => action.run()),
+			};
+			if (action.id === 'agentSession.rename' && row?.rename && 'catalogId' in target) {
+				const rename = row.rename;
+				return { ...action, run: () => this.renameRow(item, row.title, rename, row.validateRename) };
+			}
+			const sessionActions = this.sessionActions;
+			if (action.id === 'agentSession.rename' && sessionActions && !('catalogId' in target)) {
+				return {
+					...action,
+					run: () => {
+						const captured = sessionActions.resolveTarget(target);
+						this.renameRow(item, captured.title, async title => {
+							await sessionActions.renameSession((await captured.resolve()).sessionId, title);
+						});
+					},
 				};
-				return action;
-			}),
-			onHide: () => {
-				if (this.rowMenu.value === menu) this.rowMenu.clear();
-			},
+			}
+			if (action.id === 'sessions.list.togglePin') return {
+				...action, run: async () => {
+					const catalogId = this.catalogRows.get(SessionsListTree.id(item.domNode))?.id;
+					const id = await action.run();
+					if (catalogId !== undefined) this.revealAfterPin(item, { catalogId });
+					else if (typeof id === 'string') this.revealAfterPin(item, { sessionId: id });
+				}
+			};
+			return action;
 		});
 	}
 
@@ -1226,6 +1217,7 @@ export class SessionsList extends DomWidget {
 					? this.instantiation.createInstance(SessionLeadingIcon, ownerDocument, '', forkReference ? undefined : setIcon)
 					: undefined;
 				item = this.items.set(key, new SessionListItem(ownerDocument, this.contextMenus, this.mode, icon, leading,
+					(item, delegate) => this.showRowMenu(item, delegate),
 					() => this.tree.syncSelection(key),
 					(item, id) => this.revealAfterPin(item, { catalogId: id })));
 			}
@@ -1293,17 +1285,17 @@ export class SessionsList extends DomWidget {
 				} : undefined);
 				if (options?.preview) section.preview?.update(this.hoverService, options.preview);
 				if (project) {
-					section.setContextMenu(anchor => this.showLocalProjectMenu(title, project, section, anchor));
+					section.setProjectMenu(anchor => this.getLocalProjectActions(title, project, section, anchor));
 				} else if (catalogProjectId) {
 					const operations = projectOperations ?? {};
 					const edit = this.editCatalogProject;
 					const readDetails = operations.editDetails;
-					section.setContextMenu(anchor => this.showProjectMenu(catalogProjectId, title, operations, section, anchor,
+					section.setProjectMenu(anchor => this.getProjectActions(catalogProjectId, title, operations, section, anchor,
 						edit && (readDetails || projectAppearance) ? restoreFocus => edit(
 							signal => readCatalogProjectEdit(catalogProjectId, title, projectAppearance, readDetails, signal), restoreFocus,
 						) : undefined));
 				} else {
-					section.setContextMenu(undefined);
+					section.setProjectMenu(undefined);
 				}
 			}
 			return section.domNode;
@@ -1398,7 +1390,7 @@ export class SessionsList extends DomWidget {
 				const item = renderCatalogRow(row, key, [], alert?.threadId, project?.title);
 				const threadId = alert?.threadId ?? row.rootThreadId;
 				item.target = row.sessionId && threadId ? { sessionId: row.sessionId, threadId } : undefined;
-				item.setContextMenu(anchor => void this.showCatalogMenu(row, item, anchor));
+				item.setContextMenu(token => this.getCatalogActions(row, item, token));
 				if (project) item.domNode.dataset.parentProject = section;
 				else delete item.domNode.dataset.parentProject;
 				if (row.sessionId) item.domNode.dataset.rowOrderId = row.sessionId;
@@ -1457,7 +1449,7 @@ export class SessionsList extends DomWidget {
 			const item = itemFor(`untitled:${session.untitledSessionId}`, 'draft');
 			item.update(localize('sessions.list.draft', '{0} (draft)', session.title || localize('chat.sessions.new', 'New Session')), selected, () => this.openRow(options => this.viewService.openUntitledSession(session.untitledSessionId, options)));
 			if (selected) { selectedNativeRow = item; }
-			item.setContextMenu(anchor => this.showItemMenu({ kind: 'untitled', session }, item, anchor));
+			item.setContextMenu(() => this.getItemActions({ kind: 'untitled', session }, item));
 			const id = session.forkSource.sessionId;
 			const rows = nestedDrafts.get(id) ?? [];
 			rows.push(item.domNode);
@@ -1501,7 +1493,7 @@ export class SessionsList extends DomWidget {
 					item.selectionThreadId = thread.threadId;
 					item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected,
 						() => this.openRow(options => this.viewService.openSession(session.sessionId, targetId, options)), management);
-					item.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: thread.threadId } }, item, anchor));
+					item.setContextMenu(() => this.getItemActions({ kind: 'session', active: { session, threadId: thread.threadId } }, item));
 					this.updateSessionPreview(item, thread, projectName);
 				} else {
 					item.setActive(selected);
@@ -1519,7 +1511,7 @@ export class SessionsList extends DomWidget {
 						child.update(chat.title || localize('sessions.list.untitledTask', 'Untitled Task'), selected,
 							() => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)), chat.management);
 						this.updateSessionPreview(child, chat, projectName);
-						child.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: chat.threadId } }, child, anchor));
+						child.setContextMenu(() => this.getItemActions({ kind: 'session', active: { session, threadId: chat.threadId } }, child));
 					} else {
 						child.setActive(selected);
 					}
@@ -1745,7 +1737,8 @@ class SessionListItem extends AbstractDisposable {
 	private open: () => void = () => { };
 	private readonly clickListener;
 	private readonly contextListeners;
-	private contextMenu: ((anchor: ContextMenuAnchor) => void) | undefined;
+	private getActions: ((token: CancellationToken) => IAction[] | Promise<IAction[]>) | undefined;
+	private moreDropdown: DropdownMenuActionViewItem | undefined;
 	private catalogRow: SessionsCatalogRow | undefined;
 	private toggleForks: (() => void) | undefined;
 
@@ -1760,6 +1753,7 @@ class SessionListItem extends AbstractDisposable {
 
 	constructor(ownerDocument: Document, contextMenus: IContextMenuService, mode: 'chat' | 'code',
 		icon: ThemeIcon | undefined, readonly leadingIcon: SessionLeadingIcon | undefined,
+		showMenuForRow: (item: SessionListItem, delegate: IContextMenuDelegate) => void,
 		onActivate: () => void, private readonly didPinCatalogRow: (item: SessionListItem, id: string) => void,
 	) {
 		super();
@@ -1767,10 +1761,16 @@ class SessionListItem extends AbstractDisposable {
 		this.domNode = this.row.element;
 		this.button = this.row.button;
 		this.preview = new SessionListPreview(this.button, this.domNode);
+		this.moreAction = rowMoreAction(() => this.moreDropdown?.show(true), false);
 		this.actions = new WorkbenchToolBar(this.domNode, contextMenus, {
+			actionViewItemProvider: (action, options) => {
+				if (action !== this.moreAction) return undefined;
+				return this.moreDropdown = new DropdownMenuActionViewItem(action, token => this.getActions?.(token) ?? [], {
+					showContextMenu: delegate => showMenuForRow(this, delegate),
+				}, { ...options, iconOnly: true });
+			},
 			ariaLabel: mode === 'code' ? localize('sessions.list.sessionActions', 'Session actions') : localize('sessions.list.actions', 'Chat actions'),
 		});
-		this.moreAction = rowMoreAction(() => this.contextMenu?.(this.actions.element), false);
 		this.actions.element.classList.add('ash-sessions-list-actions');
 		this.actions.element.hidden = true;
 		this.row.observeActions(this.actions.element);
@@ -1801,15 +1801,24 @@ class SessionListItem extends AbstractDisposable {
 			this.open();
 		});
 		const showMenu = (event: MouseEvent | KeyboardEvent): void => {
-			if (!this.contextMenu) return;
+			if (!this.getActions) return;
 			event.preventDefault(); event.stopPropagation();
-			if (event.type === 'contextmenu') {
-				const { clientX: x, clientY: y } = event as MouseEvent;
-				this.contextMenu({ x, y, targetWindow: getWindow(this.domNode) });
-			} else {
-				const more = this.moreButton;
-				this.contextMenu(more && event.target === more ? more : this.button);
+			const keyboard = event.type !== 'contextmenu';
+			if (keyboard && event.target === this.moreButton) {
+				this.moreDropdown?.show(true);
+				return;
 			}
+			const anchor = keyboard ? this.button : {
+				x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY, targetWindow: getWindow(this.domNode),
+			};
+			const present = (actions: IAction[]) => {
+				if (actions.length && this.domNode.isConnected) showMenuForRow(this, {
+					getAnchor: () => anchor, getActions: () => actions, autoSelectFirstItem: keyboard,
+				});
+			};
+			const actions = this.getActions(CancellationToken.None);
+			if (actions instanceof Promise) void actions.then(present);
+			else present(actions);
 		};
 		this.contextListeners = [
 			addDisposableListener(this.domNode, 'contextmenu', showMenu),
@@ -1825,18 +1834,9 @@ class SessionListItem extends AbstractDisposable {
 		];
 	}
 
-	setContextMenu(menu: ((anchor: ContextMenuAnchor) => void) | undefined): void {
-		this.contextMenu = menu;
-		if (!menu) {
-			this.actions.element.hidden = true;
-			return;
-		}
+	setContextMenu(actions: (token: CancellationToken) => IAction[] | Promise<IAction[]>): void {
+		this.getActions = actions;
 		if (!this.moreButton) this.actions.setActions([this.moreAction]);
-		const more = this.moreButton;
-		if (more) {
-			setAriaAttribute(more, 'haspopup', 'menu');
-			setAriaAttribute(more, 'expanded', isContextMenuTriggerExpanded(this.domNode, more));
-		}
 		this.actions.element.hidden = false;
 		if (this.catalogRow) this.setDisabled(!!this.catalogRow.disabled, !!this.catalogRow.actionsDisabled);
 	}
@@ -1848,12 +1848,6 @@ class SessionListItem extends AbstractDisposable {
 
 	get moreButton(): HTMLButtonElement | null {
 		return this.actions.element.querySelector('[data-action-id="sessions.list.more"] button');
-	}
-
-	getMenuTrigger(anchor: ContextMenuAnchor): HTMLButtonElement | undefined {
-		if (anchor === this.button) return this.button;
-		const more = this.moreButton;
-		return more && (anchor === more || anchor === this.actions.element) ? more : undefined;
 	}
 
 	setDisabled(disabled: boolean, actionsDisabled: boolean): void {

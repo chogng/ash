@@ -1,11 +1,14 @@
-import { Emitter } from '../../../common/event.js';
 import type { IAction } from '../../../common/actions.js';
+import { type CancellationToken, CancellationTokenSource } from '../../../common/cancellation.js';
+import { onUnexpectedError } from '../../../common/errors.js';
+import { Emitter } from '../../../common/event.js';
 import type { Icon } from '../../../common/icon.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { Lxicon } from '../../../common/lxicons.js';
+import type { IContextMenuDelegate, IContextMenuProvider } from '../../contextmenu.js';
 import { addDisposableListener, stopEvent, h } from '../../dom.js';
 import { setAriaAttribute } from '../aria/aria.js';
-import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, type ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
+import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
 import { appendIcon } from '../lxicons/lxicon.js';
 
 export type DropdownContent = HTMLElement | (() => HTMLElement);
@@ -174,5 +177,116 @@ export class Dropdown extends Disposable {
 		this.element.classList.remove('ash-dropdown-open');
 		setAriaAttribute(this.button, 'expanded', false);
 		this._onDidChangeVisibility.fire({ visible: false, reason });
+	}
+}
+
+export type DropdownMenuActions =
+	| readonly IAction[]
+	| ((token: CancellationToken) => readonly IAction[] | Promise<readonly IAction[]>);
+
+/** Shared menu lifecycle for standalone buttons and toolbar dropdowns. */
+export class DropdownMenu extends Disposable {
+	private readonly request = this._register(new MutableDisposable<CancellationTokenSource>());
+	private readonly visibility = this._register(new Emitter<boolean>());
+	readonly onDidChangeVisibility = this.visibility.event;
+	private visible = false;
+
+	constructor(
+		private readonly button: HTMLElement,
+		private readonly actions: DropdownMenuActions,
+		private readonly provider: IContextMenuProvider,
+		private readonly getOptions?: () => Pick<IContextMenuDelegate, 'actionRunner' | 'getActionsContext' | 'menuWidth' | 'anchorAlignment' | 'anchorAxisAlignment'>,
+		activation: 'button' | 'command' = 'button',
+	) {
+		super();
+		button.setAttribute('aria-haspopup', 'menu');
+		button.setAttribute('aria-expanded', 'false');
+		// Don't blur an open menu before click gets to toggle it.
+		this._register(addDisposableListener(button, 'mousedown', event => {
+			if (this.visible && event.button === 0) event.preventDefault();
+		}));
+		if (activation === 'command') return;
+		this._register(addDisposableListener(button, 'click', event => this.toggle(event.detail === 0)));
+		this._register(addDisposableListener(button, 'keydown', event => {
+			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+			stopEvent(event);
+			this.show(true);
+		}));
+	}
+
+	toggle(autoSelectFirstItem = false): void {
+		if (this.request.value) this.hide();
+		else this.show(autoSelectFirstItem);
+	}
+
+	show(autoSelectFirstItem = false): void {
+		if (this.isDisposed || this.button.matches(':disabled') || this.request.value) return;
+		const options = this.getOptions?.();
+		const request = this.request.value = new CancellationTokenSource();
+		const close = () => {
+			if (this.request.value !== request) return;
+			this.request.clear();
+			this.setVisible(false);
+		};
+		const present = (actions: readonly IAction[]) => {
+			if (this.request.value !== request) return;
+			if (!actions.length || this.button.matches(':disabled') || this.button.hidden) return close();
+			this.setVisible(true);
+			if (this.request.value !== request) return;
+			if (request.token.isCancellationRequested) return close();
+			this.provider.showContextMenu({
+				...options,
+				getAnchor: () => this.button,
+				dropdownTrigger: this.button,
+				getActions: () => actions,
+				autoSelectFirstItem,
+				cancellationToken: request.token,
+				onHide: (_cancelled, reason) => {
+					if (this.request.value !== request) return;
+					close();
+					if (reason === ContextViewHideReason.Escape && this.button.isConnected) {
+						this.button.focus({ preventScroll: true });
+					}
+				},
+			});
+		};
+		try {
+			const actions = typeof this.actions === 'function' ? this.actions(request.token) : this.actions;
+			if ('then' in actions) {
+				void actions.then(present).catch(error => {
+					close();
+					if (!request.token.isCancellationRequested) onUnexpectedError(error);
+				});
+			} else {
+				present(actions);
+			}
+		} catch (error) {
+			close();
+			throw error;
+		}
+	}
+
+	hide(): void {
+		const request = this.request.value;
+		if (!request) return;
+		request.cancel();
+		// A visible menu owns its close notification. Pending actions have no host yet.
+		if (this.request.value === request && (!this.visible || this.button.matches(':disabled') || this.isDisposed)) {
+			this.request.clear();
+			this.setVisible(false);
+		}
+	}
+
+	protected override disposeCore(): void {
+		this.hide();
+		super.disposeCore();
+	}
+
+	private setVisible(visible: boolean): void {
+		if (this.visible === visible) return;
+		this.visible = visible;
+		this.button.setAttribute('aria-expanded', String(visible));
+		this.button.classList.toggle('active', visible);
+		this.visibility.fire(visible);
 	}
 }

@@ -1,3 +1,4 @@
+import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
@@ -5,6 +6,7 @@ import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/key
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
+import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { Keybinding, logicalKey, resolveKeybinding, ResolvedKeybinding } from '../../../../base/common/keybindings.js';
@@ -76,7 +78,13 @@ export class SymphonyEmptyView extends Disposable {
 			const lead = this.picker(assignment, localize('symphony.leadOrTeam', 'Lead or team'));
 			const members = this.picker(assignment, localize('symphony.members', 'Members'));
 			for (const button of [lead, members]) {
-				this._register(button.onDidClick(() => void this.pickBots(lead, members, button)));
+				this._register(new DropdownMenu(button.element, token => this.botChoices(lead, members, button, token), {
+					showContextMenu: delegate => this.menus.showContextMenu({
+						...delegate, menuTarget: { element: button.element },
+						getCheckedActionsRepresentation: () => button === lead ? 'radio' : 'checkbox',
+						autoSelectFirstItem: true, menuWidth: 'content',
+					}),
+				}));
 			}
 			this.updateLabels(lead, members);
 			form.append(assignment);
@@ -128,7 +136,6 @@ export class SymphonyEmptyView extends Disposable {
 		container.append(field);
 		const button = this._register(new Button(field, { ...defaultButtonStyles, presentation: 'secondary', label }));
 		button.element.classList.add('ash-symphony-start-choice');
-		button.element.setAttribute('aria-haspopup', 'menu');
 		appendIcon(Lxicon.chevronDown, button.element);
 		return button;
 	}
@@ -156,8 +163,9 @@ export class SymphonyEmptyView extends Disposable {
 		}
 	}
 
-	private async pickBots(lead: Button, members: Button, trigger: Button): Promise<void> {
-		if (trigger.element.hasAttribute('aria-busy')) return;
+	private async botChoices(lead: Button, members: Button, trigger: Button, token: CancellationToken): Promise<IAction[]> {
+		const clearBusy = () => trigger.element.removeAttribute('aria-busy');
+		const cancellation = token.onCancellationRequested(clearBusy);
 		trigger.element.setAttribute('aria-busy', 'true');
 		try {
 			const choosingLead = trigger === lead;
@@ -165,7 +173,7 @@ export class SymphonyEmptyView extends Disposable {
 				this.connection.session.readRoleCatalog(),
 				choosingLead && this.teams.refresh().catch(error => { if (!this.isDisposed) this.notifications.error(toErrorMessage(error)); }),
 			]);
-			if (this.isDisposed || !trigger.hasFocus()) return;
+			if (token.isCancellationRequested || this.isDisposed || !trigger.hasFocus()) return [];
 			const bots = projectBotCandidates(agents);
 			const choices: IAction[] = [];
 			if (choosingLead) {
@@ -193,7 +201,7 @@ export class SymphonyEmptyView extends Disposable {
 			}
 			if (!choices.length) {
 				this.notifications.info(localize('symphony.noMembers', 'No other Bots are available for this project.'));
-				return;
+				return [];
 			}
 			const teams: IAction[] = choosingLead ? this.teams.teams.get().filter(team => team.status === 'active').map(team => ({
 				id: team.teamId, label: team.name, tooltip: team.description, enabled: true, checked: this.issueTeam?.teamId === team.teamId,
@@ -202,22 +210,16 @@ export class SymphonyEmptyView extends Disposable {
 					this.updateLabels(lead, members);
 				},
 			})) : [];
-			this.showMenu(trigger, Separator.join(choices, teams), choosingLead);
+			return Separator.join(choices, teams);
 		} catch (error) {
 			if (!this.isDisposed) this.notifications.error(toErrorMessage(error));
+			return [];
 		} finally {
-			trigger.element.removeAttribute('aria-busy');
+			cancellation.dispose();
+			if (!token.isCancellationRequested) clearBusy();
 		}
 	}
 
-	private showMenu(trigger: Button, actions: readonly IAction[], radio: boolean): void {
-		this.menus.showContextMenu({
-			getAnchor: () => trigger.element, getActions: () => actions,
-			menuTarget: { element: trigger.element, getExpandedTrigger: () => trigger.element },
-			getCheckedActionsRepresentation: () => radio ? 'radio' : 'checkbox',
-			autoSelectFirstItem: true, menuWidth: 'content',
-		});
-	}
 }
 
 /** A folder of issue sheets against a musical staff. Palette follows the active editor. */

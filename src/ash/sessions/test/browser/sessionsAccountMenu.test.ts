@@ -7,6 +7,7 @@ import { Event } from '../../../base/common/event.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
 import { localize, resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
+import { IMenuService } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { transformContextMenuDelegate } from '../../../platform/contextview/browser/contextMenuService.js';
@@ -30,6 +31,7 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions account menu opens settings
 		const contextKeys = resources.add(new ContextKeyService());
 		services.registerInstance(IContextKeyService, contextKeys);
 		const menus = new MenuService(commands, contextKeys);
+		services.registerInstance(IMenuService, menus);
 		const invoked: string[] = [];
 		const expectedCommands = [OpenSettingsCommandId, 'sessions.manage.api-keys', OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID];
 		for (const id of expectedCommands) {
@@ -51,7 +53,8 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions account menu opens settings
 			hideContextMenu() { },
 		});
 		const menu = services.createInstance(SessionsAccountMenu);
-		menu.show(anchor);
+		resources.add(menu.bind(anchor));
+		anchor.click();
 		assert.deepEqual(actions.map(action => action.label), locale === 'zh-CN'
 			? ['设置', 'API 密钥', '打开 IDE', '帮助']
 			: ['Settings', 'API Keys', 'Open IDE', 'Help']);

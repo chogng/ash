@@ -2,19 +2,16 @@ import type {
 	IContextMenuDelegate,
 	IContextMenuProvider,
 } from '../../contextmenu.js';
-import { addDisposableListener, stopEvent, h } from '../../dom.js';
+import { h } from '../../dom.js';
 import type { IAction } from '../../../common/actions.js';
-import { CancellationTokenSource } from '../../../common/cancellation.js';
 import { Emitter } from '../../../common/event.js';
-import { MutableDisposable } from '../../../common/lifecycle.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../actionbar/actionViewItems.js';
-import { Button } from '../button/button.js';
+import type { Button } from '../button/button.js';
 import { appendIcon } from '../lxicons/lxicon.js';
+import { DropdownMenu, type DropdownMenuActions } from './dropdown.js';
 
-export type DropdownMenuActions =
-	| readonly IAction[]
-	| (() => readonly IAction[]);
+export type { DropdownMenuActions } from './dropdown.js';
 
 export interface DropdownMenuActionViewItemOptions extends ActionViewItemOptions {
 	/** Toolbars normally hide the indicator on icon-only actions. */
@@ -35,11 +32,10 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 	private readonly _onDidChangeVisibility = this._register(new Emitter<boolean>());
 	readonly onDidChangeVisibility = this._onDidChangeVisibility.event;
 	private button: Button | undefined;
-	private visible = false;
+	private dropdown: DropdownMenu | undefined;
 	private readonly indicator: 'automatic' | 'visible';
 	private readonly compactIndicator: boolean;
 	private readonly menuWidth: IContextMenuDelegate['menuWidth'];
-	private readonly menuCancellation = this._register(new MutableDisposable<CancellationTokenSource>());
 
 	constructor(
 		action: IAction,
@@ -66,20 +62,21 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 			ariaLabel: this.action.label,
 			enabled: this.action.enabled,
 			checked: this.action.checked,
-			onClick: event => {
-				if (this.visible) {
-					this.hide();
-				} else {
-					this.show(event.detail === 0);
-				}
-			},
 		});
 		this.button = button;
 		this.bindTooltip(button);
 		container.classList.add('ash-dropdown-menu-action-view-item');
 		container.classList.toggle('ash-dropdown-menu-indicator-visible', this.indicator === 'visible');
-		button.element.setAttribute('aria-haspopup', 'menu');
-		button.element.setAttribute('aria-expanded', 'false');
+		this.dropdown = this._register(new DropdownMenu(button.element, this.actions, this.contextMenuProvider, () => {
+			const context = this.actionContext;
+			return {
+				getActionsContext: () => context,
+				actionRunner: this.actionRunner,
+				menuWidth: this.menuWidth,
+				...this.getAnchorOptions?.(button.element),
+			};
+		}));
+		this._register(this.dropdown.onDidChangeVisibility(visible => this._onDidChangeVisibility.fire(visible)));
 		if (this.action.onDidChange) {
 			this._register(this.action.onDidChange(event => {
 				if (!event || 'label' in event) this.setLabel(this.action.label);
@@ -93,11 +90,6 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		indicator.setAttribute('aria-hidden', 'true');
 		appendIcon(this.compactIndicator ? Lxicon.chevronDownCompact : Lxicon.chevronDown, indicator);
 		button.element.append(indicator);
-		this._register(addDisposableListener(button.element, 'keydown', (event) => {
-			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-			stopEvent(event);
-			this.show(true);
-		}));
 	}
 
 	protected bindTooltip(button: Button): void {
@@ -124,60 +116,22 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 	}
 
 	show(autoSelectFirstItem = false): void {
-		const button = this.button;
-		if (this.isDisposed || !button?.enabled || this.visible) return;
-		const actions = typeof this.actions === 'function'
-			? this.actions()
-			: this.actions;
-		if (actions.length === 0) return;
+		this.dropdown?.show(autoSelectFirstItem);
+	}
 
-		const cancellation = new CancellationTokenSource();
-		this.menuCancellation.value = cancellation;
-		// Native hosts can read context at selection time; bind both hosts to the opened menu's target.
-		const context = this.actionContext;
-		const actionRunner = this.actionRunner;
-		this.setVisible(true);
-		const options: IContextMenuDelegate = {
-			getAnchor: () => button.element,
-			getActions: () => actions,
-			getActionsContext: () => context,
-			actionRunner,
-			autoSelectFirstItem,
-			menuWidth: this.menuWidth,
-			...this.getAnchorOptions?.(button.element),
-			cancellationToken: cancellation.token,
-			onHide: () => {
-				if (this.menuCancellation.value !== cancellation) return;
-				this.menuCancellation.clear();
-				this.setVisible(false);
-			},
-		};
-		try {
-			this.contextMenuProvider.showContextMenu(options);
-		} catch (error) {
-			options.onHide?.(true);
-			throw error;
-		}
+	toggle(autoSelectFirstItem = false): void {
+		this.dropdown?.toggle(autoSelectFirstItem);
 	}
 
 	hide(): void {
-		this.menuCancellation.value?.cancel();
+		this.dropdown?.hide();
 	}
 
 	protected override disposeCore(): void {
-		// Close this item's presentation while its trigger and visibility listeners still exist.
 		try {
 			this.hide();
 		} finally {
 			super.disposeCore();
 		}
-	}
-
-	private setVisible(visible: boolean): void {
-		if (this.visible === visible) return;
-		this.visible = visible;
-		this.button?.element.setAttribute('aria-expanded', String(visible));
-		this.button?.toggleClassName('active', visible);
-		this._onDidChangeVisibility.fire(visible);
 	}
 }

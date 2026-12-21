@@ -419,7 +419,7 @@
 	pointer-events: none;
 }
 
-.ash-project-recent:is(:hover, :focus-within, :has([aria-expanded="true"])) {
+.ash-project-recent:is(:hover, :focus-within, .ash-context-menu-target) {
 	background: var(--ash-list-hoverBackground);
 
 	> .ash-button {

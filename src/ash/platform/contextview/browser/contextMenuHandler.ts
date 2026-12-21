@@ -139,6 +139,8 @@ export class ContextMenuHandler extends Disposable {
 			if (dialog) disposables.add(dialog.onDidHide(() => request.hide()));
 		}
 		const menu = new Menu(menuContainer, actions, {
+			ariaLabel: delegate.ariaLabel,
+			tabLeavesSubmenu: delegate.tabLeavesSubmenu,
 			buttonStyles: defaultButtonStyles,
 			keybindingLabelStyles: defaultKeybindingLabelStyles,
 			openSubmenusImmediatelyOnHover: delegate.openSubmenusImmediatelyOnHover,
@@ -177,8 +179,8 @@ export class ContextMenuHandler extends Disposable {
 				presentation: 'menu',
 				focusRestore: ContextViewFocusRestore.Previous,
 				layer: delegate.layer ?? 10,
-				blockOutsidePointer: true,
-				isTargetWithin: (target) => menu.contains(target),
+				blockOutsidePointer: !delegate.dropdownTrigger || !this.contextViewService.allowDropdownToggle,
+				isTargetWithin: target => menu.contains(target) || !!delegate.dropdownTrigger?.contains(target),
 				onHide: finish,
 			});
 		} catch (error) {

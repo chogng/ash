@@ -5,13 +5,13 @@ import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolb
 import './media/sessionsTitleBarWidget.css';
 import { addDisposableListener, getActiveElement, h, stopEvent } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { raceCancellation } from '../../../../base/common/async.js';
-import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
+import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
-import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { environment } from '../../../../base/common/platform.js';
@@ -207,66 +207,35 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				}
 			}
 		};
-		let activeMenu: { readonly key: string; readonly threadId?: string; readonly cancellation: CancellationTokenSource; } | undefined;
-		this._register(toDisposable(() => activeMenu?.cancellation.cancel()));
-		const showMenu = async (keyboard: boolean) => {
-			if (activeMenu) {
-				activeMenu.cancellation.cancel();
-				return;
-			}
-			if (element.hidden || moreButton.hidden || !moreButton.enabled) return;
+		let activeMenu: { readonly key: string; readonly threadId?: string; } | undefined;
+		const getMenuActions = async (token: CancellationToken): Promise<IAction[]> => {
 			const key = activeKey();
-			if (!key) return;
+			if (!key || element.hidden || moreButton.hidden) return [];
 			const surface = mode.get();
 			const selection = sessions.activeSelection;
 			const active = selection?.kind === 'session' ? selection.active : undefined;
-			const cancellation = new CancellationTokenSource();
-			const request = { key, threadId: active?.threadId, cancellation };
-			activeMenu = request;
-			const anchor = moreButton.element;
-			const close = (reason?: ContextViewHideReason) => {
-				if (activeMenu !== request) return;
-				activeMenu = undefined;
-				cancellation.dispose();
-				anchor.setAttribute('aria-expanded', 'false');
-				if (reason === ContextViewHideReason.Escape && anchor.isConnected && !element.hidden && !moreButton.hidden) moreButton.focus();
-			};
-			try {
-				let continuation: IAction | undefined;
-				let projectMenu: ConversationMenuOptions['projectMenu'];
-				const sessionId = desktopChat.get() ? activeChat.get()?.sessionId : active?.session.sessionId;
-				if (sessionId && !management.sessions.find(session => session.sessionId === sessionId)?.backendSessionId) {
-					const revision = sessions.navigationRevision;
-					const available = await raceCancellation(projects.list().catch(() => undefined), cancellation.token);
-					if (cancellation.token.isCancellationRequested || revision !== sessions.navigationRevision || activeKey() !== key) return close();
-					if (available) {
-						const local = available.filter(project => !project.archived);
-						const members = local.filter(project => project.sessionIds?.includes(sessionId));
-						const current = members.length === 1 ? members[0]!.id : undefined;
-						projectMenu = sessionListProjectActions(commands, sessionProjectOrganization(commands, sessionId, current, local), async run => {
-							try { await run(); } catch (error) { if (!isCancellationError(error)) notifications.error(toErrorMessage(error)); }
-						});
-						if (surface === 'code' && active && canContinueProjectConversation(active)) {
-							const project = projectContinuationTarget(active, local);
-							if (project) continuation = createProjectContinuationAction(active, project.id, commands);
-						}
+			activeMenu = { key, threadId: active?.threadId };
+			let continuation: IAction | undefined;
+			let projectMenu: ConversationMenuOptions['projectMenu'];
+			const sessionId = desktopChat.get() ? activeChat.get()?.sessionId : active?.session.sessionId;
+			if (sessionId && !management.sessions.find(session => session.sessionId === sessionId)?.backendSessionId) {
+				const revision = sessions.navigationRevision;
+				const available = await raceCancellation(projects.list().catch(() => undefined), token);
+				if (token.isCancellationRequested || revision !== sessions.navigationRevision || activeKey() !== key) return [];
+				if (available) {
+					const local = available.filter(project => !project.archived);
+					const members = local.filter(project => project.sessionIds?.includes(sessionId));
+					const current = members.length === 1 ? members[0]!.id : undefined;
+					projectMenu = sessionListProjectActions(commands, sessionProjectOrganization(commands, sessionId, current, local), async run => {
+						try { await run(); } catch (error) { if (!isCancellationError(error)) notifications.error(toErrorMessage(error)); }
+					});
+					if (surface === 'code' && active && canContinueProjectConversation(active)) {
+						const project = projectContinuationTarget(active, local);
+						if (project) continuation = createProjectContinuationAction(active, project.id, commands);
 					}
 				}
-				const actions = getSessionActions(surface, key, continuation, projectMenu);
-				if (!actions.length) return close();
-				anchor.setAttribute('aria-expanded', 'true');
-				contextMenus.showContextMenu({
-					getAnchor: () => anchor,
-					getActions: () => actions,
-					cancellationToken: cancellation.token,
-					iconPlacement: 'none',
-					autoSelectFirstItem: keyboard,
-					onHide: (_cancelled, reason) => close(reason),
-				});
-			} catch (error) {
-				close();
-				throw error;
 			}
+			return getSessionActions(surface, key, continuation, projectMenu);
 		};
 		const getRenameAction = (): (() => void) | undefined => {
 			const entry = activeChat.get();
@@ -325,11 +294,13 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			icon: Lxicon.ellipsis,
 			iconOnly: true,
 			label: more(mode.get()),
-			onClick: event => { void showMenu(event.detail === 0).catch(onUnexpectedError); },
 		}));
 		moreButton.element.classList.add('ash-titlebar-interactive-region', 'ash-sessions-titlebar-more');
-		moreButton.element.setAttribute('aria-haspopup', 'menu');
-		moreButton.element.setAttribute('aria-expanded', 'false');
+		const dropdown = this._register(new DropdownMenu(moreButton.element, getMenuActions, {
+			showContextMenu: delegate => contextMenus.showContextMenu({
+				...delegate, iconPlacement: 'none',
+			}),
+		}));
 		const actions = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-conversation-actions' });
 		element.append(actions);
 		const titleToolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, actions, Menus.SessionTitleBar, {
@@ -339,14 +310,13 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			highlightToggledItems: true,
 		}));
 		this._register(addDisposableListener(moreButton.element, 'keydown', event => {
-			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp'
-				&& event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
 			stopEvent(event);
-			void showMenu(true).catch(onUnexpectedError);
+			dropdown.toggle(true);
 		}));
 		this._register(addDisposableListener(moreButton.element, 'contextmenu', event => {
 			stopEvent(event);
-			void showMenu(false).catch(onUnexpectedError);
+			dropdown.toggle();
 		}));
 		this._register(addDisposableListener(conversationTitle, 'contextmenu', stopEvent));
 		this._register(addDisposableListener(conversationTitle, 'dblclick', () => getRenameAction()?.()));
@@ -384,7 +354,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			updateTitleVisibility();
 			const threadId = selection?.kind === 'session' ? selection.active.threadId : undefined;
 			if (activeMenu && (element.hidden || key !== activeMenu.key || threadId !== activeMenu.threadId || moreButton.hidden || !moreButton.enabled)) {
-				activeMenu.cancellation.cancel();
+				dropdown.hide();
+				activeMenu = undefined;
 			}
 			if (edit && (element.hidden || count || edit.target.key !== key)) {
 				finishEdit(!element.hidden && edit.saving && getActiveElement(input.ownerDocument) === input);

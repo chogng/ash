@@ -1,6 +1,6 @@
+import { DropdownMenu } from '../../../../../base/browser/ui/dropdown/dropdown.js';
 import { ChatResourcePill } from '../../../../browser/chatResourcePill.js';
 import { createChatPillButton } from '../../../../browser/chatPills.js';
-import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { isPortableLinkTarget } from '../../../../../base/common/htmlContent.js';
 import { equals } from '../../../../../base/common/objects.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
@@ -380,28 +380,12 @@ export class ChatListItemRenderer extends Disposable {
 			}, undefined));
 		} else {
 			const count = entries.length;
-			const menu = new CancellationTokenSource();
-			lifetime.add(toDisposable(() => menu.dispose(true)));
 			const label = localize('chat.response.publishedFiles', '{0} Files', count);
 			const button = lifetime.add(createChatPillButton(controls, { label, icon: Lxicon.chevronDown, presentation: 'secondary' }));
-			button.element.setAttribute('aria-haspopup', 'menu');
-			button.element.setAttribute('aria-expanded', 'false');
-			lifetime.add(button.onDidClick(event => {
-				event.stopPropagation();
-				if (!this.options.isVisible()) return;
-				if (button.element.getAttribute('aria-expanded') === 'true') {
-					this.contextMenus.hideContextMenu();
-					return;
-				}
-				button.element.setAttribute('aria-expanded', 'true');
-				this.contextMenus.showContextMenu({
-					getAnchor: () => button.element,
-					getActions: () => entries.map((file, index) => this.messageAction(`chat.response.openPublishedFile.${index}`, file.label, Lxicon.file, () => open(file.resource))),
-					autoSelectFirstItem: event.detail === 0,
-					cancellationToken: menu.token,
-					onHide: () => button.element.setAttribute('aria-expanded', 'false'),
-				});
-			}));
+			lifetime.add(button.onDidClick(event => event.stopPropagation()));
+			lifetime.add(new DropdownMenu(button.element, () => this.options.isVisible()
+				? entries.map((file, index) => this.messageAction(`chat.response.openPublishedFile.${index}`, file.label, Lxicon.file, () => open(file.resource)))
+				: [], this.contextMenus));
 		}
 		if (restoreFocus) controls.querySelector('button')?.focus({ preventScroll: true });
 	}

@@ -2,7 +2,6 @@ import './button.css';
 import { addDisposableListener, h, stopEvent } from '../../dom.js';
 import type { IContextMenuProvider } from '../../contextmenu.js';
 import { Separator, type IAction, type IActionRunner } from '../../../common/actions.js';
-import { CancellationTokenSource } from '../../../common/cancellation.js';
 import { DomEmitter, type DOMEventMap } from '../../event.js';
 import { FastDomNode } from '../../fastDomNode.js';
 import { observeElementSize, observeResize } from '../../observer.js';
@@ -13,7 +12,7 @@ import { setAriaAttribute } from '../aria/aria.js';
 import type { AnchorPosition } from '../contextview/contextview.js';
 import { getHoverDelegate, type IManagedHover } from '../hover/hoverDelegate.js';
 import { IconLabel } from '../iconlabel/iconlabel.js';
-import type { IActionProvider } from '../dropdown/dropdown.js';
+import { DropdownMenu, type IActionProvider } from '../dropdown/dropdown.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import { localize } from '../../../../nls.js';
 
@@ -256,7 +255,7 @@ export class ButtonWithDropdown extends Disposable {
 	readonly primaryButton: Button;
 	readonly dropdownButton: Button;
 	readonly onDidClick: Event<DOMEventMap['click']>;
-	private readonly menu = this._register(new MutableDisposable<CancellationTokenSource>());
+	private readonly menu: DropdownMenu;
 
 	constructor(container: HTMLElement, private readonly options: IButtonWithDropdownOptions) {
 		super();
@@ -276,16 +275,11 @@ export class ButtonWithDropdown extends Disposable {
 			contentAlignment: 'groupCentered',
 			checked: undefined,
 			type: 'button',
-			onClick: event => {
-				if (this.menu.value) {
-					this.hideDropdown();
-				} else {
-					this.showDropdown(event.detail === 0);
-				}
-			},
+			onClick: undefined,
 		}));
-		this.dropdownButton.element.setAttribute('aria-haspopup', 'menu');
-		this.dropdownButton.element.setAttribute('aria-expanded', 'false');
+		this.menu = this._register(new DropdownMenu(this.dropdownButton.element, () => this.getMenuActions(),
+			options.contextMenuProvider, () => ({ actionRunner: options.actionRunner })));
+		this._register(this.menu.onDidChangeVisibility(visible => this.element.classList.toggle('active', visible)));
 		// Follow the rendered border box, including larger fonts and host-specific button sizing.
 		this._register(observeElementSize(this.primaryButton.element, size => {
 			if (size.height > 0) {
@@ -295,7 +289,7 @@ export class ButtonWithDropdown extends Disposable {
 		this._register(addDisposableListener(this.element, 'keydown', event => {
 			if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && this.dropdownButton.enabled) {
 				stopEvent(event);
-				this.showDropdown(true);
+				this.menu.show(true);
 			} else if (event.key === 'ArrowRight' && event.target === this.primaryButton.element && this.dropdownButton.enabled) {
 				stopEvent(event);
 				this.dropdownButton.focus();
@@ -315,64 +309,19 @@ export class ButtonWithDropdown extends Disposable {
 		this.primaryButton.enabled = value;
 		this.dropdownButton.enabled = value;
 		if (!value) {
-			this.hideDropdown();
+			this.menu.hide();
 		}
 	}
 
-	private showDropdown(autoSelectFirstItem: boolean): void {
-		if (this.isDisposed || !this.dropdownButton.enabled || this.menu.value) {
-			return;
-		}
+	private getMenuActions(): readonly IAction[] {
 		const actions = 'getActions' in this.options.actions ? this.options.actions.getActions() : this.options.actions;
 		if (actions.length === 0) {
-			return;
+			return [];
 		}
 		const primary: IAction = {
 			id: 'button.primary', label: this.primaryButton.label, tooltip: '', enabled: this.primaryButton.enabled,
 			run: () => this.primaryButton.element.click(),
 		};
-		const menuActions = this.options.addPrimaryActionToDropdown === false ? actions : [primary, new Separator(), ...actions];
-		const menu = new CancellationTokenSource();
-		this.menu.value = menu;
-		this.dropdownButton.focus();
-		this.dropdownButton.element.setAttribute('aria-expanded', 'true');
-		this.element.classList.add('active');
-		try {
-			this.options.contextMenuProvider.showContextMenu({
-				getAnchor: () => this.dropdownButton.element,
-				getActions: () => menuActions,
-				actionRunner: this.options.actionRunner,
-				autoSelectFirstItem,
-				cancellationToken: menu.token,
-				onHide: () => this.didHideMenu(menu),
-			});
-		} catch (error) {
-			this.hideDropdown();
-			throw error;
-		}
-	}
-
-	private hideDropdown(): void {
-		const menu = this.menu.value;
-		if (!menu) {
-			return;
-		}
-		try { menu.cancel(); }
-		finally { this.didHideMenu(menu); }
-	}
-
-	private didHideMenu(menu: CancellationTokenSource): void {
-		// A late hide from a replaced presentation cannot close the current menu.
-		if (this.menu.value !== menu) {
-			return;
-		}
-		this.menu.clear();
-		this.dropdownButton.element.setAttribute('aria-expanded', 'false');
-		this.element.classList.remove('active');
-	}
-
-	protected override disposeCore(): void {
-		try { this.hideDropdown(); }
-		finally { super.disposeCore(); }
+		return this.options.addPrimaryActionToDropdown === false ? actions : [primary, new Separator(), ...actions];
 	}
 }

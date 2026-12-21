@@ -180,6 +180,12 @@ export class ContextView
 			const shield = h(ownerDocument, 'div', { className: 'ash-context-view-pointer-shield' });
 			shield.setAttribute('aria-hidden', 'true');
 			this.element.prepend(shield);
+			// A backdrop-filter on the menu confines fixed descendants to its bounds.
+			// Put the shield in the top layer first so it covers the viewport behind the menu.
+			if (options.presentation === 'menu' && shield.isConnected && typeof shield.showPopover === 'function') {
+				shield.popover = 'manual';
+				shield.showPopover();
+			}
 			// A tap can open the view on pointerup, before its compatibility click hits the new shield.
 			let pressed = false;
 			this.visibleListeners.add(addDisposableListener(shield, 'pointerdown', () => { pressed = true; }));

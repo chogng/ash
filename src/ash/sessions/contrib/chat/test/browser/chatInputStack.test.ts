@@ -94,6 +94,11 @@ suite('Sessions input stack browser layout', () => {
 		const design = menu.getByRole('menuitem', { name: 'Design system' });
 		await add.click();
 		await expect(menu).toBeFocused();
+		await add.click();
+		await expect(menu).toHaveCount(0);
+		await expect(add).toHaveAttribute('aria-expanded', 'false');
+		await add.click();
+		await expect(menu).toBeFocused();
 		await design.hover();
 		await expect(design).toHaveAttribute('aria-expanded', 'true');
 		const shortcut = (await upload.locator('.ash-menu-keybinding kbd').boundingBox())!;

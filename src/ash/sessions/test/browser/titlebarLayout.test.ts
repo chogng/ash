@@ -33,7 +33,7 @@ suite('Sessions native titlebar layout', () => {
 		const menu = page.getByRole('menu').last();
 		await expect(menu).toBeVisible();
 		for (const region of regions) await expect(region).toHaveCSS('-webkit-app-region', 'no-drag');
-		// The menu's pointer shield receives the click over the empty titlebar.
+		// Clicking empty titlebar space must dismiss the menu before dragging resumes.
 		const bounds = (await titlebar.boundingBox())!;
 		await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
 		await expect(menu).toBeHidden();
@@ -55,7 +55,13 @@ suite('Sessions native titlebar layout', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
-		await expectTitlebarMenuDismissal(page.locator('.ash-sessions-titlebar .ash-sessions-titlebar-more'));
+		const more = page.locator('.ash-sessions-titlebar .ash-sessions-titlebar-more');
+		await more.click();
+		await expect(more).toHaveAttribute('aria-expanded', 'true');
+		await more.click();
+		await expect(more).toHaveAttribute('aria-expanded', 'false');
+		await expect(page.getByRole('menu')).toBeHidden();
+		await expectTitlebarMenuDismissal(more);
 	});
 
 	test('Code keeps one titlebar separator across the conversation and Session Rail', async () => {

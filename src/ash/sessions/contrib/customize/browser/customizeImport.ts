@@ -1,3 +1,4 @@
+import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { pickFiles } from '../../../../base/browser/fileAccess.js';
@@ -56,7 +57,7 @@ function mountImport(
 	const trustLabel = () => plugin
 		? localize('customize.importTrust', 'Only import from sources you trust. Plugins are installed immediately. Review permissions and enable them after installation.')
 		: localize('customize.skillTrust', 'Only import skills from sources you trust. Imported skills are saved as personal skills.');
-	const drop = h(document, 'button', { className: 'ash-customize-import-drop', attributes: { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' } });
+	const drop = h(document, 'button', { className: 'ash-customize-import-drop', attributes: { type: 'button' } });
 	appendIcon(Lxicon.exportTray, drop);
 	const prompt = h(document, 'span');
 	drop.append(prompt);
@@ -142,16 +143,14 @@ function mountImport(
 	}
 	updateLabels();
 	resources.add(onDidChangeLanguage(updateLabels));
-	resources.add(addDisposableListener(drop, 'click', () => {
-		menus.showContextMenu({
-			getAnchor: () => prompt,
-			menuTarget: { element: drop, getExpandedTrigger: () => drop },
+	resources.add(new DropdownMenu(drop, () => [
+		{ id: 'chooseFile', label: localize('customize.chooseFile', 'Choose File...'), tooltip: '', enabled: true, run: () => run(drop, importFiles) },
+		{ id: 'chooseFolder', label: localize('customize.chooseFolder', 'Choose Folder...'), tooltip: '', enabled: true, run: () => run(drop, importFolder) },
+	], {
+		showContextMenu: delegate => menus.showContextMenu({
+			...delegate, getAnchor: () => prompt, menuTarget: { element: drop },
 			autoSelectFirstItem: true, menuWidth: 'content', gap: 8,
-			getActions: () => [
-				{ id: 'chooseFile', label: localize('customize.chooseFile', 'Choose File...'), tooltip: '', enabled: true, run: () => run(drop, importFiles) },
-				{ id: 'chooseFolder', label: localize('customize.chooseFolder', 'Choose Folder...'), tooltip: '', enabled: true, run: () => run(drop, importFolder) },
-			],
-		});
+		}),
 	}));
 	resources.add(addDisposableListener(drop, 'dragover', event => {
 		event.preventDefault();

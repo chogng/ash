@@ -1,15 +1,16 @@
+import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { HoverPosition } from '../../../../base/browser/ui/hover/hoverWidget.js';
 import type { IAction } from '../../../../base/common/actions.js';
-import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
-import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import type { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
-import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, IMenuService, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
@@ -82,6 +83,7 @@ MenusRegistry.appendMenuItems([
 export class SessionsAccountMenu {
 	constructor(
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
+		@IMenuService private readonly menus: IMenuService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 	) { }
 
@@ -90,25 +92,20 @@ export class SessionsAccountMenu {
 			instantiation.createInstance(AccountsActionViewItem, action, options, this, showContextMenu));
 	}
 
-	public show(anchor: HTMLElement, autoSelectFirstItem = false, cancellationToken?: CancellationToken): void {
-		const footer = anchor.closest('.ash-sessions-sidebar-footer > .ash-toolbar');
-		// The popup restores this trigger before an action opens a dialog.
-		anchor.focus();
-		anchor.classList.add('active');
-		anchor.setAttribute('aria-expanded', 'true');
-		this.contextMenus.showContextMenu({
-			getAnchor: () => footer ?? anchor,
-			anchorAlignment: footer ? AnchorAlignment.Center : undefined,
-			anchorPosition: footer ? AnchorPosition.Above : undefined,
-			gap: footer ? 6 : undefined,
-			menuId: Menus.AccountMenu,
-			contextKeyService: this.contextKeys.getContextKeyService(anchor),
-			getMenuClassName: () => footer ? 'ash-sessions-account-menu ash-sessions-sidebar-account-menu' : 'ash-sessions-account-menu',
-			autoSelectFirstItem,
-			cancellationToken,
-			onHide: () => {
-				anchor.classList.remove('active');
-				anchor.setAttribute('aria-expanded', 'false');
+	bind(anchor: HTMLButtonElement): DropdownMenu {
+		return new DropdownMenu(anchor, () => {
+			anchor.focus();
+			return getFlatContextMenuActions(this.menus.getMenuActions(Menus.AccountMenu, undefined, this.contextKeys.getContextKeyService(anchor)));
+		}, {
+			showContextMenu: delegate => {
+				const footer = anchor.closest('.ash-sessions-sidebar-footer > .ash-toolbar');
+				this.contextMenus.showContextMenu({
+					...delegate, getAnchor: () => footer ?? anchor,
+					anchorAlignment: footer ? AnchorAlignment.Center : undefined,
+					anchorPosition: footer ? AnchorPosition.Above : undefined,
+					gap: footer ? 6 : undefined,
+					getMenuClassName: () => footer ? 'ash-sessions-account-menu ash-sessions-sidebar-account-menu' : 'ash-sessions-account-menu',
+				});
 			},
 		});
 	}
@@ -126,20 +123,15 @@ class AccountsActionViewItem extends ActionViewItem {
 	) { super(action, options); }
 
 	override render(container: HTMLElement): void {
-		const anchorLifetime = new CancellationTokenSource();
 		const button = this.button = this.createButton(container, {
 			label: this.action.label,
 			icon: Lxicon.account,
 			iconOnly: false,
-			onClick: event => this.menu.show(button.element, event.detail === 0, anchorLifetime.token),
 		});
-		// The visible menu can be positioned relative to the footer, which outlives this button.
-		this._register(toDisposable(() => anchorLifetime.dispose(true)));
+		this._register(this.menu.bind(button.element));
 		container.classList.add('ash-sessions-activity-bottom');
 		container.classList.add('labeled');
 		button.element.classList.add('ash-sessions-activity-item');
-		button.element.setAttribute('aria-haspopup', 'menu');
-		button.element.setAttribute('aria-expanded', 'false');
 		this._register(this.hover.setupDelayedHover(button.element, {
 			content: this.action.label,
 			position: { hoverPosition: HoverPosition.ABOVE },

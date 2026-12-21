@@ -18,7 +18,7 @@ export class BrowserContextViewService
 	readonly container: HTMLElement;
 	private readonly contextView: ContextView;
 
-	constructor(container: HTMLElement, private readonly layoutService?: ILayoutService, readonly menuIconPlacement?: IMenuOptions['iconPlacement']) {
+	constructor(container: HTMLElement, private readonly layoutService?: ILayoutService, readonly menuIconPlacement?: IMenuOptions['iconPlacement'], readonly allowDropdownToggle = false) {
 		super();
 		this.container = container;
 		this.contextView = this._register(new ContextView(container));

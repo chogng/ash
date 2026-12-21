@@ -474,6 +474,10 @@ suite('Customize page', () => {
 		await expect(root).toContainText('plugin.json');
 		await expect(root.getByRole('button', { name: /from workspace|Choose.*folder/i })).toHaveCount(0);
 		await page.screenshot({ path: browser.info.outputPath('plugin-upload.png') });
+		await drop.click();
+		await expect(menu).toBeVisible();
+		await drop.click();
+		await expect(menu).toBeHidden();
 		await drop.press('Enter');
 		await expect(menu.getByRole('menuitem')).toHaveText(['Choose File...', 'Choose Folder...']);
 		await page.keyboard.press('Escape');

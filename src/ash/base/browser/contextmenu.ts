@@ -37,6 +37,10 @@ export interface IContextMenuDelegate {
 		/** Resolves the initiating control, if it presents this menu with aria-expanded. */
 		readonly getExpandedTrigger?: () => HTMLElement | null | undefined;
 	};
+	/** The button that toggles this dropdown, independent of its positioning anchor. */
+	readonly dropdownTrigger?: HTMLElement;
+	readonly ariaLabel?: string;
+	readonly tabLeavesSubmenu?: boolean;
 	/** Desktop can place a non-modal menu above an embedded native view. */
 	readonly useNativeWindow?: boolean;
 	/** Host may measure and present its native surface before the menu takes focus. */

@@ -1,7 +1,8 @@
 import './media/sessionsList.css';
 import './media/sessionHoverContent.css';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
-import { isContextMenuTriggerExpanded, type ContextMenuAnchor } from '../../../../base/browser/contextmenu.js';
+import type { ContextMenuAnchor } from '../../../../base/browser/contextmenu.js';
+import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { SessionListTitle } from '../../../../workbench/contrib/sessions/browser/views/sessionsListRenderers.js';
 import { setAriaAttribute } from '../../../../base/browser/ui/aria/aria.js';
 import { createLoadingSpinner } from '../../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
@@ -16,6 +17,7 @@ import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../.
 import { MenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import type { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
@@ -47,6 +49,8 @@ export class SessionListSection extends Disposable {
 	private readonly appearanceIcon: HTMLElement;
 	private readonly actions: MenuWorkbenchToolBar | undefined;
 	private readonly moreAction: IAction | undefined;
+	private moreDropdown: DropdownMenuActionViewItem | undefined;
+	private projectActions: ((anchor: ContextMenuAnchor) => IAction[]) | undefined;
 	private startSession: (() => void) | undefined;
 	private readonly projectPinState: IContextKey<typeof SidebarProjectPinStateContext.defaultValue> | undefined;
 	private spinner: HTMLSpanElement | undefined;
@@ -67,7 +71,8 @@ export class SessionListSection extends Disposable {
 	constructor(document: Document, key: string, private readonly kind: SessionListSectionKind, private readonly mode: 'chat' | 'code',
 		toggle: (() => void) | undefined, project: { readonly id: string; readonly unpin: (restoreFocus: () => void) => void; } | undefined,
 		@IContextKeyService contextKeys: IContextKeyService, @IInstantiationService private readonly instantiation: IInstantiationService,
-		@ILabelService private readonly labels: ILabelService) {
+		@ILabelService private readonly labels: ILabelService,
+		@IContextMenuService private readonly contextMenus: IContextMenuService) {
 		super();
 		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-section-label ash-sidebar-tree-label', kind === 'project' ? 'fade' : 'static'));
 		this.group = new SidebarGroup(document, this.label.element, this.subgroup ? 'leading' : 'trailing', toggle ? 'h3' : 'div');
@@ -93,9 +98,7 @@ export class SessionListSection extends Disposable {
 		if (project) {
 			this.domNode.classList.add('ash-sessions-list-project-row');
 			if (!toggle) this.domNode.classList.add('ash-sessions-list-project-navigation');
-			const more = this.moreAction = rowMoreAction(() => {
-				if (this.moreButton) this.contextMenu?.(this.moreButton);
-			}, true);
+			const more = this.moreAction = rowMoreAction(() => this.moreDropdown?.show(true), true);
 			const context = this._register(contextKeys.createScoped(this.domNode));
 			this.projectPinState = SidebarProjectPinStateContext.bindTo(context);
 			const target: SidebarProjectMenuTarget = {
@@ -107,9 +110,19 @@ export class SessionListSection extends Disposable {
 				tabNavigation: 'each-action',
 				contextKeyService: context,
 				menuOptions: { arg: target },
-				actionViewItemProvider: (action, options) => action instanceof MenuItemAction
-					? new MenuEntryActionViewItem(action, { ...options, iconOnly: true })
-					: undefined,
+				actionViewItemProvider: (action, options) => {
+					const iconOptions = { ...options, iconOnly: true };
+					if (action === more) {
+						return this.moreDropdown = new DropdownMenuActionViewItem(action,
+							() => this.projectActions?.(this.moreButton ?? this.button) ?? [], {
+							showContextMenu: delegate => this.contextMenus.showContextMenu({
+								...delegate, iconPlacement: 'none',
+								menuTarget: { element: this.domNode },
+							}),
+						}, iconOptions);
+					}
+					return action instanceof MenuItemAction ? new MenuEntryActionViewItem(action, iconOptions) : undefined;
+				},
 			} satisfies IMenuWorkbenchToolBarOptions));
 			this.actions.setTrailingActions([more]);
 			this.actions.element.classList.add('ash-sessions-list-actions');
@@ -140,8 +153,8 @@ export class SessionListSection extends Disposable {
 			if (this.contextMenu && (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) {
 				event.preventDefault();
 				event.stopPropagation();
-				const more = this.moreButton;
-				this.contextMenu(more && event.target === more ? more : this.button);
+				if (event.target === this.moreButton) this.moreDropdown?.show(true);
+				else this.contextMenu(this.button);
 			}
 		}));
 	}
@@ -174,11 +187,15 @@ export class SessionListSection extends Disposable {
 		this.contextMenu = menu;
 		if (this.actions) this.actions.element.hidden = !menu;
 		setAriaAttribute(this.button, 'haspopup', menu ? 'menu' : undefined);
-		const more = this.moreButton;
-		if (menu && more) {
-			setAriaAttribute(more, 'haspopup', 'menu');
-			setAriaAttribute(more, 'expanded', isContextMenuTriggerExpanded(this.domNode, more));
-		}
+	}
+
+	setProjectMenu(actions: ((anchor: ContextMenuAnchor) => IAction[]) | undefined): void {
+		this.projectActions = actions;
+		this.setContextMenu(actions && (anchor => this.contextMenus.showContextMenu({
+			getAnchor: () => anchor, getActions: () => actions(anchor),
+			menuTarget: { element: this.domNode }, iconPlacement: 'none',
+			autoSelectFirstItem: anchor === this.button,
+		})));
 	}
 
 	get moreButton(): HTMLButtonElement | null {

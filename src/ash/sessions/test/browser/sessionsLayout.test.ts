@@ -1453,6 +1453,8 @@ suite('sessions browser component', () => {
 		if (theme === 'hcDark' || theme === 'hcLight') {
 			await expect(surface).toHaveCSS('box-shadow', 'none');
 			await expect(surface).toHaveCSS('border-style', 'solid');
+		} else if (theme === 'dark') {
+			await expect(surface).toHaveCSS('box-shadow', /inset, .*0px 2px 8px -2px, .*0px 16px 40px -10px/);
 		} else {
 			await expect(surface).toHaveCSS('box-shadow', /0px 8px 24px .*0px 2px 6px/);
 			if (theme === 'light') await expect(surface).toHaveCSS('box-shadow', /0px 0px 0px 1px/);
@@ -1493,6 +1495,11 @@ suite('sessions browser component', () => {
 		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
 		await accounts.click();
 		const menu = page.locator('.ash-sessions-account-menu');
+		await expect(menu).toBeVisible();
+		await accounts.click();
+		await expect(menu).toBeHidden();
+		await expect(accounts).toHaveAttribute('aria-expanded', 'false');
+		await accounts.click();
 		const openIde = menu.getByRole('menuitem', { name: 'Open IDE', exact: true });
 		const highlighted = () => menu.getByRole('menuitem').evaluateAll(rows =>
 			rows.filter(row => getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)').map(row => row.getAttribute('aria-label')));

@@ -1,6 +1,6 @@
 import { bindTestColorTheme } from '../../../../../../../../test/fixtures/browser/themeFixture.js';
 import '../../../../../../base/browser/ui/styles.css';
-import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { darkColorTheme, highContrastDarkColorTheme, lightColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
 import '../../../../../../workbench/common/theme.js';
@@ -18,7 +18,7 @@ const params = new URLSearchParams(location.search);
 const theme = params.get('theme') === 'dark' ? darkColorTheme : params.get('theme') === 'hc' ? highContrastDarkColorTheme : lightColorTheme;
 resources.add(bindTestColorTheme(resources.add(new TestThemeService(theme)), document.body));
 const board = resources.add(new SymphonyBoard(document.querySelector('main')!, {
-	select() {}, create() {}, columnMenu() {}, restore() {},
+	select() {}, create() {}, columnMenu: () => Disposable.None, restore() {},
 }));
 const display = { ...defaultDisplay, showEmptyColumns: !params.has('autoHide') };
 const projectRecord = {

@@ -1,18 +1,16 @@
-import { h } from '../../../../../../base/browser/dom.js';
-import { ContextViewFocusRestore, ContextViewHideReason } from '../../../../../../base/browser/ui/contextview/contextview.js';
-import { Menu } from '../../../../../../base/browser/ui/menu/menu.js';
-import { Action, type IAction, Separator, SubmenuAction } from '../../../../../../base/common/actions.js';
+import { DropdownMenu } from '../../../../../../base/browser/ui/dropdown/dropdown.js';
+import { ContextViewHideReason } from '../../../../../../base/browser/ui/contextview/contextview.js';
+import { type IAction, Separator, SubmenuAction } from '../../../../../../base/common/actions.js';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../../../../../base/common/keybindings.js';
-import { Disposable, DisposableStore, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
+import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../../nls.js';
-import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
+import { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { IProjectService } from '../../../../../../platform/projects/common/projectService.js';
 import { IConnectorService } from '../../../../../../platform/connectors/common/connectorService.js';
 import { IPluginManagementService } from '../../../../../../platform/extensionManagement/common/pluginManagementService.js';
-import { defaultButtonStyles, defaultMenuStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import type { SkillSelectorDefinition } from '../../../../../services/chat/common/chatService.js';
 import type { SkillReference } from '../../../../../../platform/agentHost/common/appServerApi.js';
 import type { Icon } from '../../../../../../base/common/icon.js';
@@ -59,11 +57,11 @@ export class ChatInputAttachMenu extends Disposable {
 	private readonly connectorService: IConnectorService | undefined;
 	private readonly pluginService: IPluginManagementService | undefined;
 
-	private readonly openMenu = this._register(new MutableDisposable<DisposableStore>());
+	private readonly dropdown: DropdownMenu;
 
 	constructor(
 		private readonly options: ChatInputAttachMenuOptions,
-		@IContextViewService private readonly contextViewService: IContextViewService,
+		@IContextMenuService contextMenus: IContextMenuService,
 		@ICommandService private readonly commandService: ICommandService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
@@ -71,66 +69,32 @@ export class ChatInputAttachMenu extends Disposable {
 		this.projectService = instantiationService.getOptional(IProjectService);
 		this.connectorService = instantiationService.getOptional(IConnectorService);
 		this.pluginService = instantiationService.getOptional(IPluginManagementService);
+		this.dropdown = this._register(new DropdownMenu(options.anchor, () => this.buildMenuItems().map(item => this.createMenuAction(item)), {
+			showContextMenu: delegate => contextMenus.showContextMenu({
+				...delegate,
+				ariaLabel: localize('chat.attach.menuLabel', 'Add content or context'),
+				iconPlacement: 'leading-with-trailing-check',
+				getKeyBinding: action => action.id === 'upload' && options.showUploadKeybinding !== false ? uploadKeybinding : undefined,
+				openSubmenusImmediatelyOnHover: true,
+				tabLeavesSubmenu: true,
+				gap: 6,
+				layer: 20,
+				onHide: (cancelled, reason) => {
+					delegate.onHide?.(cancelled, reason);
+					if (reason === ContextViewHideReason.Escape) options.focusInput?.();
+					if (reason !== ContextViewHideReason.Replaced) options.onClose?.();
+				},
+			}),
+		}, undefined, 'command'));
 	}
+
+	get anchor(): HTMLElement { return this.options.anchor; }
 
 	show(selectFirstItem = true): void {
-		if (this.openMenu.value) {
-			this.close();
-			return;
-		}
-
-		const lifetime = new DisposableStore();
-		this.openMenu.value = lifetime;
-		const { anchor } = this.options;
-		const host = h(anchor.ownerDocument, 'div');
-		const actions = this.buildMenuItems().map(item => this.createMenuAction(item, lifetime));
-		const menu = lifetime.add(new Menu(host, actions, {
-			ariaLabel: localize('chat.attach.menuLabel', 'Add content or context'),
-			buttonStyles: defaultButtonStyles,
-			iconPlacement: 'leading-with-trailing-check',
-			getKeyBinding: action => action.id === 'upload' && this.options.showUploadKeybinding !== false ? uploadKeybinding : undefined,
-			openSubmenusImmediatelyOnHover: true,
-			tabLeavesSubmenu: true,
-		}, defaultMenuStyles));
-		lifetime.add(menu.onDidCancel(() => this.close()));
-
-		anchor.setAttribute('aria-expanded', 'true');
-		const shown = this.contextViewService.show({
-			anchor,
-			gap: 6,
-			layer: 20,
-			presentation: 'menu',
-			content: menu.getContainer(),
-			focusRestore: ContextViewFocusRestore.Previous,
-			blockOutsidePointer: true,
-			isTargetWithin: target => menu.contains(target),
-			onHide: reason => {
-				anchor.setAttribute('aria-expanded', 'false');
-				this.openMenu.clear();
-				if (reason === ContextViewHideReason.Escape) {
-					this.options.focusInput?.();
-				}
-				if (reason !== ContextViewHideReason.Replaced) {
-					this.options.onClose?.();
-				}
-			},
-		});
-
-		if (shown) {
-			menu.focus(selectFirstItem);
-		}
+		this.dropdown.toggle(selectFirstItem);
 	}
 
-	private close(): void {
-		if (this.openMenu.value) this.contextViewService.hide();
-	}
-
-	override dispose(): void {
-		this.close();
-		super.dispose();
-	}
-
-	private createMenuAction(item: MenuItemDef, lifetime: DisposableStore): IAction {
+	private createMenuAction(item: MenuItemDef): IAction {
 		if (item.id === 'divider') return new Separator();
 		const getSubmenuItems = item.getSubmenuItems;
 		if (getSubmenuItems) {
@@ -144,12 +108,7 @@ export class ChatInputAttachMenu extends Disposable {
 			});
 		}
 
-		const action = lifetime.add(new Action(item.id, item.label, '', true, () => {
-			this.close();
-			item.run?.();
-		}));
-		action.icon = item.icon;
-		return action;
+		return this.createSubmenuAction(item);
 	}
 
 	private createSubmenuAction(item: SubmenuItemDef): IAction {
@@ -160,10 +119,7 @@ export class ChatInputAttachMenu extends Disposable {
 			icon: item.icon,
 			tooltip: '',
 			enabled: !item.disabled,
-			run: () => {
-				this.close();
-				item.run?.();
-			},
+			run: () => item.run?.(),
 		};
 	}
 

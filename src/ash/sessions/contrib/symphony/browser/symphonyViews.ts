@@ -1,9 +1,10 @@
+import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { textMenuProvider, type ContextMenuAnchor, type IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
-import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
@@ -16,9 +17,9 @@ import { autorun, derived, observableValue } from '../../../../base/common/obser
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
-import { createActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { createActionViewItem, getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
-import { SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { IMenuService, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -56,16 +57,11 @@ import { InSymphonyContext, SymphonyCanCreateProjectContext, SymphonyProjectComm
 import { ISymphonyService, issueColumn, projectIssues, pullSources, sourceName, type SymphonyProject } from './symphonyService.js';
 import './symphony.css';
 
-class SymphonyProjectActionViewItem extends ButtonActionViewItem {
-	constructor(action: IAction, options: ActionViewItemOptions, private readonly popup: 'dialog' | 'menu') { super(action, options); }
-
+class CreateProjectActionViewItem extends ButtonActionViewItem {
 	override render(container: HTMLElement): void {
 		super.render(container);
-		this.trigger.setAttribute('aria-haspopup', this.popup);
-		if (this.popup === 'menu') this.trigger.setAttribute('aria-expanded', 'false');
+		this.button.element.setAttribute('aria-haspopup', 'dialog');
 	}
-
-	get trigger(): HTMLElement { return this.button.element; }
 }
 
 function projectActionViewItemProvider(menus: IContextMenuService): ActionViewItemProvider {
@@ -98,19 +94,19 @@ interface ProjectNavigationItem {
 
 export class SymphonyProjectsView extends ViewPane {
 	private readonly tree: WorkbenchObjectTree<ProjectNavigationItem>;
-	private readonly context: IContextKeyService;
-	private sortAction: SymphonyProjectActionViewItem | undefined;
+	private sortAction: DropdownMenuActionViewItem | undefined;
 
 	constructor(parent: HTMLElement, options: IViewPaneOptions,
 		@ISymphonyService symphony: ISymphonyService,
 		@IConfigurationService configuration: IConfigurationService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@IContextMenuService private readonly contextMenus: IContextMenuService,
+		@IContextMenuService contextMenus: IContextMenuService,
+		@IMenuService menus: IMenuService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super(parent, options);
 		const container = this.contentElement;
-		const context = this.context = this._register(contextKeys.createScoped(container));
+		const context = this._register(contextKeys.createScoped(container));
 		context.createKey('sessionsSymphonyFocused', true);
 		const canCreate = SymphonyCanCreateProjectContext.bindTo(context);
 		const sortOrder = SymphonyProjectSortContext.bindTo(context);
@@ -174,8 +170,15 @@ export class SymphonyProjectsView extends ViewPane {
 			tabNavigation: 'each-action',
 			actionViewItemProvider: (action, options) => {
 				const iconOptions = { ...options, iconOnly: true };
-				if (action.id === SymphonyProjectCommands.create) return new SymphonyProjectActionViewItem(action, iconOptions, 'dialog');
-				if (action.id === SymphonyProjectCommands.sort) return this.sortAction = new SymphonyProjectActionViewItem(action, iconOptions, 'menu');
+				if (action.id === SymphonyProjectCommands.create) return new CreateProjectActionViewItem(action, iconOptions);
+				if (action.id === SymphonyProjectCommands.sort) {
+					return this.sortAction = new DropdownMenuActionViewItem(action,
+						() => getFlatContextMenuActions(menus.getMenuActions(Menus.SymphonyProjectSort, undefined, context)), {
+						showContextMenu: delegate => contextMenus.showContextMenu({
+							...delegate, autoSelectFirstItem: true, iconPlacement: 'trailing', getCheckedActionsRepresentation: () => 'radio',
+						}),
+					}, { ...iconOptions, menuWidth: 'content' });
+				}
 				return undefined;
 			},
 		} satisfies IMenuWorkbenchToolBarOptions));
@@ -261,16 +264,8 @@ export class SymphonyProjectsView extends ViewPane {
 		if (this.isBodyVisible()) { watching.value = symphony.watch(); }
 	}
 	public showSortMenu(): void {
-		const trigger = this.sortAction?.trigger;
-		if (!trigger?.isConnected) return;
-		if (trigger.getAttribute('aria-expanded') === 'true') { this.contextMenus.hideContextMenu(); return; }
-		trigger.focus();
-		this.contextMenus.showContextMenu({
-			menuId: Menus.SymphonyProjectSort, contextKeyService: this.context,
-			getAnchor: () => trigger, menuTarget: { element: trigger, getExpandedTrigger: () => trigger },
-			autoSelectFirstItem: true, menuWidth: 'content',
-			iconPlacement: 'trailing', getCheckedActionsRepresentation: () => 'radio',
-		});
+		this.sortAction?.focus();
+		this.sortAction?.toggle(true);
 	}
 
 	public revealProject(id: string): void {
@@ -480,22 +475,22 @@ export class SymphonyMonitorEditor extends EditorPane {
 			const pulled = await dialogs.pullIssues(host(), record, source?.label, defaultDirectory(), source?.workflow);
 			if (pulled && this.visible.get() && this.symphony.state.get().project?.id === project.id) filter.value = '';
 		};
+		const pullMenu = this._register(new MutableDisposable<DropdownMenu>());
 		const pull = this._register(new Button(firstIssueActions, {
 			...defaultButtonStyles, label: pullIssuesLabel, presentation: 'secondary', icon: Lxicon.repoPull,
 			onClick: () => {
 				const project = this.symphony.state.get().project;
-				if (!project) return;
-				const sources = pullSources(project);
-				if (sources.length < 2) return pullFrom(project, sources[0]);
-				this.menus.showContextMenu({
-					getAnchor: () => pull.element,
-					getActions: () => sources.map(source => ({
-						id: source.workflow?.id ?? source.label, label: source.label, tooltip: source.workflow?.directory ?? source.label,
-						enabled: !source.workflow?.pullRequested, run: () => pullFrom(project, source),
-					})),
-				});
+				if (project && !pullMenu.value) return pullFrom(project, pullSources(project)[0]);
 			},
 		}));
+		const pullActions = (): IAction[] => {
+			const project = this.symphony.state.get().project;
+			if (!project) return [];
+			return pullSources(project).map(source => ({
+				id: source.workflow?.id ?? source.label, label: source.label, tooltip: source.workflow?.directory ?? source.label,
+				enabled: !source.workflow?.pullRequested, run: () => pullFrom(project, source),
+			}));
+		};
 		const clear = this._register(new Button(notice, {
 			...defaultButtonStyles, label: localize('symphony.clearFilter', 'Clear filter'), presentation: 'secondary',
 			onClick: () => { filter.value = ''; filter.focus(); },
@@ -511,14 +506,9 @@ export class SymphonyMonitorEditor extends EditorPane {
 			select: id => this.symphony.select(id),
 			create: createIssue,
 			restore: id => setColumn(id, true),
-			columnMenu: (trigger, id) => {
-				const label = localize('symphony.board.hide', 'Hide column');
-				this.menus.showContextMenu({
-					getAnchor: () => trigger, menuTarget: { element: trigger, getExpandedTrigger: () => trigger },
-					autoSelectFirstItem: trigger.matches(':focus-visible'), iconPlacement: 'none',
-					getActions: () => [{ id: 'symphony.hideColumn', label, tooltip: label, enabled: true, run: () => setColumn(id, false) }],
-				});
-			},
+			columnMenu: (trigger, id) => new DropdownMenu(trigger, [{
+				id: 'symphony.hideColumn', label: localize('symphony.board.hide', 'Hide column'), tooltip: '', enabled: true, run: () => setColumn(id, false),
+			}], textMenuProvider(this.menus)),
 		}));
 		const details = h(document, 'section', { className: 'ash-symphony-details', attributes: { 'aria-label': localize('symphony.issueDetails', 'Issue details') } });
 		this.domNode.append(details);
@@ -653,7 +643,15 @@ export class SymphonyMonitorEditor extends EditorPane {
 				const label = pulling ? pullingIssuesLabel : pullIssuesLabel;
 				if (pull.label !== label) pull.label = label;
 				pull.enabled = !state.loading && !pulling;
-				pull.element.setAttribute('aria-haspopup', sources.length > 1 ? 'menu' : 'dialog');
+				if (sources.length > 1) {
+					pullMenu.value ??= new DropdownMenu(pull.element, pullActions, this.menus);
+				} else {
+					pullMenu.clear();
+					pull.element.setAttribute('aria-haspopup', 'dialog');
+					pull.element.removeAttribute('aria-expanded');
+				}
+			} else {
+				pullMenu.clear();
 			}
 			let message = '';
 			if (firstIssue) message = noIssuesLabel;

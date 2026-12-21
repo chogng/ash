@@ -8,6 +8,9 @@ import { JSDOM } from 'jsdom';
 import type { IContextMenuDelegate, IContextMenuProvider } from '../../browser/contextmenu.js';
 import { setHoverDelegate, type IManagedHover } from '../../browser/ui/hover/hoverDelegate.js';
 import { ToolBar } from '../../browser/ui/toolbar/toolbar.js';
+import { DropdownMenuActionViewItem } from '../../browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { DeferredPromise } from '../../common/async.js';
+import type { CancellationToken } from '../../common/cancellation.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import type { IAction } from '../../common/actions.js';
 import { ActionRunner, Separator } from '../../common/actions.js';
@@ -15,6 +18,31 @@ import { AnchorPosition } from '../../common/layout.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
+
+test('a second click cancels pending dropdown actions without disturbing a later menu', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const provider = new TestContextMenuProvider();
+		const pending = new DeferredPromise<IAction[]>();
+		let first: CancellationToken | undefined;
+		using item = new DropdownMenuActionViewItem(action('more'), token => {
+			if (first) return [action('current')];
+			first = token;
+			return pending.p;
+		}, provider);
+		item.render(dom.window.document.body);
+		const button = dom.window.document.querySelector('button')!;
+		button.click();
+		button.click();
+		assert.equal(first?.isCancellationRequested, true);
+		assert.equal(button.getAttribute('aria-expanded'), 'false');
+		button.click();
+		await pending.complete([action('stale')]);
+		assert.equal(provider.lastOptions?.getActions()[0]?.id, 'current');
+		assert.equal(button.getAttribute('aria-expanded'), 'true');
+		provider.lastOptions?.onHide?.(true);
+	} finally { dom.window.close(); }
+});
 
 test('ToolBar shares a borrowed runner while an open menu retains its captured context', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');

@@ -4,7 +4,7 @@ import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { safeIntl } from '../../../../base/common/date.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
@@ -103,7 +103,7 @@ function restoreLabel(label: string, count: number): string {
 interface BoardActions {
 	select(id: string): void;
 	create(): void;
-	columnMenu(trigger: HTMLButtonElement, id: string): void;
+	columnMenu(trigger: HTMLButtonElement, id: string): IDisposable;
 	restore(id: string): void;
 }
 
@@ -168,11 +168,11 @@ export class SymphonyBoard extends Disposable {
 	readonly visibleCards = this.visible;
 	private cards = new Map<string, Card[]>();
 
-	private readonly headingHovers = this._register(new DisposableMap<number>());
+	private readonly headingResources = this._register(new DisposableMap<number, DisposableStore>());
 	private readonly grid: HTMLElement;
 	private readonly hiddenColumns: HTMLDetailsElement;
 
-	constructor(parent: HTMLElement, actions: BoardActions) {
+	constructor(parent: HTMLElement, private readonly actions: BoardActions) {
 		super();
 		this._register(toDisposable(() => {
 			for (const copies of this.cards.values()) for (const card of copies) card.hovers.dispose();
@@ -207,7 +207,6 @@ export class SymphonyBoard extends Disposable {
 			if (!button) return;
 			if (button.dataset.conversation) actions.select(button.dataset.conversation);
 			else if (button.dataset.restore) actions.restore(button.dataset.restore);
-			else if (button.dataset.menu) actions.columnMenu(button, button.dataset.menu);
 			else if (button.classList.contains('ash-symphony-create')) actions.create();
 		}));
 		this._register(addDisposableListener(board, 'keydown', event => {
@@ -308,14 +307,14 @@ export class SymphonyBoard extends Disposable {
 						appendIcon(icon, summary);
 					}
 					const name = h(document, 'span', { className: 'ash-symphony-group-label' }, label);
-					this.headingHovers.set(index, setupLabelHover(name));
+					const resources = this.headingResources.set(index, new DisposableStore());
+					resources.add(setupLabelHover(name));
 					summary.append(name, h(document, 'span', { className: 'ash-symphony-column-count' }));
 					if (controls) {
 						heading.classList.add('has-actions');
 						const menu = columnButton(document, 'ash-symphony-column-menu', Lxicon.ellipsis, localize('symphony.board.actions', '{0} column actions', label));
 						menu.dataset.menu = block.group.id;
-						menu.setAttribute('aria-haspopup', 'menu');
-						menu.setAttribute('aria-expanded', 'false');
+						resources.add(this.actions.columnMenu(menu, block.group.id));
 						heading.append(menu, createButton(document));
 					}
 					if (element) element.replaceWith(heading);
@@ -333,7 +332,7 @@ export class SymphonyBoard extends Disposable {
 			if (element?.localName !== 'div' || (element.childElementCount > 1) !== add) {
 				const cell = h(document, 'div', { className: 'ash-symphony-cell' }, h(document, 'ul', { className: 'ash-symphony-column-list' }));
 				if (add) cell.append(createButton(document));
-				this.headingHovers.deleteAndDispose(index);
+				this.headingResources.deleteAndDispose(index);
 				if (element) element.replaceWith(cell);
 				else grid.append(cell);
 				element = cell;
@@ -359,7 +358,7 @@ export class SymphonyBoard extends Disposable {
 			});
 		});
 		while (grid.childElementCount > blocks.length) {
-			this.headingHovers.deleteAndDispose(grid.childElementCount - 1);
+			this.headingResources.deleteAndDispose(grid.childElementCount - 1);
 			grid.lastElementChild!.remove();
 		}
 		for (const [id, previous] of this.cards) {

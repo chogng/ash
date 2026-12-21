@@ -1149,7 +1149,7 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IKeyboardShortcutTroubleshootingService, keybindings);
 		const menus = new MenuService(commandService, contextKeys);
 		services.registerInstance(IMenuService, menus);
-		const contextViews = this._register(new BrowserContextViewService(layout.activeContainer, layout, 'leading-with-trailing-check'));
+		const contextViews = this._register(new BrowserContextViewService(layout.activeContainer, layout, 'leading-with-trailing-check', true));
 		services.registerInstance(IContextViewService, contextViews);
 		const contextMenus = this._register(options.createContextMenuService(services));
 		services.registerInstance(IContextMenuService, contextMenus);
