@@ -2559,6 +2559,7 @@ suite('sessions browser component', () => {
 
 	test('Avatar gallery pans in both axes without changing the draft until selection', async () => {
 		const { page, info } = browserTests;
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		await page.goto('/sessions.html?profileUsage&catalog&locale=en');
 		await page.locator('[data-action-id="sessions.activity.accounts"] button').click();
 		await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
@@ -2568,10 +2569,12 @@ suite('sessions browser component', () => {
 		await photo.click();
 		const dialog = page.getByRole('dialog', { name: 'Change avatar' });
 		const gallery = dialog.getByRole('listbox');
+		const stage = gallery.locator('.ash-avatar-stage');
 		const preview = dialog.locator('.ash-sessions-avatar [data-avatar]');
 		const options = gallery.getByRole('option');
 		const initial = gallery.getByRole('option', { selected: true });
 		await expect(initial).toHaveCSS('filter', 'none');
+		await expect(stage).toHaveCSS('mask-image', /radial-gradient/);
 		expect(await options.evaluateAll(items => items.some(item => getComputedStyle(item).filter.startsWith('blur(')))).toBe(true);
 		const neighbor = gallery.getByRole('option', { name: 'Comet, Orange' });
 		const before = await neighbor.boundingBox();
@@ -2586,6 +2589,17 @@ suite('sessions browser component', () => {
 			const box = element.getBoundingClientRect();
 			return element.ownerDocument.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest<HTMLElement>('[data-avatar]')?.dataset.avatar;
 		});
+		const layoutSnapshot = () => gallery.evaluate(element => [...element.querySelectorAll<HTMLElement>('[role=option]')]
+			.map(item => `${item.dataset.avatar}:${item.style.transform}`).join('|'));
+		const waitSettled = async () => {
+			let previous = await layoutSnapshot();
+			await expect.poll(async () => {
+				const current = await layoutSnapshot();
+				const settled = current === previous;
+				previous = current;
+				return settled;
+			}).toBe(true);
+		};
 		for (const [dx, dy] of [[0, 78], [31, 0], [0, -78], [-31, 0]]) {
 			const previous = await center();
 			await page.mouse.wheel(bounds.width / 8.6 * dx, bounds.height / 5 * 0.88 * dy);
@@ -2593,14 +2607,33 @@ suite('sessions browser component', () => {
 			expect(await options.count()).toBeLessThan(60);
 		}
 		await expect.poll(center).toBe('ink:stairs:mint');
+		await waitSettled();
 		await page.mouse.down();
-		await page.mouse.move(x + 110, y, { steps: 8 });
+		await page.mouse.move(x + 28, y, { steps: 4 });
+		await dialog.screenshot({ path: info.outputPath('avatar-drag.png') });
+		await page.mouse.move(x + 138, y, { steps: 8 });
 		await page.mouse.up();
+		// Flicking continues smoothly with inertia after pointer release and settles without changing the draft.
+		const afterReleaseSnapshot = await layoutSnapshot();
+		await expect.poll(layoutSnapshot).not.toBe(afterReleaseSnapshot);
+		await waitSettled();
 		await expect.poll(center).not.toBe('ink:stairs:mint');
 		await expect(preview).toHaveAttribute('data-avatar', 'ink:stairs:mint');
 		const next = await center();
 		await page.mouse.click(x, y);
 		await expect(preview).toHaveAttribute('data-avatar', next!);
+		await waitSettled();
+		// Reduced motion stops immediately on release without inertial coasting.
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x - 110, y, { steps: 6 });
+		await page.mouse.up();
+		await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+		const reducedAfterRelease = await layoutSnapshot();
+		await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+		expect(await layoutSnapshot()).toBe(reducedAfterRelease);
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		await dialog.getByRole('button', { name: 'Shuffle' }).click();
 		await expect(preview).not.toHaveAttribute('data-avatar', next!);
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
@@ -2611,6 +2644,7 @@ suite('sessions browser component', () => {
 		await dialog.screenshot({ path: info.outputPath('avatar-dark.png') });
 		await page.setViewportSize({ width: 400, height: 490 });
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
+		await expect(stage).toHaveCSS('mask-image', 'none');
 		await expect(dialog.getByRole('button', { name: 'Shuffle' })).toBeInViewport({ ratio: 1 });
 		await expect(dialog.getByRole('button', { name: 'Choose image…' })).toBeInViewport({ ratio: 1 });
 		await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeInViewport();

@@ -90,7 +90,6 @@
 
 .ash-avatar-gallery {
 	position: relative;
-	overflow: clip;
 	aspect-ratio: 8.6 / 5;
 	flex: none;
 	touch-action: none;
@@ -98,8 +97,28 @@
 	cursor: grab;
 }
 
-.ash-avatar-gallery:active {
+.ash-avatar-gallery:active,
+.ash-avatar-gallery.dragging {
 	cursor: grabbing;
+}
+
+.ash-avatar-stage {
+	position: absolute;
+	inset: 0;
+	overflow: clip;
+	mask-image: var(
+		--ash-fade-override,
+		radial-gradient(
+			ellipse 50% 50% at 50% 50%,
+			black 0%,
+			black 64%,
+			rgb(0 0 0 / 88%) 75%,
+			rgb(0 0 0 / 56%) 86%,
+			rgb(0 0 0 / 20%) 94%,
+			rgb(0 0 0 / 4%) 98%,
+			transparent 100%
+		)
+	);
 }
 
 .ash-avatar-gallery .ash-avatar-art {
@@ -110,6 +129,10 @@
 	height: auto;
 	aspect-ratio: 1;
 	cursor: pointer;
+}
+
+.ash-avatar-gallery.dragging .ash-avatar-art {
+	cursor: grabbing;
 }
 
 .ash-avatar-gallery .ash-avatar-art[aria-selected="true"],
@@ -136,14 +159,12 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-	.ash-avatar-gallery.centering .ash-avatar-art:not(.ash-reduce-motion *) {
-		transition:
-			transform 160ms ease-out,
-			opacity 160ms ease-out;
+	.ash-avatar-gallery .ash-avatar-art:not(.ash-reduce-motion *) > span {
+		transition: scale 140ms cubic-bezier(0.2, 0, 0, 1);
 	}
 }
 
-.ash-avatar-gallery .ash-avatar-art:hover > span {
+.ash-avatar-gallery:not(.dragging) .ash-avatar-art:hover > span {
 	scale: 1.06;
 }
 
