@@ -585,6 +585,25 @@ suite('dialog browser component', () => {
 		});
 	});
 
+	test('a form button tooltip stays in the viewport without expanding the dialog scroll area', async function () {
+		const { page } = browserTests;
+		await page.goto('/dialog.html');
+		await page.evaluate(() => window.ashDialogIntegration.showForm());
+		const dialog = page.getByRole('dialog', { name: 'Edit' });
+		await dialog.evaluate(element => { element.style.backdropFilter = 'blur(20px) saturate(1.6)'; });
+		const check = dialog.getByRole('button', { name: 'Check' });
+		await check.hover();
+		const tooltip = page.getByRole('tooltip');
+		await expect(tooltip).toHaveText('Validate entries');
+		expect(await dialog.evaluate(element => [
+			element.scrollWidth - element.clientWidth,
+			element.scrollHeight - element.clientHeight,
+		])).toEqual([0, 0]);
+		await expect(tooltip).toBeInViewport({ ratio: 1 });
+		await check.click();
+		await expect(dialog.locator('textarea')).toHaveValue('Checked');
+	});
+
 	test('hovering Close shows no tooltip and does not overflow the dialog', async function () {
 		const { page } = browserTests;
 		await page.clock.install();

@@ -268,7 +268,7 @@ test('EditorStatusContribution explains screen reader mode and restores focus', 
 	previous.focus();
 	entry?.run?.();
 	const dialog = dom.window.document.querySelector<HTMLElement>('.ash-screen-reader-explanation');
-	assert.equal(dialog?.getAttribute('role'), 'dialog');
+	assert.ok(dialog?.matches('dialog[open]'));
 	assert.equal(dom.window.document.activeElement?.textContent, 'Close');
 	assert.match(dialog?.textContent ?? '', /Screen reader optimization/);
 	assert.equal(dialog?.getAttribute('aria-labelledby'), dialog?.querySelector('h2')?.id);

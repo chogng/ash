@@ -1,3 +1,4 @@
+import { closeModal, registerModalDismissal, showModal } from '../../../../base/browser/ui/dialog/modal.js';
 import { ITextFileService } from '../../../services/textfile/common/textfiles.js';
 import { IFileTextModelService } from '../../../services/textmodelResolver/common/textModelResourceService.js';
 import { EncodingMode } from '../../../services/textfile/common/textfiles.js';
@@ -88,7 +89,7 @@ export class EditorStatusContribution extends Disposable implements IWorkbenchCo
 		const doc = this.editorPart.domNode.ownerDocument;
 		const previousFocus = isHTMLElement(doc.activeElement) ? doc.activeElement : undefined;
 		const resources = new DisposableStore();
-		const dialog = h(doc, 'section');
+		const dialog = h(doc, 'dialog');
 		dialog.className = 'ash-screen-reader-explanation';
 		dialog.setAttribute('role', 'dialog');
 		dialog.setAttribute('aria-modal', 'true');
@@ -103,7 +104,9 @@ export class EditorStatusContribution extends Disposable implements IWorkbenchCo
 		close.textContent = localize('status.editor.close', 'Close');
 		dialog.append(heading, details, close);
 		doc.body.append(dialog);
+		resources.add(registerModalDismissal(dialog, () => this.explanation.clear()));
 		resources.add(toDisposable(() => {
+			closeModal(dialog);
 			dialog.remove();
 			if (previousFocus?.isConnected) previousFocus.focus();
 		}));
@@ -119,6 +122,7 @@ export class EditorStatusContribution extends Disposable implements IWorkbenchCo
 			this.explanation.clear();
 		}));
 		this.explanation.value = resources;
+		showModal(dialog);
 		close.focus();
 	}
 

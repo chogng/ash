@@ -669,6 +669,8 @@ suite('quickAccess browser component', () => {
 			const previousWhen = await row.locator('.ash-keybindings-when').innerText();
 			await edit.focus();
 			await page.keyboard.press('Enter');
+			await expect(page.locator('dialog:modal.ash-modal-editor')).toHaveCount(1);
+			await expect(modal.locator('dialog:modal.ash-keybindings-recorder')).toHaveCount(1);
 			const recorder = modal.locator('.ash-keybindings-record-input input');
 			await expect(recorder).toBeFocused();
 			await recorder.press('Control+j');

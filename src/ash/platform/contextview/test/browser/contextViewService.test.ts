@@ -76,6 +76,53 @@ test('point anchors render in the window that owns their viewport coordinates', 
 suite('context view in a native modal', () => {
 	const browserTests = useBrowserTests();
 
+	test('point menus and independently created submenus keep the native modal scope', async () => {
+		const { page } = browserTests;
+		await page.goto('/contextView.html');
+		await page.getByRole('button', { name: 'Open dialog' }).click();
+		const modal = page.locator('dialog:modal');
+		await modal.getByRole('button', { name: 'Inside overlay' }).click({ button: 'right' });
+		const trigger = modal.getByRole('button', { name: 'Submenu' });
+		await expect(trigger).toBeFocused();
+		await expect(modal.locator('.ash-context-view-pointer-shield:popover-open')).toHaveCount(1);
+		await trigger.click();
+		await expect(modal.getByRole('button', { name: 'Nested action' })).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(trigger).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(modal.locator(':popover-open')).toHaveCount(0);
+	});
+
+	test('anchored Quick Input escapes a filtered modal and restores its trigger', async () => {
+		const { page } = browserTests;
+		await page.goto('/contextView.html');
+		await page.getByRole('button', { name: 'Open dialog' }).click();
+		const modal = page.locator('dialog:modal');
+		await modal.evaluate(node => { node.style.backdropFilter = 'blur(20px)'; });
+		const trigger = modal.getByRole('button', { name: 'Inside overlay' });
+		await trigger.press('F2');
+		await expect(modal.locator('.ash-quick-input-host:popover-open')).toHaveCount(1);
+		await expect(modal.getByText('Pick one')).toBeInViewport();
+		expect(await modal.evaluate(node => [node.scrollWidth - node.clientWidth, node.scrollHeight - node.clientHeight])).toEqual([0, 0]);
+		await page.keyboard.press('Escape');
+		await expect(trigger).toBeFocused();
+		await expect(modal.locator(':popover-open')).toHaveCount(0);
+	});
+
+	test('closing a modal releases its point menu before the shared view is reused', async () => {
+		const { page } = browserTests;
+		await page.goto('/contextView.html');
+		await page.getByRole('button', { name: 'Open dialog' }).click();
+		const modal = page.locator('dialog:modal');
+		await modal.getByRole('button', { name: 'Inside overlay' }).click({ button: 'right' });
+		await expect(modal.getByRole('button', { name: 'Submenu' })).toBeFocused();
+		await modal.evaluate(node => (node as HTMLDialogElement).close());
+		await expect(page.locator(':popover-open')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Outside overlay' }).click();
+		await page.getByRole('button', { name: 'Overlay action' }).click();
+		await expect(page.getByRole('status')).toHaveText('1');
+	});
+
 	test('anchored actions remain visible and clickable inside a modal and after it closes', async () => {
 		const { page } = browserTests;
 		await page.goto('/contextView.html');

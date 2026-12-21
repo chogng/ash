@@ -1,3 +1,4 @@
+import { containingDialog } from '../../../base/browser/ui/contextview/overlay.js';
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
@@ -71,7 +72,7 @@ export class QuickInputService extends Disposable implements IQuickInputService 
 		const focused = getActiveElement(container.ownerDocument);
 		const widget = isHTMLElement(focused) ? focused.closest<HTMLElement>('.ash-quick-widget') : undefined;
 		if (widget && container.contains(widget)) return widget;
-		const modal = isHTMLElement(focused) ? focused.closest<HTMLElement>('dialog[open]') : undefined;
+		const modal = isHTMLElement(focused) ? containingDialog(focused) : undefined;
 		// Native modal dialogs make overlays outside their subtree inert. Keep the window's
 		// single Quick Input service and its command handlers, but host the controller inside it.
 		return modal && container.contains(modal) ? modal : container;
@@ -132,6 +133,7 @@ export class QuickInputService extends Disposable implements IQuickInputService 
 		controller.layout(this.layoutService.activeContainerDimension, container === this.layoutService.activeContainer ? this.layoutService.activeContainerOffset.quickInputTop : 0);
 		if (container.tagName === 'DIALOG') {
 			this.modalListeners.set(container, addDisposableListener(container, 'close', () => {
+				if (container.hasAttribute('open')) return;
 				this.inputControllers.deleteAndDispose(container);
 				this.modalListeners.deleteAndDispose(container);
 			}));

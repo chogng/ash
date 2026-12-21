@@ -1,4 +1,5 @@
 import './contextview.css';
+import { mountOverlay, pointOwner } from './overlay.js';
 import { findLast } from '../../../common/arraysFind.js';
 import { Emitter } from '../../../common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../common/lifecycle.js';
@@ -176,17 +177,14 @@ export class ContextView
 			&& options.anchorAxisAlignment !== AnchorAxisAlignment.Horizontal && options.anchorAlignment !== AnchorAlignment.Center) {
 			this.menuRegion = options.anchor.closest(regions) ?? ownerDocument.documentElement;
 		}
+		const anchor = isElementAnchor(options.anchor) ? options.anchor : pointOwner(ownerDocument, options.anchor.left, options.anchor.top);
 		this.element.replaceChildren(options.content);
+		const menu: { shield?: HTMLElement; } | undefined = options.presentation === 'menu' ? {} : undefined;
 		if (options.blockOutsidePointer) {
 			const shield = h(ownerDocument, 'div', { className: 'ash-context-view-pointer-shield' });
 			shield.setAttribute('aria-hidden', 'true');
 			this.element.prepend(shield);
-			// A backdrop-filter on the menu confines fixed descendants to its bounds.
-			// Put the shield in the top layer first so it covers the viewport behind the menu.
-			if (options.presentation === 'menu' && shield.isConnected && typeof shield.showPopover === 'function') {
-				shield.popover = 'manual';
-				shield.showPopover();
-			}
+			if (menu) menu.shield = shield;
 			// A tap can open the view on pointerup, before its compatibility click hits the new shield.
 			let pressed = false;
 			this.visibleListeners.add(addDisposableListener(shield, 'pointerdown', () => { pressed = true; }));
@@ -219,16 +217,7 @@ export class ContextView
 		);
 		this.element.style.visibility = 'hidden';
 		this.element.hidden = false;
-		// The top layer keeps menu coordinates in the viewport under transformed hosts.
-		// A dialog's backdrop filter can make fixed dropdowns relative to the dialog.
-		const dialogMenu = options.isMenu && this.element.closest('dialog[open]') !== null;
-		const followsPopover = isElementAnchor(options.anchor) && options.anchor.closest(':popover-open') !== null;
-		if ((options.presentation === 'menu' || dialogMenu || followsPopover) && this.element.isConnected && typeof this.element.showPopover === 'function') {
-			this.element.popover = 'manual';
-			this.element.showPopover();
-		} else {
-			this.element.removeAttribute('popover');
-		}
+		this.visibleListeners.add(mountOverlay(this.element, anchor, () => this.hide(ContextViewHideReason.AnchorRemoved), menu));
 		this.layoutAtAnchor(options, true);
 		if (!this.visible) return false;
 		this.element.style.visibility = '';
@@ -414,7 +403,6 @@ export class ContextView
 		this.menuRegion = undefined;
 		unregisterVisibleContextView(this);
 		this.visibleListeners.clear();
-		if (typeof this.element.hidePopover === 'function' && this.element.matches(':popover-open')) this.element.hidePopover();
 		this.element.hidden = true;
 		this.element.replaceChildren();
 		this.element.style.removeProperty('--ash-context-view-layer');

@@ -592,7 +592,8 @@ test('recorder opens an empty modal, previews keys, ignores incomplete input and
 	assert.equal(document.activeElement, input);
 	assert.equal(dialog.querySelectorAll('input:not([hidden] *)').length, 1);
 	assert.equal(root.querySelectorAll('.ash-keybindings-recorder button').length, 0);
-	assert.equal(root.querySelector<HTMLElement>('.ash-keybindings-list')?.inert, true);
+	assert.ok(dialog.matches('dialog[open]'));
+	assert.ok(dialog.querySelector('[role="status"]'));
 	press(input, 'AltLeft', 'Alt', { altKey: true });
 	press(input, 'MetaLeft', 'Meta', { altKey: true, metaKey: true });
 	assert.equal(input.value, 'alt+win');
@@ -620,7 +621,8 @@ test('recorder opens an empty modal, previews keys, ignores incomplete input and
 	assert.equal(root.querySelector('[role="status"]')?.textContent, 'Started a new sequence after 4 chords: ctrl+[KeyY].');
 	press(input, 'Escape', 'Escape');
 	press(input, 'Escape', 'Escape');
-	assert.equal(root.querySelector<HTMLElement>('.ash-keybindings-list')?.inert, false);
+	assert.equal(dialog.hasAttribute('open'), false);
+	assert.equal(dialog.querySelector('[role="status"]'), null);
 	assert.equal(document.activeElement, shortcutRow(document, 'test.shortcuts.alpha')?.querySelector('button'));
 	assert.equal((await resources.read())[0]?.key, 'ctrl+1 ctrl+2 ctrl+3 ctrl+4');
 });

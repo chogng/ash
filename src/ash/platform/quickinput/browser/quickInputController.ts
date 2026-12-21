@@ -1,4 +1,5 @@
 import './media/quickInput.css';
+import { mountOverlay } from '../../../base/browser/ui/contextview/overlay.js';
 import { addDisposableListener, getWindow, h, isHTMLElement } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
 import { suspendWindowDrag } from '../../../base/browser/window.js';
@@ -338,9 +339,11 @@ export class QuickInputController extends Disposable {
 		this.active = quickPick;
 		this.host.replaceChildren(quickPick.element);
 		this.host.hidden = false;
+		const anchor = quickPick.anchor;
+		const owner = isHTMLElement(anchor) ? anchor : this.focusToRestore ?? null;
+		this.visibleListeners.add(mountOverlay(this.host, owner, () => quickPick.hide()));
 		this.visibleListeners.add(suspendWindowDrag(this.host.ownerDocument));
 		this.viewState = this.loadViewState();
-		const anchor = quickPick.anchor;
 		quickPick.element.classList.toggle('anchored', !!anchor);
 		if (!anchor) for (const property of ['width', 'left', 'top']) quickPick.element.style.removeProperty(property);
 		// Laying out the results can resize the picker during observer delivery.

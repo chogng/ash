@@ -1,3 +1,4 @@
+import { closeModal, registerModalDismissal, showModal } from '../../../../base/browser/ui/dialog/modal.js';
 import {
 	defaultButtonStyles,
 	defaultCheckboxStyles,
@@ -74,7 +75,7 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 	private empty: HTMLParagraphElement | undefined;
 	private count: HTMLSpanElement | undefined;
 	private status: HTMLParagraphElement | undefined;
-	private recorder: HTMLDivElement | undefined;
+	private recorder: HTMLDialogElement | undefined;
 	private recorderTitle: HTMLParagraphElement | undefined;
 	private recorderError: HTMLParagraphElement | undefined;
 	private keyInput: DefineKeybindingWidget | undefined;
@@ -549,12 +550,10 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 		if (index !== undefined) this.openRecorder(this.table!.row(index));
 	}
 
-	private createRecorder(ownerDocument: Document): HTMLDivElement {
-		const recorder = h(ownerDocument, 'div');
-		recorder.className = 'ash-keybindings-recorder';
-		recorder.hidden = true;
-		const dialog = h(ownerDocument, 'div');
-		dialog.className = 'ash-keybindings-recorder-dialog';
+	private createRecorder(ownerDocument: Document): HTMLDialogElement {
+		const dialog = h(ownerDocument, 'dialog');
+		dialog.className = 'ash-keybindings-recorder ash-keybindings-recorder-dialog';
+		dialog.hidden = true;
 		dialog.setAttribute('role', 'dialog');
 		dialog.setAttribute('aria-modal', 'true');
 		this.recorderTitle = h(ownerDocument, 'p');
@@ -569,7 +568,7 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 			onAccept: () => { void this.saveEditingItem(); },
 			onCancel: () => this.closeRecorder(),
 			onTab: () => {
-				// Restore focus inside the nested recorder after the outer host's capture handler.
+				// Cycle between the recording input and the optional system-wide checkbox.
 				const checkbox = this.visibleSystemWideCheckbox();
 				if (checkbox?.enabled) {
 					checkbox.focus();
@@ -614,11 +613,10 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 				}
 			}));
 		}
-		recorder.append(dialog);
-		this._register(addDisposableListener(recorder, 'mousedown', event => {
-			if (event.target === recorder && !this.saving) this.closeRecorder();
-		}));
-		return recorder;
+		this._register(registerModalDismissal(dialog, () => {
+			if (!this.saving) this.closeRecorder();
+		}, true));
+		return dialog;
 	}
 
 	private openRecorder(item: KeyboardShortcutItem): void {
@@ -629,8 +627,8 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 		}
 		this.editingItem = item;
 		// Record a replacement without changing the selected rule's context or arguments.
-		const dialog = this.recorder.querySelector('[role="dialog"]');
-		dialog?.setAttribute('aria-label', item.key
+		const dialog = this.recorder;
+		dialog.setAttribute('aria-label', item.key
 			? localize('keybindings.editTitle', 'Edit keybinding for {0}', item.commandLabel)
 			: localize('keybindings.addTitle', 'Add keybinding for {0}', item.commandLabel));
 		this.keyInput.clear();
@@ -639,34 +637,31 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 			this.systemWideCheckbox.element.hidden = !supportsSystemWide;
 			this.systemWideHelp.hidden = !supportsSystemWide;
 			this.systemWideCheckbox.checked = item.keybindingItem.userBinding?.entry.systemWide === true;
-			const help = dialog?.getAttribute('aria-describedby');
+			const help = dialog.getAttribute('aria-describedby');
 			if (help) this.keyInput.setAriaDescribedBy(supportsSystemWide ? `${help} ${this.systemWideHelp.id}` : help);
 		}
 		if (this.recorderError) this.recorderError.hidden = true;
-		this.recorder.hidden = false;
-		this.setRecorderBackgroundInert(true);
+		dialog.hidden = false;
+		if (this.status) dialog.append(this.status);
+		showModal(dialog);
 		this.recordingContext?.set(true);
 		this.keyInput.focus();
 	}
 
 	private closeRecorder(restoreFocus = true): void {
 		this.editingItem = undefined;
-		if (this.recorder) this.recorder.hidden = true;
+		if (this.recorder) {
+			closeModal(this.recorder);
+			this.recorder.hidden = true;
+			if (this.status && this.recorder.contains(this.status)) this.recorder.after(this.status);
+		}
 		this.keyInput?.clear();
-		this.setRecorderBackgroundInert(false);
 		this.recordingContext?.reset();
 		if (restoreFocus) {
 			if (this.recorderReturnFocus?.isConnected) this.recorderReturnFocus.focus();
 			else this.searchInput?.focus();
 		}
 		this.recorderReturnFocus = undefined;
-	}
-
-	private setRecorderBackgroundInert(inert: boolean): void {
-		this.container?.classList.toggle('is-recording-keybinding', inert);
-		for (const child of this.container?.children ?? []) {
-			if (isHTMLElement(child) && child !== this.recorder && child !== this.status) child.inert = inert;
-		}
 	}
 
 	private async saveEditingItem(): Promise<void> {

@@ -277,6 +277,7 @@ window.ashDialogIntegration = {
 			secondaryButton: { label: 'Check', run: () => { notes.value = 'Checked'; } },
 			shouldConfirmDiscard: () => !!name.value,
 		}, dialogHost);
+		dialog.getButton(FormDialogButton.Secondary).setTitle('Validate entries');
 		form.onsubmit = event => {
 			event.preventDefault();
 			dialog.formBusy = true;

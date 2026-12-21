@@ -2,7 +2,9 @@
 	position: fixed;
 	right: var(--ash-spacing-size160);
 	bottom: calc(var(--ash-spacing-size160) * 2);
-	z-index: 100;
+	left: auto;
+	top: auto;
+	margin: 0;
 	max-width: 26rem;
 	padding: var(--ash-spacing-size160);
 	border: var(--ash-strokeThickness) solid var(--ash-focusBorder);

@@ -104,10 +104,13 @@ export class TabbedActionListWidget extends Disposable {
 			if (!rendered) { sidePanel.hide(); return; }
 			sidePanel.hide();
 			hoverContent.value = rendered;
-			const row = target.row.getBoundingClientRect();
-			const picker = root.getBoundingClientRect();
 			const shown = sidePanel.show({
-				anchor: { left: picker.left, width: picker.width, top: row.top, height: row.height },
+				anchor: target.row,
+				getAnchor: () => {
+					const row = target.row.getBoundingClientRect();
+					const picker = root.getBoundingClientRect();
+					return { left: picker.left, width: picker.width, top: row.top, height: row.height };
+				},
 				content: host,
 				presentation: 'menu',
 				anchorAxisAlignment: AnchorAxisAlignment.Horizontal,

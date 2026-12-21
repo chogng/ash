@@ -3548,7 +3548,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	const host = root.querySelector<HTMLElement>('.ash-modal-editor-host');
 	assert.ok(host);
 	assert.equal(host.hidden, false);
-	assert.equal(root.querySelector('.ash-modal-editor')?.getAttribute('role'), 'dialog');
+	assert.ok(host.matches('dialog.ash-modal-editor[open]'));
 	assert.equal(root.querySelector('[data-settings-tree-item-id="agents.definitions"]'), null, 'Agent definitions must not leak into Display Language settings');
 	assert.deepEqual(
 		[...root.querySelectorAll<HTMLElement>('[data-settings-category-id]')].map(element => element.dataset.settingsCategoryId),

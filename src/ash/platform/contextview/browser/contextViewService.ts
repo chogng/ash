@@ -7,7 +7,8 @@ import type { IMenuOptions } from '../../../base/browser/ui/menu/menu.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import type { ILayoutService } from '../../layout/browser/layoutService.js';
 import type { IContextViewService } from './contextView.js';
-import { getWindow, isHTMLElement, isNode } from '../../../base/browser/dom.js';
+import { containingDialog, pointOwner } from '../../../base/browser/ui/contextview/overlay.js';
+import { getWindow, isNode } from '../../../base/browser/dom.js';
 import { onWillUnregisterWindow } from '../../../base/browser/window.js';
 import type { IRectangle } from '../../../base/common/layout.js';
 
@@ -37,12 +38,15 @@ export class BrowserContextViewService
 		if (this.layoutService) {
 			const targetWindow = isNode(options.anchor) ? getWindow(options.anchor) :
 				'targetWindow' in options.anchor ? (options.anchor as { targetWindow: Window; }).targetWindow : getWindow(this.layoutService.activeContainer);
-			const overlayContainer = this.layoutService.getOverlayContainer?.(targetWindow);
+			let overlayContainer = this.layoutService.getOverlayContainer?.(targetWindow);
+			if (overlayContainer) {
+				// Project only window-owned views. Native dialogs keep their own viewport and focus scope.
+				const owner = isNode(options.anchor) ? options.anchor : pointOwner(targetWindow.document, options.anchor.left, options.anchor.top);
+				if (containingDialog(owner)) overlayContainer = undefined;
+			}
 			container = overlayContainer ?? this.layoutService.getContainer(targetWindow);
 			if (overlayContainer) options = projectOptions(options, targetWindow, getWindow(overlayContainer));
 		}
-		// Keep anchored overlays inside the dialog's interaction and focus scope.
-		if (isHTMLElement(options.anchor)) container = options.anchor.closest<HTMLElement>('dialog[open]') ?? container;
 		if (this.contextView.element.parentElement !== container) {
 			this.hide();
 			container.append(this.contextView.element);

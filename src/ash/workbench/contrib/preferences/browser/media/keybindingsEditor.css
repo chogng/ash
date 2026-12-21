@@ -86,24 +86,16 @@
 	background: var(--ash-toolbar-hoverBackground);
 }
 
-.ash-keybindings-recorder {
-	position: absolute;
-	inset: 0;
-	z-index: 10;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	padding: var(--ash-spacing-size120);
-}
-
-.ash-keybindings-recorder[hidden] {
-	display: none;
+.ash-keybindings-recorder-dialog::backdrop {
+	background: transparent;
 }
 
 .ash-keybindings-recorder-dialog {
+	color: inherit;
+	margin: auto;
 	box-sizing: border-box;
 	width: 400px;
-	max-width: 100%;
+	max-width: calc(100vw - 2 * var(--ash-spacing-size120));
 	min-height: 124px;
 	padding: var(--ash-spacing-size120) var(--ash-spacing-size100);
 	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
@@ -292,7 +284,7 @@
 	text-align: center;
 }
 
-.ash-keybindings-editor.is-recording-keybinding > .ash-keybindings-status {
+.ash-keybindings-recorder > .ash-keybindings-status {
 	position: absolute;
 	width: 1px;
 	height: 1px;

@@ -17,6 +17,17 @@
 	pointer-events: none;
 }
 
+.ash-quick-input-host[popover] {
+	position: fixed;
+	width: auto;
+	height: auto;
+	margin: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	overflow: visible;
+}
+
 .ash-quick-input-host[hidden] {
 	display: none;
 }

@@ -1,3 +1,4 @@
+import { closeModal, registerModalDismissal, showModal } from './modal.js';
 import './dialog.css';
 import { addDisposableListener, getActiveElement, getWindow, h, isHTMLElement } from '../../dom.js';
 import { StandardKeyboardEvent } from '../../keyboardEvent.js';
@@ -262,57 +263,37 @@ export class Dialog extends Disposable {
 		}
 		element.append(header, body);
 		container.append(element);
-		if (this.canCloseOnBackdropClick) {
-			if (options.modal === false) {
-				const isOutside = (event: MouseEvent): boolean => {
-					if (!this.visible || event.defaultPrevented || ownerDocument.querySelector(':modal')) return false;
-					// A menu may live in its own top-layer element, including its click shield.
-					return !event.composedPath().some(target => target === element ||
-						isHTMLElement(target) && target.matches('dialog[open], :popover-open'));
-				};
-				let lastFocusedControl: HTMLElement | undefined;
-				this._register(addDisposableListener(element, 'focusin', event => {
-					if (isHTMLElement(event.target)) lastFocusedControl = event.target;
-				}));
-				let pressedOutside = false;
-				this._register(addDisposableListener(ownerDocument, 'pointerdown', event => {
-					pressedOutside = event.isPrimary && event.button === 0 && isOutside(event);
-					// Keep the editing control focused while a dismissal is being decided.
-					if (pressedOutside) event.preventDefault();
-				}, true));
-				this._register(addDisposableListener(ownerDocument, 'click', event => {
-					// Keyboard and assistive activation can click a background control without pointerdown.
-					const nonPointerActivation = event.detail === 0 && event.isTrusted;
-					const pointerActivation = pressedOutside && event.detail > 0;
-					if ((!pointerActivation && !nonPointerActivation) || !isOutside(event)) return;
-					pressedOutside = false;
-					event.preventDefault();
-					event.stopPropagation();
-					if (nonPointerActivation && !this.closePending) {
-						// The confirmation restores its opener's focus. Return to the form before opening it.
-						if (!restoreFocus(lastFocusedControl) && !focusFirst(element)) element.focus();
-					}
-					void this.requestClose();
-				}, true));
-			} else if (typeof element.closedBy === 'string') {
-				element.setAttribute('closedby', 'any');
-			} else {
-				// The dialog also receives clicks on its own padding. Check where the pointer started and ended.
-				const isBackdrop = (event: MouseEvent) => {
-					if (event.target !== element) return false;
-					const { left, top, right, bottom } = element.getBoundingClientRect();
-					return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
-				};
-				let pressedBackdrop = false;
-				this._register(addDisposableListener(element, 'pointerdown', event => {
-					pressedBackdrop = event.isPrimary && event.button === 0 && isBackdrop(event);
-				}));
-				this._register(addDisposableListener(element, 'click', event => {
-					if (!pressedBackdrop || event.detail === 0 || !isBackdrop(event)) return;
-					event.stopPropagation();
-					void this.requestClose();
-				}));
-			}
+		if (this.canCloseOnBackdropClick && options.modal === false) {
+			const isOutside = (event: MouseEvent): boolean => {
+				if (!this.visible || event.defaultPrevented || ownerDocument.querySelector(':modal')) return false;
+				// A menu may live in its own top-layer element, including its click shield.
+				return !event.composedPath().some(target => target === element ||
+					isHTMLElement(target) && target.matches('dialog[open], :popover-open'));
+			};
+			let lastFocusedControl: HTMLElement | undefined;
+			this._register(addDisposableListener(element, 'focusin', event => {
+				if (isHTMLElement(event.target)) lastFocusedControl = event.target;
+			}));
+			let pressedOutside = false;
+			this._register(addDisposableListener(ownerDocument, 'pointerdown', event => {
+				pressedOutside = event.isPrimary && event.button === 0 && isOutside(event);
+				// Keep the editing control focused while a dismissal is being decided.
+				if (pressedOutside) event.preventDefault();
+			}, true));
+			this._register(addDisposableListener(ownerDocument, 'click', event => {
+				// Keyboard and assistive activation can click a background control without pointerdown.
+				const nonPointerActivation = event.detail === 0 && event.isTrusted;
+				const pointerActivation = pressedOutside && event.detail > 0;
+				if ((!pointerActivation && !nonPointerActivation) || !isOutside(event)) return;
+				pressedOutside = false;
+				event.preventDefault();
+				event.stopPropagation();
+				if (nonPointerActivation && !this.closePending) {
+					// The confirmation restores its opener's focus. Return to the form before opening it.
+					if (!restoreFocus(lastFocusedControl) && !focusFirst(element)) element.focus();
+				}
+				void this.requestClose();
+			}, true));
 		}
 		this._register(addDisposableListener(element, 'keydown', event => {
 			options.keyEventProcessor?.(new StandardKeyboardEvent(event));
@@ -355,10 +336,7 @@ export class Dialog extends Disposable {
 				this.activateButton(0);
 			}
 		}));
-		this._register(addDisposableListener(element, 'cancel', event => {
-			event.preventDefault();
-			void this.requestClose();
-		}));
+		this._register(registerModalDismissal(element, () => void this.requestClose(), options.modal !== false && this.canCloseOnBackdropClick));
 		this._register(addDisposableListener(element, 'close', () => this.finish(options.cancelId ?? 0)));
 		if (options.modal !== false) this._register(trapTabFocus(element));
 		this._register(toDisposable(() => {
@@ -462,7 +440,7 @@ export class Dialog extends Disposable {
 				this.element.popover = 'manual';
 				this.element.showPopover();
 			} else {
-				this.element.showModal();
+				showModal(this.element);
 			}
 			this.visible = true;
 			if (this.canCloseOnBackdropClick) {
@@ -501,7 +479,7 @@ export class Dialog extends Disposable {
 			...(this.inputs.length ? { values: this.inputs.map(input => input.value) } : {}),
 		};
 		if (this.options.modal === false && this.element.matches(':popover-open')) this.element.hidePopover();
-		if (this.element.open) this.element.close();
+		closeModal(this.element);
 		try {
 			if (this.visible) {
 				this.visible = false;

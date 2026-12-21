@@ -1,3 +1,4 @@
+import { closeModal, registerModalDismissal, showModal } from '../../../../base/browser/ui/dialog/modal.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -42,14 +43,13 @@ let nextModalEditorId = 1;
 
 /** Owns the single Editor Pane presented above the Workbench. */
 export class ModalEditorPart extends Disposable {
-	public readonly domNode: HTMLElement;
+	public readonly domNode: HTMLDialogElement;
 	public readonly onDidRequestClose: Event<IResourceEditorInput>;
 	public readonly onDidChangeVisibility: Event<boolean>;
 
 	private readonly active = this._register(new MutableDisposable<ModalEditorPaneInstance>());
 	private readonly closeToolbar: WorkbenchToolBar;
 	private readonly contentDomNode: HTMLDivElement;
-	private readonly hostDomNode: HTMLDivElement;
 	private readonly pending = this._register(new DisposableMap<number, ModalEditorPaneInstance>());
 	private readonly requestCloseEmitter = this._register(new Emitter<IResourceEditorInput>());
 	private readonly visibilityEmitter = this._register(new Emitter<boolean>());
@@ -71,12 +71,9 @@ export class ModalEditorPart extends Disposable {
 	) {
 		super();
 		const ownerDocument = options.container.ownerDocument;
-		this.hostDomNode = h(ownerDocument, 'div');
-		this.hostDomNode.className = 'ash-modal-editor-host';
-		this.hostDomNode.hidden = true;
-
-		this.domNode = h(ownerDocument, 'section');
-		this.domNode.className = 'ash-modal-editor';
+		this.domNode = h(ownerDocument, 'dialog');
+		this.domNode.className = 'ash-modal-editor-host ash-modal-editor';
+		this.domNode.hidden = true;
 		this.domNode.tabIndex = -1;
 		this.domNode.setAttribute('role', 'dialog');
 		this.domNode.setAttribute('aria-modal', 'true');
@@ -125,18 +122,13 @@ export class ModalEditorPart extends Disposable {
 		this.contentDomNode = h(ownerDocument, 'div');
 		this.contentDomNode.className = 'ash-modal-editor-content';
 		this.domNode.append(headerDomNode, this.contentDomNode);
-		this.hostDomNode.append(this.domNode);
-		options.container.append(this.hostDomNode);
+		options.container.append(this.domNode);
 
 		this.onDidRequestClose = this.requestCloseEmitter.event;
 		this.onDidChangeVisibility = this.visibilityEmitter.event;
 		this._register(observeElementSize(this.contentDomNode, size => this.layout(size)));
 		this._register(trapTabFocus(this.domNode));
-		this._register(addDisposableListener(this.hostDomNode, 'mousedown', event => {
-			if (event.target !== this.hostDomNode) return;
-			stopEvent(event);
-			this.requestClose();
-		}));
+		this._register(registerModalDismissal(this.domNode, () => this.requestClose(), true));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => {
 			if (event.defaultPrevented || event.isComposing || event.key !== 'Escape') return;
 			stopEvent(event);
@@ -144,7 +136,7 @@ export class ModalEditorPart extends Disposable {
 		}));
 		this._register(toDisposable(() => {
 			this.hide();
-			this.hostDomNode.remove();
+			this.domNode.remove();
 		}));
 	}
 
@@ -290,7 +282,8 @@ export class ModalEditorPart extends Disposable {
 		if (!this.visible) return;
 		this.visible = false;
 		this.active.value?.setVisible(false);
-		this.hostDomNode.hidden = true;
+		closeModal(this.domNode);
+		this.domNode.hidden = true;
 		this.visibilityEmitter.fire(false);
 		const focusToRestore = this.focusToRestore;
 		this.focusToRestore = undefined;
@@ -322,7 +315,8 @@ export class ModalEditorPart extends Disposable {
 			const activeElement = this.domNode.ownerDocument.activeElement;
 			this.focusToRestore = isHTMLElement(activeElement) ? activeElement : undefined;
 			this.visible = true;
-			this.hostDomNode.hidden = false;
+			this.domNode.hidden = false;
+			showModal(this.domNode);
 			this.visibilityEmitter.fire(true);
 		}
 		const active = this.active.value;
