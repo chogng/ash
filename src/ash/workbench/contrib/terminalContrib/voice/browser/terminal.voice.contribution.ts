@@ -34,7 +34,7 @@ registerEditorToolAction(class TerminalStopVoiceAction extends Action2 {
 			id: 'workbench.action.terminal.stopVoice',
 			title: localize2({ bundle: 'ash', key: 'dictation.terminalStop' }, 'Terminal: Stop dictation'),
 			f1: true,
-			icon: Lxicon.stopCircle,
+			icon: Lxicon.stop,
 			precondition: TerminalDictationStateContext.isEqualTo('active'),
 			menu: { id: MenuId.TerminalTitle, group: 'navigation', order: 15, when: TerminalDictationStateContext.isEqualTo('active') },
 		});

@@ -459,34 +459,96 @@ fn git_command_titles_use_the_activating_windows_language_pack_with_bundled_fall
     supervisor.shutdown().unwrap();
 }
 
+fn git_client(root: &Path) -> Arc<Client> {
+    Arc::new(Client {
+        root: root.to_path_buf(),
+        editor_requests: Mutex::new(Vec::new()),
+        editor_document: Mutex::new(None),
+        revision: AtomicU64::new(1),
+        editor_sequence: AtomicU64::new(0),
+        editor_resources: Mutex::new(Vec::new()),
+        binary_comparison: AtomicBool::new(false),
+        reveal_comparison: AtomicBool::new(false),
+        conflict_comparison: AtomicBool::new(false),
+        cancel_protected_commit: AtomicBool::new(true),
+        cancel_clone_input: AtomicBool::new(false),
+        configuration: Mutex::new(
+            json!({"useEditorAsCommitInput":false,"enableSmartCommit":false,"suggestSmartCommit":false,"postCommitCommand":"none","autofetch":true,"autofetchPeriod":120}),
+        ),
+        configuration_reset: AtomicBool::new(false),
+        shared_configuration: Mutex::new(
+            json!({"revision":1,"gitConfigured":false,"git":{"autofetch":"off","autofetchPeriod":180,"rebaseWhenSync":false}}),
+        ),
+        snapshots: Mutex::new(Vec::new()),
+        requests: Mutex::new(Vec::new()),
+        status_override: Mutex::new(None),
+    })
+}
+
+#[test]
+fn parent_notification_allows_discovery_to_finish_before_always_is_selected() {
+    let directory = tempfile::tempdir().unwrap();
+    initialize_git(directory.path());
+    let client = git_client(directory.path());
+    let (supervisor, _authority) = product_supervisor(directory.path());
+    let binding = Arc::clone(&client);
+    let (release, pending) = std::sync::mpsc::channel();
+    let pending = Mutex::new(pending);
+    let (events, received) = std::sync::mpsc::channel();
+    let timeout = Duration::from_secs(10);
+    supervisor
+        .start_with_client(
+            None,
+            Some(Arc::new(move |_, operation, _, _| match operation {
+                Operation::ShowMessage { items, .. } if !items.is_empty() => {
+                    events.send(json!(items)).unwrap();
+                    pending.lock().unwrap().recv_timeout(timeout).unwrap();
+                    Ok(ResultValue::Selection { index: Some(1) })
+                }
+                Operation::UpdateConfiguration { section, value, .. } => {
+                    events.send(json!([section, value])).unwrap();
+                    Ok(ResultValue::Done)
+                }
+                Operation::EditorOperation { payload } if payload["method"] == "openWorkspace" => {
+                    events.send(payload).unwrap();
+                    Ok(ResultValue::Value { value: Value::Null })
+                }
+                _ => binding.request(operation),
+            })),
+        )
+        .unwrap();
+    supervisor.begin_invoke(invocation("git.getRepositoryContexts", "execute", json!({"arguments":[]}))).unwrap()
+        .wait_with_client(|operation, _, _| match operation {
+            Operation::BackendRequest { method, .. } if method == "repositories" => Ok(ResultValue::Value {
+                value: json!({"repositories":[{"id":"root","label":"test","path":"","dirId":"workspace","parentPath":"/parent"}]}),
+            }),
+            Operation::EditorOperation { payload } if payload["method"] == "hostFacts" => Ok(ResultValue::Value {
+                value: json!({"isSessionsWindow":false}),
+            }),
+            _ => client.request(operation),
+        }).unwrap();
+    assert_eq!(
+        received.recv_timeout(timeout).unwrap(),
+        json!(["Open Repository Folder", "Always", "Never"])
+    );
+    release.send(()).unwrap();
+    assert_eq!(
+        received.recv_timeout(timeout).unwrap(),
+        json!(["git.openRepositoryInParentFolders", "always"])
+    );
+    assert_eq!(
+        received.recv_timeout(timeout).unwrap(),
+        json!({"method":"openWorkspace","path":"/parent"})
+    );
+    supervisor.shutdown().unwrap();
+}
+
 #[test]
 fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() {
     for language in ["en", "zh-CN"] {
         let directory = tempfile::tempdir().unwrap();
         initialize_git(directory.path());
-        let client = Arc::new(Client {
-            root: directory.path().to_path_buf(),
-            editor_requests: Mutex::new(Vec::new()),
-            editor_document: Mutex::new(None),
-            revision: AtomicU64::new(1),
-            editor_sequence: AtomicU64::new(0),
-            editor_resources: Mutex::new(Vec::new()),
-            binary_comparison: AtomicBool::new(false),
-            reveal_comparison: AtomicBool::new(false),
-            conflict_comparison: AtomicBool::new(false),
-            cancel_protected_commit: AtomicBool::new(true),
-            cancel_clone_input: AtomicBool::new(false),
-            configuration: Mutex::new(
-                json!({"useEditorAsCommitInput":false,"enableSmartCommit":false,"suggestSmartCommit":false,"postCommitCommand":"none","autofetch":true,"autofetchPeriod":120}),
-            ),
-            configuration_reset: AtomicBool::new(false),
-            shared_configuration: Mutex::new(
-                json!({"revision":1,"gitConfigured":false,"git":{"autofetch":"off","autofetchPeriod":180,"rebaseWhenSync":false}}),
-            ),
-            snapshots: Mutex::new(Vec::new()),
-            requests: Mutex::new(Vec::new()),
-            status_override: Mutex::new(None),
-        });
+        let client = git_client(directory.path());
         let (supervisor, authority) = product_supervisor(directory.path());
         let binding = Arc::clone(&client);
         let started = supervisor

@@ -2166,7 +2166,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		if (this.toolbarState.canInterrupt) {
 			const label = this.state.interruptKind === 'reply' ? localize('chat.input.stopReply', 'Stop') : localize('chat.input.stopTask', 'Stop task');
-			trailingActions.push(new ChatInputAction('ash.chat.input.interrupt', label, label, this.inlineActionsToolbar ? Lxicon.stopCircle : Lxicon.close, true, this.inlineActionsToolbar ? 'mic' : 'interrupt', () => void this.interrupt()));
+			trailingActions.push(new ChatInputAction('ash.chat.input.interrupt', label, label, this.inlineActionsToolbar ? Lxicon.stop : Lxicon.close, true, 'interrupt', () => void this.interrupt()));
 		}
 		if (voice?.isActive) {
 			if (this.inlineActionsToolbar) {

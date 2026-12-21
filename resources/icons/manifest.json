@@ -1492,10 +1492,10 @@
       "rendering": "symbolic"
     },
     {
-      "id": "stop-circle",
+      "id": "stop",
       "files": {
-        "16": "16/stop-circle.svg",
-        "20": "20/stop-circle.svg"
+        "16": "16/stop.svg",
+        "20": "20/stop.svg"
       },
       "rendering": "symbolic"
     },
@@ -1789,6 +1789,13 @@
       "id": "circle-large",
       "files": {
         "20": "20/circle-large.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "clock-pause",
+      "files": {
+        "20": "20/clock-pause.svg"
       },
       "rendering": "symbolic"
     },

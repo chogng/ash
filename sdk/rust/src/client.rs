@@ -739,21 +739,36 @@ impl BackgroundClient {
     pub fn new(services: crate::services::Services) -> Self {
         Self { services }
     }
+    /// Waits for a notification action or dismissal without displaying a modal dialog.
+    pub fn show_message_with_actions(
+        &self,
+        severity: MessageSeverity,
+        message: String,
+        items: Vec<String>,
+    ) -> Result<Option<usize>, ExtensionError> {
+        let count = items.len();
+        match self
+            .services
+            .call_operation(ExtensionClientOperation::ShowMessage {
+                message,
+                severity,
+                items,
+            })? {
+            ExtensionClientResult::Selection { index } => match index.map(|index| index as usize) {
+                Some(index) if index >= count => Err(unexpected_result()),
+                value => Ok(value),
+            },
+            ExtensionClientResult::Done if count == 0 => Ok(None),
+            _ => Err(unexpected_result()),
+        }
+    }
     pub fn show_message(
         &self,
         severity: MessageSeverity,
         message: impl Into<String>,
     ) -> Result<(), ExtensionError> {
-        match self
-            .services
-            .call_operation(ExtensionClientOperation::ShowMessage {
-                message: message.into(),
-                severity,
-                items: Vec::new(),
-            })? {
-            ExtensionClientResult::Done => Ok(()),
-            _ => Err(unexpected_result()),
-        }
+        self.show_message_with_actions(severity, message.into(), Vec::new())
+            .map(|_| ())
     }
     pub fn backend_state(
         &self,
@@ -806,6 +821,23 @@ impl BackgroundClient {
             .services
             .call_operation(ExtensionClientOperation::ResetConfiguration {
                 section: section.into(),
+                target,
+            })? {
+            ExtensionClientResult::Done => Ok(()),
+            _ => Err(unexpected_result()),
+        }
+    }
+    pub fn update_configuration(
+        &self,
+        section: impl Into<String>,
+        value: Value,
+        target: ConfigurationTarget,
+    ) -> Result<(), ExtensionError> {
+        match self
+            .services
+            .call_operation(ExtensionClientOperation::UpdateConfiguration {
+                section: section.into(),
+                value,
                 target,
             })? {
             ExtensionClientResult::Done => Ok(()),

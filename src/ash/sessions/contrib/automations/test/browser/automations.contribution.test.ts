@@ -52,6 +52,7 @@ import { SCHEDULED_CUSTOM_VIEW_ID } from '../../../../../workbench/contrib/sessi
 import '../../../sessions/browser/sessions.contribution.js';
 import { AutomationSessionsListingContribution } from '../../../sessions/browser/automationSessionsListing.js';
 import { IChatService } from '../../../../../workbench/services/chat/common/chatService.js';
+import { scheduledTaskState } from '../../../sessions/browser/views/scheduledTask.js';
 import { AutomationsCardsWidget, AutomationsCustomViewContribution } from '../../../sessions/browser/views/automationsView.js';
 import { registerAutomationsAccessibility } from '../../../sessions/browser/views/automationsAccessibility.js';
 import { automationPlanStatus } from '../../../sessions/browser/views/automationCataloguePresentation.js';
@@ -59,7 +60,7 @@ import { AccessibleViewType } from '../../../../../platform/accessibility/browse
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { IChatWidgetService, type IChatWidget } from '../../../../../workbench/contrib/chat/browser/chat.js';
-import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, ISessionProviderScopeService, type SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IAutomationDialogService } from '../../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
@@ -70,6 +71,9 @@ import { IAgentWindowService } from '../../../../services/agentWindow/common/age
 function fixture() {
 	const resources = new DisposableStore();
 	const services = resources.add(new InstantiationService());
+	services.registerInstance(ISessionPrimaryProviderServices, {
+		models: { onDidChangeModels: Event.None, listModelCatalog: async () => [] },
+	} as unknown as SessionProviderServices);
 	services.registerInstance(IAgentWindowService, {} as IAgentWindowService);
 	services.registerInstance(IContextMenuService, {} as IContextMenuService);
 	services.registerInstance(IMenuService, { getMenuActions: () => [] } as unknown as IMenuService);
@@ -521,6 +525,7 @@ test('Catalogue and history ordering changes retain card identity and keyboard f
 		const row = (id: string, scheduledAt: number): AutomationRun => ({ id, automationId: old.id, revision: old.revision, definition: old.definition, turnId: null, status: 'completed', scheduledAt, startedAt: 1, finishedAt: 2, sessionId: null, threadId: null, message: id });
 		host.setHistory([row('older-run', 1)]);
 		await host.store.refresh();
+		widget.showDestination(scheduledTaskState(oldTitle.closest('article')!.getAttribute('data-automation-id')!));
 		const oldRow = widget.element.querySelector('[data-run-id]');
 		host.setHistory([row('newer-run', 2), row('older-run', 1)]);
 		await host.store.refresh();
@@ -536,7 +541,7 @@ test('Catalogue and history ordering changes retain card identity and keyboard f
 		};
 		host.setHistory([activeRun]);
 		await host.store.refresh();
-		assert.ok(widget.element.querySelector('[data-run-id][data-status="running"]'));
+		assert.ok(widget.element.querySelector('[data-run-id][data-status="running"] .ash-automation-run-status'));
 		turns = [{ turnId: 'current-turn', status: 'waitingForUserInput' }];
 		chatChanged.fire();
 		assert.ok(widget.element.querySelector('[data-run-id][data-status="needsInput"]'));
@@ -586,6 +591,7 @@ test('Scheduled shows both modes together and opens each result in its owning mo
 	try {
 		const host = value.host(LOCAL_AGENT_HOST_PROVIDER_ID);
 		const plan = (await host.backend.list())[0]!;
+		await value.services.get(IConfigurationService).updateValue('accessibility.verbosity.automations', false);
 		const chatPlan: Automation = { ...plan, id: 'chat-plan', definition: { ...plan.definition, title: 'Digest', session: { type: 'newChat' }, directory: '', projectId: 'brief' } };
 		host.setPlans([plan, chatPlan]);
 		host.backend.runs = async id => [{
@@ -624,13 +630,22 @@ test('Scheduled shows both modes together and opens each result in its owning mo
 			button.click();
 		};
 		const counts = () => ['[data-automation-id]', '[data-run-id]'].map(selector => widget.element.querySelectorAll(selector).length);
-		assert.deepEqual(counts(), [2, 2]);
-		assert.deepEqual([...widget.element.querySelectorAll('.ash-automation-directory')].map(item => item.textContent).sort(), ['Run in Chat · Briefings', 'Run in Code · saved']);
+		assert.deepEqual(counts(), [2, 0]);
+		assert.equal(widget.element.querySelectorAll('.ash-automation-directory, .ash-automation-plan-status, .ash-automation-card .ash-automation-prompt').length, 0);
+		assert.equal(widget.element.querySelectorAll('.ash-automation-metadata > .ash-automation-schedule + .ash-automation-model').length, 2);
+		const openRun = (sessionId: string) => {
+			const run = value.facade.runs.get().find(item => item.sessionId === sessionId)!;
+			widget.showDestination(scheduledTaskState(run.automationId));
+			assert.deepEqual(counts(), [2, 1]);
+			widget.element.querySelector<HTMLButtonElement>('[data-run-id]')!.click();
+		};
+		openRun(chatPlan.id);
 		click('Open chat');
 		contexts.setContext('sessions.agentWindowMode', 'chat');
+		openRun(plan.id);
 		click('Open session');
 		assert.deepEqual(opened, ['chat/chat-plan', [LOCAL_AGENT_HOST_PROVIDER_ID, plan.id, 'thread'].join('/')]);
-		assert.deepEqual(counts(), [2, 2]);
+		assert.deepEqual(counts(), [2, 0]);
 	} finally { value.resources.dispose(); }
 });
 
@@ -855,9 +870,28 @@ test('An offline automation host does not suppress another host failure or dupli
 
 suite('automations browser component', () => {
 	const browserTests = useBrowserTests();
+
+	async function expectStaticDot(color: 'blue' | 'red' | 'orange') {
+		const dot = browserTests.page.locator('.ash-automation-run-status');
+		await expect(dot).toBeVisible();
+		await expect(dot).toHaveCSS('animation-name', 'none');
+		const expected = await dot.evaluate((element, name) => {
+			const probe = document.createElement('span');
+			probe.style.backgroundColor = 'var(--ash-charts-' + name + ')';
+			element.append(probe);
+			const value = getComputedStyle(probe).backgroundColor;
+			probe.remove();
+			return value;
+		}, color);
+		expect(expected).not.toBe('rgba(0, 0, 0, 0)');
+		await expect(dot).toHaveCSS('background-color', expected);
+	}
+
 	test('Run card can show and hide its automation session in the Sessions list', async () => {
 		const { page } = browserTests;
 		await page.goto('/automations.html?locale=zh-CN');
+		await page.getByRole('button', { name: 'Scheduled review', exact: true }).click();
+		await page.locator('.ash-automation-run').click();
 		const show = page.getByRole('button', { name: '在会话列表中显示', exact: true });
 		await show.click();
 		const hide = page.getByRole('button', { name: '从会话列表隐藏', exact: true });
@@ -877,7 +911,7 @@ suite('automations browser component', () => {
 			expect(await page.evaluate(() => ({ sessions: window.ashAutomations.registered, workbench: window.ashAutomations.workbenchRegistered }))).toEqual({ sessions: true, workbench: false });
 			const zh = locale === 'zh-CN';
 			await expect(page.locator('[data-part="customview"]')).toBeVisible();
-			const title = page.getByRole('heading', { name: zh ? '定时任务' : 'Scheduled', exact: true });
+			const title = page.getByRole('heading', { name: zh ? '定时任务' : 'Scheduled tasks', exact: true });
 			await expect(title).toBeVisible();
 			await expect(title).toHaveCSS('font-family', '"Ash Serif", "Ash Serif SC", serif');
 			const host = (await page.locator('.ash-custom-view-page').boundingBox())!;
@@ -886,17 +920,17 @@ suite('automations browser component', () => {
 			expect(header.y - host.y).toBe(20);
 			expect((await page.locator('.ash-automations').boundingBox())!.x).toBe(header.x);
 			const existing = page.getByRole('article', { name: 'Scheduled review' });
-			await expect(existing).toContainText('Review changes');
+			await expect(existing).not.toContainText('Review changes');
 			const overview = page.locator('.ash-automation-overview');
-			await expect(overview.locator('.ash-automation-plans-section + .ash-automation-history-section')).toBeVisible();
+			await expect(overview.getByRole('heading', { name: zh ? '运行历史' : 'Run history' })).toHaveCount(0);
 			await expect(existing).toContainText(zh ? '按小时' : 'Hourly');
-			await expect(existing).toContainText(zh ? '在代码中运行 · saved' : 'Run in Code · saved');
+			await expect(existing.locator('.ash-automation-model')).toHaveText(zh ? '默认模型' : 'Default model');
 			await expect(existing).not.toContainText('/saved');
 			await expect(page.getByRole('tab')).toHaveText(zh ? ['我的', '模板'] : ['Yours', 'Templates']);
 			await expect(page.locator('.ash-automation-summary, .ash-automation-filters, .ash-automation-next')).toHaveCount(0);
 			await expect(page.locator('.ash-catalog-header > p')).toBeHidden();
 			await expect(page.locator('.ash-catalog-header').getByRole('searchbox')).toBeVisible();
-			await expect(page.locator('.ash-automation-run[data-status="needsInput"]')).toContainText(zh ? '需要输入' : 'Needs input');
+			await expect(page.locator('.ash-automation-attention')).toContainText(zh ? '需要输入' : 'Needs input');
 			await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automations-overview.png') });
 			const create = page.getByRole('button', { name: zh ? '新建任务' : 'New task', exact: true });
 			const indicator = create.locator('.ash-dropdown-menu-indicator [data-ash-icon-id="chevron-down-compact"]');
@@ -979,14 +1013,13 @@ suite('automations browser component', () => {
 			expect(content.help).toContain(zh ? '重命名' : 'Rename');
 			expect(content.view).toContain('Weekly change summary\nReview changes');
 			expect(content.view).toContain(zh ? '需要输入' : 'Needs input');
-			await page.locator('.ash-automation-history').getByRole('button', { name: zh ? '停止运行' : 'Stop run', exact: true }).press('Enter');
+			await existing.getByRole('button', { name: zh ? '停止运行' : 'Stop run', exact: true }).press('Enter');
 			const card = page.getByRole('article', { name: 'Scheduled review' });
 			const runNow = card.getByRole('button', { name: zh ? '立即运行' : 'Run now', exact: true });
 			await expect(runNow).toBeEnabled();
 			await runNow.press('Enter');
 			await expect(card.getByRole('button', { name: zh ? '停止运行' : 'Stop run', exact: true })).toBeEnabled();
-			await expect(card.locator('.ash-automation-plan-status')).toHaveText(zh ? '运行中' : 'Running');
-			await expect(page.locator('.ash-automation-history')).toContainText(zh ? '运行中' : 'Running');
+			await expect(card).toHaveAttribute('aria-description', zh ? '运行中' : 'Running');
 			await page.setViewportSize({ width: 360, height: 640 });
 			await create.click();
 			await menu.getByRole('menuitem', { name: zh ? '手动设置' : 'Set up manually' }).click();
@@ -1018,12 +1051,19 @@ suite('automations browser component', () => {
 			await expect(create).toBeFocused();
 			expect(await page.locator('.ash-custom-view-page').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 			await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automations-cards.png') });
+			await card.getByRole('button', { name: 'Scheduled review' }).click();
+			const dot = page.locator('.ash-automation-run-status');
+			await expect(dot).toBeVisible();
+			await expect(dot).toHaveCSS('animation-name', 'ash-automation-breathe');
+			await page.emulateMedia({ reducedMotion: 'reduce' });
+			await expect(dot).toHaveCSS('animation-name', 'none');
+			await page.locator('.ash-automation-run').first().click();
 			await page.getByRole('button', { name: zh ? '打开会话' : 'Open session', exact: true }).press('Enter');
 			await expect.poll(() => page.evaluate(() => window.ashAutomations.opened)).toEqual([['background-session', 'background-thread']]);
 			await expect(page.locator('[data-part="customview"]')).toBeHidden();
 			expect(await page.evaluate(() => window.ashAutomations.stops())).toBe(1);
 			await page.evaluate(() => window.ashAutomations.reopen());
-			await expect(page.locator('.ash-automation-history')).toContainText(zh ? '运行中' : 'Running');
+			await expect(card).toHaveAttribute('aria-description', zh ? '运行中' : 'Running');
 			await page.evaluate(() => window.ashAutomations.finish());
 			expect(await page.evaluate(() => window.ashAutomations.errors)).toEqual([]);
 			expect(errors).toEqual([]);
@@ -1033,6 +1073,8 @@ suite('automations browser component', () => {
 	test('Clicking Open session survives a history refresh between pointer down and up', async function () {
 		const { page } = browserTests;
 		await page.goto('/automations.html?locale=en');
+		await page.getByRole('button', { name: 'Scheduled review', exact: true }).click();
+		await page.locator('.ash-automation-run').click();
 		const open = page.getByRole('button', { name: 'Open session', exact: true });
 		await open.hover();
 		await page.mouse.down();
@@ -1131,6 +1173,7 @@ suite('automations browser component', () => {
 		await dialog.getByRole('button', { name: '创建', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Saved once', exact: true })).toBeEnabled();
+		await page.getByRole('button', { name: 'Saved once', exact: true }).click();
 		const history = page.getByRole('region', { name: '运行历史', exact: true });
 		const failure = history.getByText('无法加载运行历史。当前显示上次可用的历史。', { exact: true });
 		await expect(failure).toBeVisible();
@@ -1173,11 +1216,13 @@ suite('automations browser component', () => {
 		await page.getByRole('article').getByRole('button', { name: 'Stop run', exact: true }).click();
 		await page.evaluate(() => window.ashAutomations.deferRun());
 		await page.getByRole('button', { name: 'Run now', exact: true }).click();
-		await expect(page.locator('.ash-automation-history')).toContainText('Pending');
 		await expect(page.getByRole('article').getByRole('button', { name: 'Stop run' })).toBeEnabled();
+		await page.getByRole('button', { name: 'Scheduled review', exact: true }).click();
+		await expect(page.locator('.ash-automation-run').first()).toHaveAccessibleName(/Pending/);
 		await page.evaluate(() => window.ashAutomations.failRun());
 		await expect.poll(() => page.evaluate(() => window.ashAutomations.errors)).toEqual(['Scheduled task Scheduled review: Could not create session']);
-		await expect(page.locator('.ash-automation-history')).toContainText('Failed');
+		await expect(page.locator('.ash-automation-run').first()).toHaveAccessibleName(/Failed/);
+		await expectStaticDot('red');
 	});
 
 	test('A completed one-time task updates the localized card, status filter and accessible view', async function () {
@@ -1185,17 +1230,10 @@ suite('automations browser component', () => {
 		await page.goto('/automations.html?locale=zh-CN&once');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const card = page.getByRole('article', { name: 'Scheduled review' });
-		const state = card.getByRole('img');
-		await expect(state).toHaveAccessibleName('已启用');
-		const historyStatus = page.locator('.ash-automation-run-status');
-		await expect(historyStatus).toHaveText('需要输入');
-		await expect(historyStatus.locator('.ash-icon-warning')).toBeVisible();
+		await expect(card.getByRole('img')).toHaveCount(0);
+		await expect(card).toHaveAttribute('aria-description', '已启用');
 		await page.evaluate(() => window.ashAutomations.failRun());
-		await expect(historyStatus).toHaveText('失败');
-		await expect(historyStatus.locator('.ash-icon-error-filled')).toBeVisible();
-		await expect(state).toHaveAccessibleName('失败');
-		await expect(state.locator('.ash-icon-error-filled')).toBeVisible();
-		await expect(state).toHaveText('失败');
+		await expect(card).toHaveAttribute('aria-description', '失败');
 		const filters = page.getByRole('button', { name: '筛选定时任务' });
 		await filters.click();
 		await expect(page.getByRole('menuitemradio', { name: '失败', exact: true })).toHaveCount(0);
@@ -1205,19 +1243,12 @@ suite('automations browser component', () => {
 		await page.getByRole('menuitemradio', { name: '全部', exact: true }).click();
 		await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('scheduled-failed.png') });
 		await card.getByRole('button', { name: '重试', exact: true }).click();
-		await expect(state).toHaveAccessibleName('运行中');
-		await expect(state.locator('.ash-icon-in-progress')).toBeVisible();
-		await expect(historyStatus).toHaveText('运行中');
-		await expect(historyStatus.locator('.ash-icon-in-progress')).toBeVisible();
+		await expect(card).toHaveAttribute('aria-description', '运行中');
 		await page.evaluate(() => window.ashAutomations.finish());
-		await expect(historyStatus).toHaveText('已完成');
-		await expect(historyStatus.locator('.ash-icon')).toHaveCount(1);
-		await expect(historyStatus.locator('.ash-icon-pass-filled')).toBeVisible();
-		await expect(state).toHaveAccessibleName('已完成');
-		await expect(state).toHaveText('已完成');
+		await expect(card).toHaveAttribute('aria-description', '已完成');
 		expect((await page.evaluate(() => window.ashAutomations.help())).view).toContain('Scheduled review · Local host · 已完成');
 		await page.evaluate(() => window.ashAutomations.remoteEdit());
-		await expect(state).toHaveAccessibleName('已启用');
+		await expect(card).toHaveAttribute('aria-description', '已启用');
 	});
 
 	test('The same task control runs and stops only its current execution, independently of the schedule', async function () {
@@ -1233,14 +1264,16 @@ suite('automations browser component', () => {
 		await expect(control.locator('.ash-icon-play')).toBeVisible();
 		await control.press('Enter');
 		await expect(control).toHaveAccessibleName('Stop run');
-		await expect(control.locator('.ash-icon-stop-circle')).toBeVisible();
+		await expect(control.locator('.ash-icon-stop')).toBeVisible();
 		await expect(control).toBeFocused();
-		await expect(card.getByRole('img', { name: 'Running' })).toBeVisible();
+		await expect(card).toHaveAttribute('aria-description', 'Running');
 		await page.screenshot({ path: browserTests.info.outputPath('scheduled-running.png') });
 		await control.press('Enter');
 		await expect(control).toHaveAccessibleName('Run now');
-		await expect(card.getByRole('img', { name: 'Enabled' })).toBeVisible();
-		await expect(page.locator('.ash-automation-run-status')).toHaveText('Stopped');
+		await expect(card).toHaveAttribute('aria-description', 'Enabled');
+		await card.getByRole('button', { name: 'Scheduled review' }).click();
+		await expect(page.locator('.ash-automation-run').first()).toHaveAccessibleName(/Stopped/);
+		await expect(page.locator('.ash-automation-run-status')).toBeHidden();
 		expect(await page.evaluate(() => window.ashAutomations.stops())).toBe(2);
 		expect(await page.evaluate(() => window.ashAutomations.saved)).toEqual([]);
 	});
@@ -1256,6 +1289,7 @@ suite('automations browser component', () => {
 		await expect(details.getByRole('button', { name: 'Stopping', exact: true })).toBeDisabled();
 		await page.evaluate(() => window.ashAutomations.finish());
 		await expect(details.getByRole('button', { name: 'Run now' })).toBeEnabled();
+		await expectStaticDot('blue');
 	});
 
 	test('The task menu supports disable, enable, edit, duplicate and removal with keyboard focus', async function () {
@@ -1268,15 +1302,17 @@ suite('automations browser component', () => {
 		await more.press('Enter');
 		const items = page.getByRole('menuitem');
 		await expect(items).toHaveText(['禁用', '编辑', '创建副本', '删除']);
+		await expect(items.first().locator('.ash-icon-clock-pause')).toBeVisible();
 		const remove = page.getByRole('menuitem', { name: '删除', exact: true });
 		await expect(remove).toBeDisabled();
 		await page.screenshot({ path: browserTests.info.outputPath('scheduled-menu.png') });
 		await page.getByRole('menuitem', { name: '禁用', exact: true }).press('Enter');
-		await expect(card.getByRole('img', { name: '已禁用' }).locator('.ash-icon-prohibit')).toBeVisible();
+		await expect(card).toHaveAttribute('aria-description', '已禁用');
 		await expect(more).toBeFocused();
 		await more.press('ArrowDown');
+		await expect(items.first().locator('.ash-icon-clockface')).toBeVisible();
 		await page.getByRole('menuitem', { name: '启用', exact: true }).press('Enter');
-		await expect(card.getByRole('img', { name: '已启用' }).locator('.ash-icon-clockface')).toBeVisible();
+		await expect(card).toHaveAttribute('aria-description', '已启用');
 		await card.getByRole('button', { name: '停止运行', exact: true }).press('Enter');
 		for (const [action, title] of [['编辑', 'Scheduled review'], ['创建副本', 'Scheduled review 副本']] as const) {
 			await more.press('Enter');
@@ -1383,7 +1419,7 @@ suite('automations browser component', () => {
 		await page.keyboard.press('Enter');
 		await expect(page.getByRole('tab', { name: '模板' })).toHaveAttribute('aria-selected', 'true');
 		await expect(template.locator('.ash-automation-schedule')).toHaveText('每天 · 09:00');
-		await expect(page.locator('.ash-automation-history-section')).toBeHidden();
+		await expect(page.locator('.ash-automation-detail-history')).toHaveCount(0);
 		await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automations-designed-empty.png') });
 		await template.press('Enter');
 		const dialog = page.getByRole('dialog');
@@ -1541,6 +1577,7 @@ suite('automations browser component', () => {
 		expect(description.y).toBeGreaterThan(title.y + title.height);
 		const run = details.getByRole('button', { name: 'Run now' });
 		await expect(run).toHaveClass(/ash-button-primary/);
+		await expect(run.locator('.ash-icon-play')).toBeVisible();
 		const button = (await run.boundingBox())!;
 		const toggle = (await details.locator('.ash-switch').boundingBox())!;
 		expect(button.x + button.width).toBeLessThan(toggle.x);
@@ -1588,12 +1625,16 @@ suite('automations browser component', () => {
 		await expect(schedule).toBeChecked();
 		await expect(schedule).toBeEnabled();
 		await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automation-task-details.png') });
-		await details.locator('.ash-automation-detail-history button').press('Enter');
+		const row = details.locator('.ash-automation-detail-history button');
+		await expect(row).toHaveAccessibleName(/需要输入$/);
+		await expect(row).not.toContainText('版本');
+		await expectStaticDot('orange');
+		await row.press('Enter');
 		await expect(trail.getByRole('button', { name: '更多操作' })).toHaveCount(0);
 		await expect(details.getByRole('heading', { name: 'Scheduled review', exact: true })).toBeFocused();
 		await expect(details).toContainText('Review changes');
 		await expect(details).not.toContainText('Updated instructions');
-		await expect(details.locator('dt', { hasText: '任务版本' }).locator('+ dd')).toHaveText('1');
+		await expect(details).not.toContainText('版本');
 		await expect(details.locator('.ash-automation-result')).toContainText('Added regression coverage');
 		await expect(details.getByRole('list')).toContainText('src/scheduler.test.ts · +24 −0');
 		expect(await page.evaluate(() => window.ashAutomations.opened)).toEqual([]);
@@ -2519,7 +2560,8 @@ suite('automations browser component', () => {
 		await expect(dialog).toHaveCount(0);
 		expect(await page.evaluate(() => window.ashAutomations.saved[0]?.schedule)).toMatchObject({ timezone: 'America/Los_Angeles' });
 		const copy = page.getByRole('article', { name: 'Daily briefing copy' });
-		await expect(copy.getByRole('img', { name: 'Disabled' })).toBeVisible();
+		await expect(copy).toHaveAttribute('aria-description', 'Disabled');
+		await expect(copy.locator('.ash-automation-model')).toHaveText('Review model');
 		const localZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
 		await expect(copy.getByText(localZone === 'America/Los_Angeles' ? 'Weekdays · 09:00' : 'Weekdays · 09:00 (America/Los_Angeles)', { exact: true })).toBeVisible();
 	});

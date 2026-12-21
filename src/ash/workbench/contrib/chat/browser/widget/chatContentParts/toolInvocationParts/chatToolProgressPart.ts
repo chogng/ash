@@ -73,7 +73,7 @@ export class ChatToolProgressSubPart extends BaseChatToolInvocationSubPart<HTMLD
 				running: Lxicon.play,
 				completed: Lxicon.check,
 				failed: Lxicon.error,
-				stopped: Lxicon.stopCircle,
+				stopped: Lxicon.stop,
 			};
 			appendIcon(icons[state], this.statusIcon);
 		}

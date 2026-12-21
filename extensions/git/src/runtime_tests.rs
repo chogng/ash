@@ -6,6 +6,33 @@ use crate::model::RepositoryDescriptor;
 use crate::model::Status;
 use std::collections::BTreeSet;
 
+#[test]
+fn parent_discovery_never_interrupts_or_switches_sessions() {
+    use super::ParentRepositoryAction;
+    use super::parent_repository_action;
+
+    let session = serde_json::json!({"isSessionsWindow": true});
+    for policy in ["prompt", "always", "never"] {
+        assert_eq!(
+            parent_repository_action(&session, policy),
+            ParentRepositoryAction::Ignore
+        );
+    }
+    let ide = serde_json::json!({"isSessionsWindow": false});
+    assert_eq!(
+        parent_repository_action(&ide, "prompt"),
+        ParentRepositoryAction::Notify
+    );
+    assert_eq!(
+        parent_repository_action(&ide, "always"),
+        ParentRepositoryAction::Open
+    );
+    assert_eq!(
+        parent_repository_action(&ide, "never"),
+        ParentRepositoryAction::Ignore
+    );
+}
+
 fn status(stream: &str, revision: u64) -> Status {
     Status {
         repository_id: "repo".into(),

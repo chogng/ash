@@ -112,7 +112,7 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 function explain(error: unknown): never {
 	if (error instanceof AppServerRemoteError) {
 		switch (error.errorName) {
-			case 'AutomationConflict': throw new Error(localize('automations.remoteConflict', 'This task changed in another window. Select it again to load the latest version.'));
+			case 'AutomationConflict': throw new Error(localize('automations.remoteConflict', 'This task changed in another window. Select it again to reload it.'));
 			case 'AutomationBusy': throw new Error(localize('automations.remoteBusy', 'This task still has an unfinished run. Stop it or wait for it to finish.'));
 			case 'AutomationNotFound': throw new Error(localize('automations.remoteNotFound', 'This task no longer exists. Refresh the list.'));
 			case 'AutomationUnavailable': throw new Error(localize('automations.remoteUnavailable', 'The execution host does not support tasks.'));

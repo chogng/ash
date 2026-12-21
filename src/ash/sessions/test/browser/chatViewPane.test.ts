@@ -1635,7 +1635,7 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions compact composer sends with
 		fixture.input.render({ ...fixture.model.inputState, canInterrupt: true });
 		const stop = form.querySelector<HTMLButtonElement>('[data-action-id="ash.chat.input.interrupt"] button')!;
 		assert.equal(stop.getAttribute('aria-label'), locale === 'en' ? 'Stop task' : '停止任务');
-		assert.ok(stop.querySelector('.ash-icon-stop-circle'));
+		assert.ok(stop.querySelector('.ash-icon-stop'));
 		assert.equal(form.querySelector('[data-action-id="workbench.action.chat.toggleSpeechToText"]'), null);
 		assert.equal(form.querySelector(sendButton), null);
 		stop.click();

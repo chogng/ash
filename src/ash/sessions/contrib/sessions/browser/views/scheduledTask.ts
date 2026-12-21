@@ -45,7 +45,7 @@ export function scheduledTaskMenu(plan: IAutomationDescriptor, automations: IAut
 	}
 	const toggle: IAction = {
 		id: 'scheduled.toggle', label: plan.enabled ? localize('automations.disable', 'Disable') : localize('automations.enable', 'Enable'),
-		tooltip: '', enabled: canUpdate, icon: plan.enabled ? Lxicon.prohibit : Lxicon.clockface,
+		tooltip: '', enabled: canUpdate, icon: plan.enabled ? Lxicon.clockPause : Lxicon.clockface,
 		run: () => {
 			if (automations.canUpdateAutomation(id)) options.perform(id, () => automations.updateAutomation(id, { enabled: !plan.enabled }));
 		},

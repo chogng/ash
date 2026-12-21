@@ -332,6 +332,54 @@ impl Api {
         }
         result
     }
+    pub fn offer_parent_repository(&self, parent: &str) -> Result<(), ExtensionError> {
+        let choice = self.background.show_message_with_actions(
+            external_ext_sdk::client::MessageSeverity::Information,
+            self.text("git.parentRepositoryPrompt", &[parent]),
+            vec![
+                self.text("git.openParentRepository", &[]),
+                self.text("git.openRepositoryInParentFolders.option.0", &[]),
+                self.text("git.openRepositoryInParentFolders.option.1", &[]),
+            ],
+        )?;
+        let preference = match choice {
+            Some(0) => None,
+            Some(1) => Some("always"),
+            Some(2) => Some("never"),
+            _ => return Ok(()),
+        };
+        let Some(runtime) = self.interaction.get().and_then(std::sync::Weak::upgrade) else {
+            return Ok(());
+        };
+        {
+            let mut state = runtime.lock();
+            if !state.repositories.values().any(|repo| {
+                repo.descriptor.parent_path.as_deref() == Some(parent)
+                    && repo.configuration.boolean("enabled", true)
+                    && repo
+                        .configuration
+                        .text("openRepositoryInParentFolders", "prompt")
+                        == "prompt"
+            }) {
+                return Ok(());
+            }
+            // The settings change may trigger discovery before openWorkspace completes.
+            if preference == Some("always") {
+                state.parent_prompts.insert(format!("{parent}:always"));
+            }
+        }
+        if let Some(policy) = preference {
+            self.background.update_configuration(
+                "git.openRepositoryInParentFolders",
+                json!(policy),
+                external_ext_sdk::client::ConfigurationTarget::User,
+            )?;
+        }
+        if preference != Some("never") {
+            self.editor(json!({"method":"openWorkspace","path":parent}), None)?;
+        }
+        Ok(())
+    }
     pub fn warning(
         &self,
         key: &str,

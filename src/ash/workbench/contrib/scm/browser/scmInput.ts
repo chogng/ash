@@ -182,7 +182,7 @@ export class SCMInputWidget extends Disposable {
 		this.actionButton.label = running
 			? localize('scm.input.stop', 'Stop generating commit message')
 			: action?.label ?? localize('scm.input.generate', 'Generate commit message');
-		this.actionButton.icon = running ? Lxicon.stopCircle : Lxicon.sparkle;
+		this.actionButton.icon = running ? Lxicon.stop : Lxicon.sparkle;
 		this.actionButton.enabled = running ? !this.runningAction!.token.isCancellationRequested
 			: !!action?.enabled && !!provider && this.boundInput?.enabled === true && !provider.isBusy && provider.groups.some(group => group.resources.length > 0);
 		this.actionButton.setTitle(running ? this.actionButton.label

@@ -169,6 +169,23 @@ impl Extension for GitExtension {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ParentRepositoryAction {
+    Ignore,
+    Notify,
+    Open,
+}
+
+fn parent_repository_action(host: &Value, policy: &str) -> ParentRepositoryAction {
+    if host["isSessionsWindow"] == true || policy == "never" {
+        ParentRepositoryAction::Ignore
+    } else if policy == "always" {
+        ParentRepositoryAction::Open
+    } else {
+        ParentRepositoryAction::Notify
+    }
+}
+
 fn editor_resources_need_discovery(state: &State, resources: &[Value]) -> bool {
     resources
         .iter()
@@ -639,6 +656,7 @@ impl GitRuntime {
             }
             result.repositories
         };
+        let mut parents = BTreeMap::new();
         let mut repositories = Vec::new();
         for descriptor in descriptors.iter().cloned() {
             let folder = folders
@@ -710,22 +728,14 @@ impl GitRuntime {
             if repository.catalog.is_none() {
                 repository.catalog = Some(self.api.catalog(&repository, token)?);
             }
-            if let Some(parent) = repository.descriptor.parent_path.as_deref() {
+            if let Some(parent) = &repository.descriptor.parent_path
+                && repository.configuration.boolean("enabled", true)
+            {
                 let policy = repository
                     .configuration
                     .text("openRepositoryInParentFolders", "prompt");
-                if policy != "never"
-                    && repository.configuration.boolean("enabled", true)
-                    && self
-                        .lock()
-                        .parent_prompts
-                        .insert(format!("{}:{policy}", repository.descriptor.id))
-                {
-                    let open=policy=="always" || self.api.editor(json!({"method":"confirm","message":self.api.text("git.parentRepositoryPrompt",&[parent]),"primaryButton":self.api.text("git.openParentRepository",&[])}),token)?["confirmed"]==true;
-                    if open {
-                        self.api
-                            .editor(json!({"method":"openWorkspace","path":parent}), token)?;
-                    }
+                if policy != "never" {
+                    parents.insert(parent.clone(), policy.to_owned());
                 }
             }
             repositories.push(repository);
@@ -808,6 +818,41 @@ impl GitRuntime {
         if changed {
             self.publish()?;
         }
+        for (parent, policy) in parents {
+            if !self
+                .lock()
+                .parent_prompts
+                .insert(format!("{parent}:{policy}"))
+            {
+                continue;
+            }
+            let host = self.api.editor(json!({"method": "hostFacts"}), token)?;
+            match parent_repository_action(&host, &policy) {
+                ParentRepositoryAction::Ignore => {}
+                ParentRepositoryAction::Open => {
+                    self.api
+                        .editor(json!({"method":"openWorkspace","path":parent}), token)?;
+                }
+                ParentRepositoryAction::Notify => self.notify_parent_repository(parent)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn notify_parent_repository(&self, parent: String) -> Result<(), ExtensionError> {
+        // A pending choice must not hold the discovery lock or delay SCM startup.
+        let api = self.api.clone();
+        std::thread::Builder::new()
+            .name("git-parent-repository".into())
+            .spawn(move || {
+                if let Err(error) = api.offer_parent_repository(&parent) {
+                    let _ = api.background.show_message(
+                        external_ext_sdk::client::MessageSeverity::Error,
+                        error.message,
+                    );
+                }
+            })
+            .map_err(|_| invalid("Git notification worker could not start"))?;
         Ok(())
     }
     fn scm(

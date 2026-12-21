@@ -113,7 +113,7 @@ export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 	}
 }
 
-type ChatInputToolbarPresentation = 'attach' | 'mode' | 'model' | 'mic' | 'dictation-cancel' | 'dictation-finish' | 'voice' | 'voice-session' | 'send' | 'interrupt';
+type ChatInputToolbarPresentation = 'attach' | 'mode' | 'model' | 'dictation-cancel' | 'dictation-finish' | 'voice' | 'voice-session' | 'send' | 'interrupt';
 
 // The toolbar uses this identity to retain keyboard focus across Start, Cancel and Stop.
 export const CHAT_INPUT_VOICE_ACTION_ID = 'ash.chat.input.voice';

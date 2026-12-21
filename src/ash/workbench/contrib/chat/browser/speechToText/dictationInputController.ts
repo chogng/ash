@@ -68,7 +68,7 @@ export class DictationInput extends Disposable {
 					: preparation
 			: active || this.isAvailable ? label : localize('chat.input.dictationUnavailable', 'Dictation is unavailable');
 		return new DictationInputAction({
-			id: ToggleChatSpeechToTextAction.ID, title: label, icon: active ? Lxicon.stopCircle : Lxicon.mic,
+			id: ToggleChatSpeechToTextAction.ID, title: label, icon: active ? Lxicon.stop : Lxicon.mic,
 			tooltip,
 			precondition: this.isAvailable && (!this.service.isBusy || active) && (!this.isStarting || preparation !== undefined) && this.service.state !== ChatSpeechToTextState.Transcribing ? ContextKeyExpr.true() : ContextKeyExpr.false(),
 			toggled: active && this.service.state === ChatSpeechToTextState.Recording ? ContextKeyExpr.true() : ContextKeyExpr.false(),

@@ -5,8 +5,7 @@
 	min-width: 0;
 	line-height: 1.5;
 }
-.ash-sessions-window .ash-automation-plans-section,
-.ash-sessions-window .ash-automation-history-section {
+.ash-sessions-window .ash-automation-plans-section {
 	display: flex;
 	flex-direction: column;
 	gap: var(--ash-spacing-size160);
@@ -151,8 +150,7 @@
 	align-items: center;
 	gap: var(--ash-spacing-size80);
 }
-.ash-sessions-window .ash-automation-card h3,
-.ash-sessions-window .ash-automation-run h3 {
+.ash-sessions-window .ash-automation-card h3 {
 	flex: 1;
 	min-width: 0;
 	margin: 0;
@@ -202,35 +200,6 @@
 	font-size: var(--ash-fontSize-body2);
 	color: var(--ash-description-foreground);
 }
-.ash-sessions-window .ash-automation-plan-status {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--ash-spacing-size40);
-}
-.ash-sessions-window
-	.ash-automation-plan-status[data-status="running"]
-	> .ash-icon,
-.ash-sessions-window
-	.ash-automation-run[data-status="running"]
-	.ash-automation-run-status
-	> .ash-icon {
-	color: var(--ash-charts-yellow);
-}
-.ash-sessions-window
-	.ash-automation-plan-status[data-status="completed"]
-	> .ash-icon,
-.ash-sessions-window
-	.ash-automation-run[data-status="completed"]
-	.ash-automation-run-status
-	> .ash-icon {
-	color: var(--ash-success-foreground);
-}
-.ash-sessions-window .ash-automation-plan-status[data-status="failed"],
-.ash-sessions-window
-	.ash-automation-run[data-status="failed"]
-	.ash-automation-run-status {
-	color: var(--ash-error-foreground);
-}
 .ash-sessions-window .ash-automation-overview .ash-automation-prompt {
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
@@ -239,13 +208,8 @@
 	overflow-wrap: anywhere;
 	color: var(--ash-description-foreground);
 }
-.ash-sessions-window .ash-automation-card .ash-automation-directory {
-	margin-top: auto;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
 .ash-sessions-window .ash-automation-metadata {
+	margin-top: auto;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -256,10 +220,12 @@
 .ash-sessions-window .ash-automation-template .ash-automation-schedule {
 	margin-top: auto;
 }
-.ash-sessions-window .ash-automation-directory,
+.ash-sessions-window .ash-automation-model {
+	margin-inline-start: auto;
+	text-align: end;
+}
 .ash-sessions-window .ash-automation-metadata,
-.ash-sessions-window .ash-automation-schedule,
-.ash-sessions-window .ash-automation-run-metadata {
+.ash-sessions-window .ash-automation-schedule {
 	color: var(--ash-description-foreground);
 	font-size: calc(var(--ash-fontSize-body1) - 1px);
 	overflow-wrap: anywhere;
@@ -276,45 +242,59 @@
 	margin-block: calc(-1 * var(--ash-spacing-size40));
 	margin-inline-end: calc(-1 * var(--ash-spacing-size40));
 }
-.ash-sessions-window .ash-automation-history {
-	display: flex;
-	flex-direction: column;
-	gap: 0;
-}
 .ash-sessions-window .ash-automation-run {
 	display: flex;
 	align-items: center;
-	flex-wrap: wrap;
-	gap: var(--ash-spacing-size160);
-	min-width: 0;
-	padding-block: var(--ash-spacing-size160);
-	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
+	gap: var(--ash-spacing-size80);
+	min-height: var(--ash-spacing-size400);
+	margin-inline: calc(-1 * var(--ash-spacing-size80));
+	padding: 0 var(--ash-spacing-size80);
+	border: none;
+	border-radius: var(--ash-cornerRadius-medium);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: default;
 }
-.ash-sessions-window .ash-automation-run-content {
-	flex: 1 1 240px;
-	min-width: 0;
+.ash-sessions-window .ash-automation-run:is(:hover, :focus-visible) {
+	background: var(--ash-list-hoverBackground);
 }
-.ash-sessions-window .ash-automation-run-header,
-.ash-sessions-window .ash-automation-run-metadata {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: var(--ash-spacing-size40) var(--ash-spacing-size120);
-}
-.ash-sessions-window .ash-automation-run-header h3 {
-	flex: initial;
+.ash-sessions-window .ash-automation-run time {
+	margin-inline-end: auto;
+	font-variant-numeric: tabular-nums;
 }
 .ash-sessions-window .ash-automation-run-status {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--ash-spacing-size40);
-	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-body2);
+	flex: none;
+	width: var(--ash-spacing-size80);
+	height: var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-description-foreground);
 }
-.ash-sessions-window
-	.ash-automation-run[data-status="needsInput"]
-	.ash-automation-run-status {
-	color: var(--ash-warning-foreground);
+.ash-sessions-window .ash-automation-run[data-status="stopped"] .ash-automation-run-status {
+	display: none;
+}
+.ash-sessions-window .ash-automation-run[data-status="completed"] .ash-automation-run-status {
+	background: var(--ash-charts-blue);
+}
+.ash-sessions-window .ash-automation-run[data-status="failed"] .ash-automation-run-status {
+	background: var(--ash-charts-red);
+}
+.ash-sessions-window .ash-automation-run[data-status="needsInput"] .ash-automation-run-status {
+	background: var(--ash-charts-orange);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.ash-sessions-window .ash-automation-run[data-status="running"] .ash-automation-run-status:not(.ash-reduce-motion *) {
+		animation: ash-automation-breathe 1.8s ease-in-out infinite;
+	}
+}
+@keyframes ash-automation-breathe {
+	0%, 100% {
+		background-color: #606060;
+	}
+	50% {
+		background-color: #b8b8b8;
+	}
 }
 
 .ash-sessions-window .ash-automation-run,
@@ -370,10 +350,6 @@
 	border-block-end: none;
 	padding-block-end: 0;
 	margin-block-start: var(--ash-spacing-size80);
-}
-.ash-sessions-window .ash-automation-detail-history > .ash-button {
-	max-width: 100%;
-	text-align: start;
 }
 @container (max-width: 600px) {
 	.ash-sessions-window .ash-automation-plan-body {
@@ -435,8 +411,6 @@
 .ash-sessions-window .ash-automation-detail-history {
 	display: flex;
 	flex-direction: column;
-	gap: var(--ash-spacing-size80);
-	align-items: flex-start;
 }
 .ash-sessions-window .ash-automation-attention {
 	display: flex;
@@ -450,13 +424,6 @@
 		var(--ash-warning-foreground);
 	border-radius: var(--ash-cornerRadius-large);
 }
-.ash-sessions-window .ash-automation-attention .ash-button,
-.ash-sessions-window .ash-automation-detail-history .ash-button {
+.ash-sessions-window .ash-automation-attention .ash-button {
 	max-width: 100%;
-}
-.ash-sessions-window .ash-automation-run h3 .ash-button {
-	max-width: 100%;
-	justify-content: flex-start;
-	padding-inline: 0;
-	font-weight: var(--ash-fontWeight-semiBold);
 }

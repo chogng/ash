@@ -461,7 +461,7 @@ for (const language of ['en', 'zh-CN']) test(`SCM commit message action handles 
 		const stop = input.getByRole('button', { name: stopLabel, exact: true });
 		await expect(stop).toBeEnabled();
 		await expect(stop).toBeFocused();
-		await expect(stop.locator('[data-ash-icon-id="stop-circle"]')).toHaveCount(1);
+		await expect(stop.locator('[data-ash-icon-id="stop"]')).toHaveCount(1);
 		await expect(input).toHaveAttribute('aria-busy', 'true');
 		await page.evaluate(() => window.gitScmPaneIntegration.setClean(false));
 		await expect(stop).toBeEnabled();

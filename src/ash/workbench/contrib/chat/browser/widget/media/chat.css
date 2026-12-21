@@ -517,7 +517,8 @@
 }
 
 .ash-chat-input-toolbars .ash-chat-input-send-action,
-.ash-chat-input-interrupt-action {
+:where(.ash-chat-input-toolbars:not(.ash-chat-input-inline-toolbar))
+	.ash-chat-input-interrupt-action {
 	width: var(--ash-toolbar-actionSize);
 	min-width: var(--ash-toolbar-actionSize);
 	padding: 4px;
@@ -527,6 +528,7 @@
 }
 
 .ash-chat-input-toolbars .ash-chat-input-send-action,
+.ash-chat-input-inline-toolbar .ash-chat-input-interrupt-action,
 .ash-chat-input-toolbars .ash-chat-input-voice-action {
 	border-radius: var(--ash-cornerRadius-large);
 }
@@ -538,7 +540,8 @@
 }
 
 .ash-chat-input-toolbars .ash-chat-input-send-action:not(:disabled):hover,
-.ash-chat-input-interrupt-action:hover {
+:where(.ash-chat-input-toolbars:not(.ash-chat-input-inline-toolbar))
+	.ash-chat-input-interrupt-action:hover {
 	background: var(--ash-button-primaryHoverBackground);
 }
 

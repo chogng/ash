@@ -378,7 +378,6 @@
     "square": "E0F0",
     "star": "E0F2",
     "star-filled": "E0F1",
-    "stop-circle": "E0F3",
     "straw": "E0F4",
     "strikethrough": "E18F",
     "summary": "E0F5",
@@ -446,7 +445,9 @@
     "moon": "E1BF",
     "sun": "E1C0",
     "agent-window": "E1C1",
-    "ide-window": "E1C2"
+    "ide-window": "E1C2",
+    "stop": "E1C3",
+    "clock-pause": "E1C4"
   },
   "sources": {
     "16": {
@@ -637,7 +638,7 @@
       "split-horizontal": "97244e8bea92fb18ea9fe75ebb8460a8c7764471f9930e3c6c0120ec5e67f11e",
       "split-vertical": "e99eae384ee7923a23cd043ff6cf7e29798b45c781bb53fa5336110f735090ad",
       "square": "5e9410ae4700fb601940d4bffb1c42827112671c5d5af199963db04dd72c63c1",
-      "stop-circle": "50acf6ee3eb84f5e4a52e42f10f2eccd1581ad49a96a7eeb3bd26ec2962d5199",
+      "stop": "b2968ad26b3efc3c9b155aa112379aefc30d65f5e85b25fd755f949b70b46c7c",
       "swarm": "abb75a5a0083e45e493a61ea1056b411b4b32380551b3e4966334666ec480401",
       "symbol-color": "d0ab4e2b000d80dfd68e1f81579dbd24c8c32daafbc5e7780e53b86c57513683",
       "symbol-method": "4fbca508c88670a1b6be27b0d68deae2e79c1f5faf05403cd8bce4417e7a6a1b",
@@ -718,6 +719,7 @@
       "circle": "78c9e1e8fe6dfe17dad75e33c77790c71360f1aab081649a9daf514f391815ae",
       "claude": "c441e7a5bcd43dc3305884fb427e57075a214e57f5fe7617a6ab8981c037dd20",
       "clear-all": "a0768ca9606afc7b0ef8a2c1a171ed27b189e624af6c3381bd8466fe19ec3f1a",
+      "clock-pause": "63e569259e6a102c4161a0010810740f765fc19a2d38834ee339d51c1549c930",
       "clockface": "8d29928540ec02829d9a36541609cd6dda6d7b5ac4d223116f762288b266eed3",
       "close": "1558e5cce2362f85ea7dd7cdb4ce583b55f1a690589a24fd043dd7dac493fe37",
       "cloud": "bcb5bad95e1f5c039d0dd2d5ace9689048cec2d68d8f7b28131417e8d01bc520",
@@ -868,7 +870,7 @@
       "pin": "f219d20f041ce80e2b2ec1a2c228d6c07ca219d271200b6c7f5fa91eb10a9519",
       "pinned": "127149834d643d4a8e39101c16e2b1404249181e07c785e6ae026b2abd011422",
       "plan": "f0706a62a9246d481c9ac276047ab8c6c606db8350eb52f5f9c7bfad4d5517e8",
-      "play": "cd85b1aac093e13e79502d2a80c3f470d741c35414981433d68f44f3c78675cb",
+      "play": "c9293c08636d0e0836eef9889899d10e081796b49842f6401716467b5b045be7",
       "plug": "2b815ddb5468eaea6eb90115cf0f04ec2f7c6b50e124893765b198e59bdaf5cb",
       "plugins": "4936979ed52d418052a36c0b156243f12fd6ffdeed360672cde5c4dc2d58453b",
       "preview": "6a2ec405ba81f4034ff742420ed321880f87e977bad1f4e63efe8535a2e11190",
@@ -911,7 +913,7 @@
       "split-horizontal": "9987321bb853d351fd0a69c5474fa3d04932351e60f3a09feab002cc4569fb67",
       "split-vertical": "e534c88516482cfef942f04b582655920031bbcacc53a67ed862f16ccb0b343d",
       "square": "0e3aff25a7be133faea69ba211a897252dce18b371a55630724dc6c212a07d26",
-      "stop-circle": "1d1d1274d4b916e9207d3a1ceb96def0e751fdae280ff2e61203763debb3530b",
+      "stop": "7b12ed3deb7065aed1e6e2cbdc99a0246e5faeab3b9f98b7dcfb7c3caddf3478",
       "strikethrough": "c3595b756cef54c723083d68f05a55b9e881879128bb8edb4d9cbbf3bbb8e57d",
       "sun": "1967d35b46c78615c42efc43084bf93ae3b8c3840357f9bbb9ff69d9a636492b",
       "swarm": "48bb6dddb50ff71c9e787b053d3e22151d9f6bd94e39655245527c0acc7f6e9f",

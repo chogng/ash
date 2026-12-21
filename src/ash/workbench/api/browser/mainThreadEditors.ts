@@ -1,5 +1,5 @@
 import { IContextKeyService, ContextKeyExpr } from '../../../platform/contextkey/common/contextkey.js';
-import { OpenFolderWorkspaceSupportContext, BrowserLocalFolderSupportContext } from '../../common/contextkeys.js';
+import { OpenFolderWorkspaceSupportContext, BrowserLocalFolderSupportContext, IsSessionsWindowContext } from '../../common/contextkeys.js';
 import { TextModelChangeReason } from '../../../editor/common/core/textChange.js';
 import { IModelService } from '../../../editor/common/services/model.js';
 import type { ITextModel } from '../../../editor/common/model.js';
@@ -146,7 +146,8 @@ export class MainThreadEditors extends Disposable {
 			case 'openEditorResources': return [...new Set(this.part.groups.flatMap(group => group.inputs.map(input => input.resource.toString())))].slice(0, 4096);
 			case 'hostFacts': {
 				const canOpenWorkspace = this.contexts.contextMatchesRules(ContextKeyExpr.or(OpenFolderWorkspaceSupportContext.isEqualTo(true), BrowserLocalFolderSupportContext.isEqualTo(true)));
-				return { canClone: canOpenWorkspace, canOpenWorkspace };
+				const isSessionsWindow = this.contexts.getValue(IsSessionsWindowContext.key) === true;
+				return { canClone: canOpenWorkspace, canOpenWorkspace, isSessionsWindow };
 			}
 			case 'input': {
 				using cancellation = new CancellationTokenSource();

@@ -208,7 +208,7 @@ suite('Tool activity and input/output presentation', () => {
 					[[call], 'running', 'Running', '执行中', 'play', [started]],
 					[[call, output], 'running', 'Running', '执行中', 'play'],
 					[[call, output], 'waitingForApproval', 'Awaiting approval', '等待批准', 'lock', [approval]],
-					[[call, output, stopped], 'stopped', 'No result', '无结果', 'stop-circle'],
+					[[call, output, stopped], 'stopped', 'No result', '无结果', 'stop'],
 					[[call, output, stopped, result], 'completed', 'Completed', '已完成', 'check'],
 					[[call, output, stopped, { ...result, item: { ...result.item, isError: true } }], 'failed', 'Failed', '失败', 'error'],
 				];

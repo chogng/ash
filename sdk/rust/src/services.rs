@@ -58,6 +58,7 @@ impl Services {
         }
     }
     pub(crate) fn call_operation(&self, operation: ExtensionClientOperation) -> Reply {
+        let interactive = matches!(&operation, ExtensionClientOperation::ShowMessage { items, .. } if !items.is_empty());
         let context = self.context.ok_or_else(unavailable)?;
         let (sender, receiver) = mpsc::sync_channel(1);
         let (call_id, written) = {
@@ -81,9 +82,15 @@ impl Services {
             (id, written)
         };
         let outcome = written.and_then(|_| {
-            receiver
-                .recv_timeout(Duration::from_secs(30))
-                .map_err(|_| unavailable())?
+            if interactive {
+                // A user choice can outlive the service timeout. Closing the activation
+                // drops all pending senders and releases the waiting worker.
+                receiver.recv().map_err(|_| unavailable())?
+            } else {
+                receiver
+                    .recv_timeout(Duration::from_secs(30))
+                    .map_err(|_| unavailable())?
+            }
         });
         self.state
             .lock()

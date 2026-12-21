@@ -10,6 +10,8 @@ import { URI } from '../../../../base/common/uri.js';
 import { MarkerSeverity } from '../../../../platform/markers/common/markers.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../nls.js';
 import { MainThreadEditors } from '../../browser/mainThreadEditors.js';
+import { ContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { createBinaryDiffEditorInput, createDiffEditorInput } from '../../../common/editor/diffEditorInput.js';
 import type { ExtensionHostFleetSnapshot } from '../../../../platform/extensions/common/extensionHostApi.js';
 import type { IActionPromptOptions, IActionPromptResult, IOpenDialogOptions } from '../../../../platform/dialogs/common/dialogs.js';
@@ -33,16 +35,26 @@ function bridge(
 	},
 	part: unknown = { groups: [] },
 	editors: unknown = {},
+	contexts?: ContextKeyService,
 ): MainThreadEditors {
 	// Only client-owned services used by these boundary scenarios are supplied.
 	const services = [
-		editors, part, {}, { confirm, prompt }, folderPicker ?? {}, {}, {},
+		editors, part, {}, { confirm, prompt }, folderPicker ?? {}, {}, contexts,
 		{ getAll: () => copies, get dirtyWorkingCopies() { return copies.filter(copy => copy.isDirty); }, get: (resource: URI) => copies.filter(copy => copy.resource.toString() === resource.toString()) },
 		{ invokeFunction: (callback: (accessor: { get(): unknown; }) => unknown) => callback({ get: () => ({ read: () => markers }) }) },
 		{}, {}, codeEditors, {}, models, folderPicker ?? {}, { getEncodingSupport: () => ({ getEncoding: () => 'windows1252' }) },
 	] as unknown as ConstructorParameters<typeof MainThreadEditors>;
 	return new MainThreadEditors(...services);
 }
+
+test('host facts identify the sessions window for background repository discovery', async () => {
+	using contexts = new ContextKeyService();
+	using api = bridge([], async () => assert.fail(), [], {}, undefined, undefined, undefined, undefined, {}, contexts);
+	const facts = () => api.handle({ method: 'hostFacts' }, new AbortController().signal);
+	assert.equal((await facts() as Record<string, unknown>).isSessionsWindow, false);
+	IsSessionsWindowContext.bindTo(contexts).set(true);
+	assert.equal((await facts() as Record<string, unknown>).isSessionsWindow, true);
+});
 
 test('comparison reveal activates the existing snapshot or live input without supplying new contents', async () => {
 	for (const binary of [false, true]) {
