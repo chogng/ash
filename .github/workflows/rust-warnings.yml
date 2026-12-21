@@ -62,7 +62,20 @@ jobs:
             python: python
 
     steps:
+      - &ash-source
+        name: Get the verified Ash source archive
+        id: source
+        if: runner.environment == 'self-hosted'
+        continue-on-error: true
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -I C:/ci/ash-source.py
+          else
+            python3 -I /usr/local/bin/ash-source.py
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
         with:
           persist-credentials: false
 
@@ -175,7 +188,9 @@ jobs:
       'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
+      - *ash-source
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
         with:
           persist-credentials: false
 
