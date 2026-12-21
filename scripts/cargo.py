@@ -360,7 +360,9 @@ def main(arguments: list[str] | None = None) -> int:
         executable = resolve_tgrep(
             TARGETS[target],
             REPOSITORY_ROOT / "third_party/tgrep/runtime-lock.json",
-            REPOSITORY_ROOT / "third_party/.cache/tgrep",
+            environment.get(
+                "ASH_TGREP_CACHE_ROOT", REPOSITORY_ROOT / "third_party/.cache/tgrep"
+            ),
         )
         environment["ASH_TGREP_PATH"] = str(executable.executable)
     with leased_cache(

@@ -52,6 +52,10 @@ class CodeModeHostTests(unittest.TestCase):
         environment.assert_not_called()
 
     def setUp(self) -> None:
+        # These command tests exercise helper selection without fetching PDFium.
+        pdfium = patch("build.lib.cargo_inputs.prepare_pdfium", return_value=None)
+        pdfium.start()
+        self.addCleanup(pdfium.stop)
         ripgrep = patch("build.lib.ripgrep.resolve_ripgrep")
         self.ripgrep = ripgrep.start()
         self.ripgrep.return_value.executable = Path("/runtime/rg")
@@ -72,6 +76,22 @@ class CodeModeHostTests(unittest.TestCase):
         )
         target.start()
         self.addCleanup(target.stop)
+
+    @patch.dict(
+        "scripts.cargo.os.environ", {"ASH_TGREP_CACHE_ROOT": "/pool/tgrep"}, clear=True
+    )
+    @patch("scripts.cargo.cargo_command_packages", return_value={"ash-tgrep"})
+    @patch("build.lib.tgrep.resolve_tgrep")
+    @patch("scripts.cargo.subprocess.run")
+    def test_runner_cache_still_resolves_the_locked_tgrep(self, run, resolve, packages):
+        run.return_value = subprocess.CompletedProcess([], 0)
+        resolve.return_value.executable = Path("/pool/tgrep/verified/tgrep")
+        self.assertEqual(main(["test", "-p", "ash-tgrep", "--lib"]), 0)
+        self.assertEqual(resolve.call_args.args[2], "/pool/tgrep")
+        self.assertEqual(
+            run.call_args.kwargs["env"]["ASH_TGREP_PATH"],
+            str(resolve.return_value.executable),
+        )
 
     @patch.dict(
         "scripts.cargo.os.environ", {"ASH_TGREP_PATH": "/runtime/tgrep"}, clear=True
@@ -346,10 +366,9 @@ class CodeModeHostTests(unittest.TestCase):
     @patch("scripts.cargo.subprocess.run")
     @patch("scripts.cargo.prepare_test_executable", return_value="/runtime/watch_probe")
     @patch("build.lib.cargo_inputs.resolve_v8_cargo_env", return_value={})
-    @patch("build.lib.cargo_inputs.prepare_pdfium", return_value=None)
     @patch("scripts.cargo.cargo_command_packages")
     def test_real_tui_embedded_server_gets_only_the_macos_watcher_host(
-        self, packages, _pdfium, resolve_v8, prepare, run, target
+        self, packages, resolve_v8, prepare, run, target
     ) -> None:
         packages.return_value = {
             "ash-cli",
