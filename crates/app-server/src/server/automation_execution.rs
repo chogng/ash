@@ -117,7 +117,7 @@ impl AppServer {
         Ok(())
     }
 
-    fn link_scheduled_chat(
+    fn link_scheduled_session(
         &self,
         project_id: &ash_protocol::ProjectId,
         session_id: &SessionId,
@@ -216,7 +216,7 @@ impl AppServer {
                             agent: None,
                             command_id: session_command.clone(),
                             title: run.definition.title.clone(),
-                            execution_target: (!chat).then(|| {
+                            execution_target: (!run.definition.directory.is_empty()).then(|| {
                                 ash_protocol::SessionExecutionTarget::Local {
                                     root: run.definition.directory.clone().into(),
                                 }
@@ -326,7 +326,7 @@ impl AppServer {
                     ))?;
                 }
                 if let Some(project_id) = &run.definition.project_id {
-                    self.link_scheduled_chat(project_id, &snapshot.session_id, &run.id)
+                    self.link_scheduled_session(project_id, &snapshot.session_id, &run.id)
                         .map_err(|message| core_error(CoreError::Execution(message)))?;
                 }
                 let precondition = artifact_admission(&run.definition).map_err(core_error)?;

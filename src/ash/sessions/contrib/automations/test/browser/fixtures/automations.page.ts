@@ -355,7 +355,7 @@ services.registerInstance(ILanguageModelsService, {
 services.registerInstance(INativeChatModelPreferencesService, resources.add(services.createInstance(NativeChatModelPreferencesService)));
 services.registerInstance(IProjectService, {
 	onDidChange: Event.None,
-	list: async () => [{ id: 'brief', name: 'Briefings', archived: false }, { id: 'old', name: 'Archived project', archived: true }],
+	list: async () => [{ id: 'brief', name: 'Briefings', archived: false, folders: [URI.file('/other'), URI.file('/project')], primaryFolder: URI.file('/project') }, { id: 'old', name: 'Archived project', archived: true }],
 } as unknown as IProjectService);
 services.registerInstance(IProjectsViewService, resources.add(services.createInstance(ProjectsViewService)));
 services.registerInstance(IAgentHostConnectionsService, resources.add(services.createInstance(AgentHostConnectionsService)));

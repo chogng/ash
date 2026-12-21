@@ -1,3 +1,5 @@
+import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import { getActiveElement } from '../../../../../base/browser/dom.js';
 import { DisposableStore, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { getNLSLanguage, localize } from '../../../../../nls.js';
@@ -38,24 +40,25 @@ export function registerAutomationsAccessibility(): IDisposable {
 		when: type === AccessibleViewType.Help ? ContextKeyExpr.or(ContextKeyExpr.has('sessionsAutomationsFocused'), ContextKeyExpr.has('sessionsAutomationDialogFocused')) : ContextKeyExpr.has('sessionsAutomationsFocused'),
 		getProvider: accessor => {
 			const automations = accessor.get(IAutomationService);
+			const chat = accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) === 'chat';
 			const container = accessor.get(ILayoutService).activeContainer;
 			const chatWidgets = type === AccessibleViewType.View ? accessor.get(IChatWidgetService) : undefined;
 			const providerScopes = type === AccessibleViewType.View ? accessor.get(ISessionProviderScopeService) : undefined;
 			const focused = getActiveElement(container.ownerDocument) as HTMLElement | undefined;
 			return new AccessibleContentProvider(AccessibleViewProviderId.Automations, { type }, () => type === AccessibleViewType.Help
-				? localize('scheduled.help', 'Yours lists Chat and Code tasks. Open a task card to see its run history. Search by title, description, instructions, project, or directory. Filter scheduled tasks by status. Use Templates or New task to create a task in the current mode. Tab and Shift+Tab move between controls. More Actions on a task card offers Enable, Disable, Edit, Duplicate, and Delete. Edit includes an optional description. In task details, the breadcrumb menu offers Rename and Delete. Enter saves a new title and Escape cancels. Disable prevents future scheduled runs. Stop run interrupts the current run. Open a run to review its result or return to its session. Closing the window leaves enabled tasks running on their host. Use <keybinding:editor.action.accessibleView> to read tasks and run history.') + ' ' + localize('automations.hostHelp', 'When plans come from multiple hosts, each card identifies its host. Select Run on before choosing a directory or session. Changing hosts clears the previous directory and session. Only sessions from the selected host are offered.')
+				? localize('scheduled.help', 'Yours lists tasks created in the current mode. Open a task card to see its run history. Search by title, description, instructions, project, or directory. Filter scheduled tasks by status. Use Templates or New task to create a task in the current mode. Tab and Shift+Tab move between controls. More Actions on a task card offers Enable, Disable, Edit, Duplicate, and Delete. Edit includes an optional description. In task details, the breadcrumb menu offers Rename and Delete. Enter saves a new title and Escape cancels. Disable prevents future scheduled runs. Stop run interrupts the current run. Open a run to review its result or return to its session. Closing the window leaves enabled tasks running on their host. Use <keybinding:editor.action.accessibleView> to read tasks and run history.') + ' ' + localize('automations.hostHelp', 'When plans come from multiple hosts, each card identifies its host. Select Run on before choosing a directory or session. Changing hosts clears the previous directory and session. Only sessions from the selected host are offered.')
 				+ '\n' + localize('automations.modelHelp', 'New local tasks use the model preference for new chats or Code sessions. Changing the task model leaves that preference unchanged. Models hidden in chat are also available. Open the model picker and search by name, provider or model ID. Down Arrow moves to the results. Enter selects a model.')
 				: container.querySelector<HTMLElement>('.ash-automation-details:not([hidden]), .ash-automation-overview:not([hidden]) .ash-automation-templates:not([hidden])')?.innerText ?? [
 					getAutomationCatalogueMessage(automations.catalogueState.get()),
 					...(automations.historyState?.get() === 'error' ? [localize('automations.historyRefreshFailed', 'Could not load run history. Showing the last available history.')] : []),
-					...automations.automations.get().filter(plan => matchesScheduledScope(plan.target)).map(plan => {
+					...automations.automations.get().filter(plan => matchesScheduledScope(plan.target, chat)).map(plan => {
 						const state = automationPlanStatusLabel(automationPlanStatus(plan, automations.runs.get()));
 						const text = plan.description ? `${plan.description}\n${plan.prompt}` : plan.prompt;
 						if (plan.target.session.type === 'newChat') return localize('scheduled.planSummary', '{0} · {1} · {2}', plan.name, state, text);
 						const host = automations.availableProviders.get().find(provider => provider.id === plan.target.providerId)?.label ?? localize('automations.hostOffline', 'Host unavailable');
 						return localize('automations.planSummary', '{0} · {1} · {2} · {3}', localize('automations.hostedTitle', '{0} · {1}', plan.name, host), state, plan.target.directory, text);
 					}),
-					...automations.runs.get().filter(run => matchesScheduledScope(run.definition.target)).map(run => {
+					...automations.runs.get().filter(run => matchesScheduledScope(run.definition.target, chat)).map(run => {
 						const widgets = chatWidgets!.getAllWidgets();
 						const scope = widgets.length ? providerScopes!.getScopes().find(scope => scope.providerId === run.providerId) : undefined;
 						const display = automationRunWithLocalProgress(run, widgets, scope);

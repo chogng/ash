@@ -114,6 +114,20 @@ pub struct TerminalService {
     profiles: TerminalProfileCatalog,
 }
 
+impl Drop for TerminalService {
+    fn drop(&mut self) {
+        // The runtime waits for blocking PTY readers and child waiters. Its sweeper
+        // also owns the session map, so releasing our Arc alone cannot stop them.
+        let sessions = self
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for session in sessions.values() {
+            session.process.terminate();
+        }
+    }
+}
+
 impl TerminalService {
     pub fn new(authorization: Authorization) -> Result<Self, TerminalError> {
         validate_authorization(&authorization)?;

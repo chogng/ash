@@ -898,6 +898,9 @@ impl ash_automation::AutomationExecutor for ProfileAppServerRegistry {
         // source directory owns the runtime that restores that checkout after restart.
         let directory = match (&run.definition.session, &run.definition.condition) {
             (ash_protocol::AutomationSession::NewChat, _) => None,
+            (ash_protocol::AutomationSession::New, _) if run.definition.directory.is_empty() => {
+                None
+            }
             (
                 ash_protocol::AutomationSession::Continue { session_id, .. },
                 Some(

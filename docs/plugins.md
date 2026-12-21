@@ -331,7 +331,7 @@ Ash 在启动第三方 stdio 进程前检查安装或激活授权，并在服务
 
 以下设置由 App Server 或执行服务的启动环境提供。修改后需重启对应服务。插件清单和插件进程的 `env` 无法改变宿主策略。
 
-- Windows 默认要求严格隔离。PSEC 无法仅开放指定的代理端口时，受控网络启动失败。管理员部署与当前版本匹配的 Windows 沙箱账户、执行程序和防火墙规则后，可在 App Server 设置 `ASH_MCP_WINDOWS_ACCOUNT=1`，允许使用账户后端及受限范围的 ACL 修改。该后端需要目录遍历授权，使用受限令牌、独立能力 SID 和 Job Object。安装缺失或隔离准备失败时，不会直接启动插件。
+- 64 位 Windows 优先使用 PSEC。缺少 PSEC 时，离线单进程 stdio 服务可使用[非提权 AppContainer 沙箱](sandboxing.md#windows-候选评估)，仅对服务授权目录临时修改 ACL。需要联网的服务默认要求严格隔离。PSEC 无法仅开放指定的代理端口时，受控网络启动失败。管理员部署与当前版本匹配的 Windows 沙箱账户、执行程序和防火墙规则后，可在 App Server 设置 `ASH_MCP_WINDOWS_ACCOUNT=1`，允许使用账户后端及受限范围的 ACL 修改。该后端需要目录遍历授权，使用受限令牌、独立能力 SID 和 Job Object。安装缺失或隔离准备失败时，不会直接启动插件。
 - MCP 默认不限制 CPU、内存、磁盘占用或目录项数。宿主不扫描插件数据目录。通信大小限制、工具调用超时和进程树回收仍然生效。
 - 管理员可同时设置 `ASH_MCP_CPU_PERCENT`（1 至 100）和 `ASH_MCP_MEMORY_BYTES`（正整数），为每个隔离服务进程树设置原生上限。Linux 还需将 `ASH_MCP_CGROUP_ROOT` 指向已委派并启用 CPU 和内存控制器的 cgroup v2 子树。仅设置该目录不会启用配额。Windows 本地服务需显式启用账户后端，由 Job Object 执行上限。配置不完整或后端无法执行上限时，服务启动失败。
 

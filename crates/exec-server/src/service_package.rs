@@ -282,7 +282,10 @@ impl ServicePackages {
         let path = dir
             .resolve_existing(entry)
             .map_err(|_| ExecError::PermissionDenied)?;
-        if path != root.join(entry) || !path.is_file() {
+        if !matches!(dir.strip_canonical_prefix(&root), Ok(suffix) if suffix.as_os_str().is_empty())
+            || path != dir.canonical_path().join(entry)
+            || !path.is_file()
+        {
             return Err(ExecError::PermissionDenied);
         }
         Ok((dir, package))

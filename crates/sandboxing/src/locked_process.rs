@@ -112,6 +112,7 @@ use windows_sys::Win32::System::Threading::WaitForSingleObject;
 use crate::SandboxCommand;
 
 mod app_container;
+pub(crate) mod service;
 
 fn checked(success: i32) -> io::Result<()> {
     if success == 0 {
@@ -172,6 +173,17 @@ fn sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<Vec<u32>> {
     Ok(buffer)
 }
 
+fn private_identity() -> io::Result<String> {
+    let mut nonce = [0u8; 16];
+    getrandom::getrandom(&mut nonce).map_err(|error| io::Error::other(error.to_string()))?;
+    let ids: Vec<u32> = nonce
+        .chunks_exact(4)
+        .map(|part| u32::from_le_bytes(part.try_into().unwrap()))
+        .collect();
+    let identity = format!("S-1-5-21-{}-{}-{}-{}", ids[0], ids[1], ids[2], ids[3]);
+    Ok(identity)
+}
+
 fn tokens(
     app_sid: &str,
 ) -> io::Result<(
@@ -189,13 +201,7 @@ fn tokens(
             &mut current,
         ))?;
         let current = owned(current);
-        let mut nonce = [0u8; 16];
-        getrandom::getrandom(&mut nonce).map_err(|error| io::Error::other(error.to_string()))?;
-        let ids: Vec<u32> = nonce
-            .chunks_exact(4)
-            .map(|part| u32::from_le_bytes(part.try_into().unwrap()))
-            .collect();
-        let identity = format!("S-1-5-21-{}-{}-{}-{}", ids[0], ids[1], ids[2], ids[3]);
+        let identity = private_identity()?;
         let private_sid =
             ash_utils_process::windows_security::sid(&identity).map_err(io::Error::other)?;
         let private_sid_ptr = private_sid.as_ptr();
@@ -454,6 +460,26 @@ pub fn spawn(
     let startup_token = container
         .startup_token(&startup_token)
         .map_err(|error| io::Error::other(format!("AppContainer startup token: {error}")))?;
+    spawn_child(
+        launch,
+        container,
+        lockdown,
+        Some(startup_token),
+        desktop,
+        object_descriptor,
+        &[],
+    )
+}
+
+fn spawn_child(
+    launch: &SandboxCommand,
+    container: app_container::AppContainer,
+    lockdown: OwnedHandle,
+    startup_token: Option<OwnedHandle>,
+    desktop: ash_utils_process::windows_security::Desktop,
+    object_descriptor: ash_utils_process::windows_security::Local,
+    env: &[(String, String)],
+) -> io::Result<crate::ProcessHandle> {
     let capabilities = container.capabilities();
     let child_policy = 1u32;
     let (stdin, child_stdin) = pipe(PipeDirection::Input)?;
@@ -488,17 +514,37 @@ pub fn spawn(
     }
     let local_app_data = std::env::var_os("LOCALAPPDATA")
         .ok_or_else(|| io::Error::other("missing AppContainer profile directory"))?;
-    let environment: Vec<u16> = "LOCALAPPDATA="
-        .encode_utf16()
-        .chain(local_app_data.encode_wide())
-        .chain([0])
-        .chain(
-            "SystemRoot="
-                .encode_utf16()
-                .chain(system_root[..length].iter().copied())
-                .chain([0, 0]),
-        )
-        .collect();
+    let mut vars = std::collections::BTreeMap::new();
+    for (key, value) in env {
+        if key.is_empty()
+            || key.contains(['=', '\0'])
+            || value.contains('\0')
+            || vars
+                .insert(
+                    key.to_uppercase(),
+                    (key.as_str(), value.encode_utf16().collect::<Vec<_>>()),
+                )
+                .is_some()
+        {
+            return Err(io::Error::other("invalid process environment"));
+        }
+    }
+    vars.insert(
+        "LOCALAPPDATA".into(),
+        ("LOCALAPPDATA", local_app_data.encode_wide().collect()),
+    );
+    vars.insert(
+        "SYSTEMROOT".into(),
+        ("SystemRoot", system_root[..length].to_vec()),
+    );
+    let mut environment = Vec::new();
+    for (key, value) in vars.into_values() {
+        environment.extend(key.encode_utf16());
+        environment.push(b'=' as u16);
+        environment.extend(value);
+        environment.push(0);
+    }
+    environment.push(0);
     let mut line = command_line(launch);
     // SAFETY: pointers remain live through creation; only the three specified pipe handles inherit.
     unsafe {
@@ -581,14 +627,15 @@ pub fn spawn(
             closed: false,
         };
         let thread = owned(process.hThread);
-        // The child stays suspended until its job and startup token are installed. Every
-        // worker starts with the locked primary token; only the initial thread can prepare V8.
         checked(AssignProcessToJobObject(
             raw(&child.job),
             raw(&child.process),
         ))?;
-        checked(SetThreadToken(&raw(&thread), raw(&startup_token)))?;
-        prepare_loader(raw(&child.process))?;
+        // Only the trusted JS host receives startup impersonation.
+        if let Some(startup_token) = startup_token {
+            checked(SetThreadToken(&raw(&thread), raw(&startup_token)))?;
+            prepare_loader(raw(&child.process))?;
+        }
         if ResumeThread(raw(&thread)) == u32::MAX {
             return Err(io::Error::last_os_error());
         }
@@ -736,7 +783,7 @@ impl crate::SandboxProcess for WindowsProcess {
             if WaitForSingleObject(raw(&self.process), 5_000) != WAIT_OBJECT_0 {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
-                    "JavaScript process did not terminate",
+                    "sandbox process did not terminate",
                 ));
             }
         }

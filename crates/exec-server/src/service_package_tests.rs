@@ -72,7 +72,7 @@ fn only_complete_verified_packages_are_reused_and_active_versions_are_pinned() {
     assert!(send(Transfer::Commit).unwrap());
     assert!(send(Transfer::Begin).unwrap());
     let (dir, lease) = cache.acquire(digest, Path::new("./entry")).unwrap();
-    let installed = dir.canonical_path();
+    let installed = dir.canonical_path().to_owned();
     assert!(installed.join("lib/empty").is_dir());
     assert!(installed.join("lib/@scope/配置.json").is_file());
     fs::write(root.join("lib/dependency"), b"version two").unwrap();
@@ -109,6 +109,7 @@ fn only_complete_verified_packages_are_reused_and_active_versions_are_pinned() {
         fs::read(installed.join("lib/dependency")).unwrap(),
         b"dependency"
     );
+    drop(dir);
     drop(lease);
     cache.0.lock().unwrap().sweep(false);
     assert!(!installed.exists());

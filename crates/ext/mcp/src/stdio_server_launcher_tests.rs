@@ -47,8 +47,15 @@ fn sandbox_rejects_a_working_directory_outside_the_plugin() {
     let sandbox = PluginSandbox::new(&package, &data, &[]);
     assert!(sandbox.state().get("limits").is_none());
     assert!(sandbox.scope(&base, &scratch).is_err());
-    assert!(sandbox.scope(&package, &scratch).is_ok());
-    assert!(sandbox.scope(&data, &scratch).is_ok());
+    for root in [&package, &data] {
+        assert_eq!(sandbox.scope(root, &scratch).unwrap().1, Path::new("."));
+        let nested = root.join("nested");
+        std::fs::create_dir(&nested).unwrap();
+        assert_eq!(
+            sandbox.scope(&nested, &scratch).unwrap().1,
+            Path::new("./nested")
+        );
+    }
 }
 
 #[cfg(unix)]

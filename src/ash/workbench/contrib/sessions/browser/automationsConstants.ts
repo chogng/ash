@@ -4,6 +4,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../common/agentHostSessionsProvide
 
 export const SCHEDULED_CUSTOM_VIEW_ID = 'sessions.customView.scheduled';
 
-export function matchesScheduledScope(target: AutomationTarget): boolean {
-	return target.session.type !== 'newChat' || (!isWeb && target.providerId === LOCAL_AGENT_HOST_PROVIDER_ID);
+export function matchesScheduledScope(target: AutomationTarget, chat?: boolean): boolean {
+	const isChat = target.session.type === 'newChat';
+	return (chat === undefined || chat === isChat) && (!isChat || (!isWeb && target.providerId === LOCAL_AGENT_HOST_PROVIDER_ID));
 }

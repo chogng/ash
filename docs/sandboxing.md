@@ -10,6 +10,7 @@ flowchart TD
     tools --> executor["exec-server：进程、输出与资源"]
     executor --> contract["sandboxing：统一契约与 SandboxBackends"]
     contract --> adapter["mxc-sandbox：MXC 适配"]
+    contract --> service["AppContainer 离线服务"]
     contract --> account["windows-sandbox：Windows 账户隔离"]
     adapter --> sdk["Microsoft MXC SDK"]
     sdk --> windows["Windows：PSEC"]
@@ -19,7 +20,7 @@ flowchart TD
     proxy --> core
 ```
 
-产品在 Windows 上按 `mxc`、`windows` 顺序注册两个候选；Linux/macOS 只注册 MXC。Windows 本地工具选择 `WindowsAccount` 作为最低隔离要求，能力足够时仍优先使用 PSEC。账户后端接入安装身份、授权、运行器和打包，产品采用 Codex 的 Windows 账户模型，`Strict` 的保证仍由支持它的独立后端承担。
+Windows 先检查 `mxc`，离线服务显式接受容器隔离时再检查 `appcontainer`，其他请求再检查 `windows`。Linux 和 macOS 只注册 MXC。Windows 本地工具选择 `WindowsAccount` 作为最低隔离要求，能力足够时仍优先使用 PSEC。账户后端接入安装身份、授权、运行器和打包，产品采用 Codex 的 Windows 账户模型，`Strict` 的保证仍由支持它的独立后端承担。
 
 | Owner                        | 职责                                                                                        |
 | ---------------------------- | ------------------------------------------------------------------------------------------- |
@@ -56,7 +57,7 @@ flowchart TD
 以下规则描述权限契约；各节同时列出当前能力限制。
 
 - `ReadOnly` 将授权目录设为只读；`DirectoryWrite` 开放授予的可写目录，并保护已存在的目录元数据。macOS 还按名称保护尚未创建的 `.git`、`.agents`、`.codex`、`.ash`。
-- `FileSystemIsolation::Strict` 另要求授权目录外不可写，是构造策略的默认值；`WindowsAccount` 接受账户、ACL 和有预算限制的审计模型。两者表示请求接受的最低保证，不是指定后端的开关。
+- `FileSystemIsolation::Strict` 另要求授权目录外不可写，是构造策略的默认值；`WindowsAccount` 接受账户、ACL 和有预算限制的审计模型。`WindowsAppContainer` 允许离线服务使用独立容器和写入限制令牌。策略指定请求接受的最低保证。
 - 账户后端拒绝 `Strict`，也不提供 `FullAccess` 与受限网络的组合。缺少 PSEC 时不能把这些请求改成 `WindowsAccount` 或普通进程。
 - Windows 本地工具在 `local_tools.rs::local_isolation()` 中明确选择 `WindowsAccount`；Linux/macOS 选择 `Strict`。这是产品在授权请求形成前确定的规则，不是在探测失败后修改策略，也不意味着三平台具有相同强度的宿主写隔离。
 - `FullAccess` 扩大文件权限，但不清除明确的隐藏、只读或网络要求。
@@ -125,6 +126,8 @@ PSEC 的 `allowedProxyPeer` 可以绑定代理身份，但其私网代理模型�
 [`windows-sandbox`](../crates/windows-sandbox/README.md) 拥有独立账户、限制令牌、ACL、WFP 和进程树；它使用有预算的可写路径审计，不承诺整个宿主只读，也不满足 Strict。每次执行独占账户租约和 ACL 日志；先回收进程树，再恢复授权，未完成恢复阻止账户复用。
 
 [`windows-sandbox-service`](../crates/windows-sandbox-service/README.md) 拥有 SCM、管理管道认证和安装操作。安装身份、程序路径和摘要由冻结的 InstallContext 提供，账户与程序状态由管理员持有。安装、更新、修复和卸载需要独立授权；`HostAclChanges::Scoped` 只覆盖 Grant 与隐藏目录，不能批准账户创建、持久网络对象或设备 ACL 修改。
+
+64 位 Windows 的离线 MCP 单进程服务允许 `WindowsAppContainer` 与 `Scoped`。MXC 明确不支持请求时，AppContainer 候选使用无网络能力的独立配置、仅限制写入的随机 SID、私有桌面和单进程 Job，不需要管理员或预装账户。程序从只读授权目录启动，不接收 JS 宿主的启动模拟令牌。服务目录授权按实例添加和撤销，拒绝链接、受保护目录冲突和超出遍历预算的目录。此候选不支持 PTY、子进程、受控代理、资源上限或 Strict。依赖图形界面初始化的程序可能无法启动，启动失败后不重试其他后端。
 
 普通 AppContainer／LPAC 令牌存在授权外写入反例；叠加独有写入限制 SID 的候选无法初始化 cmd／PowerShell，因此未作为 Shell 的 Strict 后端接入。
 

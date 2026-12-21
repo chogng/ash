@@ -1,5 +1,29 @@
 use super::*;
 
+#[test]
+fn dropping_local_service_stops_a_shell_waiting_for_input() {
+    let root = tempfile::tempdir().unwrap();
+    let service = terminal_service_for(root.path());
+    let created = service
+        .create(1, terminal_request(TerminalLifecycle::ConnectionOwned))
+        .unwrap();
+    let process = service.sessions.lock().unwrap()[&created.terminal_id]
+        .process
+        .clone();
+    assert!(!process.has_exited());
+    let (done, completion) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        drop(service);
+        let _ = done.send(());
+    });
+    if completion.recv_timeout(Duration::from_secs(10)).is_err() {
+        process.request_terminate();
+        panic!("terminal service did not stop its live PTY before runtime shutdown");
+    }
+    worker.join().unwrap();
+    assert!(process.has_exited());
+}
+
 #[cfg(unix)]
 #[test]
 fn auto_replies_are_installed_before_startup_output_and_write_real_pty_input() {

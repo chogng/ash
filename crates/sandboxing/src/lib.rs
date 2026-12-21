@@ -50,6 +50,8 @@ pub use scope::SandboxScope;
 extern crate windows_sys_061 as windows_sys;
 #[cfg(windows)]
 mod locked_process;
+#[cfg(windows)]
+pub use locked_process::service::AppContainerSandbox;
 /// Sources the trusted startup thread must load before releasing its authority.
 #[cfg(windows)]
 #[derive(Clone, Copy)]

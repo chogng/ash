@@ -362,6 +362,15 @@ fn chat_schedules_use_the_profile_and_keep_code_catalogues_compatible() {
 
 #[test]
 fn scheduled_chat_links_the_project_and_dispatches_the_selected_model_once() {
+    scheduled_project_session("newChat");
+}
+
+#[test]
+fn scheduled_code_links_the_project_without_a_folder() {
+    scheduled_project_session("new");
+}
+
+fn scheduled_project_session(kind: &str) {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
     let server = server()
@@ -383,7 +392,7 @@ fn scheduled_chat_links_the_project_and_dispatches_the_selected_model_once() {
     let model = json!({"provider":"openai","model":"gpt-5"});
     let request = json!({"jsonrpc":"2.0", "id":3, "method":"automation/write","params":{
         "commandId":"create-chat", "id":"chat", "expectedRevision":0, "status":"paused",
-        "definition":{"title":"Brief","prompt":"Summarize","directory":"","session":{"type":"newChat"},
+        "definition":{"title":"Brief","prompt":"Summarize","directory":"","session":{"type":kind},
             "projectId":"brief","model":model,"reasoningEffort":"high",
             "schedule":{"type":"interval","anchor":0,"minutes":60}}
     }});

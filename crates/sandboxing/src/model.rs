@@ -20,6 +20,8 @@ pub enum FileSystemIsolation {
     /// Windows restricted account, scoped ACLs and bounded writable-path auditing.
     /// This does not establish a host-wide read-only filesystem boundary.
     WindowsAccount,
+    /// Capability-free AppContainer and restricted token for offline services.
+    WindowsAppContainer,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
