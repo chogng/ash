@@ -102,7 +102,7 @@ function restoreLabel(label: string, count: number): string {
 
 interface BoardActions {
 	select(id: string): void;
-	create(): void;
+	create(column?: string): void;
 	issueMenu(trigger: HTMLButtonElement, id: string): boolean;
 	columnMenu(trigger: HTMLButtonElement, id: string): IDisposable;
 	restore(id: string): void;
@@ -155,8 +155,9 @@ function columnButton(document: Document, className: string, icon: Icon, label: 
 	return button;
 }
 
-function createButton(document: Document): HTMLButtonElement {
+function createButton(document: Document, column: string): HTMLButtonElement {
 	const button = columnButton(document, 'ash-symphony-create', Lxicon.add, localize('symphony.board.create', 'Create issue'));
+	button.dataset.column = column;
 	button.setAttribute('aria-haspopup', 'dialog');
 	return button;
 }
@@ -208,7 +209,7 @@ export class SymphonyBoard extends Disposable {
 			if (!button) return;
 			if (button.dataset.conversation) actions.select(button.dataset.conversation);
 			else if (button.dataset.restore) actions.restore(button.dataset.restore);
-			else if (button.classList.contains('ash-symphony-create')) actions.create();
+			else if (button.classList.contains('ash-symphony-create')) actions.create(button.dataset.column);
 		}));
 		this._register(addDisposableListener(board, 'contextmenu', event => {
 			const card = (event.target as HTMLElement).closest<HTMLButtonElement>('.ash-symphony-card');
@@ -323,7 +324,7 @@ export class SymphonyBoard extends Disposable {
 						const menu = columnButton(document, 'ash-symphony-column-menu', Lxicon.ellipsis, localize('symphony.board.actions', '{0} column actions', label));
 						menu.dataset.menu = block.group.id;
 						resources.add(this.actions.columnMenu(menu, block.group.id));
-						heading.append(menu, createButton(document));
+						heading.append(menu, createButton(document, block.group.id));
 					}
 					if (element) element.replaceWith(heading);
 					else grid.append(heading);
@@ -339,12 +340,13 @@ export class SymphonyBoard extends Disposable {
 			const add = statusBoard && display.rows === 'none';
 			if (element?.localName !== 'div' || (element.childElementCount > 1) !== add) {
 				const cell = h(document, 'div', { className: 'ash-symphony-cell' }, h(document, 'ul', { className: 'ash-symphony-column-list' }));
-				if (add) cell.append(createButton(document));
+				if (add) cell.append(createButton(document, layout.columns[block.column].id));
 				this.headingResources.deleteAndDispose(index);
 				if (element) element.replaceWith(cell);
 				else grid.append(cell);
 				element = cell;
 			}
+			if (add) (element.lastElementChild as HTMLElement).dataset.column = layout.columns[block.column].id;
 			element.style.gridColumn = listMode ? '' : String(block.column + 1);
 			const list = element.firstElementChild as HTMLUListElement;
 			list.setAttribute('aria-label', block.label);

@@ -288,7 +288,7 @@ fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
         .unwrap();
     assert!(server.issue_processor.is_none());
     let open = serde_json::json!({
-        "number":7, "title":"Issue", "body":"Body", "html_url":"https://github.com/team/repo/issues/7",
+        "number":7, "node_id":"I7", "title":"Issue", "body":"Body", "html_url":"https://github.com/team/repo/issues/7",
         "created_at":"2026-01-01T00:00:00Z", "updated_at":"2026-01-02T00:00:00Z", "state":"open",
         "labels":[], "assignees":[{"login":"alice"},{"login":"bob"}], "user":{"login":"owner"},
         "milestone":{"title":"Release", "due_on":"2026-01-03T00:00:00Z"},
@@ -303,31 +303,161 @@ fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
         "updated_at":"now", "state":"closed", "labels":[], "assignees":[], "closed_at":"2026-01-04T00:00:00Z",
     });
     http.reply(200, serde_json::json!([open.clone(), pull]));
-    http.reply(200, serde_json::json!([closed]));
     let cancellation = ash_async_utils::CancellationSource::new();
     let issues = server
         .symphony_tracker_processor()
-        .poll_symphony(&workflow, &cancellation.token())
+        .poll_symphony(&workflow, &Default::default(), &cancellation.token())
         .unwrap();
-    assert_eq!(issues.len(), 2);
+    let input = ash_symphony::SyncInput {
+        checkpoint: Some(issues.checkpoint),
+        tracked: ["team/repo#9".into()].into(),
+        ..Default::default()
+    };
+    let issues = issues.issues;
+    assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].identifier, "team/repo#7");
     assert_eq!(issues[0].assignees, ["alice", "bob"]);
     assert_eq!(issues[0].creator.as_deref(), Some("owner"));
     assert_eq!(issues[0].milestone.as_deref(), Some("Release"));
     assert_eq!(issues[0].parent_issue_id.as_deref(), Some("team/other#5"));
     assert_eq!(issues[0].due_at_ms(), Some(1_767_398_400_000));
-    assert_eq!(issues[1].state, "closed");
-    assert_eq!(issues[1].closed_at_ms(), Some(1_767_484_800_000));
+    http.reply(200, serde_json::json!([closed]));
+    let changed = server
+        .symphony_tracker_processor()
+        .poll_symphony(&workflow, &input, &cancellation.token())
+        .unwrap();
+    assert_eq!(changed.issues[0].state, "closed");
+    assert_eq!(changed.issues[0].closed_at_ms(), Some(1_767_484_800_000));
+    let url = http.requests.lock().unwrap()[1].url().to_owned();
+    assert!(url.contains("state=all&since="));
 
     http.reply(200, open);
-    http.reply(200, serde_json::json!([]));
     let issue = server
         .symphony_tracker_processor()
         .refresh_symphony(&workflow, "team/repo#7", &cancellation.token())
         .unwrap()
         .unwrap();
     assert_eq!(issue, issues[0]);
-    assert_eq!(http.requests.lock().unwrap().len(), 4);
+    assert_eq!(http.requests.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn github_symphony_reads_public_issues_and_reports_failures_without_credentials() {
+    use serde_json::json;
+    let directory = tempfile::tempdir().unwrap();
+    let store = ash_symphony::Store::open(&directory.path().join("schedule.db")).unwrap();
+    store
+        .request_repository_pull(directory.path(), "team/repo", None, vec!["bug".into()])
+        .unwrap();
+    let workflow = store
+        .workflow(&store.board().unwrap().workflows[0].id)
+        .unwrap();
+    let http = Arc::new(RepositoryHttp::default());
+    let server = server()
+        .with_github_http(Arc::new(Credentials(Mutex::new(None))), http.clone())
+        .unwrap();
+    let tracker = server.symphony_tracker_processor();
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let poll = || tracker.poll_symphony(&workflow, &Default::default(), &cancellation.token());
+    let refresh = || tracker.refresh_symphony(&workflow, "team/repo#7", &cancellation.token());
+    let issue = json!({"node_id":"I7","number":7,"title":"Bug","html_url":"https://github.com/team/repo/issues/7",
+        "updated_at":"now","state":"open","labels":[{"name":"bug","color":"123456","node_id":"L1"}]});
+    http.reply(200, json!([issue]));
+    http.reply(200, issue);
+    let issues = poll().unwrap().issues;
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].labels, ["bug"]);
+    assert_eq!(refresh().unwrap().as_ref(), issues.first());
+    http.reply(404, json!({}));
+    assert_eq!(refresh().unwrap_err(), "symphony.pullNotFound");
+    for (status, expected) in [
+        (401, "symphony.pullAuthentication"),
+        (403, "symphony.pullDenied"),
+        (404, "symphony.pullNotFound"),
+        (422, "symphony.pullInvalid"),
+        (429, "symphony.pullRateLimited"),
+        (503, "symphony.pullUnavailable"),
+        (504, "symphony.pullTimedOut"),
+        (200, "symphony.pullResponse"),
+    ] {
+        http.reply(status, json!({"message":"private details"}));
+        assert_eq!(poll().unwrap_err().message, expected);
+    }
+    http.replies
+        .lock()
+        .unwrap()
+        .push_back(Err(ash_http_client::HttpClientError::Connection(
+            ash_http_client::HttpConnectionFailure::Timeout,
+        )));
+    assert_eq!(poll().unwrap_err().message, "symphony.pullTimedOut");
+    assert!(
+        tracker
+            .create_issue("team/repo", "test", "body", &[], &cancellation.token())
+            .is_err()
+    );
+    let requests = http.requests.lock().unwrap();
+    assert!(requests[0].url().contains("state=open"));
+    assert!(requests[0].url().contains("labels=bug"));
+    assert!(requests[1].url().ends_with("/issues/7"));
+    assert!(requests.iter().all(|r| {
+        r.method() == ash_http_client::HttpMethod::Get
+            && r.headers()
+                .iter()
+                .all(|header| !header.name().eq_ignore_ascii_case("authorization"))
+    }));
+}
+
+#[test]
+fn github_symphony_restarts_the_whole_snapshot_only_on_access_refusal() {
+    use serde_json::json;
+    let directory = tempfile::tempdir().unwrap();
+    let store = ash_symphony::Store::open(&directory.path().join("schedule.db")).unwrap();
+    store
+        .request_repository_pull(directory.path(), "team/repo", None, vec![])
+        .unwrap();
+    let workflow = store
+        .workflow(&store.board().unwrap().workflows[0].id)
+        .unwrap();
+    let http = Arc::new(RepositoryHttp::default());
+    let server = server()
+        .with_github_http(repository_credentials(), http.clone())
+        .unwrap();
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let poll = || {
+        server.symphony_tracker_processor().poll_symphony(
+            &workflow,
+            &Default::default(),
+            &cancellation.token(),
+        )
+    };
+    http.reply(
+        200,
+        json!(vec![
+            json!({"number":7,"title":"Private","html_url":"https://github.com/team/repo/issues/7",
+        "updated_at":"now","state":"open"});
+            100
+        ]),
+    );
+    http.reply(401, json!({}));
+    http.reply(200, json!([]));
+    assert!(poll().unwrap().issues.is_empty());
+    http.reply(403, json!({}));
+    http.reply(404, json!({}));
+    assert_eq!(poll().unwrap_err().message, "symphony.pullDenied");
+    http.reply(429, json!({}));
+    assert_eq!(poll().unwrap_err().message, "symphony.pullRateLimited");
+    let requests = http.requests.lock().unwrap();
+    assert_eq!(requests[0].url(), requests[2].url());
+    assert!(requests[1].url().contains("page=2"));
+    let signed_in: Vec<_> = requests
+        .iter()
+        .map(|r| {
+            r.headers()
+                .iter()
+                .any(|h| h.name().eq_ignore_ascii_case("authorization"))
+        })
+        .collect();
+    assert_eq!(signed_in, [true, true, false, true, false, true]);
 }
 
 #[test]
@@ -586,6 +716,105 @@ fn repository_request(
         connection,
         serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
     )
+}
+
+#[test]
+fn github_labels_allow_signed_out_reads_but_keep_account_and_write_boundaries() {
+    use serde_json::json;
+    let http = Arc::new(RepositoryHttp::default());
+    let server = server()
+        .with_github_http(Arc::new(Credentials(Mutex::new(None))), http.clone())
+        .unwrap();
+    let mut connection = server.connection();
+    initialize(&server, &mut connection);
+    http.reply(200, json!([{"name":"bug","color":"ff0000","node_id":"L1"}]));
+    let reply = repository_request(&server, &mut connection, 2, "github/labels/list", json!({}));
+    assert_eq!(
+        reply["result"]["labels"],
+        json!([{"name":"bug","color":"ff0000"}])
+    );
+    http.reply(404, json!({"message":"private details"}));
+    let missing = repository_request(&server, &mut connection, 3, "github/labels/list", json!({}));
+    assert_eq!(missing["error"]["data"]["kind"], "GitHubNotFound");
+    assert!(!missing.to_string().contains("private details"));
+    http.reply_with_headers(
+        403,
+        vec![ash_http_client::HttpHeader::new(
+            "X-RateLimit-Remaining",
+            "0",
+        )],
+        json!({}),
+    );
+    let limited = repository_request(&server, &mut connection, 4, "github/labels/list", json!({}));
+    assert_eq!(limited["error"]["data"]["kind"], "GitHubRateLimited");
+    for (id, method, params) in [
+        (5, "github/labels/list", json!({"accountId":"42"})),
+        (
+            6,
+            "github/label/create",
+            json!({"name":"bug","color":"ff0000"}),
+        ),
+        (7, "github/assignees/list", json!({})),
+    ] {
+        let reply = repository_request(&server, &mut connection, id, method, params);
+        assert_eq!(
+            reply["error"]["data"]["kind"],
+            "AccountAuthenticationRequired"
+        );
+    }
+    let requests = http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests.iter().all(|r| {
+        r.headers()
+            .iter()
+            .all(|h| !h.name().eq_ignore_ascii_case("authorization"))
+    }));
+}
+
+#[test]
+fn github_labels_prefer_the_grant_and_only_retry_access_refusals_without_it() {
+    use serde_json::json;
+    let http = Arc::new(RepositoryHttp::default());
+    let server = server()
+        .with_github_http(repository_credentials(), http.clone())
+        .unwrap();
+    let mut connection = server.connection();
+    initialize(&server, &mut connection);
+    let mut list =
+        |id, params| repository_request(&server, &mut connection, id, "github/labels/list", params);
+    http.reply(200, json!([]));
+    assert_eq!(list(2, json!({}))["result"]["labels"], json!([]));
+    http.reply(401, json!({}));
+    http.reply(200, json!([]));
+    assert_eq!(list(3, json!({}))["result"]["labels"], json!([]));
+    http.reply(403, json!({}));
+    http.reply(404, json!({}));
+    assert_eq!(
+        list(4, json!({}))["error"]["data"]["kind"],
+        "GitHubPermissionDenied"
+    );
+    http.reply(401, json!({}));
+    assert_eq!(
+        list(5, json!({"accountId":"42"}))["error"]["data"]["kind"],
+        "AccountAuthenticationRequired"
+    );
+    http.reply(429, json!({}));
+    assert_eq!(
+        list(6, json!({}))["error"]["data"]["kind"],
+        "GitHubRateLimited"
+    );
+    let signed_in: Vec<_> = http
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            r.headers()
+                .iter()
+                .any(|h| h.name().eq_ignore_ascii_case("authorization"))
+        })
+        .collect();
+    assert_eq!(signed_in, [true, true, false, true, false, true, true]);
 }
 
 #[test]
@@ -1953,4 +2182,237 @@ fn symphony_issue_edits_check_the_current_grant_permissions_and_revision() {
             json!({"state":"open"})
         ]
     );
+}
+
+#[test]
+fn github_symphony_sync_overlaps_server_time_and_reuses_only_an_empty_delta_validator() {
+    use ash_http_client::HttpHeader;
+    use serde_json::json;
+    let root = tempfile::tempdir().unwrap();
+    let store = ash_symphony::Store::open(&root.path().join("schedule.db")).unwrap();
+    store
+        .request_repository_pull(root.path(), "team/repo", None, vec!["bug".into()])
+        .unwrap();
+    let workflow = store
+        .workflow(&store.board().unwrap().workflows[0].id)
+        .unwrap();
+    let http = Arc::new(RepositoryHttp::default());
+    let server = server()
+        .with_github_http(repository_credentials(), http.clone())
+        .unwrap();
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let tracker = server.symphony_tracker_processor();
+    let poll = |checkpoint: Option<ash_symphony::SyncCheckpoint>| {
+        tracker
+            .poll_symphony(
+                &workflow,
+                &ash_symphony::SyncInput {
+                    tracked: if checkpoint.is_some() {
+                        ["team/repo#4".into()].into()
+                    } else {
+                        Default::default()
+                    },
+                    checkpoint,
+                    ..Default::default()
+                },
+                &cancellation.token(),
+            )
+            .unwrap()
+    };
+    http.reply_with_headers(
+        200,
+        vec![
+            HttpHeader::new("Date", "Thu, 01 Jan 2026 00:02:00 GMT"),
+            HttpHeader::new("ETag", "\"open\""),
+        ],
+        json!([]),
+    );
+    let initial = poll(None);
+    assert_eq!(initial.checkpoint.since_ms, 1_767_225_600_000);
+    assert_eq!(initial.checkpoint.etag, None);
+    http.reply_with_headers(200, vec![HttpHeader::new("ETag", "W/\"empty\"")], json!([]));
+    let empty = poll(Some(initial.checkpoint));
+    http.reply(304, json!(null));
+    let unchanged = poll(Some(empty.checkpoint.clone()));
+    assert_eq!(unchanged.checkpoint, empty.checkpoint);
+    assert!(unchanged.issues.is_empty() && unchanged.missing.is_empty());
+    let row = json!({"number":4,"title":"Changed","state":"open","labels":[],
+        "updated_at":"2026-01-01T00:03:00Z","html_url":"https://github.com/team/repo/issues/4"});
+    http.reply_with_headers(
+        200,
+        vec![HttpHeader::new("ETag", "\"first-page\"")],
+        json!(vec![row.clone(); 100]),
+    );
+    http.reply(200, json!([row]));
+    let changed = poll(Some(unchanged.checkpoint));
+    assert_eq!(changed.issues.len(), 1);
+    assert_eq!(changed.checkpoint.etag, None);
+    let requests = http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    assert!(requests[0].url().contains("state=open&labels=bug"));
+    assert!(
+        requests[1]
+            .url()
+            .contains("state=all&since=2026-01-01T00%3A00%3A00Z")
+    );
+    assert!(!requests[1].url().contains("labels="));
+    assert_eq!(requests[1].url(), requests[2].url());
+    assert!(requests[4].url().contains("page=2"));
+    let validators = requests
+        .iter()
+        .map(|r| {
+            r.headers()
+                .iter()
+                .find(|h| h.name().eq_ignore_ascii_case("if-none-match"))
+                .map(|h| h.value())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        validators,
+        [None, None, Some("W/\"empty\""), Some("W/\"empty\""), None]
+    );
+}
+
+#[test]
+fn github_symphony_daily_sync_confirms_absent_jobs_and_retries_failed_pages_from_same_cursor() {
+    use serde_json::json;
+    let root = tempfile::tempdir().unwrap();
+    let store = ash_symphony::Store::open(&root.path().join("schedule.db")).unwrap();
+    store
+        .request_repository_pull(root.path(), "team/repo", None, vec![])
+        .unwrap();
+    let workflow = store
+        .workflow(&store.board().unwrap().workflows[0].id)
+        .unwrap();
+    let http = Arc::new(RepositoryHttp::default());
+    let server = server()
+        .with_github_http(repository_credentials(), http.clone())
+        .unwrap();
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let input = ash_symphony::SyncInput {
+        checkpoint: Some(ash_symphony::SyncCheckpoint {
+            account_id: Some("42".into()),
+            since_ms: ash_symphony::now() - 1_800_000,
+            last_full_ms: 0,
+            etag: None,
+        }),
+        tracked: ["team/repo#1".into(), "team/repo#2".into()].into(),
+        ..Default::default()
+    };
+    let poll = || {
+        server
+            .symphony_tracker_processor()
+            .poll_symphony(&workflow, &input, &cancellation.token())
+    };
+    let one = json!({"number":1,"node_id":"I1","title":"Open","state":"open","updated_at":"2026-01-01T00:03:00Z",
+        "html_url":"https://github.com/team/repo/issues/1"});
+    http.reply(200, json!(vec![one.clone(); 100]));
+    http.reply(503, json!({}));
+    assert_eq!(poll().unwrap_err().message, "symphony.pullUnavailable");
+    http.reply(200, json!([]));
+    http.reply(200, json!([]));
+    http.reply(200, one);
+    http.reply(404, json!({}));
+    let batch = poll().unwrap();
+    assert_eq!(batch.missing, ["team/repo#2".into()].into());
+    assert_eq!(batch.issues[0].id, "team/repo#1");
+    assert!(batch.checkpoint.last_full_ms > 0);
+    let requests = http.requests.lock().unwrap();
+    assert_eq!(requests[0].url(), requests[2].url());
+    assert!(requests[3].url().contains("state=open"));
+    assert!(requests[4].url().ends_with("/issues/1"));
+    assert!(requests[5].url().ends_with("/issues/2"));
+}
+
+#[test]
+fn github_symphony_stops_before_the_next_page_at_low_quota_and_respects_retry_after() {
+    use ash_http_client::HttpHeader;
+    use serde_json::json;
+    let root = tempfile::tempdir().unwrap();
+    let store = ash_symphony::Store::open(&root.path().join("schedule.db")).unwrap();
+    store
+        .request_repository_pull(root.path(), "team/repo", None, vec![])
+        .unwrap();
+    let workflow = store
+        .workflow(&store.board().unwrap().workflows[0].id)
+        .unwrap();
+    let http = Arc::new(RepositoryHttp::default());
+    let server = server()
+        .with_github_http(repository_credentials(), http.clone())
+        .unwrap();
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let poll = || {
+        server.symphony_tracker_processor().poll_symphony(
+            &workflow,
+            &Default::default(),
+            &cancellation.token(),
+        )
+    };
+    let now = ash_symphony::now();
+    let low = vec![
+        HttpHeader::new("X-RateLimit-Limit", "60"),
+        HttpHeader::new("X-RateLimit-Remaining", "5"),
+        HttpHeader::new("X-RateLimit-Reset", (now / 1000 + 2700).to_string()),
+    ];
+    let row = json!({"number":4,"title":"Changed","state":"open","updated_at":"2026-01-01T00:03:00Z",
+        "html_url":"https://github.com/team/repo/issues/4"});
+    http.reply_with_headers(200, low.clone(), json!(vec![row; 100]));
+    let error = poll().unwrap_err();
+    assert_eq!(error.message, "symphony.pullRateLimited");
+    assert!(error.retry_at_ms >= now + 2_699_000);
+    http.reply_with_headers(200, low, json!([]));
+    assert!(poll().unwrap().retry_at_ms >= now + 2_699_000);
+    http.reply_with_headers(403, vec![HttpHeader::new("Retry-After", "4100")], json!({}));
+    assert!(poll().unwrap_err().retry_at_ms >= now + 4_100_000);
+    assert_eq!(http.requests.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn github_symphony_long_absence_rebuilds_open_issues_and_checks_tracked_jobs_only() {
+    use serde_json::json;
+    let root = tempfile::tempdir().unwrap();
+    let store = ash_symphony::Store::open(&root.path().join("schedule.db")).unwrap();
+    store
+        .request_repository_pull(root.path(), "team/repo", None, vec![])
+        .unwrap();
+    let workflow = store
+        .workflow(&store.board().unwrap().workflows[0].id)
+        .unwrap();
+    let http = Arc::new(RepositoryHttp::default());
+    let server = server()
+        .with_github_http(repository_credentials(), http.clone())
+        .unwrap();
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let input = ash_symphony::SyncInput {
+        checkpoint: Some(ash_symphony::SyncCheckpoint {
+            account_id: Some("42".into()),
+            since_ms: 1,
+            last_full_ms: 1,
+            etag: Some("\"old\"".into()),
+        }),
+        tracked: ["team/repo#1".into(), "team/repo#2".into()].into(),
+        retired: ["team/repo#3".into()].into(),
+    };
+    let one = json!({"number":1,"title":"Open","state":"open","updated_at":"2026-01-01T00:03:00Z",
+        "html_url":"https://github.com/team/repo/issues/1"});
+    let two = json!({"number":2,"title":"Closed","state":"closed","updated_at":"2026-01-01T00:03:00Z",
+        "html_url":"https://github.com/team/repo/issues/2"});
+    http.reply(200, json!([one]));
+    http.reply(200, two);
+    let batch = server
+        .symphony_tracker_processor()
+        .poll_symphony(&workflow, &input, &cancellation.token())
+        .unwrap();
+    assert_eq!(batch.issues.len(), 2);
+    assert_eq!(batch.issues[1].state, "closed");
+    assert!(batch.missing.is_empty());
+    let requests = http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].url().contains("state=open"));
+    assert!(requests[1].url().ends_with("/issues/2"));
+    assert!(requests.iter().all(|r| {
+        r.headers()
+            .iter()
+            .all(|h| !h.name().eq_ignore_ascii_case("if-none-match"))
+    }));
 }

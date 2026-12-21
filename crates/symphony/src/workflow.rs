@@ -398,6 +398,7 @@ impl Workflow {
         let repo = repository.to_ascii_lowercase();
         self.id = identity(&format!("builtin-github:{repo}:{}", self.directory));
         self.tracker = Tracker::github(repo)?;
+        self.poll_interval_ms = default_poll_interval_ms();
         self.active_states = vec!["open".into()];
         Ok(self)
     }
@@ -436,7 +437,9 @@ impl Workflow {
         self.periodic = options.interval_minutes.is_some();
         self.poll_interval_ms = options
             .interval_minutes
-            .map_or(30_000, |minutes| u64::from(minutes) * 60_000);
+            .map_or_else(default_poll_interval_ms, |minutes| {
+                u64::from(minutes) * 60_000
+            });
         self.auto_dispatch = options.auto_dispatch;
         self.max_concurrent_agents = options.max_concurrent_agents;
         self.refresh_automation_digest()
@@ -656,8 +659,16 @@ impl Workflow {
     }
 }
 
+fn default_poll_interval_ms() -> u64 {
+    u64::from(SymphonyIssueSettings::default().interval_minutes) * 60_000
+}
+
+pub(crate) const MIN_INTERVAL_MINUTES: u32 = 10;
+
 pub(crate) fn validate_automation(interval: Option<u32>, limit: u32) -> Result<(), Error> {
-    if interval.is_some_and(|n| !(1..=1440).contains(&n)) || !(1..=32).contains(&limit) {
+    if interval.is_some_and(|n| !(MIN_INTERVAL_MINUTES..=1440).contains(&n))
+        || !(1..=32).contains(&limit)
+    {
         return Err(Error::Invalid("invalid issue automation settings".into()));
     }
     Ok(())

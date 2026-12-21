@@ -50,6 +50,59 @@ impl GitHubProvider for ApiProvider {
                 GitHubIssueReporter::new(&target, self.http.clone())
                     .and_then(|reporter| reporter.search(&title, cancellation)),
             )),
+            GitHubRequest::Issues {
+                repository,
+                labels,
+                state,
+                page,
+            } if authorization.is_none() => {
+                let repository = public_repository(repository)?;
+                run(crate::issues::issue_page(
+                    &repository,
+                    &labels,
+                    state,
+                    page,
+                    async |endpoint| {
+                        crate::api::public_get(self.http.clone(), cancellation, endpoint).await
+                    },
+                ))
+                .map(GitHubResponse::Issues)
+            }
+            GitHubRequest::SyncIssues {
+                repository,
+                query,
+                page,
+            } if authorization.is_none() => {
+                let repository = public_repository(repository)?;
+                run(crate::issue_sync::read(
+                    &repository,
+                    query,
+                    page,
+                    async |endpoint, etag| {
+                        crate::api::public_get_raw(self.http.clone(), cancellation, endpoint, etag)
+                            .await
+                    },
+                ))
+                .map(GitHubResponse::SyncIssues)
+            }
+            GitHubRequest::IssueMetadata { repository, number } if authorization.is_none() => {
+                let repository = public_repository(repository)?;
+                run(crate::issues::issue_metadata(
+                    &repository,
+                    number,
+                    async |endpoint| {
+                        crate::api::public_get(self.http.clone(), cancellation, endpoint).await
+                    },
+                ))
+                .map(GitHubResponse::IssueMetadata)
+            }
+            GitHubRequest::IssueLabels { repository } if authorization.is_none() => {
+                let repository = public_repository(repository)?;
+                run(crate::issues::label_pages(&repository, async |endpoint| {
+                    crate::api::public_get(self.http.clone(), cancellation, endpoint).await
+                }))
+                .map(GitHubResponse::IssueLabels)
+            }
             GitHubRequest::ReporterSubmit {
                 target,
                 title,
@@ -79,15 +132,27 @@ impl GitHubProvider for ApiProvider {
                         .read(&client, mode)
                         .map(GitHubResponse::ManagedSettings);
                 }
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_time()
-                    .build()
-                    .map_err(|_| Error::Unavailable("GitHub API executor unavailable".into()))?;
-                runtime.block_on(crate::dispatch::dispatch(&client, request))
+                run(crate::dispatch::dispatch(&client, request))
             }
         }
     }
 }
+
+fn public_repository(repository: Repository) -> Result<Repository> {
+    if !repository.host.eq_ignore_ascii_case("github.com") {
+        return Err(Error::AuthenticationRequired);
+    }
+    Repository::new(repository.host, repository.owner, repository.name)
+}
+
+fn run<T>(operation: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .map_err(|_| Error::Unavailable("GitHub API executor unavailable".into()))?
+        .block_on(operation)
+}
+
 struct SelectedCredentials {
     credentials: Arc<dyn GitHubCredentialProvider>,
     authorization: GitHubAuthorization,

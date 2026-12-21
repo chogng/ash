@@ -6042,10 +6042,11 @@ impl AppServer {
     pub(crate) fn poll_symphony(
         &self,
         workflow: &ash_symphony::Workflow,
+        input: &ash_symphony::SyncInput,
         cancellation: &CancellationToken,
-    ) -> Result<Vec<ash_symphony::Issue>, String> {
+    ) -> Result<ash_symphony::IssueBatch, ash_symphony::SyncError> {
         self.symphony_tracker_processor()
-            .poll_symphony(workflow, cancellation)
+            .poll_symphony(workflow, input, cancellation)
     }
 }
 

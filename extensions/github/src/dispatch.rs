@@ -38,6 +38,27 @@ pub(crate) async fn dispatch(client: &GitHub, request: GitHubRequest) -> Result<
             .issues(&repository, &labels, state, page)
             .await
             .map(GitHubResponse::Issues),
+        GitHubRequest::SyncIssues {
+            repository,
+            query,
+            page,
+        } => {
+            let repository = Repository::new(repository.host, repository.owner, repository.name)?;
+            crate::issue_sync::read(&repository, query, page, async |endpoint, etag| {
+                client
+                    .request_with_validator(
+                        &repository.host,
+                        HttpMethod::Get,
+                        endpoint,
+                        None,
+                        crate::api::Operation::Read,
+                        etag,
+                    )
+                    .await
+            })
+            .await
+            .map(GitHubResponse::SyncIssues)
+        }
         GitHubRequest::SearchIssues {
             repository,
             state,

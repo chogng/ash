@@ -27,11 +27,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 // The singleton row tracks both the schema and its serialized workflow state.
-const MIGRATIONS: &[&str] = &[
-    include_str!("../migrations/0001_workflow_state.sql"),
-    include_str!("../migrations/0002_supported_trackers.sql"),
-];
-const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
+const SCHEMA_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Job {
@@ -158,6 +154,55 @@ pub struct Observation {
     pub error: Option<String>,
 }
 
+/// A repository cursor only covers the selected source and reader. The server
+/// timestamp bounds the next query, independently of local scheduling time.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SyncCheckpoint {
+    pub account_id: Option<String>,
+    pub since_ms: u64,
+    pub last_full_ms: u64,
+    pub etag: Option<String>,
+}
+
+#[derive(Default)]
+pub struct SyncInput {
+    pub checkpoint: Option<SyncCheckpoint>,
+    pub tracked: BTreeSet<String>,
+    /// Keep changes to historical cards, but never fetch their details just
+    /// because the daily list of open issues excluded them.
+    pub retired: BTreeSet<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct IssueBatch {
+    pub issues: Vec<Issue>,
+    /// Only IDs individually confirmed missing may retire a job.
+    pub missing: BTreeSet<String>,
+    pub checkpoint: SyncCheckpoint,
+    pub retry_at_ms: u64,
+}
+
+#[derive(Debug)]
+pub struct SyncError {
+    pub message: String,
+    pub retry_at_ms: u64,
+}
+
+impl From<&str> for SyncError {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+
+impl From<String> for SyncError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            retry_at_ms: 0,
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Plan {
     pub workflow: Workflow,
@@ -169,7 +214,13 @@ pub(crate) struct Plan {
     custom_automation: bool,
     pub polled_at: u64,
     #[serde(default)]
+    checkpoint: Option<SyncCheckpoint>,
+    #[serde(default)]
+    retry_at_ms: u64,
+    #[serde(default)]
     pub pull_requested: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pull_error: Option<String>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -189,6 +240,47 @@ fn deleted(ids: &BTreeSet<String>, project: Option<&SymphonyProjectId>) -> bool 
 }
 
 impl State {
+    fn clear_obsolete_intervals(&mut self) -> Result<(), Error> {
+        if self.issue_settings.interval_minutes < crate::workflow::MIN_INTERVAL_MINUTES {
+            self.issue_settings.interval_minutes =
+                SymphonyIssueSettings::default().interval_minutes;
+        }
+        let defaults = default_automation(&self.issue_settings);
+        for plan in self
+            .workflows
+            .values_mut()
+            .filter(|plan| plan.custom_automation)
+        {
+            let Some(mut options) = plan.workflow.automation() else {
+                continue;
+            };
+            if options
+                .interval_minutes
+                .is_some_and(|minutes| minutes < crate::workflow::MIN_INTERVAL_MINUTES)
+            {
+                // Drop an interval-only override. Independent dispatch and slot
+                // choices still belong to this source.
+                options.interval_minutes = defaults.interval_minutes;
+                plan.custom_automation = options != defaults;
+                plan.workflow.set_automation(&options)?;
+            }
+        }
+        Ok(())
+    }
+
+    // All tracker sources in one profile use the same GitHub reader. A delayed
+    // response from a concurrent poll must not shorten an existing cooldown.
+    fn defer_github(&mut self, retry_at_ms: u64) {
+        if retry_at_ms == 0 {
+            return;
+        }
+        for plan in self.workflows.values_mut() {
+            if matches!(plan.workflow.tracker, crate::Tracker::Github { .. }) {
+                plan.retry_at_ms = plan.retry_at_ms.max(retry_at_ms);
+            }
+        }
+    }
+
     fn ensure_live(&self, project: Option<&SymphonyProjectId>) -> Result<(), Error> {
         if deleted(&self.deleted_projects, project) {
             return Err(Error::NotFound);
@@ -284,9 +376,30 @@ impl SchedulerSnapshot {
                     plan.workflow != old.workflow
                         || plan.enabled != old.enabled
                         || plan.pull_requested != old.pull_requested
+                        || plan.pull_error != old.pull_error
                         || plan.error != old.error
                 })
             })
+    }
+
+    pub fn sync_input(&self, plan: &Plan) -> SyncInput {
+        let mut input = SyncInput {
+            checkpoint: plan.checkpoint.clone(),
+            ..Default::default()
+        };
+        for job in self
+            .jobs
+            .values()
+            .filter(|job| job.workflow_id == plan.workflow.id && !job.issue.local)
+        {
+            let ids = if job.tracker_retired {
+                &mut input.retired
+            } else {
+                &mut input.tracked
+            };
+            ids.insert(job.issue.id.clone());
+        }
+        input
     }
 
     pub fn poll_due(&self, plan: &Plan, now: u64) -> bool {
@@ -359,22 +472,47 @@ impl Plan {
             self.workflow.source_owner = owner.as_str().into();
             // A one-off pull becomes a connected source when a project claims it.
             if self.project_id.is_none() {
-                self.workflow
-                    .set_automation(&default_automation(settings))?;
+                self.set_automation(self.enabled, &default_automation(settings))?;
             }
             self.project_id = Some(owner.clone());
         }
         // Apply the repository filter before a poll can see the request, including
         // the first pull. Editing the schedule must never reset this selection.
+        let previous = self.workflow.required_labels.clone();
         if let Some(labels) = required_labels {
             if self.project_id.as_ref() != project_id {
                 return Err(Error::Conflict);
             }
             self.workflow.set_required_labels(labels)?;
         }
+        if previous != self.workflow.required_labels || self.workflow.published_only {
+            self.invalidate_sync();
+        }
         self.workflow.published_only = false;
         self.workflow.refresh_automation_digest()?;
-        self.pull_requested = true;
+        self.error = None;
+        self.pull_error = None;
+        self.pull_requested = self.retry_at_ms <= crate::now();
+        if !self.pull_requested {
+            self.pull_error = Some("symphony.pullRateLimited".into());
+        }
+        Ok(())
+    }
+
+    fn invalidate_sync(&mut self) {
+        self.checkpoint = None;
+        self.workflow.issue_revision += 1;
+    }
+
+    fn set_automation(&mut self, enabled: bool, options: &SymphonyAutomation) -> Result<(), Error> {
+        // An empty delta cannot re-evaluate existing To do issues when automatic
+        // assignment is turned on. Revalidate them before the first reservation.
+        if enabled && options.auto_dispatch && !(self.enabled && self.workflow.auto_dispatch) {
+            self.invalidate_sync();
+        }
+        self.workflow.set_automation(options)?;
+        self.enabled = enabled;
+        self.polled_at = 0;
         Ok(())
     }
 
@@ -405,10 +543,20 @@ impl Plan {
         match self.workflow.tracker {
             crate::Tracker::Local => None,
             crate::Tracker::Github { .. } if self.pull_requested => Some(0),
-            crate::Tracker::Github { .. } => Some(
-                self.polled_at
-                    .saturating_add(self.workflow.poll_interval_ms),
-            ),
+            crate::Tracker::Github { .. } => {
+                // Repeating an oversized import at every interval spends the
+                // same budget without making progress. A narrower manual pull
+                // can still run immediately.
+                let interval = match self.error.as_deref().or(self.pull_error.as_deref()) {
+                    Some("symphony.pullIssueLimit" | "symphony.pullPageLimit") => 86_400_000,
+                    _ => self.workflow.poll_interval_ms,
+                };
+                Some(
+                    self.polled_at
+                        .saturating_add(interval)
+                        .max(self.retry_at_ms),
+                )
+            }
         }
     }
 }
@@ -464,7 +612,14 @@ impl Schedule {
     }
 }
 
+#[derive(Default)]
+pub struct IssueFields {
+    pub labels: Vec<String>,
+    pub priority: Option<u8>,
+}
+
 pub struct GitHubSubmission<'a> {
+    pub labels: &'a [String],
     pub command: &'a str,
     pub project: &'a SymphonyProjectId,
     pub directory: &'a Path,
@@ -513,10 +668,10 @@ impl Store {
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute_batch(MIGRATIONS[0])?;
+        transaction.execute_batch(include_str!("../migrations/0001_workflow_state.sql"))?;
         transaction.execute(
-            "INSERT OR IGNORE INTO symphony_state (id, version, body) VALUES (1, 1, ?1)",
-            [serde_json::to_string(&State::default())?],
+            "INSERT OR IGNORE INTO symphony_state (id, version, body) VALUES (1, ?1, ?2)",
+            (SCHEMA_VERSION, serde_json::to_string(&State::default())?),
         )?;
         let version: u32 = transaction.query_row(
             "SELECT version FROM symphony_state WHERE id = 1",
@@ -528,24 +683,26 @@ impl Store {
                 "unsupported workflow storage version {version}"
             )));
         }
-        for (target, sql) in (1_u32..).zip(MIGRATIONS).skip(version as usize) {
-            transaction.execute_batch(sql)?;
-            transaction.execute(
-                "UPDATE symphony_state SET version = ?1 WHERE id = 1",
-                [target],
-            )?;
+        if version < 2 {
+            transaction.execute_batch(include_str!("../migrations/0002_supported_trackers.sql"))?;
         }
         let body: String =
             transaction.query_row("SELECT body FROM symphony_state WHERE id=1", [], |row| {
                 row.get(0)
             })?;
         let mut state: State = serde_json::from_str(&body)?;
+        if version < 3 {
+            state.clear_obsolete_intervals()?;
+        }
         for plan in state.workflows.values_mut() {
             plan.refresh_template(&state.issue_settings)?;
         }
         let updated = serde_json::to_string(&state)?;
-        if updated != body {
-            transaction.execute("UPDATE symphony_state SET body=?1 WHERE id=1", [updated])?;
+        if version != SCHEMA_VERSION || updated != body {
+            transaction.execute(
+                "UPDATE symphony_state SET version=?1, body=?2 WHERE id=1",
+                (SCHEMA_VERSION, updated),
+            )?;
         }
         transaction.commit()?;
         Ok(Self {
@@ -675,8 +832,7 @@ impl Store {
                     .filter(|_| plan.project_id.is_some())
                 {
                     if current != options {
-                        plan.workflow.set_automation(&options)?;
-                        plan.polled_at = 0;
+                        plan.set_automation(plan.enabled, &options)?;
                     }
                 } else {
                     plan.workflow.max_concurrent_agents = settings.max_concurrent_agents;
@@ -711,9 +867,7 @@ impl Store {
             }
             plan.custom_automation = options.is_some();
             let defaults = default_automation(&state.issue_settings);
-            plan.workflow.set_automation(options.unwrap_or(&defaults))?;
-            plan.enabled = enabled;
-            plan.polled_at = 0;
+            plan.set_automation(enabled, options.unwrap_or(&defaults))?;
             state
                 .commands
                 .insert(command.into(), (fingerprint, id.into()));
@@ -767,6 +921,7 @@ impl Store {
         create: impl FnOnce() -> Result<Issue, PublishError<E>>,
     ) -> Result<String, PublishError<E>> {
         let GitHubSubmission {
+            labels,
             command,
             project,
             directory,
@@ -780,10 +935,12 @@ impl Store {
             return Err(Error::Invalid("invalid issue content".into()).into());
         }
         let workflow = Workflow::builtin_github(directory, repository)?;
-        let fingerprint = project_fingerprint(
-            Some(project),
-            &("publish", &workflow.id, &template, title, description, mode),
-        )?;
+        let content = ("publish", &workflow.id, &template, title, description, mode);
+        let fingerprint = if labels.is_empty() {
+            project_fingerprint(Some(project), &content)?
+        } else {
+            project_fingerprint(Some(project), &(content, labels))?
+        };
         self.publish_issue(
             project,
             command,
@@ -995,8 +1152,39 @@ impl Store {
         description: &str,
         mode: SymphonySubmitMode,
     ) -> Result<String, Error> {
+        self.submit_with_fields(
+            command,
+            project_id,
+            directory,
+            template,
+            title,
+            description,
+            mode,
+            IssueFields::default(),
+        )
+    }
+
+    pub fn submit_with_fields(
+        &self,
+        command: &str,
+        project_id: Option<&SymphonyProjectId>,
+        directory: &Path,
+        template: SymphonyTemplate,
+        title: &str,
+        description: &str,
+        mode: SymphonySubmitMode,
+        fields: IssueFields,
+    ) -> Result<String, Error> {
         let workflow = Workflow::builtin_local(directory, template)?;
-        self.submit_task(command, project_id, workflow, title, description, mode)
+        self.submit_task(
+            command,
+            project_id,
+            workflow,
+            title,
+            description,
+            mode,
+            fields,
+        )
     }
 
     fn submit_task(
@@ -1007,6 +1195,7 @@ impl Store {
         title: &str,
         description: &str,
         mode: SymphonySubmitMode,
+        fields: IssueFields,
     ) -> Result<String, Error> {
         let workflow_id = workflow.id.clone();
         self.mutate(|state| {
@@ -1015,8 +1204,12 @@ impl Store {
                 SymphonySubmitMode::Queue => "submit",
                 SymphonySubmitMode::Backlog => "submit-backlog",
             };
-            let fingerprint =
-                project_fingerprint(project_id, &(kind, &workflow_id, title, description))?;
+            let content = (kind, &workflow_id, title, description);
+            let fingerprint = if fields.labels.is_empty() && fields.priority.is_none() {
+                project_fingerprint(project_id, &content)?
+            } else {
+                project_fingerprint(project_id, &(content, &fields.labels, fields.priority))?
+            };
             if let Some(id) = receipt(state, command, &fingerprint)? {
                 return Ok(id);
             }
@@ -1037,8 +1230,8 @@ impl Store {
                 description: description.into(),
                 state: "Todo".into(),
                 url: None,
-                labels: Vec::new(),
-                priority: None,
+                labels: fields.labels,
+                priority: fields.priority.map(i64::from),
                 created_at: created_at.to_rfc3339(),
                 updated_at: None,
                 closed_at: None,
@@ -1205,6 +1398,7 @@ impl Store {
                 enabled: plan.enabled,
                 auto_dispatch: plan.workflow.auto_dispatch,
                 pull_requested: plan.pull_requested,
+                pull_error: plan.pull_error,
                 max_concurrent_agents: plan.workflow.max_concurrent_agents,
                 error: plan.error,
             })
@@ -1245,10 +1439,10 @@ impl Store {
         })
     }
 
-    pub(crate) fn ingest(
+    pub(crate) fn apply_sync(
         &self,
         workflow: &Workflow,
-        issues: Vec<Issue>,
+        batch: IssueBatch,
         now: u64,
     ) -> Result<(), Error> {
         // A concurrent pull must not dispatch a newly posted backlog issue.
@@ -1258,6 +1452,12 @@ impl Store {
         {
             return Ok(());
         }
+        let IssueBatch {
+            issues,
+            missing,
+            checkpoint,
+            retry_at_ms,
+        } = batch;
         for issue in &issues {
             issue.validate()?;
         }
@@ -1274,12 +1474,10 @@ impl Store {
             }
             let auto_dispatch = plan.enabled && workflow.auto_dispatch;
             let project_id = plan.project_id.clone();
-            let present: std::collections::BTreeSet<_> =
-                issues.iter().map(|issue| issue.id.clone()).collect();
             for job in state.jobs.values_mut().filter(|job| {
                 job.workflow_id == workflow.id
                     && !job.issue.local
-                    && !present.contains(&job.issue.id)
+                    && missing.contains(&job.issue.id)
             }) {
                 let before = BoardStatus::of(&state.workflows, job);
                 job.desired = SymphonyControl::Complete;
@@ -1318,6 +1516,14 @@ impl Store {
                     job_identity(state, &workflow.id, project_id.as_ref(), &issue)
                 });
                 if let Some(job) = state.jobs.get_mut(&id) {
+                    if issue.updated_at_ms() < job.issue.updated_at_ms()
+                        || (job.issue == issue
+                            && job.tracker_retired
+                            && !job.tracker_missing
+                            && !workflow.active(&issue))
+                    {
+                        continue;
+                    }
                     let before = BoardStatus::of(&state.workflows, job);
                     job.apply_tracker_issue(workflow, issue, auto_dispatch);
                     before.record_change(&state.workflows, job, now);
@@ -1330,9 +1536,13 @@ impl Store {
                 }
             }
             let plan = state.workflows.get_mut(&workflow.id).unwrap();
+            // Commit the cursor and all pages in the same SQLite transaction.
+            plan.checkpoint = Some(checkpoint);
             plan.polled_at = now;
             plan.pull_requested = false;
+            plan.pull_error = None;
             plan.error = None;
+            state.defer_github(retry_at_ms);
             Ok(())
         })
     }
@@ -1378,22 +1588,32 @@ impl Store {
         &self,
         id: &str,
         digest: &str,
-        message: String,
+        error: SyncError,
         now: u64,
     ) -> Result<(), Error> {
         self.mutate(|state| {
             let plan = state.workflows.get_mut(id).ok_or(Error::NotFound)?;
             if plan.workflow.digest == digest {
-                plan.error = Some(message);
+                let SyncError {
+                    message,
+                    retry_at_ms,
+                } = error;
+                // A manual request can coalesce with an already running scheduled poll.
+                (plan.pull_error, plan.error) = if plan.pull_requested {
+                    (Some(message), None)
+                } else {
+                    (None, Some(message))
+                };
                 plan.polled_at = now;
                 plan.pull_requested = false;
+                state.defer_github(retry_at_ms);
             }
             Ok(())
         })
     }
 
     /// Refreshing one issue never retires unrelated work. A failed tracker read calls neither this
-    /// operation nor ingest, preserving claims until the retry can establish the current state.
+    /// operation nor apply_sync, preserving claims until the retry can establish the current state.
     pub fn revalidate(&self, original: &Job, issue: Option<Issue>) -> Result<Job, Error> {
         self.mutate(|state| {
             let job = state.jobs.get_mut(&original.id).ok_or(Error::NotFound)?;
@@ -1401,10 +1621,13 @@ impl Store {
                 || deleted(&state.deleted_projects, job.project_id.as_ref()) {
                 return Ok(job.clone());
             }
-            let workflow = &state.workflows.get(&job.workflow_id).ok_or(Error::NotFound)?.workflow;
             let before = BoardStatus::of(&state.workflows, job);
             // Keep a newer edit, including a close, if the worker's read started first.
             let issue = if job.issue == original.issue { issue } else { Some(job.issue.clone()) };
+            let workflow = &mut state.workflows.get_mut(&job.workflow_id).ok_or(Error::NotFound)?.workflow;
+            if issue.as_ref() != Some(&job.issue) || job.tracker_missing {
+                workflow.issue_revision += 1;
+            }
             if let Some(issue) = issue {
                 issue.validate()?;
                 job.tracker_missing = false;
@@ -1495,7 +1718,9 @@ impl Store {
                 (
                     job.issue
                         .priority
-                        .filter(|priority| (1..=4).contains(priority))
+                        .filter(|priority| {
+                            (1..=4).contains(priority) || (job.issue.local && *priority == 0)
+                        })
                         .unwrap_or(5),
                     // Local creation times are for display. Only tracker timestamps
                     // participate in dispatch, keeping local ties ordered by ID.
@@ -2191,7 +2416,15 @@ fn save_workflow(state: &mut State, mut workflow: Workflow) -> Result<(), Error>
             error: None,
             custom_automation: false,
             polled_at: 0,
+            checkpoint: None,
+            retry_at_ms: state
+                .workflows
+                .values()
+                .map(|plan| plan.retry_at_ms)
+                .max()
+                .unwrap_or_default(),
             pull_requested: false,
+            pull_error: None,
         },
     );
     Ok(())

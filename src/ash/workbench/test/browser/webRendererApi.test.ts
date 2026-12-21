@@ -391,6 +391,37 @@ test('Terminal host adapts raw bytes and command exit codes at the protocol boun
 	await close;
 });
 
+test('Symphony localizes manual pull failures separately from scheduled sync errors', async () => {
+	const transport = new FakeTransport(value => ({ ...value, capabilities: { ...value.capabilities, contracts: { ...value.capabilities.contracts, symphony: { version: 4 } } } }));
+	const connected = await connectWebRendererApi(transport, connectorHostServices);
+	using cleanup = toDisposable(() => connected.dispose());
+	const pending = connected.api.symphony!.read();
+	assert.equal(transport.requests.at(-1)?.method, 'symphony/read');
+	const failures = ['symphony.pullNotFound', 'symphony.pullDenied', 'symphony.pullRateLimited', 'symphony.pullTimedOut', 'symphony.pullUnavailable', 'symphony.pullIssueLimit', 'Legacy tracker error', null];
+	transport.respondAt(-1, {
+		workflows: failures.map((error, index) => ({
+			id: 'source-' + index, directory: '/repo', tracker: 'github', repository: 'team/repo-' + index, error, pullError: index === 7 ? 'symphony.pullDenied' : undefined,
+			planFirst: false, customAutomation: false, requiredLabels: [], enabled: true, autoDispatch: false, pullRequested: false, maxConcurrentAgents: 3,
+		})),
+		conversations: [],
+		issueSettings: {
+			autoSync: false, intervalMinutes: 30, autoFetchLabels: true, autoDispatch: false, teamId: null, maxConcurrentAgents: 3, useIssueWorktrees: true,
+			independentReview: true, maxReworkRounds: 3, mergeAfterTests: true, confirmBeforeMerge: true,
+		},
+	});
+	const { workflows } = await pending;
+	assert.match(workflows[7]!.pullError!, /denied access/);
+	const messages = workflows.map(workflow => workflow.error);
+	assert.match(messages[0]!, /private repositories/);
+	assert.match(messages[1]!, /denied access/);
+	assert.match(messages[2]!, /rate limit/);
+	assert.match(messages[3]!, /timed out/);
+	assert.match(messages[4]!, /network connection/);
+	assert.match(messages[5]!, /2,000 issues/);
+	assert.equal(messages[6], 'Legacy tracker error');
+	assert.equal(messages[7], undefined);
+});
+
 test('GitHub domain service is assembled on the shared connection and maps issue details', async () => {
 	const transport = new FakeTransport();
 	const connected = await connectWebRendererApi(transport, connectorHostServices);

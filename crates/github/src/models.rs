@@ -84,6 +84,34 @@ pub struct IssuePage {
     pub notice: String,
 }
 
+/// Repository sync uses a separate query so a partial result can never be
+/// mistaken for the ordinary Issues list by another consumer.
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub enum IssueSyncQuery {
+    Open { labels: Vec<String> },
+    Tracked { number: u64 },
+    Changes { since_ms: u64, etag: Option<String> },
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct IssueSyncPage {
+    pub data: IssueSyncData,
+    pub server_time_ms: Option<u64>,
+    pub retry_at_ms: Option<u64>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub enum IssueSyncData {
+    Page {
+        issues: Vec<Issue>,
+        more: bool,
+        etag: Option<String>,
+    },
+    Unchanged,
+    Missing,
+    RateLimited,
+}
+
 #[derive(Clone, Copy, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MergeMethod {

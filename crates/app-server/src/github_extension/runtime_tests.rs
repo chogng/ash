@@ -60,7 +60,7 @@ fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
                             body: vec![]
                         }
                     },
-                    Some(&grant),
+                    &Access::Account(&grant),
                     &source.token()
                 )
                 .is_err()
@@ -74,11 +74,75 @@ fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
                         key: "provider/github/accounts".into()
                     }
                 },
-                Some(&grant),
+                &Access::Account(&grant),
                 &source.token()
             )
             .is_err()
     );
+    let labels = Access::PublicGet("/repos/team/repo/labels".into());
+    let repository =
+        github::Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
+    let issues = public_get(&repository, "issues").unwrap();
+    let issue = public_get(&repository, "issues/7").unwrap();
+    let url = "https://api.github.com/repos/team/repo/labels";
+    for (scope, method, target, headers) in [
+        (&issues, CoreHttpMethod::Get, url, vec![]),
+        (
+            &issues,
+            CoreHttpMethod::Get,
+            "https://api.github.com/repos/team/repo/issues/7",
+            vec![],
+        ),
+        (
+            &issue,
+            CoreHttpMethod::Get,
+            "https://api.github.com/repos/team/repo/issues/8",
+            vec![],
+        ),
+        (
+            &issue,
+            CoreHttpMethod::Get,
+            "https://api.github.com/repos/team/repo/issues/7/comments",
+            vec![],
+        ),
+        (
+            &labels,
+            CoreHttpMethod::Get,
+            "https://api.github.com/repos/team/other/labels",
+            vec![],
+        ),
+        (
+            &labels,
+            CoreHttpMethod::Get,
+            "https://api.github.com/search/issues",
+            vec![],
+        ),
+        (&labels, CoreHttpMethod::Post, url, vec![]),
+        (
+            &labels,
+            CoreHttpMethod::Get,
+            url,
+            vec![("Authorization".into(), "Bearer test".into())],
+        ),
+        (&Access::Offline, CoreHttpMethod::Get, url, vec![]),
+    ] {
+        assert!(
+            provider
+                .service(
+                    ExtensionClientOperation::CoreService {
+                        request: CoreServiceRequest::HttpExecute {
+                            method,
+                            url: target.into(),
+                            headers,
+                            body: vec![],
+                        }
+                    },
+                    scope,
+                    &source.token()
+                )
+                .is_err()
+        );
+    }
     let mut other = grant.clone();
     other.grant_id = "different".into();
     assert!(
@@ -91,7 +155,7 @@ fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
                         .unwrap(),
                     progress: None
                 },
-                Some(&grant),
+                &Access::Account(&grant),
                 &source.token()
             )
             .is_err()
@@ -107,7 +171,7 @@ fn invocation_services_deny_other_grants_secrets_and_foreign_endpoints() {
                         body: vec![]
                     }
                 },
-                None,
+                &Access::PublicGet("/search/issues".into()),
                 &source.token()
             )
             .is_err()

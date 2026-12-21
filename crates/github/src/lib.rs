@@ -24,7 +24,119 @@ pub struct GitHub {
     credentials: Arc<dyn GitHubCredentialProvider>,
     authorization: GitHubAuthorization,
 }
+/// Repository reads available to Symphony without granting access to mutations.
+pub struct IssueReader {
+    provider: Arc<dyn GitHubProvider>,
+    cancellation: CancellationToken,
+    authorization: Option<GitHubAuthorization>,
+}
+
+impl IssueReader {
+    pub fn public(provider: Arc<dyn GitHubProvider>, cancellation: CancellationToken) -> Self {
+        Self {
+            provider,
+            cancellation,
+            authorization: None,
+        }
+    }
+
+    pub fn authorization(&self) -> Option<&GitHubAuthorization> {
+        self.authorization.as_ref()
+    }
+
+    async fn invoke(&self, request: GitHubRequest) -> Result<GitHubResponse> {
+        GitHub::invoke_provider(
+            self.provider.clone(),
+            self.authorization.clone(),
+            request,
+            &self.cancellation,
+        )
+        .await
+    }
+
+    pub async fn issues(
+        &self,
+        repository: &Repository,
+        labels: &[String],
+        state: IssueState,
+        page: u32,
+    ) -> Result<IssuePage> {
+        match self
+            .invoke(GitHubRequest::Issues {
+                repository: repository.clone(),
+                labels: labels.to_vec(),
+                state,
+                page,
+            })
+            .await?
+        {
+            GitHubResponse::Issues(value) => Ok(value),
+            _ => Err(Error::InvalidResponse(
+                "GitHub provider returned a different operation".into(),
+            )),
+        }
+    }
+    pub async fn sync_issues(
+        &self,
+        repository: &Repository,
+        query: IssueSyncQuery,
+        page: u32,
+    ) -> Result<IssueSyncPage> {
+        match self
+            .invoke(GitHubRequest::SyncIssues {
+                repository: repository.clone(),
+                query,
+                page,
+            })
+            .await?
+        {
+            GitHubResponse::SyncIssues(value) => Ok(value),
+            _ => Err(Error::InvalidResponse(
+                "GitHub provider returned a different operation".into(),
+            )),
+        }
+    }
+
+    pub async fn issue_metadata(
+        &self,
+        repository: &Repository,
+        number: u64,
+    ) -> Result<IssueMetadata> {
+        match self
+            .invoke(GitHubRequest::IssueMetadata {
+                repository: repository.clone(),
+                number,
+            })
+            .await?
+        {
+            GitHubResponse::IssueMetadata(value) => Ok(value),
+            _ => Err(Error::InvalidResponse(
+                "GitHub provider returned a different operation".into(),
+            )),
+        }
+    }
+    pub async fn issue_labels(&self, repository: &Repository) -> Result<Vec<IssueLabel>> {
+        let request = GitHubRequest::IssueLabels {
+            repository: repository.clone(),
+        };
+        match self.invoke(request).await? {
+            GitHubResponse::IssueLabels(value) => Ok(value),
+            _ => Err(Error::InvalidResponse(
+                "GitHub provider returned a different operation".into(),
+            )),
+        }
+    }
+}
+
 impl GitHub {
+    pub fn issue_reader(&self) -> IssueReader {
+        IssueReader {
+            provider: self.provider.clone(),
+            cancellation: self.cancellation.clone(),
+            authorization: Some(self.authorization.clone()),
+        }
+    }
+
     pub async fn search_repositories(
         &self,
         query: &str,
@@ -102,13 +214,13 @@ impl GitHub {
         link: ShareLink,
         cancellation: CancellationToken,
     ) -> Result<String> {
-        let source = cancellation.child_source();
-        let _guard = source.cancel_on_drop();
-        let result = tokio::task::spawn_blocking(move || {
-            provider.call(None, GitHubRequest::ShareLink(link), &source.token())
-        })
-        .await
-        .map_err(|_| Error::Unavailable("GitHub provider worker failed".into()))??;
+        let result = Self::invoke_provider(
+            provider,
+            None,
+            GitHubRequest::ShareLink(link),
+            &cancellation,
+        )
+        .await?;
         if let GitHubResponse::ShareLink(value) = result {
             Ok(value)
         } else {
@@ -118,23 +230,33 @@ impl GitHub {
         }
     }
     async fn invoke(&self, request: GitHubRequest) -> Result<GitHubResponse> {
-        let provider = self.provider.clone();
-        let authorization = self.authorization.clone();
-        let source = self.cancellation.child_source();
+        Self::invoke_provider(
+            self.provider.clone(),
+            Some(self.authorization.clone()),
+            request,
+            &self.cancellation,
+        )
+        .await
+    }
+    async fn invoke_provider(
+        provider: Arc<dyn GitHubProvider>,
+        authorization: Option<GitHubAuthorization>,
+        request: GitHubRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<GitHubResponse> {
+        let source = cancellation.child_source();
         let _cancel_on_drop = source.cancel_on_drop();
         let cancellation = source.token();
         let write = request.is_write();
-        tokio::task::spawn_blocking(move || {
-            provider.call(Some(authorization), request, &cancellation)
-        })
-        .await
-        .map_err(|_| {
-            if write {
-                Error::SubmissionUncertain
-            } else {
-                Error::Unavailable("GitHub provider worker failed".into())
-            }
-        })?
+        tokio::task::spawn_blocking(move || provider.call(authorization, request, &cancellation))
+            .await
+            .map_err(|_| {
+                if write {
+                    Error::SubmissionUncertain
+                } else {
+                    Error::Unavailable("GitHub provider worker failed".into())
+                }
+            })?
     }
     pub fn for_account(
         credentials: Arc<dyn GitHubCredentialProvider>,
@@ -201,20 +323,9 @@ impl GitHub {
         state: IssueState,
         page: u32,
     ) -> Result<IssuePage> {
-        match self
-            .invoke(GitHubRequest::Issues {
-                repository: repository.clone(),
-                labels: labels.to_vec(),
-                state,
-                page,
-            })
-            .await?
-        {
-            GitHubResponse::Issues(value) => Ok(value),
-            _ => Err(Error::InvalidResponse(
-                "GitHub provider returned a different operation".into(),
-            )),
-        }
+        self.issue_reader()
+            .issues(repository, labels, state, page)
+            .await
     }
     pub async fn search_issues(
         &self,
@@ -469,31 +580,10 @@ impl GitHub {
         repository: &Repository,
         number: u64,
     ) -> Result<IssueMetadata> {
-        match self
-            .invoke(GitHubRequest::IssueMetadata {
-                repository: repository.clone(),
-                number,
-            })
-            .await?
-        {
-            GitHubResponse::IssueMetadata(value) => Ok(value),
-            _ => Err(Error::InvalidResponse(
-                "GitHub provider returned a different operation".into(),
-            )),
-        }
+        self.issue_reader().issue_metadata(repository, number).await
     }
     pub async fn issue_labels(&self, repository: &Repository) -> Result<Vec<IssueLabel>> {
-        match self
-            .invoke(GitHubRequest::IssueLabels {
-                repository: repository.clone(),
-            })
-            .await?
-        {
-            GitHubResponse::IssueLabels(value) => Ok(value),
-            _ => Err(Error::InvalidResponse(
-                "GitHub provider returned a different operation".into(),
-            )),
-        }
+        self.issue_reader().issue_labels(repository).await
     }
     pub async fn issue_assignees(&self, repository: &Repository) -> Result<Vec<IssueAssignee>> {
         match self

@@ -201,6 +201,28 @@ struct Provider {
     credentials: Option<Arc<dyn GitHubCredentialProvider>>,
     http: Arc<dyn HttpClient>,
 }
+
+fn public_get(repository: &github::Repository, suffix: &str) -> github::Result<Access<'static>> {
+    if !repository.host.eq_ignore_ascii_case("github.com") {
+        return Err(Error::AuthenticationRequired);
+    }
+    let repo = github::Repository::new(
+        repository.host.clone(),
+        repository.owner.clone(),
+        repository.name.clone(),
+    )?;
+    Ok(Access::PublicGet(format!(
+        "/repos/{}/{}/{suffix}",
+        repo.owner, repo.name
+    )))
+}
+
+enum Access<'a> {
+    Account(&'a GitHubAuthorization),
+    PublicGet(String),
+    Offline,
+}
+
 impl GitHubProvider for Provider {
     fn check_available(&self) -> github::Result<()> {
         if self.runtime.policy.is_extension_enabled(ID) {
@@ -217,20 +239,35 @@ impl GitHubProvider for Provider {
         cancellation: &CancellationToken,
     ) -> github::Result<GitHubResponse> {
         cancellation.check().map_err(|_| Error::Cancelled)?;
-        // Only product issue search is anonymous. All other operations bind a live grant
-        // before the extension can request any service or observe private data.
-        if let Some(grant) = &authorization {
+        // Bind an anonymous invocation to its exact resource, including during pagination.
+        let access = if let Some(grant) = &authorization {
             self.credentials
                 .as_ref()
                 .ok_or(Error::AuthenticationRequired)?
                 .token(grant)
                 .map_err(Error::from)?;
-        } else if !matches!(
-            request,
-            GitHubRequest::ReporterSearch { .. } | GitHubRequest::ShareLink(_)
-        ) {
-            return Err(Error::AuthenticationRequired);
-        }
+            Access::Account(grant)
+        } else {
+            match &request {
+                GitHubRequest::ReporterSearch { .. } => Access::PublicGet("/search/issues".into()),
+                GitHubRequest::ShareLink(_) => Access::Offline,
+                GitHubRequest::IssueLabels { repository } => public_get(repository, "labels")?,
+                GitHubRequest::Issues { repository, .. }
+                | GitHubRequest::SyncIssues {
+                    repository,
+                    query:
+                        github::IssueSyncQuery::Open { .. } | github::IssueSyncQuery::Changes { .. },
+                    ..
+                } => public_get(repository, "issues")?,
+                GitHubRequest::IssueMetadata { repository, number }
+                | GitHubRequest::SyncIssues {
+                    repository,
+                    query: github::IssueSyncQuery::Tracked { number },
+                    ..
+                } if *number > 0 => public_get(repository, &format!("issues/{number}"))?,
+                _ => return Err(Error::AuthenticationRequired),
+            }
+        };
         let write = request.is_write();
         let (supervisor, runtime_cancellation) = self.runtime.start()?;
         let payload = serde_json::to_value(GitHubInvocation {
@@ -270,9 +307,8 @@ impl GitHubProvider for Provider {
                     }
                 }
             });
-            let result = handle.wait_with_client(|operation, token, _| {
-                self.service(operation, authorization.as_ref(), token)
-            });
+            let result = handle
+                .wait_with_client(|operation, token, _| self.service(operation, &access, token));
             let _ = done.send(());
             result
         })
@@ -313,13 +349,18 @@ impl Provider {
     fn service(
         &self,
         operation: ExtensionClientOperation,
-        grant: Option<&GitHubAuthorization>,
+        access: &Access<'_>,
         cancellation: &CancellationToken,
     ) -> Result<ExtensionClientResult, HostFailure> {
         cancellation.check().map_err(|_| denied())?;
         if !self.runtime.policy.is_extension_enabled(ID) {
             return Err(denied());
         }
+        let grant = match access {
+            Access::Account(grant) => Some(*grant),
+            Access::PublicGet(_) => None,
+            Access::Offline => return Err(denied()),
+        };
         match operation {
             ExtensionClientOperation::BackendRequest {
                 capability,
@@ -370,8 +411,8 @@ impl Provider {
                     || (host != "github.com"
                         && !(parsed.path().starts_with("/api/v3/")
                             || parsed.path() == "/api/graphql"))
-                    || (grant.is_none()
-                        && !(method == CoreHttpMethod::Get && parsed.path() == "/search/issues"))
+                    || matches!(access, Access::PublicGet(path)
+                        if method != CoreHttpMethod::Get || parsed.path() != path || !body.is_empty())
                 {
                     return Err(denied());
                 }
@@ -395,7 +436,7 @@ impl Provider {
                     });
                     headers.push(HttpHeader::new("Authorization", format!("Bearer {token}")));
                 } else if headers.iter().any(|header| {
-                    ["authorization", "host", "proxy-authorization"]
+                    ["authorization", "host", "proxy-authorization", "cookie"]
                         .iter()
                         .any(|name| header.name().eq_ignore_ascii_case(name))
                 }) {

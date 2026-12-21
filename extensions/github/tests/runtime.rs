@@ -388,6 +388,132 @@ fn revoked_grants_discard_reads_but_keep_confirmed_writes() {
     ));
 }
 #[test]
+fn public_labels_page_through_the_executable_without_credentials() {
+    let f = Fixture::new();
+    let provider = f.runtime.provider(None, f.http.clone());
+    let source = CancellationSource::new();
+    let label = serde_json::json!({"name":"bug","color":"ff0000","node_id":"L1"});
+    f.http.responses.lock().unwrap().extend([
+        (200, serde_json::Value::Array(vec![label; 100])),
+        (
+            200,
+            serde_json::json!([{"name":"docs","color":"bbbbbb","node_id":"L2"}]),
+        ),
+        (429, serde_json::json!({"message":"private details"})),
+    ]);
+    let list = || GitHubRequest::IssueLabels {
+        repository: repository(),
+    };
+    let response = provider.call(None, list(), &source.token()).unwrap();
+    assert!(matches!(response, GitHubResponse::IssueLabels(rows)
+        if rows.len() == 101 && rows[100].name == "docs"));
+    assert!(matches!(
+        provider.call(None, list(), &source.token()),
+        Err(Error::RateLimited)
+    ));
+    let mut enterprise = repository();
+    enterprise.host = "git.example.com".into();
+    for request in [
+        read(),
+        write(),
+        GitHubRequest::IssueLabels {
+            repository: enterprise,
+        },
+    ] {
+        assert!(matches!(
+            provider.call(None, request, &source.token()),
+            Err(Error::AuthenticationRequired)
+        ));
+    }
+    let requests = f.http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    for (request, page) in requests.iter().zip([1, 2, 1]) {
+        assert_eq!(request.method(), HttpMethod::Get);
+        assert_eq!(
+            request.url(),
+            format!("https://api.github.com/repos/team/repo/labels?per_page=100&page={page}")
+        );
+        assert!(
+            request
+                .headers()
+                .iter()
+                .all(|header| !header.name().eq_ignore_ascii_case("authorization"))
+        );
+    }
+}
+
+#[test]
+fn public_issues_use_only_the_requested_repository_without_credentials() {
+    let f = Fixture::new();
+    let provider = f.runtime.provider(None, f.http.clone());
+    let source = CancellationSource::new();
+    let issue = serde_json::json!({
+        "number":7, "node_id":"I7", "title":"Issue", "state":"open", "updated_at":"now",
+        "html_url":"https://github.com/team/repo/issues/7"
+    });
+    let mut pull = issue.clone();
+    pull["pull_request"] = serde_json::json!({});
+    f.http.responses.lock().unwrap().extend([
+        (200, serde_json::json!([issue, pull])),
+        (200, issue),
+        (429, serde_json::json!({})),
+    ]);
+    let list = |repository| GitHubRequest::Issues {
+        repository,
+        state: github::IssueState::Open,
+        labels: vec!["good first issue".into()],
+        page: 2,
+    };
+    let response = provider
+        .call(None, list(repository()), &source.token())
+        .unwrap();
+    assert!(matches!(response, GitHubResponse::Issues(page)
+        if page.issues.len() == 1 && page.issues[0].number == 7));
+    let single = GitHubRequest::IssueMetadata {
+        repository: repository(),
+        number: 7,
+    };
+    assert!(matches!(provider.call(None, single, &source.token()),
+        Ok(GitHubResponse::IssueMetadata(metadata)) if metadata.node_id == "I7"));
+    assert!(matches!(
+        provider.call(None, list(repository()), &source.token()),
+        Err(Error::RateLimited)
+    ));
+    let mut enterprise = repository();
+    enterprise.host = "git.example.com".into();
+    for request in [
+        list(enterprise),
+        GitHubRequest::IssueMetadata {
+            repository: repository(),
+            number: 0,
+        },
+        write(),
+    ] {
+        assert!(matches!(
+            provider.call(None, request, &source.token()),
+            Err(Error::AuthenticationRequired)
+        ));
+    }
+    let requests = f.http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    let query =
+        "?state=open&sort=updated&direction=desc&per_page=100&page=2&labels=good+first+issue";
+    for (request, suffix) in requests.iter().zip([query, "/7", query]) {
+        assert_eq!(request.method(), HttpMethod::Get);
+        assert_eq!(
+            request.url(),
+            format!("https://api.github.com/repos/team/repo/issues{suffix}")
+        );
+        assert!(
+            request
+                .headers()
+                .iter()
+                .all(|header| !header.name().eq_ignore_ascii_case("authorization"))
+        );
+    }
+}
+
+#[test]
 fn anonymous_report_search_uses_the_capability_without_authentication() {
     let f = Fixture::new();
     let provider = f.runtime.provider(None, f.http.clone());
@@ -561,4 +687,63 @@ fn new_repository_operations_cross_the_real_provider_and_share_links_need_no_gra
         matches!(response,GitHubResponse::ShareLink(url) if url==format!("https://github.com/team/repo/blob/{}/src/file.rs","a".repeat(40)))
     );
     assert_eq!(f.http.requests.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn public_sync_binds_the_incremental_url_and_tracked_issue_to_the_invocation() {
+    let fixture = Fixture::new();
+    let provider = fixture.runtime.provider(None, fixture.http.clone());
+    let source = CancellationSource::new();
+    fixture
+        .http
+        .responses
+        .lock()
+        .unwrap()
+        .extend([(304, serde_json::json!(null)), (404, serde_json::json!({}))]);
+    let sync = |query| {
+        provider.call(
+            None,
+            GitHubRequest::SyncIssues {
+                repository: repository(),
+                query,
+                page: 1,
+            },
+            &source.token(),
+        )
+    };
+    let delta = sync(github::IssueSyncQuery::Changes {
+        since_ms: 1_767_225_600_000,
+        etag: Some("\"empty\"".into()),
+    })
+    .unwrap();
+    assert!(
+        matches!(delta, GitHubResponse::SyncIssues(page) if page.data == github::IssueSyncData::Unchanged)
+    );
+    let single = sync(github::IssueSyncQuery::Tracked { number: 7 }).unwrap();
+    assert!(
+        matches!(single, GitHubResponse::SyncIssues(page) if page.data == github::IssueSyncData::Missing)
+    );
+    let requests = fixture.http.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests[0]
+            .url()
+            .contains("issues?state=all&since=2026-01-01T00%3A00%3A00Z")
+    );
+    assert!(
+        requests[0]
+            .headers()
+            .iter()
+            .any(|h| h.name().eq_ignore_ascii_case("if-none-match") && h.value() == "\"empty\"")
+    );
+    assert_eq!(
+        requests[1].url(),
+        "https://api.github.com/repos/team/repo/issues/7"
+    );
+    assert!(requests.iter().all(|request| {
+        request
+            .headers()
+            .iter()
+            .all(|h| !h.name().eq_ignore_ascii_case("authorization"))
+    }));
 }

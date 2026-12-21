@@ -7,7 +7,7 @@ It does not start an Elixir service or another coding-agent process.
 The profile owns one scheduler and one SQLite store. This crate owns the bundled
 workflow, tracker issue snapshots, dispatch reservations, controls and retries.
 Core remains the owner of Sessions, Threads, Turns, messages, usage and timing.
-The App Server supplies authenticated tracker IO and Core execution. Each renderer
+The App Server supplies tracker IO and Core execution. Each renderer
 uses its existing connection and keeps only a disposable presentation cache.
 
 When idle, the scheduler wakes on a local commit, the next scheduled deadline,
@@ -144,9 +144,11 @@ catalog on demand. **Pull issues** saves the selected labels for this source.
 Imported issues must carry all selected labels. Explicitly published issues
 stay tracked independently of this filter. **All open issues** explicitly removes the
 filter. Manual pulls and scheduled syncs share the selection. By default, the
-scheduler syncs every five minutes and automatically dispatches matching issues.
-Turning off automatic sync retains the selected interval. Pausing dispatch for
-a source stops idle polling. Individually paused issues stay paused.
+scheduler syncs every 30 minutes and automatically dispatches matching issues.
+The shortest interval is 10 minutes. Turning off automatic sync retains the
+selection and stops idle polling. A running task on a manual
+source still receives a check every 30 minutes and before dispatch or continuation.
+Individually paused issues stay paused.
 
 Local and tracked issues share three execution slots by default. Changes to this limit
 affect future reservations. **Customize for this source** gives an individual
@@ -164,10 +166,34 @@ The managed profile host remains alive while enabled trackers or runnable tasks
 need it. Closing the monitor does not stop execution. Explicit host shutdown
 cancels tracker and hook IO and joins scheduler workers.
 
-GitHub issues are synchronized by repository. Authentication comes from the profile's GitHub account. States default to `open`;
-`required_labels` restricts dispatch. GitHub issue reads are paginated and bounded
-at 2000 issues. A failed page leaves the previous snapshot intact. Successful
-full snapshots stop jobs outside the workflow's selected states or labels.
+GitHub issues are synchronized by repository. Public GitHub.com repositories
+support signed-out label and issue pulls, scheduled syncs and individual issue
+refreshes. The tracker prefers the profile's GitHub account. If GitHub rejects
+its credentials or denies access, the tracker restarts the entire GitHub.com
+read anonymously. Private repositories and all writes require an authorized
+account. The requesting window shows one notification when a manual pull
+fails. Scheduled sync errors stay on the board without sending notifications.
+
+The first pull reads matching open issues. Subsequent pulls use GitHub's
+`state=all` and `since` to catch closures, reopenings and label changes.
+The scheduler checks labels locally so that removing a required label is visible.
+It saves the cursor and issue changes in one SQLite transaction after all pages
+succeed. A two-minute overlap from the first response's server time covers
+updates during pagination. An empty single-page delta can reuse its exact query
+and ETag. A 304 leaves all jobs unchanged.
+
+Changing accounts or label filters rebuilds the open list. At the first sync
+after 24 hours, the scheduler checks the open list again. After a long absence
+it skips the historical change feed and checks tracked jobs missing from the
+open list individually. Absence from a page never stops a job. A verified
+closure, loss of a required label or confirmed removal can stop it.
+
+At 10% remaining quota or lower, the profile defers Issue polling until reset.
+A rate limit also honors GitHub's retry delay. A failed page leaves the last
+successful cursor intact. The 2,000-issue and 100-page limits protect large
+imports. An oversized pull retries automatically after a day, or the user can
+narrow the selection and pull again immediately.
+
 The board shows a tracked issue in review when it leaves dispatch in a configured
 `tracker.review_states` state. The defaults are `In Review`, `Human Review`, and
 `Ready for Review`. Terminal states come from `tracker.terminal_states`. Missing

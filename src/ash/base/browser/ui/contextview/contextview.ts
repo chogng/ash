@@ -219,9 +219,10 @@ export class ContextView
 		this.element.style.visibility = 'hidden';
 		this.element.hidden = false;
 		// The top layer keeps menu coordinates in the viewport under transformed hosts.
-		// A view anchored inside an open popover must appear above it.
+		// A dialog's backdrop filter can make fixed dropdowns relative to the dialog.
+		const dialogMenu = options.isMenu && this.element.closest('dialog[open]') !== null;
 		const followsPopover = isElementAnchor(options.anchor) && options.anchor.closest(':popover-open') !== null;
-		if ((options.presentation === 'menu' || followsPopover) && this.element.isConnected && typeof this.element.showPopover === 'function') {
+		if ((options.presentation === 'menu' || dialogMenu || followsPopover) && this.element.isConnected && typeof this.element.showPopover === 'function') {
 			this.element.popover = 'manual';
 			this.element.showPopover();
 		} else {

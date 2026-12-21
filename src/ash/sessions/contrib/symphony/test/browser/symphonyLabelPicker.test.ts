@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom';
 import { setup, suite, teardown, test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import type { CancellationToken } from '../../../../../base/common/cancellation.js';
-import type { GitHubLabel, GitHubRepository } from '../../../../../platform/github/common/githubService.js';
+import { GitHubError, GitHubErrorCode, type GitHubLabel, type GitHubRepository } from '../../../../../platform/github/common/githubService.js';
 import { SymphonyLabelPicker } from '../../browser/symphonyLabelPicker.js';
 
 suite('Symphony repository labels', () => {
@@ -67,6 +67,45 @@ suite('Symphony repository labels', () => {
 		assert.deepEqual(picker.value, []);
 	});
 
+	for (const [code, reason] of [
+		[GitHubErrorCode.RateLimited, /rate limit/],
+		[GitHubErrorCode.TimedOut, /timed out/],
+		[GitHubErrorCode.PermissionDenied, /denied read access/],
+		[GitHubErrorCode.NotFound, /not found.*private repository/],
+		[GitHubErrorCode.AuthenticationRequired, /Sign in to GitHub/],
+		[GitHubErrorCode.Unavailable, /network/],
+		[GitHubErrorCode.InvalidInput, /repository owner or name is invalid/],
+		[GitHubErrorCode.Conflict, /repository changed/],
+		[GitHubErrorCode.OperationFailed, /valid label list/],
+	] as const) {
+		test('explains ' + code + ' and keeps the saved filter on retry', async () => {
+			const failed = new DeferredPromise<void>();
+			const loaded = new DeferredPromise<void>();
+			const github = {
+				listLabels: async () => {
+					if (!failed.isSettled) throw new GitHubError(code);
+					return [label('saved'), label('new')];
+				},
+			};
+			using picker = new SymphonyLabelPicker(form, github, false, ['saved'], () => {
+				if (form.textContent?.includes('Could not fetch labels')) void failed.complete();
+				if (checkbox('new')) void loaded.complete();
+			});
+			picker.setRepository('org/one');
+			const fetch = form.querySelector('button')!;
+			const status = form.querySelector('[role=status]')!;
+			fetch.click();
+			await failed.p;
+			assert.match(status.textContent!, reason);
+			assert.deepEqual(picker.value, ['saved']);
+			fetch.click();
+			await loaded.p;
+			assert.doesNotMatch(status.textContent!, /Could not fetch labels/);
+			assert.equal(picker.dirty, false);
+			assert.equal(picker.valid, true);
+		});
+	}
+
 	test('manual fetch cancels stale reads and failure never opts into pulling everything', async () => {
 		const pending = new DeferredPromise<GitHubLabel[]>();
 		const requests: CancellationToken[] = [];
@@ -87,6 +126,7 @@ suite('Symphony repository labels', () => {
 		assert.equal(requests[0].isCancellationRequested, true);
 		form.querySelector('button')!.click();
 		await failed.p;
+		assert.equal(form.querySelector('[role=status]')?.textContent, 'Could not fetch labels. Try again.');
 		await pending.complete([label('old')]);
 		assert.equal(checkbox('old'), undefined);
 		assert.equal(picker.valid, false);

@@ -3,6 +3,8 @@ use crate::GitHub;
 use crate::Repository;
 use crate::Result;
 use ash_async_utils::CancellationReason;
+use ash_async_utils::CancellationToken;
+use ash_http_client::HttpClient;
 use ash_http_client::HttpClientError;
 use ash_http_client::HttpConnectionFailure;
 use ash_http_client::HttpHeader;
@@ -170,6 +172,19 @@ impl GitHub {
         body: Option<Value>,
         operation: Operation,
     ) -> Result<HttpResponse> {
+        self.request_with_validator(host, method, endpoint, body, operation, None)
+            .await
+    }
+
+    pub(crate) async fn request_with_validator(
+        &self,
+        host: &str,
+        method: HttpMethod,
+        endpoint: &str,
+        body: Option<Value>,
+        operation: Operation,
+        etag: Option<&str>,
+    ) -> Result<HttpResponse> {
         if !host.eq_ignore_ascii_case(&self.authorization.host) {
             return Err(Error::AuthenticationRequired);
         }
@@ -195,66 +210,12 @@ impl GitHub {
             .transpose()
             .map_err(|_| Error::InvalidInput("Invalid GitHub request body".into()))?
             .unwrap_or_default();
-        let request = HttpRequest::new(
-            method,
-            url,
-            vec![
-                HttpHeader::new("Accept", "application/vnd.github+json"),
-                HttpHeader::new("Content-Type", "application/json"),
-                HttpHeader::new("User-Agent", "Ash"),
-                HttpHeader::new("X-GitHub-Api-Version", "2022-11-28"),
-                HttpHeader::new("Authorization", format!("Bearer {token}")),
-            ],
-            body,
-        )
-        .map_err(|_| Error::InvalidInput("Invalid GitHub request".into()))?
-        .without_redirects();
-
-        // A request future owns its cancellation domain. Dropping it also stops the
-        // shared HTTP attempt; the blocking facade must never detach live network I/O.
-        let source = self.cancellation.child_source();
-        let _cancel_on_drop = source.cancel_on_drop();
-        let cancellation = source.token();
-        let http = Arc::clone(&self.http);
-        let mut attempt = tokio::task::spawn_blocking(move || {
-            http.execute_with_cancellation(&request, &cancellation)
-        });
-        let response = match tokio::time::timeout(Duration::from_secs(30), &mut attempt).await {
-            Ok(result) => result.map_err(|_| {
-                failure(
-                    operation,
-                    Error::Unavailable("GitHub HTTP worker failed".into()),
-                )
-            })?,
-            Err(_) => {
-                source.cancel_with(CancellationReason::DeadlineExceeded);
-                // Cancellation completes the original attempt before the request ends.
-                let _ = attempt.await;
-                return Err(failure(operation, Error::TimedOut));
-            }
-        };
-        let response = response.map_err(|error| {
-            let error = if self.cancellation.is_cancelled() {
-                Error::Cancelled
-            } else {
-                match error {
-                    HttpClientError::Connection(HttpConnectionFailure::Timeout) => Error::TimedOut,
-                    HttpClientError::InvalidRequest(_) => {
-                        Error::InvalidInput("Invalid GitHub HTTP request".into())
-                    }
-                    HttpClientError::InvalidConfiguration(_) => {
-                        Error::Unavailable("GitHub HTTP configuration is unavailable".into())
-                    }
-                    HttpClientError::Connection(_)
-                    | HttpClientError::Transport(_)
-                    | HttpClientError::ResponseTooLarge
-                    | HttpClientError::RedirectLimitExceeded => {
-                        Error::Unavailable("GitHub HTTP request failed".into())
-                    }
-                }
-            };
-            failure(operation, error)
-        })?;
+        let mut headers = api_headers(etag);
+        headers.push(HttpHeader::new("Authorization", format!("Bearer {token}")));
+        let request = HttpRequest::new(method, url, headers, body)
+            .map_err(|_| Error::InvalidInput("Invalid GitHub request".into()))?
+            .without_redirects();
+        let response = execute(self.http.clone(), &self.cancellation, request, operation).await?;
         // A write response still describes the completed change after logout. Reads
         // must discard private data obtained under a grant that is no longer current.
         if operation == Operation::Read {
@@ -270,6 +231,100 @@ impl GitHub {
     }
 }
 
+fn api_headers(etag: Option<&str>) -> Vec<HttpHeader> {
+    let mut headers = vec![
+        HttpHeader::new("Accept", "application/vnd.github+json"),
+        HttpHeader::new("Content-Type", "application/json"),
+        HttpHeader::new("User-Agent", "Ash"),
+        HttpHeader::new("X-GitHub-Api-Version", "2022-11-28"),
+    ];
+    if let Some(value) = etag {
+        headers.push(HttpHeader::new("If-None-Match", value));
+    }
+    headers
+}
+
+pub(super) async fn public_get<T: DeserializeOwned>(
+    http: Arc<dyn HttpClient>,
+    cancellation: &CancellationToken,
+    endpoint: &str,
+) -> Result<T> {
+    let response = public_get_raw(http, cancellation, endpoint, None).await?;
+    decode_response(response, false, Operation::Read)
+}
+
+pub(super) async fn public_get_raw(
+    http: Arc<dyn HttpClient>,
+    cancellation: &CancellationToken,
+    endpoint: &str,
+    etag: Option<&str>,
+) -> Result<HttpResponse> {
+    cancellation.check().map_err(|_| Error::Cancelled)?;
+    let request = HttpRequest::new(
+        HttpMethod::Get,
+        format!("https://api.github.com/{endpoint}"),
+        api_headers(etag),
+        Vec::new(),
+    )
+    .map_err(|_| Error::InvalidInput("Invalid GitHub request".into()))?
+    .without_redirects();
+    let response = execute(http, cancellation, request, Operation::Read).await?;
+    cancellation.check().map_err(|_| Error::Cancelled)?;
+    Ok(response)
+}
+
+async fn execute(
+    http: Arc<dyn HttpClient>,
+    token: &CancellationToken,
+    request: HttpRequest,
+    operation: Operation,
+) -> Result<HttpResponse> {
+    // A request future owns its cancellation domain. Dropping it also stops the
+    // shared HTTP attempt; the blocking facade must never detach live network I/O.
+    let source = token.child_source();
+    let _cancel_on_drop = source.cancel_on_drop();
+    let cancellation = source.token();
+    let mut attempt = tokio::task::spawn_blocking(move || {
+        http.execute_with_cancellation(&request, &cancellation)
+    });
+    let response = match tokio::time::timeout(Duration::from_secs(30), &mut attempt).await {
+        Ok(result) => result.map_err(|_| {
+            failure(
+                operation,
+                Error::Unavailable("GitHub HTTP worker failed".into()),
+            )
+        })?,
+        Err(_) => {
+            source.cancel_with(CancellationReason::DeadlineExceeded);
+            // Cancellation completes the original attempt before the request ends.
+            let _ = attempt.await;
+            return Err(failure(operation, Error::TimedOut));
+        }
+    };
+    response.map_err(|error| {
+        let error = if token.is_cancelled() {
+            Error::Cancelled
+        } else {
+            match error {
+                HttpClientError::Connection(HttpConnectionFailure::Timeout) => Error::TimedOut,
+                HttpClientError::InvalidRequest(_) => {
+                    Error::InvalidInput("Invalid GitHub HTTP request".into())
+                }
+                HttpClientError::InvalidConfiguration(_) => {
+                    Error::Unavailable("GitHub HTTP configuration is unavailable".into())
+                }
+                HttpClientError::Connection(_)
+                | HttpClientError::Transport(_)
+                | HttpClientError::ResponseTooLarge
+                | HttpClientError::RedirectLimitExceeded => {
+                    Error::Unavailable("GitHub HTTP request failed".into())
+                }
+            }
+        };
+        failure(operation, error)
+    })
+}
+
 fn failure(operation: Operation, error: Error) -> Error {
     if operation == Operation::Write {
         Error::SubmissionUncertain
@@ -278,7 +333,7 @@ fn failure(operation: Operation, error: Error) -> Error {
     }
 }
 
-fn decode_response<T: DeserializeOwned>(
+pub(super) fn decode_response<T: DeserializeOwned>(
     response: HttpResponse,
     graphql: bool,
     operation: Operation,

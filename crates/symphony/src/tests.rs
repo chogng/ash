@@ -13,6 +13,19 @@ use ash_protocol::SymphonyTaskStatus;
 use ash_protocol::SymphonyTemplate;
 use std::collections::BTreeMap;
 
+impl Store {
+    fn ingest(&self, workflow: &Workflow, issues: Vec<Issue>, now: u64) -> Result<(), Error> {
+        self.apply_sync(
+            workflow,
+            crate::IssueBatch {
+                issues,
+                ..Default::default()
+            },
+            now,
+        )
+    }
+}
+
 fn workflow(root: &tempfile::TempDir, options: &str) -> Workflow {
     let source = format!(
         "---\n{options}\n---\n{{{{ issue.identifier }}}}: {{{{ issue.title }}}} (attempt {{{{ attempt }}}})"
@@ -150,6 +163,7 @@ fn v1_upgrade_removes_unsupported_records_and_keeps_supported_issues() {
             "Previous issue",
             "",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     seed(&store, &github);
@@ -161,6 +175,7 @@ fn v1_upgrade_removes_unsupported_records_and_keeps_supported_issues() {
             "GitHub issue",
             "",
             SymphonySubmitMode::Backlog,
+            crate::IssueFields::default(),
         )
         .unwrap();
     let local_job = store
@@ -310,6 +325,7 @@ fn backlog_waits_for_dispatch_and_a_finished_run_waits_for_acceptance() {
             "Review delivery",
             "",
             SymphonySubmitMode::Backlog,
+            crate::IssueFields::default(),
         )
         .unwrap();
     drop(store);
@@ -324,7 +340,8 @@ fn backlog_waits_for_dispatch_and_a_finished_run_waits_for_acceptance() {
             plan.clone(),
             "Review delivery",
             "",
-            SymphonySubmitMode::Queue
+            SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         ),
         Err(Error::Conflict)
     ));
@@ -387,6 +404,24 @@ fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
     assert!(source.pull_requested && !source.auto_dispatch);
     assert_eq!(source.repository.as_deref(), Some("owner/repo"));
     let workflow = store.workflow(&source.id).unwrap();
+    store
+        .poll_error(
+            &workflow.id,
+            &workflow.digest,
+            "symphony.pullRateLimited".into(),
+            80,
+        )
+        .unwrap();
+    let failed = &store.board().unwrap().workflows[0];
+    assert!(!failed.pull_requested && failed.error.is_none());
+    assert_eq!(
+        failed.pull_error.as_deref(),
+        Some("symphony.pullRateLimited")
+    );
+    store
+        .request_pull(&workflow.id, Some(&owner), None)
+        .unwrap();
+    assert!(store.board().unwrap().workflows[0].pull_error.is_none());
     let issues = vec![issue("owner/repo#1", "open", 1)];
     store.ingest(&workflow, issues.clone(), 100).unwrap();
     assert!(!store.needs_host().unwrap());
@@ -533,6 +568,11 @@ fn pulled_issues_wait_for_dispatch_and_auto_dispatch_preserves_explicit_pauses()
         .update_issue_settings("auto", Change::AutoDispatch(true))
         .unwrap();
     let automatic = store.workflow(&id).unwrap();
+    assert!(
+        store.scheduler_snapshot().unwrap().plans[&id]
+            .checkpoint
+            .is_none()
+    );
     store.ingest(&automatic, issues, 1004).unwrap();
     let picked = store.reserve(1005).unwrap();
     assert_eq!(picked.len(), 1);
@@ -563,7 +603,16 @@ fn tracker_review_terminal_and_missing_issues_have_distinct_board_stages() {
         store.board_job(&id).unwrap().1,
         SymphonyBoardStage::InReview
     );
-    store.ingest(&plan, Vec::new(), 2).unwrap();
+    store
+        .apply_sync(
+            &plan,
+            crate::IssueBatch {
+                missing: ["ONE".into()].into(),
+                ..Default::default()
+            },
+            2,
+        )
+        .unwrap();
     assert_eq!(
         store.board_job(&id).unwrap().1,
         SymphonyBoardStage::Attention
@@ -598,6 +647,7 @@ fn concurrent_open_preserves_existing_v1_symphony_state() {
                     "saved",
                     "verify",
                     SymphonySubmitMode::Queue,
+                    crate::IssueFields::default(),
                 )
                 .unwrap();
             drop(store);
@@ -639,6 +689,7 @@ fn reservations_survive_reopen_and_controls_win_over_old_observations() {
             "First",
             "Instructions",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     assert_eq!(
@@ -649,7 +700,8 @@ fn reservations_survive_reopen_and_controls_win_over_old_observations() {
                 plan.clone(),
                 "First",
                 "Instructions",
-                SymphonySubmitMode::Queue
+                SymphonySubmitMode::Queue,
+                crate::IssueFields::default(),
             )
             .unwrap(),
         id
@@ -661,7 +713,8 @@ fn reservations_survive_reopen_and_controls_win_over_old_observations() {
             plan.clone(),
             "Changed",
             "Instructions",
-            SymphonySubmitMode::Queue
+            SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         ),
         Err(Error::Conflict)
     ));
@@ -744,7 +797,7 @@ fn concurrency_state_limits_priority_and_blockers_are_enforced_before_io() {
 }
 
 #[test]
-fn failed_poll_does_not_retire_jobs_but_full_snapshot_reconciles_removals() {
+fn failed_and_empty_polls_preserve_jobs_until_confirmed_missing() {
     let root = tempfile::tempdir().unwrap();
     let plan = workflow(
         &root,
@@ -763,7 +816,21 @@ fn failed_poll_does_not_retire_jobs_but_full_snapshot_reconciles_removals() {
         store.job(&reserved.id).unwrap().desired,
         SymphonyControl::Run
     );
-    store.ingest(&plan, Vec::new(), 3000).unwrap();
+    store.ingest(&plan, Vec::new(), 2500).unwrap();
+    assert_eq!(
+        store.job(&reserved.id).unwrap().desired,
+        SymphonyControl::Run
+    );
+    store
+        .apply_sync(
+            &plan,
+            crate::IssueBatch {
+                missing: ["1".into()].into(),
+                ..Default::default()
+            },
+            3000,
+        )
+        .unwrap();
     assert_eq!(
         store.job(&reserved.id).unwrap().desired,
         SymphonyControl::Complete
@@ -840,6 +907,7 @@ fn invalid_template_in_one_workflow_does_not_starve_another() {
             "Bad",
             "",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     store
@@ -850,6 +918,7 @@ fn invalid_template_in_one_workflow_does_not_starve_another() {
             "Good",
             "",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     assert_eq!(store.reserve(1000).unwrap()[0].workflow_id, good.id);
@@ -914,8 +983,9 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
         fn poll(
             &self,
             _: &Workflow,
+            _: &crate::SyncInput,
             cancellation: &ash_async_utils::CancellationToken,
-        ) -> Result<Vec<Issue>, String> {
+        ) -> Result<crate::IssueBatch, crate::SyncError> {
             self.started.send("poll").unwrap();
             while !cancellation.is_cancelled() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -960,6 +1030,7 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
             "Shutdown",
             "",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     let (started, events) = std::sync::mpsc::channel();
@@ -993,6 +1064,7 @@ fn progress_timeout_resets_on_core_events_and_excludes_interactive_waits() {
             "Progress",
             "",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     let job = store.reserve(100).unwrap().remove(0);
@@ -1019,6 +1091,7 @@ fn idempotency_fingerprints_distinguish_delimiters_inside_user_text() {
             "a:b",
             "c",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     assert!(matches!(
@@ -1028,7 +1101,8 @@ fn idempotency_fingerprints_distinguish_delimiters_inside_user_text() {
             plan.clone(),
             "a",
             "b:c",
-            SymphonySubmitMode::Queue
+            SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         ),
         Err(Error::Conflict)
     ));
@@ -1234,6 +1308,7 @@ fn a_retry_without_a_slot_increments_backoff_but_new_pending_work_does_not() {
             "First",
             "",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     let first = store.reserve(0).unwrap().remove(0);
@@ -1248,6 +1323,7 @@ fn a_retry_without_a_slot_increments_backoff_but_new_pending_work_does_not() {
             "Second",
             "",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     let second = store.reserve(2).unwrap().remove(0);
@@ -1259,6 +1335,7 @@ fn a_retry_without_a_slot_increments_backoff_but_new_pending_work_does_not() {
             "Third",
             "",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     assert!(store.reserve(10001).unwrap().is_empty());
@@ -1424,10 +1501,15 @@ fn scheduler_ignores_poll_timestamps_but_observes_controls_and_errors() {
         .unwrap();
     let failed = store.scheduler_snapshot().unwrap();
     assert!(failed.changed_since(&polled));
+    assert_eq!(
+        store.board().unwrap().workflows[0].error.as_deref(),
+        Some("tracker unavailable")
+    );
     let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
     store
         .request_pull(&workflow.id, Some(&owner), None)
         .unwrap();
+    assert!(store.board().unwrap().workflows[0].error.is_none());
     store
         .ingest(&store.workflow(&workflow.id).unwrap(), vec![], 300)
         .unwrap();
@@ -1460,11 +1542,19 @@ fn scheduler_pulls_and_dispatches_a_matching_issue_without_a_client() {
         ) -> Result<crate::Review, String> {
             Ok(feedback(1))
         }
-        fn poll(&self, source: &Workflow, _: &CancellationToken) -> Result<Vec<Issue>, String> {
+        fn poll(
+            &self,
+            source: &Workflow,
+            _: &crate::SyncInput,
+            _: &CancellationToken,
+        ) -> Result<crate::IssueBatch, crate::SyncError> {
             assert_eq!(source.required_labels, ["ready"]);
             let mut ready = issue("owner/repo#1", "open", 1);
             ready.labels.push("ready".into());
-            Ok(vec![ready, issue("owner/repo#2", "open", 1)])
+            Ok(crate::IssueBatch {
+                issues: vec![ready, issue("owner/repo#2", "open", 1)],
+                ..Default::default()
+            })
         }
         fn advance(&self, job: &crate::Job, _: &CancellationToken) -> Result<Observation, String> {
             self.0.send(job.clone()).unwrap();
@@ -1543,7 +1633,12 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
         ) -> Result<crate::Review, String> {
             Ok(crate::Review::Detached)
         }
-        fn poll(&self, _: &Workflow, _: &CancellationToken) -> Result<Vec<Issue>, String> {
+        fn poll(
+            &self,
+            _: &Workflow,
+            _: &crate::SyncInput,
+            _: &CancellationToken,
+        ) -> Result<crate::IssueBatch, crate::SyncError> {
             panic!("local jobs do not poll a tracker")
         }
         fn advance(&self, job: &crate::Job, _: &CancellationToken) -> Result<Observation, String> {
@@ -1697,6 +1792,7 @@ fn one_workflow_can_plan_local_and_tracker_tasks_and_reject_changed_scope() {
             "Local request",
             "",
             SymphonySubmitMode::Queue,
+            crate::IssueFields::default(),
         )
         .unwrap();
     let mut remote = issue("owner/repo#8", "open", 1);
@@ -1745,7 +1841,7 @@ fn inline_polling_is_independent_from_dispatch_and_drops_stale_responses() {
     let id = store.board().unwrap().workflows[0].id.clone();
     let manual = store.workflow(&id).unwrap();
     let mut settings = ash_protocol::SymphonyAutomation {
-        interval_minutes: Some(5),
+        interval_minutes: Some(10),
         max_concurrent_agents: 1,
         auto_dispatch: false,
     };
@@ -1778,8 +1874,8 @@ fn inline_polling_is_independent_from_dispatch_and_drops_stale_responses() {
         Some(&settings)
     );
     assert!(store.needs_host().unwrap());
-    assert!(!store.work_due(300099).unwrap());
-    assert!(store.work_due(300100).unwrap());
+    assert!(!store.work_due(600099).unwrap());
+    assert!(store.work_due(600100).unwrap());
     assert!(store.reserve(300100).unwrap().is_empty());
     settings.auto_dispatch = true;
     settings.interval_minutes = None;
@@ -1788,11 +1884,11 @@ fn inline_polling_is_independent_from_dispatch_and_drops_stale_responses() {
         .unwrap();
     assert!(!store.needs_host().unwrap());
     let workflow = store.workflow(&id).unwrap();
-    store.ingest(&workflow, items.clone(), 300101).unwrap();
-    store.ingest(&workflow, items, 300102).unwrap();
+    store.ingest(&workflow, items.clone(), 600101).unwrap();
+    store.ingest(&workflow, items, 600102).unwrap();
     assert_eq!(store.jobs().unwrap().len(), 2);
-    assert_eq!(store.reserve(300103).unwrap().len(), 1);
-    assert!(store.reserve(300104).unwrap().is_empty());
+    assert_eq!(store.reserve(600103).unwrap().len(), 1);
+    assert!(store.reserve(600104).unwrap().is_empty());
     settings.interval_minutes = Some(0);
     assert!(matches!(
         store.configure_automation("bad", &owner, &id, true, Some(&settings)),
@@ -2187,9 +2283,9 @@ fn review_feedback_is_durable_bounded_and_reuses_the_original_session() {
     store
         .observe_review(&job, crate::Review::Waiting, 10)
         .unwrap();
-    assert!(!store.work_due(300009).unwrap());
-    assert!(store.work_due(300010).unwrap());
-    let mut now = 300010;
+    assert!(!store.work_due(1800009).unwrap());
+    assert!(store.work_due(1800010).unwrap());
+    let mut now = 1800010;
     for index in 1..=3 {
         job = store.job(&job.id).unwrap();
         store.observe_review(&job, feedback(index), now).unwrap();
@@ -2219,7 +2315,7 @@ fn review_feedback_is_durable_bounded_and_reuses_the_original_session() {
             .observe_review(&job, feedback(index), now + 2)
             .unwrap();
         assert!(reopened.reserve(u64::MAX).unwrap().is_empty());
-        now += 300002;
+        now += 1800002;
     }
     job = store.job(&job.id).unwrap();
     store.observe_review(&job, feedback(4), now).unwrap();
@@ -2305,6 +2401,7 @@ fn published_backlog_survives_filtered_sync_and_keeps_the_selected_template() {
     let store = Store::open(&path).unwrap();
     let project = ash_protocol::SymphonyProjectId::new("project").unwrap();
     let request = || crate::GitHubSubmission {
+        labels: &[],
         command: "publish",
         project: &project,
         directory: root.path(),
@@ -2368,6 +2465,7 @@ fn ambiguous_publication_never_reposts_or_falls_back_to_a_local_issue() {
     let path = root.path().join("scheduler.db");
     let project = ash_protocol::SymphonyProjectId::new("project").unwrap();
     let request = || crate::GitHubSubmission {
+        labels: &[],
         command: "uncertain",
         project: &project,
         directory: root.path(),
@@ -2781,4 +2879,352 @@ fn reopening_before_a_running_issue_stops_waits_for_core_and_respects_manual_dis
     assert!(!reopened.tracker_retired);
     assert_eq!(reopened.status, SymphonyTaskStatus::Paused);
     assert!(store.reserve(5).unwrap().is_empty());
+}
+
+#[test]
+fn local_issue_fields_survive_reopen_and_are_part_of_the_command() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("scheduler.db");
+    let submit = |store: &Store, priority| {
+        store.submit_with_fields(
+            "with-fields",
+            None,
+            root.path(),
+            SymphonyTemplate::Maintenance,
+            "Review",
+            "",
+            SymphonySubmitMode::Backlog,
+            crate::IssueFields {
+                labels: vec!["release, blockers".into()],
+                priority: Some(priority),
+            },
+        )
+    };
+    let id = submit(&Store::open(&path).unwrap(), 0).unwrap();
+    let store = Store::open(&path).unwrap();
+    let issue = store.job(&id).unwrap().issue;
+    assert_eq!(issue.labels, ["release, blockers"]);
+    assert_eq!(issue.priority, Some(0));
+    assert_eq!(submit(&store, 0).unwrap(), id);
+    assert!(submit(&store, 1).is_err());
+}
+
+#[test]
+fn local_p0_dispatches_before_p1() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("scheduler.db")).unwrap();
+    for priority in [1, 0] {
+        store
+            .submit_with_fields(
+                &format!("priority-{priority}"),
+                None,
+                root.path(),
+                SymphonyTemplate::Maintenance,
+                "Review",
+                "",
+                SymphonySubmitMode::Queue,
+                crate::IssueFields {
+                    labels: vec![],
+                    priority: Some(priority),
+                },
+            )
+            .unwrap();
+    }
+    assert_eq!(store.reserve(1).unwrap()[0].issue.priority, Some(0));
+}
+
+#[test]
+fn sync_checkpoint_is_atomic_with_jobs_and_survives_errors_restarts_and_duplicates() {
+    let root = tempfile::tempdir().unwrap();
+    let db = root.path().join("state.db");
+    let store = Store::open(&db).unwrap();
+    let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    store
+        .request_repository_pull(root.path(), "team/repo", Some(&owner), vec!["bug".into()])
+        .unwrap();
+    let id = store.board().unwrap().workflows[0].id.clone();
+    let source = store.workflow(&id).unwrap();
+    let mut first = issue("team/repo#1", "open", 1);
+    first.labels.push("bug".into());
+    first.updated_at = Some("2026-01-01T00:01:00Z".into());
+    let mut second = issue("team/repo#2", "open", 2);
+    second.labels.push("bug".into());
+    let checkpoint = crate::SyncCheckpoint {
+        account_id: Some("42".into()),
+        since_ms: 123,
+        last_full_ms: 456,
+        etag: Some("cached".into()),
+    };
+    store
+        .apply_sync(
+            &source,
+            crate::IssueBatch {
+                issues: vec![first.clone(), second.clone()],
+                checkpoint: checkpoint.clone(),
+                ..Default::default()
+            },
+            500,
+        )
+        .unwrap();
+    let reserved = store.reserve(501).unwrap();
+    assert_eq!(reserved.len(), 2);
+    let mut broken = second.clone();
+    broken.title.clear();
+    assert!(
+        store
+            .apply_sync(
+                &source,
+                crate::IssueBatch {
+                    issues: vec![issue("team/repo#1", "closed", 1), broken],
+                    missing: [second.id.clone()].into(),
+                    ..Default::default()
+                },
+                502
+            )
+            .is_err()
+    );
+    store
+        .poll_error(&id, &source.digest, "offline".into(), 503)
+        .unwrap();
+    drop(store);
+
+    let store = Store::open(&db).unwrap();
+    let snapshot = store.scheduler_snapshot().unwrap();
+    let input = snapshot.sync_input(&snapshot.plans[&id]);
+    assert_eq!(input.checkpoint, Some(checkpoint.clone()));
+    assert_eq!(input.tracked, [first.id.clone(), second.id.clone()].into());
+    let source = store.workflow(&id).unwrap();
+    let mut stale = first.clone();
+    stale.state = "closed".into();
+    stale.updated_at = Some("2026-01-01T00:00:59Z".into());
+    store.ingest(&source, vec![stale], 504).unwrap();
+    for job in &reserved {
+        assert_eq!(&store.job(&job.id).unwrap(), job);
+    }
+    // A changed issue may leave the label filter. The absent one is still running.
+    second.labels.clear();
+    for now in [505, 506] {
+        store
+            .apply_sync(
+                &source,
+                crate::IssueBatch {
+                    issues: vec![second.clone()],
+                    checkpoint: checkpoint.clone(),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+    }
+    let jobs = store.jobs().unwrap();
+    assert_eq!(jobs.len(), 2);
+    for job in jobs {
+        if job.issue.id == second.id {
+            assert_eq!(job.status, SymphonyTaskStatus::Stopping);
+            assert!(!job.tracker_missing);
+        } else {
+            assert_eq!(job.desired, SymphonyControl::Run);
+            assert_eq!(job.issue, first);
+        }
+    }
+    store
+        .request_pull(&id, Some(&owner), Some(vec!["bug".into()]))
+        .unwrap();
+    assert_eq!(
+        store.scheduler_snapshot().unwrap().plans[&id].checkpoint,
+        Some(checkpoint)
+    );
+    store.request_pull(&id, Some(&owner), Some(vec![])).unwrap();
+    store.ingest(&source, vec![second], 507).unwrap();
+    let plan = store
+        .scheduler_snapshot()
+        .unwrap()
+        .plans
+        .remove(&id)
+        .unwrap();
+    assert!(plan.checkpoint.is_none() && plan.pull_requested);
+}
+
+#[test]
+fn profile_quota_cooldown_survives_reopen_and_a_concurrent_success() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("state.db");
+    let store = Store::open(&path).unwrap();
+    let project = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    for repo in ["team/one", "team/two"] {
+        store
+            .request_repository_pull(root.path(), repo, Some(&project), vec![])
+            .unwrap();
+    }
+    let plans = store.board().unwrap().workflows;
+    let first = store.workflow(&plans[0].id).unwrap();
+    let second = store.workflow(&plans[1].id).unwrap();
+    let now = crate::now();
+    let reset = now + 3_600_000;
+    store
+        .poll_error(
+            &first.id,
+            &first.digest,
+            crate::SyncError {
+                message: "symphony.pullRateLimited".into(),
+                retry_at_ms: reset,
+            },
+            now,
+        )
+        .unwrap();
+    store.ingest(&second, vec![], now + 1).unwrap();
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    store.request_pull(&first.id, Some(&project), None).unwrap();
+    let snapshot = store.scheduler_snapshot().unwrap();
+    for plan in snapshot.plans.values() {
+        assert!(!snapshot.poll_due(plan, reset - 1));
+        assert!(snapshot.poll_due(plan, reset));
+    }
+    assert!(snapshot.plans[&first.id].checkpoint.is_none());
+    assert!(snapshot.plans[&second.id].checkpoint.is_some());
+}
+
+#[test]
+fn obsolete_intervals_are_removed_and_sources_follow_future_profile_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("state.db");
+    let store = Store::open(&path).unwrap();
+    let project = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    store
+        .request_repository_pull(root.path(), "team/repo", Some(&project), vec![])
+        .unwrap();
+    let id = store.board().unwrap().workflows[0].id.clone();
+    store
+        .mutate(|state| {
+            state.issue_settings.interval_minutes = 5;
+            let plan = state.workflows.get_mut(&id).unwrap();
+            plan.custom_automation = true;
+            plan.workflow.poll_interval_ms = 300_000;
+            Ok(())
+        })
+        .unwrap();
+    drop(store);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE symphony_state SET version=2 WHERE id=1", [])
+        .unwrap();
+    let store = Store::open(&path).unwrap();
+    let board = store.board().unwrap();
+    assert_eq!(board.issue_settings.interval_minutes, 30);
+    assert!(!board.workflows[0].custom_automation);
+    store
+        .update_issue_settings("profile", Change::IntervalMinutes(60))
+        .unwrap();
+    let mut options = store.workflow(&id).unwrap().automation().unwrap();
+    assert_eq!(options.interval_minutes, Some(60));
+    assert!(
+        store
+            .update_issue_settings("short", Change::IntervalMinutes(5))
+            .is_err()
+    );
+    options.interval_minutes = Some(5);
+    assert!(
+        store
+            .configure_automation("fast", &project, &id, true, Some(&options))
+            .is_err()
+    );
+    options.interval_minutes = None;
+    store
+        .configure_automation("manual", &project, &id, true, Some(&options))
+        .unwrap();
+    store
+        .update_issue_settings("valid", Change::IntervalMinutes(15))
+        .unwrap();
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.board().unwrap().issue_settings.interval_minutes, 15);
+    let workflow = store.workflow(&id).unwrap();
+    assert!(!workflow.periodic);
+    assert_eq!(workflow.poll_interval_ms, 1_800_000);
+}
+
+#[test]
+fn oversized_pulls_back_off_for_a_day_and_allow_a_narrower_manual_pull() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("state.db")).unwrap();
+    let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    store
+        .request_repository_pull(root.path(), "team/repo", Some(&owner), vec![])
+        .unwrap();
+    let id = store.board().unwrap().workflows[0].id.clone();
+    let workflow = store.workflow(&id).unwrap();
+    store
+        .poll_error(&id, &workflow.digest, "symphony.pullIssueLimit".into(), 100)
+        .unwrap();
+    let snapshot = store.scheduler_snapshot().unwrap();
+    assert!(!snapshot.poll_due(&snapshot.plans[&id], 100 + 1_800_000));
+    assert!(snapshot.poll_due(&snapshot.plans[&id], 100 + 86_400_000));
+    store
+        .request_pull(&id, Some(&owner), Some(vec!["bug".into()]))
+        .unwrap();
+    let snapshot = store.scheduler_snapshot().unwrap();
+    assert!(snapshot.poll_due(&snapshot.plans[&id], 101));
+}
+
+#[test]
+fn discarding_an_interval_preserves_dispatch_slots_and_the_sync_checkpoint() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("state.db");
+    let store = Store::open(&path).unwrap();
+    let project = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    store
+        .update_issue_settings("valid", Change::IntervalMinutes(60))
+        .unwrap();
+    store
+        .request_repository_pull(root.path(), "team/repo", Some(&project), vec![])
+        .unwrap();
+    let id = store.board().unwrap().workflows[0].id.clone();
+    let workflow = store.workflow(&id).unwrap();
+    store
+        .apply_sync(
+            &workflow,
+            crate::IssueBatch {
+                issues: vec![issue("team/repo#1", "open", 1)],
+                checkpoint: crate::SyncCheckpoint {
+                    since_ms: 1234,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            100,
+        )
+        .unwrap();
+    let jobs = store.jobs().unwrap();
+    store
+        .mutate(|state| {
+            let plan = state.workflows.get_mut(&id).unwrap();
+            plan.custom_automation = true;
+            plan.workflow.auto_dispatch = false;
+            plan.workflow.max_concurrent_agents = 1;
+            plan.workflow.poll_interval_ms = 300_000;
+            Ok(())
+        })
+        .unwrap();
+    drop(store);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE symphony_state SET version=2 WHERE id=1", [])
+        .unwrap();
+    for _ in 0..2 {
+        let store = Store::open(&path).unwrap();
+        let snapshot = store.scheduler_snapshot().unwrap();
+        let plan = &snapshot.plans[&id];
+        assert!(plan.custom_automation);
+        assert_eq!(
+            plan.workflow.automation().unwrap(),
+            ash_protocol::SymphonyAutomation {
+                interval_minutes: Some(60),
+                auto_dispatch: false,
+                max_concurrent_agents: 1,
+            }
+        );
+        assert_eq!(plan.checkpoint.as_ref().unwrap().since_ms, 1234);
+        assert_eq!(store.jobs().unwrap(), jobs);
+    }
 }

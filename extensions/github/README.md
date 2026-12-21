@@ -83,7 +83,9 @@ App 随产品提供 GitHub 扩展。选用 GitHub API 和认证扩展的宿主�
 
 产品入口与 managed profile 入口都显式选定安装目录下的 `bin/ash-github-extension{.exe}`。`LocalProfileRuntime` 持有唯一监管器；目录消费者携带各自授权和 HTTP 服务绑定。首次 API 请求才启动程序，停用取消全部在途服务并关闭进程，重新启用后按需恢复；没有 API 扩展时返回不可用，不回退到内置 API 实现。缺少被显式选定的 executable 在组合时失败。默认 TUI / embedded options 不选定 GitHub 扩展。
 
-认证仍由 `github-authentication` 持有唯一会话与刷新任务。API 调用绑定精确的 host、account 和 grant；宿主只允许调用该 grant 的 token 接口和对应 GitHub API HTTPS 主机，拒绝重定向、秘密访问与其他后端能力。问题报告搜索允许匿名 `GET /search/issues`。读取在返回前再次核对授权；已经确认的写入不因随后的登出变成失败。调用取消、停用或进程失败后无法确认的写入返回 `SubmissionUncertain`，不会重放；监管器可为后续新调用恢复独立进程。
+认证仍由 `github-authentication` 持有唯一会话与刷新任务。账号请求绑定精确的 host、account 和 grant。宿主只允许调用该 grant 的 token 接口和对应 GitHub API HTTPS 主机，拒绝重定向、秘密访问与其他后端能力。读取在返回前再次核对授权。已经确认的写入不因随后的登出变成失败。调用取消、停用或进程失败后无法确认的写入返回 `SubmissionUncertain`，不会重放。监管器可为后续新调用恢复独立进程。
+
+`github/labels/list` 和交响曲的 Issue 同步优先使用已连接的账号。未指定账号的 GitHub.com 请求在未登录时匿名读取公开数据，遇到认证失败或权限不足时从第一页匿名重试。限流和超时直接返回。匿名请求只允许向 `api.github.com` 发送与本次操作匹配的 GET 请求。仓库读取限于目标仓库的标签列表、Issue 列表或指定编号的 Issue 详情。问题报告搜索限于 `/search/issues`。评论、权限查询和写入仍需登录。
 
 构建和签名清单包含独立 executable；扩展清单和中英文 NLS 随预装资源分发，Rust 源文件不进入安装资源。`tests/runtime.rs` 使用 Cargo 构建的真实程序及生产 App Server adapter 检查共享调用、按需注册、取消、停用／恢复、真实进程崩溃后的恢复与禁止写入重放、授权撤销和匿名报告搜索；领域测试随 API 实现迁入本目录。
 

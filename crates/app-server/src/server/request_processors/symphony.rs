@@ -109,6 +109,26 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: SymphonySubmitParams = decode(params)?;
+        let mut labels = params.labels.unwrap_or_default();
+        if let Some(priority) = params.priority {
+            if priority > 4 {
+                return Err(error(ash_symphony::Error::Invalid(
+                    "invalid priority".into(),
+                )));
+            }
+            if params.repository.is_some() {
+                labels.push(format!("P{priority}"));
+            }
+        }
+        if labels.len() > 100
+            || labels.iter().any(|label| {
+                label.trim().is_empty() || label.len() > 256 || label.chars().any(char::is_control)
+            })
+        {
+            return Err(error(ash_symphony::Error::Invalid(
+                "invalid issue labels".into(),
+            )));
+        }
         self.projects.validate_dispatch_owner(
             connection,
             params.project_id.as_ref(),
@@ -128,6 +148,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             })?;
             let repo = repo.to_ascii_lowercase();
             let submission = GitHubSubmission {
+                labels: &labels,
                 command: &params.command_id,
                 project,
                 directory,
@@ -141,12 +162,18 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
                 super::symphony_tracker::SymphonyTrackerRequestProcessor::new(self.context);
             store
                 .publish(submission, || {
-                    tracker.create_issue(&repo, &params.title, &params.prompt, cancellation)
+                    tracker.create_issue(
+                        &repo,
+                        &params.title,
+                        &params.prompt,
+                        &labels,
+                        cancellation,
+                    )
                 })
                 .map_err(super::symphony_tracker::publish_error)?
         } else {
             store
-                .submit(
+                .submit_with_fields(
                     &params.command_id,
                     params.project_id.as_ref(),
                     directory,
@@ -154,6 +181,10 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
                     &params.title,
                     &params.prompt,
                     mode,
+                    ash_symphony::IssueFields {
+                        labels,
+                        priority: params.priority,
+                    },
                 )
                 .map_err(error)?
         };
@@ -177,7 +208,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         let id = self
             .symphony_store()?
             .publish_local(&params.project_id, &params.id, &repo, |title, body| {
-                tracker.create_issue(&repo, title, body, cancellation)
+                tracker.create_issue(&repo, title, body, &[], cancellation)
             })
             .map_err(super::symphony_tracker::publish_error)?;
         self.submission_result(&id)

@@ -8,6 +8,8 @@ fn http_refusals_preserve_categories_without_remote_error_text() {
         (401, Error::AuthenticationRequired),
         (403, Error::PermissionDenied),
         (404, Error::NotFound),
+        (408, Error::TimedOut),
+        (504, Error::TimedOut),
         (409, Error::Conflict("GitHub resource changed".into())),
         (
             422,
@@ -20,7 +22,7 @@ fn http_refusals_preserve_categories_without_remote_error_text() {
         ),
         (
             503,
-            Error::OperationFailed("GitHub request failed with HTTP 503".into()),
+            Error::Unavailable("GitHub request failed with HTTP 503".into()),
         ),
     ] {
         assert_eq!(validate_status(status, std::iter::empty()), Err(expected));

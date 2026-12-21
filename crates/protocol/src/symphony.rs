@@ -86,7 +86,7 @@ impl Default for SymphonyIssueSettings {
     fn default() -> Self {
         Self {
             auto_sync: true,
-            interval_minutes: 5,
+            interval_minutes: 30,
             auto_fetch_labels: true,
             auto_dispatch: true,
             team_id: Some(crate::TeamId::new("team:builtin:software-development").unwrap()),
@@ -145,6 +145,10 @@ pub struct SymphonyWorkflow {
     pub auto_dispatch: bool,
     #[serde(default)]
     pub pull_requested: bool,
+    /// A manual pull reports its failure to the requesting window only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pull_error: Option<String>,
     pub max_concurrent_agents: u32,
     pub error: Option<String>,
 }

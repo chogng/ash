@@ -12,7 +12,7 @@ import { registerSettingsSection } from '../../../../workbench/contrib/preferenc
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { SymphonyDialogs } from './symphonyDialogs.js';
-import { configurableSources, ISymphonyService, type SymphonyProject, type SymphonyRepositorySource } from './symphonyService.js';
+import { configurableSources, ISymphonyService, type SymphonyProject, type SymphonyRepositorySource, syncIntervals } from './symphonyService.js';
 
 const issueGroups = {
 	sync: localize('symphony.issueSync', 'Issue sync'),
@@ -104,7 +104,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 					{
 						id: 'intervalMinutes', nodeId: 'sessions.symphony.intervalMinutes', kind: 'select', label: localize('symphony.syncInterval', 'Sync interval'),
 						enabled: enabled && !!settings?.autoSync, value: interval?.toString(),
-						options: [...new Set([5, 10, 15, 30, 60, ...(interval ? [interval] : [])])].sort((a, b) => a - b)
+						options: syncIntervals(interval)
 							.map(minutes => ({ value: String(minutes), label: localize('symphony.syncMinutes', 'Every {0} minutes', minutes) })),
 						setValue: value => this.save({ type: 'intervalMinutes', value: Number(value) }),
 					},

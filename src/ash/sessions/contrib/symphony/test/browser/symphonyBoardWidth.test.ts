@@ -5,6 +5,77 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 suite('Symphony board layout', () => {
 	const browser = useBrowserTests();
 
+	test('keeps the issue header and footer in view when changing status and priority', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1402, height: 890 });
+		await page.goto('/symphonyBoard.html?edit=new&unbound');
+		const dialog = page.getByRole('dialog', { name: 'New issue' });
+		const bounds = await dialog.boundingBox();
+		const check = async () => {
+			expect(await dialog.boundingBox()).toEqual(bounds);
+			expect(await dialog.evaluate(el => [el.scrollLeft, el.scrollTop, el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight])).toEqual([0, 0, 0, 0]);
+		};
+		for (const [name, value] of [['Status', 'To do'], ['Priority', 'P0']]) {
+			const trigger = dialog.getByRole('combobox', { name });
+			const position = await trigger.boundingBox();
+			await trigger.click();
+			await check();
+			expect(await trigger.boundingBox()).toEqual(position);
+			await page.getByRole('option', { name: value }).click();
+			await check();
+		}
+	});
+
+	test('projects without a folder open New issue and keep the draft if folder selection is canceled', async () => {
+		const { page } = browser;
+		await page.goto('/symphonyBoard.html?edit=new&unbound');
+		const dialog = page.getByRole('dialog', { name: 'New issue' });
+		const title = dialog.getByRole('textbox', { name: 'Issue title' });
+		await title.fill('Draft');
+		const submit = dialog.getByRole('button', { name: 'Add to backlog' });
+		await submit.click();
+		await expect(title).toHaveValue('Draft');
+		await expect(page.locator('output')).toBeEmpty();
+		await submit.click();
+		await expect(page.locator('output')).toHaveAttribute('data-directory', '/chosen');
+		await expect(dialog).toBeHidden();
+	});
+
+	test('creates issues with the selected initial status, priority and labels', async () => {
+		const { page } = browser;
+		for (const github of [false, true]) {
+			await page.goto('/symphonyBoard.html?edit=new' + (github ? '&github' : ''));
+			const dialog = page.getByRole('dialog', { name: 'New issue' });
+			await expect(dialog.getByText('Execution folder')).toHaveCount(0);
+			await expect(dialog.getByText('Workflow')).toHaveCount(0);
+			await dialog.getByRole('textbox', { name: 'Issue title' }).fill('Release');
+			await dialog.getByRole('combobox', { name: 'Priority' }).click();
+			await page.getByRole('option', { name: 'P0' }).click();
+			if (!github) {
+				await dialog.getByRole('combobox', { name: 'Status' }).click();
+				await page.getByRole('option', { name: 'To do' }).click();
+			}
+			await dialog.getByRole('button', { name: 'Select labels' }).click();
+			const label = github ? 'Label 119' : 'release, blockers';
+			await dialog.getByRole('searchbox').fill(label);
+			await dialog.getByRole('checkbox', { name: label }).check();
+			await expect(dialog.getByRole('button', { name: github ? 'Add to backlog' : 'Create and dispatch' })).toBeEnabled();
+			await dialog.getByRole('textbox', { name: 'Issue title' }).press('Enter');
+			await expect(page.locator('output')).toHaveText(JSON.stringify(['Release', github ? 'backlog' : 'queue', 0, [label], github ? 'team/repo' : null]));
+		}
+	});
+
+	test('empty projects expose all seven status columns and their create buttons', async () => {
+		const { page } = browser;
+		await page.goto('/symphonyBoard.html?empty');
+		const board = page.getByRole('region', { name: 'Issue board' });
+		await expect(board).toBeVisible();
+		const headings = board.getByRole('heading', { name: /\(0\)$/ });
+		await expect(headings).toHaveCount(7);
+		await expect(headings.getByRole('button', { name: 'Create issue' })).toHaveCount(7);
+		await expect(board.getByRole('listitem')).toHaveCount(0);
+	});
+
 	test('saves just the edited field and retains the issue draft when GitHub rejects it', async () => {
 		const { page } = browser;
 		for (const conflict of [false, true]) {

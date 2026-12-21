@@ -61,6 +61,8 @@ export type SymphonyPullTarget =
 	| { readonly workflowId: string; readonly requiredLabels?: readonly string[]; }
 	| { readonly repository: string; readonly directory: string; readonly requiredLabels: readonly string[]; };
 export interface SymphonyTaskTarget {
+	readonly priority?: number;
+	readonly labels?: string[];
 	readonly directory: string;
 	readonly template: 'maintenance' | 'development';
 	readonly repository?: string;
@@ -124,6 +126,7 @@ export interface SymphonyWorkflow {
 	readonly enabled: boolean;
 	readonly autoDispatch: boolean;
 	readonly pullRequested: boolean;
+	readonly pullError?: string;
 	readonly error: string | undefined;
 }
 export interface SymphonyConversation {
