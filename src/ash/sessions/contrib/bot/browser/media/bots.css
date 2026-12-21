@@ -273,3 +273,218 @@
 	flex-wrap: wrap;
 	margin-inline-end: var(--ash-spacing-size400);
 }
+
+.ash-bots-body {
+	position: relative;
+}
+
+.ash-discussion-expand {
+	display: flex;
+	gap: var(--ash-spacing-size40);
+	position: absolute;
+	inset-block-start: var(--ash-spacing-size80);
+	inset-inline-end: var(--ash-spacing-size120);
+	z-index: 1;
+	background: var(--ash-editor-background);
+}
+
+.ash-discussion-list,
+.ash-discussion-title,
+.ash-discussion {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.ash-discussion-list {
+	flex: none;
+	gap: var(--ash-spacing-size20);
+}
+
+.ash-discussion-heading {
+	margin: var(--ash-spacing-size160) var(--ash-spacing-size80)
+		var(--ash-spacing-size40);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+	font-weight: 500;
+}
+
+.ash-discussion-section {
+	min-inline-size: 0;
+}
+
+.ash-discussion-list > .ash-input-box {
+	margin: var(--ash-spacing-size80);
+}
+
+.ash-discussion-empty {
+	margin-inline: var(--ash-spacing-size80);
+	color: var(--ash-description-foreground);
+}
+
+.ash-discussion-unread {
+	flex: none;
+	margin-inline-start: auto;
+	inline-size: var(--ash-spacing-size80);
+	block-size: var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-charts-blue);
+}
+
+.ash-discussion-list .ash-bots-tree .ash-tree-contents,
+.ash-discussion-list .ash-bots-tree-group {
+	flex: 1;
+}
+
+.ash-discussion {
+	flex: 1;
+	min-block-size: 0;
+	box-sizing: border-box;
+	inline-size: min(100%, 840px);
+	margin-inline: auto;
+	padding: var(--ash-spacing-size120) clamp(12px, 4cqi, 32px)
+		var(--ash-spacing-size200);
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-discussion [hidden],
+.ash-discussion > div:empty {
+	display: none;
+}
+
+.ash-discussion-header,
+.ash-discussion-actions,
+.ash-discussion-meta,
+.ash-discussion-job {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-discussion-header {
+	padding-block-end: var(--ash-spacing-size120);
+	border-block-end: var(--ash-strokeThickness) solid
+		var(--ash-widget-border, var(--ash-list-hoverBackground));
+}
+
+.ash-discussion-title {
+	flex: 1;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-discussion-title > * {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-discussion-title span,
+.ash-discussion-meta,
+.ash-discussion-job,
+.ash-discussion > [role="status"] {
+	font-size: var(--ash-fontSize-label1);
+	color: var(--ash-description-foreground);
+}
+
+.ash-discussion-log {
+	flex: 1;
+	overflow-y: auto;
+	overflow-anchor: none;
+	min-block-size: 0;
+}
+
+.ash-discussion-log > article {
+	display: flex;
+	gap: var(--ash-spacing-size80);
+	margin-block: var(--ash-spacing-size160);
+}
+
+.ash-discussion-log > article.own,
+.ash-discussion-log .own .ash-discussion-meta {
+	flex-direction: row-reverse;
+}
+
+.ash-discussion-meta {
+	gap: var(--ash-spacing-size80);
+	margin-block-end: var(--ash-spacing-size40);
+}
+
+.ash-discussion-log > article > div {
+	min-inline-size: 0;
+	max-inline-size: 85%;
+}
+
+.ash-discussion p {
+	margin: 0;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	line-height: 1.55;
+	color: var(--ash-foreground);
+}
+
+.ash-discussion-log p {
+	background: var(--ash-editor-widgetBackground);
+	border-radius: var(--ash-cornerRadius-xLarge);
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size120);
+	inline-size: fit-content;
+}
+
+.ash-discussion-log .own p {
+	background: color-mix(
+		in srgb,
+		var(--ash-charts-blue) 12%,
+		var(--ash-editor-background)
+	);
+	margin-inline-start: auto;
+}
+
+.ash-discussion-jobs {
+	max-block-size: 30%;
+	overflow-y: auto;
+}
+
+.ash-discussion-job {
+	flex-wrap: wrap;
+	padding-block: var(--ash-spacing-size80);
+}
+
+.ash-discussion-job p {
+	flex-basis: 100%;
+	user-select: text;
+}
+
+.ash-discussion-log {
+	user-select: text;
+}
+
+.ash-discussion > [role="alert"] {
+	color: var(--ash-error-foreground);
+}
+
+.ash-discussion-composer {
+	border: var(--ash-strokeThickness) solid
+		var(--ash-input-border, var(--ash-description-foreground));
+	border-radius: var(--ash-cornerRadius-xLarge);
+	padding: var(--ash-spacing-size120);
+}
+
+.ash-discussion-composer:focus-within {
+	border-color: var(--ash-focusBorder);
+}
+
+.ash-discussion-composer textarea {
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	line-height: 1.5;
+	inline-size: 100%;
+	resize: none;
+	padding: 0;
+	border: none;
+	outline: none;
+}
+
+.ash-discussion-actions > :last-child {
+	margin-inline-start: auto;
+	border-radius: var(--ash-cornerRadius-circle);
+}

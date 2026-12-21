@@ -20,6 +20,21 @@ pub struct Channel {
     #[ts(optional = nullable)]
     pub parent_id: Option<String>,
     pub name: String,
+    /// Absent for channels shared with the entire space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub member_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub bots: Option<Vec<String>>,
+    /// A direct conversation has two fixed participants. A sole remaining member can still read its history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub direct: Option<bool>,
+    /// Reader-specific summary. Populated after access filtering, never stored in the space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub latest: Option<ChannelMessage>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -54,6 +69,19 @@ pub enum ChannelChange {
         name: String,
         #[serde(default)]
         parent_id: Option<String>,
+    },
+    StartDirect {
+        member_id: String,
+    },
+    StartDiscussion {
+        name: String,
+        member_ids: Vec<String>,
+        bots: Vec<String>,
+    },
+    SetParticipants {
+        channel_id: String,
+        member_ids: Option<Vec<String>>,
+        bots: Vec<String>,
     },
     Rename {
         channel_id: String,
@@ -155,4 +183,58 @@ pub struct ChannelResourceAccess {
     pub server_url: String,
     pub resource_id: String,
     pub credential: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChannelMessagesParams {
+    pub server_url: String,
+    pub space_id: String,
+    pub channel_id: String,
+    pub member_id: String,
+    pub action: ChannelMessageAction,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ChannelMessageAction {
+    Latest,
+    Before {
+        #[ts(type = "number")]
+        sequence: u64,
+    },
+    After {
+        #[ts(type = "number")]
+        sequence: u64,
+    },
+    Send {
+        request_id: String,
+        text: String,
+        bot: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChannelMessage {
+    #[ts(type = "number")]
+    pub sequence: u64,
+    pub member_id: String,
+    pub author: String,
+    pub bot: Option<String>,
+    pub text: String,
+    #[ts(type = "number")]
+    pub timestamp: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChannelMessagePage {
+    pub messages: Vec<ChannelMessage>,
+    pub has_more: bool,
 }

@@ -406,7 +406,7 @@ export class DesktopWorkbenchLayout
 	private customEditorSidebar: { visible: boolean; width: number; } | undefined;
 	private editorParts: EditorParts | undefined;
 	private reopenFilesDetails = true;
-	private auxiliaryBarDocked: 'files' | { readonly containerId: string; } | undefined;
+	private auxiliaryBarDocked: Parameters<IAgentWorkbenchLayoutService['setAuxiliaryBarDocked']>[0];
 	private readonly auxiliaryContainers = this._register(new DisposableMap<IAuxiliaryWindow, DisposableStore>());
 	private focusedContainer: HTMLElement | undefined;
 
@@ -969,12 +969,12 @@ export class DesktopWorkbenchLayout
 		const previous = this.auxiliaryBarDocked;
 		this.auxiliaryBarDocked = target;
 		if (target === 'files') this.desiredVisibility.auxiliarybar = false;
-		if (previous === target || (typeof previous === 'object' && typeof target === 'object')) return;
+		if (previous === target || (typeof previous === 'object' && typeof target === 'object' && previous.host === target.host)) return;
 		const editors = this.editorParts!;
 		const view = this.view('auxiliarybar');
 		if (target) this.setViewVisible(view, false);
 		editors.filesPart.setDetailsHost(
-			typeof target === 'object' ? editors.artifactsPart : target === 'files' ? editors.filesPart : undefined,
+			target === 'files' || target?.host === 'page' ? editors.filesPart : target ? editors.artifactsPart : undefined,
 			view.frame,
 			typeof target === 'object' ? width => this.resizePart('auxiliarybar', { width, height: 0 }) : undefined,
 		);
@@ -1010,7 +1010,7 @@ export class DesktopWorkbenchLayout
 
 		const groups = editors.mainWindowGroups.filter(group => group.inputs.length && editors.isGroupVisible(group.id));
 		const group = chat && groups.includes(editors.activeGroup) ? editors.activeGroup : groups[0];
-		if (!group && code && !editors.filesPart.standaloneDetails) editors.filesPart.hideDetails();
+		if (!group && code) editors.filesPart.hideDetails();
 		this.updateParts(() => {
 			if (group) editors.activateGroup(group.id);
 			if (group && code && this.reopenFilesDetails) editors.filesPart.showDetails();

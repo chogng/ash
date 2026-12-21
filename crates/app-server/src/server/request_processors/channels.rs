@@ -26,6 +26,9 @@ pub(super) fn execute(
         ));
     }
     match method {
+        ClientMethod::ChannelMessages => {
+            result(&account.messages(decode(params)?).map_err(failure)?)
+        }
         ClientMethod::ChannelNotes => result(
             &account
                 .resource(

@@ -1,4 +1,3 @@
-import { openSidebarItem } from '../../../automation/sidebar.js';
 import { createServer } from 'node:http';
 import { expect, test } from '../../../automation/test.js';
 import { Workbench } from '../../../automation/workbench.js';
@@ -53,7 +52,6 @@ for (const surface of ['Code', 'native Chat'] as const) {
 			const composer = chat.locator('.ash-chat-input-part');
 			const draft = composer.locator('.stanza-editor-input');
 			if (surface === 'native Chat') {
-				await openSidebarItem(page, 'Collab');
 				await draft.focus();
 				await page.keyboard.insertText('Synthetic source conversation');
 				await draft.press('Enter');

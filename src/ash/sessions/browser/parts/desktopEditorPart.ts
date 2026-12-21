@@ -81,7 +81,7 @@ export class DesktopMainEditorPart extends MainEditorPart {
 			this.details = this._register(this.services.createInstance(DesktopDetailPanelCoordinator, part, {
 				setSize: (size: number, vertical: boolean) => this.resizeDetails(size, vertical),
 				commitSize: (size: number, vertical: boolean) => {
-					if (this.detailsHost === this || vertical) this.storage.store(vertical ? 'sessions.code.filesTreeHeight' : 'sessions.code.filesTreeWidth', size, StorageScope.PROFILE, StorageTarget.MACHINE);
+					if (!this.resizeProduct || vertical) this.storage.store(vertical ? 'sessions.code.filesTreeHeight' : 'sessions.code.filesTreeWidth', size, StorageScope.PROFILE, StorageTarget.MACHINE);
 				},
 				resetSize: (vertical: boolean) => this.resizeDetails(vertical ? DEFAULT_FILES_TREE_HEIGHT : DEFAULT_FILES_TREE_WIDTH, vertical),
 			}));
@@ -136,16 +136,11 @@ export class DesktopMainEditorPart extends MainEditorPart {
 
 	public get detailsOpen(): boolean { return this.detailsRequested; }
 
-	/** A collaboration pane can occupy an empty group without opening a Files tab. */
-	public get standaloneDetails(): boolean {
-		return this.detailsRequested && !this.activeGroup.activeInput && this.canShowDetails;
-	}
-
 	private get canShowDetails(): boolean {
 		const group = this.activeGroup;
 		if (!this.supportsFilesDetails() || this.isGroupVisible(this.pageGroupId)
 			|| !this.fileGroups.includes(group) || !this.isGroupVisible(group.id)) return false;
-		return this.details?.collaboration === true || !!group.activeInput;
+		return !!group.activeInput;
 	}
 
 	public get detailsVisible(): boolean {
@@ -166,10 +161,9 @@ export class DesktopMainEditorPart extends MainEditorPart {
 		});
 	}
 
-	public showDetails(containerId?: string): void {
-		const changed = !this.detailsRequested || (containerId !== undefined && this.auxiliaryBar.activeCompositeId !== containerId);
+	public showDetails(): void {
 		const bar = this.auxiliaryBar;
-		this.details!.selectCodeContainer(containerId ?? bar.getCompositeIdToRestore());
+		const changed = !this.detailsRequested || bar.activeCompositeId !== SESSIONS_FILES_CONTAINER_ID;
 		this.detailsRequested = true;
 		this.showEditors = this.fileGroups.some(group => !!group.activeInput);
 		this.storage.store('sessions.code.filesVisible', true, StorageScope.PROFILE, StorageTarget.MACHINE);
@@ -197,7 +191,7 @@ export class DesktopMainEditorPart extends MainEditorPart {
 
 	public async openFiles(target?: { readonly groupId: number; }): Promise<void> {
 		await this.openEditor(new EmptyFileEditorInput(), { pinned: true }, target);
-		this.showDetails(SESSIONS_FILES_CONTAINER_ID);
+		this.showDetails();
 		this.auxiliaryBar.focus();
 	}
 
@@ -205,8 +199,8 @@ export class DesktopMainEditorPart extends MainEditorPart {
 		const host = this.detailsHost;
 		const bar = this.auxiliary;
 		if (this.isDisposed || !host || !bar || !this.details || !host.groups.length) return;
-		const code = host === this;
-		const position = code && this.details.collaboration ? 'right' : this.configuration.getValue<SessionsDetailsPosition>(SessionsConfiguration.detailsPosition);
+		const code = host === this && !this.resizeProduct;
+		const position = host === this && !code ? 'right' : this.configuration.getValue<SessionsDetailsPosition>(SessionsConfiguration.detailsPosition);
 		const vertical = position === 'top' || position === 'bottom';
 		const minimumEditorWidth = Math.min(EDITOR_PART_MINIMUM_WIDTH, Math.max(MINIMUM_NARROW_EDITOR_WIDTH, host.contentDimension.width - bar.minimumWidth));
 		const visible = code ? this.detailsVisible : this.productWidth !== undefined && !host.domNode.hidden;

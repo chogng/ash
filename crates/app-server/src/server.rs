@@ -3807,6 +3807,7 @@ impl AppServer {
                 | ClientMethod::ChannelInvite
                 | ClientMethod::ChannelSignInKey
                 | ClientMethod::ChannelDisconnect
+                | ClientMethod::ChannelMessages
                 | ClientMethod::ChannelNotes
                 | ClientMethod::ChannelCall),
             ) => channel_operations::execute(&self.channels, connection, method, &request.params),

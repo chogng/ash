@@ -24,64 +24,78 @@ import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workb
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
-import { BotsPageContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { DiscussionsPageContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
-import { botsResource, botsTitle } from './bot.js';
+import { discussionsResource, discussionsTitle } from './bot.js';
+import { PaneComposite } from '../../../../workbench/browser/panecomposite.js';
 import { BotView } from './botView.js';
 import { botsFocusContext } from './botsAccessibility.js';
 import { BotsEditor } from './botsEditor.js';
 import { BotsViewState, IBotsViewState } from './botsViewState.js';
+import { COLLAB_CONTAINER_ID } from '../../../../workbench/contrib/collab/common/collab.js';
+import { DiscussionTurns, IDiscussionTurns } from './discussionTurns.js';
+import { Discussions, IDiscussions } from './discussions.js';
 import './media/bots.css';
 
-const botsNavigationId = 'sessions.navigation.bots';
-const viewId = botsNavigationId + '.view';
-const botsEntry: IAgentWindowEntry = {
-	id: 'bots', agentWindowMode: 'code', activityContext: BotsPageContext.key,
-	content: 'editor', sidebarContainerId: botsNavigationId, showEditorTabs: false,
-	restoreCommand: 'sessions.open.bots', focus: 'sidebar',
-	editorInput: { resource: botsResource, label: botsTitle.value, readOnly: true, showBreadcrumbs: false },
+const discussionsNavigationId = 'sessions.navigation.discussions';
+const viewId = discussionsNavigationId + '.view';
+const discussionsEntry: IAgentWindowEntry = {
+	id: 'discussions', agentWindowMode: 'code', activityContext: DiscussionsPageContext.key,
+	content: 'editor', detailsContainerId: COLLAB_CONTAINER_ID, showDetailsByDefault: false, sidebarContainerId: discussionsNavigationId, showEditorTabs: false,
+	restoreCommand: 'sessions.open.discussions', focus: 'sidebar',
+	editorInput: { resource: discussionsResource, label: discussionsTitle.value, readOnly: true, showBreadcrumbs: false },
 };
 
+registerSingleton(IDiscussionTurns, DiscussionTurns, InstantiationType.Delayed);
+registerSingleton(IDiscussions, Discussions, InstantiationType.Delayed);
 registerSingleton(IBotsViewState, BotsViewState, InstantiationType.Delayed);
 
+// The directory replaces the list in the same sidebar title slot.
+class DiscussionsSidebar extends PaneComposite {
+	override getTitle(): string { return this.panes[0]?.paneTitle ?? this.title; }
+}
+
 SessionsViewRegistry.registerViewContainer({
-	id: botsNavigationId, title: botsTitle.value, location: ViewContainerLocation.Sidebar, order: 6,
+	ctorDescriptor: new SyncDescriptor(DiscussionsSidebar),
+	id: discussionsNavigationId, title: discussionsTitle.value, location: ViewContainerLocation.Sidebar, order: 6,
 });
-SessionsViewRegistry.registerViews(botsNavigationId, [{
-	id: viewId, title: botsTitle.value, ctorDescriptor: new SyncDescriptor(BotView), canToggleVisibility: false,
+SessionsViewRegistry.registerViews(discussionsNavigationId, [{
+	id: viewId, title: discussionsTitle.value, ctorDescriptor: new SyncDescriptor(BotView), canToggleVisibility: false,
 }]);
 registerEditorPane({
-	id: BotsEditor.ID, name: botsTitle.value,
-	canOpen: input => input.resource.scheme === botsResource.scheme ? EditorPaneMatch.Default : EditorPaneMatch.None,
+	id: BotsEditor.ID, name: discussionsTitle.value,
+	canOpen: input => input.resource.scheme === discussionsResource.scheme ? EditorPaneMatch.Default : EditorPaneMatch.None,
 	create: options => options.instantiationService!.createInstance(BotsEditor),
 });
 
-registerAction2(class OpenBots extends Action2 {
+registerAction2(class OpenDiscussions extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.open.bots', title: botsTitle, icon: Lxicon.bot, f1: true,
+			id: 'sessions.open.discussions', title: discussionsTitle, icon: Lxicon.commentDiscussion, f1: true,
 			precondition: AgentWindowModeContext.isEqualTo('code'),
-			toggled: BotsPageContext.isEqualTo(true),
+			toggled: DiscussionsPageContext.isEqualTo(true),
 			menu: { id: Menus.ActivityBar, group: 'navigation', order: 25, when: AgentWindowModeContext.isEqualTo('code') },
 		});
 	}
 	public override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {
 		if (source !== 'restore' && accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'code') return;
-		await accessor.get(IAgentWindowService).openEntry(botsEntry, undefined, entryOpenOptions(source));
+		await accessor.get(IAgentWindowService).openEntry(discussionsEntry, undefined, entryOpenOptions(source));
 	}
 });
 
-CommandsRegistry.register('sessions.show.bot', (accessor, id: unknown) => {
+CommandsRegistry.register('sessions.discussions.openBot', (accessor, id: unknown) => {
 	if (typeof id !== 'string' || !id.trim()) throw new TypeError('Invalid bot identity');
 	const agentWindow = accessor.get(IAgentWindowService);
 	const bots = accessor.get(IBotsViewState);
-	return agentWindow.openEntry(botsEntry, () => {
-		bots.activeBot.set(bots.entries.get().some(entry => entry.id === id) ? id : 'user', undefined);
-		return botsEntry;
+	const discussions = accessor.get(IDiscussions);
+	return agentWindow.openEntry(discussionsEntry, () => {
+		if (bots.entries.get().some(entry => entry.id === id)) discussions.open(id);
+		else bots.selectDefault();
+		return discussionsEntry;
 	});
 });
 
@@ -93,7 +107,7 @@ registerWorkbenchContribution('sessions.contrib.botsSearch', WorkbenchPhase.Bloc
 		id: `bot:${bot.id}`, category: 'bots', title: bot.title, description: bot.id.startsWith('user:') ? bot.description : undefined, icon: bot.icon,
 		target: {
 			kind: 'contributed',
-			open: () => commands.executeCommand('sessions.show.bot', bot.id),
+			open: () => commands.executeCommand('sessions.discussions.openBot', bot.id),
 		},
 	})));
 	return accessor.get(ISessionsSearchService).registerSource(results, () => bots.refreshRoles().catch(error => {
@@ -110,8 +124,8 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	},
 	setting: {
 		valueType: 'boolean',
-		title: localize('sessions.bots.verbosityTitle', 'Bots Accessibility Help'),
-		description: localize('sessions.bots.verbosityDescription', 'Announce how to open accessibility help when the Bots page receives focus.'),
+		title: localize('sessions.bots.verbosityTitle', 'Discussions Accessibility Help'),
+		description: localize('sessions.bots.verbosityDescription', 'Announce how to open accessibility help when Discussions receives focus.'),
 	},
 });
 
@@ -125,7 +139,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			const sidebar = view?.hasFocus() ? view : undefined;
 			return new AccessibleContentProvider(AccessibleViewProviderId.Bots, { type }, () => {
 				if (type === AccessibleViewType.Help) {
-					return localize('sessions.bots.help', 'Select a role to open its session. Start a message with @ and choose a role to ask the current agent to delegate a task and report back here. Use Up and Down Arrow to move between roles, Enter to open one, and Left or Right Arrow to collapse or expand a folder. Press Shift+F10 for role actions, or choose Create Bot in the sidebar. Press Enter to send or Shift+Enter for a new line. <keybinding:editor.action.accessibleView> reads the current region.');
+					return localize('sessions.bots.help', 'Open a conversation or choose Contacts to find people and Bots. In a group, mention a Bot with @ to request a reply. In a private Bot session, start a message with @ and choose a role to ask the current agent to delegate a task and report back here. Use Up and Down Arrow to move between roles and Enter to open one. Press Shift+F10 for role actions, or choose Create Bot in Contacts. Press Enter to send or Shift+Enter for a new line. <keybinding:editor.action.accessibleView> reads the current region.');
 				}
 				return sidebar?.getAccessibleContent() ?? (pane instanceof BotsEditor ? pane.getAccessibleContent(focused) : '');
 			}, () => {

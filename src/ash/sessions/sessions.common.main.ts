@@ -118,13 +118,12 @@ import '../workbench/contrib/mediaPreview/browser/mediaPreview.contribution.js';
 import '../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.contribution.js';
 // Connected App tools use the same Task owner and Terminal execution services as Code.
 import '../workbench/contrib/tasks/browser/task.contribution.js';
-import { registerCollabActions } from '../workbench/contrib/collab/browser/collab.contribution.js';
+import { registerCallActions } from '../workbench/contrib/call/browser/call.contribution.js';
 import { registerMemoryManagement } from '../workbench/contrib/memories/browser/memories.contribution.js';
 import { SessionsViewRegistry } from './common/views.js';
 import { ViewContainerLocation } from '../workbench/common/views.js';
 import { Lxicon } from '../base/common/lxicons.js';
 import { MenusRegistry } from '../platform/actions/common/actions.js';
-import { ICommandService } from '../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../nls.js';
 import { Menus } from './browser/menus.js';
@@ -152,11 +151,6 @@ for (const [title, when] of [
 }
 
 MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-	command: { id: 'sessions.open.collaboration', title: localize2({ bundle: 'ash', key: 'collaboration.title' }, 'Collab'), icon: Lxicon.collab, toggled: ContextKeyExpr.has('sessions.activity.collaborationSelected') },
-	group: 'more', order: 30, when: AgentWindowModeContext.isEqualTo('code'),
-});
-
-MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 	command: { id: CUSTOMIZE_SIDEBAR_COMMAND_ID, title: localize2('sessions.activity.more', 'More'), icon: Lxicon.ellipsis },
 	group: 'navigation', order: 100,
 });
@@ -166,5 +160,5 @@ activateEditorFeatures();
 registerOutputView(SessionsViewRegistry, ViewContainerLocation.AuxiliaryBar);
 registerBulkEditView(SessionsViewRegistry, ViewContainerLocation.AuxiliaryBar);
 
-registerCollabActions(accessor => accessor.get(ICommandService).executeCommand('sessions.open.collaboration'), AgentWindowModeContext.isEqualTo('code'));
+registerCallActions();
 registerMemoryManagement();

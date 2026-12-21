@@ -6,7 +6,6 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { ICallService } from '../../../../platform/call/common/callService.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
@@ -48,8 +47,8 @@ export function registerCallActions(): void {
 		registrations.add(registerAction2(class OpenCalls extends Action2 {
 			constructor() { super({ id: 'ash.call.open', title: localize2({ bundle: 'ash.workbench', key: 'command.OpenCalls' }, 'Open Calls'), f1: true }); }
 			public override async run(accessor: ServicesAccessor): Promise<boolean> {
-				await accessor.get(ICommandService).executeCommand('ash.collaboration.open');
 				const views = accessor.get(IViewsService);
+				await views.focusView(CHANNELS_VIEW_ID);
 				const view = views.isViewVisible(CHANNELS_VIEW_ID) ? views.getViewWithId(CHANNELS_VIEW_ID) : undefined;
 				if (!(view instanceof CollabViewPane) || !view.callControls) return false;
 				view.callControls.focus();

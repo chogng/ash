@@ -10,11 +10,13 @@ import { IHostService } from '../../../../workbench/services/host/browser/host.j
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IBotsViewState, type BotsViewState, userBotId } from './botsViewState.js';
 import { registerBotItemAction, type IBotItemActionContext } from './botActions.js';
+import { IDiscussions, type Discussions } from './discussions.js';
 import { createUserBotLabel, editUserBotLabel, showUserBotDialog } from './userBotDialog.js';
 
-class UserBotManagement {
+export class UserBotManagement {
 	constructor(
 		@IBotsViewState private readonly bots: BotsViewState,
+		@IDiscussions private readonly discussions: Discussions,
 		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IHostService private readonly hostService: IHostService,
@@ -48,15 +50,15 @@ class UserBotManagement {
 		}
 		const restore = isCurrent();
 		if (restore) {
-			if (this.bots.activeBot.get() === userBotId(role.name, scope.providerId)) this.bots.activeBot.set('user', undefined);
 			status(localize('sessions.bots.userBotDeleted', '{0} was deleted.', role.name));
 		}
+		this.discussions.forgetBot(bot.id);
 		this.bots.removeUserBot(role.name, scope.providerId);
 		if (restore) restoreFocus();
 	}
 
-	async save({ bot, parent, restoreFocus, isCurrent, token }: IBotItemActionContext, role?: AgentRoleDefinition): Promise<void> {
-		const scope = this.scopes.getProviderScope(bot.target.providerId);
+	async save({ parent, restoreFocus, isCurrent, token }: Omit<IBotItemActionContext, 'bot' | 'openBot'>, providerId: string, role?: AgentRoleDefinition): Promise<void> {
+		const scope = this.scopes.getProviderScope(providerId);
 		const name = await showUserBotDialog(parent, token, async (definition, avatar) => {
 			const { session } = scope.services.host;
 			scope.assertCurrent();
@@ -89,7 +91,7 @@ class UserBotManagement {
 		restoreFocus();
 		if (!name) return;
 		await this.bots.refreshRoles();
-		if (!role && isCurrent()) this.bots.activeBot.set(userBotId(name, scope.providerId), undefined);
+		if (!role && isCurrent()) this.discussions.open(userBotId(name, scope.providerId));
 	}
 
 	async withLatestRole(context: IBotItemActionContext, run: (role: AgentRoleDefinition) => Promise<void>): Promise<void> {
@@ -97,7 +99,7 @@ class UserBotManagement {
 		const catalog = await scope.services.host.session.readRoleCatalog();
 		scope.assertCurrent();
 		if (!context.isCurrent()) return;
-		const role = catalog.agents.find(role => role.source.type === 'user' && role.name === context.bot.agent?.name);
+		const role = catalog.agents.find(role => role.source.type === 'user' && role.name === context.bot.agent.name);
 		if (!role) throw new Error(localize('sessions.bots.userBotMissing', 'This Bot is no longer available.'));
 		await run(role);
 	}
@@ -106,20 +108,20 @@ class UserBotManagement {
 
 export const createUserBotAction = registerBotItemAction({
 	id: 'sessions.bots.create', label: createUserBotLabel, icon: Lxicon.add, group: 'navigation', order: 2,
-	appliesTo: bot => bot.id === 'user' || !!bot.agent?.userDefined,
-	run: (services, context) => services.get(IInstantiationService).createInstance(UserBotManagement).save(context),
+	appliesTo: bot => !!bot.agent.userDefined,
+	run: (services, context) => services.get(IInstantiationService).createInstance(UserBotManagement).save(context, context.bot.target.providerId),
 });
 registerBotItemAction({
 	id: 'sessions.bots.edit', label: editUserBotLabel, icon: Lxicon.edit, group: '4_manage', order: 2, menuShortcut: 'E',
-	appliesTo: bot => !!bot.agent?.userDefined,
+	appliesTo: bot => !!bot.agent.userDefined,
 	run: (services, context) => {
 		const management = services.get(IInstantiationService).createInstance(UserBotManagement);
-		return management.withLatestRole(context, role => management.save(context, role));
+		return management.withLatestRole(context, role => management.save(context, context.bot.target.providerId, role));
 	},
 });
 registerBotItemAction({
 	id: 'sessions.bots.delete', label: localize2('sessions.bots.deleteUserBot', 'Delete Bot'), icon: Lxicon.trash, group: '4_manage', order: 3, menuShortcut: menuDeleteKey, destructive: true,
-	appliesTo: bot => !!bot.agent?.userDefined,
+	appliesTo: bot => !!bot.agent.userDefined,
 	run: (services, context) => {
 		const management = services.get(IInstantiationService).createInstance(UserBotManagement);
 		return management.withLatestRole(context, role => management.remove(role, context));

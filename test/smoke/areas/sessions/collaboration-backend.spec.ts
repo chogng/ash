@@ -76,7 +76,9 @@ test('Persistent collaboration channels share across windows and enforce member 
 		const notes = page.getByRole('textbox', { name: 'Paragraph', exact: true }).first();
 		await notes.fill('Channel notes survive restart');
 		const agents = await workbench.openAgentsWindow(target.kind, 'code');
-		await openSidebarItem(agents, 'Collab');
+		await openSidebarItem(agents, 'Discussions');
+		await agents.getByRole('button', { name: 'Contacts', exact: true }).click();
+		await agents.getByRole('button', { name: 'Discussion Space', exact: true }).click();
 		await expect(agents.getByRole('treeitem', { name: 'engineering', exact: true })).toBeVisible();
 		await agents.getByRole('treeitem', { name: 'engineering', exact: true }).dblclick();
 		await expect(agents.locator('.stanza-document-collaboration-toolbar')).toHaveAttribute('data-state', 'connected');

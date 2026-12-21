@@ -391,16 +391,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		const runCode = (operation: () => Promise<void>): Promise<void> | false => this.isDocumentContent && runOperation(async () => {
 			if (this.isDocumentContent) await operation();
 		});
-		this._register(CommandsRegistry.register('sessions.open.collaboration', async () => {
-			if (this.activeEntry.get()?.agentWindowMode !== 'code') return;
-			if (!this.isDocumentContent) await this.openEntry(documentEntry);
-			await runCode(async () => {
-				const part = editorParts.filesPart;
-				part.showDetails(COLLAB_CONTAINER_ID);
-				if (!editorParts.fileEditorsVisible) editorParts.showEmptyGroup();
-				layout.showPart('editor');
-				part.auxiliaryBar.focus();
-			});
+		this._register(CommandsRegistry.register('sessions.discussions.showSpace', async () => {
+			if (this.activeEntry.get()?.detailsContainerId !== COLLAB_CONTAINER_ID) return;
+			layout.showPart('auxiliarybar');
+			await this.panes.openPaneComposite(COLLAB_CONTAINER_ID, ViewContainerLocation.AuxiliaryBar, true);
 		}));
 		const showEditor = () => showDocumentEditor(editorParts, layout, () => this.reconcileDocumentTools(editorParts));
 		this._register(editorParts.bindWindowEditorReturn(async () => {
@@ -816,7 +810,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					// Hide an outgoing conversation before separating editor details so transient minimum widths cannot shrink navigation.
 					if (!productEditor) { this.layout.setPrimaryPart('sessions'); }
 					if (!keepingSidebarFile) this.layout.setPartAvailable('sessions', !productEditor || entry.sessionsVisibility === 'visible');
-					this.layout.setAuxiliaryBarDocked(documents ? 'files' : productEditor && entry.detailsContainerId ? { containerId: entry.detailsContainerId } : undefined);
+					this.layout.setAuxiliaryBarDocked(documents ? 'files' : productEditor && entry.detailsContainerId ? { containerId: entry.detailsContainerId, host: entry.editorTool ?? 'page' } : undefined);
 					if (productEditor) { this.layout.setPrimaryPart('editor'); }
 					this.setVisible('editor', productEditor || (showSidePane && (documents || chatConversation || this.hasConversationEditors)));
 					if (showSidePane && (documents || chatConversation) && !(this.editor as EditorParts).area.hasContent) {
@@ -840,8 +834,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					editorParts.activateDocumentGroup();
 					await this.reconcileDocumentTools(editorParts);
 					if (this.isDisposed) return;
-					if (this.layout.isPartRequested('editor') && filesDetailsOpen && (editorParts.fileEditorsVisible
-						|| editorParts.filesPart.auxiliaryBar.getCompositeIdToRestore() === COLLAB_CONTAINER_ID)) {
+					if (this.layout.isPartRequested('editor') && filesDetailsOpen && editorParts.fileEditorsVisible) {
 						if (!editorParts.filesDetailsOpen) editorParts.filesPart.showDetails();
 						this.layout.showPart('editor');
 					}

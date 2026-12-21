@@ -7,7 +7,7 @@ import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
 import type { ChannelConnection } from '../../../../../.build/protocol/typescript/index.js';
-import type { ChannelReference, ChannelResourceAccess, ChannelChange, ChannelConnect, ChannelFailure, ChannelInvitation, ChannelRole, ChannelSpace, IChannelService } from '../common/channelService.js';
+import type { ChannelMessageAction, ChannelMessagePage, DiscussionReference, ChannelReference, ChannelResourceAccess, ChannelChange, ChannelConnect, ChannelFailure, ChannelInvitation, ChannelRole, ChannelSpace, IChannelService } from '../common/channelService.js';
 
 export class AppServerChannelService extends Disposable implements IChannelService {
 	private readonly changed = this._register(new Emitter<void>());
@@ -61,6 +61,20 @@ export class AppServerChannelService extends Disposable implements IChannelServi
 	public disconnect(): Promise<void> {
 		return this.run(async () => { await appServerRequest(this.client, 'channels/disconnect', {}); this.accept(null); });
 	}
+	public async messages(channel: DiscussionReference, action: ChannelMessageAction): Promise<ChannelMessagePage> {
+		const current = () => !this.isDisposed && this.space?.id === channel.spaceId && this.space.memberId === channel.memberId
+			&& this.space.serverUrl === channel.serverUrl && this.space.channels.some(c => c.id === channel.channelId);
+		if (!current()) throw new CancellationError();
+		try {
+			const result = await appServerRequest(this.client, 'channels/messages', { ...channel, action });
+			if (!current()) throw new CancellationError();
+			return result;
+		} catch (error) {
+			if (!current()) throw new CancellationError();
+			if (failure(error) === 'denied') void this.refresh();
+			throw new Error(localize('collaboration.messagesFailed', 'Could not sync messages. Check the connection and discussion access.'));
+		}
+	}
 	public notes(channel: ChannelReference): Promise<ChannelResourceAccess> { return this.resource('channels/notes', channel); }
 	public call(channel: ChannelReference): Promise<ChannelResourceAccess> { return this.resource('channels/call', channel); }
 	private async resource(method: 'channels/notes' | 'channels/call', channel: ChannelReference): Promise<ChannelResourceAccess> {
@@ -79,13 +93,14 @@ export class AppServerChannelService extends Disposable implements IChannelServi
 	}
 	private accept(result: ChannelConnection | null): void {
 		if (this.isDisposed) return;
-		// An unchanged revision preserves the view's objects and keyboard focus during polling.
+		// Message activity changes independently of the membership revision.
 		if (result && this.space?.id === result.snapshot.id && this.space.revision === result.snapshot.revision
-			&& this.space.memberId === result.snapshot.memberId && this.space.serverUrl === result.serverUrl) { this.error = undefined; return; }
+			&& this.space.memberId === result.snapshot.memberId && this.space.serverUrl === result.serverUrl
+			&& this.space.channels.every((channel, index) => channel.latest?.sequence === result.snapshot.channels[index]?.latest?.sequence)) { this.error = undefined; return; }
 		this.space = result ? {
 			id: result.snapshot.id, name: result.snapshot.name, serverUrl: result.serverUrl,
 			revision: result.snapshot.revision, memberId: result.snapshot.memberId,
-			channels: result.snapshot.channels.map(channel => ({ id: channel.id, name: channel.name, parentId: channel.parentId ?? undefined })),
+			channels: result.snapshot.channels.map(channel => ({ id: channel.id, name: channel.name, parentId: channel.parentId ?? undefined, memberIds: channel.memberIds ?? undefined, bots: channel.bots ?? undefined, direct: channel.direct ?? undefined, latest: channel.latest ?? undefined })),
 			members: result.snapshot.members.map(member => ({ id: member.id, name: member.name, role: member.role })),
 		} : undefined;
 		this.error = undefined;

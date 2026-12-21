@@ -101,7 +101,7 @@ fn concurrent_open_installs_empty_and_legacy_room_schemas() {
                     |row| row.get(0),
                 )
                 .unwrap();
-            assert_eq!(version, if component == "document-rooms" { 2 } else { 1 });
+            assert_eq!(version, 2);
         }
     }
 }

@@ -83,6 +83,13 @@ test('Sessions common entry supplies shared Chat services and startup contributi
 	assert.equal(host.phase, undefined);
 });
 
+test('Discussions is the only registered entry for Bots and Collab in the Agent Window', () => {
+	assert.equal(typeof CommandsRegistry.getCommand('sessions.open.discussions'), 'function');
+	for (const id of ['sessions.open.bots', 'sessions.show.bot', 'sessions.open.collaboration', 'ash.collaboration.open']) {
+		assert.equal(CommandsRegistry.getCommand(id), undefined, id);
+	}
+});
+
 test('Sessions owns Prompt authoring command registration until its contribution host closes', async () => {
 	const { WorkbenchContributionsRegistry, WorkbenchPhase } = await import('../../../workbench/common/contributions.js');
 	const { CommandsRegistry } = await import('../../../platform/commands/common/commands.js');
@@ -269,12 +276,12 @@ test('sidebar order and visibility are scoped to each mode and restored in a new
 	const contexts = services.get(IContextKeyService);
 	contexts.setContext('sessions.agentWindowMode', 'chat');
 	storage.store('sessions.sidebar.layout.chat', JSON.stringify({ order: ['sessions.customizeSidebar', 'sessions.open.customize', 'sessions.newSession'], overrides: { 'sessions.newSession': false, 'sessions.customizeSidebar': false, 'sessions.open.projects': false } }), StorageScope.PROFILE, StorageTarget.USER);
-	storage.store('sessions.sidebar.layout.code', JSON.stringify({ order: ['sessions.open.collaboration'], overrides: { 'sessions.open.collaboration': true } }), StorageScope.PROFILE, StorageTarget.USER);
+	storage.store('sessions.sidebar.layout.code', JSON.stringify({ order: ['sessions.open.discussions'], overrides: { 'sessions.open.discussions': true } }), StorageScope.PROFILE, StorageTarget.USER);
 	using bar = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
 	const labels = () => [...bar.domNode.querySelectorAll('.ash-sessions-activity-item')].map(button => button.textContent);
 	assert.deepEqual(labels(), ['New Chat', 'Customize', 'Search', 'Artifacts', 'More']);
 	contexts.setContext('sessions.agentWindowMode', 'code');
-	assert.deepEqual(labels(), ['New Session', 'Collab', 'Search', 'Bots', 'Customize', 'More']);
+	assert.deepEqual(labels(), ['New Session', 'Discussions', 'Search', 'Customize', 'More']);
 	const newSession = bar.domNode.querySelector<HTMLButtonElement>('button.ash-sessions-activity-item')!;
 	newSession.click();
 	assert.equal(newSession.getAttribute('aria-current'), null);
@@ -332,9 +339,9 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
 	contexts.setContext('sessions.activity.chatNavigationSelected', true);
 	contexts.setContext('sessions.agentWindowMode', 'chat');
-	const keys = new Map(['chat', 'collaboration', 'teams', 'projects', 'code', 'artifacts', 'symphony', 'customize'].map(id => [id, contexts.createKey<boolean>(`sessions.activity.${id}Selected`, id === 'chat')]));
+	const keys = new Map(['chat', 'discussions', 'teams', 'projects', 'code', 'artifacts', 'symphony', 'customize'].map(id => [id, contexts.createKey<boolean>(`sessions.activity.${id}Selected`, id === 'chat')]));
 	const select = (id: string): void => contexts.bufferChangeEvents(() => {
-		contexts.setContext('sessions.agentWindowMode', ['code', 'collaboration', 'teams', 'symphony'].includes(id) ? 'code' : 'chat');
+		contexts.setContext('sessions.agentWindowMode', ['code', 'discussions', 'teams', 'symphony'].includes(id) ? 'code' : 'chat');
 		contexts.setContext('sessions.activity.chatNavigationSelected', id === 'chat');
 		for (const [candidate, key] of keys) { key.set(candidate === id); }
 	});
@@ -348,7 +355,7 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 	services.registerInstance(IProjectsViewService, { state: { get: () => ({ selectedId: undefined, conversationProjectId: undefined }) } } as import('../../contrib/projects/browser/projectsViewService.js').IProjectsViewService);
 	resources.add(registry.register('sessions.open.customize', CommandsRegistry.getCommand('sessions.open.customize')!));
 	resources.add(registry.register('sessions.newSession', () => select(contexts.getValue('sessions.agentWindowMode') === 'code' ? 'code' : 'chat')));
-	for (const id of ['chat', 'collaboration', 'teams', 'code', 'symphony']) { resources.add(registry.register(`sessions.open.${id}`, () => select(id))); }
+	for (const id of ['chat', 'discussions', 'teams', 'code', 'symphony']) { resources.add(registry.register(`sessions.open.${id}`, () => select(id))); }
 	for (const id of ['projects', 'artifacts']) {
 		resources.add(registry.register(`sessions.open.${id}`, CommandsRegistry.getCommand(`sessions.open.${id}`)!));
 	}

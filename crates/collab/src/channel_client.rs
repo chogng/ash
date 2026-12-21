@@ -256,6 +256,24 @@ impl ChannelAccount {
         })
     }
 
+    pub fn messages(
+        &self,
+        params: ChannelMessagesParams,
+    ) -> Result<ChannelMessagePage, ChannelError> {
+        let _operation = self.operations.lock().map_err(|_| ChannelError::Storage)?;
+        let client = self.load()?.ok_or(ChannelError::Denied)?;
+        if params.server_url != client.url {
+            return Err(ChannelError::Denied);
+        }
+        let page: ChannelMessagePage = client.request(
+            "messages",
+            client.credential.expose(),
+            Some(serde_json::to_value(params).map_err(|_| ChannelError::Invalid)?),
+        )?;
+        validate_page(&page).map_err(|_| ChannelError::Transport)?;
+        Ok(page)
+    }
+
     pub fn resource(
         &self,
         params: ChannelResourceParams,

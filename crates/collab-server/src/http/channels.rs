@@ -49,6 +49,12 @@ fn dispatch(host: &HttpRuntime, request: &HttpRequest, path: &str) -> Result<Val
     } else {
         let credential =
             ChannelCredential::parse(token.into()).map_err(|_| ChannelError::Denied)?;
+        if request.method == "POST" && path == "/v1/channels/messages" {
+            let params =
+                serde_json::from_slice(&request.body).map_err(|_| ChannelError::Invalid)?;
+            return serde_json::to_value(host.channels.messages(&credential, params)?)
+                .map_err(|_| ChannelError::Storage);
+        }
         if request.method == "POST" && matches!(path, "/v1/channels/notes" | "/v1/channels/call") {
             let params =
                 serde_json::from_slice(&request.body).map_err(|_| ChannelError::Invalid)?;

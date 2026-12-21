@@ -33,7 +33,7 @@ import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
-import { DesktopMainEditorPart, SESSIONS_FILES_CONTAINER_ID } from './desktopEditorPart.js';
+import { DesktopMainEditorPart } from './desktopEditorPart.js';
 import { desktopEditorTools, SessionsEditorToolContext, type DesktopEditorTool } from '../../common/contextkeys.js';
 import { Menus } from '../menus.js';
 import { desktopEditorGroupOptions, EditorArea, type ToolSlot } from './editorPart.js';
@@ -421,10 +421,9 @@ export class EditorParts extends WorkbenchEditorParts {
 			: this.artifactsPart.isGroupVisible(this.artifactsGroup.id) && this.artifactsGroup.inputs.length ? 'artifacts' : undefined;
 		const productPage = productTool !== undefined;
 		const tools: DesktopEditorTool[] = [];
-		const standaloneDetails = !productPage && this.filesPart.standaloneDetails;
 		for (const [tool, part] of this.hosts) {
 			const visible = part.groups.some(group => group.inputs.length > 0 && part.isGroupVisible(group.id));
-			if (productPage ? tool === productTool : visible || (tool === 'files' && standaloneDetails)) {
+			if (productPage ? tool === productTool : visible) {
 				tools.push(tool);
 			}
 		}
@@ -435,7 +434,7 @@ export class EditorParts extends WorkbenchEditorParts {
 			tools.push('files');
 		}
 		const active = this.isWindowEditorPart(this.activePart) ? undefined : this.toolForGroup(this.activeGroup.id);
-		const content = showingEmptyGroup ? 'empty' : standaloneDetails && tools.length === 1 ? 'details' : tools.length > 0 ? 'tools' : 'none';
+		const content = showingEmptyGroup ? 'empty' : tools.length > 0 ? 'tools' : 'none';
 		this.area.syncVisible(tools, active, productPage, content);
 	}
 
@@ -576,7 +575,7 @@ export class EditorParts extends WorkbenchEditorParts {
 		const showDetails = !target || this.owner(target.groupId) === this.filesPart;
 		await this.openEditor(new EmptyFileEditorInput(), { pinned: true }, target);
 		if (showDetails) {
-			this.filesPart.showDetails(SESSIONS_FILES_CONTAINER_ID);
+			this.filesPart.showDetails();
 			this.filesPart.auxiliaryBar.focus();
 		}
 	}

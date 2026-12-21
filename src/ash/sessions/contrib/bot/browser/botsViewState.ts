@@ -41,7 +41,7 @@ export class BotsViewState extends Disposable {
 		const catalog = this.catalog.read(reader);
 		if (!catalog) return [];
 		const { target } = catalog;
-		const roles = catalog.roles.map(({ role, description }) => {
+		return catalog.roles.map(({ role, description }) => {
 			const metadata = getBotRoleMetadata(role);
 			const builtIn = role.source.type === 'builtIn';
 			const appearance = builtIn ? builtInAppearance.get(role.name) : undefined;
@@ -54,13 +54,6 @@ export class BotsViewState extends Disposable {
 				agent: chatAgentForRole(role, description),
 			};
 		});
-		return [...roles, {
-			id: 'workspace', target, collection: true, icon: Lxicon.folder, title: localize('sessions.bots.workspace', 'Workspace Bots'),
-			description: localize('sessions.bots.workspaceDescription', 'Choose a workspace agent when sending the first message.'),
-		}, {
-			id: 'user', target, collection: true, icon: Lxicon.account, title: localize('sessions.bots.userBots', 'My Bots'),
-			description: localize('sessions.bots.userBotsDescription', 'Choose a recipient when sending the first message, or create a Bot.'),
-		}];
 	});
 
 	constructor(
@@ -84,6 +77,13 @@ export class BotsViewState extends Disposable {
 		else this.storage.store(key, avatar, StorageScope.PROFILE, StorageTarget.MACHINE);
 	}
 
+	get target(): BotSessionTarget | undefined { return this.catalog.get()?.target; }
+
+	selectDefault(): void {
+		const entries = this.entries.get();
+		this.activeBot.set(entries.find(entry => entry.id === this.defaultBot)?.id ?? entries[0]?.id ?? this.defaultBot, undefined);
+	}
+
 	async refreshRoles(): Promise<void> {
 		const revision = ++this.catalogRevision;
 		const target = await this.sessions.resolveNewSessionTarget();
@@ -91,7 +91,7 @@ export class BotsViewState extends Disposable {
 		const bots = await this.sessions.listAgentBots?.({ providerId: target.providerId }) ?? [];
 		if (revision !== this.catalogRevision || this.isDisposed) return;
 		this.catalog.set({ target, roles: bots.filter(bot => bot.kind === 'role') }, undefined);
-		if (!this.entries.get().some(entry => entry.id === this.activeBot.get())) this.activeBot.set('user', undefined);
+		if (!this.activeBot.get().startsWith('discussion:') && !this.entries.get().some(entry => entry.id === this.activeBot.get())) this.selectDefault();
 	}
 
 	removeUserBot(name: string, providerId: string): void {
@@ -108,6 +108,7 @@ export class BotsViewState extends Disposable {
 		if (!catalog || catalog.target.providerId !== providerId) return;
 		this.catalogRevision++;
 		this.catalog.set({ ...catalog, roles: catalog.roles.filter(bot => bot.role.source.type !== 'user' || bot.role.name !== name) }, undefined);
+		if (this.activeBot.get() === id) this.selectDefault();
 	}
 }
 
@@ -132,7 +133,7 @@ export function roleConversation(sessions: readonly ISession[], storage: IStorag
 	let id = storage.get(roleConversationKey(bot), StorageScope.PROFILE);
 	if (id === undefined) {
 		// Earlier clients remembered one conversation per row. Restore it only in its original workspace.
-		const oldKey = bot.agent?.userDefined ? userBotConversationKey(bot.agent.name) : 'sessions.bots.roleConversation.' + bot.id;
+		const oldKey = bot.agent.userDefined ? userBotConversationKey(bot.agent.name) : 'sessions.bots.roleConversation.' + bot.id;
 		const old = storage.get(oldKey, StorageScope.PROFILE);
 		const session = old && sessions.find(session => session.sessionId === old);
 		const folder = target.workspace;

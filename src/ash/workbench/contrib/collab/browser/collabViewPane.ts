@@ -1,4 +1,5 @@
 import { CHANNEL_NOTES_CONTENT_TYPE } from '../common/collab.js';
+import { Emitter } from '../../../../base/common/event.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { ICallService } from '../../../../platform/call/common/callService.js';
@@ -14,7 +15,7 @@ import type { ObjectTreeElement } from '../../../../base/browser/ui/tree/objectT
 import type { IAction } from '../../../../base/common/actions.js';
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { IChannelService, type Channel, type ChannelRole, type ChannelFailure } from '../../../../platform/collab/common/channelService.js';
+import { IChannelService, isArchivedDirect, type Channel, type ChannelRole, type ChannelFailure } from '../../../../platform/collab/common/channelService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { localize } from '../../../../nls.js';
@@ -51,6 +52,8 @@ export class CollabViewPane extends ViewPane {
 	private get role(): ChannelRole | undefined { const space = this.channelService?.space; return space?.members.find(member => member.id === space.memberId)?.role; }
 	private get writable(): boolean { return !!this.channelService && !this.channelService.busy && !this.channelService.error && (this.role === 'owner' || this.role === 'editor'); }
 	private selectedId: string | undefined;
+	private readonly selection = this._register(new Emitter<string>());
+	readonly onDidSelectChannel = this.selection.event;
 	private readonly collapsedChannels = new Set<string>();
 	private connectionGeneration = 0;
 	private resourceBusy = false;
@@ -136,6 +139,7 @@ export class CollabViewPane extends ViewPane {
 			if (!browserEvent) return;
 			this.selectedId = elements[0]?.id;
 			this.updateActions();
+			if (this.selectedId) this.selection.fire(this.selectedId);
 		}));
 		this._register(this.tree.onDidChangeCollapseState(({ element, collapsed, browserEvent }) => {
 			if (!browserEvent || this.search.value.trim()) return;
@@ -172,18 +176,26 @@ export class CollabViewPane extends ViewPane {
 		this._register(configuration.onDidChangeConfiguration(event => { if (event.affectsConfiguration(AccessibilityVerbositySettingId.Collaboration)) updateHint(); }));
 		updateHint();
 		if (this.channelService) {
-			let spaceId = this.channelService.space?.id;
+			const identity = () => { const space = this.channelService?.space; return space && JSON.stringify([space.serverUrl, space.id, space.memberId]); };
+			let spaceId = identity();
 			let revision = this.channelService.space?.revision;
 			this._register(this.channelService.onDidChange(() => {
 				const space = this.channelService?.space;
-				if (space?.id !== spaceId) { this.connectionGeneration++; this.selectedId = undefined; this.collapsedChannels.clear(); this.search.value = ''; this.resourceError = undefined; }
-				if (revision !== undefined && space && space.id === spaceId && space.revision !== revision) status(localize('collaboration.updated', 'Channels and members updated.'));
-				spaceId = space?.id; revision = space?.revision;
+				if (identity() !== spaceId) { this.connectionGeneration++; this.selectedId = undefined; this.collapsedChannels.clear(); this.search.value = ''; this.resourceError = undefined; }
+				if (revision !== undefined && space && identity() === spaceId && space.revision !== revision) status(localize('collaboration.updated', 'Channels and members updated.'));
+				spaceId = identity(); revision = space?.revision;
 				this.render();
 			}));
 			this._register(this.onDidChangeVisibility(visible => { if (visible) this.watching.value = this.channelService!.watch(); else this.watching.clear(); }));
 		}
 		this.render();
+	}
+
+	public selectChannel(id: string | undefined): void {
+		if (id === this.selectedId || (id && !this.channels?.some(c => c.id === id))) return;
+		this.selectedId = id;
+		this.tree.setSelection(id && this.tree.model.has(id) ? [id] : []);
+		this.updateActions();
 	}
 
 	public override focus(): void { if (this.channels) this.search.focus(); else this.connectButton.focus(); }
@@ -244,15 +256,16 @@ export class CollabViewPane extends ViewPane {
 	private action(id: string, label: string, run: () => void | Promise<void>): IAction { return { id, label, tooltip: label, enabled: this.writable, run }; }
 
 	private channelActions(id: string): IAction[] {
+		if (this.channels?.some(channel => channel.id === id && channel.direct)) return this.resourceActions(id);
 		return [
 			...this.resourceActions(id),
-			this.action('collaboration.newChild', localize('collaboration.newChild', 'New Subchannel'), () => this.editChannel(undefined, id)),
+			...(this.channels?.find(c => c.id === id)?.memberIds ? [] : [this.action('collaboration.newChild', localize('collaboration.newChild', 'New Subchannel'), () => this.editChannel(undefined, id))]),
 			this.action('collaboration.rename', localize('collaboration.rename', 'Rename Channel'), () => this.editChannel(id)),
 			this.action('collaboration.remove', localize('collaboration.remove', 'Remove Channel and Subchannels'), async () => {
 				const channel = this.channels?.find(entry => entry.id === id);
 				if (!channel || !this.writable) return;
 				const generation = this.connectionGeneration;
-				const choice = await this.pick([{ label: localize('collaboration.confirmRemove', 'Remove {0} and all subchannels', channel.name) }], { title: localize('collaboration.remove', 'Remove Channel and Subchannels'), placeHolder: localize('collaboration.removeHelp', 'This removes these channels for every member of this space.') });
+				const choice = await this.pick([{ label: localize('collaboration.confirmRemove', 'Remove {0} and all subchannels', channel.name) }], { title: localize('collaboration.remove', 'Remove Channel and Subchannels'), placeHolder: localize('collaboration.removeHelp', 'These channels and their messages will be deleted for everyone in the space.') });
 				if (!choice || this.isDisposed || generation !== this.connectionGeneration) return;
 				await this.channelService?.edit({ type: 'remove', channelId: id });
 				if (this.isDisposed || generation !== this.connectionGeneration) return;
@@ -262,15 +275,16 @@ export class CollabViewPane extends ViewPane {
 	}
 
 	private resourceActions(id: string): IAction[] {
+		const channel = this.channels?.find(channel => channel.id === id);
 		const enabled = !!this.channelService?.space && !this.channelService.error && !this.channelService.busy && !this.resourceBusy;
 		const calls = this.callService;
 		return [
 			{ ...this.action('collaboration.notes', localize('collaboration.notes', 'Open channel notes'), () => this.openResource(id, 'notes')), enabled, icon: Lxicon.fileText },
-			{ ...this.action('collaboration.call', localize('collaboration.call', 'Join or start channel call'), () => this.openResource(id, 'call')), enabled: enabled && !!calls && calls.canStart !== false, tooltip: calls?.canStart === false ? localize('collaboration.desktopCalls', 'Channel calls are available in the desktop app.') : localize('collaboration.call', 'Join or start channel call'), icon: Lxicon.voiceMode },
+			{ ...this.action('collaboration.call', localize('collaboration.call', 'Join or start channel call'), () => this.openResource(id, 'call')), enabled: enabled && !!calls && calls.canStart !== false && !(channel && isArchivedDirect(channel)), tooltip: calls?.canStart === false ? localize('collaboration.desktopCalls', 'Channel calls are available in the desktop app.') : localize('collaboration.call', 'Join or start channel call'), icon: Lxicon.voiceMode },
 		];
 	}
 
-	private async openResource(id: string, kind: 'notes' | 'call'): Promise<void> {
+	public async openResource(id: string, kind: 'notes' | 'call'): Promise<void> {
 		const service = this.channelService, space = service?.space;
 		const channel = space?.channels.find(channel => channel.id === id);
 		if (!service || !space || !channel || this.resourceBusy) return;
@@ -352,7 +366,7 @@ export class CollabViewPane extends ViewPane {
 	}
 
 	private async editChannel(id?: string, parentId?: string): Promise<void> {
-		if (!this.writable) return;
+		if (!this.writable || this.channels?.some(c => c.direct && c.id === id)) return;
 		const generation = this.connectionGeneration;
 		const existing = this.channels?.find(channel => channel.id === id);
 		parentId = existing?.parentId ?? parentId;
@@ -362,7 +376,7 @@ export class CollabViewPane extends ViewPane {
 			validateInput: async value => {
 				const name = value.trim();
 				if (!name || name.length > 80 || /[\r\n\x00-\x1f/]/.test(name)) return localize('collaboration.invalidName', 'Use 1–80 characters without slashes or control characters.');
-				if (this.channels?.some(channel => channel.id !== id && channel.parentId === parentId && channel.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return localize('collaboration.duplicateName', 'A channel with this name already exists here.');
+				if (!existing?.memberIds && this.channels?.some(channel => !channel.memberIds && channel.id !== id && channel.parentId === parentId && channel.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return localize('collaboration.duplicateName', 'A channel with this name already exists here.');
 				return undefined;
 			},
 		});
@@ -375,6 +389,7 @@ export class CollabViewPane extends ViewPane {
 			let parent = parentId;
 			while (parent) { this.collapsedChannels.delete(parent); parent = this.channels?.find(entry => entry.id === parent)?.parentId; }
 			this.search.value = ''; this.render();
+			if (this.selectedId && !existing) this.selection.fire(this.selectedId);
 		}
 
 		this.focusTree();
@@ -451,7 +466,7 @@ export class CollabViewPane extends ViewPane {
 		const owner = this.role === 'owner';
 		const items = space.members.map(member => ({ label: member.name, description: this.roleLabel(member.role), id: member.id }));
 		if (owner) items.unshift({ label: localize('collaboration.invite', 'Invite Member'), description: '', id: 'invite' });
-		const member = await this.pick(items, { title: localize('collaboration.members', 'Members and Permissions'), placeHolder: localize('collaboration.inheritance', 'Members can access every channel in this space. Subchannels inherit the same permissions.') });
+		const member = await this.pick(items, { title: localize('collaboration.members', 'Members and Permissions'), placeHolder: localize('collaboration.inheritance', 'Space members can access public channels. Private discussions are limited to their participants.') });
 		if (!member || !owner || this.isDisposed || generation !== this.connectionGeneration) return;
 		if (member.id === 'invite') {
 			const name = await this.quickInput.input({ title: localize('collaboration.invitee', 'Member Display Name'), validateInput: async value => this.validateName(value) });

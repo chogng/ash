@@ -1142,17 +1142,22 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.deepEqual(fixture.opened, [{ id: chatEntry.sidebarContainerId, focus: false }]);
 	});
 
-	test('Collab only opens editor details in Code and keeps the workspace sidebar', async () => {
+	test('Discussions shows space details only while its page is open', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry(chatEntry);
-		await fixture.commands.executeCommand('sessions.open.collaboration');
-		assert.equal(fixture.filesDetailsOpen, false);
+		await fixture.commands.executeCommand('sessions.discussions.showSpace');
 		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 		await fixture.service.openEntry(documentEntry);
-		await fixture.commands.executeCommand('sessions.open.collaboration');
-		assert.equal(fixture.filesDetailsOpen, true);
-		assert.equal(fixture.visible.get('editor'), true);
+		await fixture.commands.executeCommand('sessions.discussions.showSpace');
+		assert.equal(fixture.filesDetailsOpen, false);
 		assert.equal(fixture.opened.at(-1)?.id, documentEntry.sidebarContainerId);
+		await fixture.service.openEntry({
+			...documentEntry, id: 'discussions', content: 'editor', sidebarContainerId: 'sessions.navigation.discussions',
+			detailsContainerId: 'ash.collaboration', showDetailsByDefault: false,
+		});
+		await fixture.commands.executeCommand('sessions.discussions.showSpace');
+		assert.equal(fixture.visible.get('auxiliarybar'), true);
+		assert.ok(fixture.opened.some(view => view.id === 'sessions.navigation.discussions'));
 	});
 
 	test('Artifacts keeps the Chat sidebar', async () => {
@@ -1475,7 +1480,7 @@ class EntryFixture extends Disposable {
 			getDefaultViewContainer: () => ({ id: this.defaultSidebarId, title: 'Conversations', location: ViewContainerLocation.Sidebar }),
 		} as unknown as IViewDescriptorService);
 		this.services.registerInstance(IPaneCompositePartService, {
-			onDidPaneCompositeOpen: Event.None, getActivePaneComposite: () => ({ focus: () => { this.focused = 'details'; } }),
+			onDidPaneCompositeOpen: Event.None, openPaneComposite: async () => null, getActivePaneComposite: () => ({ focus: () => { this.focused = 'details'; } }),
 		} as unknown as IPaneCompositePartService);
 		this.services.registerInstance(ILayoutService, {
 			mainContainer: this.container,

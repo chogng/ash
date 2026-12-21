@@ -813,6 +813,32 @@ fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
         owner.read().unwrap().unwrap().snapshot.channels,
         edited.snapshot.channels
     );
+    use ash_collab::channels::ChannelMessageAction;
+    use ash_collab::channels::ChannelMessagesParams;
+    let submission = ChannelMessagesParams {
+        server_url: edited.server_url.clone(),
+        space_id: edited.snapshot.id.clone(),
+        channel_id: edited.snapshot.channels[0].id.clone(),
+        member_id: edited.snapshot.member_id.clone(),
+        action: ChannelMessageAction::Send {
+            request_id: "first".into(),
+            text: "hello".into(),
+            bot: None,
+        },
+    };
+    let receipt = editor.messages(submission.clone()).unwrap();
+    assert_eq!(receipt.messages[0].author, "Bob");
+    assert_eq!(editor.messages(submission.clone()).unwrap(), receipt);
+    assert_eq!(
+        owner
+            .messages(ChannelMessagesParams {
+                member_id: owner.read().unwrap().unwrap().snapshot.member_id,
+                action: ChannelMessageAction::Latest,
+                ..submission.clone()
+            })
+            .unwrap(),
+        receipt
+    );
     // A second window/process restores the profile account without exposing its credential.
     let mut restored = ChannelAccount::default();
     restored.set_secret_store(saved);
@@ -838,6 +864,7 @@ fn channel_accounts_share_durable_trees_and_enforce_remote_permissions() {
         })
         .unwrap()
         .snapshot;
+    assert_eq!(editor.messages(submission), Err(ChannelError::Denied));
     assert!(matches!(
         editor.edit(ChannelEditParams {
             space_id: state.id.clone(),

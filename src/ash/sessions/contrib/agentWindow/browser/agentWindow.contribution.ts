@@ -1,5 +1,4 @@
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
@@ -10,23 +9,20 @@ import { AGENT_WINDOW_CONTRIBUTION_ID, entryOpenOptions, IAgentWindowService, OP
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
 import { collabViews } from '../../../../workbench/contrib/collab/browser/collab.contribution.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
-import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
-import { DesktopMainEditorPart } from '../../../browser/parts/desktopEditorPart.js';
 import { AgentWindowService, documentEntry } from './agentWindowService.js';
 import { CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID } from '../../../common/chatWorkspace.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 
 const collab = collabViews(ViewContainerLocation.AuxiliaryBar);
-SessionsViewRegistry.registerStaticViewContainer({ ...collab.container, registerActions: false });
-SessionsViewRegistry.registerStaticViews(collab.container.id, collab.views);
+const spaceTitle = { title: 'Discussion Space', localizationKey: { bundle: 'ash', key: 'sessions.discussions.space' } };
+SessionsViewRegistry.registerStaticViewContainer({ ...collab.container, ...spaceTitle, registerActions: false });
+SessionsViewRegistry.registerStaticViews(collab.container.id, collab.views.map(view => ({ ...view, ...spaceTitle })));
 
 class AgentWindowContribution extends Disposable {
 	constructor(
 		@IAgentWindowService agentWindow: IAgentWindowService,
 		@IViewsService viewService: IViewsService,
-		@IEditorPartsService parts: IEditorPartsService,
 		@ICommandService commands: ICommandService,
-		@IContextKeyService contexts: IContextKeyService,
 	) {
 		super();
 		this._register(CommandsRegistry.register(OPEN_AGENT_WINDOW_MODE_COMMAND, (_accessor, mode: unknown) => {
@@ -52,17 +48,10 @@ class AgentWindowContribution extends Disposable {
 			if (source === CHAT_WORKSPACE_ENTRY_REQUEST) return entry;
 			return agentWindow.openEntry(entry, undefined, entryOpenOptions(source));
 		}));
-		const editor = parts.mainPart;
-		if (editor instanceof DesktopMainEditorPart) {
-			const { container, views } = collab;
-			const bar = editor.auxiliaryBar;
-			const selected = contexts.createKey<boolean>('sessions.activity.collaborationSelected', false);
-			const update = () => selected.set(bar.visible && bar.activeCompositeId === container.id);
-			this._register(bar.onDidChangeVisibility(update));
-			this._register(bar.onDidCompositeOpen(update));
-			this._register(bar.onDidCompositeClose(update));
-			for (const view of views) this._register(viewService.registerViewOpener(view.id, () => commands.executeCommand('sessions.open.collaboration')));
-		}
+		for (const view of collab.views) this._register(viewService.registerViewOpener(view.id, async () => {
+			await commands.executeCommand('sessions.open.discussions');
+			await commands.executeCommand('sessions.discussions.showSpace');
+		}));
 	}
 }
 

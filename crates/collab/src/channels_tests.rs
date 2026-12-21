@@ -236,3 +236,293 @@ fn validates_hierarchy_names_and_concurrent_writers() {
         1
     );
 }
+
+#[test]
+fn restricted_discussions_enforce_membership_for_history_edits_notes_and_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("discussions.sqlite");
+    let store = ChannelStore::open(&path).unwrap();
+    let owner = ChannelCredential::generate().unwrap();
+    let guest = ChannelCredential::generate().unwrap();
+    let state = store.create(&owner, "Team", "Alice").unwrap();
+    let state = store
+        .invite(
+            &owner,
+            ChannelInvite {
+                params: ChannelInviteParams {
+                    space_id: state.id,
+                    revision: state.revision,
+                    name: "Bob".into(),
+                    role: ChannelRole::Editor,
+                },
+                credential: guest.expose().into(),
+            },
+        )
+        .unwrap();
+    let alice = state.member_id.clone();
+    let bob = store.read(&guest).unwrap().member_id;
+    let state = edit(
+        &store,
+        &owner,
+        &state,
+        ChannelChange::StartDiscussion {
+            name: "Design".into(),
+            member_ids: vec![alice.clone()],
+            bots: vec!["reviewer".into()],
+        },
+    )
+    .unwrap();
+    let id = state.channels[0].id.clone();
+    let request = |member: &str, action| ChannelMessagesParams {
+        server_url: "https://example.test".into(),
+        space_id: state.id.clone(),
+        member_id: member.into(),
+        channel_id: id.clone(),
+        action,
+    };
+    let send = |n: i32, name: &str| ChannelMessageAction::Send {
+        request_id: n.to_string(),
+        text: format!("Message {n}"),
+        bot: Some(name.into()),
+    };
+    assert!(store.read(&guest).unwrap().channels.is_empty());
+    assert_eq!(
+        store.messages(&guest, request(&alice, send(1, "reviewer"))),
+        Err(ChannelError::Denied)
+    );
+    assert_eq!(
+        store.messages(&guest, request(&bob, ChannelMessageAction::Latest)),
+        Err(ChannelError::Denied)
+    );
+    assert_eq!(
+        store.messages(&owner, request(&alice, send(1, "unknown"))),
+        Err(ChannelError::Denied)
+    );
+    assert_eq!(
+        edit(
+            &store,
+            &guest,
+            &state,
+            ChannelChange::Remove {
+                channel_id: id.clone()
+            }
+        ),
+        Err(ChannelError::Denied)
+    );
+    let resource = ChannelResourceParams {
+        space_id: state.id.clone(),
+        channel_id: id.clone(),
+    };
+    for kind in [ChannelResourceKind::Notes, ChannelResourceKind::Call] {
+        assert!(matches!(
+            store.resource(&guest, resource.clone(), kind),
+            Err(ChannelError::Denied)
+        ));
+    }
+    for n in 1..=42 {
+        let receipt = store
+            .messages(&owner, request(&alice, send(n, "reviewer")))
+            .unwrap();
+        assert_eq!(receipt.messages[0].author, "Alice");
+    }
+    let participants = |ids| ChannelChange::SetParticipants {
+        channel_id: id.clone(),
+        member_ids: Some(ids),
+        bots: vec!["reviewer".into()],
+    };
+    let shared = edit(
+        &store,
+        &owner,
+        &state,
+        participants(vec![alice.clone(), bob.clone()]),
+    )
+    .unwrap();
+    assert_eq!(
+        shared.channels[0].latest.as_ref().unwrap().text,
+        "Message 42"
+    );
+    let second_host = ChannelStore::open(&path).unwrap();
+    let page = second_host
+        .messages(&guest, request(&bob, ChannelMessageAction::Latest))
+        .unwrap();
+    assert!(page.has_more);
+    assert_eq!(page.messages.len(), 40);
+    let older = second_host
+        .messages(
+            &guest,
+            request(
+                &bob,
+                ChannelMessageAction::Before {
+                    sequence: page.messages[0].sequence,
+                },
+            ),
+        )
+        .unwrap();
+    assert_eq!(older.messages.len(), 2);
+    assert!(!older.has_more);
+    assert_eq!(
+        second_host
+            .messages(
+                &guest,
+                request(
+                    &bob,
+                    ChannelMessageAction::After {
+                        sequence: older.messages[1].sequence
+                    }
+                )
+            )
+            .unwrap()
+            .messages,
+        page.messages
+    );
+    let grant = store
+        .resource(&guest, resource, ChannelResourceKind::Notes)
+        .unwrap();
+    let revoked = edit(&store, &owner, &shared, participants(vec![alice.clone()])).unwrap();
+    assert_eq!(
+        second_host.messages(&guest, request(&bob, ChannelMessageAction::Latest)),
+        Err(ChannelError::Denied)
+    );
+    let connection = Connection::open(&path).unwrap();
+    assert_eq!(
+        resource_members(&connection, &grant.resource_id)
+            .unwrap()
+            .unwrap()
+            .len(),
+        1
+    );
+    edit(
+        &store,
+        &owner,
+        &revoked,
+        ChannelChange::Remove { channel_id: id },
+    )
+    .unwrap();
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT count(*) FROM collaboration_channel_messages",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn direct_discussions_are_unique_private_and_named_for_the_other_member() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = ChannelStore::open(temp.path().join("direct.sqlite")).unwrap();
+    let owner = ChannelCredential::generate().unwrap();
+    let guest = ChannelCredential::generate().unwrap();
+    let third = ChannelCredential::generate().unwrap();
+    let mut state = store.create(&owner, "Team", "Alice").unwrap();
+    for (name, key) in [("Bob", &guest), ("Eve", &third)] {
+        state = store
+            .invite(
+                &owner,
+                ChannelInvite {
+                    params: ChannelInviteParams {
+                        space_id: state.id,
+                        revision: state.revision,
+                        name: name.into(),
+                        role: ChannelRole::Editor,
+                    },
+                    credential: key.expose().into(),
+                },
+            )
+            .unwrap();
+    }
+    let bob = store.read(&guest).unwrap().member_id;
+    let created = edit(
+        &store,
+        &owner,
+        &state,
+        ChannelChange::StartDirect {
+            member_id: bob.clone(),
+        },
+    )
+    .unwrap();
+    let id = created.channels[0].id.clone();
+    assert_eq!(created.channels[0].name, "Bob");
+    let from_bob = edit(
+        &store,
+        &guest,
+        &created,
+        ChannelChange::StartDirect {
+            member_id: state.member_id.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(from_bob.channels.len(), 1);
+    assert_eq!(from_bob.channels[0].id, id);
+    assert_eq!(from_bob.channels[0].name, "Alice");
+    store
+        .messages(
+            &guest,
+            ChannelMessagesParams {
+                server_url: "https://example.test".into(),
+                space_id: state.id,
+                member_id: bob.clone(),
+                channel_id: id.clone(),
+                action: ChannelMessageAction::Send {
+                    request_id: "one".into(),
+                    text: "好".repeat(400),
+                    bot: None,
+                },
+            },
+        )
+        .unwrap();
+    let snapshot = store.read(&owner).unwrap();
+    assert_eq!(snapshot.revision, created.revision);
+    assert_eq!(
+        snapshot.channels[0].latest.as_ref().unwrap().text,
+        "好".repeat(120)
+    );
+    assert!(store.read(&third).unwrap().channels.is_empty());
+    assert_eq!(
+        edit(
+            &store,
+            &owner,
+            &snapshot,
+            ChannelChange::SetParticipants {
+                channel_id: id,
+                member_ids: None,
+                bots: vec![]
+            }
+        ),
+        Err(ChannelError::Denied)
+    );
+    let after = edit(
+        &store,
+        &owner,
+        &snapshot,
+        ChannelChange::RemoveMember { member_id: bob },
+    )
+    .unwrap();
+    assert_eq!(after.channels[0].name, "Bob");
+    assert_eq!(
+        after.channels[0].member_ids.as_deref(),
+        Some(std::slice::from_ref(&after.member_id))
+    );
+    assert_eq!(store.read(&guest), Err(ChannelError::Denied));
+    assert!(store.read(&third).unwrap().channels.is_empty());
+    let mut request = ChannelMessagesParams {
+        server_url: "https://example.test".into(),
+        space_id: after.id,
+        member_id: after.member_id,
+        channel_id: after.channels[0].id.clone(),
+        action: ChannelMessageAction::Latest,
+    };
+    assert_eq!(
+        store.messages(&owner, request.clone()).unwrap().messages[0].text,
+        "好".repeat(400)
+    );
+    request.action = ChannelMessageAction::Send {
+        request_id: "two".into(),
+        text: "Archived".into(),
+        bot: None,
+    };
+    assert_eq!(store.messages(&owner, request), Err(ChannelError::Denied));
+}

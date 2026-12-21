@@ -683,6 +683,14 @@ use crate::protocol::collaboration::ChannelInviteParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::ChannelMember;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::ChannelMessage;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::ChannelMessageAction;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::ChannelMessagePage;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::collaboration::ChannelMessagesParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::ChannelResourceAccess;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::collaboration::ChannelResourceParams;
@@ -4364,6 +4372,7 @@ client_methods! {
     ChannelEdit => "channels/edit" { params: ChannelEditParams, response: ChannelConnection, serialization: None, },
     ChannelInvite => "channels/invite" { params: ChannelInviteParams, response: ChannelInvitation, serialization: None, },
     ChannelSignInKey => "channels/signInKey" { params: EmptyParams, response: ChannelInvitation, serialization: None, },
+    ChannelMessages => "channels/messages" { params: ChannelMessagesParams, response: ChannelMessagePage, serialization: None, },
     ChannelNotes => "channels/notes" { params: ChannelResourceParams, response: ChannelResourceAccess, serialization: None, },
     ChannelCall => "channels/call" { params: ChannelResourceParams, response: ChannelResourceAccess, serialization: None, },
     ChannelDisconnect => "channels/disconnect" { params: EmptyParams, response: (), serialization: None, },
@@ -7580,6 +7589,10 @@ typescript_bindings! {
     ChannelEditParams,
     ChannelInviteParams,
     ChannelInvitation,
+    ChannelMessagesParams,
+    ChannelMessageAction,
+    ChannelMessage,
+    ChannelMessagePage,
     ChannelResourceParams,
     ChannelResourceAccess,
     MediaState,

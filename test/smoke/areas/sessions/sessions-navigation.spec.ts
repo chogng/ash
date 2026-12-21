@@ -18,7 +18,7 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	if (!('windows' in application)) throw new Error('Expected Electron');
 	const profile = await application.evaluate(() => process.env.ASH_HOME!);
 	await writeFile(join(profile, 'keybindings.json'), JSON.stringify([
-		{ key: 'ctrl+alt+shift+f8', command: 'sessions.open.bots' },
+		{ key: 'ctrl+alt+shift+f8', command: 'sessions.open.discussions' },
 		{ key: 'ctrl+alt+shift+f9', command: 'sessions.artifacts.open.design' },
 		{ key: 'ctrl+alt+shift+f10', command: 'workbench.action.chat.openAgentPicker' },
 	]));
@@ -33,7 +33,7 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 		await commands.close();
 	};
 	const codeCommands = [
-		'sessions.open.bots',
+		'sessions.open.discussions',
 		'sessions.showConversationRecap',
 		'sessionsViewPane.closeSession',
 		'workbench.action.sessions.newSession.pickFolderQuickPick',
@@ -110,9 +110,11 @@ test('Activity Bar keeps pointer focus on navigation and transfers keyboard focu
 	}
 	await openPage('Customize', '.ash-customize');
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-	await openSidebarItem(page, 'Collab');
+	await openSidebarItem(page, 'Discussions');
+	await page.getByRole('button', { name: 'Contacts', exact: true }).click();
+	await page.getByRole('button', { name: 'Discussion Space', exact: true }).click();
 	await expect(page.locator('[data-part="editor"] .ash-collab-content')).toBeVisible();
-	await openPage('Bots', '.ash-bots-page');
+	await openPage('Discussions', '.ash-bots-page');
 	if (target.appServerMode !== 'disabled') {
 		await openSidebarItem(page, 'Scheduled');
 		await expect(page.locator('[data-custom-view-id="sessions.customView.scheduled"]')).toBeVisible();
@@ -121,18 +123,18 @@ test('Activity Bar keeps pointer focus on navigation and transfers keyboard focu
 	await expect(page.locator('.ash-symphony-monitor')).toBeVisible();
 });
 
-test('Symphony, Customize and Bots stay out of editor tabs when switching pages', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
+test('Symphony, Customize and Discussions stay out of editor tabs when switching pages', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const quick = new QuickAccess(page);
 	const tabs = page.locator('.ash-editor-tab-strip');
 	const monitor = page.locator('[data-part="editor"]').getByRole('region', { name: 'Symphony', exact: true });
 	const expectNoProductTabs = async (): Promise<void> => {
-		await expect(tabs.getByRole('tab', { name: /^(Symphony|Customize|Bots)$/u, includeHidden: true })).toHaveCount(0);
+		await expect(tabs.getByRole('tab', { name: /^(Symphony|Customize|Discussions)$/u, includeHidden: true })).toHaveCount(0);
 	};
 
 	await quick.runCommand('sessions.open.customize');
 	await expect(page.locator('.ash-customize')).toBeVisible();
-	await quick.runCommand('sessions.open.bots');
+	await quick.runCommand('sessions.open.discussions');
 	await expect(page.locator('.ash-bots-page')).toBeVisible();
 	await quick.runCommand('sessions.open.symphony');
 	await expect(monitor).toBeVisible();
@@ -148,24 +150,24 @@ test('Symphony, Customize and Bots stay out of editor tabs when switching pages'
 	await expect(traceTab).toBeHidden();
 });
 
-test('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
+test('Discussions replaces the Code sessions view below the Activity Bar', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const modeControl = page.locator('.ash-window-mode-control');
 	const code = modeControl.getByRole('button', { name: 'Code', exact: true });
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const sidebarPart = page.locator('[data-part="sidebar"]');
 	const sessionsView = sidebarPart.locator('.ash-sessions-navigation-view:visible');
-	const botsButton = navigation.getByRole('button', { name: 'Bots', exact: true });
+	const botsButton = navigation.getByRole('button', { name: 'Discussions', exact: true });
 	await expect(sessionsView).toBeVisible();
 	await botsButton.click();
-	const sidebar = sidebarPart.getByRole('region', { name: 'Bots', exact: true });
+	const sidebar = sidebarPart.getByRole('region', { name: 'Discussions', exact: true });
 	const back = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true });
 	const tree = sidebar.getByRole('tree');
 	const bot = tree.getByRole('treeitem', { name: 'Reviewer', exact: true });
 	await expect(back).toBeEnabled();
 	await expect(sidebarPart.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
-	await expect(sidebarPart.locator('.ash-sidebar-title-label')).toHaveText('Bots');
-	await expect(sidebar.getByRole('heading', { name: 'Bots', exact: true })).toHaveCount(0);
+	await expect(sidebarPart.locator('.ash-sidebar-title-label')).toHaveText('Discussions');
+	await expect(sidebar.getByRole('heading', { name: 'Discussions', exact: true })).toHaveCount(0);
 	const reviewer = page.getByRole('region', { name: 'Reviewer', exact: true });
 	await expect(reviewer.getByRole('textbox')).toBeVisible();
 	await bot.click({ button: 'right' });
@@ -210,15 +212,15 @@ test('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@el
 	await expect(botsButton).toBeVisible();
 	await expect(code).toBeVisible();
 	await expect(code).toHaveAttribute('aria-pressed', 'true');
-	await navigation.getByRole('button', { name: 'Bots', exact: true }).click();
+	await navigation.getByRole('button', { name: 'Discussions', exact: true }).click();
 	await code.press('Enter');
 	await expect(page.locator('.ash-bots-page')).toBeHidden();
 	await expect(code).toHaveAttribute('aria-pressed', 'true');
-	await navigation.getByRole('button', { name: 'Bots', exact: true }).click();
+	await navigation.getByRole('button', { name: 'Discussions', exact: true }).click();
 	const chat = await new Workbench(page).switchAgentWindowMode('chat');
 	await expect(chat.locator('.ash-bots-page')).toBeHidden();
 	await expect(chat.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true })).toHaveAttribute('aria-pressed', 'true');
-	await expect(chat.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Bots', exact: true })).toHaveCount(0);
+	await expect(chat.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Discussions', exact: true })).toHaveCount(0);
 });
 
 test('Sessions discards an unavailable saved entry and completes restoration without losing the draft', async ({ application, target, workbench }) => {
@@ -748,8 +750,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	let page = await workbench.openAgentsWindow(target.kind);
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const items = navigation.locator('.ash-sessions-navigation > .ash-action-view-item:not([role="separator"])');
-	const readOrder = () => items.evaluateAll(elements => elements.map(element => (element as HTMLElement).dataset.actionId)
-		.filter(id => id !== 'sessions.open.collaboration'));
+	const readOrder = () => items.evaluateAll(elements => elements.map(element => (element as HTMLElement).dataset.actionId));
 	const trace = navigation.getByRole('button', { name: /^(?:Trace|Agent Debug Logs)$/ });
 	await expect(trace).toHaveCount(0);
 	const chat = navigation.getByRole('button', { name: 'New Chat', exact: true });

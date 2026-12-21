@@ -125,7 +125,7 @@ class ToolPartView extends WorkbenchPartView<DesktopEditorTool> implements ISeri
 
 type ToolBranch = Extract<SerializedGridDescriptor, { type: 'branch'; }>;
 type ToolLeaf = Extract<SerializedGridDescriptor, { type: 'leaf'; }>;
-type EditorAreaContent = 'none' | 'empty' | 'details' | 'tools';
+type EditorAreaContent = 'none' | 'empty' | 'tools';
 
 function toolLeaves(node: SerializedGridDescriptor): ToolLeaf[] {
 	return node.type === 'leaf' ? [node] : node.children.flatMap(toolLeaves);

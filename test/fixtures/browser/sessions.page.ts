@@ -1,3 +1,4 @@
+import { ChannelServiceFixture } from './channelServiceFixture.js';
 import { IDocsService } from '../../../src/ash/sessions/contrib/docs/common/docsService.js';
 import { IAgentHostConnectionsService } from '../../../src/ash/platform/agentHost/common/agentHostConnectionsService.js';
 import { ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
@@ -917,6 +918,7 @@ const unexpectedTransport = async (): Promise<never> => { throw new Error('Sessi
 globalThis.ashWebWorkbenchHost = {
 	api: {
 		...globalThis.ashWebWorkbenchHost!.api,
+		...(new URL(location.href).searchParams.has('discussions') ? { channels: new ChannelServiceFixture(true) } : {}),
 		debugAdapter: installDebugClientFixture({
 			start: unexpectedTransport, send: unexpectedTransport, read: unexpectedTransport, close: unexpectedTransport,
 			getConnectionState: async () => 'stopped', onConnectionState: Event.None,

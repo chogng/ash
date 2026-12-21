@@ -12,6 +12,12 @@ use sha2::Sha256;
 use std::path::Path;
 use std::sync::Mutex;
 
+#[path = "channel_messages.rs"]
+mod messages;
+pub(crate) use messages::validate_page;
+use messages::validate_participants;
+use messages::visible_to;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChannelError {
     Invalid,
@@ -63,7 +69,16 @@ struct Space {
     members: Vec<ChannelMember>,
 }
 impl Space {
-    fn snapshot(self, member_id: String) -> ChannelSnapshot {
+    fn snapshot(
+        mut self,
+        tx: &Connection,
+        member_id: String,
+    ) -> Result<ChannelSnapshot, ChannelError> {
+        self.channels.retain(|c| visible_to(c, &member_id));
+        messages::summarize(tx, &mut self.channels, &self.members, &member_id)?;
+        Ok(self.full_snapshot(member_id))
+    }
+    fn full_snapshot(self, member_id: String) -> ChannelSnapshot {
         ChannelSnapshot {
             id: self.id,
             name: self.name,
@@ -100,7 +115,11 @@ impl ChannelStore {
         let mut connection = self.connection.lock().map_err(|_| ChannelError::Storage)?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (space, member) = load(&tx, credential)?;
-        if space.id != params.space_id || !space.channels.iter().any(|c| c.id == params.channel_id)
+        if space.id != params.space_id
+            || !space
+                .channels
+                .iter()
+                .any(|c| c.id == params.channel_id && visible_to(c, &member))
         {
             return Err(ChannelError::Denied);
         }
@@ -153,7 +172,7 @@ impl ChannelStore {
             {
                 return Err(ChannelError::Conflict);
             }
-            return Ok(space.snapshot(member));
+            return space.snapshot(&tx, member);
         }
         let member = ChannelMember {
             id: identifier()?,
@@ -173,15 +192,16 @@ impl ChannelStore {
             "INSERT INTO collaboration_channel_members VALUES (?1,?2,?3)",
             params![credential.digest(), space.id, member_id],
         )?;
+        let result = space.snapshot(&tx, member_id)?;
         tx.commit()?;
-        Ok(space.snapshot(member_id))
+        Ok(result)
     }
 
     pub fn read(&self, credential: &ChannelCredential) -> Result<ChannelSnapshot, ChannelError> {
         let mut connection = self.connection.lock().map_err(|_| ChannelError::Storage)?;
         let tx = connection.transaction()?;
         let (space, member) = load(&tx, credential)?;
-        Ok(space.snapshot(member))
+        space.snapshot(&tx, member)
     }
 
     pub fn edit(
@@ -209,7 +229,87 @@ impl ChannelStore {
         if space.id != edit.space_id || space.revision != edit.revision {
             return Err(ChannelError::Conflict);
         }
+        match &edit.change {
+            ChannelChange::Rename { channel_id, .. }
+            | ChannelChange::Remove { channel_id }
+            | ChannelChange::SetParticipants { channel_id, .. } => {
+                if space.channels.iter().any(|c| {
+                    c.id == *channel_id && (!visible_to(c, &actor) || c.direct == Some(true))
+                }) {
+                    return Err(ChannelError::Denied);
+                }
+            }
+            ChannelChange::Create { .. }
+            | ChannelChange::StartDiscussion { .. }
+            | ChannelChange::StartDirect { .. }
+            | ChannelChange::SetRole { .. }
+            | ChannelChange::RemoveMember { .. } => {}
+        }
         match edit.change {
+            ChannelChange::StartDirect { member_id } => {
+                let peer = space
+                    .members
+                    .iter()
+                    .find(|m| m.id == member_id && m.id != actor)
+                    .ok_or(ChannelError::Invalid)?;
+                if space.channels.iter().any(|c| {
+                    c.direct == Some(true) && visible_to(c, &actor) && visible_to(c, &member_id)
+                }) {
+                    return space.snapshot(&tx, actor);
+                }
+                if space.channels.len() >= 1000 {
+                    return Err(ChannelError::Invalid);
+                }
+                space.channels.push(Channel {
+                    id: identifier()?,
+                    name: peer.name.clone(),
+                    parent_id: None,
+                    member_ids: Some(vec![actor.clone(), member_id]),
+                    bots: None,
+                    direct: Some(true),
+                    latest: None,
+                });
+            }
+            ChannelChange::StartDiscussion {
+                name,
+                member_ids,
+                bots,
+            } => {
+                if space.channels.len() >= 1000 || !member_ids.contains(&actor) {
+                    return Err(ChannelError::Invalid);
+                }
+                let channel = Channel {
+                    id: identifier()?,
+                    name: validate_name(&name)?,
+                    parent_id: None,
+                    member_ids: Some(member_ids),
+                    bots: Some(bots),
+                    direct: None,
+                    latest: None,
+                };
+                validate_participants(&channel, &space.members)?;
+                space.channels.push(channel);
+            }
+            ChannelChange::SetParticipants {
+                channel_id,
+                member_ids,
+                bots,
+            } => {
+                let channel = space
+                    .channels
+                    .iter_mut()
+                    .find(|c| c.id == channel_id)
+                    .ok_or(ChannelError::Conflict)?;
+                // Never broaden a restricted conversation to the whole space, or hide a public channel.
+                if channel.member_ids.is_some() != member_ids.is_some()
+                    || member_ids.as_ref().is_some_and(|ids| !ids.contains(&actor))
+                {
+                    return Err(ChannelError::Invalid);
+                }
+                channel.member_ids = member_ids;
+                channel.bots = Some(bots);
+                validate_participants(channel, &space.members)?;
+            }
             ChannelChange::Create { name, parent_id } => {
                 let name = validate_name(&name)?;
                 validate_sibling(&space, &name, parent_id.as_deref(), None)?;
@@ -221,6 +321,9 @@ impl ChannelStore {
                         .iter()
                         .find(|c| c.id == id)
                         .ok_or(ChannelError::Invalid)?;
+                    if channel.member_ids.is_some() {
+                        return Err(ChannelError::Invalid);
+                    }
                     depth += 1;
                     if depth >= 16 {
                         return Err(ChannelError::Invalid);
@@ -234,6 +337,10 @@ impl ChannelStore {
                     id: identifier()?,
                     name,
                     parent_id,
+                    member_ids: None,
+                    direct: None,
+                    latest: None,
+                    bots: None,
                 });
             }
             ChannelChange::Rename { channel_id, name } => {
@@ -243,12 +350,14 @@ impl ChannelStore {
                     .iter()
                     .find(|c| c.id == channel_id)
                     .ok_or(ChannelError::Conflict)?;
-                validate_sibling(
-                    &space,
-                    &name,
-                    channel.parent_id.as_deref(),
-                    Some(&channel_id),
-                )?;
+                if channel.member_ids.is_none() {
+                    validate_sibling(
+                        &space,
+                        &name,
+                        channel.parent_id.as_deref(),
+                        Some(&channel_id),
+                    )?;
+                }
                 space
                     .channels
                     .iter_mut()
@@ -276,24 +385,43 @@ impl ChannelStore {
                         break;
                     }
                 }
+                for id in &removed {
+                    tx.execute(
+                        "DELETE FROM collaboration_channel_messages WHERE channel_id=?1",
+                        [id],
+                    )?;
+                }
                 space.channels.retain(|c| !removed.contains(&c.id));
             }
             ChannelChange::SetRole { member_id, role } => {
-                protect_owner(&space, &member_id, Some(role))?;
-                space
-                    .members
-                    .iter_mut()
-                    .find(|m| m.id == member_id)
-                    .ok_or(ChannelError::Conflict)?
-                    .role = role;
+                let index = protect_owner(&space, &member_id, Some(role))?;
+                space.members[index].role = role;
             }
             ChannelChange::RemoveMember { member_id } => {
-                protect_owner(&space, &member_id, None)?;
+                let index = protect_owner(&space, &member_id, None)?;
                 // Self-removal would make the response inaccessible. Disconnect is a separate local action.
                 if member_id == actor {
                     return Err(ChannelError::Invalid);
                 }
-                space.members.retain(|m| m.id != member_id);
+                let removed = space.members.remove(index);
+                for channel in &mut space.channels {
+                    if let Some(ids) = &mut channel.member_ids {
+                        if channel.direct == Some(true) && ids.contains(&member_id) {
+                            // Keep the history private to the remaining member, labeled with the former peer.
+                            channel.name.clone_from(&removed.name);
+                        }
+                        ids.retain(|id| id != &member_id);
+                        if ids.is_empty() {
+                            tx.execute(
+                                "DELETE FROM collaboration_channel_messages WHERE channel_id=?1",
+                                [&channel.id],
+                            )?;
+                        }
+                    }
+                }
+                space
+                    .channels
+                    .retain(|c| !c.member_ids.as_ref().is_some_and(Vec::is_empty));
                 tx.execute(
                     "DELETE FROM collaboration_channel_members WHERE space_id=?1 AND member_id=?2",
                     params![space.id, member_id],
@@ -305,8 +433,9 @@ impl ChannelStore {
         }
         space.revision += 1;
         save(&tx, &space)?;
+        let result = space.snapshot(&tx, actor)?;
         tx.commit()?;
-        Ok(space.snapshot(actor))
+        Ok(result)
     }
 
     pub fn invite(
@@ -347,18 +476,23 @@ impl ChannelStore {
         }
         space.revision += 1;
         save(&tx, &space)?;
+        let result = space.snapshot(&tx, actor)?;
         tx.commit()?;
-        Ok(space.snapshot(actor))
+        Ok(result)
     }
 }
 
-fn protect_owner(space: &Space, id: &str, role: Option<ChannelRole>) -> Result<(), ChannelError> {
-    let member = space
+fn protect_owner(
+    space: &Space,
+    id: &str,
+    role: Option<ChannelRole>,
+) -> Result<usize, ChannelError> {
+    let index = space
         .members
         .iter()
-        .find(|m| m.id == id)
+        .position(|m| m.id == id)
         .ok_or(ChannelError::Conflict)?;
-    if member.role == ChannelRole::Owner
+    if space.members[index].role == ChannelRole::Owner
         && role != Some(ChannelRole::Owner)
         && space
             .members
@@ -369,7 +503,7 @@ fn protect_owner(space: &Space, id: &str, role: Option<ChannelRole>) -> Result<(
     {
         return Err(ChannelError::Invalid);
     }
-    Ok(())
+    Ok(index)
 }
 fn validate_sibling(
     space: &Space,
@@ -378,7 +512,8 @@ fn validate_sibling(
     except: Option<&str>,
 ) -> Result<(), ChannelError> {
     if space.channels.iter().any(|c| {
-        c.parent_id.as_deref() == parent
+        c.member_ids.is_none()
+            && c.parent_id.as_deref() == parent
             && Some(c.id.as_str()) != except
             && c.name.to_lowercase() == name.to_lowercase()
     }) {
@@ -427,12 +562,15 @@ fn load(
     if !space.members.iter().any(|m| m.id == member) {
         return Err(ChannelError::Denied);
     }
-    validate_snapshot(&space.clone().snapshot(member.clone()))
+    validate_snapshot(&space.clone().full_snapshot(member.clone()))
         .map_err(|_| ChannelError::Storage)?;
     Ok((space, member))
 }
 fn save(connection: &Connection, space: &Space) -> Result<(), ChannelError> {
     let data = serde_json::to_string(space).map_err(|_| ChannelError::Storage)?;
+    if data.len() > 1_048_576 {
+        return Err(ChannelError::Invalid);
+    }
     connection.execute("INSERT INTO collaboration_spaces VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data", params![space.id, data])?;
     Ok(())
 }
@@ -457,6 +595,7 @@ pub(crate) fn validate_snapshot(snapshot: &ChannelSnapshot) -> Result<(), Channe
     }
     let mut ids = std::collections::HashSet::new();
     for channel in &snapshot.channels {
+        validate_participants(channel, &snapshot.members)?;
         if !ids.insert(&channel.id)
             || !valid_id(&channel.id)
             || validate_name(&channel.name).is_err()
@@ -520,10 +659,16 @@ pub fn configure_resources(connection: &mut Connection) -> Result<(), ChannelErr
 
 const RESOURCE_MIGRATOR: ash_sqlite::Migrator<'_> = ash_sqlite::Migrator::new(
     "channel-resources",
-    &[ash_sqlite::Migration::sql(
-        1,
-        include_str!("../migrations/channel-resources/0001_resources.sql"),
-    )],
+    &[
+        ash_sqlite::Migration::sql(
+            1,
+            include_str!("../migrations/channel-resources/0001_resources.sql"),
+        ),
+        ash_sqlite::Migration::sql(
+            2,
+            include_str!("../migrations/channel-resources/0002_messages.sql"),
+        ),
+    ],
 );
 
 /// Resolves the current inherited membership for a resource. None means an independent
@@ -557,12 +702,18 @@ pub fn resource_members(
         .ok_or(ChannelError::Storage)?
         .id
         .clone();
-    validate_snapshot(&space.clone().snapshot(member)).map_err(|_| ChannelError::Storage)?;
-    Ok(Some(if space.channels.iter().any(|c| c.id == channel_id) {
-        space.members
-    } else {
-        vec![]
-    }))
+    validate_snapshot(&space.clone().full_snapshot(member)).map_err(|_| ChannelError::Storage)?;
+    Ok(Some(
+        if let Some(channel) = space.channels.iter().find(|c| c.id == channel_id) {
+            space
+                .members
+                .into_iter()
+                .filter(|m| visible_to(channel, &m.id))
+                .collect()
+        } else {
+            vec![]
+        },
+    ))
 }
 
 /// Authenticate a scoped credential in the caller's resource transaction.

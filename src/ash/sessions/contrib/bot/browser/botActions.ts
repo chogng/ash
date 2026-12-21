@@ -89,7 +89,7 @@ registerBotItemAction({
 
 registerBotItemAction({
 	id: 'sessions.bots.changeAvatar', label: changeAvatarLabel, icon: Lxicon.imageSimple, group: '4_manage', order: 1,
-	requiresAI: false, appliesTo: bot => !bot.collection,
+	requiresAI: false, appliesTo: () => true,
 	run: async (services, { bot, parent, token, isCurrent, restoreFocus }) => {
 		const bots = services.get(IBotsViewState);
 		const selected = await pickBotAvatar(parent, token, bots.readAvatar(bot.id) ?? bot.avatar, services.getOptional(IHostService));

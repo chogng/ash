@@ -1951,7 +1951,7 @@ export interface IAgentWorkbenchLayoutService extends ILayoutService {
 	readonly onDidChangePartVisibility: Event<SessionsPartVisibilityChangeEvent>;
 	/** Determines which center absorbs window resizing; supporting Parts retain their user widths. */
 	setPrimaryPart(partId: 'sessions' | 'editor'): void;
-	setAuxiliaryBarDocked(target: 'files' | { readonly containerId: string; } | undefined): void;
+	setAuxiliaryBarDocked(target: 'files' | { readonly containerId: string; readonly host: 'page' | 'artifacts'; } | undefined): void;
 	setCustomViewVisible(visible: boolean, host?: 'customView' | 'editor'): void;
 	isPartVisible(partId: SessionsPartId): boolean;
 	toggleSidebar(): void;

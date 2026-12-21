@@ -22,7 +22,7 @@ import { runSessionsListMove } from '../../../../workbench/contrib/sessions/brow
 import { Menus } from '../../../browser/menus.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import { AgentWindowModeContext, BotsPageContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext, SessionsSettingsVisibleContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext, DiscussionsPageContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext, SessionsSettingsVisibleContext } from '../../../common/contextkeys.js';
 
 /** Binds history commands and draft-dependent tool availability to the window selection. */
 export function registerSessionSelectionActions(
@@ -61,9 +61,9 @@ export function registerSessionSelectionActions(
 	})));
 	disposables.add(CommandsRegistry.register('ash.sessions.back', async accessor => {
 		const commands = accessor.get(ICommandService);
-		const fromBots = contextKeys.getValue(BotsPageContext.key);
+		const fromDiscussions = contextKeys.getValue(DiscussionsPageContext.key);
 		await sessions.openPreviousSession();
-		if (fromBots && contextKeys.getValue(BotsPageContext.key)) {
+		if (fromDiscussions && contextKeys.getValue(DiscussionsPageContext.key)) {
 			await commands.executeCommand('sessions.open.code');
 		}
 	}));
@@ -73,7 +73,7 @@ export function registerSessionSelectionActions(
 			'ash.sessions.back',
 			localize2({ bundle: 'ash', key: 'sessions.navigation.back' }, 'Back'),
 			Lxicon.chevronLeft,
-			ContextKeyExpr.or(CanGoBackContext.isEqualTo(true), BotsPageContext.isEqualTo(true)),
+			ContextKeyExpr.or(CanGoBackContext.isEqualTo(true), DiscussionsPageContext.isEqualTo(true)),
 			1,
 		],
 		[

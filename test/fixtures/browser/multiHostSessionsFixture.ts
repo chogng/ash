@@ -77,6 +77,7 @@ export function installMultiHostSessionsFixture(): {
 	const comparisonPreview = params.has('comparisonPreview');
 	const sessionHover = params.has('sessionHover');
 	const botsInbox = params.has('botsInbox');
+	const discussions = params.has('discussions');
 	const addressableAgents = params.has('addressableAgents');
 	registerWorkbenchServiceContribution({
 		service: createServiceIdentifier<object>('test.multiHostSessionsFixture'),
@@ -101,8 +102,10 @@ export function installMultiHostSessionsFixture(): {
 				const usage: Thread['usage'] = { modelInvocations: 0, inputTokens: { reported: 0, complete: true }, outputTokens: { reported: 0, complete: true }, cachedInputTokens: { reported: 0, complete: true }, cacheWriteInputTokens: { reported: 0, complete: true }, reasoningTokens: { reported: 0, complete: true } };
 				let createdChat: ISession | undefined;
 				let addressedReply = false;
+				const discussionReplies = new Map<string, Thread['turns']>();
+				const discussionSessions = new Map<string, ISession>();
 				const read = (sessionId: string, threadId: string): ThreadRead => ({
-					thread: { advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sessionId, threadId, title: name, status: 'active', sequence: 1, usage, turns: [] },
+					thread: { advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sessionId, threadId, title: name, status: 'active', sequence: 1, usage, turns: discussionReplies.get(sessionId) ?? [] },
 					transcript: {
 						sessionId, threadId, durableSequence: 1, revision: 1,
 						entries: sessionId === createdChat?.sessionId && addressedReply ? [{
@@ -115,7 +118,7 @@ export function installMultiHostSessionsFixture(): {
 					},
 				});
 				const record = (method: string, sessionId: string, threadId: string): void => {
-					const created = sessionId === createdChat?.sessionId && threadId === createdChat.chats[0]?.threadId;
+					const created = discussionSessions.get(sessionId)?.chats[0]?.threadId === threadId || (sessionId === createdChat?.sessionId && threadId === createdChat.chats[0]?.threadId);
 					const original = sessionId === 'same' && (threadId === 'same' || (sideThreads || nestedDraft) && threadId === 'side');
 					if (!created && !original) throw new Error('A qualified identity reached a host');
 					calls.push({ host: name, method, sessionId, threadId });
@@ -133,6 +136,17 @@ export function installMultiHostSessionsFixture(): {
 						record('send', options.sessionId, options.threadId);
 						const { text, model, skills, contexts } = options;
 						submissions.push({ host: name, text, model, skills, contexts });
+						if (discussionSessions.has(options.sessionId)) {
+							const task = text === '记录滚动性能';
+							if (task ? options.toolScope || contexts?.length : options.toolScope?.allowed?.length !== 0 || contexts?.some(c => c.content.includes('I reviewed the change.'))) {
+								throw new Error('Unexpected discussion context or tool policy');
+							}
+							const reply = task ? '滚动性能已记录。' : params.get('locale') !== 'zh-CN' ? 'The change is ready for review.'
+								: options.sessionId.startsWith('discussion-code-review-') ? '先检查滚动事件里有没有重复读取元素尺寸，再对比修改前后的耗时。'
+									: text.includes('先从哪里开始') ? '用一个大文件反复滚动，记录优化前的基准数据。' : '建议先记录滚动时每帧的耗时，看看时间花在布局还是绘制上。';
+							discussionReplies.set(options.sessionId, [{ kind: 'coding', execution: 'agent', approvalMode: 'manual', status: 'completed', turnId: 'reply', usage,
+								items: [{ type: 'agentMessage', itemId: 'reply', turnId: 'reply', text: reply }] }]);
+						}
 						if (addressableAgents && options.sessionId === createdChat?.sessionId) addressedReply = true;
 					},
 					queueTurn: async (options: StartTurnOptions) => { record('queue', options.sessionId, options.threadId); },
@@ -282,7 +296,7 @@ export function installMultiHostSessionsFixture(): {
 				if ((params.has('blockedTitlebar') && name === 'Host B') || (params.has('projectNeedsInput') && name === 'Host A')) {
 					session = { ...session, management: { status: 'needsInput', statusChangedAtUnixMs: 1 } };
 				}
-				if (botsInbox && name === 'Host A') {
+				if (botsInbox && name === 'Host A' && !params.has('emptyBotHistory')) {
 					const sessionId = sessionIdentity(name, session.sessionId, 'local-agent-host');
 					const repliedAt = Date.now() - 1000;
 					services.get(IStorageService).store(
@@ -314,14 +328,18 @@ export function installMultiHostSessionsFixture(): {
 				const provider = Object.assign(lifetime.add(new class extends Disposable { }()), {
 					automations,
 					id: name, label: name, order: 1, instantiationService: child, onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
-					list: async () => [catalogSession(), ...(createdChat ? [createdChat] : [])],
-					...(botsInbox ? { readRoleCatalog: async () => ({ agents: builtInBotRoles, diagnostics: [] }) } : {}),
+					list: async () => [catalogSession(), ...discussionSessions.values(), ...(createdChat ? [createdChat] : [])],
+					...(botsInbox ? { readRoleCatalog: async () => ({ agents: params.has('customBotRows') ? [
+						...builtInBotRoles,
+						{ ...builtInBotRoles[0], name: 'project-helper', source: { type: 'directory', id: 'workspace' } },
+						{ ...builtInBotRoles[0], name: 'personal-helper', source: { type: 'user' } },
+					] : builtInBotRoles, diagnostics: [] }) } : {}),
 					listAgents: async () => nestedDraft || addressableAgents ? [replacementAgent] : [],
 					currentWorkspace: (): SessionWorkspaceSelection => sideChatHostSwitch || projectPicker
 						? { type: 'local', root: name === 'Host A' ? '/workspace/host-a' : '/workspace/host-b' }
 						: { type: 'current' },
-					readCatalog: async (id: string) => id === createdChat?.sessionId ? createdChat : catalogSession(),
-					subscribe: async (value: ISession) => value.sessionId === createdChat?.sessionId ? createdChat : session, unsubscribe: async () => { },
+					readCatalog: async (id: string) => discussionSessions.get(id) ?? (id === createdChat?.sessionId ? createdChat : catalogSession()),
+					subscribe: async (value: ISession) => discussionSessions.get(value.sessionId) ?? (value.sessionId === createdChat?.sessionId ? createdChat : session), unsubscribe: async () => { },
 					unarchiveSession: async (target: ISession) => {
 						record('restore', target.sessionId, 'same');
 						if (failArchiveRestore) {
@@ -338,6 +356,12 @@ export function installMultiHostSessionsFixture(): {
 						return session;
 					},
 					create: async (title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent) => {
+						if (discussions) {
+							const threadId = 'discussion-' + agent?.name + '-' + discussionSessions.size;
+							const created: ISession = { ...session, sessionId: threadId, title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] };
+							discussionSessions.set(threadId, created);
+							return { session: created, threadId };
+						}
 						if (projectPicker) {
 							const threadId = 'project-chat';
 							createdChat = { ...session, sessionId: threadId, title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] };

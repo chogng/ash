@@ -4,7 +4,7 @@ import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
-import { ContextKeyExpr, type ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
@@ -18,15 +18,14 @@ import { CallsFocusedContext } from '../../call/browser/callWidget.js';
 
 
 export function collabViews(location: ViewContainerLocation) {
-	const title = 'Collab';
-	const localizationKey = { bundle: 'ash', key: 'collaboration.title' };
+	const heading = { title: 'Collab', localizationKey: { bundle: 'ash', key: 'collaboration.title' } };
 	return {
 		container: {
-			id: COLLAB_CONTAINER_ID, title, localizationKey, location, icon: Lxicon.collab, order: 5,
+			id: COLLAB_CONTAINER_ID, ...heading, location, icon: Lxicon.collab, order: 5,
 			mergeViewWithContainerWhenSingleView: location === ViewContainerLocation.Sidebar,
 		},
 		views: [{
-			id: CHANNELS_VIEW_ID, title, localizationKey, order: 0, canToggleVisibility: false,
+			id: CHANNELS_VIEW_ID, ...heading, order: 0, canToggleVisibility: false,
 			ctorDescriptor: new SyncDescriptor(CollabViewPane),
 		}],
 	};
@@ -36,15 +35,11 @@ export function registerCollabViews(registry: WorkbenchViewRegistry = ViewsRegis
 	const { container, views } = collabViews(ViewContainerLocation.Sidebar);
 	registry.registerStaticViewContainer(container);
 	registry.registerStaticViews(container.id, views);
-	registerCollabActions(accessor => accessor.get(IViewsService).focusView(CHANNELS_VIEW_ID));
-}
-
-export function registerCollabActions(open: (accessor: ServicesAccessor) => Promise<unknown>, precondition?: ContextKeyExpression): void {
 	registerCallActions();
 	registerAction2(class OpenCollab extends Action2 {
-		constructor() { super({ id: 'ash.collaboration.open', title: localize2('collaboration.open', 'Open Collab'), precondition, f1: true }); }
+		constructor() { super({ id: 'ash.collaboration.open', title: localize2('collaboration.open', 'Open Collab'), f1: true }); }
 		public override async run(accessor: ServicesAccessor): Promise<void> {
-			await open(accessor);
+			await accessor.get(IViewsService).focusView(CHANNELS_VIEW_ID);
 		}
 	});
 }

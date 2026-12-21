@@ -6,8 +6,8 @@ import type { INewChatViewOptions, NewChatView } from '../../chat/browser/chatVi
 import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
 
-export const botsResource = URI.from({ scheme: 'ash-bots', path: '/page' });
-export const botsTitle = localize2('sessions.bots.title', 'Bots');
+export const discussionsResource = URI.from({ scheme: 'ash-discussions', path: '/page' });
+export const discussionsTitle = localize2('sessions.discussions.title', 'Discussions');
 
 export interface IBotHost {
 	readonly id: string;
@@ -17,7 +17,7 @@ export interface IBotHost {
 
 export type BotSessionTarget = Awaited<ReturnType<ISessionsManagementService['resolveNewSessionTarget']>>;
 
-export function botDraftId(id: string): string { return botsResource.with({ fragment: id }).toString(); }
+export function botDraftId(id: string): string { return URI.from({ scheme: 'ash-bots', path: '/page', fragment: id }).toString(); }
 
 export function botDraftSelection(id: string, title: string, providerId?: string): INewChatViewOptions['selection'] {
 	return {
@@ -34,8 +34,7 @@ export interface IBotEntry {
 	readonly description: string;
 	readonly icon: Icon;
 	readonly avatar?: string;
-	readonly collection?: boolean;
 	readonly target: BotSessionTarget;
 	readonly prompts?: readonly { readonly label: string; readonly text: string; }[];
-	readonly agent?: ChatAgent;
+	readonly agent: ChatAgent;
 }

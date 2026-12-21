@@ -4,7 +4,6 @@ import { onUnexpectedError } from '../../base/common/errors.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { ViewContainerLocation } from '../../workbench/common/views.js';
 import { CHANGES_VIEW_CONTAINER_ID } from '../../workbench/contrib/sessions/common/changes.js';
-import { COLLAB_CONTAINER_ID } from '../../workbench/contrib/collab/common/collab.js';
 import { IPaneCompositePartService } from '../../workbench/services/panecomposite/browser/panecomposite.js';
 import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/partGridGap.js';
 import { DockedAuxiliaryBarController, type DockedAuxiliaryBarLayout } from './dockedAuxiliaryBarController.js';
@@ -19,7 +18,6 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 	private readonly attachment = this._register(new MutableDisposable());
 	private host: EditorPart | undefined;
 	private pending: string | undefined;
-	private codeContainer = SESSIONS_FILES_CONTAINER_ID;
 
 	constructor(
 		private readonly bar: DesktopAuxiliaryBarPart,
@@ -56,17 +54,11 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 		this.attachment.value = dock.dock(this.bar, home);
 	}
 
-	get collaboration(): boolean { return this.codeContainer === COLLAB_CONTAINER_ID; }
-
-	selectCodeContainer(id: string | undefined): void {
-		this.codeContainer = id === COLLAB_CONTAINER_ID ? id : SESSIONS_FILES_CONTAINER_ID;
-	}
-
 	layout(host: EditorPart, options: Omit<DockedAuxiliaryBarLayout, 'part'>, properties: string | undefined): void {
 		if (this.host !== host) return;
 		if (options.requestedSize !== undefined) {
-			const target = properties ?? (!this.collaboration && host.activeGroup.activeInput?.resource.scheme === 'ash-session-changes'
-				? CHANGES_VIEW_CONTAINER_ID : this.codeContainer);
+			const target = properties ?? (host.activeGroup.activeInput?.resource.scheme === 'ash-session-changes'
+				? CHANGES_VIEW_CONTAINER_ID : SESSIONS_FILES_CONTAINER_ID);
 			if (this.bar.activeCompositeId !== target && this.pending !== target) {
 				this.pending = target;
 				// Selecting the view must not reopen the outer Grid leaf.

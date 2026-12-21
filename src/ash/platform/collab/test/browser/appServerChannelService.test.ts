@@ -42,6 +42,10 @@ test('channel adapter uses server revisions, never replays mutations, and clears
 		using service = new AppServerChannelService(client);
 		await service.refresh();
 		assert.equal(service.space?.name, 'Team');
+		transport.state.snapshot.channels[0]!.latest = { sequence: 1, memberId: 'owner', author: 'Alice', text: 'Hello', bot: null, timestamp: 100 };
+		await service.refresh();
+		assert.equal(service.space?.channels[0]?.latest?.text, 'Hello');
+		assert.equal(service.space?.revision, 5);
 		transport.error = 'ChannelConflict';
 		await service.edit({ type: 'rename', channelId: 'general', name: 'renamed' });
 		assert.equal(service.error, 'conflict');
@@ -114,4 +118,32 @@ test('channel resources use scoped access and discard credentials after an accou
 		transport.reply(request.id, { serverUrl: reference.serverUrl, resourceId: 'late-notes', credential: 'c'.repeat(64) });
 		await assert.rejects(notes, { name: 'CancellationError' });
 	} finally { client.dispose(); }
+});
+
+test('discussion messages keep the channel and member identity and drop stale replies', async () => {
+	const transport = new Transport();
+	const client = new AppServerProtocolClient(transport);
+	using cleanup = { [Symbol.dispose]: () => client.dispose() };
+	await client.connect();
+	using service = new AppServerChannelService(client);
+	await service.refresh();
+	const reference = { serverUrl: transport.state.serverUrl, memberId: 'owner', spaceId: 'space', channelId: 'general' };
+	const action = { type: 'send', requestId: 'request', text: 'hello', bot: null } as const;
+	transport.defer = true;
+	const send = service.messages(reference, action);
+	await flush();
+	const request = transport.requests.at(-1)!;
+	assert.equal(request.method, 'channels/messages');
+	assert.deepEqual(request.params, { ...reference, action });
+	const receipt = { messages: [{ sequence: 2, memberId: 'owner', author: 'Alice', text: 'hello', bot: null, timestamp: 12345 }], hasMore: false };
+	transport.reply(request.id, receipt);
+	assert.deepEqual(await send, receipt);
+	const read = service.messages(reference, { type: 'after', sequence: 2 });
+	await flush();
+	const pending = transport.requests.at(-1)!;
+	transport.defer = false;
+	await service.disconnect();
+	transport.reply(pending.id, receipt);
+	await assert.rejects(read, { name: 'CancellationError' });
+	assert.equal(transport.requests.filter(r => r.method === 'channels/messages').length, 2);
 });

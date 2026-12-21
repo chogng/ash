@@ -1,4 +1,3 @@
-import { openSidebarItem } from '../../../automation/sidebar.js';
 import { expandChatModelList } from './chatModelPicker.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
@@ -3651,8 +3650,9 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 	await page.keyboard.press('ArrowLeft');
 	for (const _ of 'Keep this draft') await page.keyboard.press('Shift+ArrowRight');
 	await page.keyboard.insertText('Edited from Code');
-	await openSidebarItem(page, 'Collab');
-	await expect(codeDetails.locator('.ash-collab-content')).toBeVisible();
+	await navigation.getByRole('button', { name: 'Discussions', exact: true }).click();
+	await expect(page.locator('.ash-bots-page')).toBeVisible();
+	await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
 	await expectDraft('Edited from Code');
 	await new Workbench(page).switchAgentWindowMode('chat');
 	await expect(codeDetails).toBeHidden();
@@ -3689,7 +3689,6 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 		'page',
 	);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-	await openSidebarItem(page, 'Collab');
 	await expectDraft('Edited from Code');
 	expect(await editor.input.evaluate((element, original) => element === original, restoredInput)).toBe(false);
 	await restoredInput?.dispose();
