@@ -59,7 +59,11 @@ suite('appTools browser component', () => {
 		const picker = page.getByRole('dialog', { name: '更换图标', exact: true });
 		await expect(trigger.locator('[data-ash-icon-id="circle"]')).toBeVisible();
 		await trigger.press('Enter');
-		await picker.getByRole('combobox', { name: '搜索图标' }).fill('folder');
+		// This glyph is only present in the Agent Window font.
+		const search = picker.getByRole('combobox', { name: '搜索图标' });
+		await search.fill('shuffle');
+		await expect(picker.getByRole('option', { name: 'shuffle', exact: true }).locator('.ash-icon-shuffle')).toHaveCSS('font-family', /Ash UI Variable/);
+		await search.fill('folder');
 		await picker.getByRole('option', { name: 'folder', exact: true }).click();
 		await expect(trigger).toBeFocused();
 		await expect(trigger.locator('[data-ash-icon-id="folder"]')).toBeVisible();

@@ -447,7 +447,8 @@
     "agent-window": "E1C1",
     "ide-window": "E1C2",
     "stop": "E1C3",
-    "clock-pause": "E1C4"
+    "clock-pause": "E1C4",
+    "shuffle": "E1C5"
   },
   "sources": {
     "16": {
@@ -805,7 +806,7 @@
       "hourglass": "8a8d12ebf7c0a5bd88fb8ce8fa06e5a0002419e3c3cb7628e73a8d094124f558",
       "human-review": "02fb6876c21b60e6f0e8e00aa341721ac9d27e0d92b4d0fdb2eed2d2c61922b0",
       "ide-window": "17074b2db8b0a493d6eb244137c4db2f1a681e63165b1976b0354d8614a001f3",
-      "image-simple": "05486387915f00018bf451afa3d918a497984c41cadbe0636061f52b0f62a6c4",
+      "image-simple": "c47260c4c771c0f30005fe4506a3fe67a74ff6d08c82eab619393e51d039f249",
       "image": "44e4ec524824b48d5ea3e28553c1e80b3f28955d76f138fd6c932ec6d77377b7",
       "in-progress": "d969db029a824b10363fdcf67d7dcb758a6d373e63de8fd23abf096cf5027936",
       "in-review": "7b24ce59e131ee6dd45f8a6fb4328c21ef13de248fc0648db5bc7918c88832c9",
@@ -903,6 +904,7 @@
       "share": "d917bc087889191d0c51785ed626ec75f5568ad4ecf8b48e5c1846022a99e294",
       "sheet": "d89696c22935140ff50a6be1f8380f39d29fd3ded605230bb710ad2c36e60390",
       "sheets": "2a0cae9d32f69293021ce0028022c60d28bce12b922f3915bd03b88b757d4523",
+      "shuffle": "317f750abe0c28db586fb3376fbe57e9c57732323bba6b97c70202a2501d46d7",
       "sign-out": "479443bcfd05b95e630e2a0fe7a2ef91bac7d43dae4479c614c215d5897ac6e0",
       "skill": "793e5a3c8dcb1870c0c9338a04e459cf0f53dee4ba019d8b1cf1a26d065b8658",
       "slides": "cc8c6b5a023c3da68ffefd981f5ffa6a35e784d5d7a7675876fb3f99186b1787",

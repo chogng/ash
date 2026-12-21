@@ -21,6 +21,7 @@ const portraits = [
 ] as const;
 
 export const changeAvatarLabel = localize2('sessions.bots.changeAvatar', 'Change avatar');
+export const resetAvatarLabel = localize2('sessions.bots.resetAvatar', 'Use default');
 
 /** Only presets and bounded, locally encoded thumbnails are accepted from profile storage. */
 export function parseAvatar(value: string | undefined): string | undefined {
@@ -47,15 +48,57 @@ export function renderAvatar(element: HTMLElement, avatar: string | undefined, f
 	}
 }
 
+export function createAvatarUpload(
+	parent: HTMLElement, lifetime: DisposableStore, onSelect: (avatar: string) => void, setBusy: (busy: boolean) => void,
+) {
+	const document = parent.ownerDocument;
+	const types = ['image/png', 'image/jpeg', 'image/webp'];
+	const file = h(document, 'input', { properties: { type: 'file', accept: types.join(','), hidden: true } });
+	const error = h(document, 'p', { className: 'ash-avatar-error', attributes: { role: 'alert' } });
+	parent.append(file, error);
+	lifetime.add(addDisposableListener(file, 'change', async () => {
+		const source = file.files?.[0];
+		if (!source) return;
+		file.value = '';
+		error.textContent = '';
+		setBusy(true);
+		let image: string;
+		try {
+			if (source.size > 10 * 1024 * 1024 || !types.includes(source.type)) throw new Error();
+			const bitmap = await createImageBitmap(source);
+			try {
+				if (lifetime.isDisposed) return;
+				const canvas = document.createElement('canvas');
+				canvas.width = canvas.height = 96;
+				const context = canvas.getContext('2d');
+				if (!context) throw new Error();
+				const size = Math.min(bitmap.width, bitmap.height);
+				context.drawImage(bitmap, (bitmap.width - size) / 2, (bitmap.height - size) / 2, size, size, 0, 0, 96, 96);
+				image = canvas.toDataURL('image/jpeg', 0.85);
+			} finally { bitmap.close(); }
+		} catch {
+			if (!lifetime.isDisposed) error.textContent = localize('sessions.bots.invalidAvatar', 'Choose a PNG, JPEG or WebP image under 10 MB.');
+			return;
+		} finally {
+			if (!lifetime.isDisposed) setBusy(false);
+		}
+		onSelect(image);
+	}));
+	return {
+		open: () => file.click(),
+		clearError: () => { error.textContent = ''; },
+	};
+}
+
 /** null resets the preference; undefined leaves it untouched. */
-export async function pickAvatar(parent: HTMLElement, token: CancellationToken, selected?: string, hostService?: WorkbenchDialogHost): Promise<string | null | undefined> {
+export async function pickAvatar(
+	parent: HTMLElement, token: CancellationToken, selected?: string, hostService?: WorkbenchDialogHost, mode: 'all' | 'gallery' = 'all',
+): Promise<string | null | undefined> {
 	if (token.isCancellationRequested) return undefined;
 	using lifetime = new DisposableStore();
 	const document = parent.ownerDocument;
 	const form = h(document, 'form', { className: 'ash-avatar-form' });
 	const header = h(document, 'div', { className: 'ash-avatar-tools' });
-	const file = h(document, 'input', { properties: { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true } });
-	const error = h(document, 'p', { attributes: { role: 'alert' } });
 	const preview = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
 	const colors = h(document, 'div', { className: 'ash-avatar-colors', attributes: { role: 'group', 'aria-label': localize('sessions.avatar.background', 'Background color') } });
 	const controls = h(document, 'div', { className: 'ash-avatar-tools ash-avatar-preview' }, preview, colors);
@@ -67,9 +110,10 @@ export async function pickAvatar(parent: HTMLElement, token: CancellationToken, 
 	const current = avatarPreset(selected);
 	if (current) drafts[current.style] = current;
 	const initialStyle = current?.style ?? 'ink';
-	let style: AvatarStyle | 'emoji' = initialStyle;
-	let emoji = portraits.find(([symbol]) => symbol === selected)?.[0] ?? portraits[0][0];
-	let draft: string | null = selected ?? avatarId(drafts[initialStyle]);
+	const selectedEmoji = portraits.find(([symbol]) => symbol === selected)?.[0];
+	let style: AvatarStyle | 'emoji' = selectedEmoji ? 'emoji' : initialStyle;
+	let emoji = selectedEmoji ?? portraits[0][0];
+	let draft: string | null = (mode === 'gallery' ? selectedEmoji : selected) ?? avatarId(drafts[initialStyle]);
 	let result: string | null | undefined;
 	const selector = lifetime.add(new SegmentedControl<AvatarStyle | 'emoji'>(header, {
 		ariaLabel: localize('sessions.avatar.styles', 'Avatar style'),
@@ -86,11 +130,6 @@ export async function pickAvatar(parent: HTMLElement, token: CancellationToken, 
 			else selectPreset(drafts[id]);
 		},
 	}));
-	const upload = localize('sessions.bots.chooseImage', 'Choose image…');
-	lifetime.add(new Button(header, {
-		...defaultButtonStyles, presentation: 'secondary', icon: Lxicon.imageSimple,
-		label: upload, ariaLabel: upload, title: upload, onClick: () => file.click(),
-	}));
 	const gallery = lifetime.add(new AvatarGallery(form, drafts[initialStyle], selectPreset));
 	const emojis = h(document, 'div', { className: 'ash-sessions-avatar-choices' });
 	const choices = portraits.map(([symbol, label]) => lifetime.add(new Button(emojis, {
@@ -103,30 +142,42 @@ export async function pickAvatar(parent: HTMLElement, token: CancellationToken, 
 		lifetime.add(addDisposableListener(button, 'click', () => gallery.recolor(index)));
 		return button;
 	});
-	const shuffle = localize('sessions.avatar.shuffle', 'Shuffle');
-	lifetime.add(new Button(controls, {
-		...defaultButtonStyles, presentation: 'secondary', icon: Lxicon.refresh, label: shuffle, ariaLabel: shuffle, title: shuffle,
-		onClick: () => {
-			if (style === 'emoji') {
-				const options = portraits.filter(([symbol]) => symbol !== draft);
-				update(options[Math.floor(Math.random() * options.length)][0]);
-			} else {
-				const { shapes, colors } = collections[style];
-				const shape = (drafts[style].shape + 1 + Math.floor(Math.random() * (shapes.length - 1))) % shapes.length;
-				selectPreset({ style, shape, color: Math.floor(Math.random() * colors.length) });
-			}
-		},
-	}));
-	form.append(emojis, controls, file, error);
+	form.append(emojis, controls);
+	const upload = mode === 'all' ? createAvatarUpload(form, lifetime, update, busy => dialog.formBusy = busy) : undefined;
+	if (upload) {
+		const label = localize('sessions.bots.chooseImage', 'Choose image…');
+		lifetime.add(new Button(header, {
+			...defaultButtonStyles, presentation: 'secondary', icon: Lxicon.imageSimple,
+			label, ariaLabel: label, title: label, onClick: upload.open,
+		}));
+	}
 	const dialog = lifetime.add(createWorkbenchFormDialog(parent, changeAvatarLabel.value, form, {
 		extraClasses: ['ash-avatar-dialog'], primaryButton: localize('sessions.avatar.save', 'Save'),
 		renderFooter: footer => {
-			lifetime.add(new Button(footer, {
-				...defaultButtonStyles, presentation: 'secondary',
-				label: localize('sessions.bots.resetAvatar', 'Use default'), onClick: () => update(null),
+			const shuffle = localize('sessions.avatar.shuffle', 'Shuffle');
+			lifetime.add(new Button(upload ? controls : footer, {
+				...defaultButtonStyles, presentation: 'secondary', icon: Lxicon.shuffle, label: shuffle, ariaLabel: shuffle, title: shuffle,
+				onClick: shuffleAvatar,
 			}));
+			if (upload) {
+				lifetime.add(new Button(footer, {
+					...defaultButtonStyles, presentation: 'secondary',
+					label: resetAvatarLabel.value, onClick: () => update(null),
+				}));
+			}
 		},
 	}, hostService));
+
+	function shuffleAvatar(): void {
+		if (style === 'emoji') {
+			const options = portraits.filter(([symbol]) => symbol !== draft);
+			update(options[Math.floor(Math.random() * options.length)][0]);
+		} else {
+			const { shapes, colors } = collections[style];
+			const shape = (drafts[style].shape + 1 + Math.floor(Math.random() * (shapes.length - 1))) % shapes.length;
+			selectPreset({ style, shape, color: Math.floor(Math.random() * colors.length) });
+		}
+	}
 
 	function selectPreset(preset: AvatarPreset): void {
 		drafts[preset.style] = preset;
@@ -135,7 +186,7 @@ export async function pickAvatar(parent: HTMLElement, token: CancellationToken, 
 
 	function update(value: string | null): void {
 		draft = value;
-		error.textContent = '';
+		upload?.clearError();
 		const preset = avatarPreset(value ?? undefined);
 		renderAvatar(preview, value ?? undefined, Lxicon.account);
 		gallery.element.hidden = style === 'emoji';
@@ -163,31 +214,10 @@ export async function pickAvatar(parent: HTMLElement, token: CancellationToken, 
 		result = draft;
 		dialog.dispose();
 	}));
-	lifetime.add(addDisposableListener(file, 'change', async () => {
-		const source = file.files?.[0];
-		if (!source) return;
-		file.value = '';
-		dialog.formBusy = true;
-		try {
-			if (source.size > 10 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(source.type)) throw new Error();
-			const bitmap = await createImageBitmap(source);
-			try {
-				if (lifetime.isDisposed || token.isCancellationRequested) return;
-				const canvas = document.createElement('canvas');
-				canvas.width = canvas.height = 96;
-				const context = canvas.getContext('2d');
-				if (!context) throw new Error();
-				const size = Math.min(bitmap.width, bitmap.height);
-				context.drawImage(bitmap, (bitmap.width - size) / 2, (bitmap.height - size) / 2, size, size, 0, 0, 96, 96);
-				update(canvas.toDataURL('image/jpeg', 0.85));
-			} finally { bitmap.close(); }
-		} catch {
-			error.textContent = localize('sessions.bots.invalidAvatar', 'Choose a PNG, JPEG or WebP image under 10 MB.');
-		} finally { dialog.formBusy = false; }
-	}));
 	lifetime.add(token.onCancellationRequested(() => dialog.dispose()));
 	const closed = dialog.show();
-	gallery.element.focus();
+	if (style === 'emoji') choices.find(button => button.checked)?.focus();
+	else gallery.element.focus();
 	await closed;
 	return token.isCancellationRequested ? undefined : result;
 }

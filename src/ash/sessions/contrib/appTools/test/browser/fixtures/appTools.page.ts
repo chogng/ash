@@ -173,7 +173,7 @@ services.registerInstance(IStorageService, storage);
 services.registerInstance(IOpenerService, { open: async (resource: { toString(): string; }) => { openedUrls.push(resource.toString()); return true; } } as unknown as IOpenerService);
 services.registerInstance(IAccessibilityService, { onDidChangeReducedMotion: Event.None, isMotionReduced: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches } as unknown as IAccessibilityService);
 services.registerInstance(IQuickInputService, fixtureOptions.has('leadingIcons')
-	? resources.add(new TestQuickInputService({ container: document.body, instantiationService: services }))
+	? resources.add(new TestQuickInputService({ container, instantiationService: services }))
 	: { createQuickPick: () => { throw new Error('No interaction expected'); } } as unknown as IQuickInputService);
 services.registerInstance(IDialogService, resources.add(new DialogService()));
 services.registerInstance(ILogService, new NullLoggerService());

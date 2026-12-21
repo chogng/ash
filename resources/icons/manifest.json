@@ -2143,6 +2143,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "shuffle",
+      "files": {
+        "20": "20/shuffle.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "sign-out",
       "files": {
         "20": "20/sign-out.svg"
