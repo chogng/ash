@@ -57,6 +57,34 @@ suite('webWorkbench browser component', () => {
 		expect(await page.evaluate(() => window.ashWebWorkbenchIntegration.state().overlayListeners)).toBe(0);
 	});
 
+	test('IDE titlebar clicks finish inline edits and dismiss the application menu', async () => {
+		const { page } = browserTests;
+		await page.evaluate(() => {
+			window.ashWebWorkbenchIntegration.setMode('window-controls-overlay');
+			window.ashWebWorkbenchIntegration.setOverlay(0, innerWidth - 140, 40);
+		});
+		const bar = page.locator('[data-part="titlebar"]');
+		const clickTitlebar = async () => {
+			await expect(bar).toHaveCSS('-webkit-app-region', 'no-drag');
+			// An open menu puts its dismissal shield above the titlebar.
+			const bounds = (await bar.boundingBox())!;
+			await page.mouse.click(bounds.x + 125, bounds.y + bounds.height / 2);
+			await expect(bar).toHaveCSS('-webkit-app-region', 'drag');
+		};
+		await expect(bar).toHaveCSS('-webkit-app-region', 'drag');
+		await page.evaluate(() => window.ashWebWorkbenchIntegration.rename());
+		const name = page.getByRole('textbox', { name: 'File name' });
+		await name.fill('notes.ts');
+		await clickTitlebar();
+		await expect(name).toBeHidden();
+		await expect(page.getByText('notes.ts', { exact: true })).toBeVisible();
+		const menu = bar.getByRole('menuitem', { name: 'Application menu' });
+		await menu.click();
+		await expect(menu).toHaveAttribute('aria-expanded', 'true');
+		await clickTitlebar();
+		await expect(menu).toHaveAttribute('aria-expanded', 'false');
+	});
+
 	test('narrow installed windows keep titlebar actions within the browser safe area', async function () {
 		const { page } = browserTests;
 

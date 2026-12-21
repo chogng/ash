@@ -23,6 +23,9 @@ import { IThemeService } from '../../../src/ash/platform/theme/common/themeServi
 import { TestThemeService } from '../../../src/ash/platform/theme/test/common/testThemeService.js';
 import { IUpdateService } from '../../../src/ash/platform/update/common/updateService.js';
 import { createBrowserTitlebarPart } from '../../../src/ash/workbench/browser/parts/titlebar/titlebarPart.js';
+import { InlineEditInputBox } from '../../../src/ash/workbench/browser/parts/views/inlineEditInputBox.js';
+import { WorkbenchWindow } from '../../../src/ash/workbench/browser/window.js';
+import { WorkbenchState } from '../../../src/ash/platform/workspace/common/workspace.js';
 import { NotificationsToasts } from '../../../src/ash/workbench/browser/parts/notifications/notificationsToasts.js';
 import { Part } from '../../../src/ash/workbench/browser/part.js';
 import { WorkbenchPartView } from '../../../src/ash/workbench/browser/workbenchPartView.js';
@@ -45,6 +48,7 @@ window.addEventListener('pagehide', () => resources.dispose(), { once: true });
 const root = document.querySelector<HTMLElement>('#app')!;
 const baseServices = resources.add(registerTestTitlebarServices(createTestEditorServices()));
 const services = resources.add(baseServices.createChild());
+resources.add(services.createInstance(WorkbenchWindow, { root, workbenchState: WorkbenchState.FOLDER }));
 const commands = resources.add(new CommandService(services));
 services.registerInstance(ICommandService, commands);
 services.registerInstance(IMenuService, new MenuService(commands, services.get(IContextKeyService)));
@@ -89,11 +93,23 @@ resources.add(toDisposable(() => Reflect.deleteProperty(navigator, 'windowContro
 let actionRuns = 0;
 resources.add(CommandsRegistry.register('test.webTitlebarAction', () => { actionRuns++; }));
 resources.add(MenusRegistry.appendMenuItem(MenuId.TitleBar, { command: { id: 'test.webTitlebarAction', title: 'Titlebar action' }, group: 'navigation' }));
+resources.add(MenusRegistry.appendMenuItem(MenuId.MenubarMainMenu, { title: 'File', submenu: MenuId.MenubarFileMenu }));
+resources.add(MenusRegistry.appendMenuItem(MenuId.MenubarFileMenu, { command: { id: 'test.webTitlebarAction', title: 'Titlebar action' } }));
 const titlebar = resources.add(createBrowserTitlebarPart(root, {
 	windowTitle: { value: 'Ash Web', onDidChange: Event.None, updateProperties() { }, registerVariables() { } },
 }, services));
 class Content extends Part {
 	constructor() { super(root, 'editor', theme, services.get(IStorageService)); }
+	rename(): void {
+		const label = document.createElement('span');
+		label.textContent = 'draft.ts';
+		this.contentDomNode.append(label);
+		this._register(services.createInstance(InlineEditInputBox, this.contentDomNode, {
+			startingValue: label.textContent,
+			validationMessage: () => null,
+			async onFinish(value: string, success: boolean) { if (success) label.textContent = value; },
+		}, { ariaLabel: 'File name' }));
+	}
 }
 const content = resources.add(new Content());
 const grid = resources.add(new Grid<WorkbenchPartView>(root, {
@@ -146,6 +162,7 @@ const contribution = resources.add(WorkbenchContributionsRegistry.createHost(upd
 contribution.advance(WorkbenchPhase.AfterRestored);
 
 const fixture = {
+	rename: () => content.rename(),
 	setOverlay(x: number, width: number, height: number, visible = true): void {
 		controls.visible = visible;
 		controls.area = new DOMRect(x, 0, width, height);

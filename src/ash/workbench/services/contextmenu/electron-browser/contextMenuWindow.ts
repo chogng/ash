@@ -3,7 +3,7 @@ import { addDisposableListener, isNode } from '../../../../base/browser/dom.js';
 import { cloneDocumentStyles } from '../../../../base/browser/domStylesheets.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import type { CodeWindow } from '../../../../base/browser/window.js';
+import { suspendWindowDrag, type CodeWindow } from '../../../../base/browser/window.js';
 import { CONTEXT_MENU_WINDOW_NAME_PREFIX, type INativeContextMenuApi } from '../../../../base/parts/contextmenu/common/contextmenu.js';
 import { localize } from '../../../../nls.js';
 import './media/contextMenuWindow.css';
@@ -37,6 +37,8 @@ export class ContextMenuWindow extends Disposable {
 		this.zoom = this.source.devicePixelRatio / target.devicePixelRatio;
 		this._register(toDisposable(() => { if (!target.closed) target.close(); }));
 		try {
+			// The menu's ContextView lives in the popup, but the outside click belongs to the opener.
+			this._register(suspendWindowDrag(sourceDocument));
 			const document = target.document;
 			document.title = sourceDocument.title;
 			document.documentElement.classList.add('ash-context-menu-window');

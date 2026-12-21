@@ -162,6 +162,26 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 	pointer-events: none;
 }
 
+/* Page navigation spans the titlebar after the sidebar. A session title spans
+   only its own pane, where the Grid has already accounted for the sidebar. */
+.ash-sessions-titlebar-frame:has(
+		.ash-sessions-titlebar-center-left:not([hidden])
+	)::before,
+.ash-sessions-titlebar-frame:has(
+		.ash-sessions-titlebar-widget.has-session-title
+	)
+	~ .ash-grid
+	.ash-workbench-sessions::after {
+	position: absolute;
+	box-sizing: border-box;
+	inset: 0 0 auto var(--ash-sessions-sidebar-width, 0px);
+	height: var(--ash-sessions-titlebar-height);
+	border-bottom: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+	content: "";
+	pointer-events: none;
+}
+
 /* Keep the provisional Grid measurable while the first entry restores. */
 .ash-sessions-window.restoring-entry > .ash-sessions-workbench-layout {
 	visibility: hidden;
@@ -217,12 +237,9 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 	-webkit-app-region: drag;
 }
 
-/* Electron on macOS resolves var() in -webkit-app-region to none. Use literal
- * values so the menu can receive outside clicks and dragging resumes on hide. */
-.ash-workbench[data-runtime="electron"]
-	.context-menu-visible
+/* The session and editor panes extend the shared titlebar's drag region. */
+.ash-workbench[data-runtime="electron"].window-drag-suspended
 	:is(
-		.ash-sessions-titlebar,
 		.ash-sessions-titlebar-session-content,
 		.ash-sessions-titlebar-editor-region,
 		.ash-sessions-auxiliarybar-frame

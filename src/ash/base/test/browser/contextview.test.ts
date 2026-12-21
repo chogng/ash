@@ -44,6 +44,27 @@ suiteTeardown(() => {
 
 const { AnchorAlignment, ContextView, ContextViewFocusRestore, ContextViewHideReason, registerMenuRegions } = await import('../../browser/ui/contextview/contextview.js');
 const { Hover } = await import('../../browser/ui/hover/hover.js');
+const { registerWindowDragRegions } = await import('../../browser/window.js');
+
+test('nested popups suspend dragging until the last popup closes, independently of hovers', () => {
+	const document = environment.window.document;
+	const host = requiredElement<HTMLElement>('main');
+	const anchor = requiredElement<HTMLElement>('#anchor');
+	const changes: boolean[] = [];
+	using registration = registerWindowDragRegions(document, enabled => changes.push(enabled));
+	using parent = new ContextView(host);
+	using child = new ContextView(host);
+	using hover = new ContextView(host);
+	hover.show({ anchor, content: h(document, 'div'), presentation: 'hover' });
+	assert.deepEqual(changes, []);
+	const trigger = h(document, 'button');
+	parent.show({ anchor, content: trigger, presentation: 'dialog' });
+	child.show({ anchor: trigger, content: h(document, 'div'), presentation: 'menu' });
+	child.hide();
+	assert.deepEqual(changes, [false]);
+	parent.dispose();
+	assert.deepEqual(changes, [false, true]);
+});
 
 test('ContextView positions next to its anchor and flips within the viewport', () => {
 	const container = requiredElement<HTMLElement>('main');

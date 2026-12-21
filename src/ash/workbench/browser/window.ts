@@ -3,16 +3,18 @@ import {
 	isRegisteredWindow,
 	mainWindow,
 	registerWindow,
+	registerWindowDragRegions,
+	suspendWindowDrag,
 	type CodeWindow,
 } from '../../base/browser/window.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
-import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { environment, isMacintosh } from '../../base/common/platform.js';
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { WorkbenchConfiguration } from '../common/configuration.js';
 import { type WorkbenchState, workbenchStateToString } from '../../platform/workspace/common/workspace.js';
 import { type IWorkbenchHostService, type WorkbenchTextDownload } from '../services/host/common/workbenchHostService.js';
-import { addDisposableListener, h } from '../../base/browser/dom.js';
+import { addDisposableListener, h, isHTMLElement } from '../../base/browser/dom.js';
 import { IHostService } from '../services/host/browser/host.js';
 
 /** Coordinates element and host-window focus for a window's lifetime. */
@@ -58,6 +60,24 @@ export interface WorkbenchWindowOptions {
 	readonly workbenchState: WorkbenchState;
 }
 
+/** Return titlebar clicks to the document while an input or popup needs outside clicks. */
+export function registerWorkbenchWindowDrag(root: HTMLElement): IDisposable {
+	const document = root.ownerDocument;
+	const resources = new DisposableStore();
+	resources.add(registerWindowDragRegions(document, enabled => root.classList.toggle('window-drag-suspended', !enabled)));
+	const field = resources.add(new MutableDisposable());
+	resources.add(addDisposableListener(root, 'focus', event => {
+		const target = event.composedPath()[0];
+		// Editor and terminal inputs retain keyboard focus during ordinary window dragging.
+		if (isHTMLElement(target) && target.matches(':read-write') && !target.matches('.stanza-editor-input, .stanza-native-ime-text-area, .xterm-helper-textarea')) {
+			field.value = suspendWindowDrag(document);
+		}
+	}, true));
+	// An inline editor can remove itself on blur before focusout reaches the root.
+	resources.add(addDisposableListener(root, 'blur', () => field.clear(), true));
+	return resources;
+}
+
 /**
  * Owns the browser-window identity and document integration for one Workbench.
  *
@@ -82,6 +102,7 @@ export class WorkbenchWindow
 		this.targetWindow = this.ownerDocument.defaultView;
 
 		options.root.classList.add('ash-workbench');
+		this._register(registerWorkbenchWindowDrag(options.root));
 		options.root.setAttribute('data-runtime', environment.runtime);
 		options.root.setAttribute('data-os', environment.os);
 		if (isMacintosh) {

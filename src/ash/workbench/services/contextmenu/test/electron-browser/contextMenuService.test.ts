@@ -1,4 +1,5 @@
 import { isMacintosh } from '../../../../../base/common/platform.js';
+import { registerWindowDragRegions } from '../../../../../base/browser/window.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
@@ -694,18 +695,24 @@ for (const ending of ['cancel', 'selected', 'dispose'] as const) {
 test('system cancellation does not close a different window menu or steal its focus', async () => {
 	using first = new SystemMenuFixture();
 	using second = new SystemMenuFixture();
+	const changes: boolean[] = [];
+	using drag = registerWindowDragRegions(first.document, enabled => changes.push(enabled));
 	using source = new CancellationTokenSource();
 	const old = first.show('First', source.token);
+	assert.deepEqual(changes, [false]);
 	second.showBrowser('Second');
 	const focus = second.document.activeElement;
 	source.cancel();
 	await old;
+	assert.deepEqual(changes, [false, true]);
 	assert.deepEqual({ label: second.document.querySelector('[role="menuitem"]')?.textContent, focus: second.document.activeElement, closes: second.closeRequests }, { label: 'Second', focus, closes: 0 });
 });
 
 test('custom Desktop menus render in a separate document and release it after an action', async () => {
 	using fixture = new SystemMenuFixture({ menuStyle: 'custom' });
 	using popup = new MenuWindowFixture(fixture.document);
+	const changes: boolean[] = [];
+	using drag = registerWindowDragRegions(fixture.document, enabled => changes.push(enabled));
 	let runs = 0;
 	let hides = 0;
 	fixture.menus.showContextMenu({
@@ -720,8 +727,10 @@ test('custom Desktop menus render in a separate document and release it after an
 	assert.equal(fixture.presentations.length, 1);
 	assert.match(fixture.presentations[0].windowName, /^ash-context-menu-/);
 	assert.deepEqual(fixture.events, ['show']);
+	assert.deepEqual(changes, [false]);
 	(popup.document.querySelector('[role="menuitem"]') as HTMLElement).click();
 	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(changes, [false, true]);
 	assert.deepEqual({ runs, hides, closed: popup.closed, events: fixture.events, systemPopups: fixture.popups.length }, { runs: 1, hides: 1, closed: true, events: ['show', 'hide'], systemPopups: 0 });
 });
 

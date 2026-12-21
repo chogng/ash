@@ -7,6 +7,7 @@ import { addDisposableListener, getActiveElement, getShadowRoot, getWindow, isHT
 import { isAncestorOfActiveElement, isFocusable, restoreFocus } from '../../focus.js';
 import { getViewport } from '../../geometry.js';
 import { observeResize } from '../../observer.js';
+import { suspendWindowDrag } from '../../window.js';
 import { getVisibleWCOTitlebarAreaRect } from '../../browser.js';
 import { avoidWindowControlsOverlay } from './windowControlsOverlay.js';
 
@@ -233,6 +234,7 @@ export class ContextView
 		this.element.style.visibility = '';
 		registerVisibleContextView(this);
 		if (options.presentation !== 'hover') {
+			this.visibleListeners.add(suspendWindowDrag(ownerDocument));
 			popupRevisions.set(ownerDocument, ContextView.getPopupRevision(ownerDocument) + 1);
 		}
 

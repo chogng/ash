@@ -188,7 +188,7 @@ import { mainWindow } from '../../base/browser/window.js';
 import { Event } from '../../base/common/event.js';
 import { SessionsViewRegistry } from '../common/views.js';
 import { ViewContainerLocation } from '../../workbench/common/views.js';
-import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { ILanguageService } from '../../editor/common/languages/language.js';
 import { LanguageService } from '../../editor/common/services/languageService.js';
 import { localize, localize2 } from '../../nls.js';
@@ -1153,9 +1153,6 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IContextViewService, contextViews);
 		const contextMenus = this._register(options.createContextMenuService(services));
 		services.registerInstance(IContextMenuService, contextMenus);
-		const updateContextMenuVisibility = (visible: boolean) => this.domNode.classList.toggle('context-menu-visible', visible);
-		this._register(contextMenus.onDidShowContextMenu(() => updateContextMenuVisibility(true)));
-		this._register(contextMenus.onDidHideContextMenu(() => updateContextMenuVisibility(false)));
 		const notificationsCenter = this._register(services.createInstance(NotificationsCenter, this.domNode, notificationService.model, feedbackHost, notificationActionRunner, undefined, () => services.get(IAccessibleViewService).getOpenAriaHint(AccessibilityVerbositySettingId.Notifications)));
 		services.registerInstance(INotificationsCenter, notificationsCenter);
 		services.registerInstance(IFileDialogService, options.createFileDialogService(services));

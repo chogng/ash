@@ -2,6 +2,7 @@ import { isMacintosh } from '../../../../base/common/platform.js';
 import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { isNode, ModifierKeyEmitter } from '../../../../base/browser/dom.js';
+import { suspendWindowDrag } from '../../../../base/browser/window.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import {
@@ -117,6 +118,7 @@ export class NativeContextMenuService extends Disposable
 		this.activePopup = popup;
 		const lifetime = new DisposableStore();
 		this.popupLifetimes.set(popup, lifetime);
+		if (targetWindow) lifetime.add(suspendWindowDrag(targetWindow.document));
 		if (resolved.cancellationToken) { lifetime.add(resolved.cancellationToken.onCancellationRequested(() => this.requestClose(popup))); }
 		if (resolved.menuTarget) lifetime.add(showContextMenuTarget(resolved.menuTarget));
 		void this.popup(request, popup);

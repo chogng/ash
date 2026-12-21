@@ -2,7 +2,8 @@ import './dialog.css';
 import { addDisposableListener, getActiveElement, getWindow, h, isHTMLElement } from '../../dom.js';
 import { StandardKeyboardEvent } from '../../keyboardEvent.js';
 import { onUnexpectedError } from '../../../common/errors.js';
-import { Disposable, toDisposable } from '../../../common/lifecycle.js';
+import { Disposable, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
+import { suspendWindowDrag } from '../../window.js';
 import { focusFirst, getTabbableElements, isTabbable, restoreFocus, trapTabFocus } from '../../focus.js';
 import { observeResize } from '../../observer.js';
 import { setAriaAttribute } from '../aria/aria.js';
@@ -113,6 +114,7 @@ export class Dialog extends Disposable {
 	private resolve: ((result: IDialogResult) => void) | undefined;
 	private shown = false;
 	private visible = false;
+	private dragSuspension?: IDisposable;
 	private closePending = false;
 	private closeConfirmation: Dialog | undefined;
 	private focusToReturn: HTMLElement | undefined;
@@ -260,7 +262,7 @@ export class Dialog extends Disposable {
 		}
 		element.append(header, body);
 		container.append(element);
-		if (options.closeOnBackdropClick && !options.disableCloseAction) {
+		if (this.canCloseOnBackdropClick) {
 			if (options.modal === false) {
 				const isOutside = (event: MouseEvent): boolean => {
 					if (!this.visible || event.defaultPrevented || ownerDocument.querySelector(':modal')) return false;
@@ -367,6 +369,10 @@ export class Dialog extends Disposable {
 
 	public get domNode(): HTMLElement { return this.element; }
 
+	private get canCloseOnBackdropClick(): boolean {
+		return !!this.options.closeOnBackdropClick && !this.options.disableCloseAction;
+	}
+
 	/** The dialog owns its buttons. Indices refer to the original labels, independent of visual order. */
 	public getButton(index: number): Button {
 		const button = this.buttons[index];
@@ -459,6 +465,9 @@ export class Dialog extends Disposable {
 				this.element.showModal();
 			}
 			this.visible = true;
+			if (this.canCloseOnBackdropClick) {
+				this.dragSuspension = suspendWindowDrag(this.element.ownerDocument);
+			}
 			this.options.onVisibilityChange?.(getWindow(this.element), true);
 			const input = this.inputs[0];
 			if (input) {
@@ -496,6 +505,7 @@ export class Dialog extends Disposable {
 		try {
 			if (this.visible) {
 				this.visible = false;
+				this.dragSuspension?.dispose();
 				this.options.onVisibilityChange?.(getWindow(this.element), false);
 			}
 		} finally {

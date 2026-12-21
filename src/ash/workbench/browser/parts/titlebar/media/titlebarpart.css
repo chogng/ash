@@ -25,6 +25,8 @@
 	-webkit-app-region: drag;
 }
 
+/* Use a literal no-drag value so Electron on macOS also returns clicks to the page. */
+.ash-workbench.window-drag-suspended .ash-workbench-part.ash-workbench-titlebar,
 .ash-web-titlebar-overlay .ash-titlebar-interactive-region,
 .ash-web-titlebar-overlay .ash-titlebar-command-center,
 .ash-native-titlebar

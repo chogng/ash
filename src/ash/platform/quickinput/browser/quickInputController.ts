@@ -1,6 +1,7 @@
 import './media/quickInput.css';
 import { addDisposableListener, getWindow, h, isHTMLElement } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
+import { suspendWindowDrag } from '../../../base/browser/window.js';
 import { AnimationFrameScheduler } from '../../../base/browser/scheduler.js';
 import { setAriaAttribute, setRole } from '../../../base/browser/ui/aria/aria.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
@@ -337,6 +338,7 @@ export class QuickInputController extends Disposable {
 		this.active = quickPick;
 		this.host.replaceChildren(quickPick.element);
 		this.host.hidden = false;
+		this.visibleListeners.add(suspendWindowDrag(this.host.ownerDocument));
 		this.viewState = this.loadViewState();
 		const anchor = quickPick.anchor;
 		quickPick.element.classList.toggle('anchored', !!anchor);

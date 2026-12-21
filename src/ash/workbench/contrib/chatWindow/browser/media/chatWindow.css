@@ -36,6 +36,10 @@
 	-webkit-app-region: drag;
 }
 
+.window-drag-suspended .ash-chat-auxiliary-titlebar {
+	-webkit-app-region: no-drag;
+}
+
 .ash-chat-auxiliary-window[data-runtime="electron"][data-os="mac"]
 	.ash-chat-auxiliary-titlebar {
 	padding-inline-start: calc(2 * var(--ash-spacing-size400));

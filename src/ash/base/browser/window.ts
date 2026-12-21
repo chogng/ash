@@ -18,6 +18,7 @@ export interface IRegisteredWindow {
 
 const registrations = new Map<number, IRegisteredWindow>();
 const windowIds = new WeakMap<Window, number>();
+const dragRegions = new WeakMap<Document, () => IDisposable>();
 const onDidRegisterEmitter = new Emitter<IRegisteredWindow>();
 const onWillUnregisterEmitter = new Emitter<IRegisteredWindow>();
 const onDidUnregisterEmitter = new Emitter<BrowserWindow>();
@@ -33,6 +34,28 @@ export const onWillUnregisterWindow: Event<IRegisteredWindow> =
 	onWillUnregisterEmitter.event;
 export const onDidUnregisterWindow: Event<BrowserWindow> =
 	onDidUnregisterEmitter.event;
+
+/** A window with native drag regions can return them to the page for outside clicks. */
+export function registerWindowDragRegions(document: Document, setDraggable: (enabled: boolean) => void): IDisposable {
+	if (dragRegions.has(document)) throw new Error('Window drag regions are already registered');
+	let suspensions = 0;
+	const suspend = () => {
+		if (++suspensions === 1) setDraggable(false);
+		return toDisposable(() => {
+			if (--suspensions === 0 && dragRegions.get(document) === suspend) setDraggable(true);
+		});
+	};
+	dragRegions.set(document, suspend);
+	return toDisposable(() => {
+		dragRegions.delete(document);
+		if (suspensions) setDraggable(true);
+	});
+}
+
+/** Dragging resumes once the last nested popup or input releases its hold. */
+export function suspendWindowDrag(document: Document): IDisposable {
+	return dragRegions.get(document)?.() ?? Disposable.None;
+}
 
 /**
  * Registers an auxiliary browser window and owns resources scoped to its

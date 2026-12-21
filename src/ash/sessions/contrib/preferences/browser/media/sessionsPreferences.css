@@ -42,8 +42,8 @@
 		.ash-toolbar,
 		.ash-tab-list-navigation
 	),
-.ash-workbench[data-runtime="electron"]
-	.settings-mounted.context-menu-visible
+.ash-workbench[data-runtime="electron"].window-drag-suspended
+	.settings-mounted
 	[data-part="editor"]
 	.ash-editor-title-toolbar-only {
 	-webkit-app-region: no-drag;

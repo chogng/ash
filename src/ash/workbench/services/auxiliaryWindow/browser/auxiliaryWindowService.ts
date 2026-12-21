@@ -17,7 +17,7 @@ import type { IAuxiliaryWindowState } from '../../../../platform/window/common/w
 import { localize } from '../../../../nls.js';
 import { getContainerDimension } from '../../../../platform/layout/browser/layoutService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { BaseWindow } from '../../../browser/window.js';
+import { BaseWindow, registerWorkbenchWindowDrag } from '../../../browser/window.js';
 import { IHostService } from '../../host/browser/host.js';
 import type { CodeWindow } from '../../../../base/browser/window.js';
 
@@ -240,6 +240,7 @@ export class AuxiliaryWindow extends BaseWindow implements IAuxiliaryWindow {
 			this.container.className = 'ash-auxiliary-window-container ash-workbench';
 			this.container.setAttribute('aria-label', title);
 			body.append(this.container);
+			this._register(registerWorkbenchWindowDrag(this.container));
 			this._register(observeMutations(workbenchRoot, () => this.syncWorkbenchRoot(workbenchRoot), {
 				attributes: true,
 				attributeFilter: ['class', ...WORKBENCH_ROOT_ATTRIBUTES],

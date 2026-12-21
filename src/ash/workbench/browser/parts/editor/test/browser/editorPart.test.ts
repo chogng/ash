@@ -6338,6 +6338,14 @@ test('BrowserAuxiliaryWindowService opens, registers, mirrors styles, and releas
 	assert.equal(auxiliary.container.classList.contains('ash-reduce-motion'), true);
 	assert.equal(auxiliary.container.getAttribute('data-os'), 'windows');
 	assert.equal(auxiliary.container.getAttribute('data-color-scheme'), lightColorTheme.colorScheme);
+	const rename = h(auxiliary.container.ownerDocument, 'input');
+	auxiliary.container.append(rename);
+	rename.focus();
+	assert.equal(auxiliary.container.classList.contains('window-drag-suspended'), true);
+	assert.equal(root.classList.contains('window-drag-suspended'), false);
+	rename.blur();
+	assert.equal(auxiliary.container.classList.contains('window-drag-suspended'), false);
+	rename.remove();
 	assert.equal(
 		popup.window
 			.getComputedStyle(popup.window.document.documentElement)

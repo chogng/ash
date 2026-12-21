@@ -1,27 +1,37 @@
 import { expect, type Locator } from '@playwright/test';
 import { suite, test } from 'mocha';
+import { Editor } from '../../../../../test/automation/editor.js';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 import type { } from '../../../../../test/fixtures/browser/sessions.page.js';
 import { defaultSidebarWidth } from '../../browser/layoutPolicy.js';
 
 suite('Sessions native titlebar layout', () => {
 	const browser = useBrowserTests();
-	async function expectTitlebarSeparator(part: Locator, titlebar: Locator): Promise<void> {
+	async function expectTitlebarSeparator(part: Locator, titlebar: Locator, frame?: Locator): Promise<void> {
 		const bar = (await titlebar.boundingBox())!;
-		await expect.poll(() => part.evaluate(element => {
-			const line = getComputedStyle(element, '::after');
+		const pane = (await part.boundingBox())!;
+		await expect.poll(() => (frame ?? part).evaluate((element, pseudo) => {
+			const line = getComputedStyle(element, pseudo);
 			const bounds = element.getBoundingClientRect();
 			return {
-				left: line.left, right: line.right,
+				left: bounds.left + parseFloat(line.left), right: bounds.right - parseFloat(line.right),
 				bottom: bounds.top + parseFloat(line.top) + parseFloat(line.height),
-				width: parseFloat(line.width) - bounds.width,
+				width: parseFloat(line.width),
 				stroke: line.borderBottomWidth, style: line.borderBottomStyle,
 				visible: line.borderBottomColor !== 'rgba(0, 0, 0, 0)',
 			};
-		})).toEqual({ left: '0px', right: '0px', bottom: bar.y + bar.height, width: 0, stroke: '1px', style: 'solid', visible: true });
+		}, frame ? '::before' : '::after')).toEqual({
+			left: pane.x, right: pane.x + pane.width, width: pane.width, bottom: bar.y + bar.height,
+			stroke: '1px', style: 'solid', visible: true,
+		});
 	}
 
-	async function expectTitlebarMenuDismissal(trigger: Locator): Promise<void> {
+	async function clickBlankTitlebar(titlebar: Locator): Promise<void> {
+		const bounds = (await titlebar.boundingBox())!;
+		await browser.page.mouse.click(bounds.x + bounds.width * 0.8, bounds.y + bounds.height / 2);
+	}
+
+	async function expectTitlebarDismissal(open: () => Promise<void>, target: Locator): Promise<void> {
 		const { page } = browser;
 		await page.locator('.ash-workbench').evaluate(element => element.setAttribute('data-runtime', 'electron'));
 		const titlebar = page.locator('.ash-sessions-titlebar');
@@ -29,24 +39,53 @@ suite('Sessions native titlebar layout', () => {
 		await titlebar.evaluate(element => element.classList.add('ash-electron-titlebar'));
 		const regions = [titlebar, content, titlebar.locator('.ash-sessions-titlebar-editor-region'), page.locator('.ash-sessions-auxiliarybar-frame')];
 		for (const region of regions) await expect(region).toHaveCSS('-webkit-app-region', 'drag');
-		await trigger.click();
-		const menu = page.getByRole('menu').last();
-		await expect(menu).toBeVisible();
+		await open();
+		await expect(target).toBeVisible();
 		for (const region of regions) await expect(region).toHaveCSS('-webkit-app-region', 'no-drag');
-		// Clicking empty titlebar space must dismiss the menu before dragging resumes.
-		const bounds = (await titlebar.boundingBox())!;
-		await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-		await expect(menu).toBeHidden();
+		// Electron consumes clicks in draggable regions.
+		await clickBlankTitlebar(titlebar);
+		await expect(target).toBeHidden();
 		for (const region of regions) await expect(region).toHaveCSS('-webkit-app-region', 'drag');
 	}
 
-	test('clicking the titlebar dismisses the Chat project menu and restores window dragging', async () => {
+	async function openProject(): Promise<Locator> {
 		const { page } = browser;
 		await page.goto('/sessions.html?projectCreation&codeProjectEdit');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		await page.locator('.ash-projects-view').getByRole('button', { name: 'Code project', exact: true }).click();
-		await expectTitlebarMenuDismissal(page.getByRole('button', { name: 'Project menu', exact: true }));
+		return page.getByRole('navigation', { name: 'Project breadcrumbs' });
+	}
+
+	test('the breadcrumb separator spans the page and disappears on the project list', async () => {
+		const { page } = browser;
+		const trail = await openProject();
+		await expect(trail).toBeVisible();
+		const frame = page.locator('.ash-sessions-titlebar-frame');
+		const editor = page.locator('[data-part="editor"]');
+		const titlebar = page.locator('[data-part="titlebar"]');
+		await expectTitlebarSeparator(editor, titlebar, frame);
+		await frame.locator('[data-action-id="ash.sessions.toggleSidebar"] button').click();
+		await expect(page.locator('[data-part="sidebar"]')).toBeHidden();
+		await expectTitlebarSeparator(editor, titlebar, frame);
+		await trail.getByRole('button', { name: 'Projects', exact: true }).click();
+		await expect(frame).toHaveCSS('content', 'none', { pseudo: 'before' });
+	});
+
+	test('clicking the titlebar dismisses project rename, picker and menu and restores window dragging', async () => {
+		const { page } = browser;
+		const trail = await openProject();
+		const current = trail.locator('[aria-current="page"]');
+		const input = trail.getByRole('textbox', { name: 'Project name' });
+		await expectTitlebarDismissal(async () => {
+			await current.dblclick();
+			await input.fill('Uncommitted name');
+		}, input);
+		await expect(current).toHaveText('Code project');
+		const switcher = trail.getByRole('button', { name: 'Switch project' });
+		await expectTitlebarDismissal(() => switcher.click(), page.getByRole('searchbox', { name: 'Search projects' }));
+		await expect(switcher).toHaveAttribute('aria-expanded', 'false');
+		await expectTitlebarDismissal(() => trail.getByRole('button', { name: 'Project menu' }).click(), page.getByRole('menu').last());
 	});
 
 	test('clicking the titlebar dismisses the Code session menu and restores window dragging', async () => {
@@ -61,7 +100,66 @@ suite('Sessions native titlebar layout', () => {
 		await more.click();
 		await expect(more).toHaveAttribute('aria-expanded', 'false');
 		await expect(page.getByRole('menu')).toBeHidden();
-		await expectTitlebarMenuDismissal(more);
+		await expectTitlebarDismissal(() => more.click(), page.getByRole('menu').last());
+	});
+
+	test('clicking the titlebar cancels a sidebar rename after the context menu closes', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const session = sidebar.getByRole('button', { name: 'Task from Host A', exact: true });
+		const input = sidebar.getByRole('textbox', { name: 'Session name' });
+		await expectTitlebarDismissal(async () => {
+			await session.click({ button: 'right' });
+			await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+			await input.fill('Cancelled');
+		}, input);
+		await expect(session).toBeVisible();
+	});
+
+	test('clicking the titlebar dismisses page search and a dialog that accepts outside clicks', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?search');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		const toolbar = page.locator('.ash-projects-view').getByRole('toolbar', { name: 'Project actions', exact: true });
+		await expectTitlebarDismissal(() => toolbar.getByRole('button', { name: 'Search projects' }).click(), toolbar.getByRole('searchbox'));
+		await expectTitlebarDismissal(async () => {
+			await toolbar.getByRole('button', { name: 'New project', exact: true }).click();
+			await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).focus();
+		}, page.getByRole('dialog', { name: 'Create a project' }));
+	});
+
+	test('clicking the settings titlebar blurs search without clearing it', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-workbench').evaluate(element => element.setAttribute('data-runtime', 'electron'));
+		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+		const header = page.locator('[data-part="editor"] .ash-editor-title-toolbar-only');
+		const search = page.locator('.ash-sessions-settings-search input[type="search"]');
+		await search.fill('theme');
+		await expect(header).toHaveCSS('-webkit-app-region', 'no-drag');
+		await clickBlankTitlebar(header);
+		await expect(search).not.toBeFocused();
+		await expect(search).toHaveValue('theme');
+		await expect(header).toHaveCSS('-webkit-app-region', 'drag');
+	});
+
+	test('the composer keeps window dragging available until a picker opens', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&catalog&search&projectPicker&environmentSetup');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('[data-action-id="sessions.newSession"] button').click();
+		const chat = page.locator('.ash-sessions-chat-slot.active .ash-chat');
+		await new Editor(chat.locator('.ash-chat-input-editor')).waitForEditorFocus();
+		await expectTitlebarDismissal(async () => {
+			await chat.locator('.ash-sessions-environment-picker').press('Enter');
+			await page.locator('.ash-sessions-environment-menu').getByRole('menuitemradio').first().focus();
+		}, page.locator('.ash-sessions-environment-menu'));
 	});
 
 	test('Code keeps one titlebar separator across the conversation and Session Rail', async () => {
@@ -1016,8 +1114,9 @@ suite('Sessions native titlebar layout', () => {
 		const widget = page.locator('.ash-sessions-titlebar-widget');
 		const attention = widget.getByRole('button', { name: '1 session requires attention' });
 		await expect(attention).toBeVisible();
-		await attention.press('Enter');
 		const picker = page.locator('.ash-quick-input-host:visible');
+		await expectTitlebarDismissal(() => attention.press('Enter'), picker);
+		await attention.press('Enter');
 		await expect(picker.getByText('Task from Host B', { exact: true })).toBeVisible();
 		await expect(picker.getByText('Needs input', { exact: true })).toBeVisible();
 		await page.keyboard.press('ArrowDown');

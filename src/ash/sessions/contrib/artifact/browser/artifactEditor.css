@@ -54,6 +54,7 @@
 	white-space: nowrap;
 }
 
+.window-drag-suspended .ash-artifact-popout-header,
 .ash-artifact-popout-header > button {
 	-webkit-app-region: no-drag;
 }
