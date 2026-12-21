@@ -172,9 +172,9 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 	overflow: clip;
 }
 
-/* Keep the moving surface out of the window's raster tiles. A centered
-   catalog can reuse its own tiles until the column itself changes width. */
-.ash-split-view:has(> .ash-primary-sidebar-sash.ash-sash-active)
+/* SplitView places sashes after its panes. Check siblings so changes inside a
+   conversation don't invalidate the whole split while the sash is idle. */
+.ash-split-view-pane:has(~ .ash-primary-sidebar-sash.ash-sash-active)
 	:is(.ash-sessions-content-frame, .ash-catalog-column) {
 	will-change: transform;
 }

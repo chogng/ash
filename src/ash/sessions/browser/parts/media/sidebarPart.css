@@ -17,7 +17,8 @@
 	.ash-workbench-sidebar:is(
 		[data-active-composite="sessions.chat.navigation"],
 		[data-active-composite="sessions.navigation.chats"],
-		[data-active-composite="sessions.navigation.code"]
+		[data-active-composite="sessions.navigation.code"],
+		[data-active-composite="sessions.navigation.symphony"]
 	)
 	> .ash-pane-composite-title {
 	display: none;

@@ -293,7 +293,13 @@ use crate::protocol::symphony::SymphonyControlParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyEnableParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyIssueEditor;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyIssueReadParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyIssueSettingsUpdateParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyIssueUpdateParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyMessagesParams;
 #[cfg(any(test, feature = "export"))]
@@ -320,6 +326,8 @@ use crate::protocol::symphony::SymphonyProjectReadParams;
 use crate::protocol::symphony::SymphonyProjectTeamEnsureParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyProjectUpdateParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::symphony::SymphonyPublishParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyPullParams;
 #[cfg(any(test, feature = "export"))]
@@ -4143,6 +4151,9 @@ client_methods! {
 
     SymphonyRead => "symphony/read" { params: EmptyParams, response: SymphonySnapshot, serialization: None, },
     SymphonySubmit => "symphony/submit" { params: SymphonySubmitParams, response: SymphonyConversation, serialization: None, },
+    SymphonyPublish => "symphony/publish" { params: SymphonyPublishParams, response: SymphonyConversation, serialization: None, },
+    SymphonyIssueRead => "symphony/issue/read" { params: SymphonyIssueReadParams, response: SymphonyIssueEditor, serialization: HostedRepositorySharedRead, cancellation: "operationId", },
+    SymphonyIssueUpdate => "symphony/issue/update" { params: SymphonyIssueUpdateParams, response: (), serialization: HostedRepositoryExclusive, cancellation: "operationId" => PreserveOutcome, },
     SymphonyControl => "symphony/control" { params: SymphonyControlParams, response: (), serialization: None, },
     SymphonyIssueSettingsUpdate => "symphony/issueSettings/update" { params: SymphonyIssueSettingsUpdateParams, response: (), serialization: GlobalExclusive, },
     SymphonyEnable => "symphony/enable" { params: SymphonyEnableParams, response: (), serialization: None, },
@@ -8230,8 +8241,12 @@ typescript_bindings! {
     SymphonyProjectTeamEnsureParams,
     SymphonyProjectUpdateParams,
     SymphonySubmitParams,
+    SymphonyPublishParams,
     SymphonyControlParams,
     SymphonyEnableParams,
+    SymphonyIssueEditor,
+    SymphonyIssueReadParams,
+    SymphonyIssueUpdateParams,
     SymphonyIssueSettingsUpdateParams,
     ash_protocol::SymphonyIssueSettingChange,
     ash_protocol::SymphonyIssueSettings,

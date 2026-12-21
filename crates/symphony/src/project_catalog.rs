@@ -130,6 +130,52 @@ impl Catalog {
         command: Command,
     ) -> Result<Mutation, Error> {
         let mut connection = self.connection.lock().map_err(|_| Error::LockPoisoned)?;
+        Self::apply_on(
+            &mut connection,
+            id,
+            command_id,
+            expected_revision,
+            command,
+            false,
+        )
+    }
+
+    /// Commit the catalog tombstone and scheduler cancellation in one SQLite transaction.
+    pub fn delete(
+        &self,
+        id: &SymphonyProjectId,
+        command_id: &CommandId,
+        expected_revision: u64,
+        store: Option<&crate::Store>,
+    ) -> Result<Mutation, Error> {
+        let Some(store) = store else {
+            return self.apply(id, command_id, expected_revision, Command::Delete);
+        };
+        let mut connection = self.connection.lock().map_err(|_| Error::LockPoisoned)?;
+        store.attach(&connection)?;
+        let result = Self::apply_on(
+            &mut connection,
+            id,
+            command_id,
+            expected_revision,
+            Command::Delete,
+            true,
+        );
+        connection.execute_batch("DETACH DATABASE scheduler")?;
+        if matches!(result, Ok(Mutation::Committed(_))) {
+            store.changed.notify();
+        }
+        result
+    }
+
+    fn apply_on(
+        connection: &mut Connection,
+        id: &SymphonyProjectId,
+        command_id: &CommandId,
+        expected_revision: u64,
+        command: Command,
+        cascade: bool,
+    ) -> Result<Mutation, Error> {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let request = serde_json::to_string(&(id, expected_revision, &command))?;
         let receipt = transaction
@@ -213,12 +259,37 @@ impl Catalog {
             "INSERT INTO symphony_project_commands(command_id, request, response) VALUES (?1, ?2, ?3)",
             params![command_id.as_str(), request, body],
         )?;
+        if cascade {
+            crate::store::retire_project(&transaction, id)?;
+        }
         transaction.commit()?;
         Ok(Mutation::Committed(project))
     }
 }
 
 impl ProjectDetails {
+    pub fn has_github_repository(&self, repository: &str) -> bool {
+        self.repository_urls.iter().any(|url| {
+            let lower = url.to_ascii_lowercase();
+            let path = lower.strip_prefix("git@github.com:").or_else(|| {
+                let (scheme, address) = lower.split_once("://")?;
+                if !matches!(scheme, "http" | "https" | "ssh" | "git") {
+                    return None;
+                }
+                address
+                    .strip_prefix("git@")
+                    .unwrap_or(address)
+                    .strip_prefix("github.com/")
+            });
+            path.is_some_and(|path| {
+                let path = path.strip_suffix('/').unwrap_or(path);
+                path.strip_suffix(".git")
+                    .unwrap_or(path)
+                    .eq_ignore_ascii_case(repository)
+            })
+        })
+    }
+
     fn validated(self) -> Result<Self, Error> {
         let name = project_name(&self.name)?;
         let mut repository_urls = Vec::new();

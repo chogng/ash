@@ -66,12 +66,22 @@ pub(crate) async fn dispatch(client: &GitHub, request: GitHubRequest) -> Result<
             .create_issue(&repository, request.as_borrowed())
             .await
             .map(GitHubResponse::CreateIssue),
+        GitHubRequest::IssueAccess { repository, number } => client
+            .issue_access(&repository, number)
+            .await
+            .map(GitHubResponse::IssueAccess),
         GitHubRequest::UpdateIssue {
+            expected,
             repository,
             number,
             update,
         } => client
-            .update_issue(&repository, number, update.as_borrowed())
+            .update_issue(
+                &repository,
+                number,
+                update.as_borrowed(),
+                expected.as_deref(),
+            )
             .await
             .map(GitHubResponse::UpdateIssue),
         GitHubRequest::CreateComment {

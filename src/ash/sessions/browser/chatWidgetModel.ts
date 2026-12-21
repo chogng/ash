@@ -235,7 +235,8 @@ export class ChatWidgetModel extends Disposable {
 		if (contextKeys) {
 			const keys = new Set([AgentWindowModeContext.key]);
 			this._register(contextKeys.onDidChangeContext(event => {
-				if (event.affectsSome(keys)) {
+				// Only a Code draft without a workspace changes its input policy on mode switches.
+				if (event.affectsSome(keys) && this.missingCodeWorkspace) {
 					this._onDidChange.fire();
 				}
 			}));
@@ -349,7 +350,11 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	private get requiresWorkspaceSelection(): boolean {
-		if (this.selection.kind === 'session' || this.requestHandler || !this.isCodeConversation || this.contextKeys?.getValue(AgentWindowModeContext.key) !== 'code') return false;
+		return this.contextKeys?.getValue(AgentWindowModeContext.key) === 'code' && this.missingCodeWorkspace;
+	}
+
+	private get missingCodeWorkspace(): boolean {
+		if (this.selection.kind === 'session' || this.requestHandler || !this.isCodeConversation) return false;
 		const { forkSource } = this.selection.session;
 		if (forkSource) {
 			const session = this.sessionService.sessions.find(candidate => candidate.sessionId === forkSource.sessionId);

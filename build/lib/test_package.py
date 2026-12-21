@@ -30,7 +30,6 @@ from build.lib.package import (
     LAYOUT,
     build_package_directory,
     copy_builtin_skills,
-    copy_workbench_skills,
     file_sha256,
     load_protocol_metadata,
     validate_product_services,
@@ -86,36 +85,6 @@ class PackageTests(unittest.TestCase):
         )
         boundary.start()
         self.addCleanup(boundary.stop)
-
-    def test_workbench_requires_compiled_assets_and_a_unique_skill(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            package = root / "extensions" / "example"
-            skill = package / "skills" / "example" / "SKILL.md"
-            skill.parent.mkdir(parents=True)
-            skill.write_text("Example")
-            view = {
-                "skill": "example",
-                "script": "dist/page.js",
-                "style": "dist/page.css",
-            }
-            plugin = {"skills": ["example"], "workbench": view}
-            (package / "package.json").write_text(
-                json.dumps({"ashAgentPlugin": plugin})
-            )
-            (package / "dist").mkdir()
-            (package / view["script"]).touch()
-            destination = root / "skills"
-            destination.mkdir()
-            with self.assertRaisesRegex(RuntimeError, "workbench asset"):
-                copy_workbench_skills(package.parent, destination)
-            (package / view["style"]).touch()
-            copy_workbench_skills(package.parent, destination)
-            self.assertEqual(
-                (destination / "example" / "SKILL.md").read_text(), "Example"
-            )
-            with self.assertRaisesRegex(RuntimeError, "duplicate extension Skill"):
-                copy_workbench_skills(package.parent, destination)
 
     def test_bundled_github_workflow_matches_extensions_release(self) -> None:
         lock = json.loads(
@@ -473,7 +442,6 @@ class PackageTests(unittest.TestCase):
         "remote-workspace",
         "ruby",
         "rust",
-        "science",
         "shellscript",
         "sql",
         "swift",

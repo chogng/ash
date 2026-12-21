@@ -32,6 +32,7 @@ use std::path::PathBuf;
 
 pub(super) struct SymphonyProjectProcessor<'a> {
     pub(super) catalog: Option<&'a Catalog>,
+    pub(super) store: Option<&'a ash_symphony::Store>,
     pub(super) teams: Option<&'a TeamCoordinator>,
     pub(super) updates: &'a UpdateBroker,
 }
@@ -41,10 +42,22 @@ impl SymphonyProjectProcessor<'_> {
         &self,
         connection: &ConnectionState,
         id: Option<&ash_protocol::SymphonyProjectId>,
+        repository: Option<&str>,
     ) -> Result<(), RpcError> {
-        let Some(id) = id else { return Ok(()) };
+        let Some(id) = id else {
+            return if repository.is_some() {
+                Err(error(Error::Invalid("publishing requires a project")))
+            } else {
+                Ok(())
+            };
+        };
         require_teams(connection)?;
         let project = self.catalog(connection)?.read(id).map_err(error)?;
+        if repository.is_some_and(|repo| !project.details.has_github_repository(repo)) {
+            return Err(error(Error::Invalid(
+                "repository is not bound to the project",
+            )));
+        }
         if project.archived {
             return Err(error(Error::Conflict));
         }
@@ -178,11 +191,11 @@ impl SymphonyProjectProcessor<'_> {
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: SymphonyProjectDeleteParams = decode(params)?;
-        self.respond(self.catalog(connection)?.apply(
+        self.respond(self.catalog(connection)?.delete(
             &params.project_id,
             &params.command_id,
             params.expected_revision,
-            Command::Delete,
+            self.store,
         ))
     }
 

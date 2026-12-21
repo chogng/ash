@@ -35,7 +35,6 @@ pub struct AppCatalog(pub &'static [App]);
 
 /// The host chooses one login route. Revoking an account cannot enable another.
 pub enum SignIn<R> {
-    NotRequired,
     ProductAccount,
     RemoteMcp(R),
 }
@@ -52,7 +51,7 @@ impl<R> RegisteredApp<R> {
 
     pub fn remote(&self) -> Option<&R> {
         match &self.sign_in {
-            SignIn::ProductAccount | SignIn::NotRequired => None,
+            SignIn::ProductAccount => None,
             SignIn::RemoteMcp(connector) => Some(connector),
         }
     }
@@ -60,7 +59,7 @@ impl<R> RegisteredApp<R> {
     fn native_tools(&self) -> Vec<(ToolDefinition, bool)> {
         match self.sign_in {
             SignIn::ProductAccount => (self.app.native_tools)(),
-            SignIn::RemoteMcp(_) | SignIn::NotRequired => Vec::new(),
+            SignIn::RemoteMcp(_) => Vec::new(),
         }
     }
 }
@@ -104,7 +103,7 @@ impl<R> AppRegistry<R> {
     }
 
     pub fn same_hosts(&self, other: &Self) -> bool {
-        let hosts = |app: &RegisteredApp<R>| (app.id(), std::mem::discriminant(&app.sign_in));
+        let hosts = |app: &RegisteredApp<R>| (app.id(), app.remote().is_some());
         self.0.values().map(hosts).eq(other.0.values().map(hosts))
     }
 

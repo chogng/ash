@@ -1,4 +1,0 @@
-{
-  "description": "Find papers by topic or DOI, analyze CSV and TSV data, and reproduce figures and interactive 3D plots.",
-  "overview": "Open Science from the Agent Window Chat sidebar and choose a local dataset. Inspect columns, compare groups or plot two or three measurements. The interactive 3D report embeds the plotted data and opens offline. Each report includes a figure, sample counts, exclusions, input checksum and the Python code to verify the results. Reports stay in a new folder beside the source file. The model receives column names and results.\n\nLiterature search sends a public query or DOI to Crossref and returns bibliographic metadata. Local analysis works offline. The tools use the Python 3 standard library."
-}

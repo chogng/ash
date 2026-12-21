@@ -1,0 +1,194 @@
+.ash-plugin-view {
+	container-type: inline-size;
+	color: var(--ash-foreground);
+	overflow-wrap: anywhere;
+}
+
+.ash-plugin-view p,
+.ash-plugin-view h2 {
+	margin: 0;
+}
+
+.ash-plugin-view > h2 {
+	font-size: var(--ash-fontSize-heading2);
+	font-weight: var(--ash-fontWeight-semiBold);
+	text-wrap: balance;
+}
+
+.ash-plugin-view p {
+	color: var(--ash-description-foreground);
+	line-height: 1.5;
+	text-wrap: pretty;
+}
+
+.ash-plugin-view > p {
+	margin-block: var(--ash-spacing-size80) var(--ash-spacing-size160);
+}
+
+.ash-plugin-view .plugin-view-tasks {
+	margin-top: var(--ash-spacing-size240);
+}
+
+.ash-plugin-view .plugin-view-tasks,
+.ash-plugin-view .plugin-view-plugins {
+	display: grid;
+	grid-template-columns: repeat(
+		var(--plugin-task-columns, 2),
+		minmax(0, 1fr)
+	);
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-plugin-view .plugin-view-tasks .ash-button {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	justify-content: flex-start;
+	padding: 0 0 var(--ash-spacing-size80);
+	border: 0;
+	background: transparent;
+	border-radius: var(--ash-cornerRadius-large);
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-plugin-view .plugin-view-tasks .ash-button-content {
+	justify-content: center;
+	white-space: normal;
+}
+
+.ash-plugin-view .plugin-view-tasks .ash-button[hidden],
+.ash-plugin-view .plugin-view-pages[hidden],
+.ash-plugin-view .plugin-view-query:empty {
+	display: none;
+}
+
+.ash-plugin-view .plugin-view-drawing {
+	--plugin-task-tint: var(--ash-charts-purple);
+	display: grid;
+	place-items: center;
+	aspect-ratio: 5 / 4;
+	max-height: 184px;
+	border-radius: var(--ash-cornerRadius-large);
+	color: color-mix(
+		in srgb,
+		var(--plugin-task-tint) 45%,
+		var(--ash-foreground)
+	);
+	background: color-mix(
+		in srgb,
+		var(--plugin-task-tint) 16%,
+		var(--ash-editor-background)
+	);
+	--ash-icon-font-size: 40px;
+}
+
+.ash-plugin-view .ash-button:nth-child(4n + 2) .plugin-view-drawing {
+	--plugin-task-tint: var(--ash-charts-green);
+}
+.ash-plugin-view .ash-button:nth-child(4n + 3) .plugin-view-drawing {
+	--plugin-task-tint: var(--ash-charts-blue);
+}
+.ash-plugin-view .ash-button:nth-child(4n) .plugin-view-drawing {
+	--plugin-task-tint: var(--ash-charts-orange);
+}
+.ash-plugin-view .ash-button:is(:hover, :focus-visible) .plugin-view-drawing {
+	background: color-mix(
+		in srgb,
+		var(--plugin-task-tint) 26%,
+		var(--ash-editor-background)
+	);
+}
+.ash-plugin-view .plugin-view-drawing svg {
+	width: 70%;
+	max-width: 144px;
+}
+.ash-plugin-view .plugin-view-pages,
+.ash-plugin-view .plugin-view-query > div,
+.ash-plugin-view .plugin-view-section,
+.ash-plugin-view .plugin-view-service {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-plugin-view .plugin-view-pages {
+	justify-content: center;
+	margin-top: var(--ash-spacing-size80);
+	font-variant-numeric: tabular-nums;
+}
+
+.ash-plugin-view .plugin-view-query {
+	max-width: 560px;
+	margin: var(--ash-spacing-size160) auto 0;
+}
+
+.ash-plugin-view .plugin-view-query > div {
+	flex-wrap: wrap;
+	margin-bottom: var(--ash-spacing-size80);
+}
+
+.ash-plugin-view .ash-input-box {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+
+.ash-plugin-view .plugin-view-section {
+	margin-block: var(--ash-spacing-size240) var(--ash-spacing-size120);
+}
+.ash-plugin-view .plugin-view-section h2 {
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+.ash-plugin-view .plugin-view-plugins .ash-button {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	text-align: start;
+	padding: var(--ash-spacing-size160);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-widget-border));
+	border-radius: var(--ash-cornerRadius-large);
+	gap: var(--ash-spacing-size40) var(--ash-spacing-size120);
+}
+.ash-plugin-view .plugin-view-plugins .ash-button:not(:hover) {
+	background: transparent;
+}
+.ash-plugin-view .plugin-view-plugins .ash-button-content {
+	justify-content: flex-start;
+	min-width: 0;
+}
+.ash-plugin-view .plugin-view-mark {
+	grid-row: 1 / 3;
+	--ash-icon-font-size: 24px;
+}
+.ash-plugin-view .plugin-view-status {
+	grid-column: 3;
+	grid-row: 1;
+}
+.ash-plugin-view .plugin-view-detail {
+	grid-column: 2 / -1;
+	white-space: normal;
+}
+.ash-plugin-view
+	:is(
+		.plugin-view-detail,
+		.plugin-view-status,
+		.plugin-view-service,
+		.plugin-view-pages,
+		.plugin-view-query p
+	) {
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+}
+.ash-plugin-view .plugin-view-service {
+	margin-top: var(--ash-spacing-size120);
+}
+@container (max-width: 560px) {
+	.ash-plugin-view .plugin-view-plugins {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+:is(.hc-black, .hc-light) .ash-plugin-view .plugin-view-drawing {
+	border: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
+	color: var(--ash-foreground);
+}

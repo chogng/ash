@@ -1150,6 +1150,9 @@ export class DesktopWorkbenchLayout
 			});
 			return;
 		}
+		// Opening a sidebar composite already lays out its content. Its reveal and
+		// the workspace's visibility restore need no further grid pass if it stayed open.
+		if (partId === 'sidebar' && this.desiredVisibility.sidebar === visible && this.isPartVisible('sidebar') === visible) return;
 		this.updateParts(() => {
 			// The conversation resumes when the editor that covered it closes.
 			if (partId === 'editor' && !visible && this.primaryPart === 'sessions') this.setPartAvailable('sessions', true);

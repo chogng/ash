@@ -905,6 +905,8 @@ export class SessionsPreferences extends Disposable {
 			navigation: sidebar,
 			inlineNavigation,
 			setMounted: (toolbar: HTMLElement | undefined) => {
+				// A window-wide :has() would recheck the entire workspace on every Chat/Code switch.
+				this.container.classList.toggle('settings-mounted', !!toolbar);
 				if (editorToolbar && editorToolbar !== toolbar) {
 					breadcrumb.remove();
 					scrolledTitle.remove();

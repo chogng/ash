@@ -968,6 +968,10 @@ test('Sessions compound composition changes lay out Parts once at the completed 
 	sessions.layouts.length = 0;
 	const completed: unknown[] = [];
 	using subscription = layout.onDidLayoutMainContainer(dimension => completed.push(dimension));
+	assert.equal(layout.isPartVisible('sidebar'), true);
+	layout.showPart('sidebar');
+	assert.deepEqual(completed, []);
+	assert.deepEqual(sessions.layouts, []);
 	layout.updateParts(() => {
 		layout.setPartAvailable('sidebar', false);
 		// Composite selection can synchronously change composition inside the outer update.

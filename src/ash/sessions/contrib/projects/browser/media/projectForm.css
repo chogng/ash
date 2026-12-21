@@ -210,10 +210,7 @@
 
 .ash-project-name {
 	display: flex;
-	min-block-size: var(--ash-sessions-control-height);
 	align-items: stretch;
-	border: var(--ash-strokeThickness) solid
-		var(--ash-input-border, var(--ash-widget-border));
 	border-radius: var(--ash-cornerRadius-large);
 	background: var(--ash-input-background);
 }
@@ -244,10 +241,6 @@
 
 .ash-project-name > input:focus {
 	outline: none;
-}
-
-.ash-project-name:has(> input:focus) {
-	border-color: var(--ash-focusBorder);
 }
 
 .ash-project-location,

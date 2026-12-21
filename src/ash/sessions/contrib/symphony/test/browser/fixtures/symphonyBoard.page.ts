@@ -8,6 +8,10 @@ import '../../../../../../workbench/browser/media/style.css';
 import '../../../../../common/theme.js';
 import '../../../../../browser/media/style.css';
 import '../../../browser/symphony.css';
+import { SymphonyDialogs } from '../../../browser/symphonyDialogs.js';
+import type { SymphonyIssueEditor, SymphonyIssueTarget } from '../../../../../../platform/symphony/common/symphonyService.js';
+import type { ISymphonyService } from '../../../browser/symphonyService.js';
+import type { IGitHubService } from '../../../../../../platform/github/common/githubService.js';
 import { SymphonyBoard } from '../../../browser/symphonyBoard.js';
 import { defaultDisplay } from '../../../browser/symphonyDisplay.js';
 import { layoutIssues } from '../../../browser/symphonyIssueLayout.js';
@@ -18,7 +22,7 @@ const params = new URLSearchParams(location.search);
 const theme = params.get('theme') === 'dark' ? darkColorTheme : params.get('theme') === 'hc' ? highContrastDarkColorTheme : lightColorTheme;
 resources.add(bindTestColorTheme(resources.add(new TestThemeService(theme)), document.body));
 const board = resources.add(new SymphonyBoard(document.querySelector('main')!, {
-	select() {}, create() {}, columnMenu: () => Disposable.None, restore() {},
+	select() {}, create() {}, issueMenu() { return false; }, columnMenu: () => Disposable.None, restore() {},
 }));
 const display = { ...defaultDisplay, showEmptyColumns: !params.has('autoHide') };
 const projectRecord = {
@@ -31,3 +35,34 @@ const layout = layoutIssues({ id: projectRecord.id, projectRecord, workflows: []
 	tokens: 0, tokensComplete: true, durationMs: 0, error: undefined,
 }], display, '');
 board.update(layout, display, projectRecord.name, 'issue', () => []);
+
+const field = params.get('edit');
+if (field === 'content' || field === 'labels' || field === 'assignees') {
+	const output = document.createElement('output');
+	document.body.append(output);
+	const target: SymphonyIssueTarget = { projectId: 'p', id: 'issue', repository: { host: 'github.com', owner: 'team', name: 'repo' } };
+	const editor: SymphonyIssueEditor = {
+		title: 'Review the delivery', body: 'First line\r\nSecond line', state: 'open', revision: 'v1',
+		labels: ['release, blockers'], assignees: ['alice'],
+		canEdit: true, canLabel: true, canAssign: true, canClose: true, canReopen: false,
+	};
+	const symphony: Pick<ISymphonyService, 'updateIssue'> & { state: { get(): { loading: boolean; error?: string } } } = {
+		state: { get: () => ({ loading: false, error: 'The issue changed.' }) },
+		updateIssue: async (issue, revision, change) => {
+			output.value = JSON.stringify([issue.id, revision, change]);
+			return !params.has('conflict');
+		},
+	};
+	const github: Pick<IGitHubService, 'listLabels' | 'listAssignees'> = {
+		listLabels: async () => Array.from({ length: 121 }, (_, i) => ({ name: i === 120 ? 'Label' : 'Label ' + i, color: '999999' })),
+		listAssignees: async () => ['alice', 'bob'],
+	};
+	type Dependencies = ConstructorParameters<typeof SymphonyDialogs>;
+	const host: Pick<Dependencies[6], 'setWindowDimmed'> = { setWindowDimmed: async () => { } };
+	const dialogs = resources.add(new SymphonyDialogs(
+		symphony as ISymphonyService, {} as Dependencies[1], github as IGitHubService, {} as Dependencies[3],
+		{} as Dependencies[4], {} as Dependencies[5], host as Dependencies[6],
+	));
+	if (field === 'content') void dialogs.editIssue(document.body, 'team/repo#7', target, editor);
+	else void dialogs.editIssueList(document.body, 'team/repo#7', target, editor, field);
+}

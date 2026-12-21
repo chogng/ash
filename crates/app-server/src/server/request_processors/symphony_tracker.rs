@@ -1,6 +1,10 @@
 use super::RpcError;
+use super::github_processor::github_error;
+use super::symphony_operations::error;
+use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_async_utils::CancellationToken;
 use ash_symphony::Issue;
+use ash_symphony::PublishError;
 use ash_symphony::Tracker;
 use ash_symphony::Workflow;
 use std::collections::BTreeMap;
@@ -32,6 +36,53 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
 impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
     SymphonyTrackerRequestProcessor<'ctx, C>
 {
+    pub(super) fn create_issue(
+        &self,
+        repo: &str,
+        title: &str,
+        body: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<Issue, PublishError<RpcError>> {
+        let (owner, name) = repo
+            .split_once('/')
+            .ok_or_else(|| ash_symphony::Error::Invalid("invalid repository".into()))?;
+        let repository = github::Repository::new("github.com".into(), owner.into(), name.into())
+            .map_err(|err| PublishError::Rejected(github_error(err)))?;
+        let request = github::CreateIssue {
+            title,
+            body,
+            labels: &[],
+            assignees: &[],
+        };
+        let github = self
+            .context
+            .github_client(cancellation)
+            .map_err(PublishError::Rejected)?;
+        if !github
+            .authorization()
+            .host
+            .eq_ignore_ascii_case("github.com")
+        {
+            return Err(PublishError::Rejected(github_error(
+                github::Error::AuthenticationRequired,
+            )));
+        }
+        let runtime = super::request_dispatch::runtime().map_err(|err| {
+            PublishError::Rejected(RpcError::with_details(
+                -32070,
+                AppServerErrorName::GitHubUnavailable,
+                err.to_string(),
+            ))
+        })?;
+        let issue = runtime
+            .block_on(github.create_issue(&repository, request))
+            .map_err(|err| match err {
+                github::Error::SubmissionUncertain => PublishError::Uncertain,
+                err => PublishError::Rejected(github_error(err)),
+            })?;
+        Ok(tracked_issue(repo, issue))
+    }
+
     pub(crate) fn poll_symphony(
         &self,
         workflow: &Workflow,
@@ -54,6 +105,15 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
                 let runtime =
                     super::request_dispatch::runtime().map_err(|error| error.to_string())?;
                 let mut issues = Vec::new();
+                // Until the first explicit pull, refresh only issues posted from this board.
+                if workflow.published_only {
+                    for id in &workflow.published_ids {
+                        if let Some(issue) = self.refresh_symphony(workflow, id, cancellation)? {
+                            issues.push(issue);
+                        }
+                    }
+                    return Ok(issues);
+                }
                 // GitHub treats commas as separators. The scheduler still checks
                 // every selected name, including names the API cannot express.
                 let labels: Vec<_> = workflow
@@ -93,6 +153,17 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
                                 );
                             }
                             None => break,
+                        }
+                    }
+                }
+                // Import filters do not remove issues deliberately created in this project.
+                if !labels.is_empty() {
+                    for id in &workflow.published_ids {
+                        if !issues.iter().any(|issue| &issue.id == id)
+                            && let Some(issue) =
+                                self.refresh_symphony(workflow, id, cancellation)?
+                        {
+                            issues.push(issue);
                         }
                     }
                 }
@@ -138,7 +209,7 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
     }
 }
 
-fn tracked_issue(repo: &str, issue: github::Issue) -> Issue {
+pub(super) fn tracked_issue(repo: &str, issue: github::Issue) -> Issue {
     let identifier = format!("{repo}#{}", issue.number);
     let assignees: Vec<_> = issue.assignees.into_iter().map(|user| user.login).collect();
     let (milestone, due_at) = match issue.milestone {
@@ -193,5 +264,13 @@ fn parent_identifier(value: &str) -> Option<String> {
             Some(format!("{owner}/{repo}#{number}"))
         }
         _ => None,
+    }
+}
+
+pub(super) fn publish_error(err: PublishError<RpcError>) -> RpcError {
+    match err {
+        PublishError::Scheduler(err) => error(err),
+        PublishError::Rejected(err) => err,
+        PublishError::Uncertain => github_error(github::Error::SubmissionUncertain),
     }
 }

@@ -892,8 +892,8 @@
 	padding: var(--ash-spacing-size40);
 }
 
-/* Size the painted field, including its border. Leave multiline editors to their host. */
 .ash-sessions-window .ash-select-box > .ash-select-box-button,
+.ash-sessions-window .ash-input-box.ash-input-box-field > input,
 .ash-sessions-window
 	input:is(
 		.ash-sessions-text-field,
@@ -905,16 +905,64 @@
 	padding-block: 0;
 }
 
-.ash-sessions-window .ash-input-box.ash-input-box-field:where(:has(> input)),
-.ash-sessions-window .ash-editor-setting-number {
+/* Keep the full control height available to the input. Paint edges without
+ * consuming space, including on fields with leading or trailing actions. */
+.ash-sessions-window
+	:is(
+		.ash-input-box.ash-input-box-field:has(> input),
+		.ash-sessions-text-field:has(> input),
+		input.ash-sessions-text-field,
+		input.ash-general-setting-control,
+		input.ash-editor-setting-text
+	) {
 	min-height: var(--ash-sessions-control-height);
-}
+	border-width: 0;
+	--ash-field-edge: inset 0 0 0 var(--ash-strokeThickness)
+		var(--ash-contrastBorder, transparent);
+	box-shadow: var(--ash-field-edge);
 
-.ash-sessions-window .ash-input-box.ash-input-box-field > input {
-	min-height: calc(
-		var(--ash-sessions-control-height) - 2 * var(--ash-strokeThickness)
-	);
-	padding-block: 0;
+	&:is(.has-validation, [aria-invalid="true"]) {
+		--ash-field-edge: inset 0 0 0 var(--ash-strokeThickness)
+			var(--ash-error-foreground);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		&:not(.ash-reduce-motion *) {
+			--ash-field-transition: box-shadow 60ms cubic-bezier(0.4, 0, 0.2, 1);
+
+			&:not(.ash-toolbar-search-field) {
+				transition: var(--ash-field-transition);
+			}
+		}
+	}
+
+	/* Embedded filters and color pickers draw focus on their host. */
+	&:is(:focus, :has(> input:focus)):not(
+			.ash-input-box-filter:not(.ash-toolbar-search-field),
+			.ash-color-picker-input *
+		) {
+		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+		outline-offset: 0;
+
+		/* Keep a solid outline in high contrast and forced colors. */
+		@media (forced-colors: none) {
+			&:where(
+				[data-color-scheme="light"] *,
+				[data-color-scheme="dark"] *
+			) {
+				outline-color: transparent;
+				box-shadow:
+					var(--ash-field-edge),
+					0 0 0 var(--ash-strokeThickness) var(--ash-focusBorder),
+					0 0 var(--ash-spacing-size60) var(--ash-strokeThickness)
+						color-mix(
+							in srgb,
+							var(--ash-focusBorder) 14%,
+							transparent
+						);
+			}
+		}
+	}
 }
 
 .ash-sessions-window
@@ -946,16 +994,9 @@
 			);
 		}
 	}
-
-	:where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-		&:focus-within {
-		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-		outline-offset: var(--ash-spacing-size20);
-	}
 }
 
-/* InputBox owns focus and validation. Native and composite form fields opt
- * into the same defaults on the element that paints their background. */
+/* Apply the fill to the element that paints the field background. */
 .ash-sessions-window
 	:is(
 		.ash-input-box-field:where(
@@ -998,18 +1039,23 @@
 		outline-offset: var(--ash-spacing-size20);
 	}
 
-	&.ash-input-box:not(.ash-input-box-with-leading-icon) :is(input, textarea),
-	&:is(input, textarea) {
+	&.ash-input-box:not(.ash-input-box-with-leading-icon) input,
+	&:is(input) {
+		padding-inline: var(--ash-spacing-size120);
+	}
+
+	&.ash-input-box:not(.ash-input-box-with-leading-icon) textarea,
+	&:is(textarea) {
 		padding-inline: calc(
 			var(--ash-spacing-size120) - var(--ash-strokeThickness)
 		);
 	}
 
 	&.ash-input-box-with-actions {
-		/* Match the vertical clearance of a centered 24px action inside the field border. */
+		/* Match the vertical clearance of a centered 24px action inside the field. */
 		--ash-input-box-action-inset: calc(
 			(var(--ash-sessions-control-height) - var(--ash-spacing-size240)) /
-				2 - var(--ash-strokeThickness)
+				2
 		);
 
 		&:has(> .ash-input-box-leading) > input {

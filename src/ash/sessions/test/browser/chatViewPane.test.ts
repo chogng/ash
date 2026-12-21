@@ -1497,52 +1497,59 @@ for (const mode of ['chat', 'code'] as const) test(`Sessions ${mode} resolves Wo
 	assert.equal(history.localAttachment, undefined);
 });
 
-test('Only active bundled providers may contribute a Chat workbench for their own built-in skill', async () => {
-	const { workbenchSpec } = await import('../../contrib/chat/browser/pluginWorkbenches.js');
-	const skill = {
-		id: { name: 'atlas', source: 'builtin:skill-source:ash-release' }, sourceKind: 'builtIn' as const,
-		enabled: true, compatible: true, description: 'Read data', contentDigest: 'sha256:atlas',
+test('Plugin views bind only to active Agent Window packages with a matching skill source', async () => {
+	const { pluginViewOwner } = await import('../../contrib/chat/browser/pluginViews.js');
+	const { pluginViewAsset, parsePluginView } = await import('../../contrib/chat/browser/pluginViewModel.js');
+	const { ExtensionUiTarget } = await import('../../../platform/extensionManagement/common/extensionManagementService.js');
+	const id = { name: 'atlas', source: 'plugin-ash/atlas:skill-source:atlas' };
+	const skill = { id, metadata: { 'ash-workbench': '1' }, sourceKind: 'plugin' as const, description: 'Read data', contentDigest: 'sha256:atlas', compatible: true, enabled: true };
+	const local = {
+		id: 'ash/atlas', version: '1.0.0', digest: 'abc', displayName: 'Atlas', uiTargets: [ExtensionUiTarget.Agents], effective: true,
+		granted: true, enabled: true, revoked: false, hasEditorExtensions: false, permissions: [],
 	};
-	const workbench = { version: 1, skill: 'atlas', script: 'dist/view.js', style: 'dist/view.css' };
-	const manifest = (change = {}, target = 'agents') => JSON.stringify({
-		ashUiTargets: [target], ashAgentPlugin: { skills: ['atlas'], icon: 'book', workbench: { ...workbench, ...change } },
-	});
-	const extension = {
-		id: 'ash.atlas', publisher: 'ash', name: 'atlas', displayName: 'Atlas', version: '1.0.0', sourceKind: 'builtIn' as const,
-		manifestSha256: 'm', packageSha256: 'p', manifestJson: manifest(),
+	for (const change of [{ granted: false }, { enabled: false }, { revoked: true }, { effective: false }, { uiTargets: [ExtensionUiTarget.IDE] }, { id: 'local/atlas' }]) {
+		assert.equal(pluginViewOwner(skill, [{ ...local, ...change }], []), undefined);
+	}
+	assert.equal(pluginViewOwner({ ...skill, sourceKind: 'directory' }, [local], []), undefined);
+	assert.equal(pluginViewOwner({ ...skill, enabled: false }, [local], []), undefined);
+	assert.equal(pluginViewOwner({ ...skill, metadata: {} }, [local], []), undefined);
+	assert.deepEqual(pluginViewAsset(skill), { version: 1, file: 'workbench.json' });
+	assert.deepEqual(pluginViewAsset({ ...skill, metadata: { 'ash-view': '2' } }), { version: 2, file: 'view.json' });
+	assert.equal(pluginViewAsset({ ...skill, metadata: { 'ash-view': '3', 'ash-workbench': '1' } }), undefined);
+	assert.equal(pluginViewAsset({ ...skill, metadata: { 'ash-workbench': '2' } }), undefined);
+	const owner = pluginViewOwner(skill, [local], [])!;
+	assert.equal(owner.id, local.id);
+	const managed = { ...skill, sourceKind: 'extensions' as const, id: { ...id, source: 'extension_packages-ash.atlas@ash:skill-source:atlas' } };
+	const pkg = { id: 'ash.atlas@ash', version: '1.0.0', digest: 'def' };
+	const installed = {
+		installationId: 'test', state: 'installed' as const, package: pkg,
+		summary: { ...pkg, packageType: 'plugin', displayName: 'Atlas', description: '', uiTargets: local.uiTargets },
+		capabilities: [{ reference: { id: 'test' }, kind: 'skill' as const, id: 'atlas', contractVersion: '1', permissions: [], authenticationProvider: null }],
 	};
-	const provider = { id: extension.id, enabled: true, running: false };
-	const parse = (item: Parameters<typeof workbenchSpec>[0]) => workbenchSpec(item, 7, [provider], [skill]);
-	assert.deepEqual(parse(extension), {
-		id: 'sessions.workbench.ash.atlas', extensionId: 'ash.atlas', generation: 7, title: 'Atlas', version: '1.0.0',
-		icon: 'book', script: 'dist/view.js', style: 'dist/view.css', skill, servers: [], related: [],
-	});
-	for (const sourceKind of ['registry', 'user', 'plugin'] as const) assert.equal(parse({ ...extension, sourceKind }), undefined);
-	for (const change of [{ script: '../evil.js' }, { style: 'https://example.org/view.css' }, { version: 2 }, { skill: 'other' }]) {
-		assert.equal(parse({ ...extension, manifestJson: manifest(change) }), undefined);
-	}
-	assert.equal(parse({ ...extension, manifestJson: manifest({}, 'ide') }), undefined);
-	for (const change of [{ enabled: false }, { id: 'ash.other' }]) {
-		assert.equal(workbenchSpec(extension, 7, [{ ...provider, ...change }], [skill]), undefined);
-	}
-	for (const change of [{ sourceKind: 'directory' as const }, { enabled: false }, { compatible: false }, { id: { ...skill.id, source: 'other' } }]) {
-		assert.equal(workbenchSpec(extension, 7, [provider], [{ ...skill, ...change }]), undefined);
-	}
+	assert.equal(pluginViewOwner(managed, [], [installed])?.id, pkg.id);
+	assert.equal(pluginViewOwner(managed, [], [{ ...installed, capabilities: [] }]), undefined);
+	assert.equal(pluginViewOwner(managed, [], [{ ...installed, state: 'pendingRemoval' }]), undefined);
+	const task = { label: 'Open file', hint: 'Select CSV', prompt: 'Review the data.' };
+	const parse = (options: object) => parsePluginView(JSON.stringify({
+		version: 1, icon: 'book', headline: { en: 'Test' }, description: 'Test', tasks: [{ ...task, ...options }],
+	}), 'view', owner, skill);
+	const grid = parse({}).sections.find(block => block.type === 'taskGrid');
+	assert.equal(grid?.tasks[0].label, task.label);
+	const native = (blocks: object[]) => parsePluginView(JSON.stringify({ version: 2, icon: 'book', blocks }), 'view', owner, { ...skill, metadata: { 'ash-view': '2' } });
+	const button = { type: 'button', label: 'Start', action: 'chat.draft' };
+	assert.deepEqual(native([button, { type: 'heading', text: 'Test' }]).sections.map(b => b.type), ['button', 'heading']);
+	assert.throws(() => native([{ ...button, action: 'chat.send' }]));
+	assert.throws(() => native([button, { type: 'html', html: '<script>' }]));
+	assert.throws(() => native([button, button]));
+	assert.throws(() => native([button, { type: 'plugins', services: [{ id: 'foreign', label: 'Other' }] }]));
+	assert.throws(() => native([{ type: 'taskGrid', tasks: [{ ...task, picks: [{ kind: 'folder', label: '$other' }] }] }]));
+	assert.throws(() => parse({ drawing: 'M0 0<script>' }));
+	assert.throws(() => parse({ prompt: '$other read data' }));
+	assert.throws(() => parse({ picks: [{ kind: 'file', label: 'File', extensions: ['*'] }] }));
+	assert.throws(() => parse({ query: 'Topic', picks: [{ kind: 'folder', label: 'Output' }] }));
 });
 
-test('Workbench requests accept only bounded drafts, approved plugin navigation and status reads', async () => {
-	const { isWorkbenchRequest } = await import('../../contrib/chat/browser/pluginWorkbenchPage.js');
-	const valid = (request: unknown) => isWorkbenchRequest(request, { extensionId: 'ash.atlas', related: ['ash.docs@ash'] });
-	const draft = { type: 'draft', prompt: 'Review the data.' };
-	const file = { kind: 'file', label: 'File', extensions: ['csv'] };
-	for (const request of [draft, { ...draft, picks: [file] }, { ...draft, query: 'Topic' }, { type: 'refresh' },
-		{ type: 'manage', id: 'ash.atlas', name: 'Atlas' }, { type: 'manage', id: 'ash.docs@ash', name: 'Word' }]) assert.ok(valid(request));
-	for (const request of [null, { type: 'command' }, { type: 'send' }, { type: 'manage', id: 'unknown', name: 'Unknown' }, { type: 'manage', id: 'ash.atlas' }, { ...draft, prompt: '$other read data' },
-		{ ...draft, picks: [{ ...file, extensions: ['*'] }] }, { ...draft, query: 'Topic', picks: [file] },
-		{ ...draft, picks: [file, file, file] }, { ...draft, query: 'x'.repeat(301) }]) assert.ok(!valid(request));
-});
-
-test('Workbench drafts bind the enabled package revision in the compact composer', async () => {
+test('Plugin view drafts bind the enabled package revision in the compact composer', async () => {
 	const id = { name: 'atlas', source: 'plugin-local/atlas:skill-source:atlas' };
 	const skill = { id, sourceKind: 'plugin' as const, description: 'Analyze data', contentDigest: 'sha256:atlas', compatible: true, enabled: true };
 	const submissions: { text: string; skills: Parameters<ChatInputDelegate['send']>[1]; }[] = [];

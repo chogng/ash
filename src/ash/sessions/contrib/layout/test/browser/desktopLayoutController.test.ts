@@ -651,6 +651,7 @@ class LayoutFixture extends Disposable {
 		this.services.registerInstance(ILayoutService, {
 			onDidChangePartVisibility: this.partsChanged.event,
 			isEditorPartAutoVisibilitySuppressed: () => false,
+			isPartAvailable: (part: string) => part !== 'sessions' || this.sessionsVisible,
 			isPartRequested: (part: string) => part === 'auxiliarybar' ? this.auxiliaryVisible : this.editorVisible,
 			isPartVisible: (part: string) => part === 'auxiliarybar' ? this.auxiliaryVisible : this.editorVisible,
 			updateParts: (update: () => void) => update(),

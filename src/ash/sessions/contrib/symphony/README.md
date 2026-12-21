@@ -2,14 +2,44 @@
 
 This Sessions page monitors the built-in Rust scheduler in
 [`crates/symphony`](../../../../../crates/symphony/README.md). The Activity Bar
-entry opens the board and task details in the stable `ash-symphony:/monitor` editor.
+entry opens the project list in the stable `ash-symphony:/monitor` editor.
+Restoring a window can reopen the last selected board. Select a project in
+the list or sidebar to open its Issue board. The list shares the Projects layout, search and
+sorting controls. Symphony keeps its own project catalog, pins and sort order.
+Select **Projects** in the title bar to return to the list.
 
-For a first project, enter a name. **Lead or team** follows Symphony settings until
+Choose **New project** and enter a name. **Lead or team** follows Symphony settings until
 a team, lead or members are selected for this project. A single
 Bot can work with selected **Members**. Choosing **Software development team** or
 another active team hides the member picker. Switching back to a Bot before creation
-restores those picks. **Pin to sidebar** starts checked. Press Enter in the name
-field to create the project.
+restores those picks. **Pin to sidebar** starts checked for the first project.
+Press Enter in the name field to open the new project. **New issue** and
+**Pull issues** are available inside a project.
+
+**New issue** defaults to the project's GitHub repository when there is one.
+For multiple repositories, choose an **Issue destination**. Both **Add to backlog**
+and **Create and dispatch** publish to GitHub immediately. **Local only** keeps
+the issue in this project and is automatic when no GitHub repository is linked.
+Linking a repository later leaves existing local issues private.
+
+Choose **More issue actions → Publish to GitHub** or right-click a local issue.
+For a batch, choose **Publish issues** on the board and select the local issues
+to publish. Confirm the destination repository before posting. Only titles and
+descriptions are sent. Each successful issue keeps its card and conversation.
+A rejected issue stays selected for retry. Issues known only by a shared folder
+have no recorded project owner and cannot be published from the board.
+
+For a linked GitHub issue, right-click the card or choose **More issue actions**.
+The current GitHub account determines whether the menu offers editing the title
+and description, changing labels or assignees, closing or reopening. A read-only
+account can still open the issue on GitHub and control the local task.
+**Save to GitHub** sends only the changed fields, even with automatic sync off.
+Closing an issue stops its task. Reopening follows the source's dispatch settings.
+**Stop execution** only stops the task. It leaves the GitHub issue open.
+
+Deleting a project removes local issues, stops its tasks and sync, and clears
+the local board. GitHub issues remain in their repository and can be pulled
+again. Archive the project to keep its board for later.
 
 For an existing project, choose **Edit → Issue team**.
 Selecting a team keeps the project's Bot roster intact. Returning to **Project Bots**
@@ -53,7 +83,7 @@ first sync. If automatic fetching is off, choose **Fetch labels**. Select one or
 labels to pull issues carrying all of them, or choose **All open issues**.
 Subsequent pulls start with the saved selection for that source. When automatic
 dispatch is off, synced issues stay in To do until dispatched.
-The sidebar lists issues by source and reveals the selected issue on the board.
+The sidebar lists pinned projects first. Selecting a project opens its board.
 Select a card to see the source, instructions,
 execution history, and linked GitHub pull requests. Pull-request associations
 and checks come from the same Sessions service used by Code conversations.

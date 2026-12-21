@@ -71,7 +71,7 @@ export class SegmentedControl<T extends string> extends Disposable {
 			group.remove();
 		}));
 		const hovers = options.hoverDelegate ?? getHoverDelegate();
-		this.buttons = options.items.map(item => {
+		this.buttons = options.items.map((item, index) => {
 			const button = h(container.ownerDocument, 'button');
 			button.className = 'ash-segmented-control-option';
 			button.type = 'button';
@@ -85,6 +85,7 @@ export class SegmentedControl<T extends string> extends Disposable {
 				button.append(label);
 			}
 			this._register(hovers.setupDelayedHover(button, () => ({ content: button.getAttribute('aria-label') ?? item.label })));
+			this._register(addDisposableListener(button, 'focus', () => this.setTabStop(index)));
 			this._register(addDisposableListener(button, 'click', () => {
 				if (!button.disabled && !this.busy) options.onActivate(item.id);
 			}));
@@ -147,16 +148,24 @@ export class SegmentedControl<T extends string> extends Disposable {
 		this.applySelection(this.measured && previous >= 0 && index >= 0 && previous !== index);
 	}
 
+	private setTabStop(index: number): void {
+		this.buttons.forEach((button, i) => {
+			// Rewriting tabindex on a focused button can synchronously flush the owner's layout.
+			const tabIndex = i === index ? 0 : -1;
+			if (button.tabIndex !== tabIndex) button.tabIndex = tabIndex;
+		});
+	}
+
 	private applySelection(animate: boolean): void {
 		const hasSelection = this.selectedIndex >= 0;
 		const focusIndex = hasSelection && !this.buttons[this.selectedIndex]!.disabled
 			? this.selectedIndex
 			: this.buttons.findIndex(button => !button.disabled);
+		this.setTabStop(focusIndex);
 		this.buttons.forEach((button, i) => {
 			const selected = hasSelection && i === this.selectedIndex;
 			button.classList.toggle('checked', selected);
 			button.setAttribute('aria-pressed', String(selected));
-			button.tabIndex = i === focusIndex ? 0 : -1;
 		});
 		this.domNode.classList.toggle('ash-segmented-control-unselected', !hasSelection);
 		if (hasSelection) {
@@ -213,7 +222,6 @@ export class SegmentedControl<T extends string> extends Disposable {
 		if (next < 0) return;
 		event.preventDefault();
 		event.stopPropagation();
-		this.buttons.forEach((button, i) => { button.tabIndex = i === next ? 0 : -1; });
 		this.buttons[next]!.focus();
 	}
 }

@@ -16,21 +16,25 @@ export class EditorAddTabControl extends Disposable {
 		super();
 		this._register(menu);
 		const label = localize({ bundle: 'ash.regions', key: 'addEditorTab' }, 'Add Tab');
-		const toolbar = this._register(new WorkbenchToolBar(container, contextMenus, {
-			ariaLabel: label,
-			actionViewItemProvider: (action, options) => action instanceof SubmenuAction
-				? new DropdownMenuActionViewItem(action, action.actions, contextMenus, options)
-				: undefined,
-		}));
-		this.element = toolbar.element;
-		this.element.classList.add('ash-editor-add-tab');
 		const menuEntries = () => getFlatContextMenuActions(menu.getActions({
 			arg: groupId === undefined ? undefined : { groupId },
 			renderShortTitle: true,
 		}));
+		const toolbar = this._register(new WorkbenchToolBar(container, contextMenus, {
+			ariaLabel: label,
+			actionViewItemProvider: (action, options) => action instanceof SubmenuAction
+				? new DropdownMenuActionViewItem(action, menuEntries, contextMenus, options)
+				: undefined,
+		}));
+		this.element = toolbar.element;
+		this.element.classList.add('ash-editor-add-tab');
+		// The trigger stays the same when only the available tab types change.
+		let visible = false;
 		const render = () => {
-			const entries = menuEntries();
-			toolbar.setActions(entries.length ? [new SubmenuAction('workbench.editor.addTab', label, entries, Lxicon.add)] : []);
+			const hasEntries = menuEntries().length > 0;
+			if (visible === hasEntries) return;
+			visible = hasEntries;
+			toolbar.setActions(visible ? [new SubmenuAction('workbench.editor.addTab', label, [], Lxicon.add)] : []);
 		};
 		this._register(menu.onDidChange(render));
 		render();

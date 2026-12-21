@@ -9,6 +9,23 @@ suite('Projects toolbar', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
+	test('saves a new project name through the card Edit action', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?projectCreation&projectRecents=local');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Projects', exact: true }).click();
+		const catalog = page.locator('.ash-projects-view');
+		await catalog.getByRole('button', { name: 'Local research', exact: true }).press('Shift+F10');
+		await page.keyboard.press('e');
+		const edit = page.getByRole('dialog', { name: 'Edit', exact: true });
+		const name = edit.getByRole('textbox', { name: 'What are you working on?', exact: true });
+		await expect(name).toHaveValue('Local research');
+		await name.fill('Renamed research');
+		await edit.getByRole('button', { name: 'Save changes', exact: true }).click();
+		await expect(edit).toHaveCount(0);
+		await expect(catalog.getByRole('button', { name: 'Renamed research', exact: true })).toBeFocused();
+	});
+
 	test('project Recents shows pinned and unpinned chats below the composer by activity', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?projectCreation&projectRecents=local');
@@ -783,13 +800,45 @@ suite('Projects toolbar', () => {
 			await close.focus();
 			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+				const input = name.locator('input');
+				await expect(input).toHaveCSS('height', '28px');
+				const bounds = await name.boundingBox();
+				await input.focus();
+				await expect(name).toHaveCSS('outline-style', 'solid');
+				await expect(name).toHaveCSS('outline-width', '1px');
+				await expect(name).toHaveCSS('outline-offset', '0px');
+				expect(await name.boundingBox()).toEqual(bounds);
+				if (theme.includes('high-contrast')) {
+					await expect(name).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+					await expect(name).not.toHaveCSS('box-shadow', /6px 1px/);
+				} else {
+					await expect(name).toHaveCSS('transition-duration', '0.06s');
+					await expect(name).toHaveCSS('box-shadow', /0px 0px 6px 1px/);
+					await dialog.screenshot({ path: info.outputPath(`project-name-focused-${theme}.png`) });
+				}
+				await close.focus();
+				await expect(name).toHaveCSS('outline-style', 'none');
+				await expect(name).not.toHaveCSS('box-shadow', /0px 0px 6px 1px/);
+				if (theme === 'ash-light') {
+					await page.emulateMedia({ reducedMotion: 'reduce' });
+					await input.focus();
+					await expect.poll(() => name.evaluate(element => parseFloat(getComputedStyle(element).transitionDuration))).toBeLessThan(0.001);
+					await expect(name).toHaveCSS('box-shadow', /0px 0px 6px 1px/);
+					await close.focus();
+					await page.emulateMedia({ reducedMotion: 'no-preference' });
+				}
 				const fill = await name.evaluate(element => getComputedStyle(element).backgroundColor);
 				await expect(instructions).toHaveCSS('background-color', fill);
 				await expect(instructions.locator('.stanza-editor')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-				for (const field of [name, instructions]) {
-					await expect(field).toHaveCSS('border-radius', '8px');
-					if (theme.includes('high-contrast')) await expect(field).not.toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
-					else await expect(field).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+				await expect(name).toHaveCSS('border-radius', '8px');
+				await expect(instructions).toHaveCSS('border-radius', '8px');
+				const clear = 'rgba(0, 0, 0, 0)';
+				if (theme.includes('high-contrast')) {
+					await expect(name).not.toHaveCSS('box-shadow', /rgba\(0, 0, 0, 0\)/);
+					await expect(instructions).not.toHaveCSS('border-color', clear);
+				} else {
+					await expect(name).toHaveCSS('box-shadow', /rgba\(0, 0, 0, 0\)/);
+					await expect(instructions).toHaveCSS('border-color', clear);
 				}
 				for (const { width, height } of [{ width: 1280, height: 720 }, { width: 500, height: 360 }]) {
 					await page.setViewportSize({ width, height });
@@ -980,7 +1029,7 @@ suite('Projects toolbar', () => {
 			await expect(menu).toBeHidden();
 
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-			await openMenu('.ash-projects-view', ['P', 'R', 'E', 'A', deleteLabel]);
+			await openMenu('.ash-projects-view', ['P', 'E', 'A', deleteLabel]);
 			await page.keyboard.press('m');
 			await expect(menu).toBeVisible();
 			await page.keyboard.press('e');
@@ -1003,8 +1052,8 @@ suite('Projects toolbar', () => {
 			await more.click();
 			await expect(menu).toBeFocused();
 			await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
-			await expect(menu.locator('.ash-menu-keybinding')).toHaveText(['R', 'E', 'A', deleteLabel]);
-			await page.keyboard.press('p');
+			await expect(menu.locator('.ash-menu-keybinding')).toHaveText(['P', 'E', 'A', deleteLabel]);
+			await page.keyboard.press('m');
 			await expect(menu).toBeFocused();
 			await page.keyboard.press('e');
 			await expect(memoryButton).toBeVisible();
@@ -1036,7 +1085,7 @@ suite('Projects toolbar', () => {
 			await expect(card).toBeFocused();
 			await card.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
-				chinese ? /按 R 重命名，按 E 编辑/ : /R to rename, E to edit/,
+				chinese ? /按 E 编辑项目名称/ : /E to edit the project name/,
 			);
 			await page.keyboard.press('Escape');
 			await expect(card).toBeFocused();
@@ -1046,9 +1095,19 @@ suite('Projects toolbar', () => {
 			await expect(more).toHaveAttribute('aria-expanded', 'true');
 			await expect(more).toHaveCSS('opacity', '1');
 			await expect(menu).toHaveCSS('min-width', '128px');
-			await expect(pin).toHaveCount(0);
-			await page.keyboard.press('Escape');
+			await expect(pin).toBeFocused();
+			await expect(unpin).toHaveCount(0);
+			await pin.press('p');
+			await expect(menu).toBeHidden();
 			await expect(more).toBeFocused();
+			await expect(buttons.last()).toHaveAttribute('aria-pressed', 'true');
+			await more.press('Enter');
+			await expect(unpin).toBeFocused();
+			await expect(pin).toHaveCount(0);
+			await unpin.press('p');
+			await expect(menu).toBeHidden();
+			await expect(more).toBeFocused();
+			await expect(buttons.last()).toHaveAttribute('aria-pressed', 'false');
 			await page.keyboard.press('ArrowRight');
 			await expect(buttons.last()).toBeFocused();
 			await page.keyboard.press('Enter');
@@ -1070,6 +1129,7 @@ suite('Projects toolbar', () => {
 			await settings.press('Enter');
 			const dialog = page.getByRole('dialog', { name: chinese ? '编辑' : 'Edit', exact: true });
 			await expect(dialog.getByRole('button', { name: memoryLabel, exact: true })).toBeVisible();
+			await expect(dialog.getByRole('textbox', { name: chinese ? '你正在做什么？' : 'What are you working on?', exact: true })).toHaveValue('Search project fixture');
 			await page.keyboard.press('Escape');
 			await expect(dialog).toHaveCount(0);
 			await expect(more).toBeFocused();
@@ -1108,7 +1168,7 @@ suite('Projects toolbar', () => {
 			const field = toolbar.locator('.ash-toolbar-search-field');
 			await expect(field).toBeVisible();
 			await expect(search).toHaveCSS('outline-style', 'none');
-			await expect(field).not.toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+			await expect(field).toHaveCSS('outline-width', '1px');
 			if (chinese) await toolbar.screenshot({ path: browser.info.outputPath('project-search.png'), animations: 'disabled' });
 			await search.fill('nothing-matches');
 			await expect(row).toHaveCount(0);

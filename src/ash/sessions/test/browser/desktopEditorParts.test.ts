@@ -109,6 +109,11 @@ suite('Desktop tool EditorParts', () => {
 			}
 			assert.equal(area.isToolVisible('files'), false);
 		}
+		const tool = area.domNode.querySelector('.ash-tool-editor-workspace')!;
+		const parent = tool.parentElement;
+		assert.ok(parent);
+		await editor.applyWorkingSet(editor.saveWorkingSet('idle'), { preserveFocus: true });
+		assert.ok(tool.parentElement === parent);
 		editor.showEmptyGroup();
 		assert.equal(area.isToolVisible('files'), true);
 		assert.ok(editor.activeGroup === files);

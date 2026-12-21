@@ -6,6 +6,7 @@ import { IInstantiationService } from '../../../platform/instantiation/common/in
 import { EditorPart as WorkbenchEditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
 import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { Emitter } from '../../../base/common/event.js';
+import { structuralEquals } from '../../../base/common/equals.js';
 import type { IEditorPane, IResourceEditorInput } from '../../../workbench/common/editor.js';
 import type { EditorGroupView } from '../../../workbench/browser/parts/editor/editorGroupView.js';
 import type { IEditorGroup } from '../../../workbench/services/editor/common/editorGroupsService.js';
@@ -371,7 +372,7 @@ export class EditorArea extends Part {
 		}
 		this.applyVisibility();
 		this.layout(this.dimension);
-		if (changed || restoring) this.notifyConstraintsChanged();
+		if (changed || (restoring && this.hasContent)) this.notifyConstraintsChanged();
 	}
 
 	/** Repair an automatic pair without changing a recorded manual split. */
@@ -645,6 +646,8 @@ export class EditorArea extends Part {
 		}
 		this.manuallyArranged = manuallyArranged ?? false;
 		this.restoringPlacement = manuallyArranged === undefined ? 'legacy' : 'saved';
+		// Empty Chat and Code working sets often share the exact same hidden tool grid.
+		if (!this.hasContent && !this.compact && structuralEquals(layout, this.saveLayout())) return;
 		this.compactLayout = this.compact ? layout : undefined;
 		this.replaceGrid(layout);
 		if (!this.compact) this.layout(this.dimension);

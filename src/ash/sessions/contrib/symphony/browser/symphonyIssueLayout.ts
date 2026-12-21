@@ -3,6 +3,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { SymphonyConversation, SymphonyDisplayOptions, SymphonyGrouping, SymphonyOrdering, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
+import { symphonyIcon } from './symphonyDisplay.js';
 import { issueColumn, type SymphonyProject } from './symphonyService.js';
 
 export interface SymphonyIssueView {
@@ -32,8 +33,8 @@ const stages = [
 ] as const;
 const collator = safeIntl.Collator(getNLSLanguage(), { numeric: true, sensitivity: 'base' });
 
-export function workflowLabel(workflow: SymphonyWorkflow): string {
-	return workflow.planFirst ? localize('symphony.development', 'Feature development') : localize('symphony.maintenance', 'Project maintenance');
+export function workflowLabel(workflow: SymphonyWorkflow, item?: SymphonyConversation): string {
+	return (item?.planFirst ?? workflow.planFirst) ? localize('symphony.development', 'Feature development') : localize('symphony.maintenance', 'Project maintenance');
 }
 
 export function sourceLabel(item: SymphonyConversation, workflow: SymphonyWorkflow | undefined): string {
@@ -42,7 +43,7 @@ export function sourceLabel(item: SymphonyConversation, workflow: SymphonyWorkfl
 }
 
 function matchesIssue(item: SymphonyConversation, workflow: SymphonyWorkflow | undefined, filter: string): boolean {
-	return !filter || [item.title, item.identifier, item.issueState, sourceLabel(item, workflow), workflow && workflowLabel(workflow),
+	return !filter || [item.title, item.identifier, item.issueState, sourceLabel(item, workflow), workflow && workflowLabel(workflow, item),
 	workflow?.repository, item.creator, item.milestone, ...(item.assignees ?? []), ...item.labels].some(value => value?.toLocaleLowerCase().includes(filter));
 }
 
@@ -101,8 +102,11 @@ function groupsFor(grouping: SymphonyGrouping, item: SymphonyConversation, proje
 		case 'none': return [{ id: '', label: localize('symphony.display.issues', 'Issues') }];
 		case 'status': return [stages.find(stage => stage.id === issueColumn(item))!];
 		case 'priority': return [priorityGroup(item.priority)];
-		case 'project': return [{ id: project.id, label: project.projectRecord.name, icon: Lxicon.projects }];
-		case 'workflow': return [{ id: item.workflowId, label: workflow ? workflowLabel(workflow) : item.workflowId, icon: Lxicon.layers }];
+		case 'project': return [{ id: project.id, label: project.projectRecord.name, icon: symphonyIcon }];
+		case 'workflow': {
+			const id = item.planFirst && !workflow?.planFirst ? item.workflowId + ':development' : item.workflowId;
+			return [{ id, label: workflow ? workflowLabel(workflow, item) : item.workflowId, icon: Lxicon.layers }];
+		}
 		case 'assignee': return item.assignees?.length ? [...new Set(item.assignees)].map(name => ({ id: name, label: name, icon: Lxicon.account }))
 			: [{ id: '', label: localize('symphony.display.unassigned', 'No assignee') }];
 		case 'label': return item.labels.length ? [...new Set(item.labels)].map(label => ({ id: label, label, icon: Lxicon.tag }))

@@ -4,21 +4,32 @@ import { AnchorAlignment } from '../../../../base/browser/ui/contextview/context
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
+import { cancelOnDispose } from '../../../../base/common/cancellation.js';
 import { equals } from '../../../../base/common/arrays.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IGitHubService } from '../../../../platform/github/common/githubService.js';
-import type { SymphonyAutomation, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
-import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import type { SymphonyAutomation, SymphonyConversation, SymphonyIssueEditor, SymphonyIssueTarget, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
+import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { createProjectFormDialog } from '../../projects/browser/projectFormDialog.js';
+import { maxProjectNameLength } from '../../projects/browser/projectName.js';
+import { symphonyIcon } from './symphonyDisplay.js';
+import { SymphonyProjectAssignment } from './symphonyProjectAssignment.js';
+import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { issueTextChanges } from './symphonyIssueActions.js';
 import { SymphonyLabelPicker } from './symphonyLabelPicker.js';
-import { githubRepository, ISymphonyService, type SymphonyRepositorySource } from './symphonyService.js';
+import { githubRepositories, githubRepository, ISymphonyService, type SymphonyRepositorySource } from './symphonyService.js';
 
 interface FormEffects {
 	browse(action: () => Promise<void>): Promise<void>;
@@ -33,60 +44,48 @@ export class SymphonyDialogs extends Disposable {
 		@IFileDialogService private readonly files: IFileDialogService,
 		@IGitHubService private readonly github: IGitHubService,
 		@ITeamsManagementService private readonly teams: ITeamsManagementService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IHostService private readonly hostService: IHostService,
 	) { super(); }
 
-	public newProject(host: HTMLElement, create: (id: string, details: SymphonyProjectDetails) => Promise<boolean>): Promise<boolean> {
-		const label = localize('symphony.newProject', 'New project');
-		const id = generateUuid();
-		return this.projectForm(host, label, undefined, label, details => create(id, details));
+	public newProject(host: HTMLElement): Promise<boolean> {
+		return this.projectForm(host, localize('symphony.newProject', 'New project'));
 	}
 
 	public editProject(host: HTMLElement, project: SymphonyProjectRecord, firstField: 'name' | 'team' = 'name'): Promise<boolean> {
-		return this.projectForm(host, localize('symphony.editProjectTitle', 'Edit project'), project,
-			localize('symphony.saveProject', 'Save changes'), details => this.symphony.editProject(project, details), firstField);
+		return this.projectForm(host, localize('symphony.editProjectTitle', 'Edit project'), project, firstField);
 	}
 
-	private projectForm(host: HTMLElement, title: string, initial: SymphonyProjectRecord | undefined, submitLabel: string, submit: (details: SymphonyProjectDetails) => Promise<boolean>, firstField: 'name' | 'team' = 'name'): Promise<boolean> {
+	private projectForm(host: HTMLElement, title: string, initial?: SymphonyProjectRecord, firstField: 'name' | 'team' = 'name'): Promise<boolean> {
+		const id = initial?.id ?? generateUuid();
 		return this.show(host, title, (form, resources, effects) => {
 			const document = form.ownerDocument;
 			form.classList.add('ash-symphony-project-form');
-			const name = resources.add(new InputBox(this.field(form, localize('symphony.projectName', 'Project name')), {
-				inputBoxStyles: defaultInputBoxStyles, presentation: 'form',
-			}));
-			name.value = initial?.name ?? '';
-			name.inputElement.maxLength = 200;
+			resources.add(this.contextKeys.createScoped(form)).createKey('sessionsSymphonyFocused', true);
+			const nameLabel = h(document, 'label', {}, localize('symphony.projectName', 'Project name'));
+			const name = h(document, 'input', {
+				properties: {
+					type: 'text', maxLength: maxProjectNameLength, value: initial?.name ?? '',
+					placeholder: localize('projects.namePlaceholder', 'Name your project'),
+				},
+			});
+			name.id = generateUuid();
+			nameLabel.htmlFor = name.id;
+			const leadingIcon = h(document, 'span');
+			appendIcon(symphonyIcon, leadingIcon);
+			const nameField = h(document, 'div', { className: 'ash-project-name ash-sessions-text-field' }, leadingIcon, name);
+			form.append(h(document, 'div', { className: 'ash-symphony-field ash-projects-form' }, nameLabel, nameField));
+			const assignmentField = h(document, 'div', { className: 'ash-symphony-assignment' });
+			const assignment = !initial ? resources.add(this.instantiation.createInstance(SymphonyProjectAssignment, assignmentField)) : undefined;
+			if (assignment) form.append(assignmentField);
 			const description = resources.add(new InputBox<true>(this.field(form, localize('symphony.projectDescription', 'Project description')), {
 				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, presentation: 'form',
 			}));
 			description.inputElement.classList.add('ash-symphony-project-description-input');
 			description.value = initial?.description ?? '';
 
-			const teamLabel = localize('symphony.issueTeam', 'Issue team');
-			const teamField = h(document, 'div', { className: 'ash-symphony-field' }, h(document, 'span', {}, teamLabel));
-			if (firstField === 'team') form.prepend(teamField);
-			else form.append(teamField);
-			const initialTeam = initial?.issueTeamId ?? '';
-			const options = () => {
-				const teams = this.teams.teams.get().filter(team => team.status === 'active' && team.teamId !== initial?.defaultTeamId)
-					.map(team => ({ value: team.teamId, label: team.name }));
-				if (initialTeam && !teams.some(team => team.value === initialTeam)) {
-					teams.push({ value: initialTeam, label: localize('symphony.teamUnavailable', 'Unavailable team') });
-				}
-				const label = initial?.defaultTeamId ? localize('symphony.projectBots', 'Project Bots') : localize('symphony.followSettings', 'Use Symphony settings');
-				return [{ value: '', label }, ...teams];
-			};
-			const team = resources.add(new SelectBox(teamField, {
-				ariaLabel: teamLabel, presentation: 'field', options: options(),
-			}, defaultSelectBoxStyles));
-			team.value = initialTeam;
-			resources.add(team.onDidSelect(() => effects.changed()));
-			void this.teams.refresh().then(() => {
-				if (!resources.isDisposed) team.setOptions(options());
-			}, () => {
-				if (!resources.isDisposed) teamField.append(h(document, 'span', { attributes: { role: 'status' } }, localize('symphony.teamsUnavailable', 'Could not refresh teams.')));
-			});
-
+			const team = initial && this.editTeam(form, resources, initial, firstField, effects.changed);
 			const initialRepositoryUrls = initial?.repositoryUrls ?? [];
 			const repositories = this.repositoryFields(form, resources, initialRepositoryUrls, effects.changed);
 
@@ -133,25 +132,72 @@ export class SymphonyDialogs extends Disposable {
 				}
 			}
 			renderFolders();
+			const pinByDefault = !this.symphony.state.get().projects.length;
+			const pin = !initial ? resources.add(new Checkbox(form, {
+				...defaultCheckboxStyles, label: localize('symphony.pinToSidebar', 'Pin to sidebar'), checked: pinByDefault,
+			})) : undefined;
 			const details = (): SymphonyProjectDetails => ({
 				name: name.value.trim(), description: description.value.trim(), sourceFolders: [...folders.values()],
-				repositoryUrls: repositories.urls(), issueTeamId: team.value || undefined,
+				repositoryUrls: repositories.urls(), issueTeamId: team?.value || assignment?.teamId,
 			});
 			const changedDetails = () => name.value !== (initial?.name ?? '') || description.value !== (initial?.description ?? '')
-				|| team.value !== initialTeam || !equals(repositories.urls(), initialRepositoryUrls)
+				|| !!assignment?.dirty || (!!pin && pin.checked !== pinByDefault)
+				|| (team?.value || undefined) !== initial?.issueTeamId || !equals(repositories.urls(), initialRepositoryUrls)
 				|| !equals([...folders.values()], initial?.sourceFolders ?? [], (left, right) => extUriBiasedIgnorePathCase.isEqual(left, right));
 
 			return {
 				valid: () => !!name.value.trim() && changedDetails(), dirty: changedDetails,
-				primary: { label: submitLabel, run: () => submit(details()) },
+				primary: {
+					label: initial ? localize('symphony.saveProject', 'Save changes') : title,
+					run: async () => {
+						if (initial) return this.symphony.editProject(initial, details());
+						const project = await this.symphony.createProject(id, details());
+						if (!project) return false;
+						if (pin?.checked) this.symphony.setProjectPinned('project:' + project.id, true);
+						await assignment?.addBots(project.id);
+						return true;
+					},
+				},
 				onBusyChange: (busy, browsing) => {
-					name.enabled = description.enabled = team.enabled = !busy;
+					name.disabled = assignmentField.inert = busy;
+					description.enabled = !busy;
+					if (team) team.enabled = !busy;
+					if (pin) pin.enabled = !busy;
 					repositories.setEnabled(!busy);
 					browse.enabled = !busy || browsing;
 					for (const [, button] of removeButtons) button.enabled = !busy;
 				},
 			};
-		}, { modal: false, closeOnBackdropClick: true });
+		}, createProjectFormDialog);
+	}
+
+	private editTeam(form: HTMLFormElement, resources: DisposableStore, initial: SymphonyProjectRecord, firstField: 'name' | 'team', changed: () => void) {
+		const document = form.ownerDocument;
+		const teamLabel = localize('symphony.issueTeam', 'Issue team');
+		const teamField = h(document, 'div', { className: 'ash-symphony-field' }, h(document, 'span', {}, teamLabel));
+		if (firstField === 'team') form.prepend(teamField);
+		else form.append(teamField);
+		const initialTeam = initial.issueTeamId ?? '';
+		const options = () => {
+			const teams = this.teams.teams.get().filter(team => team.status === 'active' && team.teamId !== initial.defaultTeamId)
+				.map(team => ({ value: team.teamId, label: team.name }));
+			if (initialTeam && !teams.some(team => team.value === initialTeam)) {
+				teams.push({ value: initialTeam, label: localize('symphony.teamUnavailable', 'Unavailable team') });
+			}
+			const label = initial.defaultTeamId ? localize('symphony.projectBots', 'Project Bots') : localize('symphony.followSettings', 'Use Symphony settings');
+			return [{ value: '', label }, ...teams];
+		};
+		const team = resources.add(new SelectBox(teamField, {
+			ariaLabel: teamLabel, presentation: 'field', options: options(),
+		}, defaultSelectBoxStyles));
+		team.value = initialTeam;
+		resources.add(team.onDidSelect(changed));
+		void this.teams.refresh().then(() => {
+			if (!resources.isDisposed) team.setOptions(options());
+		}, () => {
+			if (!resources.isDisposed) teamField.append(h(document, 'span', { attributes: { role: 'status' } }, localize('symphony.teamsUnavailable', 'Could not refresh teams.')));
+		});
+		return team;
 	}
 
 	private projectFormGroup(form: HTMLFormElement, title: string) {
@@ -372,6 +418,190 @@ export class SymphonyDialogs extends Disposable {
 		});
 	}
 
+	public publishIssues(host: HTMLElement, project: SymphonyProjectRecord, issues: readonly SymphonyConversation[]): Promise<boolean> {
+		const repositories = githubRepositories(project);
+		if (!repositories.length || !issues.length) return Promise.resolve(false);
+		const title = localize('symphony.publishToGitHub', 'Publish to GitHub');
+		return this.show(host, title, (form, resources, effects) => {
+			const document = form.ownerDocument;
+			const name = localize('symphony.githubRepository', 'GitHub repository');
+			const field = h(document, 'div', { className: 'ash-symphony-field' }, h(document, 'span', {}, name));
+			form.append(field, h(document, 'p', { className: 'ash-symphony-muted' },
+				localize('symphony.publishLocalNotice', 'Only titles and descriptions will be published. Conversations and execution history stay local.')));
+			const destination = resources.add(new SelectBox(field, {
+				ariaLabel: name, presentation: 'field', selectedValue: repositories.length === 1 ? repositories[0] : '',
+				options: [
+					...(repositories.length > 1 ? [{ value: '', label: localize('symphony.chooseRepository', 'Choose a repository') }] : []),
+					...repositories.map(repo => ({ value: repo, label: repo })),
+				],
+			}, defaultSelectBoxStyles));
+			resources.add(destination.onDidSelect(effects.changed));
+			const multiple = issues.length > 1;
+			const all = multiple ? resources.add(new Checkbox(form, {
+				...defaultCheckboxStyles, label: localize('symphony.selectAllLocal', 'Select all local issues'),
+			})) : undefined;
+			const list = h(document, 'div', { className: 'ash-symphony-publish-list' });
+			const summary = h(document, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } });
+			form.append(list, summary);
+			const rows = new Map(issues.map(issue => {
+				const row = h(document, 'div', { className: 'ash-symphony-field' });
+				const label = issue.identifier + ' · ' + issue.title;
+				const check = multiple ? resources.add(new Checkbox(row, { ...defaultCheckboxStyles, label })) : undefined;
+				if (!check) row.append(h(document, 'span', {}, label));
+				const message = h(document, 'p', { className: 'ash-symphony-error', attributes: { role: 'status' } });
+				row.append(message);
+				list.append(row);
+				const entry = { check, message, published: false };
+				return [issue.id, entry] as const;
+			}));
+			const selected = () => [...rows].filter(([, row]) => !row.published && (row.check?.checked ?? true)).map(([id]) => id);
+			// Apply the selection before the form's bubbling input handler recalculates the count.
+			if (all) resources.add(addDisposableListener(all.input, 'input', () => {
+				for (const row of rows.values()) if (row.check && !row.published) row.check.checked = all.checked;
+			}));
+			return {
+				valid: () => !!destination.value && selected().length > 0,
+				dirty: () => false,
+				onBusyChange: busy => {
+					destination.enabled = !busy;
+					for (const row of rows.values()) if (row.check) row.check.enabled = !busy && !row.published;
+					if (all) {
+						const count = selected().length;
+						const remaining = [...rows.values()].filter(row => !row.published).length;
+						all.enabled = !busy && remaining > 0;
+						all.checked = remaining > 0 && count === remaining;
+						all.input.indeterminate = count > 0 && count < remaining;
+						if (!busy) {
+							const failed = [...rows.values()].filter(row => !row.published && row.message.textContent).length;
+							summary.textContent = failed
+								? localize('symphony.publishPartial', '{0} published, {1} failed, {2} selected', rows.size - remaining, failed, count)
+								: localize('symphony.publishSelection', '{0} selected', count);
+						}
+					} else summary.hidden = true;
+				},
+				primary: {
+					label: title,
+					run: async () => {
+						const ids = selected();
+						let completed = 0;
+						const progress = () => { summary.textContent = localize('symphony.publishProgress', 'Processed {0} of {1}', completed, ids.length); };
+						progress();
+						return this.symphony.publish(project.id, destination.value!, ids, result => {
+							const row = rows.get(result.id)!;
+							if ('error' in result) {
+								row.message.textContent = result.error;
+							} else {
+								row.published = true;
+								if (row.check) row.check.checked = false;
+								row.message.className = 'ash-symphony-muted';
+								row.message.textContent = result.identifier;
+							}
+							completed++;
+							progress();
+						});
+					},
+				},
+			};
+		});
+	}
+
+	public editIssue(host: HTMLElement, identifier: string, target: SymphonyIssueTarget, editor: SymphonyIssueEditor): Promise<boolean> {
+		return this.show(host, localize('symphony.editIssue', 'Edit {0}', identifier), (form, resources) => {
+			const title = resources.add(new InputBox(this.field(form, localize('symphony.issueTitle', 'Issue title')), {
+				inputBoxStyles: defaultInputBoxStyles, presentation: 'field',
+			}));
+			const body = resources.add(new InputBox<true>(this.field(form, localize('symphony.issueDescription', 'Issue description')), {
+				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, presentation: 'field',
+			}));
+			title.value = editor.title;
+			body.value = editor.body;
+			const changes = () => issueTextChanges(editor, title.value, body.value);
+			const dirty = () => Object.keys(changes()).length > 0;
+			return {
+				valid: () => !!title.value.trim() && dirty(), dirty,
+				primary: {
+					label: localize('symphony.saveOnGitHub', 'Save to GitHub'),
+					run: () => this.symphony.updateIssue(target, editor.revision, changes()),
+				},
+				onBusyChange: busy => { title.enabled = body.enabled = !busy; },
+			};
+		});
+	}
+
+	public editIssueList(host: HTMLElement, identifier: string, target: SymphonyIssueTarget, editor: SymphonyIssueEditor, field: 'labels' | 'assignees'): Promise<boolean> {
+		const labels = field === 'labels';
+		const title = labels ? localize('symphony.issueLabels', 'Labels for {0}', identifier) : localize('symphony.issueAssignees', 'Assignees for {0}', identifier);
+		return this.show(host, title, (form, resources, effects) => {
+			const document = form.ownerDocument;
+			const initial = editor[field];
+			const selected = new Set(initial);
+			const limit = labels ? 100 : 10;
+			const token = cancelOnDispose(resources);
+			const group = h(document, 'div', { className: 'ash-symphony-field ash-symphony-label-picker' });
+			const searchLabel = labels ? localize('symphony.searchLabels', 'Search labels') : localize('symphony.searchAssignees', 'Search assignees');
+			const search = resources.add(new SessionsSearchBox(group, searchLabel, { variant: 'embedded' }));
+			const summary = h(document, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } }, localize('symphony.loadingOptions', 'Loading from GitHub…'));
+			const list = h(document, 'div', { className: 'ash-symphony-label-list' });
+			const rows = resources.add(new DisposableStore());
+			group.append(summary, list);
+			form.append(group);
+			let catalog: readonly string[] | undefined;
+			const render = () => {
+				if (!catalog) return;
+				rows.clear();
+				list.replaceChildren();
+				const query = search.value.trim().toLocaleLowerCase();
+				const matches = catalog.filter(name => name.toLocaleLowerCase().includes(query));
+				// An exact name must stay reachable even when over 100 options contain it.
+				const exact = matches.findIndex(name => name.toLocaleLowerCase() === query);
+				if (exact > 0) matches.unshift(...matches.splice(exact, 1));
+				const boxes = new Map<string, Checkbox>();
+				const update = () => {
+					summary.textContent = localize('symphony.selectedNames', '{0} selected, up to {1}', selected.size, limit);
+					for (const [name, box] of boxes) box.enabled = selected.has(name) || selected.size < limit;
+					effects.changed();
+				};
+				for (const name of matches.slice(0, 100)) {
+					boxes.set(name, rows.add(new Checkbox(list, {
+						...defaultCheckboxStyles, label: name, checked: selected.has(name),
+						onChange: checked => {
+							if (checked) selected.add(name);
+							else selected.delete(name);
+							update();
+						},
+					})));
+				}
+				if (matches.length > 100) list.append(localize('symphony.refineSearch', 'Search to narrow the results.'));
+				if (!matches.length) list.append(localize('symphony.noOptions', 'No matches.'));
+				update();
+			};
+			resources.add(search.onDidChange(render));
+			resources.add(addDisposableListener(search.inputElement, 'keydown', event => {
+				if (event.key === 'Enter') event.preventDefault();
+			}));
+			const options = labels
+				? this.github.listLabels(target.repository, token).then(items => items.map(item => item.name))
+				: this.github.listAssignees(target.repository, token);
+			void options.then(items => {
+				if (resources.isDisposed) return;
+				// Keep assigned values even when the catalog no longer offers them.
+				catalog = [...new Set([...initial, ...items])];
+				render();
+			}, () => {
+				if (!resources.isDisposed) summary.textContent = localize('symphony.optionsFailed', 'Could not load options. Check GitHub access and try again.');
+			});
+			const dirty = () => selected.size !== initial.length || initial.some(name => !selected.has(name));
+			return {
+				valid: () => !!catalog && selected.size <= limit && dirty(), dirty,
+				primary: {
+					label: localize('symphony.saveOnGitHub', 'Save to GitHub'),
+					run: () => this.symphony.updateIssue(target, editor.revision, labels ? { labels: [...selected] } : { assignees: [...selected] }),
+				},
+				onBusyChange: busy => { group.inert = busy; },
+			};
+		});
+	}
+
 	public newIssue(host: HTMLElement, project: SymphonyProjectRecord, fallback: string): Promise<boolean> {
 		return this.show(host, localize('symphony.newIssue', 'New issue'), (form, resources, effects) => {
 			const title = resources.add(new InputBox(this.field(form, localize('symphony.issueTitle', 'Issue title')), {
@@ -381,6 +611,29 @@ export class SymphonyDialogs extends Disposable {
 				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, presentation: 'field',
 			}));
 			const document = form.ownerDocument;
+			const repositories = githubRepositories(project);
+			const initialDestination = repositories.length === 1 ? repositories[0] : repositories.length ? '' : 'local';
+			let destination: SelectBox | undefined;
+			if (repositories.length) {
+				const name = localize('symphony.issueDestination', 'Issue destination');
+				const row = h(document, 'div', { className: 'ash-symphony-field' }, h(document, 'span', {}, name));
+				const note = h(document, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } });
+				form.append(row, note);
+				destination = resources.add(new SelectBox(row, {
+					ariaLabel: name, presentation: 'field', selectedValue: initialDestination,
+					options: [
+						...(repositories.length > 1 ? [{ value: '', label: localize('symphony.chooseDestination', 'Choose a destination') }] : []),
+						...repositories.map(repo => ({ value: repo, label: 'GitHub · ' + repo })),
+						{ value: 'local', label: localize('symphony.localOnly', 'Local only') },
+					],
+				}, defaultSelectBoxStyles));
+				const updateDestination = () => {
+					note.hidden = !destination?.value || destination.value === 'local';
+					note.textContent = note.hidden ? '' : localize('symphony.publishNotice', 'Both actions publish the title and description to {0} immediately.', destination?.value);
+				};
+				updateDestination();
+				resources.add(destination.onDidSelect(() => { updateDestination(); effects.changed(); }));
+			}
 			const label = localize('symphony.workflow', 'Workflow');
 			const field = h(document, 'div', { className: 'ash-symphony-field' }, h(document, 'span', {}, label));
 			const hint = h(document, 'p', { className: 'ash-symphony-muted', attributes: { role: 'status' } });
@@ -395,9 +648,6 @@ export class SymphonyDialogs extends Disposable {
 			}, defaultSelectBoxStyles));
 			const folder = this.executionFolder(form, resources, effects, project, fallback);
 			const initial = folder.value();
-			const target = (): SymphonyTaskTarget => ({
-				directory: folder.value(), template: workflow.value === 'development' ? 'development' : 'maintenance',
-			});
 			const updateWorkflow = () => {
 				hint.textContent = workflow.value === 'development'
 					? localize('symphony.planFirst', 'The agent proposes tasks and acceptance criteria. Implementation waits for plan approval.')
@@ -419,13 +669,27 @@ export class SymphonyDialogs extends Disposable {
 					if (!resources.isDisposed) assignment.textContent = localize('symphony.teamUnavailable', 'Unavailable team');
 				});
 			}
-			const submit = (mode: SymphonySubmitMode) => this.symphony.submit(target(), title.value.trim(), instructions.value, mode, project.id);
+			let previous: { draft: string; commandId: string; } | undefined;
+			const submit = (mode: SymphonySubmitMode) => {
+				const repository = destination?.value === 'local' ? undefined : destination?.value;
+				const target: SymphonyTaskTarget = {
+					directory: folder.value(), template: workflow.value === 'development' ? 'development' : 'maintenance', repository,
+				};
+				const draft = JSON.stringify([target, title.value.trim(), instructions.value, mode]);
+				if (previous?.draft !== draft) previous = { draft, commandId: generateUuid() };
+				return this.symphony.submit({ ...target, commandId: previous.commandId }, title.value.trim(), instructions.value, mode, project.id);
+			};
 			return {
-				valid: () => !!title.value.trim() && !!folder.value(),
-				dirty: () => !!title.value || !!instructions.value || workflow.value !== initialWorkflow || folder.value() !== initial,
+				valid: () => !!title.value.trim() && !!folder.value() && (!destination || !!destination.value),
+				dirty: () => !!title.value || !!instructions.value || workflow.value !== initialWorkflow || folder.value() !== initial
+					|| (!!destination && destination.value !== initialDestination),
 				primary: { label: localize('symphony.addToBacklog', 'Add to backlog'), run: () => submit('backlog') },
 				secondary: { label: localize('symphony.createAndDispatch', 'Create and dispatch'), run: () => submit('queue') },
-				onBusyChange: busy => { workflow.enabled = title.enabled = instructions.enabled = !busy; folder.setBusy?.(busy); },
+				onBusyChange: busy => {
+					if (destination) destination.enabled = !busy;
+					workflow.enabled = title.enabled = instructions.enabled = !busy;
+					folder.setBusy?.(busy);
+				},
 			};
 		});
 	}
@@ -443,7 +707,7 @@ export class SymphonyDialogs extends Disposable {
 		primary: { label: string; run(): Promise<boolean>; };
 		secondary?: { label: string; run(): Promise<boolean>; };
 		onBusyChange?(busy: boolean, browsing: boolean): void;
-	}, options?: { modal: false; closeOnBackdropClick: true; }): Promise<boolean> {
+	}, createDialog = createWorkbenchFormDialog): Promise<boolean> {
 		if (this.isDisposed || this.active.value || this.symphony.state.get().loading) return false;
 		const resources = new DisposableStore();
 		this.active.value = resources;
@@ -459,9 +723,8 @@ export class SymphonyDialogs extends Disposable {
 		});
 		form.append(error);
 		const secondary = content.secondary;
-		const dialog = resources.add(createWorkbenchFormDialog(host, title, form, {
+		const dialog = resources.add(createDialog(host, title, form, {
 			extraClasses: ['ash-symphony-dialog'],
-			...options,
 			primaryButton: content.primary.label,
 			secondaryButton: secondary && { label: secondary.label, run: () => void perform(secondary.run) },
 			shouldConfirmDiscard: () => !saved && content.dirty(),

@@ -1070,6 +1070,12 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		}
 		this.contentVisible = visible;
 		this.contentDomNode.hidden = !visible;
+		// Empty groups can outlive their workspace. Only subscribe their launcher
+		// to menu changes while the group can actually display it.
+		if (this.createEmptyState && !this.ordinaryContent && !this.entries.length) {
+			this.renderContent();
+			this.updateTabIndex();
+		}
 		this.activeEntry?.paneInstance.setVisible(visible ? true : false);
 	}
 
@@ -1119,7 +1125,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 
 	private renderContent(): void {
 		const children: Element[] = [];
-		if (this.createEmptyState && this.titleActions && !this.ordinaryContent && this.entries.length === 0) {
+		if (this.contentVisible && this.createEmptyState && this.titleActions && !this.ordinaryContent && this.entries.length === 0) {
 			this.emptyState.value ??= this.createEmptyState({
 				document: this.domNode.ownerDocument,
 				groupId: this.id,
@@ -1149,10 +1155,14 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		}
 	}
 
-	private renderChrome(): void {
-		this.scopedContextKeyService?.setContext(ActiveEditorGroupLockedContext.key, this.isLocked);
+	private updateTabIndex(): void {
 		if (this.activeInput || this.emptyState.value) { this.domNode.removeAttribute('tabindex'); }
 		else { this.domNode.tabIndex = 0; }
+	}
+
+	private renderChrome(): void {
+		this.scopedContextKeyService?.setContext(ActiveEditorGroupLockedContext.key, this.isLocked);
+		this.updateTabIndex();
 		let label = localize('workbench.editorGroup.label', 'Editor group');
 		if (!this.activeInput) { label = localize('workbench.editorGroup.emptyLabel', 'Empty editor group'); }
 		else if (this.isLocked) { label = localize('workbench.editorGroup.lockedLabel', 'Editor group, locked'); }

@@ -785,7 +785,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 						this.visibility.set(conversationKey, visibility);
 					}
 				}
-				this.activeEntry.set({ ...entry, conversation: { id: conversationKey, draftId: draftKey, thread: context?.thread }, chatActivityContext, sessionActivityContext: sessionActivityContext || undefined, agentWindowMode: mode }, undefined);
+				// Publish the mode, page and activity keys together so menus only refresh once.
+				this.contextKeys.bufferChangeEvents(() => {
+					this.activeEntry.set({ ...entry, conversation: { id: conversationKey, draftId: draftKey, thread: context?.thread }, chatActivityContext, sessionActivityContext: sessionActivityContext || undefined, agentWindowMode: mode }, undefined);
+				});
 				const productEditor = entry.content === 'editor';
 				const documents = entry.content === 'documents';
 				const chatConversation = this.chatConversation.get();

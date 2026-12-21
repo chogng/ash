@@ -110,8 +110,7 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 		this.menu = menu;
 		this.context = options.actionContext;
 		this._register(menu.onDidChange((event) => {
-			this.update(event);
-			this.changeMenuItemsEmitter.fire(this);
+			if (this.update(event)) this.changeMenuItemsEmitter.fire(this);
 		}));
 		this._register(actionViewItems.onDidChange(changedMenu => {
 			if (changedMenu !== menuId) return;
@@ -139,7 +138,7 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 		throw new Error('MenuWorkbenchToolBar actions are owned by its MenuId');
 	}
 
-	private update(event?: IMenuChangeEvent): void {
+	private update(event?: IMenuChangeEvent): boolean {
 		const groups = this.menu.getActions(this.menuOptions);
 		const { primary, secondary } = getActionBarActions(
 			groups,
@@ -149,12 +148,15 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 		);
 		const actions = [...this.leadingActions, ...primary];
 		const empty = actions.length === 0 && secondary.length === 0 && this.menuTrailingActions.length === 0;
-		this.element.hidden = empty;
+		// Scoped menus can depend on a changed key while all their actions remain hidden.
+		if (empty && this.element.hidden && this.element.classList.contains('empty')) return false;
+		if (this.element.hidden !== empty) this.element.hidden = empty;
 		this.element.classList.toggle('empty', empty);
 		if (event?.isStructuralChange === false) {
 			super.updateActions(actions, secondary, this.menuTrailingActions);
-			return;
+		} else {
+			super.setActions(actions, secondary, this.menuTrailingActions);
 		}
-		super.setActions(actions, secondary, this.menuTrailingActions);
+		return true;
 	}
 }

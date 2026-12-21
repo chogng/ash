@@ -1,11 +1,19 @@
 use super::RpcError;
 use super::decode;
+use super::github_processor::github_error;
 use super::result;
+use super::symphony_tracker::tracked_issue;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
+use ash_app_server_protocol::protocol::issues::IssueRepository;
+use ash_app_server_protocol::protocol::issues::IssueState;
 use ash_app_server_protocol::protocol::symphony::SymphonyControlParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyEnableParams;
+use ash_app_server_protocol::protocol::symphony::SymphonyIssueEditor;
+use ash_app_server_protocol::protocol::symphony::SymphonyIssueReadParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyIssueSettingsUpdateParams;
+use ash_app_server_protocol::protocol::symphony::SymphonyIssueUpdateParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyMessagesParams;
+use ash_app_server_protocol::protocol::symphony::SymphonyPublishParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyPullParams;
 use ash_app_server_protocol::protocol::symphony::SymphonySubmitParams;
 use ash_protocol::SymphonyBoardStage;
@@ -16,6 +24,7 @@ use ash_protocol::SymphonyMessageRole;
 use ash_protocol::SymphonyMessages;
 use ash_protocol::SymphonySnapshot;
 use ash_protocol::ThreadItem;
+use ash_symphony::GitHubSubmission;
 use core_api::AgentRuntime;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -23,7 +32,9 @@ use std::path::Path;
 
 /// Coordinates the existing owners needed by the symphony adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
-pub(super) trait SymphonyRequestProcessorContext: Send + Sync {
+pub(super) trait SymphonyRequestProcessorContext:
+    super::symphony_tracker::SymphonyTrackerRequestProcessorContext
+{
     fn agent_runtime(&self) -> impl core_api::AgentRuntime + '_;
 }
 
@@ -95,26 +106,270 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         &self,
         connection: &super::ConnectionState,
         params: &Value,
+        cancellation: &ash_async_utils::CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: SymphonySubmitParams = decode(params)?;
-        self.projects
-            .validate_dispatch_owner(connection, params.project_id.as_ref())?;
+        self.projects.validate_dispatch_owner(
+            connection,
+            params.project_id.as_ref(),
+            params.repository.as_deref(),
+        )?;
         let store = self.symphony_store()?;
-        let id = store
-            .submit(
-                &params.command_id,
-                params.project_id.as_ref(),
-                Path::new(&params.directory),
-                params
-                    .template
-                    .unwrap_or(ash_protocol::SymphonyTemplate::Maintenance),
-                &params.title,
-                &params.prompt,
-                params.mode.unwrap_or_default(),
-            )
-            .map_err(error)?;
+        let template = params
+            .template
+            .unwrap_or(ash_protocol::SymphonyTemplate::Maintenance);
+        let mode = params.mode.unwrap_or_default();
+        let directory = Path::new(&params.directory);
+        let id = if let Some(repo) = params.repository {
+            let project = params.project_id.as_ref().ok_or_else(|| {
+                error(ash_symphony::Error::Invalid(
+                    "publishing requires a project".into(),
+                ))
+            })?;
+            let repo = repo.to_ascii_lowercase();
+            let submission = GitHubSubmission {
+                command: &params.command_id,
+                project,
+                directory,
+                repository: &repo,
+                template,
+                title: &params.title,
+                description: &params.prompt,
+                mode,
+            };
+            let tracker =
+                super::symphony_tracker::SymphonyTrackerRequestProcessor::new(self.context);
+            store
+                .publish(submission, || {
+                    tracker.create_issue(&repo, &params.title, &params.prompt, cancellation)
+                })
+                .map_err(super::symphony_tracker::publish_error)?
+        } else {
+            store
+                .submit(
+                    &params.command_id,
+                    params.project_id.as_ref(),
+                    directory,
+                    template,
+                    &params.title,
+                    &params.prompt,
+                    mode,
+                )
+                .map_err(error)?
+        };
+        self.submission_result(&id)
+    }
+
+    pub(super) fn symphony_publish(
+        &self,
+        connection: &super::ConnectionState,
+        params: &Value,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<Value, RpcError> {
+        let params: SymphonyPublishParams = decode(params)?;
+        self.projects.validate_dispatch_owner(
+            connection,
+            Some(&params.project_id),
+            Some(&params.repository),
+        )?;
+        let repo = params.repository.to_ascii_lowercase();
+        let tracker = super::symphony_tracker::SymphonyTrackerRequestProcessor::new(self.context);
+        let id = self
+            .symphony_store()?
+            .publish_local(&params.project_id, &params.id, &repo, |title, body| {
+                tracker.create_issue(&repo, title, body, cancellation)
+            })
+            .map_err(super::symphony_tracker::publish_error)?;
+        self.submission_result(&id)
+    }
+
+    fn issue_access(
+        &self,
+        connection: &super::ConnectionState,
+        project: &ash_protocol::SymphonyProjectId,
+        id: &str,
+        repository: &IssueRepository,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<IssueAccess, RpcError> {
+        let repo = format!("{}/{}", repository.owner, repository.name).to_ascii_lowercase();
+        self.projects
+            .validate_dispatch_owner(connection, Some(project), Some(&repo))?;
+        let store = self.symphony_store()?;
+        let job = store.job(id).map_err(error)?;
+        let workflow = store.workflow(&job.workflow_id).map_err(error)?;
+        if job.project_id.as_ref() != Some(project)
+            || job.issue.local
+            || repository.host != "github.com"
+            || !matches!(workflow.tracker, ash_symphony::Tracker::Github { repo: ref source } if source == &repo)
+        {
+            return Err(error(ash_symphony::Error::Conflict));
+        }
+        // The job owns the issue number. A request can never redirect a card to another issue.
+        let number = job
+            .issue
+            .id
+            .strip_prefix(&format!("{repo}#"))
+            .and_then(|n| n.parse().ok())
+            .ok_or_else(|| error(ash_symphony::Error::Conflict))?;
+        let repository = github::Repository::new(
+            repository.host.clone(),
+            repository.owner.clone(),
+            repository.name.clone(),
+        )
+        .map_err(github_error)?;
+        let client = self.context.github_client(cancellation)?;
+        if !client
+            .authorization()
+            .host
+            .eq_ignore_ascii_case(&repository.host)
+        {
+            return Err(github_error(github::Error::AuthenticationRequired));
+        }
+        let access = issue_runtime()?
+            .block_on(client.issue_access(&repository, number))
+            .map_err(github_error)?;
+        let metadata = access.metadata;
+        let issue = &metadata.issue;
+        let state = match issue.state.as_str() {
+            "open" => IssueState::Open,
+            "closed" => IssueState::Closed,
+            _ => {
+                return Err(github_error(github::Error::InvalidResponse(
+                    "Unknown issue state".into(),
+                )));
+            }
+        };
+        let tracked = tracked_issue(&repo, issue.clone());
+        if store.sync_issue(&job, tracked.clone()).map_err(error)? {
+            self.updates.publish_symphony_changed();
+        }
+        let snapshot = serde_json::to_vec(&(id, client.authorization(), &metadata))
+            .map_err(|e| error(ash_symphony::Error::Record(e)))?;
+        let permissions = access.permissions;
+        let editor = SymphonyIssueEditor {
+            revision: ash_protocol::ContentDigest::sha256(&snapshot)
+                .as_str()
+                .to_owned(),
+            title: tracked.title,
+            body: tracked.description,
+            state,
+            labels: tracked.labels,
+            assignees: tracked.assignees,
+            can_edit: permissions.viewer_can_update,
+            can_close: state == IssueState::Open && permissions.viewer_can_close,
+            can_reopen: state == IssueState::Closed && permissions.viewer_can_reopen,
+            can_label: permissions.viewer_can_label,
+            can_assign: permissions.viewer_can_assign,
+        };
+        Ok(IssueAccess {
+            editor,
+            client,
+            repository,
+            repo,
+            metadata,
+        })
+    }
+
+    pub(super) fn symphony_issue_read(
+        &self,
+        connection: &super::ConnectionState,
+        params: &Value,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<Value, RpcError> {
+        let p: SymphonyIssueReadParams = decode(params)?;
+        let access = self.issue_access(
+            connection,
+            &p.project_id,
+            &p.id,
+            &p.repository,
+            cancellation,
+        )?;
+        result(&access.editor)
+    }
+
+    pub(super) fn symphony_issue_update(
+        &self,
+        connection: &super::ConnectionState,
+        params: &Value,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<Value, RpcError> {
+        let p: SymphonyIssueUpdateParams = decode(params)?;
+        let IssueAccess {
+            editor,
+            client,
+            repository,
+            repo,
+            metadata,
+        } = self.issue_access(
+            connection,
+            &p.project_id,
+            &p.id,
+            &p.repository,
+            cancellation,
+        )?;
+        if editor.revision != p.expected_revision {
+            return Err(error(ash_symphony::Error::Conflict));
+        }
+        if ((p.title.is_some() || p.body.is_some()) && !editor.can_edit)
+            || (p.labels.is_some() && !editor.can_label)
+            || (p.assignees.is_some() && !editor.can_assign)
+            || (p.state == Some(IssueState::Open) && !editor.can_reopen)
+            || (p.state == Some(IssueState::Closed) && !editor.can_close)
+        {
+            return Err(github_error(github::Error::PermissionDenied));
+        }
+        let store = self.symphony_store()?;
+        let job = store.job(&p.id).map_err(error)?;
+        let update = github::UpdateIssue {
+            title: p.title.as_deref(),
+            body: p.body.as_deref(),
+            state: p.state.map(|state| match state {
+                IssueState::Open => github::IssueState::Open,
+                IssueState::Closed => github::IssueState::Closed,
+            }),
+            labels: p.labels.as_deref(),
+            assignees: p.assignees.as_deref(),
+        };
+        let saved = issue_runtime()?
+            .block_on(client.update_issue_checked(
+                &repository,
+                metadata.issue.number,
+                update,
+                Some(metadata),
+            ))
+            .map_err(github_error)?;
+        let saved = tracked_issue(&repo, saved);
+        // GitHub can silently ignore unsupported assignments or labels. Always keep its result.
+        let applied = p
+            .labels
+            .as_ref()
+            .is_none_or(|names| same_names(names, &saved.labels))
+            && p.assignees
+                .as_ref()
+                .is_none_or(|names| same_names(names, &saved.assignees))
+            && p.title
+                .as_ref()
+                .is_none_or(|title| title.trim() == saved.title)
+            && p.body
+                .as_ref()
+                .is_none_or(|body| body == &saved.description)
+            && p.state.is_none_or(|state| match state {
+                IssueState::Open => saved.state == "open",
+                IssueState::Closed => saved.state == "closed",
+            });
+        store
+            .sync_issue(&job, saved)
+            .map_err(|_| github_error(github::Error::SubmissionUncertain))?;
         self.updates.publish_symphony_changed();
-        let (job, stage) = store.board_job(&id).map_err(error)?;
+        if !applied {
+            return Err(github_error(github::Error::SubmissionUncertain));
+        }
+        Ok(Value::Null)
+    }
+
+    fn submission_result(&self, id: &str) -> Result<Value, RpcError> {
+        self.updates.publish_symphony_changed();
+        let (job, stage) = self.symphony_store()?.board_job(id).map_err(error)?;
         result(&self.symphony_conversation(&job, stage, None))
     }
 
@@ -158,7 +413,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         let params: SymphonyEnableParams = decode(params)?;
         let store = self.symphony_store()?;
         self.projects
-            .validate_dispatch_owner(connection, Some(&params.project_id))?;
+            .validate_dispatch_owner(connection, Some(&params.project_id), None)?;
         store
             .configure_automation(
                 &params.command_id,
@@ -181,7 +436,7 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         let (SymphonyPullParams::Existing { project_id, .. }
         | SymphonyPullParams::Repository { project_id, .. }) = &params;
         self.projects
-            .validate_dispatch_owner(connection, project_id.as_ref())?;
+            .validate_dispatch_owner(connection, project_id.as_ref(), None)?;
         let store = self.symphony_store()?;
         match params {
             SymphonyPullParams::Existing {
@@ -280,6 +535,8 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             None
         };
         SymphonyConversation {
+            backlog: job.published_backlog().then_some(true),
+            plan_first: (!job.issue.local && job.plan_first()).then_some(true),
             pending_plan_turn_id: job.pending_plan_turn_id().cloned(),
             id: job.id.clone(),
             workflow_id: job.workflow_id.clone(),
@@ -320,6 +577,26 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
     }
 }
 
+struct IssueAccess {
+    editor: SymphonyIssueEditor,
+    client: github::GitHub,
+    repository: github::Repository,
+    repo: String,
+    metadata: github::IssueMetadata,
+}
+
+fn issue_runtime() -> Result<&'static tokio::runtime::Runtime, RpcError> {
+    super::request_dispatch::runtime()
+        .map_err(|e| github_error(github::Error::Unavailable(e.to_string())))
+}
+
+fn same_names(expected: &[String], actual: &[String]) -> bool {
+    expected.len() == actual.len()
+        && expected
+            .iter()
+            .all(|name| actual.iter().any(|item| item.eq_ignore_ascii_case(name)))
+}
+
 fn set_thread_activity(conversation: &mut SymphonyConversation, thread: &core_api::ThreadView) {
     conversation.duration_ms = duration_ms(
         thread.completed_turn_duration_ms(),
@@ -332,7 +609,7 @@ fn duration_ms(completed: u64, started: Option<u64>) -> u64 {
     completed.saturating_add(started.map_or(0, |start| ash_symphony::now().saturating_sub(start)))
 }
 
-fn error(error: ash_symphony::Error) -> RpcError {
+pub(super) fn error(error: ash_symphony::Error) -> RpcError {
     match error {
         ash_symphony::Error::NotFound => {
             RpcError::new(-32201, AppServerErrorName::SymphonyNotFound)

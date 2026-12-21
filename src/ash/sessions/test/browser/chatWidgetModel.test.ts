@@ -1637,6 +1637,12 @@ test('Code keeps a directoryless draft editable and blocks sending and voice unt
 	} as unknown as ISessionsManagementService;
 	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: draft } }, sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
 	await model.initialize();
+	let updates = 0;
+	using listener = model.onDidChange(() => updates++);
+	f.contextKeys.setContext(AgentWindowModeContext.key, 'chat');
+	assert.notEqual(model.inputState.inputBlocked, true);
+	f.contextKeys.setContext(AgentWindowModeContext.key, 'code');
+	assert.equal(updates, 2);
 	const messages = chineseCatalog.bundles;
 	setNlsMessages('zh-CN', messages);
 	try {
@@ -1652,6 +1658,10 @@ test('Code keeps a directoryless draft editable and blocks sending and voice unt
 		assert.equal(model.inputState.inputBlocked, true);
 		model.selectUntitledSession({ ...draft, projectId: 'project', workspace: { type: 'local', root: '/workspace' } });
 		assert.notEqual(model.inputState.inputBlocked, true);
+		updates = 0;
+		f.contextKeys.setContext(AgentWindowModeContext.key, 'chat');
+		f.contextKeys.setContext(AgentWindowModeContext.key, 'code');
+		assert.equal(updates, 0);
 		await model.send('Draft text');
 		assert.equal(creations, 1);
 		assert.equal(f.starts.length, 1);

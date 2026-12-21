@@ -127,9 +127,9 @@ export class CompositeActionViewItem extends ActionViewItem {
 			const labels = this.options.showNavigationLabels;
 			if (labels) this._register(autorun(reader => button.toggleClassName('icon-only', !labels.read(reader))));
 			const update = (): void => {
-				button.label = this.action.label;
-				button.icon = this.action.icon;
-				button.enabled = this.action.enabled;
+				if (button.label !== this.action.label) button.label = this.action.label;
+				if (button.icon !== this.action.icon) button.icon = this.action.icon;
+				if (button.enabled !== this.action.enabled) button.enabled = this.action.enabled;
 				container.classList.toggle('checked', this.action.checked === true);
 				button.toggleClassName('selected', this.action.checked === true);
 				if (this.action.checked) { button.element.setAttribute('aria-current', 'page'); }

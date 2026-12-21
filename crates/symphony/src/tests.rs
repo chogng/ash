@@ -2297,3 +2297,488 @@ fn detached_links_and_operators_win_over_outstanding_review_checks() {
         SymphonyTaskStatus::Paused
     );
 }
+
+#[test]
+fn published_backlog_survives_filtered_sync_and_keeps_the_selected_template() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("scheduler.db");
+    let store = Store::open(&path).unwrap();
+    let project = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    let request = || crate::GitHubSubmission {
+        command: "publish",
+        project: &project,
+        directory: root.path(),
+        repository: "owner/repo",
+        template: SymphonyTemplate::Development,
+        title: "Export",
+        description: "Include totals",
+        mode: SymphonySubmitMode::Backlog,
+    };
+    let published = issue("owner/repo#7", "open", 1);
+    let id = store
+        .publish::<()>(request(), || Ok(published.clone()))
+        .unwrap();
+    let original = store
+        .workflow(&store.job(&id).unwrap().workflow_id)
+        .unwrap();
+    assert!(original.published_only);
+    assert!(store.job(&id).unwrap().published_backlog());
+    let unrelated = issue("owner/repo#8", "open", 1);
+    store
+        .ingest(&original, vec![published.clone(), unrelated.clone()], 1)
+        .unwrap();
+    assert_eq!(store.jobs().unwrap().len(), 1);
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(
+        store
+            .publish::<()>(request(), || panic!("duplicate POST"))
+            .unwrap(),
+        id
+    );
+    store
+        .request_pull(&original.id, Some(&project), Some(vec!["import".into()]))
+        .unwrap();
+    let workflow = store.workflow(&original.id).unwrap();
+    assert!(!workflow.published_only);
+    store
+        .ingest(&workflow, vec![published, unrelated], 2)
+        .unwrap();
+    assert_eq!(store.jobs().unwrap().len(), 1);
+    assert!(store.reserve(3).unwrap().is_empty());
+    assert!(store.job(&id).unwrap().published_backlog());
+    store
+        .control("dispatch", &id, SymphonyControl::Run)
+        .unwrap();
+    let job = store.reserve(4).unwrap().remove(0);
+    assert_eq!(job.id, id);
+    assert!(job.planning());
+    assert!(
+        job.invocation
+            .as_ref()
+            .unwrap()
+            .prompt
+            .contains("Develop owner/repo#7")
+    );
+}
+
+#[test]
+fn ambiguous_publication_never_reposts_or_falls_back_to_a_local_issue() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("scheduler.db");
+    let project = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    let request = || crate::GitHubSubmission {
+        command: "uncertain",
+        project: &project,
+        directory: root.path(),
+        repository: "owner/repo",
+        template: SymphonyTemplate::Maintenance,
+        title: "Export",
+        description: "",
+        mode: SymphonySubmitMode::Queue,
+    };
+    let store = Store::open(&path).unwrap();
+    assert!(matches!(
+        store.publish::<()>(request(), || Err(crate::PublishError::Uncertain)),
+        Err(crate::PublishError::Uncertain)
+    ));
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    assert!(matches!(
+        store.publish::<()>(request(), || panic!("duplicate POST")),
+        Err(crate::PublishError::Uncertain)
+    ));
+    assert!(store.jobs().unwrap().is_empty());
+    assert!(store.board().unwrap().workflows.is_empty());
+}
+
+#[test]
+fn deleting_a_project_stops_only_its_jobs_and_fences_late_work_across_restart() {
+    use crate::project_catalog::Catalog;
+    use crate::project_catalog::Command;
+    use crate::project_catalog::ProjectDetails;
+    use ash_protocol::CommandId;
+    use ash_protocol::SymphonyProjectId;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("scheduler.db");
+    let store = Store::open(&path).unwrap();
+    let catalog = Catalog::open(&root.path().join("projects.db")).unwrap();
+    let first = SymphonyProjectId::new("first").unwrap();
+    let second = SymphonyProjectId::new("second").unwrap();
+    catalog
+        .apply(
+            &first,
+            &CommandId::new("create").unwrap(),
+            0,
+            Command::Create(ProjectDetails {
+                name: "First".into(),
+                description: String::new(),
+                issue_team_id: None,
+                source_folders: vec![root.path().into()],
+                repository_urls: vec!["https://github.com/team/repo".into()],
+            }),
+        )
+        .unwrap();
+    let local = |command, owner, mode| {
+        store
+            .submit(
+                command,
+                Some(owner),
+                root.path(),
+                SymphonyTemplate::Maintenance,
+                "Task",
+                "",
+                mode,
+            )
+            .unwrap()
+    };
+    let running = local("run", &first, SymphonySubmitMode::Queue);
+    let backlog = local("hold", &first, SymphonySubmitMode::Backlog);
+    let other = local("other", &second, SymphonySubmitMode::Backlog);
+    let reserved = store.reserve(1).unwrap().remove(0);
+    store
+        .observe(&reserved, observation(SymphonyTaskStatus::Running), 2)
+        .unwrap();
+    store
+        .request_repository_pull(root.path(), "team/repo", Some(&first), vec![])
+        .unwrap();
+    let source = store
+        .board()
+        .unwrap()
+        .workflows
+        .into_iter()
+        .find(|source| source.repository.is_some())
+        .unwrap();
+    let workflow = store.workflow(&source.id).unwrap();
+    let remote = issue("team/repo#1", "open", 1);
+    store.ingest(&workflow, vec![remote.clone()], 3).unwrap();
+    let stale_job = store
+        .jobs()
+        .unwrap()
+        .into_iter()
+        .find(|job| !job.issue.local)
+        .unwrap();
+    let delete = CommandId::new("delete").unwrap();
+    assert!(catalog.delete(&first, &delete, 0, Some(&store)).is_err());
+    assert_eq!(store.board().unwrap().jobs.len(), 4);
+    catalog.delete(&first, &delete, 1, Some(&store)).unwrap();
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    let board = store.board().unwrap();
+    assert_eq!(board.jobs.len(), 1);
+    assert_eq!(board.jobs[0].0.id, other);
+    assert!(store.job(&backlog).is_err());
+    assert!(store.board_job(&running).is_err());
+    assert!(
+        store
+            .control("resume", &running, SymphonyControl::Run)
+            .is_err()
+    );
+    assert!(
+        store
+            .request_repository_pull(root.path(), "team/repo", Some(&first), vec![])
+            .is_err()
+    );
+    assert!(
+        store
+            .submit(
+                "late",
+                Some(&first),
+                root.path(),
+                SymphonyTemplate::Maintenance,
+                "Late",
+                "",
+                SymphonySubmitMode::Queue
+            )
+            .is_err()
+    );
+    let stopping = store.job(&running).unwrap();
+    assert_eq!(stopping.status, SymphonyTaskStatus::Stopping);
+    assert_eq!(stopping.desired, SymphonyControl::Pause);
+    assert!(store.needs_host().unwrap());
+    store
+        .observe(&reserved, observation(SymphonyTaskStatus::Retrying), 4)
+        .unwrap();
+    assert!(store.job(&running).is_err());
+    assert!(!store.needs_host().unwrap());
+    store
+        .request_repository_pull(root.path(), "team/repo", Some(&second), vec![])
+        .unwrap();
+    store.ingest(&workflow, vec![remote.clone()], 5).unwrap();
+    assert_eq!(store.jobs().unwrap().len(), 1);
+    store
+        .ingest(&store.workflow(&source.id).unwrap(), vec![remote], 6)
+        .unwrap();
+    let imported = store.reserve(7).unwrap().remove(0);
+    assert_eq!(imported.project_id, Some(second));
+    assert_ne!(imported.id, stale_job.id);
+}
+
+#[test]
+fn publishing_local_preserves_running_job_and_next_pull_updates_it_in_place() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("scheduler.db");
+    let store = Store::open(&path).unwrap();
+    let project = ash_protocol::SymphonyProjectId::new("delivery").unwrap();
+    let id = store
+        .submit(
+            "local",
+            Some(&project),
+            root.path(),
+            SymphonyTemplate::Maintenance,
+            "Report",
+            "Show totals",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    let original = store.reserve(1).unwrap().remove(0);
+    let mut remote = issue("team/repo#8", "open", 1);
+    remote.title = "Report".into();
+    remote.description = "Show totals".into();
+    let published = store
+        .publish_local::<()>(&project, &id, "team/repo", |title, body| {
+            assert_eq!((title, body), ("Report", "Show totals"));
+            store
+                .observe(
+                    &original,
+                    Observation {
+                        session_id: Some(ash_protocol::SessionId::new("session").unwrap()),
+                        thread_id: Some(ash_protocol::ThreadId::new("thread").unwrap()),
+                        turn_id: Some(ash_protocol::TurnId::new("turn").unwrap()),
+                        ..observation(SymphonyTaskStatus::Running)
+                    },
+                    2,
+                )
+                .unwrap();
+            Ok(remote.clone())
+        })
+        .unwrap();
+    assert_eq!(published, id);
+    let job = store.job(&id).unwrap();
+    assert_eq!(job.status, SymphonyTaskStatus::Running);
+    assert_eq!(job.session_id.unwrap().as_str(), "session");
+    assert_eq!(job.thread_id.unwrap().as_str(), "thread");
+    assert_eq!(job.turn_id.unwrap().as_str(), "turn");
+    assert_eq!(job.invocation, original.invocation);
+    assert_eq!(
+        store
+            .revalidate(&original, Some(original.issue.clone()))
+            .unwrap()
+            .issue,
+        remote
+    );
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(
+        store
+            .publish_local::<()>(&project, &id, "team/repo", |_, _| panic!("duplicate"))
+            .unwrap(),
+        id
+    );
+    assert!(
+        store
+            .publish_local::<()>(&project, &id, "team/other", |_, _| panic!("wrong repo"))
+            .is_err()
+    );
+    let workflow = store.workflow(&job.workflow_id).unwrap();
+    remote.title = "Edited remotely".into();
+    store.ingest(&workflow, vec![remote.clone()], 3).unwrap();
+    assert_eq!(store.jobs().unwrap().len(), 1);
+    assert_eq!(store.job(&id).unwrap().issue, remote);
+}
+
+#[test]
+fn local_publication_checks_ownership_preserves_approval_and_blocks_uncertain_retries() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("scheduler.db");
+    let store = Store::open(&path).unwrap();
+    let project = ash_protocol::SymphonyProjectId::new("delivery").unwrap();
+    let other = ash_protocol::SymphonyProjectId::new("other").unwrap();
+    let id = store
+        .submit(
+            "local",
+            Some(&project),
+            root.path(),
+            SymphonyTemplate::Development,
+            "Issue team/repo#9",
+            "",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    let planning = store.reserve(1).unwrap().remove(0);
+    let turn = ash_protocol::TurnId::new("planning").unwrap();
+    store
+        .observe(
+            &planning,
+            Observation {
+                turn_id: Some(turn.clone()),
+                ..observation(SymphonyTaskStatus::Completed)
+            },
+            2,
+        )
+        .unwrap();
+    let before = store.job(&id).unwrap();
+    assert!(
+        store
+            .publish_local::<()>(&other, &id, "team/repo", |_, _| panic!("foreign job"))
+            .is_err()
+    );
+    assert!(matches!(
+        store.publish_local(&project, &id, "team/repo", |_, _| Err(
+            crate::PublishError::Rejected(403)
+        )),
+        Err(crate::PublishError::Rejected(403))
+    ));
+    assert_eq!(store.job(&id).unwrap(), before);
+    store
+        .publish_local::<()>(&project, &id, "team/repo", |_, _| {
+            Ok(issue("team/repo#9", "open", 1))
+        })
+        .unwrap();
+    store.approve_plan("approve", &id, &turn).unwrap();
+    assert!(!store.reserve(3).unwrap().remove(0).planning());
+    let uncertain = store
+        .submit(
+            "next",
+            Some(&project),
+            root.path(),
+            SymphonyTemplate::Maintenance,
+            "Check",
+            "",
+            SymphonySubmitMode::Backlog,
+        )
+        .unwrap();
+    assert!(matches!(
+        store.publish_local::<()>(&project, &uncertain, "team/repo", |_, _| Err(
+            crate::PublishError::Uncertain
+        )),
+        Err(crate::PublishError::Uncertain)
+    ));
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    assert!(matches!(
+        store.publish_local::<()>(&project, &uncertain, "team/repo", |_, _| panic!(
+            "duplicate"
+        )),
+        Err(crate::PublishError::Uncertain)
+    ));
+    assert!(store.job(&uncertain).unwrap().issue.local);
+}
+
+#[test]
+fn publishing_completed_work_does_not_requeue_it_or_duplicate_it_in_another_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("scheduler.db");
+    let store = Store::open(&path).unwrap();
+    let project = ash_protocol::SymphonyProjectId::new("delivery").unwrap();
+    let repo = "team/repo";
+    let other = root.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    store
+        .request_repository_pull(&other, repo, Some(&project), vec![])
+        .unwrap();
+    let other = store
+        .workflow(&Workflow::builtin_github(&other, repo).unwrap().id)
+        .unwrap();
+    let id = store
+        .submit(
+            "local",
+            Some(&project),
+            root.path(),
+            SymphonyTemplate::Maintenance,
+            "Report",
+            "Show totals",
+            SymphonySubmitMode::Backlog,
+        )
+        .unwrap();
+    store
+        .control("complete", &id, SymphonyControl::Complete)
+        .unwrap();
+    let open = issue("team/repo#8", "open", 1);
+    store
+        .publish_local::<()>(&project, &id, repo, |_, _| {
+            store.ingest(&other, vec![open.clone()], 1).unwrap();
+            Ok(open.clone())
+        })
+        .unwrap();
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    let source = store
+        .workflow(&store.job(&id).unwrap().workflow_id)
+        .unwrap();
+    store.ingest(&other, vec![open.clone()], 2).unwrap();
+    store.ingest(&source, vec![open.clone()], 3).unwrap();
+    assert_eq!(store.jobs().unwrap().len(), 1);
+    assert_eq!(store.board_job(&id).unwrap().1, SymphonyBoardStage::Done);
+    assert!(store.reserve(4).unwrap().is_empty());
+    store
+        .ingest(&source, vec![issue("team/repo#8", "closed", 1)], 5)
+        .unwrap();
+    store.ingest(&source, vec![open], 6).unwrap();
+    assert_eq!(store.board_job(&id).unwrap().1, SymphonyBoardStage::Todo);
+}
+
+#[test]
+fn single_issue_edits_win_over_older_polls_and_worker_reads_without_retiring_other_jobs() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("scheduler.db")).unwrap();
+    let workflow = Workflow::builtin_github(root.path(), "owner/repo").unwrap();
+    seed(&store, &workflow);
+    let issues = vec![
+        issue("owner/repo#1", "open", 1),
+        issue("owner/repo#2", "open", 2),
+    ];
+    store.ingest(&workflow, issues.clone(), 1).unwrap();
+    let jobs = store.jobs().unwrap();
+    let original = &jobs[0];
+    let mut updated = original.issue.clone();
+    updated.title = "Edited".into();
+    updated.state = "closed".into();
+    assert!(store.sync_issue(original, updated.clone()).unwrap());
+    store.ingest(&workflow, issues.clone(), 2).unwrap();
+    let current = store
+        .revalidate(original, Some(original.issue.clone()))
+        .unwrap();
+    assert_eq!(current.issue, updated);
+    assert_eq!(
+        store.board_job(&original.id).unwrap().1,
+        SymphonyBoardStage::Done
+    );
+    assert_eq!(store.job(&jobs[1].id).unwrap(), jobs[1]);
+    let next = store.workflow(&workflow.id).unwrap();
+    store.ingest(&next, issues, 3).unwrap();
+    assert_eq!(
+        store.board_job(&original.id).unwrap().1,
+        SymphonyBoardStage::Todo
+    );
+}
+
+#[test]
+fn reopening_before_a_running_issue_stops_waits_for_core_and_respects_manual_dispatch() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("scheduler.db")).unwrap();
+    let mut workflow = Workflow::builtin_github(root.path(), "owner/repo").unwrap();
+    workflow.auto_dispatch = false;
+    seed(&store, &workflow);
+    let open = issue("owner/repo#7", "open", 1);
+    store.ingest(&workflow, vec![open.clone()], 1).unwrap();
+    let id = store.jobs().unwrap()[0].id.clone();
+    store.control("start", &id, SymphonyControl::Run).unwrap();
+    let running = store.reserve(2).unwrap().remove(0);
+    store
+        .sync_issue(&running, issue("owner/repo#7", "closed", 1))
+        .unwrap();
+    let stopping = store.job(&id).unwrap();
+    assert_eq!(stopping.status, SymphonyTaskStatus::Stopping);
+    store.sync_issue(&stopping, open).unwrap();
+    assert!(store.reserve(3).unwrap().is_empty());
+    store
+        .observe(&running, observation(SymphonyTaskStatus::Completed), 4)
+        .unwrap();
+    let reopened = store.job(&id).unwrap();
+    assert!(!reopened.cleanup_pending);
+    assert!(!reopened.tracker_retired);
+    assert_eq!(reopened.status, SymphonyTaskStatus::Paused);
+    assert!(store.reserve(5).unwrap().is_empty());
+}

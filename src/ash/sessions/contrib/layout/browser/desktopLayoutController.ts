@@ -22,7 +22,9 @@ export class DesktopLayoutController extends BaseLayoutController {
 	}
 
 	protected override async applyEditorVisibility(host: ISessionEditorWorkingSetHost, signal: AbortSignal, visibility: { readonly editor: boolean; readonly auxiliarybar: boolean; } | undefined): Promise<void> {
-		if (visibility) {
+		// Restoring two already closed panes would lay out the outgoing sidebar again.
+		if (visibility && (visibility.editor || visibility.auxiliarybar || this.layout.isPartRequested('editor')
+			|| this.layout.isPartRequested('auxiliarybar') || !this.layout.isPartAvailable('sessions'))) {
 			this.layout.updateParts(() => {
 				for (const part of ['editor', 'auxiliarybar'] as const) {
 					if (visibility[part]) this.layout.showPart(part);

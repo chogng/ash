@@ -20,7 +20,7 @@ import { ContextKeyService, IContextKeyService } from '../../../../../platform/c
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { CODE_EDITOR_ID } from '../../../../../workbench/browser/parts/editor/textResourceEditor.js';
-import { ActiveEditorContext, AppServerAvailableContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../../workbench/common/contextkeys.js';
+import { ActiveEditorContext, AppServerAvailableContext, EditorAreaVisibleContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../../workbench/common/contextkeys.js';
 import { IChatAttachmentResolveService } from '../../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
 import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../../workbench/contrib/files/browser/fileConstants.js';
 import { EmptyFileEditorInput } from '../../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -215,6 +215,10 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	};
 	assert.equal(CommandsRegistry.getCommand('ash.sessions.maximizeTool'), undefined);
 	assert.deepEqual(headerActions().map(action => action.id), []);
+	const areaVisible = EditorAreaVisibleContext.bindTo(contextKeys);
+	areaVisible.set(false);
+	assert.deepEqual(desktopTitle.getActions(), []);
+	areaVisible.set(true);
 	assert.deepEqual(detailsActions().map(action => action.id), ['ash.sessions.toggleDetails',
 		...['top', 'bottom', 'left', 'right', 'floating'].map(position => `ash.sessions.detailsPosition.${position}`)]);
 	assert.equal(detailsActions().find(action => action.id === 'ash.sessions.detailsPosition.right')?.checked, true);

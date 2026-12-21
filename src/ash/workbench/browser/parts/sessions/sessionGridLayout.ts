@@ -56,7 +56,8 @@ export class SessionGridLayout extends Disposable {
 			// The desktop Chat slot shares this grid without replacing the saved Agent splits.
 			if (persistLayout && this.savedLayout && !this.restoring && !this.legacyWidths) {
 				const savedIds = layoutIds(this.savedLayout);
-				this.restorePending = entries.every(entry => entry.id === 'empty' || savedIds.has(entry.id));
+				// A single pane already fills the grid. Rebuilding it next frame blurs the focused input.
+				this.restorePending = savedIds.size > 1 && entries.every(entry => entry.id === 'empty' || savedIds.has(entry.id));
 			}
 		}
 		const previous = this.items;

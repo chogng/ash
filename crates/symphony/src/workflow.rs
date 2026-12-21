@@ -7,6 +7,7 @@ use ash_protocol::SymphonyTemplate;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -172,6 +173,16 @@ pub struct Workflow {
     #[serde(default = "default_review_states")]
     pub review_states: Vec<String>,
     pub required_labels: Vec<String>,
+    /// Explicit creations are tracked even when an import filter excludes them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub published_ids: BTreeSet<String>,
+    #[serde(default)]
+    pub published_only: bool,
+    /// Reject repository polls started before a single-issue refresh or edit.
+    #[serde(default)]
+    pub(crate) issue_revision: u64,
+    #[serde(default)]
+    pub(crate) source_owner: String,
     pub poll_interval_ms: u64,
     pub max_concurrent_agents: u32,
     pub max_concurrent_agents_by_state: BTreeMap<String, u32>,
@@ -431,7 +442,7 @@ impl Workflow {
         self.refresh_automation_digest()
     }
 
-    fn refresh_automation_digest(&mut self) -> Result<(), Error> {
+    pub(crate) fn refresh_automation_digest(&mut self) -> Result<(), Error> {
         let options = self
             .automation()
             .ok_or_else(|| Error::Invalid("a built-in repository workflow is required".into()))?;
@@ -440,6 +451,8 @@ impl Workflow {
             &self.id,
             options,
             &self.required_labels,
+            self.published_only,
+            &self.source_owner,
         ))?);
         Ok(())
     }
@@ -536,6 +549,10 @@ impl Workflow {
             },
             review_states: options.review_states.unwrap_or_else(default_review_states),
             required_labels: options.required_labels,
+            published_ids: BTreeSet::new(),
+            published_only: false,
+            issue_revision: 0,
+            source_owner: String::new(),
             poll_interval_ms: definition.polling.interval_ms,
             max_concurrent_agents: agent.max_concurrent_agents,
             max_concurrent_agents_by_state: agent
@@ -560,10 +577,11 @@ impl Workflow {
             || (contains(&self.active_states, &issue.state)
                 && !contains(&self.terminal_states, &issue.state)
                 && issue.dispatchable
-                && self
-                    .required_labels
-                    .iter()
-                    .all(|label| !label.trim().is_empty() && contains(&issue.labels, label)))
+                && (self.published_ids.contains(&issue.id)
+                    || (!self.published_only
+                        && self.required_labels.iter().all(|label| {
+                            !label.trim().is_empty() && contains(&issue.labels, label)
+                        }))))
     }
 
     pub fn dispatchable(&self, issue: &Issue) -> bool {

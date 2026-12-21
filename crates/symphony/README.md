@@ -79,7 +79,7 @@ Symphony owns its project catalog in `symphony-catalog.sqlite3` and exposes it
 through its own `symphony/project/*` records and commands. A new catalog starts
 empty. Creating a project requires only a name. Its optional description,
 repository URLs and source folders are saved with the project. Saving a URL
-does not clone a repository. Creating a local issue or pulling GitHub issues
+does not clone a repository. Creating an issue or pulling GitHub issues
 can add a source folder.
 
 An issue submitted or pulled by a project keeps its project ID, even if two
@@ -89,10 +89,11 @@ Older issues without a project ID still appear by matching workflow.
 
 A project board shows its connected repositories and local work from its
 source folders. The local workflow uses the issue's chosen execution folder.
-Removing a project in the desktop app archives its
-catalog entry. Restore it from **Archived → Code → Projects** in Settings.
-Its workflows and issues remain in the scheduler. A built-in GitHub source
-must also match one of the project's GitHub repository URLs.
+Archiving a project hides it until restored from **Archived → Projects** in
+Settings. Deleting a project permanently removes its local issues and GitHub
+board records, cancels queued work and stops sync. The scheduler retains active
+invocations until Core confirms interruption. Other projects sharing the same
+directory keep their work. GitHub issues and working files are left intact.
 
 ### Issue teams
 
@@ -111,14 +112,37 @@ working directory, hooks, approvals, scheduling and issue lifecycle.
 
 ### Local and GitHub issues
 
-New issue uses the built-in local scheduler. Pull issues uses a linked GitHub
-repository or asks for one. Both use the project's working directory, prompting
+**New issue** creates a local issue when the project has no GitHub repository.
+With one linked repository, the form defaults to GitHub. With several, it
+requires an explicit destination. **Local only** keeps the issue in the project
+even if repositories change later. Both creation actions publish immediately
+when GitHub is selected. The returned number and URL identify the issue on the
+board. Publishing alone only syncs issues created from this board. Adding one
+to the backlog keeps it paused even when automatic dispatch is enabled.
+
+Projects can also publish existing local issues individually or in a batch.
+The server verifies ownership and the destination repository for each issue.
+It reserves the local job ID before posting, then replaces the tracker data
+on that job. Subsequent pulls match the GitHub issue to the original job.
+A rejected post leaves the local issue available for retry. An uncertain
+result blocks another post for that ID, including after a restart.
+
+Opening the actions menu for a project-owned GitHub issue refreshes that issue
+and reads the current account's permissions. The App Server checks the project,
+repository, grant, issue revision and permissions again before saving changes.
+A confirmed GitHub response updates the original job using the same rules as
+a poll. An older in-flight poll cannot undo the edit or retire unrelated jobs.
+Local task controls never write issue state to GitHub.
+
+**Pull issues** uses a linked GitHub repository or asks for one.
+Both actions use the project's working directory, prompting
 when it is missing or ambiguous. Neither requires a workflow file. Direct
 GitHub pulls are coalesced by repository and canonical directory. A project's
 first pull connects the source. **Fetch labels automatically** loads the repository
 label catalog before selecting issues. With it off, **Fetch labels** loads the same
 catalog on demand. **Pull issues** saves the selected labels for this source.
-Issues must carry all selected labels. **All open issues** explicitly removes the
+Imported issues must carry all selected labels. Explicitly published issues
+stay tracked independently of this filter. **All open issues** explicitly removes the
 filter. Manual pulls and scheduled syncs share the selection. By default, the
 scheduler syncs every five minutes and automatically dispatches matching issues.
 Turning off automatic sync retains the selected interval. Pausing dispatch for

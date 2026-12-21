@@ -6,7 +6,8 @@ export const SymphonyProjectCommands = {
 	create: 'sessions.symphony.createProject',
 	sort: 'sessions.symphony.sortProjects',
 	edit: 'sessions.symphony.project.edit',
-	remove: 'sessions.symphony.project.remove',
+	archive: 'sessions.symphony.project.archive',
+	remove: 'sessions.symphony.project.delete',
 	pin: 'sessions.symphony.pinProject',
 	unpin: 'sessions.symphony.unpinProject',
 } as const;

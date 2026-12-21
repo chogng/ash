@@ -1,3 +1,4 @@
+import type { CancellationToken } from '../../../base/common/cancellation.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 import type { Event } from '../../../base/common/event.js';
 import type { URI } from '../../../base/common/uri.js';
@@ -45,6 +46,7 @@ export interface ISymphonyProjectCatalog {
 	edit(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord>;
 	setDefaultDisplay(project: SymphonyProjectRecord, display: SymphonyDisplayOptions): Promise<SymphonyProjectRecord>;
 	addSourceFolder(project: SymphonyProjectRecord, folder: URI): Promise<SymphonyProjectRecord>;
+	delete(project: SymphonyProjectRecord): Promise<void>;
 	archive(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord>;
 	restore(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord>;
 	ensureDefaultTeam(projectId: string, coordinatorResponsibility: string): Promise<SymphonyProjectRecord>;
@@ -58,7 +60,34 @@ export type SymphonySubmitMode = 'queue' | 'backlog';
 export type SymphonyPullTarget =
 	| { readonly workflowId: string; readonly requiredLabels?: readonly string[]; }
 	| { readonly repository: string; readonly directory: string; readonly requiredLabels: readonly string[]; };
-export type SymphonyTaskTarget = { readonly directory: string; readonly template: 'maintenance' | 'development'; };
+export interface SymphonyTaskTarget {
+	readonly directory: string;
+	readonly template: 'maintenance' | 'development';
+	readonly repository?: string;
+	readonly commandId?: string;
+}
+export interface SymphonyIssueTarget {
+	readonly id: string;
+	readonly projectId: string;
+	readonly repository: { readonly host: string; readonly owner: string; readonly name: string; };
+}
+
+export interface SymphonyIssueEditor {
+	readonly revision: string;
+	readonly title: string;
+	readonly body: string;
+	readonly state: 'open' | 'closed';
+	readonly labels: readonly string[];
+	readonly assignees: readonly string[];
+	readonly canEdit: boolean;
+	readonly canClose: boolean;
+	readonly canReopen: boolean;
+	readonly canLabel: boolean;
+	readonly canAssign: boolean;
+}
+
+export type SymphonyIssueUpdate = Partial<Pick<SymphonyIssueEditor, 'title' | 'body' | 'state' | 'labels' | 'assignees'>>;
+
 export interface SymphonyIssueSettings {
 	readonly autoSync: boolean;
 	readonly intervalMinutes: number;
@@ -98,6 +127,8 @@ export interface SymphonyWorkflow {
 	readonly error: string | undefined;
 }
 export interface SymphonyConversation {
+	readonly backlog?: boolean;
+	readonly planFirst?: boolean;
 	readonly pendingPlanTurnId?: string;
 	readonly projectId?: string;
 	readonly id: string;
@@ -134,6 +165,9 @@ export interface ISymphonyBackend {
 	readonly onDidChange: Event<void>;
 	readonly projects?: ISymphonyProjectCatalog;
 	read(): Promise<SymphonySnapshot>;
+	readIssue(target: SymphonyIssueTarget, token: CancellationToken): Promise<SymphonyIssueEditor>;
+	updateIssue(target: SymphonyIssueTarget, expectedRevision: string, change: SymphonyIssueUpdate): Promise<void>;
+	publish(projectId: string, id: string, repository: string): Promise<SymphonyConversation>;
 	submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation>;
 	control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void>;
 	updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void>;

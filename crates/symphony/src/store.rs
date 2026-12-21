@@ -22,6 +22,7 @@ use rusqlite::TransactionBehavior;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -78,6 +79,9 @@ pub struct Job {
     pub tracker_retired: bool,
     #[serde(default)]
     pub tracker_missing: bool,
+    /// A local acceptance remains effective until the tracker closes and reopens the issue.
+    #[serde(default)]
+    accepted_before_publish: bool,
     #[serde(default)]
     awaiting_dispatch: bool,
     #[serde(default)]
@@ -172,9 +176,86 @@ pub(crate) struct Plan {
 struct State {
     #[serde(default)]
     issue_settings: SymphonyIssueSettings,
+    // Reject late work even when its catalog check raced project deletion.
+    #[serde(default)]
+    deleted_projects: BTreeSet<String>,
     workflows: BTreeMap<String, Plan>,
     jobs: BTreeMap<String, Job>,
     commands: BTreeMap<String, (String, String)>,
+}
+
+fn deleted(ids: &BTreeSet<String>, project: Option<&SymphonyProjectId>) -> bool {
+    project.is_some_and(|id| ids.contains(id.as_str()))
+}
+
+impl State {
+    fn ensure_live(&self, project: Option<&SymphonyProjectId>) -> Result<(), Error> {
+        if deleted(&self.deleted_projects, project) {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+
+    fn prune_source(&mut self, id: &str) {
+        if !self.jobs.values().any(|job| job.workflow_id == id) {
+            self.workflows.remove(id);
+            self.commands.retain(|_, (_, target)| target != id);
+        }
+    }
+}
+
+pub(crate) fn retire_project(
+    transaction: &Connection,
+    id: &SymphonyProjectId,
+) -> Result<(), crate::project_catalog::Error> {
+    let body: String = transaction.query_row(
+        "SELECT body FROM scheduler.symphony_state WHERE id=1",
+        [],
+        |row| row.get(0),
+    )?;
+    let mut state: State = serde_json::from_str(&body)?;
+    state.deleted_projects.insert(id.as_str().into());
+    let mut sources = BTreeSet::new();
+    for (key, plan) in &mut state.workflows {
+        if plan.project_id.as_ref() == Some(id) {
+            plan.enabled = false;
+            plan.pull_requested = false;
+            sources.insert(key.clone());
+        }
+    }
+    let mut removed = BTreeSet::new();
+    state.jobs.retain(|key, job| {
+        // A shared local directory alone never establishes ownership.
+        let owner = job
+            .project_id
+            .as_ref()
+            .or_else(|| state.workflows.get(&job.workflow_id)?.project_id.as_ref());
+        if owner != Some(id) {
+            return true;
+        }
+        removed.insert(key.clone());
+        sources.insert(job.workflow_id.clone());
+        if !active(job.status) {
+            return false;
+        }
+        // Preserve the invocation until the executor confirms the turn stopped.
+        job.project_id = Some(id.clone());
+        job.desired = SymphonyControl::Pause;
+        job.status = SymphonyTaskStatus::Stopping;
+        job.cleanup_pending = false;
+        true
+    });
+    state
+        .commands
+        .retain(|_, (_, target)| !removed.contains(target) && !sources.contains(target));
+    for key in sources {
+        state.prune_source(&key);
+    }
+    transaction.execute(
+        "UPDATE scheduler.symphony_state SET body=?1 WHERE id=1",
+        [serde_json::to_string(&state)?],
+    )?;
+    Ok(())
 }
 
 /// Workflows and jobs observed together in the same persisted revision.
@@ -231,6 +312,16 @@ impl Plan {
         current.max_concurrent_agents = settings.max_concurrent_agents;
         if let crate::Tracker::Github { repo } = &self.workflow.tracker {
             current = current.with_repository(repo)?;
+            current
+                .published_ids
+                .clone_from(&self.workflow.published_ids);
+            current.published_only = self.workflow.published_only;
+            current.issue_revision = self.workflow.issue_revision;
+            current.source_owner = self
+                .project_id
+                .as_ref()
+                .map(|id| id.as_str().to_owned())
+                .unwrap_or_default();
             if self.custom_automation {
                 if let Some(options) = self.workflow.automation() {
                     current.set_automation(&options)?;
@@ -265,6 +356,7 @@ impl Plan {
             if self.project_id.as_ref().is_some_and(|id| id != owner) {
                 return Err(Error::Conflict);
             }
+            self.workflow.source_owner = owner.as_str().into();
             // A one-off pull becomes a connected source when a project claims it.
             if self.project_id.is_none() {
                 self.workflow
@@ -280,6 +372,8 @@ impl Plan {
             }
             self.workflow.set_required_labels(labels)?;
         }
+        self.workflow.published_only = false;
+        self.workflow.refresh_automation_digest()?;
         self.pull_requested = true;
         Ok(())
     }
@@ -370,6 +464,38 @@ impl Schedule {
     }
 }
 
+pub struct GitHubSubmission<'a> {
+    pub command: &'a str,
+    pub project: &'a SymphonyProjectId,
+    pub directory: &'a Path,
+    pub repository: &'a str,
+    pub template: SymphonyTemplate,
+    pub title: &'a str,
+    pub description: &'a str,
+    pub mode: SymphonySubmitMode,
+}
+
+#[derive(Debug)]
+pub enum PublishError<E> {
+    Scheduler(Error),
+    Rejected(E),
+    Uncertain,
+}
+
+impl<E> From<Error> for PublishError<E> {
+    fn from(error: Error) -> Self {
+        Self::Scheduler(error)
+    }
+}
+
+enum Publication<'a> {
+    New {
+        template: SymphonyTemplate,
+        mode: SymphonySubmitMode,
+    },
+    Local(&'a str),
+}
+
 struct Database {
     connection: Connection,
     schedule: Option<(i64, Schedule)>,
@@ -378,6 +504,7 @@ struct Database {
 /// One profile owns this store. SQLite transactions arbitrate controls and scheduler observations.
 pub struct Store {
     database: Mutex<Database>,
+    publishing: Mutex<BTreeSet<String>>,
     pub(crate) changed: ash_async_utils::Notify,
 }
 
@@ -423,11 +550,27 @@ impl Store {
         transaction.commit()?;
         Ok(Self {
             changed: ash_async_utils::Notify::default(),
+            publishing: Mutex::default(),
             database: Mutex::new(Database {
                 connection,
                 schedule: None,
             }),
         })
+    }
+
+    pub(crate) fn attach(
+        &self,
+        connection: &Connection,
+    ) -> Result<(), crate::project_catalog::Error> {
+        use crate::project_catalog::Error;
+        let db = self.database.lock().map_err(|_| Error::LockPoisoned)?;
+        let path = db
+            .connection
+            .path()
+            .filter(|path| !path.is_empty())
+            .ok_or(Error::Invalid("missing scheduler database"))?;
+        connection.execute("ATTACH DATABASE ?1 AS scheduler", [path])?;
+        Ok(())
     }
 
     fn read(&self) -> Result<State, Error> {
@@ -556,6 +699,7 @@ impl Store {
         options: Option<&SymphonyAutomation>,
     ) -> Result<(), Error> {
         self.mutate(|state| {
+            state.ensure_live(Some(project_id))?;
             let fingerprint =
                 project_fingerprint(Some(project_id), &("automation", id, enabled, options))?;
             if receipt(state, command, &fingerprint)?.is_some() {
@@ -585,6 +729,7 @@ impl Store {
         required_labels: Option<Vec<String>>,
     ) -> Result<(), Error> {
         self.mutate(|state| {
+            state.ensure_live(project_id)?;
             state
                 .workflows
                 .get_mut(workflow_id)
@@ -602,6 +747,7 @@ impl Store {
     ) -> Result<(), Error> {
         let workflow = Workflow::builtin_github(directory, repository)?;
         self.mutate(|state| {
+            state.ensure_live(project_id)?;
             let id = workflow.id.clone();
             if !state.workflows.contains_key(&id) {
                 // First and subsequent pulls claim the source through the same path.
@@ -613,6 +759,230 @@ impl Store {
                 .ok_or(Error::NotFound)?
                 .request_pull(project_id, &state.issue_settings, Some(required_labels))
         })
+    }
+
+    pub fn publish<E>(
+        &self,
+        submission: GitHubSubmission<'_>,
+        create: impl FnOnce() -> Result<Issue, PublishError<E>>,
+    ) -> Result<String, PublishError<E>> {
+        let GitHubSubmission {
+            command,
+            project,
+            directory,
+            repository,
+            template,
+            title,
+            description,
+            mode,
+        } = submission;
+        if title.trim().is_empty() || title.len() > 4096 || description.len() > 256 * 1024 {
+            return Err(Error::Invalid("invalid issue content".into()).into());
+        }
+        let workflow = Workflow::builtin_github(directory, repository)?;
+        let fingerprint = project_fingerprint(
+            Some(project),
+            &("publish", &workflow.id, &template, title, description, mode),
+        )?;
+        self.publish_issue(
+            project,
+            command,
+            workflow,
+            fingerprint,
+            Publication::New { template, mode },
+            create,
+        )
+    }
+
+    /// Publish only the persisted title and body of an issue owned by this project.
+    /// One durable key per job also protects retries from a different window or repository.
+    pub fn publish_local<E>(
+        &self,
+        project: &SymphonyProjectId,
+        id: &str,
+        repository: &str,
+        create: impl FnOnce(&str, &str) -> Result<Issue, PublishError<E>>,
+    ) -> Result<String, PublishError<E>> {
+        let command = format!("publish-local:{id}");
+        let fingerprint = project_fingerprint(Some(project), &("publish-local", id, repository))?;
+        let state = self.read()?;
+        state.ensure_live(Some(project))?;
+        let job = state.jobs.get(id).ok_or(Error::NotFound)?;
+        if job.project_id.as_ref() != Some(project) {
+            return Err(Error::Conflict.into());
+        }
+        if let Some(prior) = receipt(&state, &command, &fingerprint)? {
+            return if prior.is_empty() {
+                Err(PublishError::Uncertain)
+            } else {
+                Ok(prior)
+            };
+        }
+        let source = &state
+            .workflows
+            .get(&job.workflow_id)
+            .ok_or(Error::NotFound)?
+            .workflow;
+        if !job.issue.local || source.tracker != crate::Tracker::Local {
+            return Err(Error::Conflict.into());
+        }
+        let workflow = Workflow::builtin_github(Path::new(&source.directory), repository)?;
+        let title = job.issue.title.clone();
+        let body = job.issue.description.clone();
+        drop(state);
+        self.publish_issue(
+            project,
+            &command,
+            workflow,
+            fingerprint,
+            Publication::Local(id),
+            || create(&title, &body),
+        )
+    }
+
+    /// Reserve the command durably before the POST. An unknown outcome must never
+    /// turn a retry into a second issue. No SQLite lock spans the network request.
+    fn publish_issue<E>(
+        &self,
+        project: &SymphonyProjectId,
+        command: &str,
+        workflow: Workflow,
+        fingerprint: String,
+        source: Publication<'_>,
+        create: impl FnOnce() -> Result<Issue, PublishError<E>>,
+    ) -> Result<String, PublishError<E>> {
+        let id = workflow.id.clone();
+        let crate::Tracker::Github { repo } = workflow.tracker.clone() else {
+            return Err(Error::Invalid("expected GitHub repository".into()).into());
+        };
+        {
+            let mut publishing = self.publishing.lock().map_err(|_| Error::LockPoisoned)?;
+            let prior = self.mutate(|state| {
+                state.ensure_live(Some(project))?;
+                if let Some(prior) = receipt(state, command, &fingerprint)? {
+                    return Ok(Some(prior));
+                }
+                if publishing.contains(&repo)
+                    || state
+                        .workflows
+                        .get(&id)
+                        .and_then(|plan| plan.project_id.as_ref())
+                        .is_some_and(|owner| owner != project)
+                {
+                    return Err(Error::Conflict);
+                }
+                if (matches!(source, Publication::New { .. }) && state.jobs.len() >= 2000)
+                    || (state.workflows.len() >= 100 && !state.workflows.contains_key(&id))
+                {
+                    return Err(Error::Invalid("workflow capacity reached".into()));
+                }
+                state
+                    .commands
+                    .insert(command.into(), (fingerprint.clone(), String::new()));
+                Ok(None)
+            })?;
+            if let Some(prior) = prior {
+                return if prior.is_empty() {
+                    Err(PublishError::Uncertain)
+                } else {
+                    Ok(prior)
+                };
+            }
+            publishing.insert(repo.clone());
+        }
+        let response = create();
+        let mut publishing = self.publishing.lock().map_err(|_| Error::LockPoisoned)?;
+        publishing.remove(&repo);
+        let issue = match response {
+            Ok(issue) => issue,
+            Err(PublishError::Uncertain) => return Err(PublishError::Uncertain),
+            Err(error) => {
+                self.mutate(|state| {
+                    state.commands.remove(command);
+                    Ok(())
+                })?;
+                return Err(error);
+            }
+        };
+        self.mutate(|state| {
+            state.ensure_live(Some(project))?;
+            issue.validate()?;
+            if !state.workflows.contains_key(&id) {
+                save_workflow(state, workflow)?;
+                let plan = state.workflows.get_mut(&id).ok_or(Error::NotFound)?;
+                // Publishing a single issue does not opt into importing a repository.
+                plan.workflow.published_only = true;
+                plan.polled_at = crate::now();
+            }
+            let plan = state.workflows.get_mut(&id).ok_or(Error::NotFound)?;
+            if plan
+                .project_id
+                .as_ref()
+                .is_some_and(|owner| owner != project)
+            {
+                return Err(Error::Conflict);
+            }
+            if plan.project_id.is_none() {
+                plan.project_id = Some(project.clone());
+                plan.workflow.source_owner = project.as_str().into();
+                plan.workflow
+                    .set_automation(&default_automation(&state.issue_settings))?;
+            }
+            plan.workflow.published_ids.insert(issue.id.clone());
+            plan.workflow.refresh_automation_digest()?;
+            let job_id = match source {
+                Publication::New { template, mode } => {
+                    let job = insert_job(state, &id, Some(project.clone()), issue, crate::now())?;
+                    if template == SymphonyTemplate::Development {
+                        job.plan = TaskPlan::Planning {
+                            input: String::new(),
+                        };
+                    }
+                    if mode == SymphonySubmitMode::Backlog {
+                        job.desired = SymphonyControl::Pause;
+                        job.status = SymphonyTaskStatus::Paused;
+                    }
+                    job.id.clone()
+                }
+                Publication::Local(local_id) => {
+                    // The scheduler may have advanced this job during the POST. Keep its
+                    // latest execution, review and frozen invocation, changing only the source.
+                    let job = state.jobs.get_mut(local_id).ok_or(Error::NotFound)?;
+                    if job.project_id.as_ref() != Some(project) || !job.issue.local {
+                        return Err(Error::Conflict);
+                    }
+                    let old = &state.workflows[&job.workflow_id].workflow;
+                    let previous = job.plan_input(old)?;
+                    let unchanged = job.issue.title == issue.title
+                        && job.issue.description == issue.description;
+                    job.accepted_before_publish = job.desired == SymphonyControl::Complete;
+                    job.workflow_id = id.clone();
+                    job.issue = issue;
+                    let next = job.plan_input(&state.workflows[&id].workflow)?;
+                    match &mut job.plan {
+                        TaskPlan::Direct if old.plan_first => {
+                            job.plan = TaskPlan::Planning { input: next }
+                        }
+                        TaskPlan::Planning { input }
+                        | TaskPlan::AwaitingApproval { input, .. }
+                        | TaskPlan::Approved { input }
+                            if unchanged && *input == previous =>
+                        {
+                            *input = next
+                        }
+                        _ => {}
+                    }
+                    let old_id = old.id.clone();
+                    state.prune_source(&old_id);
+                    local_id.to_owned()
+                }
+            };
+            state
+                .commands
+                .insert(command.into(), (fingerprint, job_id.clone()));
+            Ok(job_id)
+        })
+        .map_err(|_| PublishError::Uncertain)
     }
 
     pub fn submit(
@@ -640,6 +1010,7 @@ impl Store {
     ) -> Result<String, Error> {
         let workflow_id = workflow.id.clone();
         self.mutate(|state| {
+            state.ensure_live(project_id)?;
             let kind = match mode {
                 SymphonySubmitMode::Queue => "submit",
                 SymphonySubmitMode::Backlog => "submit-backlog",
@@ -724,6 +1095,9 @@ impl Store {
                 return Ok(());
             }
             let job = state.jobs.get_mut(id).ok_or(Error::NotFound)?;
+            if deleted(&state.deleted_projects, job.project_id.as_ref()) {
+                return Err(Error::NotFound);
+            }
             let before = BoardStatus::of(&state.workflows, job);
             if let Some(turn) = approval {
                 let workflow = &state
@@ -758,6 +1132,7 @@ impl Store {
                 }
             }
             job.desired = control;
+            job.accepted_before_publish = false;
             job.tracker_retired = false;
             job.awaiting_dispatch = false;
             if control == SymphonyControl::Complete {
@@ -800,6 +1175,7 @@ impl Store {
         let jobs = state
             .jobs
             .into_values()
+            .filter(|job| !deleted(&state.deleted_projects, job.project_id.as_ref()))
             .map(|job| {
                 let stage = board_stage(&state.workflows, &job);
                 (job, stage)
@@ -808,6 +1184,7 @@ impl Store {
         let workflows = state
             .workflows
             .into_values()
+            .filter(|plan| !deleted(&state.deleted_projects, plan.project_id.as_ref()))
             .map(|plan| SymphonyWorkflow {
                 project_id: plan.project_id,
                 automation: plan.workflow.automation(),
@@ -842,6 +1219,7 @@ impl Store {
     pub fn board_job(&self, id: &str) -> Result<(Job, SymphonyBoardStage), Error> {
         let mut state = self.read()?;
         let job = state.jobs.remove(id).ok_or(Error::NotFound)?;
+        state.ensure_live(job.project_id.as_ref())?;
         let stage = board_stage(&state.workflows, &job);
         Ok((job, stage))
     }
@@ -858,7 +1236,11 @@ impl Store {
         let state = self.read()?;
         Ok(SchedulerSnapshot {
             settings: state.issue_settings,
-            plans: state.workflows,
+            plans: state
+                .workflows
+                .into_iter()
+                .filter(|(_, plan)| !deleted(&state.deleted_projects, plan.project_id.as_ref()))
+                .collect(),
             jobs: state.jobs,
         })
     }
@@ -869,6 +1251,13 @@ impl Store {
         issues: Vec<Issue>,
         now: u64,
     ) -> Result<(), Error> {
+        // A concurrent pull must not dispatch a newly posted backlog issue.
+        let publishing = self.publishing.lock().map_err(|_| Error::LockPoisoned)?;
+        if let crate::Tracker::Github { repo } = &workflow.tracker
+            && publishing.contains(repo)
+        {
+            return Ok(());
+        }
         for issue in &issues {
             issue.validate()?;
         }
@@ -876,7 +1265,11 @@ impl Store {
             let Some(plan) = state.workflows.get(&workflow.id) else {
                 return Ok(());
             };
-            if plan.workflow.digest != workflow.digest {
+            if plan.workflow.digest != workflow.digest
+                || plan.workflow.published_ids != workflow.published_ids
+                || plan.workflow.issue_revision != workflow.issue_revision
+                || deleted(&state.deleted_projects, plan.project_id.as_ref())
+            {
                 return Ok(());
             }
             let auto_dispatch = plan.enabled && workflow.auto_dispatch;
@@ -899,30 +1292,34 @@ impl Store {
                 };
                 before.record_change(&state.workflows, job, now);
             }
+            // A published local job keeps its original ID. A pull from another folder
+            // in the same project must not dispatch the same published issue again.
+            let existing: BTreeMap<_, _> = state
+                .jobs
+                .values()
+                .filter(|job| job.workflow_id == workflow.id)
+                .map(|job| (job.issue.id.clone(), job.id.clone()))
+                .collect();
+            let elsewhere: BTreeSet<_> = state
+                .workflows
+                .values()
+                .filter(|other| {
+                    other.workflow.id != workflow.id
+                        && other.project_id == project_id
+                        && other.workflow.tracker == workflow.tracker
+                })
+                .flat_map(|other| other.workflow.published_ids.iter().cloned())
+                .collect();
             for issue in issues {
-                let id = identity(&format!("{}:{}", workflow.id, issue.id));
+                if elsewhere.contains(&issue.id) {
+                    continue;
+                }
+                let id = existing.get(&issue.id).cloned().unwrap_or_else(|| {
+                    job_identity(state, &workflow.id, project_id.as_ref(), &issue)
+                });
                 if let Some(job) = state.jobs.get_mut(&id) {
                     let before = BoardStatus::of(&state.workflows, job);
-                    job.tracker_missing = false;
-                    if !workflow.active(&issue) {
-                        job.tracker_retired = true;
-                        job.cleanup_pending = workflow.terminal(&issue);
-                        job.desired = SymphonyControl::Complete;
-                        job.status = if active(job.status) {
-                            SymphonyTaskStatus::Stopping
-                        } else {
-                            SymphonyTaskStatus::Completed
-                        };
-                    } else {
-                        if job.status == SymphonyTaskStatus::Completed && job.tracker_retired {
-                            job.tracker_retired = false;
-                            hold_for_dispatch(job);
-                        }
-                        if auto_dispatch && job.awaiting_dispatch && workflow.dispatchable(&issue) {
-                            queue_issue(job);
-                        }
-                    }
-                    job.issue = issue;
+                    job.apply_tracker_issue(workflow, issue, auto_dispatch);
                     before.record_change(&state.workflows, job, now);
                 } else if workflow.active(&issue) {
                     let queue = auto_dispatch && workflow.dispatchable(&issue);
@@ -937,6 +1334,43 @@ impl Store {
             plan.pull_requested = false;
             plan.error = None;
             Ok(())
+        })
+    }
+
+    /// Apply a single authoritative response without treating other issues as missing.
+    pub fn sync_issue(&self, original: &Job, issue: Issue) -> Result<bool, Error> {
+        issue.validate()?;
+        self.mutate(|state| {
+            state.ensure_live(original.project_id.as_ref())?;
+            let job = state.jobs.get_mut(&original.id).ok_or(Error::NotFound)?;
+            if job.workflow_id != original.workflow_id
+                || job.project_id != original.project_id
+                || job.issue.local
+                || issue.local
+                || job.issue.id != issue.id
+            {
+                return Err(Error::Conflict);
+            }
+            if job.issue == issue && !job.tracker_missing {
+                return Ok(false);
+            }
+            // A newer observation can win while the HTTP request is in flight.
+            if job.issue != original.issue && job.issue.updated_at_ms() >= issue.updated_at_ms() {
+                return Err(Error::Conflict);
+            }
+            let before = BoardStatus::of(&state.workflows, job);
+            let plan = state
+                .workflows
+                .get_mut(&job.workflow_id)
+                .ok_or(Error::NotFound)?;
+            plan.workflow.issue_revision += 1;
+            job.apply_tracker_issue(
+                &plan.workflow,
+                issue,
+                plan.enabled && plan.workflow.auto_dispatch,
+            );
+            before.record_change(&state.workflows, job, crate::now());
+            Ok(true)
         })
     }
 
@@ -962,17 +1396,15 @@ impl Store {
     /// operation nor ingest, preserving claims until the retry can establish the current state.
     pub fn revalidate(&self, original: &Job, issue: Option<Issue>) -> Result<Job, Error> {
         self.mutate(|state| {
-            let workflow = state
-                .workflows
-                .get(&original.workflow_id)
-                .ok_or(Error::NotFound)?
-                .workflow
-                .clone();
             let job = state.jobs.get_mut(&original.id).ok_or(Error::NotFound)?;
-            if job.attempt != original.attempt || job.turn_number != original.turn_number {
+            if job.workflow_id != original.workflow_id || job.attempt != original.attempt || job.turn_number != original.turn_number
+                || deleted(&state.deleted_projects, job.project_id.as_ref()) {
                 return Ok(job.clone());
             }
+            let workflow = &state.workflows.get(&job.workflow_id).ok_or(Error::NotFound)?.workflow;
             let before = BoardStatus::of(&state.workflows, job);
+            // Keep a newer edit, including a close, if the worker's read started first.
+            let issue = if job.issue == original.issue { issue } else { Some(job.issue.clone()) };
             if let Some(issue) = issue {
                 issue.validate()?;
                 job.tracker_missing = false;
@@ -991,7 +1423,7 @@ impl Store {
                 && !invocation.prepared && job.desired == SymphonyControl::Run
                 && !matches!(job.plan, TaskPlan::Direct) {
                 // Tracker content can change between approval and the final preflight read.
-                let input = job.plan_input(&invocation.workflow)?;
+                let input = job.plan_input(workflow)?;
                 if !matches!(&job.plan, TaskPlan::Approved { input: approved } if *approved == input) {
                     job.plan = TaskPlan::Planning { input };
                 }
@@ -1209,6 +1641,12 @@ impl Store {
                     | SymphonyTaskStatus::Retrying
                     | SymphonyTaskStatus::Paused
             ) {
+                if deleted(&state.deleted_projects, job.project_id.as_ref()) {
+                    let workflow_id = job.workflow_id.clone();
+                    state.jobs.remove(&original.id);
+                    state.prune_source(&workflow_id);
+                    return Ok(());
+                }
                 job.invocation = None;
                 if job.desired == SymphonyControl::Run
                     && observed.status == SymphonyTaskStatus::Completed
@@ -1244,6 +1682,18 @@ impl Store {
                         job.review.feedback = None;
                         job.review.last_poll = job.waiting_for_review().then_some(0);
                         job.worker_prepared = false;
+                        // A reopen can arrive while Core is acknowledging the close.
+                        if job.tracker_retired
+                            && !job.tracker_missing
+                            && let Some(plan) = state.workflows.get(&job.workflow_id)
+                            && plan.workflow.active(&job.issue)
+                        {
+                            job.apply_tracker_issue(
+                                &plan.workflow,
+                                job.issue.clone(),
+                                plan.enabled && plan.workflow.auto_dispatch,
+                            );
+                        }
                     }
                     SymphonyTaskStatus::Retrying => {
                         let plan = state
@@ -1434,6 +1884,32 @@ impl Occupancy {
 }
 
 impl Job {
+    fn apply_tracker_issue(&mut self, workflow: &Workflow, issue: Issue, auto_dispatch: bool) {
+        self.tracker_missing = false;
+        if !workflow.active(&issue) {
+            self.tracker_retired = true;
+            self.cleanup_pending = workflow.terminal(&issue);
+            self.desired = SymphonyControl::Complete;
+            self.status = if active(self.status) {
+                SymphonyTaskStatus::Stopping
+            } else {
+                SymphonyTaskStatus::Completed
+            };
+        } else {
+            if self.tracker_retired {
+                self.cleanup_pending = false;
+                if self.status == SymphonyTaskStatus::Completed {
+                    self.tracker_retired = false;
+                    hold_for_dispatch(self);
+                }
+            }
+            if auto_dispatch && self.awaiting_dispatch && workflow.dispatchable(&issue) {
+                queue_issue(self);
+            }
+        }
+        self.issue = issue;
+    }
+
     fn waiting_for_review(&self) -> bool {
         self.status == SymphonyTaskStatus::Completed
             && self.desired == SymphonyControl::Run
@@ -1498,6 +1974,17 @@ impl Job {
         }
     }
 
+    pub fn published_backlog(&self) -> bool {
+        !self.issue.local
+            && self.attempt == 0
+            && self.status == SymphonyTaskStatus::Paused
+            && !self.awaiting_dispatch
+    }
+
+    pub fn plan_first(&self) -> bool {
+        !matches!(self.plan, TaskPlan::Direct)
+    }
+
     pub fn planning(&self) -> bool {
         matches!(self.plan, TaskPlan::Planning { .. })
     }
@@ -1543,7 +2030,7 @@ impl Job {
                 .attempt
                 .checked_add(1)
                 .ok_or_else(|| Error::Invalid("attempt counter overflow".into()))?;
-            if workflow.plan_first || !matches!(self.plan, TaskPlan::Direct) {
+            if workflow.plan_first || self.plan_first() {
                 let input = self.plan_input(workflow)?;
                 if !matches!(&self.plan, TaskPlan::Approved { input: approved } if *approved == input)
                 {
@@ -1551,6 +2038,11 @@ impl Job {
                 }
             }
         }
+        // Development is selected per published issue, while imports from the same
+        // repository continue to use maintenance. Freeze only this turn's inputs.
+        let mut workflow = workflow.clone();
+        workflow.plan_first |= self.plan_first();
+        workflow.published_ids.clear();
         let prompt = match workflow.render_stage(
             &self.issue,
             (self.retry_attempt > 0).then_some(self.retry_attempt),
@@ -1574,7 +2066,7 @@ impl Job {
         self.turn_id = None;
         self.invocation = Some(Invocation {
             issue_settings: settings.clone(),
-            workflow: workflow.clone(),
+            workflow,
             prompt,
             prepared: false,
         });
@@ -1658,7 +2150,9 @@ fn board_stage(workflows: &BTreeMap<String, Plan>, job: &Job) -> SymphonyBoardSt
                 return SymphonyBoardStage::Attention;
             }
             let workflow = workflows.get(&job.workflow_id).map(|plan| &plan.workflow);
-            if workflow.is_some_and(|workflow| workflow.terminal(&job.issue)) {
+            if (job.accepted_before_publish && !job.tracker_retired)
+                || workflow.is_some_and(|workflow| workflow.terminal(&job.issue))
+            {
                 SymphonyBoardStage::Done
             } else if workflow.is_some_and(|workflow| {
                 workflow.in_review(&job.issue) || job.desired == SymphonyControl::Run
@@ -1704,6 +2198,7 @@ fn save_workflow(state: &mut State, mut workflow: Workflow) -> Result<(), Error>
 }
 
 fn hold_for_dispatch(job: &mut Job) {
+    job.accepted_before_publish = false;
     job.desired = SymphonyControl::Pause;
     job.status = SymphonyTaskStatus::Paused;
     job.awaiting_dispatch = true;
@@ -1713,6 +2208,23 @@ fn queue_issue(job: &mut Job) {
     job.desired = SymphonyControl::Run;
     job.status = SymphonyTaskStatus::Pending;
     job.awaiting_dispatch = false;
+}
+
+fn job_identity(
+    state: &State,
+    workflow: &str,
+    project: Option<&SymphonyProjectId>,
+    issue: &Issue,
+) -> String {
+    let legacy = identity(&format!("{workflow}:{}", issue.id));
+    // Preserve existing sessions, but a new project must never resume a deleted project's turn.
+    if let Some(project) = project
+        && !issue.local
+        && !state.jobs.contains_key(&legacy)
+    {
+        return identity(&format!("{}:{legacy}", project.as_str()));
+    }
+    legacy
 }
 
 fn insert_job<'a>(
@@ -1725,7 +2237,7 @@ fn insert_job<'a>(
     if state.jobs.len() >= 2000 {
         return Err(Error::Invalid("workflow conversation limit reached".into()));
     }
-    let id = identity(&format!("{workflow_id}:{}", issue.id));
+    let id = job_identity(state, workflow_id, project_id.as_ref(), &issue);
     Ok(state
         .jobs
         .entry(id.clone())
@@ -1758,6 +2270,7 @@ fn insert_job<'a>(
             workspace_root: None,
             tracker_retired: false,
             tracker_missing: false,
+            accepted_before_publish: false,
             awaiting_dispatch: false,
             review: ReviewState::default(),
         })

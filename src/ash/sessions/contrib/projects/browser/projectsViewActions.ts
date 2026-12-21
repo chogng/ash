@@ -1,8 +1,8 @@
-import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
-import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { addDisposableListener } from '../../../../base/browser/dom.js';
+import type { ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
-import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
+import { ProjectBreadcrumbsBase } from './projectBreadcrumbs.js';
 import { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
 import { Action, type IAction } from '../../../../base/common/actions.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
@@ -94,49 +94,24 @@ registerAction2(class extends Action2 {
 	}
 });
 
-class ProjectBreadcrumbs extends ButtonActionViewItem {
+class ProjectBreadcrumbs extends ProjectBreadcrumbsBase {
 	constructor(
 		action: IAction, options: ActionViewItemOptions,
 		@IEditorPart private readonly editor: IEditorPart,
 		@IProjectService private readonly projects: IProjectService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IContextMenuService private readonly menus: IContextMenuService,
-		@IActionWidgetService private readonly widgets: IActionWidgetService,
+		@IActionWidgetService widgets: IActionWidgetService,
 	) {
-		super(action, { ...options, iconOnly: false, buttonPresentation: 'quiet' });
+		super(action, options, widgets);
 	}
 
 	override render(container: HTMLElement): void {
-		const document = container.ownerDocument;
-		const trail = h(document, 'nav', {
-			className: 'ash-projects-breadcrumbs',
-			attributes: { 'aria-label': localize('projects.breadcrumbs', 'Project breadcrumbs') },
-		});
-		container.append(trail);
-		super.render(trail);
 		const activePane = observableFromEvent(this, this.editor.onDidChangeEditors, () => this.editor.activePane);
-		const switchLabel = localize('projects.switch', 'Switch project');
-		const searchLabel = localize('projects.search', 'Search projects');
-		const switcher = this._register(new ActionWidgetDropdown(trail, {
-			label: '', ariaLabel: switchLabel,
-			buttonOptions: { icon: Lxicon.chevronRightCompact, iconOnly: true, presentation: 'quiet', size: 'standard', title: switchLabel },
-			actionProvider: {
-				getActions: () => {
-					const pane = activePane.get();
-					return pane instanceof ProjectsEditor ? pane.getProjectChoices() : [];
-				},
-			},
-			listOptions: {
-				className: 'ash-project-switcher', presentation: 'details', menuIconPlacement: 'leading-with-trailing-check',
-				showFilter: true, focusFilterOnOpen: true, ariaLabel: searchLabel, filterPlaceholder: searchLabel,
-				minWidth: 256, maxWidth: 360,
-				filterStatus: count => count ? localize('projects.matchCount', 'Projects ({0})', count) : localize('projects.noMatches', 'No matching projects.'),
-			},
-		}, this.widgets));
-		switcher.element.classList.add('ash-titlebar-interactive-region');
-		const current = h(document, 'span', { className: 'ash-titlebar-interactive-region', attributes: { 'aria-current': 'page' } });
-		const menuHost = h(document, 'span', { className: 'ash-action-view-item icon ash-titlebar-interactive-region' });
-		trail.append(current, menuHost);
+		const { trail, current, menuHost, switcher } = this.renderTrail(container, () => {
+			const pane = activePane.get();
+			return pane instanceof ProjectsEditor ? pane.getProjectChoices() : [];
+		}, () => menu.focus());
 		this._register(setupRenameTitleHover(current));
 		const edit = this._register(new MutableDisposable<DisposableStore>());
 		const action = this._register(new Action('projects.titleMenu', localize('projects.titleMenu', 'Project menu')));
@@ -178,22 +153,6 @@ class ProjectBreadcrumbs extends ButtonActionViewItem {
 			});
 		};
 		this._register(addDisposableListener(current, 'dblclick', beginRename));
-		this._register(addDisposableListener(trail, 'keydown', event => {
-			if (edit.value || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-			if (event.key === 'ArrowRight' && event.target === this.button.element && !switcher.element.disabled) {
-				stopEvent(event);
-				switcher.focus();
-			} else if (event.target === switcher.element && event.key === 'ArrowRight' && action.enabled) {
-				stopEvent(event);
-				menu.focus();
-			} else if (event.key === 'ArrowLeft' && menuHost.contains(document.activeElement)) {
-				stopEvent(event);
-				switcher.focus();
-			} else if (event.target === switcher.element && event.key === 'ArrowLeft') {
-				stopEvent(event);
-				this.focus();
-			}
-		}));
 		let projectId: string | undefined;
 		this._register(autorun(reader => {
 			const pane = activePane.read(reader);

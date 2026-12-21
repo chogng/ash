@@ -7,7 +7,7 @@ import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actio
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { EditorAreaVisibleContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { Menus, SessionActivityBarVisibleContext } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
@@ -162,7 +162,9 @@ export function registerFilesEditorActions(
 		id: 'ash.sessions.showEditor',
 		title: localize2({ bundle: 'ash', key: 'sessions.layout.showEditor' }, 'Show editor'),
 	};
-	const detailsWhen = ContextKeyExpr.and(codeWhen, filesTool);
+	// Hidden Files groups retain their headers. Keep their menus empty until the area opens.
+	const filesHeader = ContextKeyExpr.and(filesTool, EditorAreaVisibleContext.isEqualTo(true));
+	const detailsWhen = ContextKeyExpr.and(codeWhen, filesHeader);
 	disposables.add(
 		MenusRegistry.appendMenuItems([
 			{
@@ -224,7 +226,7 @@ export function registerFilesEditorActions(
 				id: Menus.SessionsEditorTitle,
 				item: {
 					command: { ...hideEditor, icon: Lxicon.layoutSidebarRightOff },
-					when: ContextKeyExpr.and(editorShown, filesTool),
+					when: ContextKeyExpr.and(editorShown, filesHeader),
 					group: '9_layout',
 					order: 91,
 				},
@@ -233,7 +235,7 @@ export function registerFilesEditorActions(
 				id: Menus.SessionsEditorTitle,
 				item: {
 					command: { ...showEditor, icon: Lxicon.layoutSidebarRight },
-					when: ContextKeyExpr.and(editorHidden, filesTool),
+					when: ContextKeyExpr.and(editorHidden, filesHeader),
 					group: '9_layout',
 					order: 91,
 				},

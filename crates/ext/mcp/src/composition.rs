@@ -129,8 +129,8 @@ impl crate::connector::RuntimeInvocationLease for ash_rmcp_client::HttpCredentia
 pub struct McpAuthentication {
     pub secrets: Arc<dyn SecretStore>,
     pub oauth: Arc<crate::auth::McpOAuthService>,
-    /// Product-owned servers, including authenticated account contributions.
-    pub product_servers: Vec<StandaloneMcpServer>,
+    /// Contributions already authenticated by a product account provider.
+    pub account_servers: Vec<StandaloneMcpServer>,
 }
 
 pub struct McpToolComposition {
@@ -346,7 +346,7 @@ pub fn compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
     )?;
     materialize_standalone_plugin_servers(
         provider.as_ref(),
-        authentication.product_servers,
+        authentication.account_servers,
         &mut definitions,
         &mut authorities,
     )?;
@@ -376,7 +376,7 @@ pub fn compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
 
 fn materialize_standalone_plugin_servers(
     provider: &dyn ConnectorMcpRuntimeProvider,
-    product_servers: Vec<StandaloneMcpServer>,
+    account_servers: Vec<StandaloneMcpServer>,
     definitions: &mut Vec<McpServerDefinition>,
     authorities: &mut BTreeMap<McpServerId, McpInvocationAuthority>,
 ) -> Result<(), McpToolCompositionError> {
@@ -384,7 +384,7 @@ fn materialize_standalone_plugin_servers(
         .standalone_servers()
         .map_err(|error| McpToolCompositionError::new(error.to_string()))?
         .into_iter()
-        .chain(product_servers)
+        .chain(account_servers)
     {
         let (definition, runtime_fence) = standalone.into_parts();
         let server_id = definition.id().clone();

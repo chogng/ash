@@ -427,6 +427,39 @@ export interface SCMReadSignal { readonly aborted: boolean; addEventListener(typ
 export interface SCMProviderOptions { parseUri(value: string): Uri; decorations?: { readonly onDidChange?: Event<unknown>; provideDecorations(uri: Uri, token: CancellationToken): ProviderResult<unknown> }; quickDiff?: { provideOriginalResource(uri: Uri, signal: SCMReadSignal): ProviderResult<{ originalResource: string; label: string; text?: string; revision?: number } | null> }; multiDiff?: { metadata: unknown; resolve(resource: Uri): ProviderResult<unknown> }; }
 export namespace scm { function initialize(): void; function registerSCMProvider(provider: SCMProvider, options: SCMProviderOptions): Disposable; function selectRepository(id: string | undefined): void; }
 
+/** Data for skills/<name>/assets/view.json, rendered by Agent Window. */
+export interface View {
+	readonly version: 2;
+	readonly icon: string;
+	readonly badge?: ViewText;
+	readonly blocks: readonly ViewBlock[];
+}
+
+export type ViewText = string | { readonly en: string; readonly [language: string]: string };
+export type ViewBlock =
+	| { readonly type: 'heading' | 'text'; readonly text: ViewText }
+	| { readonly type: 'button'; readonly label: ViewText; readonly action: 'chat.draft' }
+	| { readonly type: 'taskGrid'; readonly tasks: readonly ViewTask[] }
+	| {
+		readonly type: 'plugins';
+		readonly related?: readonly { readonly id: string; readonly name: string; readonly description: ViewText }[];
+		readonly services?: readonly { readonly id: string; readonly label: ViewText }[];
+	};
+
+/** A task prepares an editable draft for the declaring skill. */
+export type ViewTask = {
+	readonly label: ViewText;
+	readonly hint: ViewText;
+	readonly prompt: ViewText;
+	readonly drawing?: string;
+} & (
+	| { readonly query?: ViewText; readonly picks?: never }
+	| { readonly query?: never; readonly picks: readonly ViewPick[] }
+);
+export type ViewPick =
+	| { readonly kind: 'file'; readonly label: ViewText; readonly extensions: readonly string[] }
+	| { readonly kind: 'folder'; readonly label: ViewText };
+
 /** Tree nodes remain in the provider; the Workbench owns navigation and transient UI. */
 export interface TreeDataProvider<T> {
 	onDidChangeTreeData?: Event<T | undefined | void>;

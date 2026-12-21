@@ -18,8 +18,7 @@ interface ICustomViewOptions {
 	readonly preserveCoveredWorkspace?: true;
 	readonly confirmLeave?: () => boolean | Promise<boolean>;
 	readonly actions?: { readonly menuId: MenuId; readonly primaryActionId?: string; readonly style?: 'toolbar'; };
-	/** Embedded pages own their header and scrolling. */
-	readonly layout?: 'fill' | 'catalog' | 'embedded';
+	readonly layout?: 'fill' | 'catalog';
 	readonly acceptsState?: (state: string) => boolean;
 }
 

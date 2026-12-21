@@ -1,23 +1,29 @@
+import { combinedDisposable } from '../../../../base/common/lifecycle.js';
+import { autorun, derived } from '../../../../base/common/observable.js';
+import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize2 } from '../../../../nls.js';
 import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import type { SymphonyProjectDetails, SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { menuDeleteKey, Menus } from '../../../browser/menus.js';
+import { Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
+import { projectMenuKeys, sidebarProjectActions } from '../../projects/browser/projectMenuActions.js';
+import { symphonyIcon } from './symphonyDisplay.js';
 import { InSymphonyContext, SymphonyCanCreateProjectContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
 import { ISymphonyService, SymphonyNavigationId, SymphonyMonitorResource, SymphonyProjectsViewId } from './symphonyService.js';
-import { SymphonyMonitorEditor, type SymphonyProjectsView } from './symphonyViews.js';
+import { SymphonyMonitorEditor, SymphonyProjectBreadcrumbs, type SymphonyProjectsView } from './symphonyViews.js';
 
 const title = localize2('symphony.title', 'Symphony');
 
 async function openSymphony(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions): Promise<void> {
 	const symphony = accessor.get(ISymphonyService);
+	if (options?.source !== 'restore') symphony.selectProject(undefined);
 	await symphony.refresh();
 	await accessor.get(IAgentWindowService).openEntry({
 		id: 'symphony', agentWindowMode: 'current', activityContext: 'sessions.activity.symphonySelected', content: 'editor',
@@ -30,7 +36,7 @@ async function openSymphony(accessor: ServicesAccessor, options?: IAgentWindowEn
 registerAction2(class OpenSymphony extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.open.symphony', title, f1: true, icon: Lxicon.kanban,
+			id: 'sessions.open.symphony', title, f1: true, icon: symphonyIcon,
 			precondition: AgentWindowModeContext.isEqualTo('code'),
 			toggled: { condition: ContextKeyExpr.has('sessions.activity.symphonySelected'), icon: Lxicon.kanbanFilled },
 			menu: { id: Menus.ActivityBar, group: 'more', order: 40, when: AgentWindowModeContext.isEqualTo('code') }
@@ -54,6 +60,30 @@ function getSymphonyEditor(accessor: ServicesAccessor): SymphonyMonitorEditor | 
 	return editor instanceof SymphonyMonitorEditor ? editor : undefined;
 }
 
+const projectSelected = 'sessions.symphony.projectSelected';
+const backToProjects = 'sessions.symphony.backToProjects';
+
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: backToProjects, title: localize2('symphony.projects', 'Projects'),
+			menu: { id: Menus.TitleBarCenterLeft, group: 'navigation', when: ContextKeyExpr.and(InSymphonyContext, ContextKeyExpr.has(projectSelected)) },
+		});
+	}
+	override run(accessor: ServicesAccessor): void { getSymphonyEditor(accessor)?.backToProjects(); }
+});
+
+registerWorkbenchContribution('sessions.symphony.titleBar', WorkbenchPhase.BlockRestore, accessor => {
+	const symphony = accessor.get(ISymphonyService);
+	const selected = accessor.get(IContextKeyService).createKey<boolean>(projectSelected, false);
+	const hasProject = derived(reader => !!symphony.state.read(reader).project);
+	return combinedDisposable(
+		autorun(reader => selected.set(hasProject.read(reader))),
+		accessor.get(IActionViewItemService).register(Menus.TitleBarCenterLeft, backToProjects, (action, options, instantiation) =>
+			instantiation.createInstance(SymphonyProjectBreadcrumbs, action, options)),
+	);
+});
+
 registerAction2(class CreateSymphonyProject extends Action2 {
 	constructor() {
 		super({
@@ -62,21 +92,15 @@ registerAction2(class CreateSymphonyProject extends Action2 {
 			menu: { id: Menus.SymphonyProjectsToolbar, group: 'navigation', order: 2, when: SymphonyCanCreateProjectContext.isEqualTo(true) },
 		});
 	}
-	override async run(accessor: ServicesAccessor, projectId?: unknown, name?: unknown, issueTeamId?: unknown): Promise<SymphonyProjectRecord | undefined> {
+	override async run(accessor: ServicesAccessor): Promise<void> {
 		const editor = getSymphonyEditor(accessor);
-		if (!editor) return;
 		const symphony = accessor.get(ISymphonyService);
-		if (!symphony.state.get().canCreateProject) return;
+		if (!editor || !symphony.state.get().canCreateProject) return;
 		const view = getSymphonyView(accessor);
-		const create = async (id: string, details: SymphonyProjectDetails) => {
-			const project = await symphony.createProject(id, details);
-			if (project) view?.revealProject('project:' + project.id);
-			return project;
-		};
-		if (typeof projectId === 'string' && typeof name === 'string') {
-			return create(projectId, { name, issueTeamId: typeof issueTeamId === 'string' ? issueTeamId : undefined, description: '', repositoryUrls: [], sourceFolders: [] });
+		if (await editor.showCreateProject()) {
+			const current = symphony.state.get().project;
+			if (current) view?.revealProject(current.id);
 		}
-		await editor.showCreateProject(async (id, details) => !!await create(id, details));
 	}
 });
 
@@ -119,42 +143,29 @@ for (const [id, title] of [
 	});
 }
 
-for (const [pinned, label, icon] of [
-	[true, localize2('symphony.pinProject', 'Pin'), Lxicon.pin],
-	[false, localize2('symphony.unpinProject', 'Unpin'), Lxicon.pinFilled],
-] as const) {
-	registerAction2(class SetSymphonyProjectPin extends Action2 {
-		constructor() {
-			const when = SymphonyProjectPinnedContext.isEqualTo(!pinned);
-			super({
-				id: pinned ? SymphonyProjectCommands.pin : SymphonyProjectCommands.unpin, title: label, icon, precondition: InSymphonyContext,
-				menu: [
-					{ id: Menus.SymphonyProjectContext, group: '2_organize', order: 1, menuShortcut: 'P', when },
-					...(!pinned ? [{ id: Menus.SymphonyProjectRowToolbar, group: 'navigation', order: 1, when }] : []),
-				],
-			});
-		}
-		override run(accessor: ServicesAccessor, id?: unknown): void {
-			if (typeof id !== 'string' || !getSymphonyEditor(accessor)) return;
-			const symphony = accessor.get(ISymphonyService);
-			if (symphony.state.get().projects.some(project => project.id === id)) symphony.setProjectPinned(id, pinned);
-		}
-	});
-}
-
-for (const [operation, label, icon, group, order] of [
-	['edit', localize2('symphony.editProject', 'Edit'), Lxicon.gear, '4_manage', 1],
-	['remove', localize2('symphony.removeProject', 'Remove project'), Lxicon.close, '4_manage', 2],
-] as const) {
+const symphonyProjectActions = sidebarProjectActions.filter(action =>
+	action.key === 'pin' || action.key === 'unpin' || action.key === 'edit' || action.key === 'archive' || action.key === 'remove');
+for (const { key, title, group, order, ...appearance } of symphonyProjectActions) {
+	const when = key === 'pin' || key === 'unpin' ? SymphonyProjectPinnedContext.isEqualTo(key === 'unpin') : undefined;
 	registerAction2(class SymphonyProjectAction extends Action2 {
 		constructor() {
 			super({
-				id: SymphonyProjectCommands[operation], title: label, icon, destructive: operation === 'remove', precondition: InSymphonyContext,
-				menu: { id: Menus.SymphonyProjectContext, group, order, menuShortcut: operation === 'edit' ? 'E' : menuDeleteKey },
+				id: SymphonyProjectCommands[key], title, ...appearance, precondition: InSymphonyContext,
+				menu: [
+					{ id: Menus.SymphonyProjectContext, group, order, menuShortcut: projectMenuKeys[key], when },
+					...(key === 'unpin' ? [{ id: Menus.SymphonyProjectRowToolbar, group: 'navigation', order: 1, when }] : []),
+				],
 			});
 		}
 		override async run(accessor: ServicesAccessor, id?: unknown): Promise<void> {
-			if (typeof id === 'string') await getSymphonyEditor(accessor)?.runProjectAction(id, operation);
+			const editor = getSymphonyEditor(accessor);
+			if (!editor || typeof id !== 'string') return;
+			if (key === 'pin' || key === 'unpin') {
+				const symphony = accessor.get(ISymphonyService);
+				if (symphony.state.get().projects.some(project => project.id === id)) symphony.setProjectPinned(id, key === 'pin');
+			} else {
+				await editor.runProjectAction(id, key);
+			}
 		}
 	});
 }

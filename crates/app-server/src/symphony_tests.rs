@@ -589,3 +589,91 @@ fn symphony_plans_read_only_and_requires_approval_before_implementation_in_same_
         ash_protocol::TaskExecution::Agent
     );
 }
+
+#[test]
+fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_it() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    let model = Arc::new(super::AppServerSteeringModel::default());
+    let store = Arc::new(Store::open(&profile.path().join("schedule.db")).unwrap());
+    let catalog =
+        ash_symphony::project_catalog::Catalog::open(&profile.path().join("projects.db")).unwrap();
+    let server =
+        super::directory_test_server_with_model(profile.path(), root.path(), model.clone())
+            .with_symphony_store(store.clone())
+            .with_symphony_projects(Arc::new(catalog));
+    // Keep the test on a single Core turn with no team or worktree provisioning.
+    store
+        .update_issue_settings(
+            "individual",
+            ash_protocol::SymphonyIssueSettingChange::TeamId(None),
+        )
+        .unwrap();
+    store
+        .update_issue_settings(
+            "direct",
+            ash_protocol::SymphonyIssueSettingChange::UseIssueWorktrees(false),
+        )
+        .unwrap();
+    let _release = super::ReleaseSteeringModel(model.clone());
+    let mut connection = server.product_host_connection();
+    super::initialize_directory_test_connection(&server, &mut connection);
+    let mut rpc = |id, method: &str, params| {
+        let response = call(
+            &server,
+            &mut connection,
+            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+        );
+        assert!(response.get("error").is_none(), "{method}: {response}");
+    };
+    rpc(
+        2,
+        "symphony/project/create",
+        json!({"commandId":"create","projectId":"first","name":"First"}),
+    );
+    rpc(
+        3,
+        "symphony/submit",
+        json!({"commandId":"run","projectId":"first","directory":root.path(),"title":"Work","prompt":"Wait"}),
+    );
+    let token = CancellationSource::new().token();
+    let job = store.reserve(ash_symphony::now()).unwrap().remove(0);
+    let running = server.advance_symphony(&job, &token).unwrap();
+    assert!(running.turn_id.is_some(), "{running:?}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while model.requests().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(model.requests().len(), 1);
+    let thread = running.thread_id.clone().unwrap();
+    store.observe(&job, running, ash_symphony::now()).unwrap();
+    rpc(
+        4,
+        "symphony/project/delete",
+        json!({"commandId":"delete","projectId":"first","expectedRevision":1}),
+    );
+    assert!(store.board().unwrap().jobs.is_empty());
+    let stopping = server.advance_symphony(&job, &token).unwrap();
+    assert_eq!(stopping.status, SymphonyTaskStatus::Stopping);
+    store.observe(&job, stopping, ash_symphony::now()).unwrap();
+    model.release_first_call();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !store.jobs().unwrap().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        let observed = server.advance_symphony(&job, &token).unwrap();
+        store.observe(&job, observed, ash_symphony::now()).unwrap();
+    }
+    assert!(store.jobs().unwrap().is_empty());
+    assert_eq!(
+        server
+            .threads()
+            .read_thread(&thread)
+            .unwrap()
+            .turns
+            .last()
+            .unwrap()
+            .status,
+        ash_protocol::TurnStatus::Interrupted
+    );
+    assert_eq!(model.requests().len(), 1);
+}

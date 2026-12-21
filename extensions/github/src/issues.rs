@@ -49,11 +49,31 @@ impl GitHub {
         Ok(issue)
     }
 
+    pub async fn issue_access(&self, repository: &Repository, number: u64) -> Result<IssueAccess> {
+        let metadata = self.issue_metadata(repository, number).await?;
+        validate_created_issue(repository, &metadata.issue).map_err(|_| {
+            Error::InvalidResponse("Issue does not belong to this repository".into())
+        })?;
+        let response = self.graphql(
+            repository,
+            "query($id:ID!){node(id:$id){... on Issue{viewerCanUpdate viewerCanClose viewerCanReopen viewerCanLabel viewerCanAssign}}}",
+            json!({"id":metadata.node_id}),
+            Operation::Read,
+        ).await?;
+        let permissions = serde_json::from_value(response["data"]["node"].clone())
+            .map_err(|_| Error::InvalidResponse("Missing GitHub issue permissions".into()))?;
+        Ok(IssueAccess {
+            metadata,
+            permissions,
+        })
+    }
+
     pub async fn update_issue(
         &self,
         repository: &Repository,
         number: u64,
         update: UpdateIssue<'_>,
+        expected: Option<&IssueMetadata>,
     ) -> Result<Issue> {
         let mut body = serde_json::Map::new();
         if let Some(title) = update.title {
@@ -80,7 +100,10 @@ impl GitHub {
         }
         // GitHub shares the Issue mutation endpoint with PRs. This domain operation
         // explicitly resolves an Issue before sending any change.
-        self.issue_metadata(repository, number).await?;
+        let current = self.issue_metadata(repository, number).await?;
+        if expected.is_some_and(|before| before != &current) {
+            return Err(Error::Conflict("GitHub issue changed before saving".into()));
+        }
         let issue: Issue = self
             .api(
                 repository,

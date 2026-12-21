@@ -46,6 +46,11 @@ async function addProjectFolder(client: Awaited<ReturnType<typeof connectProfile
 	});
 }
 
+async function openNewProject(page: Page, label = 'New project') {
+	await page.locator('.ash-symphony-monitor').getByRole('button', { name: label, exact: true }).click();
+	return page.getByRole('dialog', { name: label, exact: true });
+}
+
 async function dispatchTask(page: Page, directory: string, title: string, instructions: string, team?: string): Promise<void> {
 	await page.getByRole('button', { name: 'New issue', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'New issue', exact: true });
@@ -67,8 +72,8 @@ for (const [theme, scheme] of [['ash-dark', 'dark'], ['ash-high-contrast-light',
 			const page = await workbench.openAgentsWindow(target.kind, 'code');
 			await openSidebarItem(page, 'Symphony');
 			await expect(page.locator('#app')).toHaveAttribute('data-color-scheme', scheme);
-			const form = page.getByRole('form', { name: 'New project' });
-			await expect(form.getByRole('heading', { name: 'Create your first project' })).toBeVisible();
+			const form = await openNewProject(page);
+			await expect(form.getByRole('heading', { name: 'New project' })).toBeVisible();
 			const name = form.getByRole('textbox', { name: 'Project name' });
 			const lead = form.getByRole('button', { name: 'Use Symphony settings' });
 			const members = form.getByRole('button', { name: /Project members/ });
@@ -87,23 +92,36 @@ for (const [theme, scheme] of [['ash-dark', 'dark'], ['ash-high-contrast-light',
 			const window = await application.browserWindow(page);
 			await window.evaluate(owner => owner.setBounds({ width: 680, height: 660 }));
 			await window.dispose();
-			await expect.poll(async () => (await top(members)) - (await top(defaultBot))).toBeGreaterThan(0);
+			await expect.poll(async () => (await top(members)) - (await top(defaultBot))).toBe(0);
 			await expect(form.getByRole('button', { name: 'Project members, Reviewer' })).toBeVisible();
 			await expect(name).toHaveValue('Launch notes');
 			expect(await form.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 			await expect(submit).toBeInViewport({ ratio: 1 });
+			await expect(members).toBeInViewport({ ratio: 1 });
 			await page.screenshot({ path: test.info().outputPath('symphony-narrow-' + scheme + '.png'), scale: 'css' });
 			await defaultBot.click();
 			await page.getByRole('menuitemradio', { name: 'Software development team', exact: true }).click();
 			const team = form.getByRole('button', { name: 'Issue team, Software development team' });
 			await expect(members).toHaveCount(0);
-			expect(await team.evaluate(element => element.getBoundingClientRect().width)).toBe(await form.evaluate(element => element.clientWidth));
+			expect(await team.evaluate(element => element.getBoundingClientRect().width)).toBe(await form.locator('.ash-project-name').evaluate(element => element.getBoundingClientRect().width));
 			await team.click();
 			await page.getByRole('menuitemradio', { name: 'Ash', exact: true }).click();
 			await expect(form.getByRole('button', { name: 'Project members, Reviewer' })).toBeVisible();
-			await form.getByRole('checkbox', { name: 'Pin to sidebar' }).press('Tab');
+			const pin = form.getByRole('checkbox', { name: 'Pin to sidebar' });
+			const control = (await pin.boundingBox())!;
+			const check = (await form.locator('.ash-checkbox-checkmark').boundingBox())!;
+			expect(check.x + check.width / 2).toBeCloseTo(control.x + control.width / 2, 0);
+			await pin.press('Tab');
+			await expect(form.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+			await page.keyboard.press('Tab');
 			await expect(submit).toBeFocused();
 			await expect(submit).toBeInViewport();
+			await submit.click();
+			await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Projects', exact: true }).click();
+			const metadata = page.locator('.ash-symphony-project-meta');
+			await expect(metadata).toBeInViewport({ ratio: 1 });
+			expect(await metadata.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+			await page.screenshot({ path: test.info().outputPath('symphony-counts-' + scheme + '.png'), scale: 'css' });
 		});
 	});
 }
@@ -114,7 +132,7 @@ test('Symphony creates one pinned project with the selected Bots and no issues',
 	await writeFile(join(agents, 'planner.md'), '---\nname: planner\ndescription: Plans project tasks.\n---\nPlan the next step.\n');
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await openSidebarItem(page, 'Symphony');
-	const form = page.getByRole('form', { name: 'New project' });
+	const form = await openNewProject(page);
 	await form.getByRole('textbox', { name: 'Project name' }).fill('Roadmap');
 	await form.getByRole('button', { name: 'Use Symphony settings' }).click();
 	await page.getByRole('menuitemradio', { name: 'planner', exact: true }).click();
@@ -150,7 +168,7 @@ test('Symphony creates one pinned project with the selected Bots and no issues',
 test('Symphony dispatches an Issue to the selected software development team in one session', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await openSidebarItem(page, 'Symphony');
-	const form = page.getByRole('form', { name: 'New project' });
+	const form = await openNewProject(page);
 	await form.getByRole('textbox', { name: 'Project name' }).fill('Delivery');
 	await form.getByRole('button', { name: 'Use Symphony settings' }).click();
 	await page.getByRole('menuitemradio', { name: 'Software development team', exact: true }).click();
@@ -161,6 +179,8 @@ test('Symphony dispatches an Issue to the selected software development team in 
 	await expect(page.getByRole('heading', { name: 'Delivery', exact: true })).toBeVisible();
 	await dispatchTask(page, testWorkspace.directory, 'Verify export', 'Check the generated report', 'Software development team');
 	await expect(page.getByRole('list', { name: 'Human review', exact: true }).getByRole('button', { name: /Verify export/ })).toBeVisible({ timeout: 20_000 });
+	await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Projects', exact: true }).click();
+	await expect(page.locator('.ash-project-card-open')).toHaveAccessibleDescription('Pending 0 · Running 0 · Awaiting review 1');
 	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 	try {
 		const { client } = connection;
@@ -215,7 +235,7 @@ test.describe('Symphony project menu', () => {
 			const name = form.getByRole('textbox', { name: '项目名称', exact: true });
 			await create.press('Enter');
 			await expect(name).toBeFocused();
-			const fields = form.locator('.ash-input-box');
+			const fields = form.locator('.ash-project-name, .ash-input-box');
 			await expect(fields).toHaveCount(3);
 			for (const field of await fields.all()) {
 				await expect(field).toHaveCSS('border-radius', '8px');
@@ -247,10 +267,9 @@ test.describe('Symphony project menu', () => {
 			await description.press('Enter');
 			await page.keyboard.insertText(descriptionLines[1]!);
 			await expect(description).toHaveValue(descriptionLines.join('\n'));
-			const team = form.getByRole('combobox', { name: '处理 Issue 的团队' });
-			await team.click();
-			await page.getByRole('option', { name: '软件开发团队', exact: true }).click();
-			await expect(team).toHaveText('软件开发团队');
+			await form.getByRole('button', { name: '使用交响曲设置' }).click();
+			await page.getByRole('menuitemradio', { name: '软件开发团队', exact: true }).click();
+			await expect(form.getByRole('button', { name: '处理 Issue 的团队，软件开发团队' })).toBeVisible();
 			const repositories = ['https://example.test/team/frontend.git', 'git@example.test:team/backend.git'];
 			const repositoryFields = form.getByRole('group', { name: '仓库 URL', exact: true });
 			const urls = repositoryFields.getByRole('textbox');
@@ -267,6 +286,8 @@ test.describe('Symphony project menu', () => {
 			const hint = page.getByRole('tooltip').filter({ hasText: hintText });
 			await expect(repositoryFields.getByText(hintText, { exact: true })).toBeHidden();
 			await expect(urls.first()).toHaveAccessibleDescription(hintText);
+			// The team menu can close directly over the help button.
+			await name.hover();
 			await help.hover();
 			await expect(hint).toBeVisible();
 			const hintBounds = (await hint.boundingBox())!;
@@ -356,6 +377,7 @@ test.describe('Symphony project menu', () => {
 				await page.getByRole('menuitem', { name: '新建项目', exact: true }).click();
 			} else await create.press('Enter');
 			const dialog = page.getByRole('dialog', { name: '新建项目', exact: true });
+			await dialog.getByRole('checkbox', { name: '在侧栏置顶' }).uncheck();
 			await dialog.getByRole('textbox', { name: '项目名称', exact: true }).fill(title);
 			await dialog.getByRole('button', { name: '新建项目', exact: true }).click();
 			await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
@@ -390,7 +412,54 @@ test.describe('Symphony project menu', () => {
 		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/按 Tab 聚焦「项目」标题旁的「排序方式」和「新建项目」/u);
 		await page.keyboard.press('Escape');
 		await heading.hover();
+		await expect(page.locator('[data-part="sidebar"] > .ash-pane-composite-title')).toBeHidden();
 		await page.screenshot({ path: testInfo.outputPath('symphony-project-sidebar-zh-cn.png') });
+		const monitor = page.locator('.ash-symphony-monitor');
+		await page.locator('[data-part="titlebar"]').getByRole('button', { name: '项目', exact: true }).click();
+		const cards = monitor.locator('.ash-project-card-open');
+		await expect(cards).toHaveCount(3);
+		await expect(cards.first()).toHaveAccessibleName('Delivery');
+		await expect(cards.first().locator('time')).toBeVisible();
+		await expect(cards.first()).toHaveAccessibleDescription('待处理 0 · 运行中 0 · 待审阅 0');
+		await expect(cards.first()).toBeFocused();
+		await expect(monitor.getByRole('button', { name: '新建 Issue' })).toHaveCount(0);
+		await expect(delivery.locator('.ash-icon-kanban')).toBeVisible();
+		await page.screenshot({ path: testInfo.outputPath('symphony-projects-zh-cn.png'), scale: 'css' });
+		await cards.first().press('Shift+F10');
+		await expect(page.getByRole('menuitem', { name: '取消置顶', exact: true })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(cards.first()).toBeFocused();
+		await monitor.getByRole('button', { name: '搜索项目' }).click();
+		const search = monitor.getByRole('searchbox', { name: '搜索项目' });
+		await search.fill('zu');
+		await expect(cards).toHaveCount(1);
+		await search.press('Enter');
+		await expect(cards).toBeFocused();
+		await cards.press('Alt+F2');
+		await expect(page.locator('.ash-accessible-view-content')).toHaveValue('项目\nZulu · 待处理 0 · 运行中 0 · 待审阅 0');
+		await page.keyboard.press('Escape');
+		await expect(cards).toBeFocused();
+		await cards.press('Enter');
+		await expect(page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'Zulu', exact: true })).toBeVisible();
+		await expect(monitor.getByRole('button', { name: '新建 Issue' })).toBeEnabled();
+		const titlebar = page.locator('[data-part="titlebar"]');
+		await page.screenshot({ path: testInfo.outputPath('symphony-titlebar-zh-cn.png'), scale: 'css' });
+		const switcher = titlebar.getByRole('button', { name: '切换项目' });
+		await titlebar.getByRole('button', { name: '项目', exact: true }).press('ArrowRight');
+		await expect(switcher).toBeFocused();
+		await switcher.press('ArrowRight');
+		await expect(titlebar.getByRole('button', { name: '项目操作', exact: true })).toBeFocused();
+		await switcher.click();
+		await page.getByRole('menuitemradio', { name: 'Alpha' }).click();
+		await expect(titlebar.getByRole('heading', { name: 'Alpha', exact: true })).toBeVisible();
+
+		await quick.runCommand('sessions.open.bots');
+		await expect(page.locator('.ash-bots-page')).toBeVisible();
+		await openSidebarItem(page, '交响曲');
+		await monitor.getByRole('button', { name: 'Zulu', exact: true }).click();
+		await expect(page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'Zulu', exact: true })).toBeVisible();
+		await delivery.click();
+		await expect(page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'Delivery', exact: true })).toBeVisible();
 	});
 
 	test('opens the Symphony project menu, archives the project, and restores it from settings', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }, testInfo) => {
@@ -414,7 +483,7 @@ test.describe('Symphony project menu', () => {
 			const projects = page.getByRole('tree', { name: '项目', exact: true });
 			const project = projects.getByRole('treeitem', { name: 'Delivery', exact: true });
 			await expect(project).toHaveCount(0);
-			const name = page.getByRole('textbox', { name: '项目名称' });
+			const name = (await openNewProject(page, '新建项目')).getByRole('textbox', { name: '项目名称' });
 			await name.fill('Delivery');
 			await name.press('Enter');
 			await expect(project).toBeVisible();
@@ -460,7 +529,7 @@ test.describe('Symphony project menu', () => {
 			await expect(scrollTrack).toHaveAttribute('hidden', '');
 			await rowMenu.click();
 			await expect(rowMenu).toHaveAttribute('aria-expanded', 'true');
-			await expect(menu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['取消置顶', '编辑', '移除项目']);
+			await expect(menu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['取消置顶', '编辑', '归档', '删除']);
 			const popup = page.locator('.ash-context-view').filter({ has: menu });
 			const rowPopup = (await popup.boundingBox())!;
 			expect(Math.abs(rowPopup.x + rowPopup.width - buttonBounds.x - buttonBounds.width)).toBeLessThanOrEqual(1);
@@ -478,17 +547,17 @@ test.describe('Symphony project menu', () => {
 			await expect(projects).toBeFocused();
 			const projectActions = page.getByRole('button', { name: '项目操作', exact: true });
 			await projectActions.press('Enter');
-			await expect(menu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['取消置顶', '编辑', '移除项目']);
+			await expect(menu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['取消置顶', '编辑', '归档', '删除']);
 			expect(Math.abs((await popup.boundingBox())!.x - (await projectActions.boundingBox())!.x)).toBeLessThanOrEqual(1);
 			await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
-			await expect(menu.locator('.ash-menu-keybinding')).toHaveText(['P', 'E', process.platform === 'darwin' ? '⌫' : 'Delete']);
+			await expect(menu.locator('.ash-menu-keybinding')).toHaveText(['P', 'E', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
 			await page.keyboard.press('p');
 			await expect(unpin).toHaveCount(0);
 			await project.hover();
 			await expect(rowToolbar).toHaveCSS('opacity', '1');
 			await page.screenshot({ path: testInfo.outputPath('symphony-project-row-zh-cn.png') });
 			await project.click({ button: 'right' });
-			await expect(menu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['置顶', '编辑', '移除项目']);
+			await expect(menu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['置顶', '编辑', '归档', '删除']);
 			await action('置顶').click();
 			await unpin.press('Enter');
 			await expect(unpin).toHaveCount(0);
@@ -504,15 +573,15 @@ test.describe('Symphony project menu', () => {
 			await expect(renamed).toBeVisible();
 			await codeProjectUnchanged();
 			await renamed.click({ button: 'right' });
-			await action('移除项目').press('Enter');
-			const confirmation = page.getByRole('dialog').filter({ hasText: '移除项目“Orchestration”？' });
+			await action('归档').press('Enter');
+			const confirmation = page.getByRole('dialog').filter({ hasText: '归档项目“Orchestration”？' });
 			await confirmation.getByRole('button', { name: '取消', exact: true }).click();
 			await expect(renamed).toBeVisible();
 			await renamed.click({ button: 'right' });
-			await action('移除项目').press('Enter');
-			await confirmation.getByRole('button', { name: '移除项目', exact: true }).click();
+			await action('归档').press('Enter');
+			await confirmation.getByRole('button', { name: '归档', exact: true }).click();
 			await expect(renamed).toHaveCount(0);
-			await expect(page.getByRole('form', { name: '新建项目' })).toBeVisible();
+			await expect(page.getByRole('heading', { name: '暂无项目' })).toBeVisible();
 			await expect(page.getByRole('region', { name: 'Issue 看板' })).toHaveCount(0);
 			await expect(page.getByRole('heading', { name: '全部项目', exact: true })).toHaveCount(0);
 			expect((await client.request(APP_SERVER_METHODS['symphony/project/list'], {})).projects).toEqual([]);
@@ -524,7 +593,6 @@ test.describe('Symphony project menu', () => {
 			const navigation = sessionsSettingsNavigation(settings);
 			await navigation.getByRole('button', { name: '已归档', exact: true }).click();
 			const settingsToolbar = page.locator('.ash-settings-section-editor-toolbar');
-			await settingsToolbar.getByRole('tablist', { name: '归档范围' }).getByRole('tab', { name: 'Code', exact: true }).click();
 			const collections = settings.getByRole('tablist', { name: '归档内容' });
 			const sessions = collections.getByRole('tab', { name: '会话', exact: true });
 			const archivedProjects = collections.getByRole('tab', { name: '项目', exact: true });
@@ -542,10 +610,24 @@ test.describe('Symphony project menu', () => {
 			await expect(settings.getByText('暂无已归档项目', { exact: true })).toBeVisible();
 			await navigation.getByRole('button', { name: '返回应用', exact: true }).click();
 			await expect(renamed).toBeVisible();
+			await page.locator('.ash-symphony-monitor').getByRole('button', { name: 'Orchestration', exact: true }).click();
 			await expect(page.getByRole('heading', { name: 'Orchestration', exact: true })).toBeVisible();
 			await expect(page.getByRole('heading', { name: '还没有 Issue' })).toBeVisible();
 			await expect(page.getByRole('region', { name: 'Issue 看板' })).toHaveCount(0);
 			expect((await client.request(APP_SERVER_METHODS['symphony/project/list'], {})).projects[0]).toMatchObject({ projectId: archivedProject.projectId, archived: false });
+			await projectActions.click();
+			await action('删除').click();
+			const deletion = page.getByRole('dialog').filter({ hasText: '删除项目“Orchestration”？' });
+			await deletion.getByRole('button', { name: '取消', exact: true }).click();
+			await expect(renamed).toBeVisible();
+			await page.locator('[data-part="titlebar"]').getByRole('button', { name: '项目', exact: true }).click();
+			await page.locator('.ash-project-card-open').click({ button: 'right' });
+			await expect(menu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['置顶', '编辑', '归档', '删除']);
+			await action('删除').click();
+			await deletion.getByRole('button', { name: '删除', exact: true }).click();
+			await expect(renamed).toHaveCount(0);
+			await expect(page.getByRole('heading', { name: '暂无项目' })).toBeVisible();
+			expect((await client.request(APP_SERVER_METHODS['symphony/project/list'], { includeArchived: true })).projects).toEqual([]);
 			await codeProjectUnchanged();
 		} finally { await connection.close(); }
 	});
@@ -554,7 +636,7 @@ test.describe('Symphony project menu', () => {
 test('Symphony display options update the project board and save its shared default', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await openSidebarItem(page, 'Symphony');
-	const name = page.getByRole('form', { name: 'New project' }).getByRole('textbox', { name: 'Project name' });
+	const name = (await openNewProject(page)).getByRole('textbox', { name: 'Project name' });
 	await name.fill('Delivery');
 	await name.press('Enter');
 	const monitor = page.locator('.ash-symphony-monitor');
@@ -614,7 +696,7 @@ test('Symphony display options update the project board and save its shared defa
 	expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
 	const right = (element: typeof trigger) => element.evaluate(node => node.getBoundingClientRect().right);
 	expect(Math.abs(await right(trigger) - await right(menu))).toBeLessThanOrEqual(3);
-	expect(Math.abs(await right(agent) - await right(monitor.locator('header')))).toBeLessThanOrEqual(2);
+	expect(Math.abs(await right(agent) - await right(monitor.locator('.ash-symphony-controls')))).toBeLessThanOrEqual(2);
 	await button('Updated').click();
 	await expect(board.locator('[data-property="updated"]')).toHaveCount(2);
 	await page.screenshot({ path: testInfo.outputPath('symphony-display.png'), scale: 'css' });
@@ -675,7 +757,9 @@ test('Symphony uses the built-in workflow and moves a backlog task through revie
 	const notice = page.getByRole('region', { name: 'Board status', exact: true });
 	const monitor = page.locator('.ash-symphony-monitor');
 	const details = page.getByRole('region', { name: 'Issue details', exact: true });
-	const welcome = monitor.getByRole('form', { name: 'New project' });
+	await expect(monitor.getByRole('heading', { name: 'No projects', exact: true })).toBeVisible();
+	await expect(monitor.getByRole('button', { name: 'New issue' })).toHaveCount(0);
+	const welcome = await openNewProject(page);
 	const name = welcome.getByRole('textbox', { name: 'Project name' });
 	await expect(name).toBeVisible();
 	await expect(board).toHaveCount(0);
@@ -684,7 +768,7 @@ test('Symphony uses the built-in workflow and moves a backlog task through revie
 	await expect(welcome.getByRole('checkbox', { name: 'Pin to sidebar', exact: true })).toBeChecked();
 	await name.press('Enter');
 	await expect(welcome).toHaveCount(0);
-	await expect(monitor.getByRole('heading', { name: 'Delivery', exact: true })).toBeVisible();
+	await expect(page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'Delivery', exact: true })).toBeVisible();
 	await expect(notice.getByRole('heading', { name: 'No issues yet' })).toBeVisible();
 	await expect(board).toHaveCount(0);
 	await expect(monitor.getByRole('searchbox', { name: 'Filter issues' })).toHaveCount(0);
@@ -774,6 +858,10 @@ test('Symphony uses the built-in workflow and moves a backlog task through revie
 	await expect(review.getByRole('alert')).toContainText('Sign in to GitHub, then reload the repository.');
 	await expect(review.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
 	await openSymphony();
+	const projectCard = monitor.getByRole('button', { name: 'Delivery', exact: true });
+	await expect(projectCard.locator('time')).toBeVisible();
+	await expect(projectCard).toContainText(/Pending 0.*Running 0.*Awaiting review 1/);
+	await projectCard.click();
 	await expect(reviewCard).toBeVisible();
 	await details.getByRole('button', { name: 'Complete', exact: true }).click();
 	await expect(board.getByRole('list', { name: 'Done', exact: true }).getByRole('button', { name: /Review the delivery/ })).toBeVisible();
@@ -786,8 +874,7 @@ test('Symphony uses the built-in workflow and moves a backlog task through revie
 test('Symphony settings apply issue rules before project creation and offer only built-in workflows', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await openSidebarItem(page, 'Symphony');
-	const name = page.getByRole('form', { name: 'New project' }).getByRole('textbox', { name: 'Project name' });
-	await expect(name).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'No projects' })).toBeVisible();
 	await page.keyboard.press('ControlOrMeta+,');
 	const settings = page.locator('.ash-sessions-settings');
 	const navigation = sessionsSettingsNavigation(settings);
@@ -867,10 +954,11 @@ test('Symphony settings apply issue rules before project creation and offer only
 	await expect(sync).toHaveCount(0);
 	await search.clear();
 	await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
+	const name = (await openNewProject(page)).getByRole('textbox', { name: 'Project name' });
 	await name.fill('Release tools');
 	await name.press('Enter');
 	const monitor = page.locator('.ash-symphony-monitor');
-	await expect(monitor.getByRole('heading', { name: 'Release tools', exact: true })).toBeVisible();
+	await expect(page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'Release tools', exact: true })).toBeVisible();
 	await monitor.getByRole('button', { name: 'Pull issues', exact: true }).click();
 	const pullDialog = page.getByRole('dialog', { name: 'Pull issues' });
 	const source = pullDialog.getByRole('textbox', { name: 'GitHub repository' });
@@ -919,7 +1007,7 @@ test('Symphony settings apply issue rules before project creation and offer only
 test('Symphony keeps feature development behind plan approval', { tag: ['@electron-app-server'] }, async ({ target, workbench, testWorkspace, symphonyModel }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await openSidebarItem(page, 'Symphony');
-	const name = page.getByRole('form', { name: 'New project' }).getByRole('textbox', { name: 'Project name' });
+	const name = (await openNewProject(page)).getByRole('textbox', { name: 'Project name' });
 	await name.fill('Products');
 	await name.press('Enter');
 	const monitor = page.locator('.ash-symphony-monitor');
@@ -947,6 +1035,146 @@ test('Symphony keeps feature development behind plan approval', { tag: ['@electr
 	await expect(monitor.getByRole('list', { name: 'Done' })).toContainText('Plan export');
 });
 
+test('Symphony publishes local issues individually or in a batch only after repository selection and confirmation', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
+	const linked = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const { client } = linked;
+		const sourceFolders = [pathToFileURL(testWorkspace.directory).href];
+		const projectId = 'local-drafts';
+		const name = 'Local drafts';
+		await client.request(APP_SERVER_METHODS['symphony/project/create'], { commandId: 'create-drafts', projectId, name, sourceFolders });
+		for (const title of ['First draft', 'Second draft']) {
+			await client.request(APP_SERVER_METHODS['symphony/submit'], {
+				commandId: title, projectId, directory: testWorkspace.directory, title, prompt: 'Private notes', mode: 'backlog',
+			});
+		}
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
+		await openSidebarItem(page, 'Symphony');
+		const monitor = page.locator('.ash-symphony-monitor');
+		await monitor.getByRole('button', { name, exact: true }).click();
+		await monitor.getByRole('button', { name: 'All issues', exact: true }).click();
+		const first = monitor.locator('.ash-symphony-card').filter({ hasText: 'First draft' });
+		await first.click();
+		const batch = monitor.getByRole('button', { name: 'Publish issues', exact: true });
+		const more = monitor.getByRole('button', { name: 'More issue actions' });
+		await expect(batch).toHaveCount(0);
+		await expect(more).toHaveCount(0);
+		await client.request(APP_SERVER_METHODS['symphony/project/update'], {
+			commandId: 'bind-drafts', projectId, expectedRevision: 1,
+			change: { type: 'edit', name, description: '', sourceFolders, repositoryUrls: ['https://github.com/team/repo', 'git@github.com:team/other.git'] },
+		});
+		await expect(batch).toBeVisible();
+		await more.click();
+		const publish = page.getByRole('menuitem', { name: 'Publish to GitHub' });
+		await publish.click();
+		const dialog = page.getByRole('dialog', { name: 'Publish to GitHub' });
+		const confirm = dialog.getByRole('button', { name: 'Publish to GitHub', exact: true });
+		const cancel = dialog.getByRole('button', { name: 'Cancel' });
+		const destination = dialog.getByRole('combobox', { name: 'GitHub repository' });
+		await expect(dialog).toContainText('First draft');
+		await expect(dialog).not.toContainText('Second draft');
+		await expect(confirm).toBeDisabled();
+		await destination.click();
+		await page.getByRole('option', { name: 'team/repo' }).click();
+		await expect(confirm).toBeEnabled();
+		await cancel.click();
+		await first.click({ button: 'right' });
+		await publish.click();
+		await expect(dialog).toContainText('First draft');
+		await cancel.click();
+		await batch.click();
+		await expect(dialog.getByRole('checkbox')).toHaveCount(3);
+		await destination.click();
+		await page.getByRole('option', { name: 'team/other' }).click();
+		await expect(confirm).toBeDisabled();
+		await dialog.getByRole('checkbox', { name: 'Select all local issues' }).check();
+		await expect(dialog).toContainText('2 selected');
+		await dialog.getByRole('checkbox', { name: /First draft/ }).uncheck();
+		await expect(dialog).toContainText('1 selected');
+		await expect(confirm).toBeEnabled();
+		await cancel.click();
+		const updateRepositories = (expectedRevision: number, repositoryUrls: string[]) => client.request(APP_SERVER_METHODS['symphony/project/update'], {
+			commandId: 'update-drafts-' + expectedRevision, projectId, expectedRevision,
+			change: { type: 'edit', name, description: '', sourceFolders, repositoryUrls },
+		});
+		await updateRepositories(2, []);
+		await expect(batch).toHaveCount(0);
+		await updateRepositories(3, ['https://github.com/team/repo']);
+		await batch.click();
+		await expect(destination).toHaveText('team/repo');
+		await dialog.getByRole('checkbox', { name: 'Select all local issues' }).check();
+		// Removing the binding in another window invalidates the selection before any GitHub request.
+		await updateRepositories(4, []);
+		await expect(batch).toHaveCount(0);
+		await confirm.click();
+		await expect(dialog).toContainText('0 published, 2 failed, 2 selected');
+		await expect(dialog.getByText('This issue is no longer available for publication in this project.')).toHaveCount(2);
+		await cancel.click();
+		const snapshot = await client.request(APP_SERVER_METHODS['symphony/read'], {});
+		expect(snapshot.conversations).toHaveLength(2);
+		expect(snapshot.conversations.every(item => item.identifier.startsWith('ASH-'))).toBe(true);
+	} finally { await linked.close(); }
+});
+
+test('Symphony requires a destination for multiple repositories and deletes local issues with the project', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }) => {
+	const linked = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const { client } = linked;
+		await client.request(APP_SERVER_METHODS['symphony/project/create'], {
+			commandId: 'create-bound', projectId: 'bound', name: 'Bound project',
+			repositoryUrls: ['https://github.com/Team/Repo.git', 'git@github.com:team/repo', 'https://github.com/team/other'],
+		});
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
+		await openSidebarItem(page, 'Symphony');
+		const monitor = page.locator('.ash-symphony-monitor');
+		await monitor.getByRole('button', { name: 'Bound project', exact: true }).click();
+		await monitor.getByRole('button', { name: 'New issue', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'New issue', exact: true });
+		const destination = dialog.getByRole('combobox', { name: 'Issue destination' });
+		const submit = dialog.getByRole('button', { name: 'Add to backlog' });
+		const title = dialog.getByRole('textbox', { name: 'Issue title' });
+		const description = dialog.getByRole('textbox', { name: 'Issue description' });
+		const folder = dialog.getByRole('textbox', { name: 'Execution folder' });
+		await title.fill('Private draft');
+		await description.fill('symphony-cleanup');
+		// Invalid execution paths fail before the App Server contacts GitHub.
+		await folder.fill('relative-folder');
+		await expect(destination).toHaveText('Choose a destination');
+		await expect(submit).toBeDisabled();
+		await expect(dialog.getByRole('button', { name: 'Create and dispatch' })).toBeDisabled();
+		await destination.click();
+		await expect(page.getByRole('option', { name: /GitHub/ })).toHaveCount(2);
+		await page.getByRole('option', { name: 'GitHub · team/other' }).click();
+		await expect(dialog.getByText(/publish the title and description to team\/other/)).toBeVisible();
+		await expect(submit).toBeEnabled();
+		await submit.click();
+		await expect(dialog.getByText(/Check the project repository/)).toBeVisible();
+		await expect(description).toHaveValue('symphony-cleanup');
+		expect((await client.request(APP_SERVER_METHODS['symphony/read'], {})).conversations).toEqual([]);
+		await destination.click();
+		await page.getByRole('option', { name: 'Local only' }).click();
+		await folder.fill(testWorkspace.directory);
+		await expect(title).toHaveValue('Private draft');
+		await submit.click();
+		await expect(dialog).toHaveCount(0);
+		const snapshot = await client.request(APP_SERVER_METHODS['symphony/read'], {});
+		expect(snapshot.conversations).toHaveLength(1);
+		expect(snapshot.conversations[0]).toMatchObject({ projectId: 'bound', title: 'Private draft', status: 'paused' });
+		expect(snapshot.workflows[0].tracker).toBe('local');
+		await monitor.getByRole('button', { name: 'Dispatch issue', exact: true }).click();
+		await expect.poll(() => symphonyModel.held.length).toBe(1);
+		expect(symphonyModel.held[0].destroyed).toBe(false);
+		await page.getByRole('treeitem', { name: 'Bound project', exact: true }).click({ button: 'right' });
+		await page.getByRole('menuitem', { name: /^Delete/ }).click();
+		const confirmation = page.getByRole('dialog').filter({ hasText: 'Delete project "Bound project"?' });
+		await expect(confirmation).toContainText('GitHub issues, repositories and local files will be kept.');
+		await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
+		await expect(monitor.getByRole('button', { name: 'New project', exact: true })).toBeVisible();
+		expect((await client.request(APP_SERVER_METHODS['symphony/read'], {})).conversations).toEqual([]);
+		await expect.poll(() => symphonyModel.held[0].destroyed).toBe(true);
+	} finally { await linked.close(); }
+});
+
 test('Symphony keeps saved repository labels editable when automatic fetching is off', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
 	const linked = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 	try {
@@ -965,6 +1193,7 @@ test('Symphony keeps saved repository labels editable when automatic fetching is
 		});
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await openSidebarItem(page, 'Symphony');
+		await page.locator('.ash-symphony-monitor').getByRole('button', { name: 'Delivery', exact: true }).click();
 		await page.getByRole('button', { name: 'Pull issues', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Pull issues' });
 		await expect(dialog.getByText(repository, { exact: true })).toBeVisible();
@@ -1007,19 +1236,30 @@ test('Symphony scopes issues to project folders and pulls GitHub issues without 
 		await dialog.getByRole('textbox', { name: 'Issue title' }).fill(title);
 		await expect(dialog.getByRole('combobox', { name: 'Workflow' })).toHaveText('Project maintenance');
 		const folder = dialog.getByRole('textbox', { name: 'Execution folder' });
-		if (directory) await folder.fill(directory);
-		else await expect(folder).toHaveCount(0);
+		const destination = dialog.getByRole('combobox', { name: 'Issue destination' });
+		if (directory) {
+			await expect(destination).toHaveCount(0);
+			await folder.fill(directory);
+		} else {
+			await expect(folder).toHaveCount(0);
+			await expect(destination).toHaveText('GitHub · ash-fixture/delivery');
+			await expect(dialog.getByText(/Both actions publish/)).toBeVisible();
+			await destination.click();
+			await page.getByRole('option', { name: 'Local only', exact: true }).click();
+			await expect(dialog.getByText(/Both actions publish/)).toHaveCount(0);
+		}
 		await dialog.getByRole('button', { name: 'Add to backlog', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 	};
 	const createProject = async (name: string) => {
 		await projectToolbar.getByRole('button', { name: 'New project', exact: true }).press('Enter');
 		const dialog = page.getByRole('dialog', { name: 'New project', exact: true });
+		await dialog.getByRole('checkbox', { name: 'Pin to sidebar' }).uncheck();
 		await dialog.getByRole('textbox', { name: 'Project name', exact: true }).fill(name);
 		await dialog.getByRole('button', { name: 'New project', exact: true }).click();
-		await expect(monitor.getByRole('heading', { name, exact: true })).toBeVisible();
+		await expect(page.locator('[data-part="titlebar"]').getByRole('heading', { name, exact: true })).toBeVisible();
 	};
-	await expect(monitor.getByRole('form', { name: 'New project' })).toBeVisible();
+	await expect(monitor.getByRole('button', { name: 'New project', exact: true })).toBeVisible();
 	await expect(monitor.getByRole('heading', { name: 'All projects', exact: true })).toHaveCount(0);
 	await expect(allProjects).toHaveCount(0);
 	await expect(projects.getByRole('treeitem')).toHaveCount(1);
@@ -1066,13 +1306,13 @@ test('Symphony scopes issues to project folders and pulls GitHub issues without 
 	await projects.press('ArrowUp');
 	await projects.press('Enter');
 	await expect(firstProject).toHaveAttribute('aria-selected', 'true');
-	await expect(monitor.getByRole('heading', { name: 'first-project', exact: true })).toBeVisible();
+	await expect(page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'first-project', exact: true })).toBeVisible();
 	await expect(board.getByRole('button', { name: /First project task/ })).toBeVisible();
 	await expect(board.getByRole('button', { name: /Second project task/ })).toHaveCount(0);
 	await expect(monitor.getByRole('region', { name: 'Issue details' })).toContainText('First project task');
 	await expect(firstProject.locator('.ash-tree-twistie')).toBeHidden();
 	const chevron = projectGroup.locator('.ash-sidebar-group-chevron');
-	await monitor.getByRole('heading', { name: 'first-project', exact: true }).hover();
+	await page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'first-project', exact: true }).hover();
 	await expect(chevron).toHaveCSS('visibility', 'hidden');
 	await page.screenshot({ path: test.info().outputPath('symphony-project-board.png') });
 	await projects.press('Home');
@@ -1138,7 +1378,7 @@ test('built-in Symphony concurrently runs tasks, pauses, resumes and preserves c
 	const board = () => page.getByRole('region', { name: 'Issue board', exact: true });
 	const slow = () => board().getByRole('button', { name: /Slow task/ });
 	const fast = () => board().getByRole('button', { name: /Fast task/ });
-	const name = page.getByRole('form', { name: 'New project' }).getByRole('textbox', { name: 'Project name' });
+	const name = (await openNewProject(page)).getByRole('textbox', { name: 'Project name' });
 	await name.fill('Concurrent workflows');
 	await name.press('Enter');
 	await expect(page.getByRole('heading', { name: 'Concurrent workflows', exact: true })).toBeVisible();
@@ -1223,13 +1463,14 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 		await expect(monitor).toBeFocused();
 		return;
 	}
-	const welcome = page.getByRole('form', { name: '新建项目' });
+	await expect(page.getByRole('heading', { name: '暂无项目', exact: true })).toBeVisible();
+	await page.screenshot({ path: test.info().outputPath('symphony-empty-zh-cn.png'), scale: 'css' });
+	const welcome = await openNewProject(page, '新建项目');
 	const name = welcome.getByRole('textbox', { name: '项目名称' });
-	await expect(name).toHaveAttribute('placeholder', '我们的第一个项目');
+	await expect(name).toHaveAttribute('placeholder', '为项目命名');
 	await expect(welcome.getByRole('button', { name: '使用交响曲设置' })).toBeVisible();
 	await expect(page.getByRole('tree', { name: '项目', exact: true }).getByRole('treeitem', { name: '项目', exact: true })).toBeVisible();
-	await expect(welcome.getByRole('heading', { name: '创建第一个项目' })).toBeVisible();
-	await page.screenshot({ path: test.info().outputPath('symphony-empty-zh-cn.png') });
+	await expect(welcome.getByRole('heading', { name: '新建项目' })).toBeVisible();
 	await welcome.screenshot({ path: test.info().outputPath('symphony-form-zh-cn.png') });
 	await name.fill('交响曲示例');
 	const pin = welcome.getByRole('checkbox', { name: '在侧栏置顶', exact: true });
@@ -1250,7 +1491,7 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await expect(page.getByRole('heading', { name: '还没有 Issue' })).toBeVisible();
 	const pull = page.getByRole('button', { name: '拉取 Issue', exact: true });
 	await expect(pull).toHaveAttribute('aria-haspopup', 'dialog');
-	await page.screenshot({ path: test.info().outputPath('symphony-project-zh-cn.png') });
+	await page.screenshot({ path: test.info().outputPath('symphony-project-zh-cn.png'), scale: 'css' });
 	const display = page.getByRole('button', { name: '显示选项', exact: true });
 	await display.press('Enter');
 	const options = page.getByRole('dialog', { name: '显示选项', exact: true });
@@ -1276,7 +1517,7 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await repository.clear();
 	await setup.getByRole('button', { name: '取消', exact: true }).click();
 	await expect(pull).toBeFocused();
-	await expect(page.getByRole('treeitem', { name: '交响曲示例' }).locator('.ash-icon-folder')).toBeVisible();
+	await expect(page.getByRole('treeitem', { name: '交响曲示例' }).locator('.ash-icon-kanban')).toBeVisible();
 	const newIssue = page.getByRole('button', { name: '新建 Issue', exact: true });
 	await newIssue.press('Enter');
 	const taskForm = page.getByRole('dialog', { name: '新建 Issue', exact: true });
@@ -1292,6 +1533,7 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await expect(page.getByRole('group', { name: 'Issue 视图' }).getByRole('button', { name: '全部 Issue', pressed: true })).toBeVisible();
 	await expect(board.getByRole('button', { name: '显示已完成（0）' })).toBeInViewport({ ratio: 1 });
 	await expect(board.getByRole('button', { name: '创建 Issue' }).last()).toBeInViewport({ ratio: 1 });
+	await expect(board.locator('[data-property="project"] .ash-icon-kanban')).toBeVisible();
 	await page.locator('.ash-symphony-monitor').screenshot({ path: test.info().outputPath('symphony-board-zh-cn.png'), scale: 'css' });
 	await page.keyboard.press('ControlOrMeta+,');
 	const execution = page.locator('.ash-sessions-settings');
@@ -1313,11 +1555,14 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await expect(execution.getByText(range, { exact: true })).toBeHidden();
 	await expect(rework).toHaveAccessibleDescription(/可设置 0 到 10 轮。\s+设为 0 可关闭自动返工。/);
 	await execution.getByRole('switch', { name: '合并前人工确认' }).scrollIntoViewIfNeeded();
+	const description = execution.getByText('每个 Issue 因审查意见或检查失败而自动返工的上限。', { exact: true });
+	await rework.hover();
+	await expect(reworkHelp).toHaveCSS('color', await description.evaluate(element => getComputedStyle(element).color));
 	await reworkHelp.hover();
 	await expect(tooltip).toBeVisible();
 	await expect(reworkHelp).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-	const description = execution.getByText('每个 Issue 因审查意见或检查失败而自动返工的上限。', { exact: true });
-	await expect(reworkHelp).toHaveCSS('color', await description.evaluate(element => getComputedStyle(element).color));
+	const reworkTitle = execution.getByText('最大返工轮数', { exact: true });
+	await expect(reworkHelp).toHaveCSS('color', await reworkTitle.evaluate(element => getComputedStyle(element).color));
 	expect(await tooltip.innerText()).toBe(range);
 	const helpBounds = (await reworkHelp.boundingBox())!;
 	const tooltipBounds = (await tooltip.boundingBox())!;
@@ -1409,10 +1654,10 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 		if (webAppServer) {
 			await expect(page.getByRole('heading', { name: 'Symphony projects are unavailable on this connection.', exact: true })).toBeVisible();
 		} else {
-			const name = page.getByRole('form', { name: 'New project' }).getByRole('textbox', { name: 'Project name' });
+			const name = (await openNewProject(page)).getByRole('textbox', { name: 'Project name' });
 			await name.fill('Execution settings');
 			await name.press('Enter');
-			await expect(page.locator('.ash-symphony-monitor').getByRole('heading', { name: 'Execution settings', exact: true })).toBeVisible();
+			await expect(page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'Execution settings', exact: true })).toBeVisible();
 			await dispatchTask(page, testWorkspace.directory, 'Execution defaults', 'execution-settings');
 			await expect(page.getByRole('list', { name: 'Human review', exact: true }).getByRole('button', { name: /Execution defaults/ })).toBeVisible();
 			const state = await host.client.request(APP_SERVER_METHODS['symphony/read'], {});

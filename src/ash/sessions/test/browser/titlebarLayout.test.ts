@@ -729,7 +729,9 @@ suite('Sessions native titlebar layout', () => {
 		const editor = page.locator('[data-part="editor"]');
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.setWorkspaceFolderCount(0));
+		await expect(editor.locator('.ash-empty-editor-group-add-tab')).toHaveCount(0);
 		await sidePanel.press('Enter');
+		await expect(editor.locator('.ash-empty-editor-group-add-tab')).toHaveCount(1);
 		const open = editor.locator('.ash-empty-editor-group-add-tab:visible');
 		const group = editor.locator('.ash-editor-group').filter({ has: page.locator('.ash-empty-editor-group-add-tab:visible') });
 		await expect(titlebar.getByRole('button', { name: '添加标签页', exact: true })).toBeVisible();

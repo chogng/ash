@@ -613,7 +613,7 @@ test('menu toolbar projects empty state as a stable visual class', async () => {
 	registrations.add(MenusRegistry.appendMenuItem(menuId, {
 		command: { id: actionId, title: 'Visible action' },
 		group: 'navigation',
-		when: ContextKeyExpr.has('test.toolbar.visible'),
+		when: ContextKeyExpr.and(ContextKeyExpr.has('test.toolbar.visible'), ContextKeyExpr.has('test.toolbar.available')),
 	}));
 	const contexts = registrations.add(new ContextKeyService());
 	using toolbarServices = createTestMenuToolbarServices(new MenuService(new CommandService(new InstantiationService()), contexts), { showContextMenu() { } });
@@ -624,6 +624,8 @@ test('menu toolbar projects empty state as a stable visual class', async () => {
 
 	assert.equal(toolbar.element.hidden, true);
 	assert.equal(toolbar.element.classList.contains('empty'), true);
+	contexts.setContext('test.toolbar.available', true);
+	assert.equal(menuChanges, 0);
 	contexts.setContext('test.toolbar.visible', true);
 	assert.equal(menuChanges, 1);
 	assert.equal(toolbar.element.hidden, false);

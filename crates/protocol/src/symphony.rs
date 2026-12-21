@@ -152,6 +152,14 @@ pub struct SymphonyWorkflow {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SymphonyConversation {
+    /// A published issue explicitly held in the backlog, distinct from imported To do work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub backlog: Option<bool>,
+    /// A development issue can share a repository source with maintenance issues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub plan_first: Option<bool>,
     /// The exact planning turn whose result may be approved for implementation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

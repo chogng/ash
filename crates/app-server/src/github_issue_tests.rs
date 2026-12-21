@@ -1650,3 +1650,307 @@ fn github_repository_features_rpc_bind_accounts_and_allow_anonymous_share_links(
     }
     assert_eq!(http.requests.lock().unwrap().len(), 5);
 }
+
+#[test]
+fn symphony_publishes_once_to_a_bound_repository_and_deletes_only_local_state() {
+    use serde_json::json;
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let store = Arc::new(ash_symphony::Store::open(&root.join("schedule.db")).unwrap());
+    let catalog = ash_symphony::project_catalog::Catalog::open(&root.join("projects.db")).unwrap();
+    let http = Arc::new(RepositoryHttp::default());
+    let server = server()
+        .with_local_teams(&root.join("teams.db"))
+        .unwrap()
+        .with_symphony_store(store.clone())
+        .with_symphony_projects(Arc::new(catalog))
+        .with_github_http(repository_credentials(), http.clone())
+        .unwrap();
+    let mut connection = server.product_host_connection();
+    initialize(&server, &mut connection);
+    let mut id = 1;
+    let mut request = |method: &str, params: serde_json::Value| {
+        id += 1;
+        call(
+            &server,
+            &mut connection,
+            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+        )
+    };
+    let created = request(
+        "symphony/project/create",
+        json!({
+            "commandId":"create", "projectId":"delivery", "name":"Delivery",
+            "repositoryUrls":["git@github.com:Team/Repo.git", "https://github.com.example.net/other/repo"]
+        }),
+    );
+    assert_eq!(created["result"]["project"]["revision"], 1, "{created}");
+    let mut params = json!({
+        "commandId":"publish", "projectId":"delivery", "repository":"other/repo",
+        "directory":root, "title":"Issue", "prompt":"Body", "mode":"backlog", "template":"development"
+    });
+    let denied = request("symphony/submit", params.clone());
+    assert_eq!(denied["error"]["message"], "SymphonyInvalid", "{denied}");
+    assert!(http.requests.lock().unwrap().is_empty());
+    params["repository"] = json!("team/repo");
+    http.reply(403, json!({"message":"Access denied"}));
+    let failure = request("symphony/submit", params.clone());
+    assert!(failure.get("error").is_some(), "{failure}");
+    assert!(store.jobs().unwrap().is_empty());
+    let issue = json!({
+        "number":7, "title":"Issue", "body":"Body", "html_url":"https://github.com/team/repo/issues/7",
+        "created_at":"2026-01-01T00:00:00Z", "updated_at":"2026-01-02T00:00:00Z",
+        "state":"open", "labels":[], "assignees":[]
+    });
+    http.reply(201, issue.clone());
+    let submitted = request("symphony/submit", params.clone());
+    assert_eq!(
+        submitted["result"]["identifier"], "team/repo#7",
+        "{submitted}"
+    );
+    assert_eq!(submitted["result"]["issueUrl"], issue["html_url"]);
+    assert_eq!(submitted["result"]["backlog"], true);
+    assert_eq!(submitted["result"]["planFirst"], true);
+    assert_eq!(
+        request("symphony/submit", params)["result"],
+        submitted["result"]
+    );
+    {
+        let requests = http.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[1].url().ends_with("/repos/team/repo/issues"));
+        let body: serde_json::Value = serde_json::from_slice(requests[1].body()).unwrap();
+        assert_eq!(body["title"], "Issue");
+        assert_eq!(body["body"], "Body");
+    }
+    let local = request(
+        "symphony/submit",
+        json!({
+            "commandId":"local", "projectId":"delivery", "directory":root, "title":"Local", "prompt":"Private", "mode":"backlog"
+        }),
+    );
+    assert!(
+        local["result"]["identifier"]
+            .as_str()
+            .unwrap()
+            .starts_with("ASH-")
+    );
+    assert_eq!(store.jobs().unwrap().len(), 2);
+    let mut publish =
+        json!({"id":local["result"]["id"], "projectId":"delivery", "repository":"other/repo"});
+    let denied = request("symphony/publish", publish.clone());
+    assert_eq!(denied["error"]["message"], "SymphonyInvalid", "{denied}");
+    assert_eq!(http.requests.lock().unwrap().len(), 2);
+    publish["repository"] = json!("team/repo");
+    http.reply(403, json!({"message":"Access denied"}));
+    assert!(
+        request("symphony/publish", publish.clone())
+            .get("error")
+            .is_some()
+    );
+    assert!(
+        store
+            .job(local["result"]["id"].as_str().unwrap())
+            .unwrap()
+            .issue
+            .local
+    );
+    let mut remote = issue;
+    remote["number"] = json!(8);
+    remote["html_url"] = json!("https://github.com/team/repo/issues/8");
+    remote["title"] = json!("Local");
+    remote["body"] = json!("Private");
+    http.reply(201, remote.clone());
+    let published = request("symphony/publish", publish.clone());
+    assert_eq!(
+        published["result"]["id"], local["result"]["id"],
+        "{published}"
+    );
+    assert_eq!(published["result"]["identifier"], "team/repo#8");
+    assert_eq!(published["result"]["issueUrl"], remote["html_url"]);
+    assert_eq!(published["result"]["backlog"], true);
+    assert_eq!(
+        request("symphony/publish", publish)["result"],
+        published["result"]
+    );
+    assert_eq!(store.jobs().unwrap().len(), 2);
+    {
+        let requests = http.requests.lock().unwrap();
+        assert_eq!(requests.len(), 4);
+        let body: serde_json::Value = serde_json::from_slice(requests[3].body()).unwrap();
+        assert_eq!(body["title"], "Local");
+        assert_eq!(body["body"], "Private");
+    }
+    let delete = json!({"commandId":"delete", "projectId":"delivery", "expectedRevision":1});
+    let deleted = request("symphony/project/delete", delete.clone());
+    assert_eq!(deleted["result"]["project"]["deleted"], true, "{deleted}");
+    assert_eq!(
+        request("symphony/project/delete", delete)["result"]["disposition"],
+        "replayed"
+    );
+    assert!(store.jobs().unwrap().is_empty());
+    assert!(store.board().unwrap().workflows.is_empty());
+    assert_eq!(http.requests.lock().unwrap().len(), 4);
+}
+
+#[test]
+fn symphony_issue_edits_check_the_current_grant_permissions_and_revision() {
+    use serde_json::json;
+    let root = tempfile::tempdir().unwrap();
+    let store = Arc::new(ash_symphony::Store::open(&root.path().join("schedule.db")).unwrap());
+    let catalog =
+        ash_symphony::project_catalog::Catalog::open(&root.path().join("projects.db")).unwrap();
+    let http = Arc::new(RepositoryHttp::default());
+    let credentials = repository_credentials();
+    let server = server()
+        .with_local_teams(&root.path().join("teams.db"))
+        .unwrap()
+        .with_symphony_store(store.clone())
+        .with_symphony_projects(Arc::new(catalog))
+        .with_github_http(credentials.clone(), http.clone())
+        .unwrap();
+    let mut connection = server.product_host_connection();
+    initialize(&server, &mut connection);
+    let mut id = 1;
+    let mut request = |method: &str, mut params: serde_json::Value| {
+        id += 1;
+        if method.starts_with("symphony/issue/") {
+            params["operationId"] = json!(format!("edit-{id}"));
+        }
+        call(
+            &server,
+            &mut connection,
+            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+        )
+    };
+    let created = request(
+        "symphony/project/create",
+        json!({
+            "commandId":"create","projectId":"delivery","name":"Delivery",
+            "repositoryUrls":["https://github.com/team/repo"]
+        }),
+    );
+    assert!(created.get("result").is_some(), "{created}");
+    let mut issue = json!({
+        "number":7,"node_id":"I_7","title":"Original","body":"Body","state":"open",
+        "html_url":"https://github.com/team/repo/issues/7","updated_at":"2026-01-02T00:00:00Z",
+        "labels":[],"assignees":[],"user":{"login":"another-user"}
+    });
+    http.reply(201, issue.clone());
+    let published = request(
+        "symphony/submit",
+        json!({
+            "commandId":"publish","projectId":"delivery","repository":"team/repo",
+            "directory":root.path(),"title":"Original","prompt":"Body","mode":"backlog"
+        }),
+    );
+    let job = published["result"]["id"].as_str().unwrap();
+    let target = json!({"projectId":"delivery","id":job,"repository":{"host":"github.com","owner":"team","name":"repo"}});
+    let mut invalid = target.clone();
+    invalid["repository"]["name"] = json!("other");
+    assert!(
+        request("symphony/issue/read", invalid)
+            .get("error")
+            .is_some()
+    );
+    let access = |value: &serde_json::Value, edit: bool, manage: bool| {
+        http.reply(200, value.clone());
+        http.reply(
+            200,
+            json!({"data":{"node":{
+                "viewerCanUpdate":edit,"viewerCanClose":manage,"viewerCanReopen":manage,
+                "viewerCanLabel":manage,"viewerCanAssign":manage
+            }}}),
+        );
+    };
+    access(&issue, false, true);
+    let editor = request("symphony/issue/read", target.clone());
+    assert_eq!(editor["result"]["canEdit"], false, "{editor}");
+    assert_eq!(editor["result"]["canClose"], true);
+    assert_eq!(editor["result"]["canReopen"], false);
+    assert!(!editor.to_string().contains("repository-tests"));
+    let mut change = target.clone();
+    change["expectedRevision"] = editor["result"]["revision"].clone();
+    change["title"] = json!("Updated");
+    access(&issue, false, true);
+    let denied = request("symphony/issue/update", change.clone());
+    assert_eq!(
+        denied["error"]["data"]["kind"], "GitHubPermissionDenied",
+        "{denied}"
+    );
+    credentials.0.lock().unwrap().as_mut().unwrap().grant_id = "another-grant".into();
+    access(&issue, true, true);
+    let switched = request("symphony/issue/update", change.clone());
+    assert_eq!(
+        switched["error"]["data"]["kind"], "SymphonyConflict",
+        "{switched}"
+    );
+    credentials.0.lock().unwrap().as_mut().unwrap().grant_id = "repository-tests".into();
+    access(&issue, true, true);
+    let mut raced = issue.clone();
+    raced["body"] = json!("Concurrent edit");
+    http.reply(200, raced.clone());
+    let stale = request("symphony/issue/update", change.clone());
+    assert_eq!(stale["error"]["data"]["kind"], "GitHubConflict", "{stale}");
+    access(&raced, true, true);
+    let stale = request("symphony/issue/update", change.clone());
+    assert_eq!(
+        stale["error"]["data"]["kind"], "SymphonyConflict",
+        "{stale}"
+    );
+    assert_eq!(store.job(job).unwrap().issue.description, "Concurrent edit");
+    issue = raced;
+    access(&issue, true, true);
+    change["expectedRevision"] =
+        request("symphony/issue/read", target.clone())["result"]["revision"].clone();
+    change["body"] = json!("");
+    change["assignees"] = json!(["alice"]);
+    change["labels"] = json!(["a,b"]);
+    access(&issue, true, true);
+    http.reply(200, issue.clone());
+    issue["title"] = json!("Updated");
+    issue["body"] = json!("");
+    issue["labels"] = json!([{"name":"a,b","color":"111111","node_id":"label1"}]);
+    issue["assignees"] = json!([{"login":"alice"}]);
+    http.reply(200, issue.clone());
+    let saved = request("symphony/issue/update", change);
+    assert!(saved.get("result").is_some(), "{saved}");
+    let edited = store.job(job).unwrap();
+    assert_eq!(edited.issue.title, "Updated");
+    assert_eq!(edited.issue.description, "");
+    assert_eq!(edited.issue.labels, ["a,b"]);
+    assert_eq!(edited.issue.assignees, ["alice"]);
+    assert!(edited.published_backlog());
+    for (state, can, stage) in [
+        ("closed", "canClose", ash_protocol::SymphonyBoardStage::Done),
+        ("open", "canReopen", ash_protocol::SymphonyBoardStage::Todo),
+    ] {
+        access(&issue, false, true);
+        let editor = request("symphony/issue/read", target.clone());
+        assert_eq!(editor["result"][can], true);
+        let mut change = target.clone();
+        change["expectedRevision"] = editor["result"]["revision"].clone();
+        change["state"] = json!(state);
+        access(&issue, false, true);
+        http.reply(200, issue.clone());
+        issue["state"] = json!(state);
+        http.reply(200, issue.clone());
+        let saved = request("symphony/issue/update", change);
+        assert!(saved.get("result").is_some(), "{saved}");
+        assert_eq!(store.board_job(job).unwrap().1, stage);
+    }
+    let requests = http.requests.lock().unwrap();
+    let patches: Vec<serde_json::Value> = requests
+        .iter()
+        .filter(|req| req.method() == ash_http_client::HttpMethod::Patch)
+        .map(|req| serde_json::from_slice(req.body()).unwrap())
+        .collect();
+    assert_eq!(
+        patches,
+        [
+            json!({"title":"Updated","body":"","labels":["a,b"],"assignees":["alice"]}),
+            json!({"state":"closed"}),
+            json!({"state":"open"})
+        ]
+    );
+}

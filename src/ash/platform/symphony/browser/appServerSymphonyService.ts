@@ -1,4 +1,6 @@
 import { APP_SERVER_METHODS, type SymphonyConversation as ConversationDto, type SymphonyProjectChange, type SymphonyProjectDto, type SymphonySnapshot as SnapshotDto } from '../../../../../.build/protocol/typescript/index.js';
+import type { CancellationToken } from '../../../base/common/cancellation.js';
+import { CancellationError, onUnexpectedError } from '../../../base/common/errors.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
@@ -6,7 +8,7 @@ import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
-import type { SymphonyIssueSettingChange, SymphonyAutomation, SymphonyTaskTarget, ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyDisplayOptions, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../common/symphonyService.js';
+import type { SymphonyIssueEditor, SymphonyIssueTarget, SymphonyIssueUpdate, SymphonyIssueSettingChange, SymphonyAutomation, SymphonyTaskTarget, ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyDisplayOptions, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../common/symphonyService.js';
 
 export class AppServerSymphonyService extends Disposable implements ISymphonyBackend {
 	private readonly changed = this._register(new Emitter<void>());
@@ -19,16 +21,36 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		this._register(client.onNotification(notification => { if (notification.method === 'symphony/changed') { this.changed.fire(); } }));
 	}
 	public get projects(): ISymphonyProjectCatalog | undefined {
-		return this.client.capabilities?.contracts.symphonyProjects?.version === 6 ? this.catalog : undefined;
+		return this.client.capabilities?.contracts.symphonyProjects?.version === 9 ? this.catalog : undefined;
 	}
 	public async read(): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/read'], {}).catch(explain)); }
 	public async submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation> {
-		return conversation(await this.client.request(APP_SERVER_METHODS['symphony/submit'], { ...target, title, prompt, projectId, commandId: generateUuid(), ...(mode === 'backlog' ? { mode } : {}) }).catch(error => {
-			if (error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
-				throw new Error(localize('symphony.invalidLocalIssue', 'Check the issue title and the absolute folder path on the App Server host.'));
-			}
-			return explain(error);
-		}));
+		return conversation(await this.client.request(APP_SERVER_METHODS['symphony/submit'], { ...target, title, prompt, projectId, commandId: target.commandId ?? generateUuid(), ...(mode === 'backlog' ? { mode } : {}) }).catch(error => explainSubmission(error, target.repository)));
+	}
+	public async readIssue(target: SymphonyIssueTarget, token: CancellationToken): Promise<SymphonyIssueEditor> {
+		if (token.isCancellationRequested) throw new CancellationError();
+		const operationId = generateUuid();
+		const response = this.client.request(APP_SERVER_METHODS['symphony/issue/read'], { ...target, operationId });
+		const listener = token.onCancellationRequested(() => {
+			void this.client.request(APP_SERVER_METHODS['github/cancel'], { operationId }).catch(onUnexpectedError);
+		});
+		try {
+			const editor = await response;
+			if (token.isCancellationRequested) throw new CancellationError();
+			return editor;
+		} catch (error) { return explainIssue(error, false); }
+		finally { listener.dispose(); }
+	}
+	public async updateIssue(target: SymphonyIssueTarget, expectedRevision: string, change: SymphonyIssueUpdate): Promise<void> {
+		const { title, body, state, labels, assignees } = change;
+		await this.client.request(APP_SERVER_METHODS['symphony/issue/update'], {
+			...target, expectedRevision, operationId: generateUuid(), title, body, state,
+			labels: labels?.slice(), assignees: assignees?.slice(),
+		}).catch(error => explainIssue(error, true));
+	}
+	public async publish(projectId: string, id: string, repository: string): Promise<SymphonyConversation> {
+		return conversation(await this.client.request(APP_SERVER_METHODS['symphony/publish'], { projectId, id, repository })
+			.catch(error => explainSubmission(error, repository)));
 	}
 	public async control(id: string, control: SymphonyControl, planTurnId?: string): Promise<void> { await this.client.request(APP_SERVER_METHODS['symphony/control'], { id, control, planTurnId, commandId: generateUuid() }).catch(explain); }
 	public async updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void> {
@@ -90,6 +112,11 @@ class AppServerSymphonyProjects implements ISymphonyProjectCatalog {
 			commandId: generateUuid(), projectId: project.id, expectedRevision: project.revision, change,
 		}).catch(explainProject);
 		return projectFromDto(result.project);
+	}
+	async delete(project: SymphonyProjectRecord): Promise<void> {
+		await this.client.request(APP_SERVER_METHODS['symphony/project/delete'], {
+			commandId: generateUuid(), projectId: project.id, expectedRevision: project.revision,
+		}).catch(explainProject);
 	}
 	archive(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord> {
 		return this.update(project, { type: 'archive' });
@@ -153,7 +180,7 @@ function snapshot(value: SnapshotDto): SymphonySnapshot {
 }
 function conversation(value: ConversationDto): SymphonyConversation {
 	return {
-		id: value.id, pendingPlanTurnId: value.pendingPlanTurnId, projectId: value.projectId, workflowId: value.workflowId, identifier: value.identifier, title: value.title, status: value.status,
+		id: value.id, backlog: value.backlog, planFirst: value.planFirst, pendingPlanTurnId: value.pendingPlanTurnId, projectId: value.projectId, workflowId: value.workflowId, identifier: value.identifier, title: value.title, status: value.status,
 		stage: value.stage ?? legacyStage(value.status), issueUrl: issueUrl(value.issueUrl), issueState: value.issueState ?? undefined,
 		assignees: value.assignees, creator: value.creator, parentIssueId: value.parentIssueId, milestone: value.milestone,
 		dueAtMs: value.dueAtMs, createdAtMs: value.createdAtMs, updatedAtMs: value.updatedAtMs,
@@ -191,6 +218,51 @@ function issueUrl(value: string | null | undefined): URI | undefined {
 	} catch { /* A tracker link is optional; keep the rest of the task available. */ }
 	return undefined;
 }
+function explainIssue(error: unknown, saving: boolean): never {
+	if (error instanceof CancellationError) throw error;
+	if (error instanceof AppServerRemoteError) {
+		switch (error.errorName) {
+			case 'RequestCancelled': throw new CancellationError();
+			case 'GitHubConflict':
+			case 'SymphonyConflict':
+				throw new Error(localize('symphony.issueConflict', 'The issue or GitHub account changed. Reopen the issue menu to load the latest version.'));
+			case 'AccountUnavailable':
+			case 'AccountAuthenticationRequired':
+			case 'GitHubPermissionDenied':
+			case 'GitHubNotFound':
+			case 'SymphonyInvalid':
+				throw new Error(localize('symphony.issueAccess', 'Check the linked repository and the current GitHub account’s permissions for this issue.'));
+			case 'InvalidParams':
+				throw new Error(localize('symphony.invalidEdit', 'Check the title, description, labels and assignees.'));
+			case 'GitHubRateLimited':
+				throw new Error(localize('symphony.issueRateLimit', 'GitHub rate limit reached. Try again later.'));
+		}
+	}
+	throw new Error(saving
+		? localize('symphony.issueUpdateFailed', 'Could not confirm all changes. Check the issue on GitHub before trying again.')
+		: localize('symphony.issueReadFailed', 'Could not load the issue and permissions from GitHub.'));
+}
+
+function explainSubmission(error: unknown, repository?: string): never {
+	if (repository && error instanceof AppServerRemoteError) {
+		switch (error.errorName) {
+			case 'GitHubSubmissionUncertain':
+				throw new Error(localize('symphony.publishUncertain', 'GitHub may have created the issue. Check {0} and pull issues. Repeat submissions are blocked to avoid duplicates.', repository));
+			case 'AccountUnavailable':
+			case 'AccountAuthenticationRequired':
+			case 'GitHubPermissionDenied':
+			case 'GitHubNotFound':
+				throw new Error(localize('symphony.publishAccess', 'Check the GitHub account and permission to create issues in {0}.', repository));
+			case 'SymphonyInvalid':
+				throw new Error(localize('symphony.publishInvalid', 'Check the project repository, issue title and execution folder.'));
+		}
+	}
+	if (error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
+		throw new Error(localize('symphony.invalidLocalIssue', 'Check the issue title and the absolute folder path on the App Server host.'));
+	}
+	return explain(error);
+}
+
 function explain(error: unknown): never {
 	if (error instanceof AppServerRemoteError) {
 		switch (error.errorName) {

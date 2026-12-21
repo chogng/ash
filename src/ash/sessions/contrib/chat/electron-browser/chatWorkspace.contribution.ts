@@ -1,4 +1,4 @@
-import { PluginWorkbenches, type WorkbenchSelectors } from '../browser/pluginWorkbenches.js';
+import { PluginViews, type PluginViewSelectors } from '../browser/pluginViews.js';
 import { ExtensionChatListSource } from './extensionChatListSource.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { canceled, onUnexpectedError } from '../../../../base/common/errors.js';
@@ -69,7 +69,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 	get keepInputOnDraftRecovery(): boolean { return this.transferringInput; }
 
 	constructor(
-		private readonly workbenchSkills: WorkbenchSelectors,
+		private readonly pluginViewSkills: PluginViewSelectors,
 		@ISessionsService private readonly view: ISessionsService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@ISessionPrimaryProviderServices primary: SessionProviderServices,
@@ -84,7 +84,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		if (!initial) throw new Error('The compact Chat view needs a restored Sessions selection');
 		super(initial, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, modelPreferences, services);
 		this._register(autorun(reader => {
-			workbenchSkills.read(reader);
+			pluginViewSkills.read(reader);
 			this.notifyModelChoicesChanged();
 		}));
 		let previous: ReturnType<typeof view.chatSelection.get>;
@@ -103,7 +103,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 	}
 
 	override get inputState() {
-		return { ...super.inputState, skillSelectors: this.workbenchSkills?.get() ?? [] };
+		return { ...super.inputState, skillSelectors: this.pluginViewSkills?.get() ?? [] };
 	}
 
 	protected override recoverMissingThread(): boolean {
@@ -160,8 +160,8 @@ export function registerChatWorkspace(): readonly string[] {
 		accessor => {
 			const services = accessor.get(IInstantiationService);
 			const store = new DisposableStore();
-			const workbenches = store.add(services.createInstance(PluginWorkbenches));
-			store.add(services.createInstance(ChatWorkspaceContribution, workbenches.selectors));
+			const pluginViews = store.add(services.createInstance(PluginViews));
+			store.add(services.createInstance(ChatWorkspaceContribution, pluginViews.selectors));
 			return store;
 		});
 	return [ChatWorkspaceContribution.ID];
@@ -207,7 +207,7 @@ export class ChatWorkspaceContribution extends Disposable {
 	static readonly ID = 'sessions.chatWorkspace';
 
 	constructor(
-		workbenchSkills: WorkbenchSelectors,
+		pluginViewSkills: PluginViewSelectors,
 		@IAgentWindowService agentWindow: IAgentWindowService,
 		@IStorageService storage: IStorageService,
 		@ISessionsService view: ISessionsService,
@@ -246,7 +246,7 @@ export class ChatWorkspaceContribution extends Disposable {
 			}
 			return true;
 		}, storage));
-		this._register(chatViews.registerSource(chatSource, { ...ashChatViewSource, model: new SyncDescriptor(NativeChatWorkspaceModel, [workbenchSkills]) }));
+		this._register(chatViews.registerSource(chatSource, { ...ashChatViewSource, model: new SyncDescriptor(NativeChatWorkspaceModel, [pluginViewSkills]) }));
 		const entry: IAgentWindowEntry = {
 			id: chatSource, activityContext: ASH_CHAT_SELECTED_CONTEXT,
 			content: 'conversation', sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,

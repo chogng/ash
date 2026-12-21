@@ -76,7 +76,9 @@ export class ResponseSelectionSideChatController extends Disposable {
 		if (visible) {
 			this.bindWindow();
 		} else {
-			this.dismiss(false);
+			// The next binding resets the selection. Avoid reading a range while detaching the transcript.
+			this.hide(false);
+			this.dismissedRange = undefined;
 			this.windowListeners.clear();
 			this.scheduler = undefined;
 		}

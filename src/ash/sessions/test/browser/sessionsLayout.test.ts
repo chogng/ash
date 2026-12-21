@@ -2704,8 +2704,14 @@ suite('sessions browser component', () => {
 					await expect(field).toHaveCSS('background-color', hover);
 					await search.click();
 					await expect(field).toHaveCSS('background-color', focused);
-					await expect(field).toHaveCSS('border-color', focusBorder);
-					if (theme.includes('high-contrast')) await expect(field).toHaveCSS('outline-style', 'solid');
+					await expect(search).toHaveCSS('height', '28px');
+					if (theme.includes('high-contrast')) {
+						await expect(field).toHaveCSS('outline-color', focusBorder);
+					} else {
+						await expect.poll(() => field.evaluate(element => getComputedStyle(element).boxShadow)).toContain(`${focusBorder} 0px 0px 0px 1px`);
+					}
+					await expect(field).toHaveCSS('outline-width', '1px');
+					await expect(field).toHaveCSS('outline-offset', '0px');
 					await search.press('Tab');
 					await expect(search).not.toBeFocused();
 					await expect(field).toHaveCSS('outline-style', 'none');
@@ -3205,6 +3211,8 @@ suite('sessions browser component', () => {
 				height: sidebarBounds!.y + sidebarBounds!.height,
 			});
 			await expect(modeControl).toBeHidden();
+			const titlebar = page.locator('.ash-sessions-titlebar-frame');
+			await expect(titlebar).toBeHidden();
 			await expect(page.locator('.ash-sessions-titlebar').getByRole('menuitem', { name: 'Application menu', exact: true })).toHaveCount(0);
 			await expect(conversation).toBeHidden();
 			await expect(editor.getByRole('region', { name: 'Settings', exact: true })).toBeVisible();
@@ -3212,6 +3220,7 @@ suite('sessions browser component', () => {
 			await expect(settings).toHaveCount(0);
 			await expect(sidebar).toHaveAttribute('data-active-composite', workspace!);
 			await expect.poll(() => sidebar.boundingBox()).toEqual(sidebarBounds);
+			await expect(titlebar).toBeVisible();
 			await expect(modeButton).toBeVisible();
 			await expect(page.locator('.ash-sessions-titlebar').getByRole('menuitem', { name: 'Application menu', exact: true })).toBeVisible();
 			await expect(modeButton).toHaveAttribute('aria-pressed', 'true');

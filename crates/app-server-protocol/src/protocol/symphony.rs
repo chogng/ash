@@ -14,6 +14,10 @@ use serde::Serialize;
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SymphonySubmitParams {
+    /// Explicit, project-bound GitHub owner/repository. Omission always creates a local issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repository: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub template: Option<ash_protocol::SymphonyTemplate>,
@@ -27,6 +31,66 @@ pub struct SymphonySubmitParams {
     #[serde(default)]
     #[ts(optional)]
     pub mode: Option<SymphonySubmitMode>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SymphonyPublishParams {
+    /// The local job ID is also the durable publication identity.
+    pub id: String,
+    pub project_id: SymphonyProjectId,
+    pub repository: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SymphonyIssueReadParams {
+    pub operation_id: String,
+    pub project_id: SymphonyProjectId,
+    pub id: String,
+    pub repository: super::issues::IssueRepository,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SymphonyIssueEditor {
+    /// Identifies the account grant and the exact issue snapshot shown in the editor.
+    pub revision: String,
+    pub title: String,
+    pub body: String,
+    pub state: super::issues::IssueState,
+    pub labels: Vec<String>,
+    pub assignees: Vec<String>,
+    pub can_edit: bool,
+    pub can_close: bool,
+    pub can_reopen: bool,
+    pub can_label: bool,
+    pub can_assign: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SymphonyIssueUpdateParams {
+    pub operation_id: String,
+    pub project_id: SymphonyProjectId,
+    pub id: String,
+    pub repository: super::issues::IssueRepository,
+    pub expected_revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub state: Option<super::issues::IssueState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub labels: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub assignees: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

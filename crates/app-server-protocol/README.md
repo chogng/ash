@@ -332,23 +332,41 @@ Ash JS 扩展在等待时以 `dormant` 返回，无 incarnation、输出或 prov
 初始化契约 `symphony.version = 4` 表示当前 profile 提供内置调度域。
 所有窗口复用既有连接；不创建 Elixir 服务或第二个 Agent App Server。
 
-| 方法                | 行为                                                                                                                                            |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `symphony/read`     | 返回 `issueSettings`、工作流和对话快照。累计用量和时长直接读取 Core                                                                             |
-| `symphony/pull`     | 按 `workflowId` 刷新已有来源，或按 `directory` 和 `repository`（`owner/repo`）拉取 GitHub Issue。项目关联的内置来源首次拉取即应用同步和派发设置 |
-| `symphony/submit`   | 创建手动任务；返回对话身份                                                                                                                      |
-| `symphony/control`  | 保存运行、暂停或完成意图；控制执行使用 Core 的持久命令身份                                                                                      |
-| `symphony/enable`   | 启停工作流后续派发；不停止当前对话                                                                                                              |
-| `symphony/messages` | 当前对话最近的用户与助手消息                                                                                                                    |
-| `symphony/changed`  | 无载荷的失效通知；客户端先订阅，再重新读取快照                                                                                                  |
+| 方法                    | 行为                                                                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `symphony/read`         | 返回 `issueSettings`、工作流和对话快照。累计用量和时长直接读取 Core                                                                             |
+| `symphony/pull`         | 按 `workflowId` 刷新已有来源，或按 `directory` 和 `repository`（`owner/repo`）拉取 GitHub Issue。项目关联的内置来源首次拉取即应用同步和派发设置 |
+| `symphony/submit`       | 创建本地或 GitHub Issue，返回对话身份                                                                                                           |
+| `symphony/publish`      | 将项目已有的本地 Issue 发布到绑定的 GitHub 仓库，返回原对话及远端编号和链接                                                                     |
+| `symphony/issue/read`   | 从 GitHub 读取当前 Issue 和账号的各项操作权限，返回编辑版本                                                                                     |
+| `symphony/issue/update` | 按编辑版本校验并提交改动，用 GitHub 返回的记录刷新卡片                                                                                          |
+| `symphony/control`      | 保存运行、暂停或完成意图；控制执行使用 Core 的持久命令身份                                                                                      |
+| `symphony/enable`       | 启停工作流后续派发；不停止当前对话                                                                                                              |
+| `symphony/messages`     | 当前对话最近的用户与助手消息                                                                                                                    |
+| `symphony/changed`      | 无载荷的失效通知；客户端先订阅，再重新读取快照                                                                                                  |
 
-`symphonyProjects.version = 6` 的 `symphony/project/update` 接受 `{ type: "setDefaultDisplay", display }`。
+`symphonyProjects.version = 9` 支持发布和编辑项目关联的 GitHub Issue。`symphony/project/update` 接受 `{ type: "setDefaultDisplay", display }`。
 项目的 `defaultDisplay` 由同一 profile 的窗口共享，独立于项目详情编辑和个人显示偏好。
 行和列不能使用相同的非空分组，显示属性不能重复。更新校验项目修订号，提交后发送 `symphony/changed`。
 
 创建和编辑项目时可指定 `issueTeamId`。
 编辑时省略该字段会恢复项目的默认 Bot 团队。没有指定团队或 Bot 时，内置工作流使用 `issueSettings.teamId`，未选团队时使用默认智能体。
 `symphony/submit` 和 `symphony/pull` 接受可选的 `projectId`。
+提交时省略 `repository` 创建本地 Issue。指定 `repository`（`owner/repo`）时，`projectId` 必填，仓库必须已绑定该项目。
+App Server 先在 GitHub 创建 Issue，再用返回的编号和链接登记看板记录。`backlog` 模式也立即发布，对话返回 `backlog: true`，等待手动派发。使用开发模式发布的 Issue 单独返回 `planFirst: true`。
+`symphony/publish` 接受 `{ projectId, id, repository }`。服务端按对话 ID 读取本地 Issue 的标题和描述，校验项目归属和仓库绑定，沿用原对话及执行状态。批量发布时客户端逐条请求并记录结果。
+发布失败时表单保留草稿。结果不确定时返回 `GitHubSubmissionUncertain`，重试相同命令不会重复发布。
+`symphony/issue/read` 和 `symphony/issue/update` 使用 `operationId`、`projectId`、对话 `id` 和 `repository`（`host`、`owner`、`name`）。服务端核对项目与仓库绑定，从对话记录确定 Issue 编号。
+读取时返回 `revision`、标题、正文、状态、标签、负责人和当前账号的逐项权限。更新时携带 `expectedRevision`，仅提交变更的 `title`、`body`、`state`、`labels` 或 `assignees`。空数组清除对应列表。
+账号授权或 Issue 内容变化后需重新读取。请求复用 GitHub 的仓库读写队列和 `github/cancel`，已发出的写入保留执行结果。写入结果不确定时不自动重试。
+
+Issue 读写沿用交响曲现有的连接。
+
+- [协议类型](src/protocol/symphony.rs)和[注册表](src/protocol/registry.rs)定义请求和返回值，生成 `.build/protocol/typescript/` 下的 `AppServerRequestMap.ts` 和 `AppServerProtocolDecoder.ts`。
+- [交响曲适配器](../../src/ash/platform/symphony/browser/appServerSymphonyService.ts)使用窗口的 [AppServerProtocolClient](../../src/ash/platform/agentHost/browser/appServerProtocolClient.ts)。主进程的[启动器](../../src/ash/platform/agentHost/electron-main/appServerProcessLauncher.ts)和[中继](../../src/ash/platform/agentHost/electron-main/appServerConnectionRelay.ts)将窗口连接到配置文件共享的 App Server。关闭菜单或切换项目时取消尚未完成的权限读取。关闭窗口后调度器继续运行。
+- [请求处理器](../app-server/src/server/request_processors/symphony.rs)通过[扩展运行时](../app-server/src/github_extension/runtime.rs)按需调用 [GitHub 扩展进程](../../extensions/github/src/issues.rs)。每次调用使用当前配置文件的账号授权。扩展或授权不可用时不写 GitHub。[交响曲存储](../symphony/src/store.rs)负责看板快照，变更通过 `symphony/changed` 通知窗口。编辑 Issue 沿用原项目和任务，不切换执行目录、环境或 Core 会话。
+
+`symphony/project/delete` 清理本地 Issue 和看板记录，停止任务与同步，保留 GitHub 上的 Issue。
 对话快照返回已记录的项目 ID。首次派发时创建的团队任务与 Issue 共用会话，重试沿用原成员快照。
 
 `issueSettings.autoFetchLabels` 默认开启。拉取窗口通过 `github/labels/list` 读取目标仓库的全部标签，关闭自动获取后仍可手动读取。

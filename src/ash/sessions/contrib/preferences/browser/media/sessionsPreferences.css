@@ -9,28 +9,28 @@
 	display: none;
 }
 
-.ash-sessions-window
+.ash-sessions-window.settings-mounted
 	.ash-sessions-content-frame
-	> [data-part="editor"]:has(.ash-sessions-settings) {
+	> [data-part="editor"] {
 	padding-top: 0 !important;
 }
 
-.ash-sessions-window
-	[data-part="editor"]:has(.ash-sessions-settings)
+.ash-sessions-window.settings-mounted
+	[data-part="editor"]
 	.ash-editor-title-toolbar-only {
 	--ash-pane-titleHeight: var(--ash-sessions-titlebar-height, 44px);
 }
 
 .ash-workbench[data-runtime="electron"]
-	.ash-sessions-window
-	[data-part="editor"]:has(.ash-sessions-settings)
+	.ash-sessions-window.settings-mounted
+	[data-part="editor"]
 	.ash-editor-title-toolbar-only {
 	-webkit-app-region: drag;
 }
 
 .ash-workbench[data-runtime="electron"]
-	.ash-sessions-window
-	[data-part="editor"]:has(.ash-sessions-settings)
+	.ash-sessions-window.settings-mounted
+	[data-part="editor"]
 	.ash-editor-title-toolbar-only
 	:is(
 		button,
@@ -43,21 +43,21 @@
 		.ash-tab-list-navigation
 	),
 .ash-workbench[data-runtime="electron"]
-	.context-menu-visible
-	[data-part="editor"]:has(.ash-sessions-settings)
+	.settings-mounted.context-menu-visible
+	[data-part="editor"]
 	.ash-editor-title-toolbar-only {
 	-webkit-app-region: no-drag;
 }
 
 :where(.ash-workbench[data-runtime="electron"][data-os="mac"])
-	.ash-sessions-window:has([data-part="editor"] .ash-sessions-settings)
+	.ash-sessions-window.settings-mounted
 	.ash-sessions-titlebar-frame {
 	right: auto;
 	width: var(--ash-sessions-sidebar-width, 0px);
 }
 
 :where(.ash-workbench:not([data-runtime="electron"][data-os="mac"]))
-	.ash-sessions-window:has([data-part="editor"] .ash-sessions-settings)
+	.ash-sessions-window.settings-mounted
 	.ash-sessions-titlebar-frame {
 	visibility: hidden;
 	pointer-events: none;

@@ -32,7 +32,7 @@ const connected = { folder: 'demo', id: 'ash/connected-chat-example', title: 'Co
 async function details(page: Page, plugin: typeof reader) {
 	await new Workbench(page).quickaccess.runCommand('ash.extensions.manageLocal');
 	await page.locator('.ash-customize-grid').getByRole('button', { name: plugin.title, exact: true }).click();
-	return page.locator('.ash-customize-resource-details:visible').filter({ hasText: plugin.id.replace('/', '.') });
+	return page.locator('.ash-customize-resource-details:visible').filter({ has: page.getByRole('heading', { name: plugin.title, exact: true }) });
 }
 
 async function openNote(page: Page) {
@@ -183,8 +183,14 @@ test.describe('Signed standalone MCP chat', () => {
 				],
 			}, new Map([
 				[definition, Buffer.from(JSON.stringify({ schemaVersion: 1, transport: 'stdio', command: executable, args: [] }))],
-				['skills/echo/SKILL.md', Buffer.from("---\nname: echo\ndescription: Echo.\nmetadata:\n  ash-workbench: '1'\n---\nReview conversations.\n")],
-				['skills/echo/assets/workbench.json', Buffer.from(JSON.stringify({ version: 1, icon: 'book', headline: 'Echo dashboard', description: 'Explore messages.', tasks: [] }))],
+				['skills/echo/SKILL.md', Buffer.from("---\nname: echo\ndescription: Echo.\nmetadata:\n  ash-view: '2'\n---\nReview conversations.\n")],
+				['skills/echo/assets/view.json', Buffer.from(JSON.stringify({
+					version: 2, icon: 'book', blocks: [
+						{ type: 'heading', text: 'Echo dashboard' },
+						{ type: 'text', text: 'Explore messages.' },
+						{ type: 'button', action: 'chat.draft', label: 'Start chat' },
+					],
+				}))],
 				[executable, await readFile(join('examples/extensions/connected-chat', executable))],
 			]), new Set([executable]));
 			try { await use(registry); } finally { await registry.close(); }
@@ -202,6 +208,7 @@ test.describe('Signed standalone MCP chat', () => {
 		await page.locator('.ash-customize').locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 		await page.locator('.ash-customize').getByRole('button', { name: connected.title, exact: true }).click();
 		await panel(page).getByRole('button', { name: 'Install', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 		await expect(panel(page).getByRole('button', { name: 'More Actions', exact: true })).toBeVisible();
 		await newChat(page).click();
 		const dashboard = '[data-action-id^="sessions.workbench."] button';
@@ -223,7 +230,7 @@ test.describe('Signed standalone MCP chat', () => {
 	});
 });
 
-test('An enabled plugin contributes a pinnable Chat workbench and prepares editable drafts', { tag: '@electron-app-server' }, async ({ application, workbench, testWorkspace, target }) => {
+test('An enabled plugin contributes a pinnable Chat view and prepares editable drafts', { tag: '@electron-app-server' }, async ({ application, workbench, testWorkspace, target }) => {
 	test.skip(process.platform === 'win32', 'This fixture uses an executable Node shebang.');
 	if (!('windows' in application)) throw new Error('Expected Electron');
 	const atlas = { ...reader, id: 'local/atlas', title: 'Atlas' };
@@ -287,7 +294,7 @@ test('An enabled plugin contributes a pinnable Chat workbench and prepares edita
 		};
 	}, file);
 	await first.click();
-	await expect(view.locator('.ash-plugin-workbench')).not.toHaveAttribute('aria-busy', 'true');
+	await expect(view.locator('.ash-plugin-view')).not.toHaveAttribute('aria-busy', 'true');
 	await first.click();
 	await editor.waitForEditorContents(text => text.includes('$atlas') && text.replaceAll('\n', '').includes(file));
 	await expect(trigger).toBeVisible();

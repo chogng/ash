@@ -219,7 +219,10 @@ export class EditorHeaderControl extends Disposable {
 	}
 
 	get toolbarRowHeight(): number {
-		return this.editorToolbarHost?.offsetHeight ? this.headerRow?.offsetHeight ?? 0 : 0;
+		// An empty host is hidden by CSS. Avoid flushing layout on every menu update.
+		const host = this.editorToolbarHost;
+		if (!host?.firstElementChild) return 0;
+		return host.offsetHeight ? this.headerRow?.offsetHeight ?? 0 : 0;
 	}
 
 	getActionsWidth(includeEditor: boolean): number {

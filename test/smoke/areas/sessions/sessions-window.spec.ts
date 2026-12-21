@@ -1831,7 +1831,7 @@ test('Chat and Code default to two lines and share the saved input layout', { ta
 	await expectTwoLines(codeCard);
 	await codeCard.screenshot({ path: testInfo.outputPath('code-input-stacked.png') });
 	await openSessionsComposer(page, 'Chat');
-	const cardSelector = '.ash-native-chat:visible .ash-chat-input-container';
+	const cardSelector = '.ash-sessions-chat-slot.active[data-conversation-kind="chat"] .ash-chat-input-container';
 	let card = page.locator(cardSelector);
 	await expect(card).toHaveClass(/ash-chat-input-adaptive/u);
 	await expectTwoLines(card);

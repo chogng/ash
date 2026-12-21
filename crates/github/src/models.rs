@@ -302,6 +302,22 @@ pub struct IssueMilestone {
 }
 
 #[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub struct IssueAccess {
+    pub metadata: IssueMetadata,
+    pub permissions: IssuePermissions,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssuePermissions {
+    pub viewer_can_update: bool,
+    pub viewer_can_close: bool,
+    pub viewer_can_reopen: bool,
+    pub viewer_can_label: bool,
+    pub viewer_can_assign: bool,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
 pub struct IssueMetadata {
     #[serde(flatten)]
     pub issue: Issue,

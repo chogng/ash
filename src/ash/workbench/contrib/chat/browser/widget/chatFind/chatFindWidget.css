@@ -16,11 +16,11 @@
 	background: var(--ash-button-hoverBackground);
 }
 
-::highlight(ash-chat-find-match) {
+.ash-chat-transcript-content ::highlight(ash-chat-find-match) {
 	background-color: var(--ash-chat-findMatchHighlightBackground);
 }
 
-::highlight(ash-chat-find-current-match) {
+.ash-chat-transcript-content ::highlight(ash-chat-find-current-match) {
 	background-color: var(--ash-chat-findMatchBackground);
 	text-decoration: underline;
 	text-decoration-color: var(--ash-focusBorder);

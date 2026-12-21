@@ -11,7 +11,7 @@ function selectors(contents: string): Selector[] {
 
 export function findRootAnchoredHas(contents: string): number | undefined {
 	for (const selector of selectors(contents)) {
-		for (const root of selector.text.matchAll(/(?:^|[\s,>+~])(?:body|html|:root|\.ash-workbench)(?![\w-])/g)) {
+		for (const root of selector.text.matchAll(/(?:^|[\s,>+~])(?:body|html|:root|\.ash-workbench|\.ash-(?:code-)?sessions-window)(?![\w-])/g)) {
 			let depth = 0;
 			for (let index = root.index + root[0].length; index < selector.text.length; index++) {
 				const character = selector.text[index]!;

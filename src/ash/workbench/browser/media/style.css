@@ -271,7 +271,8 @@ textarea {
 	inset: 0;
 }
 
-.ash-workbench ::selection {
+/* Let the selection inherit through the workbench instead of matching every descendant. */
+.ash-workbench::selection {
 	color: var(--ash-selection-foreground);
 	background: var(--ash-selection-background);
 }
@@ -311,17 +312,14 @@ textarea {
 	background: var(--ash-toolbar-hoverBackground);
 }
 
-/* The accessibility root can be the workbench itself or its inner window. */
-.ash-workbench.ash-reduce-motion,
-.ash-workbench .ash-reduce-motion {
-	& *,
-	& *::before,
-	& *::after {
-		animation-duration: 0.01ms !important;
-		animation-iteration-count: 1 !important;
-		scroll-behavior: auto !important;
-		transition-duration: 0.01ms !important;
-	}
+/* A single ancestor class lets the engine reject the rule when motion is enabled. */
+.ash-reduce-motion *,
+.ash-reduce-motion *::before,
+.ash-reduce-motion *::after {
+	animation-duration: 0.01ms !important;
+	animation-iteration-count: 1 !important;
+	scroll-behavior: auto !important;
+	transition-duration: 0.01ms !important;
 }
 
 .ash-workbench.ash-underline-links a {

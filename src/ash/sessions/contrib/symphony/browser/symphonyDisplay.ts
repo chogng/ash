@@ -1,7 +1,10 @@
 import { structuralEquals } from '../../../../base/common/equals.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { localize2, type ILocalizedString } from '../../../../nls.js';
 import type { SymphonyDisplayOptions, SymphonyDisplayProperty, SymphonyGrouping, SymphonyOrdering } from '../../../../platform/symphony/common/symphonyService.js';
+
+export const symphonyIcon = Lxicon.kanban;
 
 export const displayPropertyLabels: Record<SymphonyDisplayProperty, ILocalizedString> = {
 	id: localize2('symphony.display.id', 'ID'),

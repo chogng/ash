@@ -384,6 +384,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 					'sessions.contrib.automationsCustomView',
 					'sessions.contrib.titleBarWidget',
 					'sessions.projects.titleBar',
+					'sessions.symphony.titleBar',
 					'sessions.contrib.titleBarShare',
 					'sessions.contrib.inboxOne',
 					'sessions.contrib.botsSearch',

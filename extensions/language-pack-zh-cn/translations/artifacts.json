@@ -169,6 +169,7 @@
     "projects.localFilesSyncFailed": "无法保存所有项目文件。重新打开项目可重试。",
     "projects.helpHint": "按 Alt+F1 查看项目无障碍帮助。",
     "projects.listHelp": "按 Tab 到达项目操作工具栏。使用「搜索项目」按名称筛选，选择「项目排序」更改顺序，或选择「新建项目」。使用方向键在项目卡片之间移动，按 Enter 打开详情，选择标题栏中的「项目」回到列表。在命令面板中运行「切换已归档项目视图」可在活跃与已归档项目之间切换。",
+    "projects.cardMenuShortcutHelp": "在项目卡片上按 Shift+F10 打开菜单。菜单打开时，按 P 置顶或取消置顶，按 E 编辑项目名称或设置，按 A 归档，按 {0} 打开删除确认框。",
     "projects.menuShortcutHelp": "在项目上按 Shift+F10 打开菜单。菜单打开时，按 P 置顶或取消置顶，按 R 重命名，按 E 编辑，按 A 归档，按 {0} 打开删除确认框。在代码模式中，按 B 管理机器人。",
     "projects.loading": "正在加载项目…",
     "projects.noProjects": "暂无项目",

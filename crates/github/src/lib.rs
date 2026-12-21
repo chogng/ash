@@ -294,8 +294,35 @@ impl GitHub {
         number: u64,
         update: UpdateIssue<'_>,
     ) -> Result<Issue> {
+        self.update_issue_checked(repository, number, update, None)
+            .await
+    }
+
+    pub async fn issue_access(&self, repository: &Repository, number: u64) -> Result<IssueAccess> {
+        match self
+            .invoke(GitHubRequest::IssueAccess {
+                repository: repository.clone(),
+                number,
+            })
+            .await?
+        {
+            GitHubResponse::IssueAccess(value) => Ok(value),
+            _ => Err(Error::InvalidResponse(
+                "Expected GitHub issue permissions".into(),
+            )),
+        }
+    }
+
+    pub async fn update_issue_checked(
+        &self,
+        repository: &Repository,
+        number: u64,
+        update: UpdateIssue<'_>,
+        expected: Option<IssueMetadata>,
+    ) -> Result<Issue> {
         match self
             .invoke(GitHubRequest::UpdateIssue {
+                expected: expected.map(Box::new),
                 repository: repository.clone(),
                 number,
                 update: update.into(),

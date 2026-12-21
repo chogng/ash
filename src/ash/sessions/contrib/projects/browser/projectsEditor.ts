@@ -133,7 +133,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this.createPageHeader(document);
 		main.append(feedback, this.home, this.body);
 		this.domNode.append(main);
-		this.list = this._register(this.instantiationService.createInstance(ProjectsList, this.home, this, this.createEmptyState(document)));
+		this.list = this._register(this.instantiationService.createInstance(ProjectsList, this.home, this));
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
 			const from = event.relatedTarget;
 			if (isHTMLElement(from) && this.domNode.contains(from)) return;
@@ -268,17 +268,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			ariaLabel: localize('projects.toolbar', 'Project actions'),
 		}));
 		toolbar.setActions([this.pinAction]);
-	}
-
-	private createEmptyState(document: Document): HTMLElement {
-		const emptyState = h(document, 'div', { className: 'ash-projects-empty' },
-			h(document, 'div', { className: 'ash-projects-illustration', attributes: { 'aria-hidden': 'true' } },
-				h(document, 'span'), h(document, 'span'), h(document, 'span'),
-			),
-			h(document, 'h2', {}, localize('projects.noProjects', 'No projects')),
-			h(document, 'p', {}, localize('projects.welcomeDescription', 'Projects keep chats, files, and instructions together.')),
-		);
-		return emptyState;
 	}
 
 	private selectTab(tab: ProjectTab): void {

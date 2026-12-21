@@ -41,11 +41,6 @@ export class CustomViewNode extends Disposable {
 			attributes: { 'data-custom-view-id': descriptor.id },
 		});
 		this._register(toDisposable(() => this.element.remove()));
-		if (descriptor.layout === 'embedded') {
-			this._register(autorun(reader => this.element.setAttribute('aria-label', this.view.title.read(reader))));
-			this.mount(container, this.element);
-			return;
-		}
 		const titleId = defaultGenerator.nextId();
 		this.element.setAttribute('aria-labelledby', titleId);
 		const catalog = descriptor.layout === 'catalog' ? createCatalogPage(this.element, '', 'fixed') : undefined;

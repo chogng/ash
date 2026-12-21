@@ -1225,6 +1225,7 @@ impl AppServer {
     fn symphony_project_processor(&self) -> symphony_projects::SymphonyProjectProcessor<'_> {
         symphony_projects::SymphonyProjectProcessor {
             catalog: self.symphony_projects.as_deref(),
+            store: self.symphony.as_deref(),
             teams: self.teams.as_deref(),
             updates: &self.updates,
         }
@@ -4224,9 +4225,23 @@ impl AppServer {
                 .memories_processor()
                 .memory_delete(connection, &request.params),
             Some(ClientMethod::SymphonyRead) => self.symphony_processor().symphony_read(),
-            Some(ClientMethod::SymphonySubmit) => self
+            Some(ClientMethod::SymphonySubmit) => {
+                self.symphony_processor()
+                    .symphony_submit(connection, &request.params, cancellation)
+            }
+            Some(ClientMethod::SymphonyPublish) => self.symphony_processor().symphony_publish(
+                connection,
+                &request.params,
+                cancellation,
+            ),
+            Some(ClientMethod::SymphonyIssueRead) => self.symphony_processor().symphony_issue_read(
+                connection,
+                &request.params,
+                cancellation,
+            ),
+            Some(ClientMethod::SymphonyIssueUpdate) => self
                 .symphony_processor()
-                .symphony_submit(connection, &request.params),
+                .symphony_issue_update(connection, &request.params, cancellation),
             Some(ClientMethod::SymphonyControl) => {
                 self.symphony_processor().symphony_control(&request.params)
             }

@@ -125,7 +125,12 @@ test('hygiene stops before registry verification on CSS errors and preserves the
 });
 
 test('selector checks distinguish page roots and class substrings from component-local selectors and examples', () => {
-	for (const selector of ['body:has(.open)', 'html.busy:has(.open)', ':root:has(.open)', '.ash-workbench.active:is(.focused, .busy):has(.open)']) {
+	for (const selector of [
+		'body:has(.open)', 'html.busy:has(.open)', ':root:has(.open)',
+		'.ash-workbench.active:is(.focused, .busy):has(.open)',
+		'.ash-sessions-window:has([data-part="editor"] .ash-sessions-settings)',
+		'.ash-code-sessions-window:has(.open)',
+	]) {
 		const source = `@media (min-width: 600px) {\n${selector} { color: red; }\n}`;
 		assert.equal(findRootAnchoredHas(source), source.lastIndexOf(':has('), selector);
 	}

@@ -70,7 +70,13 @@ pub enum GitHubRequest {
         repository: Repository,
         request: OwnedCreateIssue,
     },
+    IssueAccess {
+        repository: Repository,
+        number: u64,
+    },
     UpdateIssue {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected: Option<Box<IssueMetadata>>,
         repository: Repository,
         number: u64,
         update: OwnedUpdateIssue,
@@ -369,6 +375,7 @@ impl GitHubRequest {
             | Self::Comments { .. }
             | Self::AutomaticIssueCandidates { .. }
             | Self::IssueRepository { .. }
+            | Self::IssueAccess { .. }
             | Self::IssueMetadata { .. }
             | Self::IssueLabels { .. }
             | Self::IssueAssignees { .. }
@@ -416,6 +423,7 @@ pub enum GitHubResponse {
     Issue(IssueSnapshot),
     Comments(Page<Comment>),
     CreateIssue(Issue),
+    IssueAccess(IssueAccess),
     UpdateIssue(Issue),
     CreateComment(super::Comment),
     UpdateComment(super::Comment),

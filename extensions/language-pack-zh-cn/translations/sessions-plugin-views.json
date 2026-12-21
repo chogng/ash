@@ -1,0 +1,17 @@
+{
+  "ash": {
+    "pluginView.start": "开始聊天",
+    "pluginView.tasks": "任务",
+    "pluginView.page": "{0} / {1}",
+    "pluginView.previous": "上一组任务",
+    "pluginView.next": "下一组任务",
+    "pluginView.draft": "创建草稿",
+    "pluginView.close": "关闭",
+    "pluginView.plugins": "插件",
+    "pluginView.on": "已启用",
+    "pluginView.installed": "已安装",
+    "pluginView.browse": "查找插件",
+    "pluginView.noStatus": "尚未报告状态",
+    "pluginView.refresh": "刷新状态"
+  }
+}

@@ -23,6 +23,35 @@ fn metadata(labels: &[&str], owners: &[&str]) -> serde_json::Value {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn issue_access_queries_the_issue_node_and_rejects_incomplete_permissions() {
+    let http = Arc::new(FakeHttp::default());
+    let mut fields = json!({
+        "viewerCanUpdate": false, "viewerCanClose": true, "viewerCanReopen": false,
+        "viewerCanLabel": true, "viewerCanAssign": false,
+    });
+    http.push(200, issue(18));
+    http.push(200, json!({"data":{"node":fields}}));
+    let client = github(http.clone());
+    let access = client.issue_access(&repository(), 18).await.unwrap();
+    assert_eq!(serde_json::to_value(access.permissions).unwrap(), fields);
+    {
+        let requests = http.requests.lock().unwrap();
+        let query: serde_json::Value = serde_json::from_slice(requests[1].body()).unwrap();
+        assert_eq!(query["variables"]["id"], "issue18");
+        for name in fields.as_object().unwrap().keys() {
+            assert!(query["query"].as_str().unwrap().contains(name));
+        }
+    }
+    fields.as_object_mut().unwrap().remove("viewerCanAssign");
+    http.push(200, issue(18));
+    http.push(200, json!({"data":{"node":fields}}));
+    assert!(matches!(
+        client.issue_access(&repository(), 18).await,
+        Err(Error::InvalidResponse(_))
+    ));
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn stage_sync_preserves_unmanaged_labels_and_resumes_an_explicit_partial_write() {
     let http = Arc::new(FakeHttp::default());
     http.push(200, metadata(&["bug", "queued"], &[]));
@@ -167,6 +196,7 @@ async fn issue_creation_editing_closure_and_comment_lifecycle_use_typed_http() {
                 labels: None,
                 assignees: None,
             },
+            None,
         )
         .await
         .unwrap();

@@ -622,6 +622,7 @@ impl Operation {
                     return Err(invalid("Issue update is empty"));
                 }
                 GitHubRequest::UpdateIssue {
+                    expected: None,
                     repository,
                     number: number()?,
                     update: github::OwnedUpdateIssue {

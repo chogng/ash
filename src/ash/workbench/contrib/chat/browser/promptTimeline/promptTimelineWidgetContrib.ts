@@ -26,7 +26,7 @@ export class PromptTimelineWidgetContrib extends Disposable {
 	}
 
 	render(model: PromptTimelineModel, visible: boolean): void {
-		const style = visible && this.viewport.clientWidth >= 320 && model.prompts.length >= 2
+		const style = visible && model.prompts.length >= 2 && this.viewport.clientWidth >= 320
 			? this.configuration.getValue<PromptTimelineRailStyle>(PROMPT_TIMELINE_DISPLAY_SETTING) : 'off';
 		if (this.style !== style) {
 			this.style = style;

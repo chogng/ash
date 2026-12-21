@@ -62,6 +62,30 @@ bindings retain their host-owned command contract. Context matching uses the
 existing Workbench keybinding service. Removing another package's binding with a `-command` entry
 is unsupported. See the optional [keymap package](../../extensions/keymap-sublime/package.json).
 
+## Native Agent Window views
+
+An installable plugin can contribute a Chat sidebar view through one of its skills.
+Set `ash-view: '2'` in the skill's metadata and save the `View` JSON in
+`assets/view.json` next to `SKILL.md`. Ash renders the
+view with its catalog layout, buttons, search field, icons and current theme.
+The plugin needs no TypeScript entry point or browser bundle for this feature.
+
+```ts
+import type { View } from '@ash/sdk';
+
+const view = {
+  version: 2,
+  icon: 'book',
+  blocks: [
+    { type: 'heading', text: 'Explore the archive' },
+    { type: 'button', label: 'Start chat', action: 'chat.draft' }
+  ]
+} satisfies View;
+```
+
+See [view registration and limits](../../docs/plugins.md#111-agent-window-的插件视图)
+for the skill metadata, asset path and supported actions.
+
 ## Agent Window chat providers
 
 ### Native session providers

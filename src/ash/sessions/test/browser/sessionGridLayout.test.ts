@@ -62,6 +62,32 @@ test('Sessions host live views without creating editor groups or title controls'
 	}
 });
 
+test('Sessions keeps a single Code pane mounted after returning from Chat', async () => {
+	const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test', pretendToBeVisual: true });
+	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent']);
+	const document = browser.window.document;
+	try {
+		const code = new TestView(document);
+		const chat = new TestView(document);
+		using layout = new SessionGridLayout(document.body, code);
+		layout.layout(1200, 800);
+		layout.reconcile([{ id: 'code', view: code }], 'code');
+		layout.reconcile([{ id: 'chat', view: chat }], 'chat', false);
+		layout.reconcile([{ id: 'code', view: code }], 'code');
+		const pane = code.element.parentElement;
+		const input = code.element.querySelector('input')!;
+		input.focus();
+
+		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
+
+		assert.ok(pane?.isConnected && code.element.parentElement === pane);
+		assert.equal(document.activeElement, input);
+	} finally {
+		getWindowById(1)?.disposables.dispose();
+		browser.window.close();
+	}
+});
+
 test('Sessions split insertion preserves an unrelated pane and retained input focus', async () => {
 	const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent']);
@@ -260,6 +286,12 @@ test('Sessions restores a nested split as providers arrive and retains the compl
 		layout.layout(1200, 600);
 		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
 		assert.deepEqual([second.bounds!.height, third.bounds!.height], [200, 400]);
+
+		layout.reconcile([{ id: 'chat', view: new TestView(browser.window.document) }], 'chat', false);
+		layout.reconcile([{ id: 'first', view: first }, { id: 'second', view: second }, { id: 'third', view: third }], 'third');
+		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
+		assert.deepEqual([first.bounds!.width, second.bounds!.height, third.bounds!.height], [400, 200, 400]);
+
 		layout.reconcile([{ id: 'first', view: first }, { id: 'replacement', view: second }, { id: 'third', view: third }], 'replacement');
 
 		const updated = JSON.parse(storage.get('sessions.gridState', StorageScope.WORKSPACE)!);

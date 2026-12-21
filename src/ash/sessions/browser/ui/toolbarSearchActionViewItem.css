@@ -25,6 +25,7 @@
 	opacity: 1;
 	overflow: clip;
 	transition:
+		var(--ash-field-transition, box-shadow 0s),
 		opacity var(--ash-animation-durationFast) ease-out,
 		display var(--ash-animation-durationFast) allow-discrete;
 }
@@ -32,13 +33,6 @@
 .ash-toolbar-search-field.ash-input-box-filter {
 	border-radius: var(--ash-cornerRadius-large);
 	background-color: var(--ash-sessions-settings-searchBackground);
-}
-
-.ash-toolbar-search-field.ash-input-box-filter:focus-within {
-	border-color: var(
-		--ash-contrastBorder,
-		color-mix(in srgb, var(--ash-foreground) 28%, transparent)
-	);
 }
 
 .ash-toolbar-search-field[hidden] {

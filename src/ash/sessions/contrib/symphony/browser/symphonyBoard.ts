@@ -10,7 +10,7 @@ import { observableValue } from '../../../../base/common/observable.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { SymphonyConversation, SymphonyDisplayOptions, SymphonyDisplayProperty, SymphonyStatus } from '../../../../platform/symphony/common/symphonyService.js';
 import { getPullRequestLabel, type IResolvedSessionPullRequest } from '../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
-import { displayPropertyLabels } from './symphonyDisplay.js';
+import { displayPropertyLabels, symphonyIcon } from './symphonyDisplay.js';
 import { issueBlocks, issueIcon, type SymphonyIssueLayout } from './symphonyIssueLayout.js';
 
 export function boardStatus(item: SymphonyConversation): string {
@@ -35,7 +35,7 @@ function statusLabel(value: SymphonyStatus): string {
 
 const date = safeIntl.DateTimeFormat(getNLSLanguage(), { dateStyle: 'medium' });
 const propertyIcons: Partial<Record<SymphonyDisplayProperty, Icon>> = {
-	assignee: Lxicon.account, creator: Lxicon.editWrite, project: Lxicon.projects, dueDate: Lxicon.calendar,
+	assignee: Lxicon.account, creator: Lxicon.editWrite, project: symphonyIcon, dueDate: Lxicon.calendar,
 	milestone: Lxicon.target, labels: Lxicon.tag, links: Lxicon.link, timeInStatus: Lxicon.clockface,
 	pullRequests: Lxicon.gitPullRequest,
 };
@@ -103,6 +103,7 @@ function restoreLabel(label: string, count: number): string {
 interface BoardActions {
 	select(id: string): void;
 	create(): void;
+	issueMenu(trigger: HTMLButtonElement, id: string): boolean;
 	columnMenu(trigger: HTMLButtonElement, id: string): IDisposable;
 	restore(id: string): void;
 }
@@ -208,6 +209,13 @@ export class SymphonyBoard extends Disposable {
 			if (button.dataset.conversation) actions.select(button.dataset.conversation);
 			else if (button.dataset.restore) actions.restore(button.dataset.restore);
 			else if (button.classList.contains('ash-symphony-create')) actions.create();
+		}));
+		this._register(addDisposableListener(board, 'contextmenu', event => {
+			const card = (event.target as HTMLElement).closest<HTMLButtonElement>('.ash-symphony-card');
+			if (card?.dataset.conversation && actions.issueMenu(card, card.dataset.conversation)) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
 		}));
 		this._register(addDisposableListener(board, 'keydown', event => {
 			const card = (event.target as HTMLElement).closest<HTMLButtonElement>('.ash-symphony-card');

@@ -100,7 +100,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 					: state.error ?? (!state.loaded ? localize('symphony.loadingSettings', 'Loading issue settings…')
 						: !state.canCreateProject ? localize('symphony.projectsUnavailable', 'Symphony projects are unavailable on this connection.') : '');
 				return [
-					toggle('autoSync', localize('symphony.autoSync', 'Automatic sync'), localize('symphony.syncHint', 'Sync issues from connected sources.')),
+					toggle('autoSync', localize('symphony.autoSync', 'Automatic sync'), localize('symphony.syncHint', 'Check GitHub for changes at the selected interval. Saving an issue sends changes immediately, even when automatic sync is off.')),
 					{
 						id: 'intervalMinutes', nodeId: 'sessions.symphony.intervalMinutes', kind: 'select', label: localize('symphony.syncInterval', 'Sync interval'),
 						enabled: enabled && !!settings?.autoSync, value: interval?.toString(),

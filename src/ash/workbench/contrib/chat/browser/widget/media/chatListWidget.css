@@ -354,9 +354,7 @@ article.ash-chat-user-message > pre {
 	background: var(--ash-button-activeBackground);
 }
 
-.ash-chat-request-editing,
-.ash-chat-message-actions:has(> .ash-chat-request-edit-actions)
-	> :not(.ash-chat-request-edit-actions) {
+.ash-chat-request-editing {
 	visibility: hidden;
 }
 
@@ -381,9 +379,13 @@ article.ash-chat-user-message > pre {
 
 .ash-chat-message-actions:has(> .ash-chat-request-edit-actions) {
 	position: relative;
+	/* Hide the original actions through inheritance. A negated child selector
+	   here invalidates unrelated :has() subtrees when toolbars change. */
+	visibility: hidden;
 }
 .ash-chat-request-edit-actions {
 	position: absolute;
+	visibility: visible;
 	inset: 0;
 	display: flex;
 	align-items: center;
