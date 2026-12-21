@@ -18,8 +18,8 @@ export class ChatLayoutService extends Disposable implements IChatLayoutService 
 		this.fontSize = observableConfigValue(ChatConfiguration.FontSize, 13, configuration);
 		this.maxContentWidth = observableConfigValue<unknown>(ChatConfiguration.MaxContentWidth, CHAT_DEFAULT_MAX_CONTENT_WIDTH, configuration)
 			.map(value => {
-				if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return CHAT_DEFAULT_MAX_CONTENT_WIDTH;
-				return value === 0 ? Number.POSITIVE_INFINITY : value;
+				if (typeof value !== 'number' || Number.isNaN(value)) return CHAT_DEFAULT_MAX_CONTENT_WIDTH;
+				return value <= 0 ? Number.POSITIVE_INFINITY : value;
 			});
 	}
 }

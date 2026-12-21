@@ -1044,6 +1044,22 @@ suite('composite browser component', () => {
 	});
 
 
+	test('chat content width caps the conversation title without clipping its actions', async () => {
+		const { page } = browserTests;
+		await page.goto('/composite.html?editorTabs&chatLinks');
+		const host = page.locator('#chat-tabs-host');
+		const title = host.locator('.ash-chat-view-title');
+		await expect(title).toBeVisible();
+		const initial = (await title.boundingBox())!;
+		await title.evaluate(node => node.style.setProperty('--ash-chat-content-max-width', '320px'));
+		await expect(title).toHaveCSS('width', '320px');
+		const centered = (await title.boundingBox())!;
+		expect(centered.x + centered.width / 2).toBeCloseTo(initial.x + initial.width / 2, 0);
+		await expect(host.locator('.ash-chat-title-actions')).toBeVisible();
+		await title.evaluate(node => node.style.setProperty('--ash-chat-content-max-width', '100%'));
+		expect((await title.boundingBox())!.width).toBe(initial.width);
+	});
+
 	for (const locale of ['en', 'zh-CN']) test(`Conversation title menus copy their opening target and restore keyboard focus (${locale})`, async function () {
 		const { page } = browserTests;
 

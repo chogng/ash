@@ -56,6 +56,12 @@
 	background: var(--ash-sideBar-background);
 }
 
+.ash-chat-body:not(.sessions-side-by-side) > .ash-chat-sessions-sidebar {
+	width: 100%;
+	max-width: var(--ash-chat-content-max-width, 100%);
+	align-self: center;
+}
+
 .ash-chat-sessions-sidebar[hidden] {
 	display: none;
 }

@@ -6,11 +6,13 @@ import { Lxicon } from '../../../base/common/lxicons.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import type { IView } from '../../../base/browser/ui/grid/grid.js';
 import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
-import { autorun, observableValue, type IObservable } from '../../../base/common/observable.js';
+import { autorun, observableValue } from '../../../base/common/observable.js';
 import { localize } from '../../../nls.js';
+import { toCssContentWidth } from '../../../workbench/contrib/chat/common/widget/chatLayoutService.js';
 import type { ISessionChatView } from '../../../workbench/contrib/sessions/browser/chat/chatView.js';
 import type { IActiveSessionThread, IUntitledChatSession } from '../../../workbench/services/sessions/common/session.js';
 import type { SessionsConversationKind } from '../../services/sessions/common/sessionsConversation.js';
+import type { ChatContentWidthController } from './chatContentWidth.js';
 
 export interface ISessionsConversationPane extends ISessionChatView {
 	readonly model: {
@@ -22,7 +24,7 @@ export interface ISessionsConversationPane extends ISessionChatView {
 interface ISessionViewOptions<TSelection, TChat extends ISessionChatView> {
 	readonly selection: TSelection;
 	readonly kind: SessionsConversationKind;
-	readonly widthPreview: IObservable<number | undefined>;
+	readonly contentWidth: Pick<ChatContentWidthController, 'maxContentWidth' | 'widthPreview'>;
 	readonly createPane: (kind: SessionsConversationKind, container: HTMLElement, panelId: string, selection: TSelection) => TChat;
 	readonly bindPane?: (pane: TChat, selection: TSelection) => void;
 	readonly shouldRecreatePane?: (previous: TSelection, next: TSelection) => boolean;
@@ -54,6 +56,10 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 		this.kind = options.kind;
 		this.element = h(container.ownerDocument, 'article');
 		this.element.className = 'ash-sessions-chat-slot';
+		// Only the chat widget fills a split. Its siblings keep the centered column.
+		this._register(autorun(reader => {
+			this.element.style.setProperty('--ash-session-centered-content-max-width', toCssContentWidth(options.contentWidth.maxContentWidth.read(reader)));
+		}));
 		const scroll = this._register(new ScrollableElement(this.element, { direction: 'vertical', tabIndex: -1 }));
 		this.paneContainer = scroll.contentElement;
 		this.paneContainer.classList.add('ash-session-pane');
@@ -146,7 +152,7 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 	private attachPane(pane: TChat): void {
 		this.element.dataset.conversationKind = this.kind;
 		this.widthBinding.value = autorun(reader => {
-			pane.setMaximumWidth(this.split.read(reader) ? Number.POSITIVE_INFINITY : this.options.widthPreview.read(reader));
+			pane.setSplit(this.split.read(reader), this.options.contentWidth.widthPreview.read(reader));
 		});
 		this.paneContainer.append(pane.element);
 		pane.setVisible(this.visible);

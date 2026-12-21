@@ -1,4 +1,5 @@
 .ash-sessions-chat-slot {
+	--ash-chat-content-max-width: var(--ash-session-centered-content-max-width);
 	position: relative;
 	display: flex;
 	height: 100%;
@@ -8,6 +9,12 @@
 	flex-direction: column;
 	border-right: var(--ash-strokeThickness) solid var(--ash-border);
 	background: var(--ash-editor-background);
+}
+
+.ash-sessions-chat-slot .ash-chat-sticky-prompt {
+	box-sizing: border-box;
+	max-width: var(--ash-session-centered-content-max-width);
+	margin-inline: auto;
 }
 
 .ash-sessions-chat-slot.last-slot {

@@ -7,6 +7,12 @@
 	padding: 0 var(--ash-spacing-size80);
 }
 
+.ash-chat-view-title:not(.has-session-tabs) {
+	box-sizing: border-box;
+	max-width: var(--ash-chat-content-max-width, 100%);
+	margin-inline: auto;
+}
+
 .ash-chat-view-title-button {
 	display: flex;
 	min-width: 0;

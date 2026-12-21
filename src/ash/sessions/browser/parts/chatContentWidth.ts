@@ -1,7 +1,7 @@
 import { addDisposableListener, h, stopEvent } from '../../../base/browser/dom.js';
 import { trackFocus } from '../../../base/browser/focus.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
-import { observableValue } from '../../../base/common/observable.js';
+import { derived, observableValue } from '../../../base/common/observable.js';
 import { localize } from '../../../nls.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
@@ -14,6 +14,7 @@ export class ChatContentWidthController extends Disposable {
 	private readonly picker = this._register(new MutableDisposable<DisposableStore>());
 	private readonly preview = observableValue<{ width: number; } | undefined>(this, undefined);
 	readonly widthPreview = this.preview.map(value => value?.width);
+	readonly maxContentWidth = derived(reader => this.widthPreview.read(reader) ?? this.layout.maxContentWidth.read(reader));
 
 	constructor(
 		@IConfigurationService private readonly configuration: IConfigurationService,
@@ -47,7 +48,7 @@ export class ChatContentWidthController extends Disposable {
 		const bar = h(document, 'div', { className: 'ash-chat-content-width-bar' }, custom, track, ...labels);
 		const overlay = h(document, 'div', { className: 'ash-chat-content-width-preview' }, bar);
 		(column ?? windowContainer).append(overlay);
-		const initial = this.preview.get()?.width ?? this.layout.maxContentWidth.get();
+		const initial = this.maxContentWidth.get();
 		const render = (width: number) => {
 			// The guides normally inherit the live column width, including the split override.
 			if (!column) overlay.style.setProperty('--ash-chat-content-max-width', toCssContentWidth(width));

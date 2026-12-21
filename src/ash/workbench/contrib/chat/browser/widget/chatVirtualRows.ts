@@ -6,6 +6,7 @@ export class ChatVirtualRows {
 	private readonly geometry = new RangeMap();
 	private readonly indices = new Map<string, number>();
 	private readonly heights = new Map<string, number>();
+	private measuredWidth: number | undefined;
 	private items: readonly IChatListItem[] = [];
 	private estimates: readonly number[] = [];
 
@@ -31,8 +32,13 @@ export class ChatVirtualRows {
 		this.rebuild();
 	}
 
-	measure(rows: readonly { readonly id: string; readonly height: number; }[]): boolean {
-		let changed = false;
+	measure(width: number, rows: readonly { readonly id: string; readonly height: number; }[]): boolean {
+		// Offscreen rows have no ResizeObserver. Their old wrapping no longer applies.
+		let changed = this.measuredWidth !== width;
+		if (changed) {
+			this.measuredWidth = width;
+			this.heights.clear();
+		}
 		for (const { id, height } of rows) {
 			if (this.heights.get(id) === height) continue;
 			this.heights.set(id, height);

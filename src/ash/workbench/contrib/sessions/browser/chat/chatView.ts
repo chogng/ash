@@ -18,8 +18,12 @@ export interface ISessionChatView extends IDisposable {
 	appendToDraft(text: string): void;
 	captureDraft(): Promise<{ readonly draft: NonNullable<IOpenAgentsWindowOptions['draft']>; clear(): void; } | undefined>;
 	restoreDraft(draft: NonNullable<IOpenAgentsWindowOptions['draft']>): void;
-	setMaximumWidth(maximumWidth: number | undefined): void;
+	setSplit(split: boolean, previewWidth?: number): void;
 	setVisible(visible: boolean): void;
+}
+
+export function getChatWidthOverride(split: boolean, previewWidth?: number): number | undefined {
+	return split ? Number.POSITIVE_INFINITY : previewWidth;
 }
 
 interface IChatViewOptions {
@@ -58,7 +62,7 @@ export class ChatView<TWidget extends ChatWidget = ChatWidget> extends Disposabl
 	get model(): TWidget['model'] { return this.widget.model; }
 	get input(): ISessionChatView['input'] { return this.widget.input; }
 	get sessionId(): ISessionChatView['sessionId'] { return this.widget.sessionId; }
-	setMaximumWidth(maximumWidth: number | undefined): void { this.widget.setMaximumWidth(maximumWidth); }
+	setSplit(split: boolean, previewWidth?: number): void { this.widget.setMaximumWidth(getChatWidthOverride(split, previewWidth)); }
 	focus(): void { this.widget.focus(); }
 	startVoiceConversation(): Promise<void> { return this.widget.startVoiceConversation(); }
 	addContext(...args: Parameters<ISessionChatView['addContext']>): void { this.widget.addContext(...args); }

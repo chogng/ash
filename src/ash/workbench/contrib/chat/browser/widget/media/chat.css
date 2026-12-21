@@ -35,6 +35,10 @@
 	flex: 1 1 auto;
 }
 
+.ash-chat-voice-container {
+	margin-inline: var(--ash-chat-content-inset);
+}
+
 .ash-chat-history-pagination {
 	display: flex;
 	flex: 0 0 auto;

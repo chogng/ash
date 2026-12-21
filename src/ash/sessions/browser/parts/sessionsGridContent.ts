@@ -241,7 +241,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			const view = new SessionView(this.content, {
 				selection: sourceId,
 				kind: 'chat',
-				widthPreview: this.chatContentWidth.widthPreview,
+				contentWidth: this.chatContentWidth,
 				createPane: (_kind, container, _panelId, source) => this.chatViewsFactory.createChatView(source, container),
 			});
 			view.element.classList.add('last-slot');
@@ -585,7 +585,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		const view = new SessionView(this.content, {
 			selection,
 			kind: this.kind,
-			widthPreview: this.chatContentWidth.widthPreview,
+			contentWidth: this.chatContentWidth,
 			createPane: (kind, container, panelId, selected) => this.createPane(kind, container, panelId, selected),
 			bindPane: bindAgentSession,
 			shouldRecreatePane: (previous, next) => previous.kind === 'untitled' && next.kind === 'untitled'

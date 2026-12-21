@@ -1,6 +1,7 @@
 .ash-chat-side-chat-origin {
 	flex: 0 0 auto;
-	padding: var(--ash-spacing-size40) var(--ash-spacing-size120);
+	margin-inline: var(--ash-chat-content-inset);
+	padding-block: var(--ash-spacing-size40);
 }
 
 .ash-chat-side-chat-origin[hidden] {

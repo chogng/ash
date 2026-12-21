@@ -839,6 +839,7 @@ declare global {
 			stopReadAloudCommand(): Promise<void>;
 			revokeReadAloudProvider(): void;
 			readAloudState(): { readonly text: readonly string[]; readonly open: number; readonly closed: number; };
+			showQuickChatLayout(text: string): Promise<void>;
 			showCopiedMessage(text: string, cowork?: boolean): void;
 			updateCopiedMessage(text: string, transient?: boolean): void;
 			clearCopiedMessage(): void;
@@ -1695,6 +1696,27 @@ window.ashChatTranscriptIntegration = {
 	stopReadAloudCommand: () => services.get(ICommandService).executeCommand('workbench.action.speech.stopReadAloud'),
 	revokeReadAloudProvider: () => readBridge?.clear(),
 	readAloudState: () => ({ text: [...spokenText], open: readEvents.size, closed: closedReadSessions }),
+	showQuickChatLayout: async text => {
+		const { QuickChatLayout } = await import('../../../src/ash/workbench/contrib/chat/browser/widgetHosts/chatQuick.js');
+		window.ashChatTranscriptIntegration.showCopiedMessage(text);
+		const widget = appChat!;
+		const host = widget.domNode.parentElement!;
+		host.className = 'ash-quick-chat';
+		host.style.removeProperty('width');
+		const header = document.createElement('div');
+		header.className = 'ash-quick-chat-header';
+		header.textContent = 'Quick Chat';
+		const content = document.createElement('div');
+		content.className = 'ash-quick-chat-content';
+		content.append(widget.domNode);
+		host.append(header, content);
+		const layout = resources.add(new QuickChatLayout(host, header, {
+			get activeContainerDimension() { return { width: innerWidth, height: innerHeight }; },
+			onDidLayoutActiveContainer: Event.None,
+		}));
+		resources.add(layout.observe(widget));
+		layout.updateLayout();
+	},
 	showCopiedMessage: (text, cowork = false) => {
 		window.ashChatTranscriptIntegration.showChatApp(false, cowork);
 		window.ashChatTranscriptIntegration.updateCopiedMessage(text);

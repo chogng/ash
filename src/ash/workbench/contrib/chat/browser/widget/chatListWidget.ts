@@ -1046,7 +1046,9 @@ export class ChatListWidget extends DomWidget {
 			const margin = parseFloat(this.transcript.ownerDocument.defaultView!.getComputedStyle(row.element).marginBottom) || 0;
 			return height > 0 ? [{ id, height: height + margin }] : [];
 		});
-		if (!rows.measure(measured)) return;
+		const style = this.transcript.ownerDocument.defaultView!.getComputedStyle(this.transcript);
+		const width = this.transcript.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+		if (width <= 0 || !rows.measure(width, measured)) return;
 		for (const [start, { end, element }] of this.virtualGaps) {
 			element.style.height = `${rows.positionAt(end) - rows.positionAt(start)}px`;
 		}

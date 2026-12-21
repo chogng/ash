@@ -3654,6 +3654,27 @@ suite('chatInput browser component', () => {
 		}
 	}
 
+	test('chat content width centers the stacked sessions list and leaves side-by-side sizing alone', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?sessionsLayout=1');
+		const body = page.locator('main');
+		const sidebar = page.locator('.ash-chat-sessions-sidebar');
+		await body.evaluate(node => {
+			node.parentElement!.style.width = '1000px';
+			node.style.setProperty('--ash-chat-content-max-width', '400px');
+		});
+		await expect(sidebar).toHaveCSS('width', '400px');
+		expect((await sidebar.boundingBox())!.x - (await body.boundingBox())!.x).toBeCloseTo(300);
+		await body.evaluate(node => node.style.setProperty('--ash-chat-content-max-width', '100%'));
+		await expect(sidebar).toHaveCSS('width', '1000px');
+		await body.evaluate(node => {
+			node.style.setProperty('--ash-chat-content-max-width', '240px');
+			node.classList.add('sessions-side-by-side');
+		});
+		await sidebar.evaluate(node => node.style.flexBasis = '320px');
+		await expect(sidebar).toHaveCSS('width', '320px');
+	});
+
 	test('Closed Sessions keep the full Chat transcript and composer at every width', async function () {
 		const { page } = browserTests;
 

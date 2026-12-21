@@ -5123,6 +5123,33 @@ suite('sessions browser component', () => {
 		await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true');
 	});
 
+	test('chat content width keeps the sticky prompt centered inside a full-width chat', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?multiHost');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		const slot = page.locator('.ash-sessions-chat-slot.active');
+		const prompt = slot.locator('.ash-chat-sticky-prompt');
+		await expect(prompt).toHaveCount(1);
+		const column = slot.locator('.ash-chat-content-layout');
+		for (const width of [480, 600, 0]) {
+			await page.evaluate(value => window.ashSessionsIntegration.updateConfiguration('chat.maxContentWidth', value), width);
+			// Reproduce a split widget's full-width override without reducing the available space.
+			await column.evaluate(node => node.style.setProperty('--ash-chat-content-max-width', '100%'));
+			await expect(prompt).toHaveCSS('max-width', width ? width + 'px' : '100%');
+			const bounds = await prompt.evaluate(node => {
+				const rect = node.getBoundingClientRect();
+				const parent = node.parentElement!.getBoundingClientRect();
+				return { width: rect.width, offset: rect.left + rect.width / 2 - parent.left - parent.width / 2 };
+			});
+			if (width) expect(bounds.width).toBe(width);
+			else expect(bounds.width).toBeGreaterThan(600);
+			expect(Math.abs(bounds.offset)).toBeLessThan(1);
+		}
+	});
+
 	for (const locale of ['en', 'zh-CN']) test(`Sessions Appearance previews chat content width and saves on blur (${locale})`, async () => {
 		const { page, info: testInfo } = browserTests;
 		const chinese = locale === 'zh-CN';
@@ -5159,6 +5186,7 @@ suite('sessions browser component', () => {
 		await expect(form).toHaveCSS('width', '768px');
 		await slider.press('ArrowLeft');
 		await expect(form).toHaveCSS('width', '600px');
+		await expect(slot.locator('.ash-session-pane')).toHaveCSS('--ash-chat-content-max-width', '600px');
 		const track = (await slider.boundingBox())!;
 		const y = track.y + track.height / 2;
 		await page.mouse.move(track.x + 8, y);
@@ -5175,6 +5203,7 @@ suite('sessions browser component', () => {
 		await expect(slider).toBeFocused();
 		await slider.press('ArrowLeft');
 		await expect(form).toHaveCSS('width', '960px');
+		await expect(slot.locator('.ash-session-pane')).toHaveCSS('--ash-chat-content-max-width', '960px');
 		await page.screenshot({ path: testInfo.outputPath(`chat-content-width-${locale}.png`) });
 		const editor = new Editor(form);
 		await editor.element.click();
@@ -5188,7 +5217,12 @@ suite('sessions browser component', () => {
 		await slider.press('Escape');
 		await expect(slider).toHaveCount(0);
 		await expect(form).toHaveCSS('width', '960px');
+		await expect(slot.locator('.ash-session-pane')).toHaveCSS('--ash-chat-content-max-width', '960px');
 		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('chat.maxContentWidth', 840));
+		await expect(form).toHaveCSS('width', '840px');
+		await expect(slot.locator('.ash-session-pane')).toHaveCSS('--ash-chat-content-max-width', '840px');
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
+		await expect(column).toHaveCSS('--ash-session-centered-content-max-width', '840px');
 		await expect(form).toHaveCSS('width', '840px');
 		await open('840 px');
 		await expect(page.locator('.ash-chat-content-width-custom')).toHaveText('840 px');
@@ -5202,6 +5236,7 @@ suite('sessions browser component', () => {
 		await expect(slider).toHaveCount(0);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
 		await expect(column).toHaveCSS('--ash-chat-content-max-width', '100%');
+		await expect(column).toHaveCSS('--ash-session-centered-content-max-width', '100%');
 		await open(3);
 		await slider.dblclick();
 		await expect(slider).toHaveAttribute('aria-valuetext', labels[1]);

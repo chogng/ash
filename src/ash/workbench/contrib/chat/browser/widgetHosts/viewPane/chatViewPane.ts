@@ -3,6 +3,7 @@ import { addDisposableListener, h, isHTMLElement } from '../../../../../../base/
 import { observeElementSize } from '../../../../../../base/browser/observer.js';
 import { Orientation, Sash, SashState } from '../../../../../../base/browser/ui/sash/sash.js';
 import { toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
+import { autorun } from '../../../../../../base/common/observable.js';
 import { clamp } from '../../../../../../base/common/numbers.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../../nls.js';
@@ -17,6 +18,7 @@ import { IWorkbenchLayoutService } from '../../../../../services/layout/browser/
 import { ILifecycleService } from '../../../../../services/lifecycle/common/lifecycle.js';
 import { IViewsService } from '../../../../../services/views/common/viewsService.js';
 import type { IChatViewPane, IQuickChatSession, IChatWidgetViewOptions } from '../../chat.js';
+import { IChatLayoutService, toCssContentWidth } from '../../../common/widget/chatLayoutService.js';
 import type { ChatWidget, IChatWidgetModel } from '../../widget/chatWidget.js';
 import { AgentSessionsControl, type IAgentSessionsControlOptions } from '../../agentSessions/agentSessionsControl.js';
 import { AgentSessionsViewerOrientation } from '../../agentSessions/agentSessions.js';
@@ -179,6 +181,14 @@ export abstract class ChatViewPane<TModel extends IChatWidgetModel = IChatWidget
 		this.empty.textContent = localize('chat.view.empty', 'Start a new chat to begin.');
 		this.body = h(container.ownerDocument, 'div');
 		this.body.className = 'ash-chat-body';
+		// The title and body can be mounted in different parts or moved to an editor.
+		const title = this.titleControl.partTitleProjection.content!;
+		const chatLayout = this.instantiationService.get(IChatLayoutService);
+		this._register(autorun(reader => {
+			const width = toCssContentWidth(chatLayout.maxContentWidth.read(reader));
+			this.body.style.setProperty('--ash-chat-content-max-width', width);
+			title.style.setProperty('--ash-chat-content-max-width', width);
+		}));
 		this.inEditor = contextKeyService.createKey('chatInEditor', false);
 		this._register(toDisposable(() => this.inEditor.reset()));
 		this.sessionsSidebarVisible = AgentSessionsSidebarVisibleContext.bindTo(contextKeyService);

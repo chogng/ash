@@ -147,6 +147,8 @@ import { ISessionGitActionsService, SessionGitActionsService } from '../../servi
 import { ChatWidgetModel } from '../../browser/chatWidgetModel.js';
 import { AGENT_SESSIONS_PRESENTATION_SETTING, AgentSessionsPresentation, CHAT_VIEW_CONTAINER_ID, CHAT_VIEW_ID, MOVE_CHAT_TO_EDITOR_COMMAND_ID, MOVE_CHAT_TO_NEW_WINDOW_COMMAND_ID, NEW_CHAT_COMMAND_ID, OPEN_CHAT_BROWSER_COMMAND_ID, OPEN_CHAT_SETTINGS_COMMAND_ID, SHOW_CHAT_HISTORY_COMMAND_ID, TOGGLE_AGENT_SESSIONS_SIDEBAR_COMMAND_ID } from '../../../workbench/contrib/chat/common/chat.js';
 import { ChatConfiguration } from '../../../workbench/contrib/chat/common/constants.js';
+import { IChatLayoutService } from '../../../workbench/contrib/chat/common/widget/chatLayoutService.js';
+import { ChatLayoutService } from '../../../workbench/contrib/chat/browser/widget/chatLayoutService.js';
 import { AgentSessionsViewerOrientation } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessions.js';
 import { Menus } from '../../browser/menus.js';
 import { IPreferencesService, type IPreferencesService as PreferencesService } from '../../../workbench/services/preferences/common/preferences.js';
@@ -6403,6 +6405,8 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	const contextMenus = { showContextMenu: () => { }, hideContextMenu: () => { } } as unknown as IContextMenuService;
 	const chat = resources.add(createChatService(api, configuration));
 	const inputServices = createInputServices(contextView, chat, menu, contextMenus);
+	// The editor parent has a separate default configuration. Bind layout to this window.
+	inputServices.registerSingleton(IChatLayoutService, () => inputServices.createInstance(ChatLayoutService));
 	const storage = restoredStorage ?? inputResources.add(createTestStorage());
 	const layout = testLayoutService();
 	commandServices.registerInstance(IWorkbenchLayoutService, layout);
@@ -6444,6 +6448,32 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	resources.add(toDisposable(() => dom.window.close()));
 	return { resources, dom, fake, pane, sessions, chatPane, input, configuration, commands, inputServices, storage, layout, commandServices, contextMenus, auxiliaryWindows, chatWindows: viewServices.get(IChatWindowService) };
 }
+
+test('chat content width follows the projected title and body into the editor', async () => {
+	const { resources, pane, configuration, dom, chatPane, inputServices } = await createNavigationInputPane();
+	using lifetime = resources;
+	const widget = inputServices.get(IChatWidgetService).getAllWidgets().find(candidate => candidate.domNode === chatPane);
+	assert.ok(widget instanceof ChatWidget);
+	const title = chatTitleContent(pane);
+	const body = pane.element.querySelector<HTMLElement>('.ash-chat-body')!;
+	const widths = () => [title, body, chatPane].map(node => node.style.getPropertyValue('--ash-chat-content-max-width'));
+	assert.deepEqual(widths(), ['768px', '768px', '768px']);
+	const editor = dom.window.document.createElement('div');
+	dom.window.document.body.append(editor);
+	const lease = pane.attachEditor(editor);
+	try {
+		assert.ok(editor.contains(title) && editor.contains(body));
+		widget.setMaximumWidth(Number.POSITIVE_INFINITY);
+		await configuration.updateValue(ChatConfiguration.MaxContentWidth, 520);
+		assert.deepEqual(widths(), ['520px', '520px', '100%']);
+		widget.setMaximumWidth(undefined);
+		assert.deepEqual(widths(), ['520px', '520px', '520px']);
+	} finally {
+		lease.dispose();
+	}
+	await configuration.updateValue(ChatConfiguration.MaxContentWidth, 0);
+	assert.deepEqual(widths(), ['100%', '100%', '100%']);
+});
 
 test('a configuration failure opens Models settings from the conversation without resending the request', async () => {
 	const error = { code: 'modelConfiguration' as const, message: 'Model or provider configuration is missing or invalid', retryable: false };

@@ -1,10 +1,12 @@
 import './media/chatQuick.css';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { observeResize } from '../../../../../base/browser/observer.js';
+import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import { setupLabelHover } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { Orientation, Sash } from '../../../../../base/browser/ui/sash/sash.js';
 import { Emitter } from '../../../../../base/common/event.js';
-import { Disposable, DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { clamp } from '../../../../../base/common/numbers.js';
 import { localize } from '../../../../../nls.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
@@ -36,9 +38,7 @@ export class QuickChatService extends Disposable implements IQuickChatService {
 	private readonly root: HTMLElement;
 	private readonly content: HTMLElement;
 	private readonly titleId: string;
-	private readonly resizeSash: Sash;
-	private preferredHeight: number | undefined;
-	private layoutHeight = 0;
+	private readonly sizing: QuickChatLayout;
 	private input: IQuickWidget | undefined;
 	private session: IQuickChatSession | undefined;
 	private opening = 0;
@@ -77,17 +77,7 @@ export class QuickChatService extends Disposable implements IQuickChatService {
 		}));
 		this.content = h(document, 'div', { className: 'ash-quick-chat-content' });
 		this.root.append(header, this.content);
-		const sash = this.resizeSash = this._register(new Sash(this.root, { getHorizontalSashTop: () => this.root.clientHeight - 2 }, { orientation: Orientation.HORIZONTAL }));
-		sash.element.setAttribute('aria-label', localize('quickChat.resize', 'Resize Quick Chat'));
-		let startHeight = 0;
-		this._register(sash.onDidStart(() => { startHeight = this.layoutHeight; }));
-		this._register(sash.onDidChange(event => {
-			const height = (event.input === 'keyboard' ? this.layoutHeight : startHeight) + event.currentY - event.startY;
-			this.preferredHeight = height;
-			this.updateLayout();
-		}));
-		this._register(sash.onDidReset(() => { this.preferredHeight = undefined; this.updateLayout(); }));
-		this._register(layout.onDidLayoutActiveContainer(() => this.updateLayout()));
+		this.sizing = this._register(new QuickChatLayout(this.root, header, layout));
 		const scope = this._register(contexts.createScoped(this.root));
 		ChatContextKeys.inQuickChat.bindTo(scope).set(true);
 		this._register(configuration.onDidChangeConfiguration(event => {
@@ -146,7 +136,7 @@ export class QuickChatService extends Disposable implements IQuickChatService {
 			this.session = view.createEmbeddedChat(this.content, this.titleId, { showWelcome: false, defaultTaskCommand: 'ask', agentPicker: 'hidden' });
 			const lifetime = new DisposableStore();
 			this.retiredSession.value = lifetime;
-			lifetime.add(this.session.widget.model.onDidChange(() => this.updateLayout()));
+			lifetime.add(this.sizing.observe(this.session.widget));
 			lifetime.add(this.session.onDidDispose(() => {
 				this.close();
 				this.session = undefined;
@@ -174,7 +164,7 @@ export class QuickChatService extends Disposable implements IQuickChatService {
 			input.show();
 		}
 		session.setVisible(true);
-		this.updateLayout();
+		this.sizing.updateLayout();
 		session.widget.focus();
 		if (options?.query) {
 			const editor = session.widget.inputEditor;
@@ -212,19 +202,6 @@ export class QuickChatService extends Disposable implements IQuickChatService {
 		this.notifications.error(localize('quickChat.failed', 'Could not open Quick Chat: {0}', String(error)));
 	}
 
-	private updateLayout(): void {
-		const maximum = Math.max(0, this.layout.activeContainerDimension.height - 80);
-		const minimum = Math.min(280, maximum);
-		// Start compact, then make room for answers unless the user chose a height.
-		const desired = this.preferredHeight ?? (this.session?.widget.model.items.length ? 560 : 280);
-		const height = this.layoutHeight = clamp(desired, minimum, maximum);
-		this.root.style.height = `max(0px, calc(${height}px - 2 * var(--ash-strokeThickness)))`;
-		this.resizeSash.element.setAttribute('aria-valuemin', String(minimum));
-		this.resizeSash.element.setAttribute('aria-valuemax', String(maximum));
-		this.resizeSash.element.setAttribute('aria-valuenow', String(height));
-		this.resizeSash.layout();
-	}
-
 	protected override disposeCore(): void {
 		this.close();
 		this.retiredSession.clear();
@@ -232,5 +209,81 @@ export class QuickChatService extends Disposable implements IQuickChatService {
 		this.session = undefined;
 		this.root.remove();
 		super.disposeCore();
+	}
+}
+
+/** Fits the latest exchange until the user explicitly resizes the overlay. */
+export class QuickChatLayout extends Disposable {
+	private readonly resizeSash: Sash;
+	private preferredHeight: number | undefined;
+	private layoutHeight = 0;
+	private transcript: HTMLElement | undefined;
+	private composer: HTMLElement | undefined;
+
+	constructor(
+		private readonly root: HTMLElement,
+		private readonly header: HTMLElement,
+		private readonly layout: Pick<IWorkbenchLayoutService, 'activeContainerDimension' | 'onDidLayoutActiveContainer'>,
+	) {
+		super();
+		const sash = this.resizeSash = this._register(new Sash(root, {
+			getHorizontalSashTop: () => root.clientHeight - 2,
+			getHorizontalSashLeft: () => 0,
+			getHorizontalSashWidth: () => root.clientWidth,
+		}, { orientation: Orientation.HORIZONTAL }));
+		sash.element.setAttribute('aria-label', localize('quickChat.resize', 'Resize Quick Chat'));
+		let startHeight = 0;
+		this._register(sash.onDidStart(() => { startHeight = this.layoutHeight; }));
+		this._register(sash.onDidChange(event => {
+			const height = (event.input === 'keyboard' ? this.layoutHeight : startHeight) + event.currentY - event.startY;
+			this.preferredHeight = height;
+			this.updateLayout();
+		}));
+		this._register(sash.onDidReset(() => { this.preferredHeight = undefined; this.updateLayout(); }));
+		this._register(layout.onDidLayoutActiveContainer(() => this.updateLayout()));
+	}
+
+	observe(widget: IQuickChatSession['widget']): DisposableStore {
+		const lifetime = new DisposableStore();
+		const transcript = this.transcript = widget.domNode.querySelector<HTMLElement>('.ash-chat-transcript-content')!;
+		this.composer = widget.input.element;
+		const resize = lifetime.add(new RunOnceScheduler(() => {
+			if (this.root.isConnected && this.preferredHeight === undefined) this.updateLayout();
+		}, 0));
+		lifetime.add(observeResize([this.header, this.composer, transcript], () => resize.schedule()));
+		lifetime.add(widget.model.onDidChange(() => resize.schedule()));
+		lifetime.add(toDisposable(() => {
+			this.transcript = undefined;
+			this.composer = undefined;
+		}));
+		return lifetime;
+	}
+
+	private measureHeight(): number {
+		const transcript = this.transcript;
+		if (!transcript || !this.composer) return 0;
+		const fixed = this.header.offsetHeight + this.composer.offsetHeight;
+		const last = transcript.lastElementChild;
+		if (!last) return fixed;
+		const first = last.previousElementSibling ?? last;
+		const padding = transcript.ownerDocument.defaultView!.getComputedStyle(transcript);
+		const top = parseFloat(padding.paddingTop) || 0;
+		const bottom = parseFloat(padding.paddingBottom) || 0;
+		const trailing = parseFloat(transcript.ownerDocument.defaultView!.getComputedStyle(last).marginBottom) || 0;
+		// Leave a hint of the preceding message when there is earlier history.
+		const hint = first.previousElementSibling ? 18 : 0;
+		return Math.ceil(fixed + top + last.getBoundingClientRect().bottom - first.getBoundingClientRect().top + trailing + bottom + hint);
+	}
+
+	updateLayout(): void {
+		const maximum = Math.max(0, this.layout.activeContainerDimension.height - 80);
+		const minimum = Math.min(280, maximum);
+		const desired = this.preferredHeight ?? this.measureHeight();
+		const height = this.layoutHeight = clamp(desired, minimum, maximum);
+		this.root.style.height = `max(0px, calc(${height}px - 2 * var(--ash-strokeThickness)))`;
+		this.resizeSash.element.setAttribute('aria-valuemin', String(minimum));
+		this.resizeSash.element.setAttribute('aria-valuemax', String(maximum));
+		this.resizeSash.element.setAttribute('aria-valuenow', String(height));
+		this.resizeSash.layout();
 	}
 }

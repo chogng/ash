@@ -477,7 +477,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		ChatContextKeys.replyOnlyInput.bindTo(context).set(this.input.replyOnly === true);
 		this._register(widgets.register(this));
 		if (model.prepareConversation || model.sessionId) this._register(scopedInstantiation.createInstance(ChatRequestOriginPart, this.element, model));
-		const voiceContainer = h(ownerDocument, 'div');
+		const voiceContainer = h(ownerDocument, 'div', { className: 'ash-chat-voice-container' });
 		let hold: string | undefined;
 		const inlineVoice = this.input instanceof ChatInputPart && this.input.usesInlineVoiceControls;
 		this.voiceWidget = voiceClient && !inlineVoice ? this._register(instantiationService.createInstance(AgentsVoiceWidget, voiceContainer, {

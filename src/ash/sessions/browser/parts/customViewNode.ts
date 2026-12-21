@@ -12,6 +12,7 @@ import { IContextKeyService } from '../../../platform/contextkey/browser/context
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
+import { AGENTS_CENTERED_CONTENT_MAX_WIDTH } from '../../../workbench/contrib/sessions/common/layoutConstants.js';
 import type { AbstractCustomView, ICustomViewPageDescriptor } from '../../../workbench/contrib/sessions/browser/customView.js';
 
 /** Embedded views render into the whole page. Other views share a fixed header and scrolling body. */
@@ -63,7 +64,7 @@ export class CustomViewNode extends Disposable {
 		const content = h(document, 'div');
 		if (!catalog) {
 			content.className = 'ash-custom-view-body';
-			const maxWidth = fill ? 'none' : `${this.view.maxWidth ?? 960}px`;
+			const maxWidth = fill ? 'none' : `${this.view.maxWidth ?? AGENTS_CENTERED_CONTENT_MAX_WIDTH}px`;
 			header.style.maxWidth = maxWidth;
 			content.style.maxWidth = maxWidth;
 		}

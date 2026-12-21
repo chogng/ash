@@ -19,7 +19,7 @@ export class ScopedSessionConversationPane extends Disposable implements ISessio
 	get sessionId() { return this.pane.sessionId; }
 	get model() { return this.pane.model; }
 	get input() { return this.pane.input; }
-	setMaximumWidth(maximumWidth: number | undefined): void { this.pane.setMaximumWidth(maximumWidth); }
+	setSplit(split: boolean, previewWidth?: number): void { this.pane.setSplit(split, previewWidth); }
 	focus(): void { this.pane.focus(); }
 	startVoiceConversation(): Promise<void> { return this.pane.startVoiceConversation(); }
 	addContext(...args: Parameters<ISessionsConversationPane['addContext']>): void { this.pane.addContext(...args); }

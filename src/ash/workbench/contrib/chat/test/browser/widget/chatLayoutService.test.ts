@@ -3,6 +3,8 @@ import { suite, test } from 'mocha';
 import { autorun } from '../../../../../../base/common/observable.js';
 import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
+import { ConfigurationRegistry } from '../../../../../../platform/configuration/common/configurationRegistry.js';
+import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { getSingletonServiceDescriptors } from '../../../../../../platform/instantiation/common/extensions.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
@@ -28,6 +30,18 @@ suite('ChatLayoutService', () => {
 		}
 		await configuration.updateValue('chat.maxContentWidth', undefined);
 		assert.deepEqual(widths, [768, 840.5, Number.POSITIVE_INFINITY, 768]);
+	});
+
+	test('raw non-positive widths lift the cap while malformed values use the default', async () => {
+		// Exercise layout independently of the settings editor's non-negative validation.
+		const registry = new ConfigurationRegistry();
+		registry.registerConfiguration<unknown>({ key: 'chat.maxContentWidth', defaultValue: 768, parse: value => value });
+		using configuration = new InMemoryConfigurationService(registry);
+		using layout = new ChatLayoutService(configuration);
+		for (const [value, expected] of [[-1, Infinity], [0, Infinity], [420.5, 420.5], ['wide', 768], [NaN, 768]] as const) {
+			await configuration.updateValue('chat.maxContentWidth', value);
+			assert.equal(layout.maxContentWidth.get(), expected);
+		}
 	});
 
 	test('the registered service requires configuration and follows persisted edits and resets', async () => {

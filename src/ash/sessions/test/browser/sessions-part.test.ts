@@ -26,7 +26,12 @@ import { createTestLanguageModelToolsService } from '../../../workbench/contrib/
 import { ISessionGitActionsService, SessionGitActionsService } from '../../services/sessions/browser/sessionGitActionsService.js';
 
 import { CustomViewService } from '../../services/customView/browser/customViewService.js';
-import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
+import { CustomViewNode } from '../../browser/parts/customViewNode.js';
+import { SyncDescriptor } from '../../../platform/instantiation/common/descriptors.js';
+import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
+import { MenuService } from '../../../platform/actions/common/menuService.js';
+import { CHAT_DEFAULT_MAX_CONTENT_WIDTH } from '../../../workbench/contrib/chat/common/widget/chatLayoutService.js';
+import { AbstractCustomView, ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { IPathService } from '../../../platform/path/common/pathService.js';
 import { BrowserPathService } from '../../../workbench/services/path/browser/pathService.js';
 import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
@@ -137,9 +142,38 @@ const { NativeChatPaneFactory } = await import('../../contrib/chat/browser/nativ
 const { INativeChatModelPreferencesService, NativeChatModelPreferencesService } = await import('../../contrib/chat/browser/nativeChatModelPreferencesService.js');
 const { createCodeEditorServices } = await import('../../../editor/test/browser/testCodeEditor.js');
 
+const mainWindow = getWindowById(getWindowId(browserEnvironment.window as unknown as Window)!)!;
 suiteTeardown(() => {
+	mainWindow.disposables.dispose();
 	browserEnvironment.window.close();
 	for (const name of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent', 'FileReader', 'navigator']) Reflect.deleteProperty(globalThis, name);
+});
+
+test('custom views use the initial chat content width unless explicitly sized or filled', async () => {
+	using services = createTestEditorServices();
+	using commands = new CommandService(services);
+	using notifications = new TestNotificationService();
+	const contexts = services.get(IContextKeyService);
+	const menus = new MenuService(commands, contexts);
+	using events = new Emitter<void>();
+	const contextMenus: IContextMenuService = {
+		contextMenuStyle: 'custom', onDidShowContextMenu: events.event, onDidHideContextMenu: events.event,
+		showContextMenu() { }, hideContextMenu() { },
+	};
+	await services.get(IConfigurationService).updateValue(ChatConfiguration.MaxContentWidth, 420);
+	for (const [width, layout, expected] of [[undefined, undefined, `${CHAT_DEFAULT_MAX_CONTENT_WIDTH}px`], [640, undefined, '640px'], [640, 'fill', 'none']] as const) {
+		class Page extends AbstractCustomView {
+			readonly title = observableValue(this, 'Page');
+			override readonly maxWidth = width;
+			render(): void { }
+			layout(): void { }
+		}
+		const host = document.createElement('div');
+		using view = new CustomViewNode(host, { id: 'page', ctor: new SyncDescriptor(Page), layout }, services, menus, contextMenus, contexts, notifications);
+		for (const selector of ['.ash-custom-view-header', '.ash-custom-view-body']) {
+			assert.equal(host.querySelector<HTMLElement>(selector)!.style.maxWidth, expected);
+		}
+	}
 });
 
 test('SessionsPart hosts and disposes retained Chat and Code content', async () => {
@@ -147,7 +181,6 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	using windowLifetime = toDisposable(() => {
 		// jsdom.close() does not dispatch the browser lifecycle that retires window monitors.
 		dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pagehide'));
-		getWindowById(getWindowId(dom.window as unknown as Window)!)?.disposables.dispose();
 	});
 	using resources = new DisposableStore();
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
@@ -538,8 +571,11 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.equal(part.domNode.querySelectorAll('.ash-chat-input-tip').length, 0);
 	const widths = () => [...part.domNode.querySelectorAll<HTMLElement>('.ash-chat-content-layout')].map(node => node.style.getPropertyValue('--ash-chat-content-max-width'));
+	const sessionWidths = () => [...part.domNode.querySelectorAll<HTMLElement>('.ash-sessions-chat-slot')].map(node => node.style.getPropertyValue('--ash-session-centered-content-max-width'));
 	assert.deepEqual(widths(), ['100%', '100%']);
+	assert.deepEqual(sessionWidths(), ['768px', '768px']);
 	await paneServices.get(IConfigurationService).updateValue(ChatConfiguration.MaxContentWidth, 840);
+	assert.deepEqual(sessionWidths(), ['840px', '840px']);
 	assert.deepEqual(widths(), ['100%', '100%']);
 	const initialWidgets = paneServices.get(IChatWidgetService).getAllWidgets().filter(widget => widget instanceof NewChatWidget);
 	assert.equal(initialWidgets.length, 2);
@@ -558,6 +594,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.deepEqual(widths(), ['840px']);
 	await paneServices.get(IConfigurationService).updateValue(ChatConfiguration.MaxContentWidth, undefined);
 	assert.deepEqual(widths(), ['768px']);
+	assert.deepEqual(sessionWidths(), ['768px']);
 	assert.equal(part.domNode.querySelectorAll('.ash-sessions-chat-slot').length, 1);
 	assert.ok(part.domNode.querySelector('.ash-sessions-chat-view.single-chat'));
 	const retainedInput = part.domNode.querySelector('.ash-chat-input-part');

@@ -25,6 +25,90 @@ suite('chatTranscript browser component', () => {
 		}
 	});
 
+	test('chat content width aligns the goal, side chat origin and voice panel with the input', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showChatApp(true));
+		const chat = page.locator('#app-chat');
+		const input = chat.locator('form.ash-chat-input-container');
+		const panels = chat.locator('.ash-chat-goal-banner, .ash-chat-side-chat-origin, .ash-agents-voice');
+		await expect(panels).toHaveCount(3);
+		// Show all three optional surfaces together without starting a voice session.
+		await panels.evaluateAll(nodes => nodes.forEach(node => { (node as HTMLElement).hidden = false; }));
+		for (const width of [420, 0, 640]) {
+			await page.evaluate(value => window.ashChatTranscriptIntegration.setTypography({ 'chat.maxContentWidth': value }), width);
+			const box = (await input.boundingBox())!;
+			expect(box.width).toBe(width || 776);
+			for (const panel of await panels.all()) {
+				await expect(panel).toBeVisible();
+				const bounds = (await panel.boundingBox())!;
+				expect(bounds.x).toBeCloseTo(box.x);
+				expect(bounds.width).toBeCloseTo(box.width);
+			}
+		}
+	});
+
+	test('Quick Chat fits wrapping replies and respects an explicit height until reset', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1200, height: 960 });
+		await page.goto('/chatTranscript.html?richInput');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showQuickChatLayout('A short reply'));
+		const panel = page.locator('.ash-quick-chat');
+		const sash = panel.getByLabel('Resize Quick Chat');
+		const height = async () => Number(await sash.getAttribute('aria-valuenow'));
+		const width = (value: number) => page.evaluate(value =>
+			window.ashChatTranscriptIntegration.setTypography({ 'chat.maxContentWidth': value }), value);
+		await expect.poll(height).toBe(280);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.updateCopiedMessage('A wrapping answer with several words. '.repeat(24)));
+		await expect.poll(height).toBeGreaterThan(280);
+		const wide = await height();
+		const input = panel.locator('form.ash-chat-input-container');
+		const initialWidth = (await input.boundingBox())!.width;
+		await width(340);
+		await expect.poll(height).toBeGreaterThan(wide);
+		const narrow = await height();
+		await sash.press('ArrowUp');
+		await expect.poll(height).toBeLessThan(narrow);
+		const manual = await height();
+		await width(0);
+		await expect.poll(async () => (await input.boundingBox())!.width).toBe(initialWidth);
+		expect(await height()).toBe(manual);
+		await sash.dblclick();
+		await expect.poll(height).toBe(wide);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.updateCopiedMessage('A very long reply. '.repeat(500)));
+		await expect.poll(height).toBe(880);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.clearCopiedMessage());
+		await expect.poll(height).toBe(280);
+	});
+
+	test('virtual history keeps its reading anchor and bottom when chat content width changes', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showLongCodeHistory(80, true));
+		const viewport = page.locator('#app-chat .ash-chat-transcript-viewport > .ash-scrollbar-viewport');
+		const last = viewport.getByText('Final result 79.', { exact: true });
+		await expect(last).toBeInViewport();
+		const width = (value: number) => page.evaluate(value =>
+			window.ashChatTranscriptIntegration.setTypography({ 'chat.maxContentWidth': value }), value);
+		await width(380);
+		await expect(viewport.locator('[data-item-id="code-reply-79"]')).toHaveCSS('width', '380px');
+		await expect(last).toBeInViewport();
+		await viewport.evaluate(node => { node.scrollTop = node.scrollHeight / 2; });
+		await expect(last).toHaveCount(0);
+		const anchor = await viewport.evaluate(node => {
+			const top = node.getBoundingClientRect().top;
+			const row = [...node.querySelectorAll<HTMLElement>('article[data-item-id]')].find(row => row.getBoundingClientRect().bottom > top)!;
+			return { id: row.dataset.itemId!, offset: row.getBoundingClientRect().top - top };
+		});
+		const row = viewport.locator(`[data-item-id="${anchor.id}"]`);
+		await width(720);
+		await expect(page.locator('#app-chat')).toHaveCSS('--ash-chat-content-max-width', '720px');
+		await expect.poll(() => row.evaluate(node => node.getBoundingClientRect().top - node.closest('.ash-scrollbar-viewport')!.getBoundingClientRect().top))
+			.toBeCloseTo(anchor.offset, 0);
+		await viewport.evaluate(node => { node.scrollTop = node.scrollHeight; });
+		await expect(last).toBeInViewport();
+	});
+
 	test('message references refresh in place and use the latest host action', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?messageReferences');
