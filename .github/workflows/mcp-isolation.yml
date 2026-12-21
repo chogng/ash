@@ -53,6 +53,8 @@ jobs:
           echo "ASH_BWRAP_PATH=$(command -v bwrap)" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-linux-sandbox
         if: runner.os == 'Linux'
+        with:
+          direct-bubblewrap: "true"
       - name: Check process roles, limits, negotiation and executor isolation
         shell: bash
         run: |

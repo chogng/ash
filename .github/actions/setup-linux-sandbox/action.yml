@@ -1,5 +1,9 @@
 name: Prepare Linux sandbox namespaces
 description: Allow the sandbox's unshare launcher under Ubuntu AppArmor and verify namespace startup
+inputs:
+  direct-bubblewrap:
+    description: Prepare tests that launch Bubblewrap without the unshare wrapper
+    default: "false"
 runs:
   using: composite
   steps:
@@ -8,8 +12,7 @@ runs:
       run: |
         set -euo pipefail
         # Ubuntu 24.04 restricts capabilities inside unprivileged user namespaces.
-        # Grant only the unshare launcher used before Bubblewrap; keep the global
-        # restriction and the product's filesystem/network sandbox enabled.
+        # Leave the global restriction in place. Only prepare the required launchers.
         if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true)" = 1 ]; then
           sudo tee /etc/apparmor.d/ash-ci-unshare > /dev/null <<'PROFILE'
         abi <abi/4.0>,
@@ -21,3 +24,19 @@ runs:
           sudo apparmor_parser -r /etc/apparmor.d/ash-ci-unshare
         fi
         unshare --user --map-root-user /bin/true
+    - name: Prepare direct Bubblewrap launches
+      if: inputs.direct-bubblewrap == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true)" = 1 ]; then
+          sudo tee /etc/apparmor.d/ash-ci-bwrap > /dev/null <<'PROFILE'
+        abi <abi/4.0>,
+        include <tunables/global>
+        /usr/bin/bwrap flags=(unconfined) {
+          userns,
+        }
+        PROFILE
+          sudo apparmor_parser -r /etc/apparmor.d/ash-ci-bwrap
+        fi
+        bwrap --unshare-user --ro-bind / / /bin/true
