@@ -106,6 +106,7 @@ import { registerSettingsSection, SettingsTreeModel, type SettingsSectionContrib
 import type { SettingWidgetOptions } from '../../../../workbench/contrib/preferences/browser/settingsWidgets.js';
 import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
 import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../services/configuration/common/editorConfiguration.js';
+import { chatContentWidthHelp, chatContentWidthTitle } from '../../../browser/chatPresentation.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
 import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
 import { AgentWindowModeContext, SessionsSettingsVisibleContext } from '../../../common/contextkeys.js';
@@ -308,6 +309,7 @@ export class SessionsPreferences extends Disposable {
 		private readonly container: HTMLElement,
 		private readonly showEditor: () => void | Promise<void>,
 		private readonly whenPresentationReady: () => Promise<void>,
+		private readonly adjustChatContentWidth: () => void,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IAccessibleViewService private readonly accessibleView: IAccessibleViewService,
@@ -349,6 +351,7 @@ export class SessionsPreferences extends Disposable {
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In Desktop app, Startup window chooses the window that opens when Ash starts. Choose Manage next to Storage to set the folder for project file copies.') : '')
 						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Models lists models from all connected providers. Use Settings search to find a model.', modelsTitle(), apiKeysTitle.value, subscriptionsTitle()) + '\n\n'
 						+ localize('sessions.settings.theme.help', 'In Appearance, Theme switches between System, Light, and Dark.') + ' '
+						+ chatContentWidthHelp() + ' '
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
 						+ localize('sessions.settings.notificationsHelp', 'In Notifications, choose whether to receive alerts when scheduled tasks succeed or fail. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
 					() => focused.focus(),
@@ -591,7 +594,7 @@ export class SessionsPreferences extends Disposable {
 		contentServices.registerInstance(IContextMenuService, contextMenus);
 		// Resolve window services before a handoff releases the settings page's scope.
 		const notifications = this.instantiationService.invokeFunction(accessor => accessor.get(INotificationService));
-		const handoff = async (operation: () => Promise<void>, showEditor = true): Promise<void> => {
+		const handoff = async (operation: () => void | Promise<void>, showEditor = true): Promise<void> => {
 			if (!await closeSettings()) { return; }
 			try {
 				await operation();
@@ -650,7 +653,8 @@ export class SessionsPreferences extends Disposable {
 			};
 		});
 		const categoryContents = (category: SettingsCategory) => contributed.filter(section => section.categoryId === category.id);
-		const readSections = () => this.sections().map(section => ({
+		const openWidthEditor = () => { void handoff(this.adjustChatContentWidth, false); };
+		const readSections = () => this.sections(openWidthEditor).map(section => ({
 			...section,
 			categories: section.categories.filter(category => category.settings.length || category.settingGroups?.length || categoryContents(category).length),
 		})).filter(section => section.categories.length);
@@ -932,7 +936,7 @@ export class SessionsPreferences extends Disposable {
 		});
 	}
 
-	private sections(): readonly SettingsSection[] {
+	private sections(openWidthEditor: () => void): readonly SettingsSection[] {
 		const defaults = new DefaultSettings();
 		const colors = defaults.get(ThemeConfigurationSettings.colorCustomizations);
 		if (colors.valueType !== 'stringMap') throw new TypeError('Color customizations must be a string map');
@@ -1026,7 +1030,18 @@ export class SessionsPreferences extends Disposable {
 			id: 'chat',
 			title: chatTitle,
 			description: '',
-			settings: [defaults.get(SessionsConfiguration.chatWidth), defaults.get(SessionsConfiguration.chatInputLayout)],
+			settings: [{
+				id: ChatConfiguration.MaxContentWidth,
+				configuration: Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfiguration(ChatConfiguration.MaxContentWidth)!,
+				valueType: 'complex',
+				title: chatContentWidthTitle(),
+				description: localize('sessions.chatContentWidth.description', 'Adjust the maximum width of messages and the input box in Chat, Code, and the IDE. Split chats use the full available width.'),
+				editor: {
+					label: localize('sessions.settings.manage', 'Manage'),
+					ariaLabel: localize('sessions.chatContentWidth.manage', 'Manage chat content width'),
+					open: openWidthEditor,
+				},
+			}, defaults.get(SessionsConfiguration.chatInputLayout)],
 		}, {
 			id: 'accessibility',
 			title: localize({ bundle: 'ash.settings', key: 'categories.accessibility.label' }, 'Accessibility'),

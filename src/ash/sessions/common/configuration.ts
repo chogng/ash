@@ -10,38 +10,13 @@ import { Registry } from '../../platform/registry/common/platform.js';
 export type SessionsBackgroundColor = 'warm' | 'cool';
 const detailsPositions = ['top', 'bottom', 'left', 'right', 'floating'] as const;
 export type SessionsDetailsPosition = (typeof detailsPositions)[number];
-const sessionsChatWidths = ['narrow', 'default', 'wide', 'fill'] as const;
-export type SessionsChatWidth = (typeof sessionsChatWidths)[number];
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 const defaultChatInputLayout = 'stacked';
-const defaultChatWidth: SessionsChatWidth = 'default';
-const sessionsChatWidthValues: Readonly<Record<SessionsChatWidth, string>> = Object.freeze({
-	narrow: '600px',
-	default: '768px',
-	wide: '960px',
-	fill: '100%',
-});
-
-export function isSessionsChatWidth(value: unknown): value is SessionsChatWidth {
-	return typeof value === 'string' && sessionsChatWidths.includes(value as SessionsChatWidth);
-}
-
-export function sessionsChatWidthValue(width: SessionsChatWidth): string {
-	return sessionsChatWidthValues[width];
-}
 
 export function observeSessionsChatInputExpanded(configuration: IConfigurationService) {
 	const layout = observableConfigValue<'compact' | 'stacked'>(SessionsConfiguration.chatInputLayout, defaultChatInputLayout, configuration);
 	return derived(reader => layout.read(reader) === 'stacked');
-}
-
-export function observeSessionsChatWidth(configuration: IConfigurationService) {
-	const raw = observableConfigValue<unknown>(SessionsConfiguration.chatWidth, defaultChatWidth, configuration);
-	return derived(reader => {
-		const value = raw.read(reader);
-		return isSessionsChatWidth(value) ? value : defaultChatWidth;
-	});
 }
 
 /** Built-in Git owns the setting. Worktree creation also works without the Git extension's configuration registered. */
@@ -78,31 +53,6 @@ export const SessionsConfiguration = Object.freeze({
 			const position = detailsPositions.find(position => position === value);
 			if (position) return position;
 			throw new TypeError(`Unknown Sessions details position: ${String(value)}`);
-		},
-	}),
-	chatWidth: configurationRegistry.registerConfiguration<SessionsChatWidth>({
-		key: 'sessions.chat.width',
-		defaultValue: defaultChatWidth,
-		scope: ConfigurationScope.APPLICATION,
-		schema: { type: 'string', enum: [...sessionsChatWidths] },
-		parse(value: unknown): SessionsChatWidth {
-			if (isSessionsChatWidth(value)) return value;
-			throw new TypeError(localize('sessions.chat.width.invalid', 'Choose Narrow, Default, Wide, or Fill.'));
-		},
-		setting: {
-			included: false,
-			valueType: 'select',
-			control: 'segmented',
-			get title() { return localize('sessions.chat.width.title', 'Chat width'); },
-			get description() { return localize('sessions.chat.width.description', 'Configure the maximum width of the conversation area.'); },
-			get options() {
-				return [
-					{ value: 'narrow', label: localize('sessions.chat.width.narrow', 'Narrow') },
-					{ value: 'default', label: localize('sessions.chat.width.default', 'Default') },
-					{ value: 'wide', label: localize('sessions.chat.width.wide', 'Wide') },
-					{ value: 'fill', label: localize('sessions.chat.width.fill', 'Fill') },
-				] as const;
-			},
 		},
 	}),
 	chatInputLayout: configurationRegistry.registerConfiguration<'compact' | 'stacked'>({

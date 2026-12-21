@@ -13,6 +13,7 @@ export enum ChatConfiguration {
 	ChatViewSessionsOrientation = 'chat.viewSessions.orientation',
 	FontFamily = 'chat.fontFamily',
 	FontSize = 'chat.fontSize',
+	MaxContentWidth = 'chat.maxContentWidth',
 	RequestQueueingDefaultAction = 'chat.requestQueuing.defaultAction',
 	AutoExpandToolFailures = 'chat.tools.autoExpandFailures',
 	TipsEnabled = 'chat.tips.enabled',

@@ -2,6 +2,7 @@ import type { MemoryNamespace } from '../../../../../platform/memories/common/me
 import { ChatGoalBannerWidget } from './input/chatGoalBannerWidget.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IChatLayoutService, toCssContentWidth } from '../../common/widget/chatLayoutService.js';
 import { parseInlineFileReference } from '../../common/widget/annotations.js';
 import { getEditorOverrideForChatResource } from './chatEditorAssociations.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
@@ -18,7 +19,7 @@ import { onDidChangeLanguage, localize } from '../../../../../nls.js';
 import { getWindowId } from '../../../../../base/browser/window.js';
 import './media/chat.css';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
-import { autorun } from '../../../../../base/common/observable.js';
+import { autorun, observableValue } from '../../../../../base/common/observable.js';
 import { Emitter, type Event } from '../../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../../base/common/errors.js';
 import { CommandsRegistry, type ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -151,6 +152,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	readonly model: TModel;
 	readonly showInlineFollowUp?: (threadId: string) => void;
 	private listWidget: ChatListWidget;
+	private readonly maximumWidthOverride = observableValue<number | undefined>(this, undefined);
 	private readonly queueEditor = this._register(new MutableDisposable<ChatQueueEditor>());
 	public readonly input: IChatInputPart;
 	private readonly goalBanner: ChatGoalBannerWidget;
@@ -214,6 +216,11 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		this.element.id = panelId;
 		this.element.className = viewOptions?.classPrefix ?? 'ash-chat';
 		this.element.classList.add('ash-chat-content-layout');
+		const layout = instantiationService.get(IChatLayoutService);
+		this._register(autorun(reader => {
+			const width = this.maximumWidthOverride.read(reader) ?? layout.maxContentWidth.read(reader);
+			this.element.style.setProperty('--ash-chat-content-max-width', toCssContentWidth(width));
+		}));
 		this.element.setAttribute('role', 'tabpanel');
 		this.element.hidden = true;
 		container.append(this.element);
@@ -591,6 +598,11 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			this.element.removeAttribute('aria-labelledby');
 			this.element.setAttribute('aria-label', 'Chat');
 		}
+	}
+
+	/** Clear the host override to follow the shared width preference again. */
+	setMaximumWidth(maximumWidth: number | undefined): void {
+		this.maximumWidthOverride.set(maximumWidth, undefined);
 	}
 
 	setVisible(visible: boolean): void {

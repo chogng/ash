@@ -1803,25 +1803,41 @@ class StringArrayTable extends Disposable {
 	}
 }
 
-/** Complex extension values keep schema validation and editing in the shared JSON editor. */
+/** Use the host editor when provided, falling back to the shared JSON editor. */
 class ComplexSettingWidget extends AbstractSettingWidget<IComplexSetting, unknown> {
+	private readonly button: Button;
+
 	constructor(container: HTMLElement, descriptor: IComplexSetting, options: SettingWidgetOptions,
 		@IConfigurationService configurationService: IConfigurationService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
 		super(container, descriptor, configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService);
 		this.domNode.dataset.configurationKey = descriptor.id;
-		const button = this._register(new Button(this.domNode, {
+		this.button = this._register(new Button(this.domNode, {
 			...defaultButtonStyles,
-			label: localize({ bundle: 'ash.settings', key: 'json.edit' }, 'Edit in settings.json'),
+			label: descriptor.editor?.label ?? localize({ bundle: 'ash.settings', key: 'json.edit' }, 'Edit in settings.json'),
+			ariaLabel: descriptor.editor?.ariaLabel,
+			presentation: descriptor.editor ? 'secondary' : 'quiet',
 			onClick: () => {
+				if (this.descriptor.editor) return this.descriptor.editor.open();
 				void options.onOpenSettings?.(descriptor.id).catch(error => options.onStatus(settingErrorMessage(error, localize({ bundle: 'ash.settings', key: 'json.openFailed' }, 'Unable to open settings.json.')), true));
 			},
 		}));
-		this.bindState(state => { button.enabled = !state.isPending && options.onOpenSettings !== undefined; });
+		this.bindState(state => {
+			this.button.enabled = !state.isPending && (this.descriptor.editor ? !this.hasPolicyValue : !!options.onOpenSettings);
+		});
 	}
 
-	protected updateControl(_descriptor: IComplexSetting): void { }
+	public override focus(): void {
+		if (this.descriptor.editor) this.button.focus();
+		else super.focus();
+	}
+
+	protected updateControl(descriptor: IComplexSetting): void {
+		if (!descriptor.editor) return;
+		this.button.label = descriptor.editor.label;
+		this.button.element.setAttribute('aria-label', descriptor.editor.ariaLabel);
+	}
 }
 
 export function createSettingWidget(container: HTMLElement, setting: ISetting, options: SettingWidgetOptions, instantiationService: IInstantiationService): SettingWidget {

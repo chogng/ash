@@ -37,8 +37,7 @@ import { INotificationService } from '../../../platform/notification/common/noti
 import type { IOpenAgentsWindowOptions } from '../../../platform/native/common/nativeHost.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
-import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
-import { observeSessionsChatWidth, type SessionsChatWidth } from '../../common/configuration.js';
+import { ChatContentWidthController } from './chatContentWidth.js';
 import type {
 	ISessionsConversationService,
 	SessionsConversationKind,
@@ -89,7 +88,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	private get agentViewsVisible(): boolean { return this.visible && !this.desktopChatView; }
 	private switching = Promise.resolve();
 	private readonly detachedViews = new WeakMap<AgentSessionView, { readonly placeholder: IView; readonly mount: IChatWindowMount; }>();
-	private readonly chatWidth: IObservable<SessionsChatWidth>;
+	private readonly chatContentWidth: ChatContentWidthController;
 
 	isDraftMounted(draftId: string): boolean { return this.entries.has(`untitled:${draftId}`); }
 
@@ -103,14 +102,13 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		@ISessionsManagementService private readonly sessionService: ISessionsManagementService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IChatViewFactory private readonly chatViewsFactory: IChatViewFactory,
-		@IConfigurationService configurationService: IConfigurationService,
 	) {
 		super();
 		this._register(chatViewsFactory.onDidUnregisterSource(id => {
 			if (this.chatSource.get() === id) this.setChatSource(undefined);
 			this.chatViews.deleteAndDispose(id);
 		}));
-		this.chatWidth = observeSessionsChatWidth(configurationService);
+		this.chatContentWidth = this._register(services.createInstance(ChatContentWidthController));
 		this.infoAvailable = sessionInfoAvailable.bindTo(contextKeys);
 		this.infoVisible = sessionInfoVisible.bindTo(contextKeys);
 		this._register(toDisposable(() => contextKeys.bufferChangeEvents(() => {
@@ -228,6 +226,14 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		this.updateVisibleSessions([], undefined);
 	}
 
+	adjustChatContentWidth(windowContainer: HTMLElement): void {
+		const host = (this.desktopChatView ?? this.activeAgentView)?.activeChat.element;
+		// Center the preview on the conversation, excluding a docked session information rail.
+		const column = host?.querySelector<HTMLElement>(':scope > .ash-chat-content-layout');
+		const visible = column && this.content.contains(column) && column.clientWidth > 0;
+		this.chatContentWidth.show(windowContainer, visible ? column : undefined, () => this.focus());
+	}
+
 	setChatSource(sourceId: string | undefined): void {
 		if (sourceId === this.chatSource.get()) return;
 		const previous = this.desktopChatView;
@@ -235,7 +241,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			const view = new SessionView(this.content, {
 				selection: sourceId,
 				kind: 'chat',
-				chatWidth: this.chatWidth,
+				widthPreview: this.chatContentWidth.widthPreview,
 				createPane: (_kind, container, _panelId, source) => this.chatViewsFactory.createChatView(source, container),
 			});
 			view.element.classList.add('last-slot');
@@ -340,7 +346,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			catch (error) { this.notifications.error(String(error)); }
 			if (this.agentViewsVisible && this.activeAgentView === view) view.focus();
 		}));
-		view.setCloseVisible(false);
+		view.setSplit(false);
 		this.reconcileGrid();
 		window.container.classList.add('ash-sessions-window');
 		const document = window.window.document;
@@ -381,7 +387,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			return view ? [{ id, view: this.detachedViews.get(view)?.placeholder ?? view }] : [];
 		});
 		const docked = entries.flatMap(({ view }) => view instanceof SessionView ? [view] : []);
-		for (const view of docked) view.setCloseVisible(docked.length > 1);
+		for (const view of docked) view.setSplit(docked.length > 1);
 		const active = source ?? [...this.entries].find(([, view]) => view === this.activeAgentView)?.[0] ?? 'empty';
 		this.splitActive.set(this.agentViewsVisible && entries.length > 1 && this.activeGridId !== undefined);
 		this.content.classList.toggle('single-chat', entries.length === 1);
@@ -579,7 +585,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		const view = new SessionView(this.content, {
 			selection,
 			kind: this.kind,
-			chatWidth: this.chatWidth,
+			widthPreview: this.chatContentWidth.widthPreview,
 			createPane: (kind, container, panelId, selected) => this.createPane(kind, container, panelId, selected),
 			bindPane: bindAgentSession,
 			shouldRecreatePane: (previous, next) => previous.kind === 'untitled' && next.kind === 'untitled'

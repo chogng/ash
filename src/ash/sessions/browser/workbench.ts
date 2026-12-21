@@ -1184,7 +1184,7 @@ export abstract class Workbench extends Disposable {
 			if (services.get(IContextKeyService).getValue(AgentWindowModeContext.key) === 'code') await commandService.executeCommand('sessions.open.code');
 			// Code may start with only its tab strip. An explicit Preferences handoff needs visible editor content.
 			this.layoutService.showPart('editor');
-		}, () => services.get(IAgentWindowService).whenCustomViewReady()));
+		}, () => services.get(IAgentWindowService).whenCustomViewReady(), () => this.sessionsPart.content.adjustChatContentWidth(this.domNode)));
 		services.registerInstance(ISessionsPreferences, preferences);
 		this._register(this.lifecycleService.onBeforeShutdown(event => {
 			event.veto(Promise.resolve(preferences.confirmClose()).then(confirmed => !confirmed), 'Sessions settings edits');

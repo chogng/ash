@@ -18,6 +18,7 @@ export interface ISessionChatView extends IDisposable {
 	appendToDraft(text: string): void;
 	captureDraft(): Promise<{ readonly draft: NonNullable<IOpenAgentsWindowOptions['draft']>; clear(): void; } | undefined>;
 	restoreDraft(draft: NonNullable<IOpenAgentsWindowOptions['draft']>): void;
+	setMaximumWidth(maximumWidth: number | undefined): void;
 	setVisible(visible: boolean): void;
 }
 
@@ -57,6 +58,7 @@ export class ChatView<TWidget extends ChatWidget = ChatWidget> extends Disposabl
 	get model(): TWidget['model'] { return this.widget.model; }
 	get input(): ISessionChatView['input'] { return this.widget.input; }
 	get sessionId(): ISessionChatView['sessionId'] { return this.widget.sessionId; }
+	setMaximumWidth(maximumWidth: number | undefined): void { this.widget.setMaximumWidth(maximumWidth); }
 	focus(): void { this.widget.focus(); }
 	startVoiceConversation(): Promise<void> { return this.widget.startVoiceConversation(); }
 	addContext(...args: Parameters<ISessionChatView['addContext']>): void { this.widget.addContext(...args); }

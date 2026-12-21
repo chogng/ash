@@ -15,6 +15,21 @@ import '../../../browser/chat.shared.contribution.js';
 suite('ChatLayoutService', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('max content width follows custom values, fill, and reset', async () => {
+		using configuration = new TestConfigurationService();
+		using layout = new ChatLayoutService(configuration);
+		const widths: number[] = [];
+		using binding = autorun(reader => { widths.push(layout.maxContentWidth.read(reader)); });
+		await configuration.updateValue('chat.maxContentWidth', 840.5);
+		await configuration.updateValue('chat.maxContentWidth', 0);
+		assert.equal(JSON.parse((await configuration.read()).source)['chat.maxContentWidth'], 0);
+		for (const invalid of [-1, '960', Number.NaN, Number.POSITIVE_INFINITY]) {
+			await assert.rejects(configuration.updateValue('chat.maxContentWidth', invalid));
+		}
+		await configuration.updateValue('chat.maxContentWidth', undefined);
+		assert.deepEqual(widths, [768, 840.5, Number.POSITIVE_INFINITY, 768]);
+	});
+
 	test('the registered service requires configuration and follows persisted edits and resets', async () => {
 		using store = new DisposableStore();
 		const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatLayoutService)!;

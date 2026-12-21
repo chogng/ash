@@ -40,7 +40,7 @@ import { CopyInlineResourceAction, OpenInlineResourceToSideAction } from './widg
 import { ChatMarkdownAnchorService, IChatMarkdownAnchorService } from './widget/chatContentParts/chatMarkdownAnchorService.js';
 import { ChatContextContributions, ChatReferenceContextContribution } from './actions/chatContext.js';
 import { ChatOutputPartStateCache, IChatOutputPartStateCache } from './widget/chatContentParts/chatOutputPartStateCache.js';
-import { IChatLayoutService } from '../common/widget/chatLayoutService.js';
+import { CHAT_DEFAULT_MAX_CONTENT_WIDTH, IChatLayoutService } from '../common/widget/chatLayoutService.js';
 import { ChatLayoutService } from './widget/chatLayoutService.js';
 import { registerChatCopyActions } from './actions/chatCopyActions.js';
 import { registerAddSelectionToChatAction, registerChatScreenshotActions } from './actions/chatContextActions.js';
@@ -479,6 +479,20 @@ configurationRegistry.registerConfiguration<number>({
 		valueType: 'number', minimum: 6, maximum: 100,
 		get title() { return localize('chat.fontSize.title', 'Font size'); },
 		get description() { return localize('chat.fontSize.description', 'Set the base text size in pixels for chat messages. Markdown headings keep their size hierarchy. Input and code-block sizes are configured separately.'); },
+	},
+});
+
+configurationRegistry.registerConfiguration<number>({
+	key: ChatConfiguration.MaxContentWidth, defaultValue: CHAT_DEFAULT_MAX_CONTENT_WIDTH, scope: ConfigurationScope.WINDOW,
+	schema: { type: 'number', minimum: 0 },
+	parse(value: unknown): number {
+		if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
+		throw new RangeError(localize('chat.maxContentWidth.invalid', 'Chat content width must be a non-negative number.'));
+	},
+	setting: {
+		valueType: 'number', minimum: 0, maximum: Number.MAX_VALUE,
+		get title() { return localize('chat.maxContentWidth.title', 'Max content width'); },
+		get description() { return localize('chat.maxContentWidth.description', 'Set the maximum width of chat messages and the input box in pixels. Set to 0 to use the full available width.'); },
 	},
 });
 

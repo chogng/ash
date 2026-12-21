@@ -2089,6 +2089,9 @@ test('font preferences show translated labels and the actual platform defaults',
 			appearance.groups[0]!.settings.map(setting => [setting.id, setting.title, setting.configuration?.defaultValue]),
 			[['chat.upvoteAnimation', '有用回复动画', 'floatingThumbs'], ['chat.fontFamily', '字体', 'default'], ['chat.fontSize', '字号', 13]],
 		);
+		const width = appearance.groups[3]!.settings.find(setting => setting.id === 'chat.maxContentWidth')!;
+		assert.equal(width.title, '内容最大宽度');
+		assert.equal(width.configuration?.defaultValue, 768);
 		const follow = appearance.groups[3]!.settings.find(setting => setting.id === 'chat.autoFollowReplies')!;
 		assert.equal(follow.title, '自动跟随新回复');
 		assert.equal(follow.configuration?.defaultValue, true);
@@ -3626,7 +3629,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		[...root.querySelectorAll('.ash-settings-content-tree h4')].map(heading => heading.textContent),
 		['Appearance', 'Messages', 'Message input', 'Code blocks', 'Chat'],
 	);
-	for (const key of ['chat.fontFamily', 'chat.fontSize', 'chat.input.fontFamily', 'chat.input.fontSize', 'chat.input.lineHeight', 'chat.editor.fontFamily', 'chat.editor.fontSize', 'chat.editor.lineHeight', 'chat.editor.wordWrap', 'chat.upvoteAnimation']) {
+	for (const key of ['chat.maxContentWidth', 'chat.fontFamily', 'chat.fontSize', 'chat.input.fontFamily', 'chat.input.fontSize', 'chat.input.lineHeight', 'chat.editor.fontFamily', 'chat.editor.fontSize', 'chat.editor.lineHeight', 'chat.editor.wordWrap', 'chat.upvoteAnimation']) {
 		assert.ok(root.querySelector(`[data-settings-item-id="${key}"]`), key);
 	}
 	assert.equal(root.querySelector('[data-settings-item-id="chat.autoFollowReplies"] [role="switch"]')?.getAttribute('aria-checked'), 'true');

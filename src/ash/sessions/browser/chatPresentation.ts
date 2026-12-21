@@ -1,10 +1,18 @@
 import { localize } from '../../nls.js';
 
+export function chatContentWidthTitle(): string {
+	return localize('sessions.chatContentWidth.title', 'Chat content width');
+}
+
+export function chatContentWidthHelp(): string {
+	return localize('sessions.chatContentWidth.help', 'Use the arrow keys to adjust the chat content width. Move focus away to save, press Escape to cancel, or double-click the slider to reset.');
+}
+
 export const SESSIONS_CHAT_INPUT_HEIGHT = Object.freeze({ minimum: 0, maximum: 240 });
 export const SESSIONS_CHAT_INPUT_EXPANDED_LINES = 2;
 
 export function getSessionsChatInputLayoutHelp(): string {
-	return localize('sessions.chat.inputLayout.help', 'Chat and Code start with two lines for text and controls below. In Settings under Appearance, choose Single line to put the controls beside short drafts. Use Chat width to resize messages and the input box together.');
+	return localize('sessions.chat.inputLayout.help', 'Chat and Code start with two lines for text and controls below. In Settings under Appearance, choose Single line to put the controls beside short drafts. Use Chat content width to resize messages and the input box together.');
 }
 
 export function getChatAttachmentHelp(): string {

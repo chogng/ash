@@ -4,6 +4,27 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 
 suite('chatTranscript browser component', () => {
 	const browserTests = useBrowserTests();
+	test('IDE chat aligns the transcript and input at the configured content width', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?richInput');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showCopiedMessage('A reply'));
+		const chat = page.locator('#app-chat');
+		await chat.evaluate(node => { node.parentElement!.style.width = '1100px'; });
+		const input = chat.locator(':scope > .ash-chat-input-part .ash-chat-input-container');
+		const transcript = chat.locator('.ash-chat-transcript-content');
+		const setWidth = (width: number | undefined) => page.evaluate(value =>
+			window.ashChatTranscriptIntegration.setTypography({ 'chat.maxContentWidth': value }), width);
+		for (const [width, expected] of [[undefined, 768], [840, 840], [0, 1076], [undefined, 768]] as const) {
+			await setWidth(width);
+			await expect(input).toHaveCSS('width', `${expected}px`);
+			await expect.poll(() => transcript.evaluate(node => {
+				const style = getComputedStyle(node);
+				return node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+			})).toBe(expected);
+			await expect(chat).toHaveCSS('width', '1100px');
+		}
+	});
+
 	test('message references refresh in place and use the latest host action', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?messageReferences');

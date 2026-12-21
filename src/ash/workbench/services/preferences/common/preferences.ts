@@ -132,6 +132,8 @@ export interface IStringMapSetting extends ISettingBase {
 
 export interface IComplexSetting extends ISettingBase {
 	readonly valueType: 'complex';
+	/** A host can open a dedicated editor while retaining the normal setting actions. */
+	readonly editor?: { readonly label: string; readonly ariaLabel: string; open(): void; };
 	readonly binding?: never;
 	readonly configuration: IRegisteredConfiguration;
 }

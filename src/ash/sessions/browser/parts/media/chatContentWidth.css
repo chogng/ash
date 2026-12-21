@@ -1,0 +1,95 @@
+.ash-sessions-chat-content
+	> .ash-chat-content-layout:has(> .ash-chat-content-width-preview) {
+	position: relative;
+}
+
+.ash-sessions-window > .ash-chat-content-width-preview {
+	inset-block-start: var(--ash-sessions-titlebar-height);
+}
+
+.ash-chat-content-width-preview {
+	position: absolute;
+	z-index: 21;
+	inset-block: 0;
+	inset-inline: var(--ash-spacing-size80);
+	pointer-events: none;
+}
+
+.ash-chat-content-width-preview::before {
+	position: absolute;
+	inset: 0;
+	margin-inline: auto;
+	inline-size: min(
+		100% - 2 *
+			(
+				var(
+						--ash-chat-content-min-padding,
+						var(--ash-spacing-size400)
+					) -
+					var(--ash-spacing-size80)
+			),
+		var(--ash-chat-content-max-width, 100%)
+	);
+	box-sizing: border-box;
+	border-inline: var(--ash-strokeThickness) dashed
+		color-mix(in srgb, var(--ash-foreground) 15%, transparent);
+	content: "";
+}
+
+.ash-chat-content-width-bar {
+	position: relative;
+	box-sizing: border-box;
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	inline-size: min(344px, 100%);
+	margin: var(--ash-spacing-size160) auto 0;
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size80);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: var(--ash-sessions-raisedBackground);
+	box-shadow:
+		var(--ash-sessions-raised-highlight), var(--ash-sessions-soft-shadow);
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-body1);
+	pointer-events: auto;
+}
+
+.ash-chat-content-width-custom {
+	grid-column: 1 / -1;
+	text-align: center;
+}
+
+.ash-chat-content-width-bar > .ash-setting-percentage-controls {
+	grid-column: 1 / -1;
+	/* Align the thumb centers at both ends with the outer labels. */
+	margin-inline: calc(12.5% - var(--ash-spacing-size80));
+}
+
+.ash-chat-content-width-bar > span {
+	position: relative;
+	padding-top: var(--ash-spacing-size40);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body1);
+	text-align: center;
+	cursor: pointer;
+	user-select: none;
+}
+
+.ash-chat-content-width-bar > span.selected {
+	color: var(--ash-foreground);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-chat-content-width-bar > span:not(.selected)::before {
+	position: absolute;
+	inset-inline-start: 50%;
+	inset-block-start: calc(-1 * var(--ash-spacing-size100));
+	translate: -50% -50%;
+	inline-size: var(--ash-spacing-size40);
+	block-size: var(--ash-spacing-size40);
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-description-foreground);
+	content: "";
+	pointer-events: none;
+}

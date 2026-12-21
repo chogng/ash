@@ -5123,71 +5123,98 @@ suite('sessions browser component', () => {
 		await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true');
 	});
 
-	for (const locale of ['en', 'zh-CN']) test(`Sessions Appearance switches chat width presets with a segmented control (${locale})`, async () => {
+	for (const locale of ['en', 'zh-CN']) test(`Sessions Appearance previews chat content width and saves on blur (${locale})`, async () => {
 		const { page, info: testInfo } = browserTests;
 		const chinese = locale === 'zh-CN';
-		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto(`/sessions.html?catalog&locale=${locale}`);
+		await page.goto(`/sessions.html?catalog&multiHost&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
-		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
+		if (chinese) await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
 		const settings = page.locator('.ash-sessions-settings');
 		const navigation = sessionsSettingsNavigation(settings);
-		await navigation.getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
-		const row = settings.locator('[data-settings-item-id="sessions.chat.width"]');
-		await row.scrollIntoViewIfNeeded();
-		const control = row.getByRole('toolbar', { name: chinese ? '聊天宽度' : 'Chat width', exact: true });
-		const buttons = control.getByRole('button');
+		const row = settings.locator('[data-settings-item-id="chat.maxContentWidth"]');
 		const labels = chinese ? ['窄', '默认', '宽', '铺满'] : ['Narrow', 'Default', 'Wide', 'Fill'];
-		await expect(buttons).toHaveText(labels);
-		await expect(buttons.nth(1)).toHaveAttribute('aria-pressed', 'true');
-		await expect(control).toHaveClass(/\bash-segmented-control-measured\b/);
-		expect(await control.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(0);
-		const labelOverflow = await control.locator('.ash-segmented-control-label').evaluateAll(nodes => nodes.some(node => node.scrollWidth > node.clientWidth));
-		expect(labelOverflow).toBe(false);
-		const controlBox = (await control.boundingBox())!;
-		expect(Math.round(controlBox.height)).toBe(28);
-		const buttonWidths = await buttons.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
-		if (!chinese) expect(buttonWidths[3]).toBeLessThan(buttonWidths[1]);
-		await settings.locator('.ash-sessions-settings-page').screenshot({ path: testInfo.outputPath(`appearance-chat-width-${locale}.png`) });
-		await control.evaluate(element => {
-			(window as unknown as { __disabledDuringSwitch?: boolean; }).__disabledDuringSwitch = false;
-			const observer = new MutationObserver(() => {
-				if (element.querySelector('button:disabled')) (window as unknown as { __disabledDuringSwitch?: boolean; }).__disabledDuringSwitch = true;
-			});
-			observer.observe(element, { subtree: true, attributes: true, attributeFilter: ['disabled'] });
-			(window as unknown as { __stopWidthObserver?: () => void; }).__stopWidthObserver = () => observer.disconnect();
-		});
-		const slot = page.locator('.ash-sessions-chat-slot').first();
-		await expect(slot).toHaveCSS('--ash-sessions-conversation-width', '768px');
-		await buttons.nth(0).click();
-		await expect(buttons.nth(0)).toHaveAttribute('aria-pressed', 'true');
-		const transitionProperties = await control.evaluate(element => element.getAnimations({ subtree: true })
-			.filter((animation): animation is CSSTransition => 'transitionProperty' in animation)
-			.map(animation => animation.transitionProperty));
-		expect(transitionProperties).toContain('translate');
-		expect(transitionProperties).toContain('width');
-		await expect(slot).toHaveCSS('--ash-sessions-conversation-width', '600px');
-		await buttons.nth(0).press('ArrowRight');
-		await buttons.nth(1).press('ArrowRight');
-		await expect(buttons.nth(2)).toBeFocused();
-		await buttons.nth(2).press('Enter');
-		await expect(buttons.nth(2)).toHaveAttribute('aria-pressed', 'true');
-		await expect(buttons.nth(2)).toBeFocused();
-		await expect(slot).toHaveCSS('--ash-sessions-conversation-width', '960px');
-		await buttons.nth(3).click();
-		await expect(buttons.nth(3)).toHaveAttribute('aria-pressed', 'true');
-		await expect(slot).toHaveCSS('--ash-sessions-conversation-width', '100%');
-		const disabledDuringSwitch = await page.evaluate(() => {
-			(window as unknown as { __stopWidthObserver?: () => void; }).__stopWidthObserver?.();
-			return (window as unknown as { __disabledDuringSwitch?: boolean; }).__disabledDuringSwitch;
-		});
-		expect(disabledDuringSwitch).toBe(false);
-		await navigation.getByRole('button', { name: chinese ? '桌面应用' : 'Desktop app', exact: true }).click();
-		await navigation.getByRole('searchbox').fill('@id:sessions.chat.width');
-		await expect(control).toBeVisible();
-		await expect(buttons.nth(3)).toHaveAttribute('aria-pressed', 'true');
+		const slider = page.getByRole('slider', { name: chinese ? '聊天内容宽度' : 'Chat content width' });
+		const slot = page.locator('.ash-sessions-chat-slot.active');
+		const column = slot.locator('.ash-chat-content-layout');
+		const form = slot.locator('form.ash-chat-input-container');
+		const open = async (index: number | string, search = false) => {
+			await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
+			await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
+			if (search) await navigation.getByRole('searchbox').fill('@id:chat.maxContentWidth');
+			else await navigation.getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
+			await row.scrollIntoViewIfNeeded();
+			const button = row.getByRole('button', { name: chinese ? '管理聊天内容宽度' : 'Manage chat content width' });
+			await expect(button).toHaveText(chinese ? '管理' : 'Manage');
+			if (index === 1 && !search) await settings.locator('.ash-sessions-settings-page').screenshot({ path: testInfo.outputPath(`appearance-chat-width-${locale}.png`) });
+			await button.click();
+			await expect(settings).toBeHidden();
+			await expect(slider).toBeFocused();
+			await expect(slider).toHaveAttribute('aria-valuetext', typeof index === 'number' ? labels[index] : index);
+		};
+		await open(1);
+		await expect(page.locator('.ash-chat-content-width-bar > span')).toHaveText(labels);
+		await expect(page.locator('.ash-chat-content-width-bar button')).toHaveCount(0);
+		const panelWidth = (await slot.boundingBox())!.width;
+		await expect(form).toHaveCSS('width', '768px');
+		await slider.press('ArrowLeft');
+		await expect(form).toHaveCSS('width', '600px');
+		const track = (await slider.boundingBox())!;
+		const y = track.y + track.height / 2;
+		await page.mouse.move(track.x + 8, y);
+		await page.mouse.down();
+		try {
+			await page.mouse.move(track.x + track.width * 0.42, y);
+			await expect(form).toHaveCSS('width', '768px');
+			await page.mouse.move(track.x + track.width - 1, y);
+			await expect(column).toHaveCSS('--ash-chat-content-max-width', '100%');
+			expect((await slot.boundingBox())!.width).toBe(panelWidth);
+		} finally {
+			await page.mouse.up();
+		}
+		await expect(slider).toBeFocused();
+		await slider.press('ArrowLeft');
+		await expect(form).toHaveCSS('width', '960px');
+		await page.screenshot({ path: testInfo.outputPath(`chat-content-width-${locale}.png`) });
+		const editor = new Editor(form);
+		await editor.element.click();
+		await expect(slider).toHaveCount(0);
+		await expect(editor.input).toBeFocused();
+		await expect(settings).toBeHidden();
+		await open(2, true);
+		await page.locator('.ash-chat-content-width-bar > span').first().click();
+		await expect(slider).toBeFocused();
+		await expect(form).toHaveCSS('width', '600px');
+		await slider.press('Escape');
+		await expect(slider).toHaveCount(0);
+		await expect(form).toHaveCSS('width', '960px');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('chat.maxContentWidth', 840));
+		await expect(form).toHaveCSS('width', '840px');
+		await open('840 px');
+		await expect(page.locator('.ash-chat-content-width-custom')).toHaveText('840 px');
+		await expect(slider).toHaveAttribute('max', '3');
+		await slider.press('Tab');
+		await expect(slider).toHaveCount(0);
+		await expect(form).toHaveCSS('width', '840px');
+		await open('840 px');
+		await slider.press('End');
+		await slider.press('Tab');
+		await expect(slider).toHaveCount(0);
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await expect(column).toHaveCSS('--ash-chat-content-max-width', '100%');
+		await open(3);
+		await slider.dblclick();
+		await expect(slider).toHaveAttribute('aria-valuetext', labels[1]);
+		await expect(column).toHaveCSS('--ash-chat-content-max-width', '768px');
+		await slider.press('Tab');
+		await expect(slider).toHaveCount(0);
+		await open(1, true);
+		await page.setViewportSize({ width: 660, height: 720 });
+		const bar = page.locator('.ash-chat-content-width-bar');
+		await expect.poll(() => bar.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+		await expect(slider).toBeFocused();
+		await page.screenshot({ path: testInfo.outputPath(`chat-content-width-narrow-${locale}.png`) });
+		await slider.press('Escape');
 	});
 
 	for (const locale of ['en', 'zh-CN']) test(`Sessions Desktop app switches follow-up message action with a segmented control (${locale})`, async () => {

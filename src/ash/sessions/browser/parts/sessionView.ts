@@ -5,12 +5,11 @@ import { ScrollableElement } from '../../../base/browser/ui/scrollbar/scrollable
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import type { IView } from '../../../base/browser/ui/grid/grid.js';
-import { Disposable, DisposableMap, toDisposable } from '../../../base/common/lifecycle.js';
-import { autorun, type IObservable } from '../../../base/common/observable.js';
+import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { autorun, observableValue, type IObservable } from '../../../base/common/observable.js';
 import { localize } from '../../../nls.js';
 import type { ISessionChatView } from '../../../workbench/contrib/sessions/browser/chat/chatView.js';
 import type { IActiveSessionThread, IUntitledChatSession } from '../../../workbench/services/sessions/common/session.js';
-import { sessionsChatWidthValue, type SessionsChatWidth } from '../../common/configuration.js';
 import type { SessionsConversationKind } from '../../services/sessions/common/sessionsConversation.js';
 
 export interface ISessionsConversationPane extends ISessionChatView {
@@ -23,7 +22,7 @@ export interface ISessionsConversationPane extends ISessionChatView {
 interface ISessionViewOptions<TSelection, TChat extends ISessionChatView> {
 	readonly selection: TSelection;
 	readonly kind: SessionsConversationKind;
-	readonly chatWidth: IObservable<SessionsChatWidth>;
+	readonly widthPreview: IObservable<number | undefined>;
 	readonly createPane: (kind: SessionsConversationKind, container: HTMLElement, panelId: string, selection: TSelection) => TChat;
 	readonly bindPane?: (pane: TChat, selection: TSelection) => void;
 	readonly shouldRecreatePane?: (previous: TSelection, next: TSelection) => boolean;
@@ -40,6 +39,8 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 	readonly maximumWidth = Number.POSITIVE_INFINITY;
 	readonly minimumHeight = 240;
 	readonly maximumHeight = Number.POSITIVE_INFINITY;
+	private readonly split = observableValue(this, false);
+	private readonly widthBinding = this._register(new MutableDisposable());
 	private readonly panes = this._register(new DisposableMap<SessionsConversationKind, TChat>());
 	private readonly closeAction: HTMLElement;
 	private readonly paneContainer: HTMLElement;
@@ -57,9 +58,6 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 		this.paneContainer = scroll.contentElement;
 		this.paneContainer.classList.add('ash-session-pane');
 		this._register(toDisposable(() => this.element.remove()));
-		this._register(autorun(reader => {
-			this.element.style.setProperty('--ash-sessions-conversation-width', sessionsChatWidthValue(options.chatWidth.read(reader)));
-		}));
 		try {
 			this.attachPane(this.getOrCreatePane(this.kind));
 		} catch (error) {
@@ -119,7 +117,10 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 		if (focused && this.visible) next.focus();
 	}
 
-	setCloseVisible(visible: boolean): void { this.closeAction.hidden = !visible; }
+	setSplit(split: boolean): void {
+		this.closeAction.hidden = !split;
+		this.split.set(split, undefined);
+	}
 
 	focus(): void { this.activeChat.focus(); }
 	layout(_bounds: Parameters<IView['layout']>[0]): void { }
@@ -144,6 +145,9 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 
 	private attachPane(pane: TChat): void {
 		this.element.dataset.conversationKind = this.kind;
+		this.widthBinding.value = autorun(reader => {
+			pane.setMaximumWidth(this.split.read(reader) ? Number.POSITIVE_INFINITY : this.options.widthPreview.read(reader));
+		});
 		this.paneContainer.append(pane.element);
 		pane.setVisible(this.visible);
 	}

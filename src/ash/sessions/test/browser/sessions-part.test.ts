@@ -537,6 +537,10 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(part.domNode.querySelectorAll('.ash-sessions-chat-input .ash-chat-input-editor').length, 2);
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.equal(part.domNode.querySelectorAll('.ash-chat-input-tip').length, 0);
+	const widths = () => [...part.domNode.querySelectorAll<HTMLElement>('.ash-chat-content-layout')].map(node => node.style.getPropertyValue('--ash-chat-content-max-width'));
+	assert.deepEqual(widths(), ['100%', '100%']);
+	await paneServices.get(IConfigurationService).updateValue(ChatConfiguration.MaxContentWidth, 840);
+	assert.deepEqual(widths(), ['100%', '100%']);
 	const initialWidgets = paneServices.get(IChatWidgetService).getAllWidgets().filter(widget => widget instanceof NewChatWidget);
 	assert.equal(initialWidgets.length, 2);
 
@@ -551,6 +555,9 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(part.domNode.querySelector('.ash-sessions-chat-slot-close:not([hidden])'), null);
 	await content.captureActiveDraft();
 	assert.equal(closingChat.isConnected, false);
+	assert.deepEqual(widths(), ['840px']);
+	await paneServices.get(IConfigurationService).updateValue(ChatConfiguration.MaxContentWidth, undefined);
+	assert.deepEqual(widths(), ['768px']);
 	assert.equal(part.domNode.querySelectorAll('.ash-sessions-chat-slot').length, 1);
 	assert.ok(part.domNode.querySelector('.ash-sessions-chat-view.single-chat'));
 	const retainedInput = part.domNode.querySelector('.ash-chat-input-part');
@@ -560,6 +567,16 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(selected.kind, 'untitled');
 	part.setVisible(false);
 	assert.equal(part.domNode.hidden, true);
+	content.adjustChatContentWidth(dom.window.document.body);
+	const guides = dom.window.document.body.querySelector<HTMLElement>(':scope > .ash-chat-content-width-preview')!;
+	assert.equal(guides.style.getPropertyValue('--ash-chat-content-max-width'), '768px');
+	const slider = guides.querySelector('input')!;
+	slider.valueAsNumber = 0;
+	slider.dispatchEvent(new dom.window.Event('input'));
+	assert.equal(guides.style.getPropertyValue('--ash-chat-content-max-width'), '600px');
+	slider.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
+	assert.equal(guides.isConnected, false);
+	assert.deepEqual(widths(), ['768px']);
 	part.setVisible(true);
 	part.focus();
 	assert.equal(part.domNode.hidden, false);

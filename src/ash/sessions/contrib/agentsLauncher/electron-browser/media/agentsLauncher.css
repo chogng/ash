@@ -31,7 +31,7 @@ html.ash-launcher-transparent,
 	background: transparent;
 	border: 0;
 	color: inherit;
-	font-size: 18px;
+	font-size: var(--ash-lxiconFontSize-large);
 	width: 28px;
 	height: 28px;
 	border-radius: var(--ash-cornerRadius-medium);

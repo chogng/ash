@@ -809,7 +809,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await Promise.resolve();
 		editorRevealing = false;
 		editorReveals++;
-	}, async () => { });
+	}, async () => { }, () => assert.fail('Unexpected width adjustment'));
 	services.registerInstance(ISessionsPreferences, preferences);
 	const settingsToolbar = window.document.createElement('div');
 	window.document.body.append(settingsToolbar);
@@ -971,7 +971,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsPage()!.querySelector('h1')?.textContent, 'Desktop app');
 	await preferences.open({ section: 'appearance' });
 	assert.deepEqual(groupKeys('appearance.group.colors'), ['workbench.colorTheme', 'sessions.backgroundColor', 'workbench.colorCustomizations']);
-	assert.deepEqual(groupKeys('appearance.group.chat'), ['sessions.chat.width', 'sessions.chat.inputLayout']);
+	assert.deepEqual(groupKeys('appearance.group.chat'), ['chat.maxContentWidth', 'sessions.chat.inputLayout']);
 	assert.deepEqual(groupKeys('appearance.group.editor'), []);
 	assert.deepEqual(groupKeys('appearance.group.accessibility'), ['sessions.reduceMotion']);
 	{
@@ -1002,20 +1002,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.deepEqual(themeButtons.map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false']);
 	}
 	{
-		const widthRow = window.document.querySelector<HTMLElement>('[data-settings-item-id="sessions.chat.width"]')!;
-		assert.ok(widthRow.classList.contains('ash-configuration-segmented-setting'));
-		const widthButtons = [...widthRow.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')];
-		assert.deepEqual(widthButtons.map(button => button.textContent), ['Narrow', 'Default', 'Wide', 'Fill']);
-		assert.deepEqual(widthButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false']);
-		widthButtons[2]!.click();
-		await new Promise(resolve => setTimeout(resolve, 0));
-		assert.equal(configuration.getValue('sessions.chat.width'), 'wide');
-		assert.deepEqual(widthButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'false', 'true', 'false']);
-		widthButtons[3]!.click();
-		await new Promise(resolve => setTimeout(resolve, 0));
-		assert.equal(configuration.getValue('sessions.chat.width'), 'fill');
-		await configuration.updateValue('sessions.chat.width', undefined);
-		assert.deepEqual(widthButtons.map(button => button.getAttribute('aria-pressed')), ['false', 'true', 'false', 'false']);
+		const widthRow = window.document.querySelector<HTMLElement>('[data-settings-item-id="chat.maxContentWidth"]')!;
+		const manage = widthRow.querySelector('button')!;
+		assert.equal(manage.textContent, 'Manage');
+		assert.equal(manage.getAttribute('aria-label'), 'Manage chat content width');
+		assert.equal(widthRow.querySelector('[role="toolbar"]'), null);
 	}
 	for (const [key, initialLabel, optionLabel, savedValue] of [
 		['sessions.interfaceFontFamily', 'Ash Sans', 'System font', 'system'],
