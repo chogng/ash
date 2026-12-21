@@ -9,6 +9,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { readStoredOrder, resolveSectionOrder, storeReorderedIds } from '../../../services/sessions/common/sessionsListStorage.js';
 import type { ISession } from '../../../services/sessions/common/session.js';
+import type { ISessionStatusIcon } from './sessionStatusIcon.js';
 
 type SessionListIdentity = Pick<ISession, 'sessionId' | 'source'>;
 
@@ -42,6 +43,12 @@ export interface ISessionsListRecentItem {
 	readonly title: string;
 	readonly description: string;
 	readonly sidebarIcon: Icon;
+	readonly mode?: SessionsListMode;
+	/** Reuse the native root row, including its placement and menu, once this conversation is saved. */
+	readonly sessionId?: string;
+	readonly status?: ISessionStatusIcon;
+	readonly pinned?: boolean;
+	readonly setPinned?: (pinned: boolean) => void;
 	readonly createdAt: number;
 	readonly updatedAt: number;
 	readonly selected: boolean;
@@ -74,7 +81,8 @@ export interface ISessionsListModelService {
 	getAutomationSessionOverride(session: SessionListIdentity): 'show' | 'hide' | undefined;
 	setAutomationSessionOverride(session: ISession, override: 'show' | 'hide' | undefined): void;
 	recordAutomationSessionReply(session: ISession): void;
-	isSessionListed(session: SessionListIdentity): boolean;
+	recordDiscussionRun(session: SessionListIdentity): void;
+	isSessionListed(session: SessionListIdentity, needsAttention?: boolean): boolean;
 	getSessionOrder(mode: SessionsListMode, section: string, visibleIds: readonly string[]): readonly string[];
 	moveSession(mode: SessionsListMode, section: string, visibleIds: readonly string[], id: string, targetId: string): void;
 	isSessionPinned(session: SessionListIdentity): boolean;
@@ -98,6 +106,7 @@ const groupingKey = 'sessions.list.grouping';
 const comparisonGroupsKey = 'sessions.list.showComparisonGroups';
 const attentionGroupKey = 'sessions.list.showAttentionGroup';
 const manualOrderPrefix = 'sessions.list.manualOrder.';
+const discussionRunPrefix = 'sessions.list.discussionRun.';
 const pinnedSessionPrefix = 'sessions.list.pinned.';
 const rowIconPrefix = 'sessions.list.rowIcon.';
 // Preserve existing catalog conversation icons in their original profile namespace.
@@ -143,7 +152,7 @@ export class SessionsListModelService implements ISessionsListModelService {
 			if (event.scope === StorageScope.PROFILE && (event.key === automationVisibilityKey || event.key.startsWith(`${sortModeKey}.`)
 				|| event.key.startsWith(`${sortDirectionKey}.`) || event.key.startsWith(`${groupingKey}.`) || event.key === comparisonGroupsKey
 				|| event.key === attentionGroupKey || event.key === automationFilterKey
-				|| event.key.startsWith(automationOverridePrefix) || event.key.startsWith(automationReplyPrefix)
+				|| event.key.startsWith(discussionRunPrefix) || event.key.startsWith(automationOverridePrefix) || event.key.startsWith(automationReplyPrefix)
 				|| event.key.startsWith(pinnedSessionPrefix) || event.key.startsWith(manualOrderPrefix) || event.key.startsWith(rowIconPrefix) || event.key.startsWith(catalogRowIconPrefix))) {
 				listener.call(thisArgs);
 			}
@@ -282,8 +291,15 @@ export class SessionsListModelService implements ISessionsListModelService {
 		this.storage.store(automationReplyPrefix + session.sessionId, true, StorageScope.PROFILE, StorageTarget.USER);
 	}
 
-	isSessionListed(session: SessionListIdentity): boolean {
-		if (session.source !== 'automation') return true;
+	/** Agent replies share their discussion's row, even after a restart or a change of space. */
+	recordDiscussionRun(session: SessionListIdentity): void {
+		this.storage.store(discussionRunPrefix + session.sessionId, true, StorageScope.PROFILE, StorageTarget.MACHINE);
+	}
+
+	isSessionListed(session: SessionListIdentity, needsAttention = false): boolean {
+		if (session.source !== 'automation') {
+			return needsAttention || !this.storage.getBoolean(discussionRunPrefix + session.sessionId, StorageScope.PROFILE, false) || this.isSessionPinned(session);
+		}
 		const override = this.getAutomationSessionOverride(session);
 		if (override !== undefined) return override === 'show';
 		if (this.showAutomationRuns) return true;

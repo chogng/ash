@@ -386,7 +386,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 					'sessions.titlebar.breadcrumbs',
 					'sessions.contrib.titleBarShare',
 					'sessions.contrib.inboxOne',
-					'sessions.contrib.botsSearch',
+					'sessions.contrib.discussions',
 					'workbench.contrib.sessionsMouseNavigation',
 					'sessions.automationSessionsListing',
 					SessionsApplicationBadge.ID,

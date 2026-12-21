@@ -1,9 +1,9 @@
 import type { ISessionsListModelService, SessionSortMode } from '../sessionsListModelService.js';
 import type { ISession } from '../../../../services/sessions/common/session.js';
 
-/** The selected session stays reachable when its automation visibility changes. */
-export function getSessionsListEntries(catalog: readonly ISession[], model: ISessionsListModelService, activeSessionId: string | undefined): readonly ISession[] {
-	return catalog.filter(session => session.status === 'active' && (session.sessionId === activeSessionId || model.isSessionListed(session)));
+/** The active session stays reachable when its listing policy changes. */
+export function getSessionsListEntries(catalog: readonly ISession[], model: ISessionsListModelService, activeSessionId: string | undefined, alerts: ReadonlyMap<string, unknown>): readonly ISession[] {
+	return catalog.filter(session => session.status === 'active' && (session.sessionId === activeSessionId || model.isSessionListed(session, alerts.has(session.sessionId))));
 }
 
 export function sessionSortTime(session: ISession, mode: Exclude<SessionSortMode, 'name'>): number {

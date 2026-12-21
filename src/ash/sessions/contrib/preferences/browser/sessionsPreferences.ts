@@ -48,6 +48,7 @@ import { ChatConfiguration, ChatEditorConfiguration, ChatInputConfiguration, MOD
 import { ChatToolsSettingsModel } from '../../../../workbench/contrib/chat/browser/chatToolsSettingsModel.js';
 import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { PROMPT_TIMELINE_DISPLAY_SETTING } from '../../../../workbench/contrib/chat/common/promptTimeline.js';
+import { createProfileSettings } from './profileSettings.js';
 import './media/sessionsPreferences.css';
 import '../../../../workbench/services/extensions/browser/resourceEditorAccessibility.js';
 import '../../../../workbench/browser/media/settingsCard.css';
@@ -1221,6 +1222,10 @@ const sessionForm = {
 	accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,
 } as const;
+registerSettingsSection({
+	...sessionForm, id: 'profile.details', categoryId: 'profile', order: -1,
+	createModel: createProfileSettings,
+});
 registerSettingsSection({
 	...sessionForm, id: 'general.subpages', categoryId: 'general',
 	createModel: (instantiation, { container }) => {

@@ -1,19 +1,18 @@
 import { h } from '../../../../base/browser/dom.js';
-import { equals } from '../../../../base/common/arrays.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
-import type { Icon } from '../../../../base/common/icon.js';
-import { autorunWithStore, type IObservable } from '../../../../base/common/observable.js';
 import { ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
+import { equals } from '../../../../base/common/arrays.js';
 import { cancelOnDispose } from '../../../../base/common/cancellation.js';
-import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import type { Icon } from '../../../../base/common/icon.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { autorunWithStore, type IObservable } from '../../../../base/common/observable.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
 import { defaultListStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { contactsTitle } from './bot.js';
 import { showBotItemMenu, type IBotItemAction } from './botActions.js';
 import { renderBotAvatar } from './botAvatar.js';
-import { localize } from '../../../../nls.js';
-import { discussionsTitle } from './bot.js';
 import { IBotsViewState, type BotsViewState } from './botsViewState.js';
 
 export interface DiscussionItem {
@@ -21,14 +20,12 @@ export interface DiscussionItem {
 	readonly label: string;
 	readonly icon: Icon;
 	readonly avatar?: string;
-	readonly preview?: string;
-	readonly unread?: boolean;
-	readonly activity?: number;
 	readonly member?: string;
 }
 
 export class DiscussionTree extends Disposable {
 	private readonly tree: WorkbenchObjectTree<DiscussionItem>;
+	private active = '';
 	private rows: readonly DiscussionItem[] = [];
 	private readonly section: HTMLElement;
 	private readonly heading: HTMLElement;
@@ -48,7 +45,7 @@ export class DiscussionTree extends Disposable {
 		container.append(this.section);
 		const tree = this.tree = this._register(new WorkbenchObjectTree<DiscussionItem>(this.section, {
 			configurationService: configuration,
-			ariaLabel: discussionsTitle.value,
+			ariaLabel: contactsTitle.value,
 			styles: {
 				...defaultListStyles,
 				listHoverBackground: 'var(--ash-sessions-sidebar-hover-background)',
@@ -64,7 +61,7 @@ export class DiscussionTree extends Disposable {
 			modelOptions: { identityProvider: { getId: item => item.id } },
 			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: item => item.label },
 			accessibilityProvider: {
-				getAriaLabel: item => [item.label, item.preview, item.unread ? localize('sessions.discussions.unread', 'Unread') : undefined].filter(Boolean).join(', '),
+				getAriaLabel: item => item.label,
 			},
 			getHeight: () => 64,
 			renderElement: item => {
@@ -72,9 +69,7 @@ export class DiscussionTree extends Disposable {
 				renderBotAvatar(leading, item.avatar, item.icon);
 				const labels = h(document, 'div', { className: 'ash-bots-tree-labels' },
 					h(document, 'span', { className: 'ash-bots-tree-label' }, item.label));
-				if (item.preview) labels.append(h(document, 'span', { className: 'ash-bots-message-preview', properties: { title: item.preview } }, item.preview));
 				const row = h(document, 'div', { className: 'ash-bots-tree-group' }, leading, labels);
-				if (item.unread) row.append(h(document, 'span', { className: 'ash-discussion-unread', attributes: { 'aria-hidden': 'true' } }));
 				return row;
 			},
 		}));
@@ -109,7 +104,7 @@ export class DiscussionTree extends Disposable {
 
 		const syncSelection = (): void => {
 			// Focus can move through the tree before the user opens a conversation.
-			const active = bots.activeBot.get();
+			const active = this.active;
 			tree.setSelection(tree.isCollapsed(active) === undefined ? [] : [active]);
 		};
 		this._register(tree.onDidAccept(({ element }) => open(element)));
@@ -123,11 +118,12 @@ export class DiscussionTree extends Disposable {
 
 	setItems(title: string, rows: readonly DiscussionItem[], active: string): void {
 		const tree = this.tree;
+		this.active = active;
 		this.section.hidden = !rows.length;
 		this.heading.textContent = title;
 		tree.element.setAttribute('aria-label', title);
 		if (!equals(this.rows, rows, (a, b) => a.id === b.id && a.label === b.label && a.avatar === b.avatar
-			&& a.icon === b.icon && a.preview === b.preview && a.unread === b.unread)) {
+			&& a.icon === b.icon)) {
 			this.rows = rows;
 			tree.setChildren(rows.map(element => ({ element })));
 		}

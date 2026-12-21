@@ -716,6 +716,7 @@ test('The empty Code editor area opens Files and Browser through their own actio
 	await expect(empty.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
 	await expect(empty.getByRole('button', { name: 'Changes', exact: true })).toBeVisible();
 	await expect(empty.getByRole('button', { name: 'Browser', exact: true })).toHaveText('Browser');
+	await expect(empty.getByRole('button', { name: 'Contacts', exact: true })).toBeEnabled();
 	const terminalIcon = '[data-ash-icon-id="terminal-session"]';
 	await expect(empty.getByRole('button', { name: 'Terminal', exact: true }).locator(terminalIcon)).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('empty-editor-area.png') });
@@ -777,6 +778,7 @@ test('The empty Code editor area opens Files and Browser through their own actio
 	await addTab.click();
 	await expect(page.getByRole('menuitem', { name: 'Terminal', exact: true }).locator(terminalIcon)).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'iOS Simulator', exact: true })).toBeDisabled();
+	await expect(page.getByRole('menuitem', { name: 'Contacts', exact: true })).toBeEnabled();
 	await page.getByRole('menuitem', { name: 'Browser', exact: true }).click();
 	await expect(page.getByRole('tab', { name: 'Browser', exact: true })).toHaveAttribute('aria-selected', 'true');
 	await expect(page.getByRole('tabpanel', { name: 'Browser', exact: true }).getByRole('heading', { name: 'Browser', exact: true })).toBeVisible();

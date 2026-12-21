@@ -52,3 +52,17 @@
 	margin-block-start: var(--ash-spacing-size80);
 	color: var(--ash-error-foreground);
 }
+
+.ash-sessions-activity-bottom .ash-sessions-avatar {
+	inline-size: var(--ash-icon-label-icon-slot-size);
+	block-size: var(--ash-icon-label-icon-slot-size);
+}
+
+.ash-sessions-activity-bottom .ash-sessions-avatar:not(.has-initial) {
+	background: transparent;
+	color: inherit;
+}
+
+.ash-sessions-activity-bottom .ash-sessions-avatar.has-initial {
+	font-size: var(--ash-fontSize-label1);
+}

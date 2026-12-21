@@ -501,7 +501,7 @@ test.describe('Symphony project menu', () => {
 		await expect(titlebar.getByRole('heading', { name: 'Alpha', exact: true })).toBeVisible();
 
 		await quick.runCommand('sessions.open.discussions');
-		await expect(page.locator('.ash-bots-page')).toBeVisible();
+		await expect(page.locator('.ash-contacts-directory')).toBeVisible();
 		await openSidebarItem(page, '交响曲');
 		await monitor.getByRole('button', { name: 'Zulu', exact: true }).click();
 		await expect(page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'Zulu', exact: true })).toBeVisible();

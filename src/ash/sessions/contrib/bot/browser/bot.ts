@@ -6,7 +6,7 @@ import type { INewChatViewOptions, NewChatView } from '../../chat/browser/chatVi
 import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
 
-export const discussionsResource = URI.from({ scheme: 'ash-discussions', path: '/page' });
+export const contactsTitle = localize2('sessions.discussions.contacts', 'Contacts');
 export const discussionsTitle = localize2('sessions.discussions.title', 'Discussions');
 
 export interface IBotHost {

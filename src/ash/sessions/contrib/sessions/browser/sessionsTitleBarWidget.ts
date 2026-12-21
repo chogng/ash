@@ -338,7 +338,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			const useDesktopCatalog = desktopChat.read(reader);
 			const entry = activeChat.read(reader);
 			const count = useDesktopCatalog ? 0 : indicator.blockedSessions.read(reader).length;
-			const covered = !!customViews.activeCustomView.read(reader);
+			const covered = !!customViews.activeCustomView.read(reader) || (codeMode && conversation.hasDesktopChatSource.read(reader));
 			const target = renameTarget(selection);
 			const key = entry ? chatTitleKey(entry) : target === undefined ? undefined : JSON.stringify([surface, target]);
 			const hasActions = useDesktopCatalog

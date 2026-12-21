@@ -1,5 +1,6 @@
 import type { TurnChangeSetSummary, TurnChangeDetails, ThreadChangesSummary, TurnChangeFileContents, TurnCommitSelection, TurnCommitPreview, TurnChangesUpdate } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { URI } from '../../../../base/common/uri.js';
+import { isPreferredNameContext } from '../../../../platform/chat/common/chatSettings.js';
 import type { EditSuggestionId } from '../../../../editor/common/textModelEditSource.js';
 import type { AgentInput, CommandInterpretation } from '../../../../platform/agentHost/common/agent.js';
 import type { AgentInteractionOffer, AgentReviewTarget, ChatHookRun, Turn, Thread, ThreadGoalUpdate, AgentInteractionDecision, ThreadUpdateEnvelope, ThreadTranscriptUpdateEnvelope, ThreadRead, ThreadSubscription, ThreadSnapshotHistory } from '../../../../platform/agentHost/common/agent.js';
@@ -285,7 +286,10 @@ export function getAcceptedChatRequest(turn: Turn) {
 		if (!('clientId' in item) || item.clientId !== message.clientId) continue;
 		switch (item.type) {
 			case 'userMessage': input.push({ type: 'text', text: item.text }); break;
-			case 'userContext': input.push({ type: 'context', name: item.name, content: item.content, ...(item.sourceUrl ? { sourceUrl: item.sourceUrl } : {}) }); break;
+			case 'userContext':
+				// A rewrite gets the current profile when submitted.
+				if (!isPreferredNameContext(item)) input.push({ type: 'context', name: item.name, content: item.content, ...(item.sourceUrl ? { sourceUrl: item.sourceUrl } : {}) });
+				break;
 			case 'userImage': input.push({ type: 'image', url: item.url }); break;
 			case 'userImageAttachment': input.push({ type: 'imageAttachment', attachment: item.attachment }); break;
 			case 'userAudioAttachment': input.push({ type: 'audioAttachment', attachment: item.attachment }); break;

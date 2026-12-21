@@ -1,8 +1,10 @@
+import { observeGreetingName } from '../../../common/profile.js';
 import { observeSessionsChatInputExpanded } from '../../../common/configuration.js';
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
 import { type DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { autorun, observableSignalFromEvent } from '../../../../base/common/observable.js';
 import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -113,9 +115,14 @@ export class ReplyChatInputFactory {
 		input.composerForm.classList.add('ash-sessions-chat-input-card', 'floating-card');
 		creation?.bind(input);
 		const heading = h(parent.ownerDocument, 'h2', { className: 'ash-sessions-page-title ash-sessions-native-chat-welcome-heading' });
-		const updateHeading = () => { heading.textContent = localize('sessions.chat.welcome', 'What can we work on?'); };
-		updateHeading();
-		owner.add(onDidChangeLanguage(updateHeading));
+		const language = observableSignalFromEvent(this, onDidChangeLanguage);
+		const greetingName = observeGreetingName(this.configuration);
+		owner.add(autorun(reader => {
+			language.read(reader);
+			const name = greetingName.read(reader);
+			heading.textContent = name ? localize('sessions.chat.welcomeNamed', 'What can we work on, {0}?', name)
+				: localize('sessions.chat.welcome', 'What can we work on?');
+		}));
 		parent.prepend(heading);
 		const tipContainer = h(parent.ownerDocument, 'div', { className: 'ash-sessions-native-chat-tip-slot' });
 		parent.append(tipContainer);

@@ -36,9 +36,9 @@ test('Calls reject unsupported server connections and keep the microphone off', 
 
 	const agents = await workbench.openAgentsWindow(target.kind);
 	await new QuickAccess(agents).runCommand('ash.call.open');
-	const collab = agents.locator('[data-view-container-id="ash.collaboration"]');
+	const collab = agents.locator('.ash-contacts-editor');
 	await expect(collab.locator('.ash-view-pane')).toHaveCount(1);
-	await expect(collab.locator('.ash-pane-view-header')).toBeHidden();
+	await expect(collab.locator('.ash-collab-content')).toBeVisible();
 	await expect(collab.getByRole('region', { name: 'Calls', exact: true }).getByLabel('Call', { exact: true })).toBeFocused();
 });
 

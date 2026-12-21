@@ -1,4 +1,5 @@
 import type { Icon } from '../../../../../base/common/icon.js';
+import { isPreferredNameContext } from '../../../../../platform/chat/common/chatSettings.js';
 import type { ChatMarkdownRichContent } from './chatMarkdownRichContent.js';
 import type { FileSearchDirectory } from '../../../../../platform/search/common/fileSearch.js';
 import type { IChatToolInvocation } from '../chatService/chatService.js';
@@ -250,6 +251,7 @@ export function chatTranscriptListItems(
 	const calls = new Map(entries.flatMap(entry => entry.type === 'item' && entry.item.type === 'toolCall' && entry.item.name === 'advisor' ? [[key(entry.turnId, entry.item.toolCallId), entry] as const] : []));
 	const results = new Set(entries.flatMap(entry => entry.type === 'item' && entry.item.type === 'toolResult' ? [key(entry.turnId, entry.item.toolCallId)] : []));
 	const items = entries.flatMap<IChatListItem>(entry => {
+		if (entry.type === 'item' && entry.item.type === 'userContext' && isPreferredNameContext(entry.item)) return [];
 		if (entry.type === 'toolOutput') {
 			const call = toolCalls.get(key(entry.turnId, entry.toolCallId));
 			if (call?.item.type === 'toolCall' && call.item.name !== 'advisor') return [];

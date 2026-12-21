@@ -1,5 +1,5 @@
 import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
-import { addDisposableListener } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
@@ -11,12 +11,15 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import type { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { Action2, IMenuService, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { Menus } from '../../../browser/menus.js';
 import { OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { bindProfileAvatar } from './profileAvatar.js';
 import { hasSubscriptionAccount, logOutCommandId } from './subscriptionLogout.js';
 import './media/sessionsAccountMenu.css';
 
@@ -120,14 +123,21 @@ class AccountsActionViewItem extends ActionViewItem {
 		private readonly menu: SessionsAccountMenu,
 		private readonly showContextMenu: (event: MouseEvent | KeyboardEvent) => void,
 		@IHoverService private readonly hover: IHoverService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IStorageService private readonly storage: IStorageService,
 	) { super(action, options); }
 
 	override render(container: HTMLElement): void {
 		const button = this.button = this.createButton(container, {
 			label: this.action.label,
-			icon: Lxicon.account,
 			iconOnly: false,
 		});
+		const portrait = h(container.ownerDocument, 'span', { attributes: { 'aria-hidden': 'true' } });
+		button.element.prepend(portrait);
+		this._register(bindProfileAvatar(portrait, this.configuration, this.storage, name => {
+			button.label = name || this.action.label;
+			button.element.setAttribute('aria-label', name ? localize('sessions.profile.account', '{0}, {1}', name, this.action.label) : this.action.label);
+		}));
 		this._register(this.menu.bind(button.element));
 		container.classList.add('ash-sessions-activity-bottom');
 		container.classList.add('labeled');

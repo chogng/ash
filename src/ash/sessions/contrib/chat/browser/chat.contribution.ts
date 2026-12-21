@@ -19,7 +19,7 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import { localize, localize2 } from '../../../../nls.js';
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { NEW_SESSION_WELCOME_MESSAGES_SETTING, NEW_SESSION_WELCOME_NAME_SETTING, NEW_SESSION_WELCOME_PHRASES_SETTING } from '../../../../workbench/contrib/sessions/common/chatConstants.js';
+import { NEW_SESSION_WELCOME_MESSAGES_SETTING, NEW_SESSION_WELCOME_PHRASES_SETTING } from '../../../../workbench/contrib/sessions/common/chatConstants.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { parseSessionIdentity } from '../../../../workbench/services/sessions/common/session.js';
 
@@ -109,10 +109,6 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).updateConfiguratio
 			[NEW_SESSION_WELCOME_PHRASES_SETTING]: {
 				type: 'boolean', default: true,
 				description: localize('sessions.chat.experimental.welcomePhrases', 'Show rotating welcome phrases above the new-session input.'),
-			},
-			[NEW_SESSION_WELCOME_NAME_SETTING]: {
-				type: 'string', default: '',
-				description: localize('sessions.chat.experimental.welcomeName', 'The name used in welcome phrases. Leave empty to omit the name.'),
 			},
 			[NEW_SESSION_WELCOME_MESSAGES_SETTING]: {
 				type: 'object', default: { mode: 'append', phrases: [] }, additionalProperties: false,

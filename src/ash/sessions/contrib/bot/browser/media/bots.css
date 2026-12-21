@@ -1,8 +1,27 @@
-.ash-bots-sidebar {
+.ash-contacts-editor {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-width: 0;
+	min-height: 0;
+}
+
+.ash-contacts-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+}
+
+.ash-contacts-directory[hidden],
+.ash-contacts-toolbar[hidden] {
+	display: none;
+}
+
+.ash-contacts-directory {
 	display: flex;
 	flex-direction: column;
 	padding-block: var(--ash-spacing-size20) var(--ash-spacing-size80);
-	padding-inline: var(--ash-sessions-sidebar-row-inset);
+	padding-inline: var(--ash-spacing-size80);
 	min-height: 0;
 	overflow: auto;
 }
@@ -66,8 +85,7 @@
 	);
 }
 
-.ash-bots-tree-group,
-.ash-bots-tree-thread {
+.ash-bots-tree-group {
 	display: flex;
 	min-width: 0;
 }
@@ -75,30 +93,6 @@
 .ash-bots-tree-group {
 	align-items: center;
 	gap: var(--ash-spacing-size80);
-}
-
-.ash-bot-avatar {
-	display: inline-grid;
-	place-items: center;
-	flex: none;
-	inline-size: var(--ash-spacing-size320);
-	block-size: var(--ash-spacing-size320);
-	border-radius: var(--ash-cornerRadius-circle);
-	overflow: hidden;
-	background: var(--ash-list-hoverBackground);
-	color: var(--ash-foreground);
-	font-size: var(--ash-lxiconFontSize-large);
-	line-height: 1;
-}
-
-.ash-bot-avatar[data-portrait]::before {
-	content: attr(data-portrait);
-}
-
-.ash-bot-avatar img {
-	inline-size: 100%;
-	block-size: 100%;
-	object-fit: cover;
 }
 
 .ash-bots-tree-group > .ash-bot-avatar {
@@ -112,16 +106,6 @@
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-bot-avatar-choices {
-	display: grid;
-	grid-template-columns: repeat(4, minmax(0, 1fr));
-	gap: var(--ash-spacing-size80);
-}
-
-.ash-bot-avatar-choices .ash-bot-avatar-choice {
-	font-size: var(--ash-spacing-size240);
-}
-
 .ash-bots-tree-labels {
 	display: grid;
 	min-width: 0;
@@ -133,29 +117,12 @@
 	font-size: var(--ash-fontSize-body1);
 }
 
-.ash-bots-tree-labels > .ash-bots-message-preview {
-	font-size: var(--ash-fontSize-body2);
-}
-
-.ash-bots-tree-thread {
-	flex-direction: column;
-	align-items: flex-start;
-}
-
-.ash-bots-sidebar [hidden],
+.ash-contacts-directory [hidden],
 .ash-bots-page [hidden].ash-bots-welcome {
 	display: none;
 }
 
-.ash-bots-thread-detail,
-.ash-bots-message-preview {
-	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-label1);
-}
-
-.ash-bots-tree-label,
-.ash-bots-message-preview,
-.ash-bots-thread-detail {
+.ash-bots-tree-label {
 	max-width: 100%;
 	overflow: hidden;
 	white-space: nowrap;
@@ -181,13 +148,6 @@
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
 	background: var(--ash-list-hoverBackground);
-}
-
-.ash-bots-body {
-	display: flex;
-	flex: 1;
-	min-width: 0;
-	min-height: 0;
 }
 
 .ash-bots-conversation {
@@ -274,18 +234,11 @@
 	margin-inline-end: var(--ash-spacing-size400);
 }
 
-.ash-bots-body {
-	position: relative;
-}
-
-.ash-discussion-expand {
-	display: flex;
-	gap: var(--ash-spacing-size40);
-	position: absolute;
-	inset-block-start: var(--ash-spacing-size80);
-	inset-inline-end: var(--ash-spacing-size120);
-	z-index: 1;
-	background: var(--ash-editor-background);
+.ash-bots-page > .ash-discussion-header {
+	box-sizing: border-box;
+	inline-size: min(100%, 840px);
+	margin-inline: auto;
+	padding: var(--ash-spacing-size120) clamp(12px, 4cqi, 32px);
 }
 
 .ash-discussion-list,
@@ -306,7 +259,7 @@
 		var(--ash-spacing-size40);
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-label1);
-	font-weight: 500;
+	font-weight: var(--ash-fontWeight-medium);
 }
 
 .ash-discussion-section {
@@ -320,15 +273,6 @@
 .ash-discussion-empty {
 	margin-inline: var(--ash-spacing-size80);
 	color: var(--ash-description-foreground);
-}
-
-.ash-discussion-unread {
-	flex: none;
-	margin-inline-start: auto;
-	inline-size: var(--ash-spacing-size80);
-	block-size: var(--ash-spacing-size80);
-	border-radius: var(--ash-cornerRadius-circle);
-	background: var(--ash-charts-blue);
 }
 
 .ash-discussion-list .ash-bots-tree .ash-tree-contents,

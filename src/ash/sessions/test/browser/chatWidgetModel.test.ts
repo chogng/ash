@@ -1,6 +1,7 @@
 import type { ICommandService } from '../../../platform/commands/common/commands.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
-import { ChatAIDisabledSettingId } from '../../../platform/chat/common/chatSettings.js';
+import { ChatAIDisabledSettingId, preferredNameInput } from '../../../platform/chat/common/chatSettings.js';
+import { ProfileConfiguration } from '../../common/profile.js';
 import { ChatRequestQueueKind, ChatThreadNotFoundError } from '../../../workbench/services/chat/common/chatService.js';
 import { observableFromEvent, observableValue } from '../../../base/common/observable.js';
 import { TestConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
@@ -462,13 +463,15 @@ test('Chat creation contexts use stable names and actionable directions for all 
 	assert.match(getChatCreationContext('docs').content, /editable Word document \(\.docx\)/);
 });
 
-for (const mode of ['Code', 'Cowork'] as const) test(`${mode} hides artifact instructions in restored and live transcripts without dropping user attachments`, async () => {
+for (const mode of ['Code', 'Cowork'] as const) test(`${mode} hides profile and artifact contexts in restored and live transcripts without dropping user attachments`, async () => {
 	const history = messageHistory('A', 1, 'Reply');
 	const turnId = 'shared-turn';
 	const context = (name: string, itemId: string, sourceUrl?: string) => ({
 		type: 'userContext' as const, name, itemId, turnId, content: 'Snapshot', sourceUrl,
 	});
 	const items: ThreadItem[] = [
+		{ ...preferredNameInput('小林'), type: 'userContext', itemId: 'profile', turnId },
+		context('ash.profile.preferredName', 'similar-file'),
 		context('ash.boundArtifact', 'binding'),
 		context('ash.creation.docs', 'creation'),
 		context('ash.notes.md', 'file'),
@@ -482,15 +485,16 @@ for (const mode of ['Code', 'Cowork'] as const) test(`${mode} hides artifact ins
 	}));
 	using resources = f.resources;
 	await f.model.initialize();
-	assert.deepEqual(f.model.items.map(item => item.id), ['file', 'linked', 'request']);
+	assert.deepEqual(f.model.items.map(item => item.id), ['similar-file', 'file', 'linked', 'request']);
 	assert.equal(f.model.thread?.turns[0].items.length, items.length);
 	f.transcripts.fire({
 		sessionId: 'session', threadId: 'A', durableSequence: 1, revision: 2, changes: [
+			{ type: 'upsert', entry: { type: 'item', entryId: 'name', turnId, transient: true, item: { ...preferredNameInput('林'), type: 'userContext', itemId: 'name', turnId } } },
 			{ type: 'upsert', entry: { type: 'item', entryId: 'live', turnId, transient: true, item: context('ash.boundArtifact', 'live') } },
 			{ type: 'upsert', entry: { type: 'item', entryId: 'extra', turnId, transient: true, item: context('ash.boundArtifact.txt', 'extra') } },
 		]
 	});
-	assert.deepEqual(f.model.items.map(item => item.id), ['file', 'linked', 'request', 'extra']);
+	assert.deepEqual(f.model.items.map(item => item.id), ['similar-file', 'file', 'linked', 'request', 'extra']);
 });
 
 test('Chat excludes discovered models without a context window and blocks a saved selection until a usable model is chosen', async () => {
@@ -1035,6 +1039,63 @@ test('resolved attachments carry positions without mutating shared snapshots or 
 		{ name: 'same.txt', content: 'Second', reference: attachments[1].reference },
 	]);
 	assert.equal('reference' in snapshot, false);
+});
+
+for (const kind of ['Code', 'Cowork'] as const) test(`${kind} shares only the preferred name with the model regardless of welcome greetings`, async () => {
+	const f = fixture(kind);
+	using resources = f.resources;
+	await f.model.initialize();
+	await f.configuration.updateValue(ProfileConfiguration.fullName, '林青');
+	await f.configuration.updateValue(ProfileConfiguration.preferredName, '  小林  ');
+	await f.configuration.updateValue(ProfileConfiguration.greetByName, false);
+	const text = 'How should you address me?';
+	const message = { type: 'text', text };
+	const profile = { type: 'context', name: 'ash.profile.preferredName', content: 'The user prefers to be addressed as "小林".' };
+	await f.model.send(text);
+	assert.deepEqual(f.starts[0].input, [unboundArtifactToolSelection, profile, message]);
+	const options = { sessionId: 'session', threadId: 'A', expectedSequence: 2, text };
+	await f.chat.queueTurn(options);
+	assert.deepEqual(f.queues[0].input, [profile, message]);
+	await f.configuration.updateValue(ProfileConfiguration.greetByName, true);
+	await f.chat.steerTurn({ ...options, turnId: 'started' });
+	assert.deepEqual(f.steers[0].input, [profile, message]);
+	f.turnApi.askInline = async request => {
+		assert.deepEqual(request.input, [profile, message]);
+		return { sessionId: request.sessionId, threadId: 'inline' };
+	};
+	await f.chat.askInline({ ...options, sourceTurnId: 'started' });
+	await f.configuration.updateValue(ProfileConfiguration.preferredName, '  ');
+	await f.chat.startTurn(options);
+	assert.deepEqual(f.starts[1].input, [message]);
+});
+
+test('rewriting a request replaces or removes the original preferred name without changing attachments', async () => {
+	const f = fixture('Code');
+	using resources = f.resources;
+	const read = snapshot('A', 8, true);
+	const turn = read.thread.turns[0];
+	const ids = { clientId: 'original', turnId: turn.turnId };
+	const items: typeof turn.items = [
+		{ ...ids, ...preferredNameInput('Old'), type: 'userContext', itemId: 'profile' },
+		{ ...ids, type: 'userContext', itemId: 'note', name: 'note', content: 'Original file' },
+		{ ...ids, type: 'userMessage', itemId: 'message', text: 'Original' },
+	];
+	f.threadApi.read = async () => ({ ...read, thread: { ...read.thread, turns: [{ ...turn, status: 'completed', items }] } });
+	const inputs: unknown[] = [];
+	f.threadApi.rewrite = async request => {
+		inputs.push(request.input);
+		return { sessionId: request.sessionId, threadId: 'edited' };
+	};
+	const request = { sessionId: 'session', threadId: 'A', turnId: turn.turnId, itemId: 'message', commandId: 'replay' };
+	await f.configuration.updateValue(ProfileConfiguration.preferredName, 'New');
+	await f.chat.rewriteRequest(request);
+	await f.configuration.updateValue(ProfileConfiguration.preferredName, '');
+	await f.chat.rewriteRequest({ ...request, commandId: 'edit', text: 'Edited' });
+	const note = { type: 'context', name: 'note', content: 'Original file' };
+	assert.deepEqual(inputs, [
+		[preferredNameInput('New'), note, { type: 'text', text: 'Original' }],
+		[note, { type: 'text', text: 'Edited' }],
+	]);
 });
 
 test('legacy contexts retain prefix placement and adjacent inline attachments omit empty text items', async () => {

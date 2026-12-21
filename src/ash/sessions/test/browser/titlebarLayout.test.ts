@@ -687,6 +687,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(editor.getByRole('button', { name: '新建文件', exact: true })).toHaveCount(0);
 		await expect(editor.getByRole('button', { name: '变更', exact: true })).toHaveCount(0);
 		await expect(emptyActions.getByRole('button', { name: 'iOS 模拟器', exact: true })).toHaveCount(0);
+		await expect(emptyActions.getByRole('button', { name: '通讯录', exact: true })).toHaveCount(0);
 		await addTab.press('Enter');
 		await expect(page.getByRole('menuitem', { name: '文件', exact: true })).toBeVisible();
 		await expect(searchFilesMenuItem).toBeVisible();
@@ -694,6 +695,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(page.getByRole('menuitem', connectWord)).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: '新建文件', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: 'iOS 模拟器', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: '通讯录', exact: true })).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await expect(addTab).toBeFocused();
 		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -744,6 +746,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(page.getByRole('tooltip')).toHaveCount(0);
 		await expect(searchFilesCard).toHaveCount(0);
 		await expect(emptyActions.getByRole('button', { name: '新建文件', exact: true })).toHaveCount(0);
+		await expect(emptyActions.getByRole('button', { name: '通讯录', exact: true })).toBeEnabled();
 		const simulatorCard = emptyActions.getByRole('button', { name: 'iOS 模拟器', exact: true });
 		await expect(simulatorCard).toBeVisible();
 		await expect(simulatorCard).toBeDisabled();
@@ -754,6 +757,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(searchFilesMenuItem).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: '新建文件', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: '变更', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: '通讯录', exact: true })).toBeEnabled();
 		const simulatorMenuItem = page.getByRole('menuitem', { name: 'iOS 模拟器', exact: true });
 		await expect(simulatorMenuItem).toBeVisible();
 		await expect(simulatorMenuItem).toBeDisabled();

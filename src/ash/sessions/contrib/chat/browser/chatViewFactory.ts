@@ -27,6 +27,7 @@ import type { IChatWidgetViewOptions } from '../../../../workbench/contrib/chat/
 import { ReplyChatInputFactory } from './replyChatInput.js';
 import { getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
 import { ChatView } from '../../../../workbench/contrib/sessions/browser/chat/chatView.js';
+import type { ISessionPane } from '../../../browser/parts/sessionView.js';
 import { NewChatView } from './chatView.js';
 import { normalizeBrowserViewUrl, BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/browserView/common/browserView.js';
@@ -64,12 +65,14 @@ export interface IChatViewSource {
 	};
 }
 
+type ChatViewSource = IChatViewSource | ((container: HTMLElement) => ISessionPane);
+
 /** Creates chat views with the selected model source and presentation capabilities. */
 export interface IChatViewFactory {
 	readonly onDidUnregisterSource: Event<string>;
-	registerSource(id: string, source: IChatViewSource): IDisposable;
+	registerSource(id: string, source: ChatViewSource): IDisposable;
 	createSessionChatView(container: HTMLElement, options: ConstructorParameters<typeof NewChatView>[1]): NewChatView;
-	createChatView(sourceId: string, container: HTMLElement): ChatView;
+	createChatView(sourceId: string, container: HTMLElement): ISessionPane;
 }
 
 export const IChatViewFactory = createServiceIdentifier<IChatViewFactory>('sessionsChatViewFactory');
@@ -77,11 +80,11 @@ export const IChatViewFactory = createServiceIdentifier<IChatViewFactory>('sessi
 export class ChatViewFactory extends Disposable implements IChatViewFactory {
 	private readonly unregistered = this._register(new Emitter<string>());
 	readonly onDidUnregisterSource = this.unregistered.event;
-	private readonly sources = new Map<string, IChatViewSource>();
+	private readonly sources = new Map<string, ChatViewSource>();
 
 	constructor(@IInstantiationService private readonly instantiation: IInstantiationService) { super(); }
 
-	registerSource(id: string, source: IChatViewSource): IDisposable {
+	registerSource(id: string, source: ChatViewSource): IDisposable {
 		if (this.sources.has(id)) throw new Error(`Chat view source already registered: ${id}`);
 		this.sources.set(id, source);
 		return toDisposable(() => {
@@ -93,9 +96,10 @@ export class ChatViewFactory extends Disposable implements IChatViewFactory {
 		return this.instantiation.createInstance(NewChatView, container, options);
 	}
 
-	createChatView(sourceId: string, container: HTMLElement): ChatView {
+	createChatView(sourceId: string, container: HTMLElement): ISessionPane {
 		const options = this.sources.get(sourceId);
 		if (!options) throw new Error(`Unknown Chat view source: ${sourceId}`);
+		if (typeof options === 'function') return options(container);
 		return this.instantiation.createInstance(CompactChatWidgetFactory).createView(container, options);
 	}
 }

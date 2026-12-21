@@ -52,7 +52,7 @@ export class UserBotManagement {
 		if (restore) {
 			status(localize('sessions.bots.userBotDeleted', '{0} was deleted.', role.name));
 		}
-		this.discussions.forgetBot(bot.id);
+		await this.discussions.forgetBot(bot.id);
 		this.bots.removeUserBot(role.name, scope.providerId);
 		if (restore) restoreFocus();
 	}

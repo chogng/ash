@@ -6,7 +6,6 @@ import { IContextKeyService } from '../../../platform/contextkey/browser/context
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { Menus } from '../menus.js';
 import { localize2 } from '../../../nls.js';
-import type { ChatView } from '../../../workbench/contrib/sessions/browser/chat/chatView.js';
 import { NewChatView } from '../../contrib/chat/browser/chatView.js';
 import { IStorageService, StorageScope } from '../../../platform/storage/common/storage.js';
 import type { ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
@@ -21,7 +20,7 @@ import type { SessionRecencyEntry } from '../../../workbench/services/sessions/b
 import { sessionViewSelectionKey } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { IChatWindowService, type IChatWindowContent, type IChatWindowMount } from '../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { getSessionChatResource, getSessionChatWindowChoices, readSessionChatResource, SessionsChatWindowProvider } from '../../contrib/chatWindow/browser/sessionsChatWindowProvider.js';
-import { SessionView, type ISessionsConversationPane } from './sessionView.js';
+import { SessionView, type ISessionPane, type ISessionsConversationPane } from './sessionView.js';
 import { SessionGridLayout } from '../../../workbench/browser/parts/sessions/sessionGridLayout.js';
 import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../workbench/browser/parts/sessions/sessionGridState.js';
 import { Direction, type IView } from '../../../base/browser/ui/grid/grid.js';
@@ -65,10 +64,10 @@ const sessionInfoVisible = new RawContextKey<boolean>('sessions.infoVisible', fa
 /** Hosts the shared session grid and its visible SessionViews. */
 export class SessionsGridContent extends Disposable implements ISessionsPartContent, ISessionsConversationService {
 	private readonly content: HTMLElement;
-	private readonly chatViews = this._register(new DisposableMap<string, SessionView<string, ChatView>>());
+	private readonly chatViews = this._register(new DisposableMap<string, SessionView<string, ISessionPane>>());
 	private readonly chatSource = observableValue<string | undefined>(this, undefined);
 	readonly hasDesktopChatSource = this.chatSource.map(id => id !== undefined);
-	private get desktopChatView(): SessionView<string, ChatView> | undefined {
+	private get desktopChatView(): SessionView<string, ISessionPane> | undefined {
 		const source = this.chatSource.get();
 		return source === undefined ? undefined : this.chatViews.get(source);
 	}

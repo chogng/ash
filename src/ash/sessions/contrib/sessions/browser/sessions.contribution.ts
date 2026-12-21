@@ -65,7 +65,8 @@ registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.B
 	let running = false;
 	const link = derived(reader => {
 		if (!visible.read(reader) || customViews.activeCustomView.read(reader)) return undefined;
-		if (mode.read(reader) !== 'code' && conversation.hasDesktopChatSource.read(reader)) {
+		if (conversation.hasDesktopChatSource.read(reader)) {
+			if (mode.read(reader) === 'code') return undefined;
 			const entry = getSelectedChatListEntry(catalog, reader);
 			if (entry?.share) return { run: entry.share.run, enabled: entry.share.enabled && !entry.disabled && !entry.actionsDisabled };
 			const native = sessions.chatSelection.read(reader);

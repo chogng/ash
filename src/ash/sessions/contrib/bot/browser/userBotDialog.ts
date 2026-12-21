@@ -11,7 +11,8 @@ import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform
 import { createWorkbenchFormDialog, FormDialogButton, type WorkbenchDialogHost } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { isReservedAgentBotHandle } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 
-import { changeAvatarLabel, pickBotAvatar, renderBotAvatar } from './botAvatar.js';
+import { changeAvatarLabel, pickAvatar } from '../../../browser/ui/avatar.js';
+import { renderBotAvatar } from './botAvatar.js';
 
 export const createUserBotLabel = localize2('sessions.bots.createUserBot', 'Create Bot');
 export const editUserBotLabel = localize2('sessions.bots.editUserBot', 'Edit Bot');
@@ -46,7 +47,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 	const avatar = store.add(new Button(form, {
 		...defaultButtonStyles, label: changeAvatarLabel.value, presentation: 'secondary',
 		onClick: async () => {
-			const picked = await pickBotAvatar(container, token, chosenAvatar === undefined ? currentAvatar : chosenAvatar ?? undefined, hostService);
+			const picked = await pickAvatar(container, token, chosenAvatar === undefined ? currentAvatar : chosenAvatar ?? undefined, hostService);
 			if (store.isDisposed || picked === undefined) return;
 			chosenAvatar = picked;
 			renderBotAvatar(portrait, picked ?? undefined, Lxicon.bot);

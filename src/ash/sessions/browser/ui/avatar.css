@@ -1,0 +1,202 @@
+.ash-sessions-avatar {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	inline-size: var(--ash-spacing-size320);
+	block-size: var(--ash-spacing-size320);
+	border-radius: var(--ash-cornerRadius-circle);
+	overflow: hidden;
+	background: var(--ash-list-hoverBackground);
+	color: var(--ash-foreground);
+	font-size: var(--ash-lxiconFontSize-large);
+	line-height: 1;
+}
+
+.ash-sessions-avatar[data-portrait]::before {
+	content: attr(data-portrait);
+}
+
+.ash-sessions-avatar img {
+	inline-size: 100%;
+	block-size: 100%;
+	object-fit: cover;
+}
+
+.ash-sessions-avatar.has-initial {
+	background: var(--ash-badge-background);
+	color: var(--ash-badge-foreground);
+	font-weight: var(--ash-fontWeight-medium);
+}
+
+.ash-avatar-art,
+.ash-avatar-art > span {
+	display: block;
+	inline-size: 100%;
+	block-size: 100%;
+	border-radius: var(--ash-cornerRadius-circle);
+	forced-color-adjust: none;
+}
+
+.ash-avatar-art.ink > span {
+	background-image: url("./inklings.svg");
+	background-size: 600% 400%;
+	background-repeat: no-repeat;
+}
+
+.ash-avatar-art.paper > span {
+	mask-image: url("./papercuts.svg");
+	mask-size: 600% 400%;
+	mask-repeat: no-repeat;
+}
+
+.ash-dialog.ash-avatar-dialog {
+	inline-size: 520px;
+}
+
+.ash-avatar-form {
+	container: avatar-form / inline-size;
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-avatar-form > [role="alert"] {
+	margin: 0;
+	color: var(--ash-error-foreground);
+}
+
+.ash-avatar-form > [role="alert"]:empty {
+	display: none;
+}
+
+.ash-avatar-tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size80);
+}
+
+@container avatar-form (max-width: 420px) {
+	.ash-avatar-tools > .ash-button {
+		inline-size: var(--ash-spacing-size320);
+		padding-inline: 0;
+	}
+
+	.ash-avatar-tools .ash-icon-label-container {
+		display: none;
+	}
+}
+
+.ash-avatar-gallery {
+	position: relative;
+	overflow: clip;
+	aspect-ratio: 8.6 / 5;
+	flex: none;
+	touch-action: none;
+	user-select: none;
+	cursor: grab;
+}
+
+.ash-avatar-gallery:active {
+	cursor: grabbing;
+}
+
+.ash-avatar-gallery .ash-avatar-art {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: calc(100% / 8.6);
+	height: auto;
+	aspect-ratio: 1;
+	cursor: pointer;
+}
+
+.ash-avatar-gallery .ash-avatar-art[aria-selected="true"],
+.ash-avatar-colors button[aria-pressed="true"] {
+	outline: var(--ash-spacing-size20) solid var(--ash-foreground);
+	outline-offset: var(--ash-spacing-size20);
+}
+
+.ash-avatar-gallery .ash-avatar-art[aria-selected="true"] {
+	outline-color: var(
+		--ash-contrastBorder,
+		color-mix(in srgb, currentColor 76%, var(--ash-foreground))
+	);
+}
+
+.ash-avatar-gallery[aria-activedescendant]:focus-visible {
+	outline: none;
+}
+
+.ash-avatar-gallery:focus-visible .ash-avatar-art[aria-selected="true"],
+.ash-avatar-colors button:focus-visible {
+	outline: var(--ash-spacing-size20) solid var(--ash-focusBorder);
+	outline-offset: var(--ash-spacing-size20);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.ash-avatar-gallery.centering .ash-avatar-art:not(.ash-reduce-motion *) {
+		transition:
+			transform 160ms ease-out,
+			opacity 160ms ease-out;
+	}
+}
+
+.ash-avatar-gallery .ash-avatar-art:hover > span {
+	scale: 1.06;
+}
+
+.ash-avatar-colors:not([hidden]) {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size120);
+	padding: var(--ash-spacing-size40);
+}
+
+.ash-avatar-preview {
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
+
+	& > button {
+		grid-column: 3;
+		justify-self: end;
+	}
+}
+
+@container avatar-form (max-width: 292px) {
+	.ash-avatar-colors:not([hidden]) {
+		gap: var(--ash-spacing-size80);
+	}
+}
+
+.ash-avatar-colors button {
+	cursor: pointer;
+	padding: 0;
+	border: 0;
+	border-radius: var(--ash-cornerRadius-circle);
+	inline-size: var(--ash-spacing-size200);
+	block-size: var(--ash-spacing-size200);
+	forced-color-adjust: none;
+}
+
+.ash-avatar-colors button:hover {
+	scale: 1.1;
+}
+
+.ash-sessions-avatar-choices:not([hidden]) {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	align-content: center;
+	aspect-ratio: 8.6 / 5;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-sessions-avatar-choices .ash-button {
+	font-size: var(--ash-spacing-size240);
+	min-block-size: var(--ash-spacing-size400);
+}
+
+.ash-sessions-avatar-choices .ash-button[aria-pressed="true"] {
+	border-color: var(--ash-foreground);
+}

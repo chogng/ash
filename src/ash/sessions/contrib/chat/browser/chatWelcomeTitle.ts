@@ -5,8 +5,9 @@ import { IAccessibilityService } from '../../../../platform/accessibility/common
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { NEW_SESSION_WELCOME_MESSAGES_SETTING, NEW_SESSION_WELCOME_NAME_SETTING, NEW_SESSION_WELCOME_PHRASES_SETTING } from '../../../../workbench/contrib/sessions/common/chatConstants.js';
+import { NEW_SESSION_WELCOME_MESSAGES_SETTING, NEW_SESSION_WELCOME_PHRASES_SETTING } from '../../../../workbench/contrib/sessions/common/chatConstants.js';
 import { getNewSessionWelcomePhrases, type INewSessionWelcomeMessagesConfiguration } from '../../../../workbench/contrib/sessions/common/welcomePhrases.js';
+import { observeGreetingName } from '../../../common/profile.js';
 
 /** Projects the Chat greeting for either reply source. An Ash handoff keeps the current phrase. */
 export class ChatWelcomeTitle extends Disposable {
@@ -23,7 +24,7 @@ export class ChatWelcomeTitle extends Disposable {
 		super();
 		const language = observableFromEvent(this, onDidChangeLanguage, getNLSLanguage);
 		const enabled = observableConfigValue(NEW_SESSION_WELCOME_PHRASES_SETTING, true, configuration);
-		const name = observableConfigValue(NEW_SESSION_WELCOME_NAME_SETTING, '', configuration);
+		const name = observeGreetingName(configuration);
 		const messages = observableConfigValue<INewSessionWelcomeMessagesConfiguration | undefined>(NEW_SESSION_WELCOME_MESSAGES_SETTING, undefined, configuration);
 		const verbosityKey = 'accessibility.verbosity.newSessionWelcome';
 		const verbosity = observableConfigValue(verbosityKey, true, configuration);
@@ -45,7 +46,7 @@ export class ChatWelcomeTitle extends Disposable {
 				if (advancePhrase) storage.store(key, next < Number.MAX_SAFE_INTEGER - 1 ? next + 1 : 0, StorageScope.PROFILE, StorageTarget.MACHINE);
 			}
 			language.read(reader);
-			const phrases = getNewSessionWelcomePhrases(messages.read(reader), name.read(reader).trim() || undefined);
+			const phrases = getNewSessionWelcomePhrases(messages.read(reader), name.read(reader));
 			const phrase = draft && enabled.read(reader) && phrases.length ? phrases[index % phrases.length] : undefined;
 			this.title.set(phrase ?? null, undefined);
 			if (shown.read(reader) && phrase && !announced && screenReader.read(reader) && verbosity.read(reader)) {
