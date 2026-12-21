@@ -24,7 +24,12 @@ jobs:
   isolation:
     runs-on: >-
       ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
+      github.actor == 'chogng' && github.triggering_actor == 'chogng' &&
+      github.event.sender.id == 56059950 && github.event.pull_request.user.id == 56059950 &&
+      github.event.pull_request.head.repo.id == 1311735110 &&
+      github.event.pull_request.base.repo.id == 1311735110) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
       (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||

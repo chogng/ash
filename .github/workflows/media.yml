@@ -2,6 +2,10 @@ name: Media integration
 
 on:
   workflow_call:
+    inputs:
+      owner-pr:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -23,7 +27,8 @@ jobs:
             target: aarch64-pc-windows-msvc
     runs-on: >-
       ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
       (matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}

@@ -2,6 +2,10 @@ name: App Server
 
 on:
   workflow_call:
+    inputs:
+      owner-pr:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -16,7 +20,8 @@ jobs:
     name: Backend tests (${{ matrix.runner }})
     runs-on: >-
       ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
       (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
@@ -82,7 +87,8 @@ jobs:
     name: stdio and SSH lifecycle (${{ matrix.runner }})
     runs-on: >-
       ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
       (matrix.runner == 'ubuntu-24.04' && 'ash-linux') || matrix.runner }}

@@ -2,6 +2,10 @@ name: Rust warnings
 
 on:
   workflow_call:
+    inputs:
+      owner-pr:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 concurrency:
@@ -44,7 +48,8 @@ jobs:
     name: ${{ matrix.runner }}
     runs-on: >-
       ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
       (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
@@ -178,11 +183,10 @@ jobs:
     name: TUI tests
     needs: changes
     if: needs.changes.outputs.tui == 'true'
-    # Only trusted events use the self-hosted runner; pull_request and
-    # merge_group run untrusted code and stay on hosted runners.
     runs-on: >-
       ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
       'ash-linux' || 'ubuntu-24.04' }}
