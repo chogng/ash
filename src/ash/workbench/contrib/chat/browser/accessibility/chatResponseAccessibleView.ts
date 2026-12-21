@@ -47,8 +47,9 @@ export class ChatResponseAccessibleView implements IAccessibleViewImplementation
 		if (item.timestamp !== undefined && item.type === 'agentMessage') {
 			sections.push(formatChatMessageTime(item.timestamp));
 		}
-		const invocation = item.toolInvocation;
-		if (invocation) {
+		const calls = item.toolGroup?.calls ?? (item.toolInvocation ? [item.toolInvocation] : []);
+		if (item.toolGroup) sections.push(item.text, item.toolGroup.card?.title ?? '');
+		for (const invocation of calls) {
 			const { call, output, result, stopped, waitingFor, executionStarted, subagentActivity } = invocation;
 			if (subagentActivity) {
 				const target = chatToolResultPresentation(result);
@@ -94,7 +95,9 @@ export class ChatResponseAccessibleView implements IAccessibleViewImplementation
 				if (result.outputPreview) sections.push(localize('chat.tool.outputPreviewHelp', 'For a large tool result, open Result and choose Read full output. Use Next page and Previous page to read one page at a time. Back to preview returns to the excerpt.'));
 				sections.push(result.text, ...this.attachments(result.content ?? []));
 			}
-		} else if (item.hookPart) {
+		}
+		if (calls.length) return sections.filter(Boolean).join('\n\n');
+		if (item.hookPart) {
 			const { run } = item.hookPart;
 			switch (run.status.type) {
 				case 'running': sections.push(run.toolName ? localize('hooks.runningTool', 'Running {0} Hook for {1}', run.event, run.toolName) : localize('hooks.running', 'Running {0} Hook', run.event)); break;

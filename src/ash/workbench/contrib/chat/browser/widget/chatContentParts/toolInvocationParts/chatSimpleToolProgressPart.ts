@@ -14,7 +14,7 @@ export class ChatSimpleToolProgressPart extends BaseChatToolInvocationSubPart<HT
 
 	public render(invocation: IChatToolInvocation): boolean {
 		const { call, result, output } = invocation;
-		const selected = !!result && call.argumentsJson.trim() === '{}' && !output.length
+		const selected = !invocation.groupLabel && !!result && call.argumentsJson.trim() === '{}' && !output.length
 			&& call.binding?.activity?.type !== 'command' && !(result.content?.length);
 		this.domNode.hidden = !selected;
 		if (selected) {

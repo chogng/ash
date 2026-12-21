@@ -1,5 +1,5 @@
+import { chooseFixtureModel } from './chatModelPicker.js';
 import { createServer } from 'node:http';
-import type { Page } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
@@ -21,25 +21,7 @@ async function configureFixtureModel(client: Awaited<ReturnType<typeof connectPr
 	await client.request(APP_SERVER_METHODS['config/update'], { commandId: 'sheet-slides-default', expectedRevision: configured.revision, model });
 }
 
-async function chooseFixtureModel(page: Page, chat: ReturnType<Page['locator']>, modelId: string): Promise<void> {
-	await chat.locator('.ash-chat-input-model-action').press('ArrowDown');
-	const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
-	await expect(picker).toBeVisible();
-	const modelButton = picker.locator('.ash-chat-slider-model-button');
-	if (await modelButton.count()) {
-		if (await modelButton.getAttribute('aria-expanded') !== 'true') await modelButton.press('Enter');
-		await picker.getByRole('menuitemradio', { name: modelId, exact: true }).press('Enter');
-	} else {
-		const automatic = picker.getByRole('switch', { name: 'Auto', exact: true });
-		if (await automatic.count() && await automatic.isChecked()) await automatic.press('Space');
-		const search = picker.getByRole('combobox');
-		await search.fill(modelId);
-		await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
-		await search.press('Enter');
-	}
-}
-
-test('Sheet and Slides open only on send and removing the type keeps Chat unbound', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }, testInfo) => {
+test('Sheet and Slides wait for content, preserve background focus and respect removal', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }, testInfo) => {
 	test.setTimeout(120_000);
 	const model = { provider: 'custom-creation-intent-fixture', model: 'creation-intent-model' };
 	const posts: string[] = [];
@@ -53,13 +35,27 @@ test('Sheet and Slides open only on send and removing the type keeps Chat unboun
 		const chunks: Buffer[] = [];
 		for await (const chunk of request) chunks.push(Buffer.from(chunk));
 		const body = Buffer.concat(chunks).toString('utf8');
-		posts.push(body);
-		if (posts.length === 1) await releaseSlides.promise;
+		const { messages } = JSON.parse(body) as { messages: { role: string; tool_call_id?: string; }[]; };
+		const result = messages.some(message => message.role === 'tool');
+		if (!result) posts.push(body);
+		const slides = body.includes('Create a plan for the launch');
+		const sheet = body.includes('Create a budget for the launch');
+		if (slides) await releaseSlides.promise;
+		const create = !result && (slides || sheet);
+		const seed = slides ? {
+			kind: 'slides', title: 'Launch plan', content: {
+				type: 'canvas', edits: [{
+					type: 'add', parent: null, id: '5d9c5d33-740e-4e6b-9dd6-e65fb997c713',
+					shape: { kind: 'frame', bounds: { x: 0, y: 0, width: 1920, height: 1080 }, fill: '#112233', clip: true },
+				}]
+			},
+		} : { kind: 'sheet', title: 'Launch budget', content: { type: 'table', rows: [['Category', 'Cost'], ['Marketing', '500']] } };
+		const delta = create ? { tool_calls: [{ index: 0, id: 'create', type: 'function', function: { name: 'create_artifact', arguments: JSON.stringify(seed) } }] } : { content: 'Fixture response' };
 		response.writeHead(200, { 'content-type': 'text/event-stream' });
 		const chunk = (delta: object, finish: string | null) => JSON.stringify({
 			id: 'creation-intent', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }],
 		});
-		response.end(`data: ${chunk({ content: 'Fixture response' }, null)}\n\ndata: ${chunk({}, 'stop')}\n\ndata: [DONE]\n\n`);
+		response.end(`data: ${chunk(delta, null)}\n\ndata: ${chunk({}, create ? 'tool_calls' : 'stop')}\n\ndata: [DONE]\n\n`);
 	});
 	await new Promise<void>(resolve => modelServer.listen(0, '127.0.0.1', resolve));
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
@@ -101,10 +97,9 @@ test('Sheet and Slides open only on send and removing the type keeps Chat unboun
 		await replacePrompt('Create a plan for the launch');
 		await chooseFixtureModel(page, chat, model.model);
 		await send('Create a plan for the launch');
-		await expect.poll(() => posts[0]).toContain('ash.boundArtifact');
-		await expect(pill).toHaveCount(0);
-		await expect(page.locator('.ash-sessions-design-stage:visible')).toBeVisible();
-		expect(posts[0]).toContain('editable Ash slides artifact');
+		await expect.poll(() => posts[0]).toContain('ash.artifactRequest.slides');
+		await expect(page.locator('.ash-sessions-design-stage:visible')).toHaveCount(0);
+		expect(posts[0]).toContain('create_artifact');
 		expect(posts[0]).toContain('edit_bound_canvas');
 		expect(posts[0]).toContain('Create a plan for the launch');
 		expect(posts[0]).not.toMatch(/ash\.creation\.|edit_bound_table/u);
@@ -116,10 +111,12 @@ test('Sheet and Slides open only on send and removing the type keeps Chat unboun
 		await chooseFixtureModel(page, chat, model.model);
 		await expect(pill).toHaveAttribute('data-artifact-kind', 'sheet');
 		await send('Create a budget for the launch');
-		await expect.poll(() => posts[1]).toContain('ash.boundArtifact');
+		await expect.poll(() => posts[1]).toContain('ash.artifactRequest.sheet');
 		await expect(pill).toHaveCount(0);
 		await expect(page.locator('.ash-artifact-table-editor[data-artifact-mode="sheet"]:visible')).toBeVisible();
-		expect(posts[1]).toContain('editable Ash sheet artifact');
+		await expect(page.locator('.ash-chat-created-artifact:visible')).toContainText('Launch budget');
+		await expect(page.locator('.ash-sessions-design-stage:visible')).toHaveCount(0);
+		expect(posts[1]).toContain('create_artifact');
 		expect(posts[1]).toContain('edit_bound_table');
 		expect(posts[1]).toContain('Create a budget for the launch');
 		expect(posts[1]).not.toMatch(/ash\.creation\.|edit_bound_canvas/u);
@@ -133,7 +130,10 @@ test('Sheet and Slides open only on send and removing the type keeps Chat unboun
 		await send('Discuss the launch');
 		await expect.poll(() => posts[2]).toContain('Discuss the launch');
 		expect(posts[2]).not.toContain('ash.boundArtifact');
-		expect(posts[2]).not.toMatch(/ash\.creation\.|edit_bound_table/u);
+		expect(posts[2]).not.toMatch(/ash\.artifactRequest|create_artifact|edit_bound_table/u);
+		await expect(page.getByText('Fixture response', { exact: true }).first()).toBeVisible();
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await expect(page.locator('[data-artifact-id]').filter({ hasText: 'Launch plan' })).toHaveCount(1);
 	} catch (error) {
 		if (!page.isClosed()) await testInfo.attach('creation-intent-sessions', { body: await page.screenshot(), contentType: 'image/png' });
 		throw error;

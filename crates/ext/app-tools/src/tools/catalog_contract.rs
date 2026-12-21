@@ -115,6 +115,7 @@ declare_tools! {
     AutomationDelete => ("automation_delete", Automations, "automation_revision"),
     AutomationRun => ("automation_run", Automations, "automation_id"),
     AutomationStop => ("automation_stop", Automations, "automation_run_id"),
+    CreateArtifact => ("create_artifact", Artifacts, "artifact_create"),
     ReadBoundArtifact => ("read_bound_artifact", Artifacts, "empty"),
     EditBoundDocument => ("edit_bound_document", Artifacts, "document_edit"),
     EditBoundTable => ("edit_bound_table", Artifacts, "table_edit"),

@@ -9,7 +9,47 @@ import { addDisposableListener, h } from '../../../../../../base/browser/dom.js'
 import { Emitter } from '../../../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../../nls.js';
+import { isArtifactTool } from './chatToolGroupSummary.js';
 import './media/chatCollapsibleContentPart.css';
+
+function requestFields(document: Document, text: string, invocation: IChatToolInvocation): HTMLElement | undefined {
+	if (text.length > 65536 || !text.startsWith('{')) return undefined;
+	try {
+		const value: unknown = JSON.parse(text);
+		if (!value || typeof value !== 'object') return undefined;
+		const entries = Object.entries(value);
+		if (isArtifactTool(invocation)) {
+			const action = invocation.call.name === 'create_artifact' ? 'create' : invocation.call.name === 'read_bound_artifact' ? 'read' : 'edit';
+			entries.unshift([localize('chat.tool.action', 'Action'), action]);
+		}
+		if (!entries.length || entries.length > 32) return undefined;
+		const fields = h(document, 'dl', { className: 'ash-chat-tool-fields' });
+		for (const [key, field] of entries) {
+			const data = typeof field === 'string' ? field : JSON.stringify(field, null, 2);
+			fields.append(h(document, 'dt', {}, key), h(document, 'dd', {}, h(document, 'pre', {}, data)));
+		}
+		return fields;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Keep the exact payload available alongside a readable, inert summary. */
+function responseSummary(text: string, invocation: IChatToolInvocation): string | undefined {
+	if (text.length > 65536 || !text.startsWith('{')) return undefined;
+	try {
+		const result = JSON.parse(text);
+		if (!result || typeof result !== 'object' || Array.isArray(result)) return undefined;
+		if (isArtifactTool(invocation) && typeof result.kind === 'string' && typeof result.title === 'string' && (result.saved === true || typeof result.content === 'string')) {
+			if (result.saved === true) return localize('chat.tool.savedTitle', 'Saved “{0}”.', result.title);
+			return [localize('chat.tool.readTitle', 'Read “{0}”.', result.title), result.content].filter(Boolean).join('\n\n');
+		}
+		for (const key of ['message', 'summary', 'text', 'output']) {
+			if (typeof result[key] === 'string' && result[key].trim()) return result[key];
+		}
+		return JSON.stringify(result, null, 2);
+	} catch { return undefined; }
+}
 
 interface ToolTextSection {
 	readonly details: HTMLDetailsElement;
@@ -32,6 +72,8 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 	private readonly sections = new Map<'input' | 'stdout' | 'stderr' | 'result', ToolTextSection>();
 	private readonly pager = this._register(new MutableDisposable<ToolResultPager>());
 	private previewText = '';
+	private requestText: string | undefined;
+	private responseText: string | undefined;
 	private readonly changedHeight = this._register(new Emitter<void>());
 	public readonly onDidChangeHeight = this.changedHeight.event;
 
@@ -100,14 +142,37 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 			this.pager.clear();
 		}
 		const values = {
-			input: { label: localize('chat.tool.input', 'Input'), text: invocation.call.argumentsJson },
+			input: { label: invocation.groupLabel ? localize('chat.tool.request', 'Request') : localize('chat.tool.input', 'Input'), text: invocation.call.argumentsJson },
 			stdout: { label: localize('chat.tool.stdout', 'Standard output'), text: presentation?.stdout ?? invocation.output.filter(part => part.stream === 'stdout').map(part => part.text).join('\n') },
 			stderr: { label: localize('chat.tool.stderr', 'Standard error'), text: presentation?.stderr ?? invocation.output.filter(part => part.stream === 'stderr').map(part => part.text).join('\n') },
-			result: { label: result?.isError ? localize('chat.tool.error', 'Error') : localize('chat.tool.result', 'Result'), text: this.pager.value?.text ?? this.previewText },
+			result: { label: result?.isError ? localize('chat.tool.error', 'Error') : invocation.groupLabel ? localize('chat.tool.response', 'Response') : localize('chat.tool.result', 'Result'), text: this.pager.value?.text ?? this.previewText },
 		};
 		let changed = false;
 		for (const [key, section] of this.sections) {
 			const value = values[key];
+			if (invocation.groupLabel && section.details.hidden && value.text) section.details.open = true;
+			if (invocation.groupLabel && !invocation.streaming && (key === 'input' || key === 'result')) {
+				const input = key === 'input';
+				const text = !input && this.pager.value ? '' : value.text;
+				if ((input ? this.requestText : this.responseText) !== text) {
+					if (input) this.requestText = text;
+					else this.responseText = text;
+					const document = section.details.ownerDocument;
+					const readable = input ? requestFields(document, text, invocation) : !result?.isError && responseSummary(text, invocation);
+					const previous = section.content.closest<HTMLDetailsElement>('details.ash-chat-tool-raw');
+					if (previous) previous.replaceWith(section.content);
+					section.details.querySelector('.ash-chat-tool-fields, .ash-chat-tool-result')?.remove();
+					if (readable) {
+						const raw = h(document, 'details', { className: 'ash-chat-tool-raw' },
+							h(document, 'summary', {}, localize('chat.tool.raw', 'View original')));
+						raw.open = previous?.open ?? false;
+						raw.ontoggle = () => this.changedHeight.fire();
+						section.details.append(typeof readable === 'string' ? h(document, 'pre', { className: 'ash-chat-tool-result' }, readable) : readable, raw);
+						raw.append(section.content);
+					}
+					changed = true;
+				}
+			}
 			if (section.summary.textContent !== value.label) {
 				section.summary.textContent = value.label;
 				section.content.setAttribute('aria-label', value.label);

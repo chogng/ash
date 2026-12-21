@@ -14,7 +14,7 @@ export interface ArtifactCatalogOptions {
 
 export function selectArtifactCards(cards: readonly ArtifactCard[], options: ArtifactCatalogOptions, query: string): ArtifactCard[] {
 	const normalized = query.trim().toLocaleLowerCase();
-	return cards.filter(card => (!normalized || card.title.toLocaleLowerCase().includes(normalized))
+	return cards.filter(card => (!normalized || card.title.toLocaleLowerCase().includes(normalized) || card.folder?.toLocaleLowerCase().includes(normalized))
 		&& (options.owner === 'anyone' || card.owner === options.owner)
 		&& (options.kind === 'any' || card.kind === options.kind)).sort((a, b) => {
 			const byName = a.title.localeCompare(b.title);

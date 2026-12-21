@@ -85,7 +85,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		super(initial, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, modelPreferences, services);
 		this._register(autorun(reader => {
 			pluginViewSkills.read(reader);
-			this.notifyModelChoicesChanged();
+			this.notifyPresentationChanged();
 		}));
 		let previous: ReturnType<typeof view.chatSelection.get>;
 		this._register(autorun(reader => {
@@ -97,7 +97,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 				this.restoreThreadModel(reference.model, reference.effort);
 			}
 			previous = reference;
-			this.notifyModelChoicesChanged();
+			this.notifyPresentationChanged();
 			this.transferringInput = false;
 		}));
 	}

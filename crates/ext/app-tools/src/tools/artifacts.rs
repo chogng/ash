@@ -1,4 +1,6 @@
 //! Native Artifacts edit schemas and limits.
+use ash_app_server_protocol::protocol::app_tools::ArtifactInitialContent;
+use ash_app_server_protocol::protocol::app_tools::ArtifactKind;
 use core_api::CoreError;
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
@@ -24,7 +26,7 @@ pub(super) fn edit_parameters<T: JsonSchema>() -> Value {
         "revision": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$",
-            "description": "The exact revision returned by read_bound_artifact."
+            "description": "The latest revision returned by creation, a read or a saved edit."
         },
         "edits": edits
     }))
@@ -43,11 +45,43 @@ pub(super) fn validate<T: Serialize>(revision: &str, edits: &[T]) -> Result<(), 
             "expected 1 to 128 artifact edits".into(),
         ));
     }
+    validate_size(edits)
+}
+
+pub(super) fn validate_creation(
+    kind: ArtifactKind,
+    content: &ArtifactInitialContent,
+) -> Result<(), CoreError> {
+    use ArtifactInitialContent as Content;
+    use ArtifactKind as Kind;
+    let valid = match (kind, content) {
+        (_, Content::Blank {}) => true,
+        (Kind::Docs, Content::Document { text }) => !text.trim().is_empty(),
+        (Kind::Sheet | Kind::Data, Content::Table { rows }) => {
+            rows.first()
+                .is_some_and(|first| rows.iter().all(|row| row.len() == first.len()))
+                && rows.iter().flatten().any(|cell| !cell.trim().is_empty())
+        }
+        (
+            Kind::Slides | Kind::Design | Kind::Whiteboard | Kind::Motion,
+            Content::Canvas { edits },
+        ) => (1..=MAX_EDITS).contains(&edits.len()),
+        _ => false,
+    };
+    if !valid {
+        return Err(CoreError::InvalidInput(
+            "expected nonempty initial content matching the artifact kind".into(),
+        ));
+    }
+    validate_size(content)
+}
+
+fn validate_size(value: &(impl Serialize + ?Sized)) -> Result<(), CoreError> {
     let bytes =
-        serde_json::to_vec(edits).map_err(|error| CoreError::InvalidInput(error.to_string()))?;
+        serde_json::to_vec(value).map_err(|error| CoreError::InvalidInput(error.to_string()))?;
     if bytes.len() > MAX_EDIT_BYTES {
         return Err(CoreError::InvalidInput(
-            "artifact edit batch exceeds 512 KiB".into(),
+            "artifact content exceeds 512 KiB".into(),
         ));
     }
     Ok(())

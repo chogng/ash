@@ -205,8 +205,6 @@
     "symphony.projectActions": "项目操作",
     "symphony.moreProjectActions": "更多项目操作",
     "symphony.pinnedProjects": "置顶",
-    "symphony.pinProject": "置顶",
-    "symphony.unpinProject": "取消置顶",
     "symphony.editProjectTitle": "编辑项目",
     "symphony.saveProject": "保存更改",
     "symphony.archiveProjectDetail": "可在设置的「已归档」中恢复此项目。运行中的任务会继续执行。",

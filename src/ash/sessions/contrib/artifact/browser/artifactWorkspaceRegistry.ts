@@ -70,7 +70,13 @@ export interface ArtifactCard {
 	readonly modifiedAt?: number;
 	readonly workspaceKey?: string;
 	readonly artifactResource?: string;
+	/** A canvas editor uses a different URI from its preview manifest. */
+	readonly editorResource?: URI;
+	readonly rename?: (title: string) => Promise<void>;
+	readonly duplicate?: (title: string) => Promise<void>;
+	readonly delete?: () => Promise<void>;
 	readonly showDetailWithDate?: boolean;
+	readonly folder?: string;
 	readonly contextActions?: readonly { readonly id: string; readonly label: string; readonly icon: Icon; readonly args: readonly unknown[]; }[];
 	readonly command: { readonly id: string; readonly args: readonly unknown[]; };
 }

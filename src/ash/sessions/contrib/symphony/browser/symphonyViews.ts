@@ -4,7 +4,6 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
-import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
@@ -54,17 +53,11 @@ import { SymphonyDisplayMenu } from './symphonyDisplayMenu.js';
 import { issueActions, issueTarget, type IssueAction } from './symphonyIssueActions.js';
 import { allIssues, inScope, layoutIssues, sourceLabel, type SymphonyIssueView, workflowLabel } from './symphonyIssueLayout.js';
 import { SymphonyDialogs } from './symphonyDialogs.js';
-import { createSymphonyProjectMenu, issueCountLabels, SymphonyProjectList } from './symphonyProjectList.js';
+import { CreateProjectActionViewItem } from '../../projects/browser/views/projectCatalog.js';
+import { issueCountLabels, SymphonyProjectList } from './symphonyProjectList.js';
 import { InSymphonyContext, SymphonyCanCreateProjectContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
 import { ISymphonyService, issueColumn, projectIssueCounts, projectIssues, publishableIssues, pullSources, sortedProjects, sourceName, type SymphonyProject } from './symphonyService.js';
 import './symphony.css';
-
-class CreateProjectActionViewItem extends ButtonActionViewItem {
-	override render(container: HTMLElement): void {
-		super.render(container);
-		this.button.element.setAttribute('aria-haspopup', 'dialog');
-	}
-}
 
 function projectActionViewItemProvider(menus: IContextMenuService): ActionViewItemProvider {
 	const provider = textMenuProvider(menus);
@@ -101,7 +94,7 @@ export class SymphonyProjectsView extends ViewPane {
 		context.createKey('sessionsSymphonyFocused', true);
 		const canCreate = SymphonyCanCreateProjectContext.bindTo(context);
 		const sortOrder = SymphonyProjectSortContext.bindTo(context);
-		const showProjectMenu = createSymphonyProjectMenu(context, contextMenus, symphony);
+		const menuPinned = SymphonyProjectPinnedContext.bindTo(context);
 		const document = container.ownerDocument;
 		const label = localize('symphony.projects', 'Projects');
 		const navigation = h(document, 'nav', { className: 'ash-sessions-sidebar-links ash-symphony-project-navigation', attributes: { 'aria-label': label } });
@@ -211,8 +204,15 @@ export class SymphonyProjectsView extends ViewPane {
 			browserEvent.stopPropagation();
 			const row = document.getElementById(tree.element.getAttribute('aria-activedescendant') ?? '');
 			const target = row ? { element: row } : undefined;
-			if (project) showProjectMenu(project, anchor, target);
-			else contextMenus.showContextMenu({
+			if (project) {
+				menuPinned.set(symphony.sidebarPreferences.get().pinned.includes(project.id));
+				contextMenus.showContextMenu({
+					menuId: Menus.SymphonyProjectContext, contextKeyService: context, menuActionOptions: { arg: project.id },
+					getAnchor: () => anchor, menuTarget: target, autoSelectFirstItem: !('x' in anchor), iconPlacement: 'none',
+				});
+				return;
+			}
+			contextMenus.showContextMenu({
 				menuId: Menus.SymphonyProjectsToolbar, contextKeyService: context,
 				getAnchor: () => anchor, menuTarget: target, autoSelectFirstItem: true, menuWidth: 'content',
 			});

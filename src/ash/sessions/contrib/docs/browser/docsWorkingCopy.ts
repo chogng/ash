@@ -112,6 +112,8 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 	get isDirty(): boolean { return this.model.getAlternativeVersionId() !== this.baseline; }
 	get hasExternalChange(): boolean { return this.changed; }
 	get isReadonly(): boolean { return this.fileReadonly || this.input.protectedDocument; }
+	// A clean managed draft can be reopened by its creating turn without changing the saved revision.
+	get savedRevision(): string { return this.revision; }
 	get editVersion(): string { return this.generation + '/' + this.model.getVersionId(); }
 
 	private updateDirty(): void {

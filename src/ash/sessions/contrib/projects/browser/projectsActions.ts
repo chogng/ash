@@ -58,11 +58,30 @@ export async function readCatalogProjectEdit(
 	return { catalogId, title, appearance: appearance! };
 }
 
+export interface ProjectCatalogTarget {
+	search(): void;
+	sort(order: ProjectSortOrder): void;
+	create(): void | Promise<void>;
+}
+
+export const ProjectCatalogCommands = {
+	search: 'projects.search',
+	create: 'projects.catalog.create',
+} as const;
+for (const key of ['search', 'create'] as const) {
+	CommandsRegistry.register(ProjectCatalogCommands[key], (_accessor, target) => {
+		const run = (target as ProjectCatalogTarget | undefined)?.[key];
+		if (typeof run === 'function') return run();
+	});
+}
+
+export const ProjectCatalogCanCreateContext = new RawContextKey<boolean>('projects.catalog.canCreate', true);
 export const ProjectSortContext = new RawContextKey<ProjectSortOrder>('projects.sortOrder', 'updated');
 export const projectSortOrders = ['updated', 'created', 'name'] as const;
 CommandsRegistry.registerMany(projectSortOrders.map(order => ({
 	id: `projects.sort.${order}`,
-	handler: (_accessor, sort) => {
+	handler: (_accessor, target) => {
+		const sort = (target as ProjectCatalogTarget | undefined)?.sort;
 		if (typeof sort === 'function') return sort(order);
 	},
 })));

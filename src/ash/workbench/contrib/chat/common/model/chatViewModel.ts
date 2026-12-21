@@ -1,3 +1,4 @@
+import type { Icon } from '../../../../../base/common/icon.js';
 import type { ChatMarkdownRichContent } from './chatMarkdownRichContent.js';
 import type { FileSearchDirectory } from '../../../../../platform/search/common/fileSearch.js';
 import type { IChatToolInvocation } from '../chatService/chatService.js';
@@ -45,6 +46,11 @@ interface ChatTurnErrorListItemOptions {
 }
 
 /** One render-ready committed or transient Thread item. */
+export interface IChatToolGroup {
+	readonly calls: readonly (IChatToolInvocation & { readonly attachmentSource?: IChatListItem['attachmentSource']; })[];
+	readonly card?: { readonly title: string; readonly detail: string; readonly icon: Icon; readonly command: string; readonly args: readonly string[]; };
+}
+
 export interface IChatListItem {
 	/** Execution directory of this reply, independent of the currently selected workspace. */
 	readonly fileReferenceDirectory?: FileSearchDirectory;
@@ -67,7 +73,7 @@ export interface IChatListItem {
 	readonly canRunAnotherVersion?: boolean;
 	readonly canCompareResults?: boolean;
 	readonly id: string;
-	readonly type: ThreadItem['type'] | 'turnError' | 'advisor' | 'hook' | 'skillLoad' | 'workspaceChange' | 'voiceTranscript' | 'queuedMessage' | 'historyRedo' | 'inlineFollowUp' | 'resourceStop';
+	readonly type: ThreadItem['type'] | 'turnError' | 'turnInterrupted' | 'advisor' | 'hook' | 'skillLoad' | 'workspaceChange' | 'voiceTranscript' | 'queuedMessage' | 'historyRedo' | 'inlineFollowUp' | 'resourceStop';
 	readonly memoryAction?: { readonly label: string; readonly enabled: boolean; readonly run: () => Promise<void>; };
 	readonly inlineFollowUp?: { readonly sessionId: string; readonly threadId: string; readonly parentThreadId: string; readonly sourceTurnId: string; readonly readOnly: boolean; };
 	readonly content?: readonly ChatContentPart[];
@@ -77,6 +83,7 @@ export interface IChatListItem {
 	readonly attachmentSource?: { readonly sessionId: string; readonly threadId: string; readonly itemId: string; readonly kind: 'item' | 'toolResult'; };
 	readonly hookPart?: IChatHookPart;
 	readonly toolInvocation?: IChatToolInvocation;
+	readonly toolGroup?: IChatToolGroup;
 	readonly text: string;
 	/** Unix milliseconds supplied by the owner of a sent message. */
 	readonly timestamp?: number;
@@ -174,7 +181,7 @@ export function chatTranscriptListItems(
 	entries: readonly ThreadTranscriptEntry[],
 	latestTurnId?: string,
 	turns: readonly Turn[] = [],
-	source?: { readonly sessionId: string; readonly threadId: string; readonly commandTerminals?: boolean; readonly directoryForTurn?: (turn: Turn) => FileSearchDirectory | undefined; },
+	source?: { readonly sessionId: string; readonly threadId: string; readonly commandTerminals?: boolean; readonly isAshChat?: boolean; readonly directoryForTurn?: (turn: Turn) => FileSearchDirectory | undefined; },
 	forkHistory?: { readonly archived: boolean; readonly hasOlderTurns?: boolean; },
 	changeSets: readonly TurnChangeSetSummary[] = [],
 ): readonly IChatListItem[] {
@@ -242,7 +249,7 @@ export function chatTranscriptListItems(
 	}));
 	const calls = new Map(entries.flatMap(entry => entry.type === 'item' && entry.item.type === 'toolCall' && entry.item.name === 'advisor' ? [[key(entry.turnId, entry.item.toolCallId), entry] as const] : []));
 	const results = new Set(entries.flatMap(entry => entry.type === 'item' && entry.item.type === 'toolResult' ? [key(entry.turnId, entry.item.toolCallId)] : []));
-	return entries.flatMap<IChatListItem>(entry => {
+	const items = entries.flatMap<IChatListItem>(entry => {
 		if (entry.type === 'toolOutput') {
 			const call = toolCalls.get(key(entry.turnId, entry.toolCallId));
 			if (call?.item.type === 'toolCall' && call.item.name !== 'advisor') return [];
@@ -255,6 +262,7 @@ export function chatTranscriptListItems(
 			const pending = pendingInteractions.get(entry.turnId);
 			return [{
 				id: entry.entryId, type: 'toolCall' as const,
+				fileReferenceDirectory: source?.isAshChat ? responseDirectories?.get(entry.turnId) : undefined,
 				text: [call.name, call.argumentsJson, ...output.map(value => `${value.stream}: ${value.text}`), result?.text].filter(Boolean).join('\n\n'),
 				transient: !result && !stoppedTurns.has(entry.turnId), isError: result?.isError,
 				toolInvocation: {
@@ -335,6 +343,26 @@ export function chatTranscriptListItems(
 		return source && entry.type === 'item' && item.content?.some(part => part.type !== 'text')
 			? [{ ...item, attachmentSource: { sessionId: source.sessionId, threadId: source.threadId, itemId: entry.item.itemId, kind: entry.item.type === 'toolResult' ? 'toolResult' as const : 'item' as const } }] : [item];
 	});
+	if (!source?.isAshChat || !turns.some(turn => turn.status === 'interrupted')) return items;
+	// A stopped turn can end in a successful tool call, with neither a reply nor an error entry.
+	const interrupted = new Map(turns.filter(turn => turn.status === 'interrupted' && !turn.error).map(turn => [turn.turnId, turn]));
+	const visible = new Set(items.map(item => item.id));
+	const last = new Map<string, string>();
+	for (const entry of entries) {
+		if (entry.type === 'turnError') interrupted.delete(entry.turnId);
+		if (entry.turnId && visible.has(entry.entryId)) last.set(entry.turnId, entry.entryId);
+	}
+	const after = new Map<string, IChatListItem>();
+	for (const [turnId, turn] of interrupted) {
+		const id = last.get(turnId);
+		if (id) after.set(id, {
+			id: 'interrupted:' + turnId, type: 'turnInterrupted', transient: false,
+			text: localize('chat.tool.interrupted', 'Response interrupted.'),
+			action: canRecoverLatest && turnId === latestTurnId && (turn.kind === 'coding' || turn.kind === 'review')
+				? { type: 'retry', label: localize('chat.turnError.retry', 'Try again'), turnId } : undefined,
+		});
+	}
+	return items.flatMap(item => after.has(item.id) ? [item, after.get(item.id)!] : [item]);
 }
 
 /** Maps one backend-assembled transcript entry to Chat presentation. */

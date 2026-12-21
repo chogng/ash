@@ -4,6 +4,7 @@ import { test } from 'mocha';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { observableValue, autorun } from '../../../base/common/observable.js';
 import { URI } from '../../../base/common/uri.js';
+import { buildArtifactLink, parseArtifactKey, parseArtifactLink } from '../../../platform/artifactIntegrations/common/artifactLink.js';
 import { InMemoryFileSystemProvider } from '../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { createTestFileService } from '../../../workbench/test/common/testEditorServices.js';
 import { ArtifactCatalog } from '../../contrib/artifact/browser/artifactCatalog.js';
@@ -15,14 +16,27 @@ import { setNlsMessages, resetNlsResolver } from '../../../nls.js';
 const options: ArtifactCatalogOptions = { sort: 'modified', descending: true, owner: 'anyone', kind: 'any' };
 const card = (title: string, fields: Partial<ArtifactCard> = {}): ArtifactCard => ({ title, kind: 'docs', detail: 'Docs', owner: 'you', command: { id: 'open', args: [] }, ...fields });
 
+test('Artifact links accept draft and published document IDs but never document paths', () => {
+	for (const id of ['78a69096-9427-4e7d-b968-bcf3a3cec3ff', 'a'.repeat(64)]) {
+		const identity = { type: 'docs' as const, id };
+		const link = buildArtifactLink(identity, { id: 'work', folders: [] });
+		assert.deepEqual(parseArtifactLink(URI.parse(link.toString())), { identity, workspace: { id: 'work' } });
+	}
+	assert.equal(parseArtifactKey('table:' + 'a'.repeat(64)), undefined);
+	for (const value of ['file:///notes.docx', '../notes.docx', 'notes.docx', 'a'.repeat(63)]) {
+		assert.equal(parseArtifactLink(URI.parse('ash://artifact/open/docs/' + value + '?workspace=work')), undefined);
+	}
+});
+
 test('Artifact sorting uses real dates, places missing dates last in both directions and combines filters', () => {
-	const cards = [card('Beta', { modifiedAt: 200, createdAt: 10 }), card('Alpha', { modifiedAt: 100, createdAt: 20, owner: 'others' }), card('Unknown'), card('Deck', { kind: 'slides', createdAt: 300 })];
+	const cards = [card('Beta', { modifiedAt: 200, createdAt: 10, folder: 'Launch' }), card('Alpha', { modifiedAt: 100, createdAt: 20, owner: 'others' }), card('Unknown'), card('Deck', { kind: 'slides', createdAt: 300 })];
 	const names = (overrides: Partial<ArtifactCatalogOptions>, query = '') => selectArtifactCards(cards, { ...options, ...overrides }, query).map(card => card.title);
 	assert.deepEqual(names({}), ['Deck', 'Beta', 'Alpha', 'Unknown']);
 	assert.deepEqual(names({ descending: false }), ['Alpha', 'Beta', 'Deck', 'Unknown']);
 	assert.deepEqual(names({ sort: 'created' }), ['Deck', 'Alpha', 'Beta', 'Unknown']);
 	assert.deepEqual(names({ sort: 'name', descending: false }), ['Alpha', 'Beta', 'Deck', 'Unknown']);
 	assert.deepEqual(names({ owner: 'others', kind: 'docs' }, 'ALP'), ['Alpha']);
+	assert.deepEqual(names({}, 'laUnch'), ['Beta']);
 	assert.deepEqual(names({ owner: 'others', kind: 'slides' }), []);
 	assert.deepEqual(cards.map(card => card.title), ['Beta', 'Alpha', 'Unknown', 'Deck']);
 });

@@ -156,7 +156,9 @@ suite('appTools browser component', () => {
 		await expect(page.getByRole('heading', { name: '<Review>', exact: true }).getByRole('button')).toHaveAttribute('aria-expanded', 'true');
 		await page.evaluate(sectionId => window.ashAppToolsIntegration.call({ type: 'moveSession', sessionId: 'session-2', sectionId }), group.sectionId);
 		const rows = page.locator('.ash-sessions-list-item');
-		await expect(rows).toHaveText(['Task 2', 'Task 1']);
+		// In Code, a group member also retains its shortcut in Recents.
+		const groupedRows = ['Task 2', 'Task 1', 'Task 2'];
+		await expect(rows).toHaveText(groupedRows);
 		await rows.first().focus();
 		await page.evaluate(sectionId => window.ashAppToolsIntegration.call({ type: 'renameSection', sectionId, name: 'Ship' }), group.sectionId);
 		await expect(rows.first()).toBeFocused();
@@ -171,6 +173,7 @@ suite('appTools browser component', () => {
 				id: 'recent', children: [
 					{ id: `group:${group.sectionId}`, label: 'Ship', children: [{ sessionId: 'session-2', threadId: 'thread-2' }] },
 					{ sessionId: 'session-1', threadId: 'thread-1' },
+					{ sessionId: 'session-2', threadId: 'thread-2' },
 				]
 			}],
 		});
@@ -178,10 +181,10 @@ suite('appTools browser component', () => {
 			try { await window.ashAppToolsIntegration.call({ type: 'reorderSection', sectionId, sessionIds: [] }); return 'accepted'; }
 			catch (error) { return String(error); }
 		}, group.sectionId)).toContain('exactly once');
-		await expect(rows).toHaveText(['Task 2', 'Task 1']);
+		await expect(rows).toHaveText(groupedRows);
 		await page.reload();
 		await expect(page.getByRole('heading', { name: 'Ship', exact: true })).toBeVisible();
-		await expect(rows).toHaveText(['Task 2', 'Task 1']);
+		await expect(rows).toHaveText(groupedRows);
 		await page.evaluate(() => window.ashAppToolsIntegration.call({ type: 'navigate', sessionId: 'session-1', threadId: 'thread-1' }));
 		expect(await page.evaluate(() => window.ashAppToolsIntegration.opened)).toEqual([{ sessionId: 'session-1', threadId: 'thread-1' }]);
 		await page.evaluate(sectionId => window.ashAppToolsIntegration.call({ type: 'deleteSection', sectionId }), group.sectionId);

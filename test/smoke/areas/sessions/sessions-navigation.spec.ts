@@ -399,7 +399,7 @@ test('Artifacts creation cards show Chinese keyboard help and the selected Chat 
 	await expect(cards.locator('.ash-new-artifact-button')).toHaveText(['文档', '幻灯片', '设计', '电子表格', '白板', '数据', '动效']);
 	const motion = cards.getByRole('button', { name: '动效', exact: true });
 	await motion.press('Alt+F1');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/发送首条消息后创建并打开作品/u);
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/首次保存作品内容后打开编辑器/u);
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/返回创建它的聊天/u);
 	await page.keyboard.press('Escape');
 	await expect(motion).toBeFocused();
@@ -659,7 +659,7 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 	await expect(home.locator('.ash-artifacts-card')).toHaveCount(0);
 	await expect(home.getByText('No artifacts match these filters.')).toBeVisible();
 	await home.getByRole('searchbox').fill('');
-	await home.getByRole('button', { name: 'Layout grid', exact: true }).click();
+	await home.getByRole('button', { name: 'List view', exact: true }).click();
 	await expect(home.locator('.ash-artifacts-results')).toHaveClass(/list-view/);
 	await home.locator('.ash-artifacts-card').click();
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(1);

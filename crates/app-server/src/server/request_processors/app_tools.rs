@@ -389,6 +389,15 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     .automation_stop(AutomationStopParams { run_id }, automation_access().scope)
                     .map_err(rpc_error);
             }
+            AppToolOperation::CreateArtifact {
+                kind,
+                title,
+                content,
+            } => AppHostOperation::CreateArtifact {
+                kind,
+                title,
+                content,
+            },
             AppToolOperation::ReadBoundArtifact {} => AppHostOperation::ReadBoundArtifact {},
             AppToolOperation::EditBoundDocument { revision, edits } => {
                 AppHostOperation::EditBoundDocument { revision, edits }

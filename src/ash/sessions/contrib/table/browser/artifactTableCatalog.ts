@@ -28,6 +28,9 @@ export function registerArtifactTableCatalog(kind: ArtifactTableKind): void {
 				return {
 					kind, title: draft.title.read(reader) ?? getTableTitle(kind), detail: getArtifactTitle(kind), owner: 'you' as const, resource, createdAt: draft.createdAt,
 					workspaceKey: `table:${draft.id}`,
+					rename: (title: string) => tables.rename(draft, title),
+					duplicate: async (title: string) => { await tables.create(kind, draft.rows.map(row => [...row]), title); },
+					delete: () => tables.delete(draft),
 					previewVersion: draft.version,
 					createPreview: (owner: Document) => {
 						const table = h(owner, 'span', { className: 'ash-artifacts-table' });

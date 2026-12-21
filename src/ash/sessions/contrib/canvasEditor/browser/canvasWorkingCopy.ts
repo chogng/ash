@@ -29,6 +29,7 @@ import { CanvasModel } from '../common/model/canvasModel.js';
 import { emptyCanvasResources, getCanvasResourceCatalog, getCanvasLibraryShapes, type CanvasLibrary } from '../common/model/canvasResources.js';
 import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
+import { updateCreatedArtifactTitle } from '../../../common/artifactSessionBinding.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 
@@ -37,6 +38,7 @@ interface CanvasInput {
 	readonly id: string;
 	readonly resource: URI;
 	readonly shapes?: readonly CanvasShape[];
+	readonly title?: string;
 }
 
 /** Each workspace owns its file identity and saved revision independently of the active canvas. */
@@ -123,7 +125,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		this.mode = typeof input === 'string' ? input : canvasModes[input.kind];
 		this.model = this._register(new CanvasModel(this.mode, measureCanvasText));
 		if (this.artifact?.shapes) {
-			this.model.replace(documentFromShapes(this.artifact.shapes, { ...this.model.value, documentId: this.artifact.id }));
+			this.model.replace(documentFromShapes(this.artifact.shapes, { ...this.model.value, documentId: this.artifact.id, title: this.artifact.title }));
 		}
 		this.resource = URI.from({
 			scheme: 'ash-artifacts',
@@ -160,14 +162,26 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public get isBusy(): boolean { return this.restoring || this.restoreFailed || (this.isFileOperationRunning && !this.autoSaveRunning); }
 	public get isDirty(): boolean { return serializeCanvasDocument(this.model.value) !== this.savedContent; }
 
+	/** Copy the current composition, including embedded media, without adopting the source's identity or history. */
+	public async copyFrom(source: CanvasWorkingCopy): Promise<void> {
+		const { documentId, artifactId, title, createdAt } = this.model.value;
+		const snapshot = source.model.value;
+		for (const asset of snapshot.assets) {
+			for (const version of asset.versions) this.media.set(version.sha256, source.readMedia(version));
+		}
+		this.model.replace(documentFromShapes(snapshot.shapes, { ...snapshot, documentId, artifactId, title, createdAt }, snapshot.assets));
+		if (!await this.flushAutoSave()) throw new Error(this.saveStatus);
+	}
+
 	public async rename(title: string): Promise<void> {
 		await this.ready;
 		if (this.isDisposed || this.isBusy) throw new Error(this.saveStatus);
 		this.model.setTitle(title);
 		if (this.automaticallySaves && !await this.flushAutoSave()) throw new Error(this.saveStatus);
+		if (this.artifact) updateCreatedArtifactTitle(this.storage, this.resource, this.name);
 	}
 
-	public async deleteManagedArtifact(): Promise<void> {
+	public async deleteManagedArtifact(retire: () => void): Promise<void> {
 		if (!this.artifact) throw new Error('Only managed artifacts can be deleted here.');
 		await this.ready;
 		this.autoSaveTimer.clear();
@@ -176,8 +190,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		this.isFileOperationRunning = true;
 		try {
 			await this.files.delete(this.artifact.resource, 'ignore', 'recursive');
-			// Retire the working copy before releasing the write lock so it cannot recreate the package.
-			this.dispose();
+			// Unpublish and dispose the copy while writes are locked, before history cleanup yields.
+			retire();
 			try { await new ArtifactVersionHistory(this.files, this.draftHome, this.resource).remove(); }
 			catch (error) {
 				await this.dialogs.error(localize({ bundle: 'ash.sessions', key: 'sessions.artifacts.versions.cleanup' }, 'The artifact was deleted, but its version history could not be removed.'), String(error));

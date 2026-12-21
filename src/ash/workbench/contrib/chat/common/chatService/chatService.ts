@@ -64,6 +64,7 @@ export function reviveChatTreeData(json: string): IChatTreeData | undefined {
  * may answer an approval; this snapshot carries its kind for presentation, not reply authority.
  */
 export interface IChatToolInvocation {
+	readonly groupLabel?: { readonly action: string; readonly target?: string; };
 	readonly commandTerminalSource?: { readonly sessionId: string; readonly threadId: string; };
 	readonly streaming?: boolean;
 	readonly call: Extract<ThreadItem, { readonly type: 'toolCall'; }>;

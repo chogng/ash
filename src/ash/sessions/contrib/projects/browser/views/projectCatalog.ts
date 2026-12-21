@@ -1,26 +1,48 @@
 import { ToolbarSearchActionViewItem } from '../../../../browser/ui/toolbarSearchActionViewItem.js';
 import { SessionsSearchBox } from '../../../../browser/ui/sessionsSearchBox.js';
 import { createCatalogPage } from '../../../../browser/ui/catalogPage.js';
+import { textMenuProvider } from '../../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
-import { DropdownMenu } from '../../../../../base/browser/ui/dropdown/dropdown.js';
-import { Button } from '../../../../../base/browser/ui/button/button.js';
+import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import { getNLSLanguage, localize } from '../../../../../nls.js';
-import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import type { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { Icon } from '../../../../../base/common/icon.js';
-import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import type { IMenuService } from '../../../../../platform/actions/common/actions.js';
+import { SubmenuEntryActionViewItem } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../platform/actions/browser/toolbar.js';
+import { SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
+import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import type { IContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { Menus } from '../../../../browser/menus.js';
-import { ProjectSortContext } from '../projectsActions.js';
+import { bindProjectMenuContext, ProjectCatalogCanCreateContext, ProjectCatalogCommands, type ProjectCatalogTarget, ProjectSortContext, type SidebarProjectMenuTarget } from '../projectsActions.js';
 import type { ProjectSortOrder } from '../projectsViewService.js';
 import '../media/projectsList.css';
 
 const restoreButtonSelector = 'button[data-project-control^="restore:"]:not(:disabled)';
+
+export interface ProjectCardOptions {
+	readonly key: string;
+	readonly title: string;
+	readonly timestamp?: number;
+	readonly icon: Icon;
+	readonly color?: string;
+	readonly details?: readonly string[];
+	readonly pinned: boolean;
+	readonly busy?: boolean;
+	open(): void;
+	togglePinned(): void | Promise<void>;
+	actions(restore: () => boolean): Omit<SidebarProjectMenuTarget['actions'], 'pin' | 'unpin'>;
+}
+
+export class CreateProjectActionViewItem extends ButtonActionViewItem {
+	override render(container: HTMLElement): void {
+		super.render(container);
+		this.button.element.setAttribute('aria-haspopup', 'dialog');
+	}
+}
 
 /** Shared layout and keyboard navigation for project catalogs. Each page owns its data and actions. */
 export class ProjectCatalog extends Disposable {
@@ -29,17 +51,22 @@ export class ProjectCatalog extends Disposable {
 	protected readonly body: HTMLElement;
 	protected readonly feedback: HTMLElement;
 	protected readonly toolbar: HTMLElement;
-	protected readonly empty: HTMLElement;
-	protected readonly create: Button;
+	private readonly empty: HTMLElement;
+	private readonly cardDetails = new Map<string, { open: HTMLElement; metadata: HTMLElement; labels: HTMLElement[]; }>();
+	protected readonly canCreate: IContextKey<boolean>;
+	protected readonly context: IContextKeyService;
+	protected readonly sortOrder: IContextKey<ProjectSortOrder>;
+	protected createItem!: CreateProjectActionViewItem;
 	protected readonly query = observableValue(this, '');
 	private readonly date = new Intl.DateTimeFormat(getNLSLanguage(), { month: 'short', day: 'numeric' });
 
-	constructor(parent: HTMLElement, menus: IContextMenuService, menuService: IMenuService, context: IContextKeyService, actions: {
-		emptyDescription: string;
-		create(): void;
-		sortOrder(): ProjectSortOrder;
-		sort(order: ProjectSortOrder): void;
-	}) {
+	constructor(
+		parent: HTMLElement,
+		private readonly instantiation: IInstantiationService,
+		private readonly menus: IContextMenuService,
+		context: IContextKeyService,
+		actions: Pick<ProjectCatalogTarget, 'create' | 'sort'> & { emptyDescription: string; },
+	) {
 		super();
 		const document = parent.ownerDocument;
 		const title = localize('projects.title', 'Projects');
@@ -47,24 +74,44 @@ export class ProjectCatalog extends Disposable {
 		this.body = h(document, 'div', { className: 'ash-projects-view-list', properties: { tabIndex: -1 } });
 		const feedback = this.feedback = h(document, 'div', { className: 'ash-projects-list-feedback' });
 		this.body.append(feedback);
-		const toolbar = this.toolbar = h(document, 'div', {
-			className: 'ash-projects-list-actions', attributes: {
-				role: 'toolbar', 'aria-label': localize('projects.toolbar', 'Project actions'),
-			}
-		});
-		const searchLabel = localize('projects.search', 'Search projects');
-		const searchSlot = h(document, 'div');
-		toolbar.append(searchSlot);
-		const field = this._register(new SessionsSearchBox(searchSlot, searchLabel, { variant: 'expandable' }));
-		const search = this._register(new ToolbarSearchActionViewItem({
-			id: 'projects.search', label: searchLabel, tooltip: searchLabel, enabled: true, icon: Lxicon.search,
-			run: () => {
-				search.setExpanded(true);
-				search.focus();
+		const page = createCatalogPage(root, title, 'fixed');
+		this._register(page.scroll);
+		this.toolbar = page.toolbar;
+		parent.append(root);
+		this.context = this._register(context.createScoped(root));
+		this.canCreate = ProjectCatalogCanCreateContext.bindTo(this.context);
+		this.sortOrder = ProjectSortContext.bindTo(this.context);
+		const field = this._register(new SessionsSearchBox(page.toolbar, localize('projects.search', 'Search projects'), { variant: 'expandable' }));
+		let search: ToolbarSearchActionViewItem;
+		const target: ProjectCatalogTarget = {
+			search: () => { search.setExpanded(true); search.focus(); },
+			sort: actions.sort,
+			create: actions.create,
+		};
+		const toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, page.toolbar, Menus.ProjectCatalogToolbar, {
+			ariaLabel: localize('projects.toolbar', 'Project actions'),
+			contextKeyService: this.context,
+			tabNavigation: 'each-action',
+			menuOptions: { arg: target },
+			actionViewItemProvider: (action, options) => {
+				if (action.id === ProjectCatalogCommands.search) {
+					return search = new ToolbarSearchActionViewItem(action, { ...options, iconOnly: true }, field, localize('customize.closeSearch', 'Close search'));
+				}
+				if (action instanceof SubmenuItemAction && action.item.submenu === Menus.ProjectSort) {
+					return new SubmenuEntryActionViewItem(action, {
+						showContextMenu: delegate => menus.showContextMenu({
+							...delegate, autoSelectFirstItem: true, menuTarget: { element: toolbar.element },
+							getCheckedActionsRepresentation: () => 'radio',
+						}),
+					}, { ...options, iconOnly: true });
+				}
+				if (action.id === ProjectCatalogCommands.create) {
+					return this.createItem = new CreateProjectActionViewItem(action, { ...options, buttonPresentation: 'primary' });
+				}
+				return undefined;
 			},
-		}, { buttonStyles: defaultButtonStyles, buttonPresentation: 'quiet', iconOnly: true }, field, localize('customize.closeSearch', 'Close search')));
-		search.render(searchSlot);
-		search.setTabbable(true);
+		} satisfies IMenuWorkbenchToolBarOptions));
+		toolbar.element.classList.add('ash-projects-list-actions');
 		this._register(field.onDidChange(value => this.query.set(value.trim().toLocaleLowerCase(), undefined)));
 		this._register(field.onKeyDown(event => {
 			if (event.key !== 'Enter' || event.isComposing) return;
@@ -72,37 +119,8 @@ export class ProjectCatalog extends Disposable {
 			event.stopPropagation();
 			this.focus();
 		}));
-		const sort = this._register(new Button(toolbar, {
-			...defaultButtonStyles, presentation: 'quiet', label: localize('projects.sort', 'Sort projects'), iconOnly: true, icon: Lxicon.sort,
-		}));
-		this._register(new DropdownMenu(sort.element, () => {
-			using sortContext = context.createScoped(sort.element);
-			ProjectSortContext.bindTo(sortContext).set(actions.sortOrder());
-			return getFlatContextMenuActions(menuService.getMenuActions(Menus.ProjectSort, { arg: actions.sort }, sortContext));
-		}, {
-			showContextMenu: delegate => menus.showContextMenu({
-				...delegate, autoSelectFirstItem: true, menuTarget: { element: toolbar },
-				getCheckedActionsRepresentation: () => 'radio',
-			}),
-		}));
-		this.create = this._register(new Button(toolbar, {
-			...defaultButtonStyles, presentation: 'primary', label: localize('projects.newProject', 'New project'),
-			onClick: actions.create,
-		}));
-		this.create.element.setAttribute('aria-haspopup', 'dialog');
-		this._register(addDisposableListener(toolbar, 'keydown', event => {
-			if (event.target === field.inputElement || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-			const controls = [search, sort, this.create];
-			const index = searchSlot.contains(document.activeElement) ? 0 : document.activeElement === sort.element ? 1 : 2;
-			event.preventDefault();
-			controls[(index + (event.key === 'ArrowLeft' ? 2 : 1)) % 3].focus();
-		}));
-		const page = createCatalogPage(root, title, 'fixed');
-		this._register(page.scroll);
-		page.toolbar.append(toolbar);
 		this.empty = this.createEmptyState(document, actions.emptyDescription);
 		page.column.append(this.body, this.empty);
-		parent.append(root);
 		this._register(addDisposableListener(feedback, 'keydown', event => this.navigateProjects(event)));
 	}
 
@@ -116,18 +134,47 @@ export class ProjectCatalog extends Disposable {
 		);
 	}
 
-	protected renderCards<T>(matches: readonly T[], render: (project: T) => HTMLElement): void {
+	protected renderContent(empty: boolean, render: () => void): void {
+		const focused = this.focusedRow();
+		this.content.clear();
+		this.cardDetails.clear();
+		this.feedback.replaceChildren();
+		this.empty.hidden = !empty;
+		this.body.hidden = empty;
+		if (!empty) render();
+		if (focused && !this.restoreRowFocus(focused)) this.focus();
+	}
+
+	protected renderCards<T>(matches: readonly T[], describe: (project: T) => ProjectCardOptions): void {
 		const document = this.feedback.ownerDocument;
 		if (!matches.length) {
 			this.feedback.append(h(document, 'p', { attributes: { role: 'status' } }, localize('projects.noMatches', 'No matching projects.')));
 			return;
 		}
 		const grid = h(document, 'ul', { className: 'ash-projects-grid' });
-		for (const match of matches) grid.append(render(match));
+		for (const match of matches) grid.append(this.createCard(describe(match)));
 		this.feedback.append(grid);
 	}
 
-	protected bindCardMenu(open: HTMLElement, show: (keyboard: boolean) => void): void {
+	/** Keep focused cards and their menus mounted when only their status labels change. */
+	protected updateCardDetails(key: string, values: readonly string[]): void {
+		const details = this.cardDetails.get(key);
+		if (!details) return;
+		const { open, metadata, labels } = details;
+		if (values.length === labels.length && values.every((value, index) => labels[index].textContent === value)) return;
+		for (const label of labels.splice(values.length)) label.remove();
+		values.forEach((value, index) => {
+			if (!labels[index]) {
+				const label = h(metadata.ownerDocument, 'span');
+				metadata.append(label);
+				labels.push(label);
+			}
+			labels[index].textContent = value;
+		});
+		open.setAttribute('aria-description', values.join(' · '));
+	}
+
+	private bindCardMenu(open: HTMLElement, show: (keyboard: boolean) => void): void {
 		this.content.add(addDisposableListener(open, 'contextmenu', event => {
 			event.preventDefault();
 			show(false);
@@ -141,23 +188,65 @@ export class ProjectCatalog extends Disposable {
 		}));
 	}
 
-	protected createCard(key: string, title: string, timestamp: number | undefined, glyph: Icon, color?: string) {
+	private createCard(options: ProjectCardOptions): HTMLElement {
+		const { key, title, timestamp, color, pinned } = options;
 		const document = this.body.ownerDocument;
 		const icon = h(document, 'span', { className: 'ash-project-card-icon' });
-		appendIcon(glyph, icon);
+		appendIcon(options.icon, icon);
 		if (color) icon.style.color = color;
 		const text = h(document, 'span', { className: 'ash-project-card-text' }, h(document, 'span', { className: 'ash-project-card-name' }, title));
 		const date = timestamp === undefined ? undefined : h(document, 'time', {
 			attributes: { datetime: new Date(timestamp).toISOString() },
 		}, this.date.format(timestamp));
-		if (date) text.append(date);
 		const open = h(document, 'button', {
 			className: 'ash-project-card-open', attributes: {
 				'aria-label': title, 'data-project-control': 'open:' + key,
 			}
 		}, icon, text);
 		const card = h(document, 'li', { className: 'ash-project-card', attributes: { 'data-project-id': key } }, open);
-		return { card, open, text, date };
+		if (options.details) {
+			const metadata = h(document, 'span', { className: 'ash-project-card-meta' });
+			if (date) metadata.append(date);
+			text.append(metadata);
+			card.classList.add('with-details');
+			this.cardDetails.set(key, { open, metadata, labels: [] });
+			this.updateCardDetails(key, options.details);
+		} else if (date) {
+			text.append(date);
+		}
+		this.content.add(addDisposableListener(open, 'click', options.open));
+		const context = this.content.add(this.context.createScoped(card));
+		const target = (trigger: 'open' | 'more'): SidebarProjectMenuTarget => {
+			const restore = () => this.restoreRowFocus(trigger + ':' + key);
+			const toggle = async () => {
+				await options.togglePinned();
+				if (trigger === 'open') restore();
+			};
+			return {
+				projectId: key,
+				actions: { ...options.actions(restore), [pinned ? 'unpin' : 'pin']: toggle },
+			};
+		};
+		const toolbarTarget = target('more');
+		bindProjectMenuContext(context, toolbarTarget);
+		const toolbar = this.content.add(this.instantiation.createInstance(MenuWorkbenchToolBar, card, Menus.ProjectItemToolbar, {
+			ariaLabel: title,
+			contextKeyService: context,
+			menuOptions: { arg: toolbarTarget },
+			contextMenuProvider: textMenuProvider(this.menus),
+			moreActionsPlacement: { beforeActionId: pinned ? 'sessions.sidebarProject.unpin' : 'sessions.sidebarProject.pin' },
+		}));
+		toolbar.element.classList.add('ash-project-card-actions');
+		toolbar.element.inert = !!options.busy;
+		this.bindCardMenu(open, keyboard => {
+			if (options.busy) return;
+			this.menus.showContextMenu({
+				menuId: Menus.ProjectCardContext, contextKeyService: context,
+				menuActionOptions: { arg: target('open') }, iconPlacement: 'none',
+				getAnchor: () => open, menuTarget: { element: card }, autoSelectFirstItem: keyboard,
+			});
+		});
+		return card;
 	}
 
 	restoreProject(id: string | undefined): void {
@@ -166,7 +255,7 @@ export class ProjectCatalog extends Disposable {
 
 	focus(): void {
 		const first = this.feedback.querySelector<HTMLButtonElement>('.ash-project-card-open, ' + restoreButtonSelector);
-		(first ?? this.create.element).focus();
+		(first ?? this.createItem).focus();
 	}
 
 	private navigateProjects(event: KeyboardEvent): void {

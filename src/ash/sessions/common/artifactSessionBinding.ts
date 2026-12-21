@@ -13,6 +13,7 @@ export interface ArtifactSessionBinding {
 	readonly sessionId: string;
 	readonly threadId: string;
 	readonly owner?: 'chat' | 'code';
+	readonly creation?: { readonly id: string; readonly title: string; readonly turnId: string; };
 	readonly documentTools?: readonly string[];
 }
 
@@ -29,7 +30,7 @@ export function readArtifactSessionBindings(storage: IStorageService): readonly 
 		.flatMap(key => readThreadBindings(storage, key));
 }
 
-function bindingKey(sessionId: string, threadId: string): string {
+export function artifactBindingKey(sessionId: string, threadId: string): string {
 	return artifactSessionBindingKeyPrefix + JSON.stringify([sessionId, threadId]);
 }
 
@@ -51,7 +52,7 @@ export function isCodeArtifactThread(storage: IStorageService, sessionId: string
 }
 
 export function getThreadArtifactBindings(storage: IStorageService, sessionId: string, threadId: string): readonly ArtifactSessionBinding[] {
-	return readThreadBindings(storage, bindingKey(sessionId, threadId));
+	return readThreadBindings(storage, artifactBindingKey(sessionId, threadId));
 }
 
 export function getActiveArtifactBinding(storage: IStorageService, sessionId: string, threadId: string): ArtifactSessionBinding | undefined {
@@ -77,9 +78,12 @@ function parseBinding(binding: unknown, key: string): ArtifactSessionBinding | u
 	try {
 		if (!isRecord(binding) || !isChatCreationKind(binding.kind) || typeof binding.resource !== 'string'
 			|| typeof binding.sessionId !== 'string' || !binding.sessionId || typeof binding.threadId !== 'string' || !binding.threadId
-			|| key !== bindingKey(binding.sessionId, binding.threadId)) return undefined;
+			|| key !== artifactBindingKey(binding.sessionId, binding.threadId)) return undefined;
 		const resource = URI.parse(binding.resource);
+		const creation = binding.creation;
 		return {
+			...(isRecord(creation) && typeof creation.id === 'string' && typeof creation.title === 'string' && typeof creation.turnId === 'string'
+				&& { creation: { id: creation.id, title: creation.title, turnId: creation.turnId } }),
 			resource, kind: binding.kind, sessionId: binding.sessionId, threadId: binding.threadId,
 			...((binding.owner === 'chat' || binding.owner === 'code') && { owner: binding.owner }),
 			...(resource.scheme === EXTERNAL_DOCUMENT_SCHEME && isDocumentToolList(binding.documentTools) && { documentTools: binding.documentTools }),
@@ -88,7 +92,7 @@ function parseBinding(binding: unknown, key: string): ArtifactSessionBinding | u
 }
 
 export async function saveArtifactSessionBinding(storage: IStorageService, binding: ArtifactSessionBinding): Promise<void> {
-	const key = bindingKey(binding.sessionId, binding.threadId);
+	const key = artifactBindingKey(binding.sessionId, binding.threadId);
 	const bindings = readThreadBindings(storage, key).filter(item => !extUri.isEqual(item.resource, binding.resource));
 	bindings.push(binding);
 	storeBindings(storage, key, bindings);
@@ -102,6 +106,16 @@ function storeBindings(storage: IStorageService, key: string, bindings: readonly
 	}))), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }
 
+// A rename must not select a different tab or change the original creation identity.
+export function updateCreatedArtifactTitle(storage: IStorageService, resource: URI, title: string): void {
+	for (const binding of readArtifactSessionBindings(storage)) {
+		if (!binding.creation || binding.creation.title === title || !extUri.isEqual(binding.resource, resource)) continue;
+		const key = artifactBindingKey(binding.sessionId, binding.threadId);
+		storeBindings(storage, key, readThreadBindings(storage, key).map(item =>
+			item.creation && extUri.isEqual(item.resource, resource) ? { ...item, creation: { ...item.creation, title } } : item));
+	}
+}
+
 /** Old windows stored one object per thread, before the session/thread pair became the key. */
 export function migrateArtifactSessionBindings(storage: IStorageService): void {
 	for (const key of storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)) {
@@ -110,7 +124,7 @@ export function migrateArtifactSessionBindings(storage: IStorageService): void {
 		try { value = JSON.parse(storage.get(key, StorageScope.WORKSPACE, '')); } catch { continue; }
 		if (!isRecord(value) || typeof value.sessionId !== 'string' || typeof value.threadId !== 'string'
 			|| key !== artifactSessionBindingKeyPrefix + value.threadId) continue;
-		const current = bindingKey(value.sessionId, value.threadId);
+		const current = artifactBindingKey(value.sessionId, value.threadId);
 		const binding = parseBinding(value, current);
 		if (!binding) continue;
 		const bindings = readThreadBindings(storage, current);
@@ -129,7 +143,7 @@ export function removeArtifactSessionBindings(storage: IStorageService, sessionI
 	}
 	const bindings = readArtifactSessionBindings(storage).filter(item => item.sessionId === sessionId);
 	for (const threadId of new Set(bindings.map(binding => binding.threadId))) {
-		const key = bindingKey(sessionId, threadId);
+		const key = artifactBindingKey(sessionId, threadId);
 		const current = readThreadBindings(storage, key);
 		const keep = removed ? current.filter(item => !removed.has(item.resource.toString())) : [];
 		if (keep.length === current.length) continue;

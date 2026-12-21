@@ -19,7 +19,7 @@ import { IPromptsService } from '../../workbench/contrib/chat/common/promptSynta
 import { toSkillSelectors } from '../../workbench/contrib/chat/common/skillSelectors.js';
 import { ILanguageModelsService } from '../../workbench/contrib/chat/common/languageModels.js';
 import { Emitter, Event } from '../../base/common/event.js';
-import { canceled, isCancellationError, onUnexpectedError } from '../../base/common/errors.js';
+import { canceled, isCancellationError } from '../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import type { AgentInteractionDecision, ChatAgent, ChatSubmissionOptions, IChatService, ModelCatalogEntry, SkillSelectorDefinition, SlashCommandDefinition, TaskSlashCommandName, Thread, ThreadGoal, ThreadTranscriptEntry, ThreadTranscriptUpdateEnvelope, ThreadUpdateEnvelope, Turn, TurnInteraction } from '../../workbench/services/chat/common/chatService.js';
 import type { TurnChangeDetails, ThreadChangesSummary, TurnChangeSetSummary } from '../../platform/agentHost/common/agentTurnChanges.js';
@@ -55,7 +55,7 @@ import { IContextKeyService } from '../../platform/contextkey/browser/contextKey
 import { AgentWindowModeContext } from '../common/contextkeys.js';
 import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../base/common/platform.js';
-import { boundArtifactContextName, getChatCreationContext, isChatArtifactInstruction } from '../common/chatCreation.js';
+import { artifactSourceInstructions, boundArtifactContextName, getArtifactRequestContext, getChatCreationContext, isChatArtifactInstruction } from '../common/chatCreation.js';
 import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME, recordCodeArtifactThread } from '../common/artifactSessionBinding.js';
 import { artifactToolScope } from '../services/appTools/common/artifactTools.js';
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -476,9 +476,10 @@ export class ChatWidgetModel extends Disposable {
 	get creationKind(): ChatCreationKind | undefined {
 		if (!this.supportsChatCreation) return undefined;
 		if (this.selection.kind === 'untitled') return this.selection.session.creationKind;
-		if (this._thread?.turns.length) return undefined;
-		// Organization can publish the Session before its first request has used the draft's intent.
-		return readPendingCreationKind(this.storage, this.selection.active);
+		const pending = readPendingCreationKind(this.storage, this.selection.active);
+		if (!pending) return undefined;
+		const { session, threadId } = this.selection.active;
+		return getActiveArtifactBinding(this.storage, session.sessionId, threadId) ? undefined : pending;
 	}
 
 	setCreationKind(kind: ChatCreationKind | undefined): boolean {
@@ -588,7 +589,7 @@ export class ChatWidgetModel extends Disposable {
 		const thread = this._thread;
 		const latestTurnId = thread?.turns.at(-1)?.turnId;
 		const source = thread && {
-			sessionId: thread.sessionId, threadId: thread.threadId, commandTerminals: this.supportsCommandTerminals,
+			sessionId: thread.sessionId, threadId: thread.threadId, commandTerminals: this.supportsCommandTerminals, isAshChat: this.supportsChatCreation,
 			directoryForTurn: (turn: Turn) => agentHostTurnDirectory(thread.sessionId, turn.directory),
 		};
 		const visibleEntries = this.transcriptEntries.filter(entry => entry.type !== 'item' || entry.item.type !== 'userContext'
@@ -865,7 +866,7 @@ export class ChatWidgetModel extends Disposable {
 		this._onDidChange.fire();
 	}
 
-	protected notifyModelChoicesChanged(): void { this._onDidChange.fire(); }
+	protected notifyPresentationChanged(): void { this._onDidChange.fire(); }
 
 	/** Presentations own draft defaults. Materialization carries that choice into the durable Thread. */
 	protected readDraftModel(draft: IUntitledChatSession): CodeConversationModel {
@@ -1001,7 +1002,6 @@ export class ChatWidgetModel extends Disposable {
 		const operation = this.captureOperation({ ...options, signal });
 		if (preparation) this.firstRequest = preparation;
 		const creationKind = this.creationKind;
-		const creationContext = creationKind && getChatCreationContext(creationKind);
 		const stateRequest = ++this.stateRequest;
 		let modelBlock: Error | undefined;
 		try {
@@ -1091,11 +1091,10 @@ export class ChatWidgetModel extends Disposable {
 				skills = await this.awaitOperationPreparation(this.delegationSkills(active, addressed.requiredSkills, skills), operation);
 			}
 			const turn = activeTurn(thread);
-			const openArtifact = creationKind && thread.turns.length === 0 && (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID
-				? await this.prepareChatArtifact?.(creationKind, active.session.sessionId, active.threadId) : undefined;
-			this.requireCurrentOperation(operation);
-			const { boundArtifact, toolScope } = this.captureToolScope(active);
-			if (!boundArtifact && (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID) {
+			const { boundArtifact, toolScope } = this.captureToolScope(active, creationKind);
+			const local = (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
+			const pending = local && !boundArtifact ? creationKind : undefined;
+			if (!boundArtifact && !pending && local) {
 				const preparation = this.prepareLocalChat?.(active.session.sessionId, active.threadId);
 				if (preparation) await this.awaitOperationPreparation(preparation, operation);
 			}
@@ -1103,8 +1102,8 @@ export class ChatWidgetModel extends Disposable {
 				name: boundArtifactContextName,
 				content: boundArtifact.resource.scheme === EXTERNAL_DOCUMENT_SCHEME
 					? 'This chat is bound to a confirmed external document. Read the current snapshot and its editing instructions before answering. For edits use the returned revision, then read again to verify. Only report a save when the provider confirms it. If disconnected, ask the user to reconnect through the plugin.'
-					: `This Session is bound to an editable Ash ${boundArtifact.kind} artifact. For creation or revision requests, read the open artifact, then apply edits to it with the provided tools and the returned revision. Preserve existing content outside the requested changes. Read the artifact again if the revision changed. Only report a change after the editor confirms it was saved. For questions, read the artifact and answer without editing.`,
-			} : thread.turns.length === 0 ? creationContext : undefined;
+					: `This Session is bound to an editable Ash ${boundArtifact.kind} artifact. For creation or revision requests, read the open artifact, then apply edits to it with the provided tools and the returned revision. Preserve existing content outside the requested changes. Read the artifact again if the revision changed. Only report a change after the editor confirms it was saved. For questions, read the artifact and answer without editing.${this.supportsChatCreation ? artifactSourceInstructions : ''}`,
+			} : pending ? getArtifactRequestContext(pending) : thread.turns.length === 0 && creationKind ? getChatCreationContext(creationKind) : undefined;
 			const taskCommand = isTaskSlashCommand(text);
 			const startsSeparateTurn = taskCommand || this.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
 			const request = {
@@ -1121,7 +1120,7 @@ export class ChatWidgetModel extends Disposable {
 				reasoningEffort,
 				contexts: artifactContext ? [...(contexts ?? []), artifactContext] : contexts,
 				toolScope,
-				...(boundArtifact && { toolMode: 'direct' as const }),
+				...((boundArtifact || pending) && { toolMode: 'direct' as const }),
 				signal: operation.signal,
 				commandId: options?.commandId,
 				source: options?.source,
@@ -1131,6 +1130,7 @@ export class ChatWidgetModel extends Disposable {
 			const startsCodeThread = request.isNewSession && this.isCodeConversation && !boundArtifact
 				&& (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
 			const startTurn = async () => {
+				if (pending) writePendingCreationKind(this.storage, active, pending);
 				await this.chatService.startTurn(request);
 				if (startsCodeThread) recordCodeArtifactThread(this.storage, request.sessionId, request.threadId);
 			};
@@ -1146,11 +1146,8 @@ export class ChatWidgetModel extends Disposable {
 				} catch (error) {
 					if (!isCancellationError(error)) throw error;
 				} finally {
-					writePendingCreationKind(this.storage, active, undefined);
+					if (!pending || getActiveArtifactBinding(this.storage, active.session.sessionId, active.threadId)) writePendingCreationKind(this.storage, active, undefined);
 					writePendingTaskCommand(this.storage, active, undefined);
-				}
-				if (openArtifact && !this.isDisposed && this.activeSession?.threadId === active.threadId && !operation.signal?.aborted) {
-					await openArtifact().catch(onUnexpectedError);
 				}
 				// The host may accept a dispatched request before Stop can take effect.
 				if (preparation?.cancellation.signal.aborted && operation.generation === this.composerGeneration) await this.interrupt();
@@ -1170,8 +1167,7 @@ export class ChatWidgetModel extends Disposable {
 				await this.chatService.steerTurn({ ...request, turnId: turn.turnId });
 			} else {
 				await startTurn();
-				// Acceptance consumes the promoted choice even if the composer has since moved.
-				if (thread.turns.length === 0 && readPendingCreationKind(this.storage, active)) {
+				if (!pending && thread.turns.length === 0 && readPendingCreationKind(this.storage, active)) {
 					writePendingCreationKind(this.storage, active, undefined);
 				}
 				if (thread.turns.length === 0 && readPendingTaskCommand(this.storage, active)) {
@@ -1180,7 +1176,6 @@ export class ChatWidgetModel extends Disposable {
 			}
 			if (!this.isCurrentOperation(operation)) { this.recoverCancelledSubmission(operation, stateRequest); return; }
 			await this.refreshThread();
-			if (openArtifact && this.isCurrentOperation(operation)) await openArtifact().catch(onUnexpectedError);
 
 		} catch (error) {
 			if (modelBlock && error === modelBlock) throw error;
@@ -1355,7 +1350,8 @@ export class ChatWidgetModel extends Disposable {
 	async retryFailedTurn(turnId: string): Promise<void> {
 		const turns = this._thread?.turns ?? [];
 		const turn = turns.at(-1);
-		if (turn?.turnId !== turnId || turn.status !== 'failed' || turn.error?.retryable !== true || turn.kind !== 'coding' && turn.kind !== 'review') {
+		const interrupted = this.supportsChatCreation && turn?.status === 'interrupted' && !turn.error;
+		if (turn?.turnId !== turnId || this._thread?.status !== 'active' || (!interrupted && (turn.status !== 'failed' || !turn.error?.retryable)) || turn.kind !== 'coding' && turn.kind !== 'review') {
 			throw new Error('Only the latest retryable failed Turn can be retried');
 		}
 		const command = turn.execution === 'agent' ? '' : `/${turn.execution} `;
@@ -2083,7 +2079,6 @@ export class ChatWidgetModel extends Disposable {
 		if (thread) {
 			const turns = [...prefix, ...result.thread.turns];
 			if (turns.length && !this._thread?.turns.length && this.selection.kind === 'session') {
-				writePendingCreationKind(this.storage, this.selection.active, undefined);
 				writePendingTaskCommand(this.storage, this.selection.active, undefined);
 			}
 			this._thread = { ...result.thread, turns };
@@ -2169,17 +2164,16 @@ export class ChatWidgetModel extends Disposable {
 		return this.selection.kind === 'session' ? this.selection.active : undefined;
 	}
 
-	protected prepareChatArtifact?: (kind: ChatCreationKind, sessionId: string, threadId: string) => Promise<() => Promise<unknown>>;
 	protected prepareLocalChat?: (sessionId: string, threadId: string) => Promise<void> | undefined;
 
-	private captureToolScope({ session, threadId }: IActiveSessionThread) {
+	private captureToolScope({ session, threadId }: IActiveSessionThread, pending = this.creationKind) {
 		if ((session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) !== LOCAL_AGENT_HOST_PROVIDER_ID) {
 			return {};
 		}
 		const boundArtifact = getActiveArtifactBinding(this.storage, session.sessionId, threadId);
 		const toolScope = boundArtifact?.resource.scheme === EXTERNAL_DOCUMENT_SCHEME
 			? { allowed: boundArtifact.documentTools ?? [], disabled: ['tool_search'] }
-			: artifactToolScope(boundArtifact?.kind);
+			: artifactToolScope(boundArtifact?.kind, pending, this.supportsChatCreation);
 		return { boundArtifact, toolScope };
 	}
 

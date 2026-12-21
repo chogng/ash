@@ -23,6 +23,7 @@ export class ChatAccessibilityProvider {
 				return localize('chat.transcript.you', 'You');
 			case 'queuedMessage': return localize('chat.queue.pending', 'Queued');
 			case 'historyRedo': return localize('chat.history.undoneMarker', 'Request undone');
+			case 'turnInterrupted':
 			case 'resourceStop':
 			case 'agentMessage':
 				return 'Ash';

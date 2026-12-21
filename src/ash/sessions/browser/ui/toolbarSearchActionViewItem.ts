@@ -36,7 +36,7 @@ export class ToolbarSearchActionViewItem extends ButtonActionViewItem {
 			onClick: () => this.closeSearch(),
 		});
 		container.append(this.field);
-		this.setExpanded(false);
+		this.setExpanded(!!this.input.value);
 		this._register(
 			addDisposableListener(this.field, 'focusout', event => {
 				if (this.expanded && !this.input.value && !this.field.contains(event.relatedTarget as Node | null)) {

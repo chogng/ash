@@ -145,11 +145,11 @@ registerAction2(class ConnectLocalDocx extends Action2 {
 	}
 });
 
-CommandsRegistry.register(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, accessor => createDocsDraftFile(accessor, 'document.docx'));
+CommandsRegistry.register(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, (accessor, content) => createDocsDraftFile(accessor, 'document.docx', typeof content === 'string' ? content : ''));
 
 CommandsRegistry.register(OPEN_DOCS_ARTIFACT_COMMAND_ID, (accessor, value, label) => {
 	const bound = readArtifactSessionBindings(accessor.get(IStorageService)).find(binding => binding.kind === 'docs' && binding.resource.toString() === value);
-	if (bound) return createDocsOpener(accessor)(bound.resource, { label: typeof label === 'string' ? label : isLocalDocx(bound.resource) ? basename(bound.resource) : localize('sessions.artifacts.untitledDocument', 'Untitled document') });
+	if (bound) return createDocsOpener(accessor)(bound.resource, { label: typeof label === 'string' ? label : bound.creation?.title ?? (isLocalDocx(bound.resource) ? basename(bound.resource) : localize('sessions.artifacts.untitledDocument', 'Untitled document')) });
 	const draft = accessor.get(IDocsService).drafts.find(resource => resource.toString() === value);
 	if (draft) return createDocsOpener(accessor)(draft, { label: basename(draft) });
 	// Other card targets must still belong to a retained document editor.

@@ -25,7 +25,7 @@ export interface ICanvasEditorService {
 	readonly artifactDocuments: IObservable<ReadonlyMap<string, CanvasWorkingCopy>>;
 	getDocument(mode: ArtifactWorkspaceId): CanvasWorkingCopy;
 	loadArtifactDocuments(): Promise<void>;
-	createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[]): CanvasWorkingCopy;
+	createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string): CanvasWorkingCopy;
 	deleteArtifactDocument(document: CanvasWorkingCopy): Promise<void>;
 	setActiveEditor(editor: CanvasEditorWidget | undefined): void;
 }
@@ -101,10 +101,10 @@ export class CanvasEditorService extends Disposable implements ICanvasEditorServ
 		}
 	}
 
-	public createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[]): CanvasWorkingCopy {
+	public createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string): CanvasWorkingCopy {
 		const id = generateUuid();
 		const resource = this.draftHome.joinPathSegment(kind).joinPathSegment(`${id}.ash-design`);
-		const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes });
+		const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes, title });
 		this.addArtifactDocument(id, document);
 		return document;
 	}
@@ -128,11 +128,12 @@ export class CanvasEditorService extends Disposable implements ICanvasEditorServ
 	public async deleteArtifactDocument(document: CanvasWorkingCopy): Promise<void> {
 		const id = document.model.value.documentId;
 		if (this.artifacts.get().get(id) !== document) return;
-		await document.deleteManagedArtifact();
-		const remaining = new Map(this.artifacts.get());
-		remaining.delete(id);
-		this.artifacts.set(remaining, undefined);
-		this.artifactLifetimes.deleteAndDispose(id);
+		await document.deleteManagedArtifact(() => {
+			const remaining = new Map(this.artifacts.get());
+			remaining.delete(id);
+			this.artifacts.set(remaining, undefined);
+			this.artifactLifetimes.deleteAndDispose(id);
+		});
 	}
 	public getDocument(mode: ArtifactWorkspaceId): CanvasWorkingCopy {
 		let document = this.documents.get(mode);

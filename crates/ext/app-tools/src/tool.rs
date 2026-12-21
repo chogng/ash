@@ -9,6 +9,8 @@ use ash_action_policy::ResolvedAction;
 use ash_action_policy::SandboxCompatibility;
 use ash_app_server_protocol::protocol::app_tools::ArtifactCanvasEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactDocumentEdit;
+use ash_app_server_protocol::protocol::app_tools::ArtifactInitialContent;
+use ash_app_server_protocol::protocol::app_tools::ArtifactKind;
 use ash_app_server_protocol::protocol::app_tools::ArtifactTableEdit;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTarget;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTemplate;
@@ -110,6 +112,11 @@ pub enum AppToolOperation {
     AshExtensionRun {
         directory: String,
         target: AshExtensionTarget,
+    },
+    CreateArtifact {
+        kind: ArtifactKind,
+        title: String,
+        content: ArtifactInitialContent,
     },
     ReadBoundArtifact {},
     EditBoundDocument {
@@ -332,6 +339,14 @@ impl AppToolService {
             AppToolOperation::AshExtensionCheck { directory }
             | AppToolOperation::AshExtensionRun { directory, .. } => {
                 validate_extension_directory(directory)?
+            }
+            AppToolOperation::CreateArtifact {
+                kind,
+                title,
+                content,
+            } => {
+                bounded(title, 200)?;
+                artifacts::validate_creation(*kind, content)?;
             }
             AppToolOperation::ReadBoundArtifact {} => {}
             AppToolOperation::EditBoundDocument { revision, edits } => {

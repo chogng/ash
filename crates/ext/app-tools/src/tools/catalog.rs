@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use ash_app_server_protocol::protocol::app_tools::AppToolsCapability;
 use ash_app_server_protocol::protocol::app_tools::ArtifactCanvasEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactDocumentEdit;
+use ash_app_server_protocol::protocol::app_tools::ArtifactInitialContent;
+use ash_app_server_protocol::protocol::app_tools::ArtifactKind;
 use ash_app_server_protocol::protocol::app_tools::ArtifactTableEdit;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTarget;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTemplate;
@@ -70,6 +72,7 @@ pub fn supports_window(name: &str, host: Option<&AppToolsCapability>) -> bool {
         | AppTool::MoveThreadToSidebarSection
         | AppTool::ReorderSection
         | AppTool::FireConfetti
+        | AppTool::CreateArtifact
         | AppTool::ReadBoundArtifact
         | AppTool::EditBoundDocument
         | AppTool::EditBoundTable
@@ -250,6 +253,11 @@ fn tool_parameters(tool: AppTool) -> Value {
         AppTool::AutomationStop => {
             json!({"run_id":{"type":"string","minLength":1,"maxLength":256}})
         }
+        AppTool::CreateArtifact => json!({
+            "kind": inline_schema::<ArtifactKind>(),
+            "title": {"type":"string", "minLength":1, "maxLength":200, "description":"Short descriptive title without a file extension."},
+            "content": inline_schema::<ArtifactInitialContent>()
+        }),
         AppTool::EditBoundDocument => return artifacts::edit_parameters::<ArtifactDocumentEdit>(),
         AppTool::EditBoundTable => return artifacts::edit_parameters::<ArtifactTableEdit>(),
         AppTool::EditBoundCanvas => return artifacts::edit_parameters::<ArtifactCanvasEdit>(),

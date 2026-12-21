@@ -1,7 +1,7 @@
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
@@ -14,6 +14,19 @@ import { AppServerAvailableContext } from '../../../../workbench/common/contextk
 import { buildArtifactLink, type ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
 import { IArtifactPinService } from './artifactPinService.js';
+
+export const artifactCommands = {
+	pin: { id: 'sessions.artifacts.pin', title: localize2('sessions.artifacts.pin', 'Pin to sidebar'), icon: Lxicon.pin },
+	unpin: { id: 'sessions.artifacts.unpin', title: localize2('sessions.artifacts.unpin', 'Unpin from sidebar'), icon: Lxicon.unpin },
+	rename: { id: 'sessions.artifacts.rename', title: localize2('sessions.artifacts.rename', 'Rename'), icon: Lxicon.edit },
+	copyLink: { id: 'sessions.artifacts.copyLink', title: localize2('sessions.artifacts.copyLink', 'Copy link'), icon: Lxicon.link },
+	delete: { id: 'sessions.artifacts.delete', title: localize2('sessions.artifacts.deleteAction', 'Delete…'), icon: Lxicon.trash, destructive: true },
+} as const;
+
+function titleAction(key: keyof typeof artifactCommands, run: IAction['run']): IAction {
+	const command = artifactCommands[key];
+	return { ...command, label: command.title.value, enabled: true, tooltip: '', run };
+}
 
 export interface ArtifactTitleTarget {
 	readonly title: string;
@@ -55,15 +68,7 @@ export class ArtifactTitleActions {
 		const openActions: IAction[] = [];
 		const editActions: IAction[] = [];
 		if (identity) {
-			const link = buildArtifactLink(identity, this.workspace.getWorkspace()).toString();
-			openActions.push({
-				id: 'sessions.artifacts.copyLink', label: localize('sessions.artifacts.copyLink', 'Copy link'), tooltip: '',
-				icon: Lxicon.link, enabled: true,
-				run: async () => {
-					await this.clipboard.writeText(link);
-					this.accessibility.status(localize('sessions.artifacts.linkCopied', 'Artifact link copied to clipboard.'));
-				},
-			});
+			openActions.push(titleAction('copyLink', () => this.copyLink(this.link(identity))));
 		}
 		if (target.exportActions?.length) {
 			openActions.push(new SubmenuAction('sessions.artifacts.export', localize('sessions.artifacts.export', 'Export'), target.exportActions, Lxicon.downloadTray));
@@ -90,28 +95,23 @@ export class ArtifactTitleActions {
 		}
 		if (identity) {
 			const pinned = this.pins.has(identity);
-			editActions.push({
-				id: 'sessions.artifacts.pin', label: pinned
-					? localize('sessions.artifacts.unpin', 'Unpin from sidebar')
-					: localize('sessions.artifacts.pin', 'Pin to sidebar'),
-				tooltip: '', icon: pinned ? Lxicon.unpin : Lxicon.pin, enabled: true,
-				run: () => this.pins.setPinned(identity, !pinned),
-			});
+			editActions.push(titleAction(pinned ? 'unpin' : 'pin', () => this.pins.setPinned(identity, !pinned)));
 		}
-		if (rename) {
-			editActions.push({
-				id: 'sessions.artifacts.rename', label: localize('sessions.artifacts.rename', 'Rename'), tooltip: '',
-				icon: Lxicon.edit, enabled: true, run: rename,
-			});
-		}
-		const deleteActions: IAction[] = deleteArtifact ? [{
-			id: 'sessions.artifacts.delete', label: localize('sessions.artifacts.deleteAction', 'Delete…'), tooltip: '',
-			icon: Lxicon.trash, enabled: true, destructive: true, run: () => this.delete(target.title, deleteArtifact),
-		}] : [];
+		if (rename) editActions.push(titleAction('rename', rename));
+		const deleteActions = deleteArtifact ? [titleAction('delete', () => this.delete(target.title, deleteArtifact))] : [];
 		return Separator.join(openActions, editActions, deleteActions);
 	}
 
-	private async delete(title: string, deleteArtifact: () => Promise<void>): Promise<void> {
+	link(identity: ArtifactIdentity): string {
+		return buildArtifactLink(identity, this.workspace.getWorkspace()).toString();
+	}
+
+	async copyLink(link: string): Promise<void> {
+		await this.clipboard.writeText(link);
+		this.accessibility.status(localize('sessions.artifacts.linkCopied', 'Artifact link copied to clipboard.'));
+	}
+
+	async delete(title: string, deleteArtifact: () => Promise<void>): Promise<void> {
 		const result = await this.dialogs.confirm({
 			message: localize('sessions.artifacts.deleteConfirm', 'Delete artifact “{0}”?', title),
 			detail: localize('sessions.artifacts.deleteDetail', 'The artifact and its saved content will be permanently deleted.'),

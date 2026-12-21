@@ -4710,7 +4710,7 @@ test('ChatWidgetModel dispatches compact as a standalone server command', async 
 	}]);
 });
 
-const unboundToolSelection = { type: 'toolSelection', disabled: ['read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'] };
+const unboundToolSelection = { type: 'toolSelection', disabled: ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'] };
 
 test('History and workflow commands keep an unsent Code draft', async () => {
 	const fake = fakeApi();
@@ -7949,8 +7949,9 @@ test('Cowork consumes rich tool evidence from its actual scoped transcript and c
 	assert.equal(model.items[0]!.toolInvocation?.result?.itemId, 'result-first');
 	assert.deepEqual(model.items[0]!.attachmentSource, { sessionId: 'session-1', threadId: 'thread-1', itemId: 'result-first', kind: 'toolResult' });
 	assert.equal(model.items[0]!.toolInvocation?.result?.content?.[0]?.type, 'imageAttachment');
-	assert.equal(model.items[1]!.toolInvocation?.result, undefined);
-	assert.equal(model.items[1]!.toolInvocation?.stopped, true);
+	const stopped = model.items[1]!.toolInvocation!;
+	assert.equal(stopped.result, undefined);
+	assert.equal(stopped.stopped, true);
 	let changes = 0;
 	using listener = model.onDidChangeComposer(() => changes++);
 	const generation = model.composerGeneration;

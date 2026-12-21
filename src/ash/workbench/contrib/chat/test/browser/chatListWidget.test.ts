@@ -70,6 +70,7 @@ import { createCodeEditorServices, createTestCodeEditor, registerCodeEditorServi
 import { createTestEditorServices } from '../../../../test/common/testEditorServices.js';
 import { BrowserLayoutService, ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { groupChatTools } from '../../browser/widget/chatContentParts/chatToolGroupSummary.js';
 import { chatListItem, chatTranscriptListItems } from '../../common/model/chatViewModel.js';
 import type { ThreadTranscriptEntry } from '../../../../services/chat/common/chatService.js';
 import { Range } from '../../../../../editor/common/core/range.js';
@@ -462,6 +463,117 @@ test('accessible transcript reads current retained messages in display order aft
 	widget.render([second]);
 	assert.match(provider.provideContent(), /Second response/);
 	assert.doesNotMatch(provider.provideContent(), /Updated response/);
+});
+
+test('Chat groups adjacent artifact calls, retains nested focus and leaves approvals visible', () => {
+	using resources = new DisposableStore();
+	const services = resources.add(createChatListTestServices(resources));
+	services.registerInstance(IAgentThreadService, createDisconnectedAgentThreadService(async operation => { throw new Error(operation); }));
+	const container = document.createElement('main');
+	document.body.append(container);
+	resources.add(toDisposable(() => container.remove()));
+	using widget = services.createInstance(ChatListWidget, container, {});
+	const call = (id: string, name: string, turnId = 'turn'): ThreadTranscriptEntry => ({
+		type: 'item', entryId: id, turnId, transient: false, item: {
+			type: 'toolCall', itemId: id, turnId, toolCallId: id, name, argumentsJson: '{}',
+			binding: { sourceChain: [{ type: 'product', component: 'ash-app-tools' }], registryGeneration: 1, definitionDigest: 'digest', caller: { type: 'direct' } },
+		},
+	});
+	const entries: ThreadTranscriptEntry[] = [
+		call('read', 'read_bound_artifact'),
+		{ type: 'item', entryId: 'response', turnId: 'turn', transient: false, item: { type: 'toolResult', itemId: 'response', turnId: 'turn', toolCallId: 'read', text: '{"title":"Budget"}', isError: false } },
+	];
+	const render = () => widget.render(groupChatTools(chatTranscriptListItems(entries)));
+	render();
+	const group = widget.element.querySelector<HTMLDetailsElement>('.ash-chat-tool-group > details')!;
+	assert.equal(group.open, true);
+	assert.equal(group.querySelector('summary')!.hidden, true);
+	const row = group.querySelector<HTMLDetailsElement>('.ash-chat-tool-invocation')!;
+	assert.match(row.querySelector('summary')!.textContent!, /Budget/);
+	row.open = true;
+	row.querySelector('summary')!.focus();
+	assert.deepEqual([...row.querySelectorAll('.ash-chat-tool-io-section[open]:not([hidden]) > summary')].map(element => element.textContent), ['Request', 'Response']);
+	entries.push(call('edit', 'edit_bound_table'));
+	render();
+	assert.equal(widget.element.querySelector('.ash-chat-tool-group > details'), group);
+	assert.equal(document.activeElement, row.querySelector('summary'));
+	assert.equal(group.querySelectorAll('.ash-chat-tool-invocation').length, 2);
+	assert.equal(group.querySelector('summary')!.hidden, false);
+	assert.equal(group.open, true);
+	const state = widget.getViewState();
+	using restored = services.createInstance(ChatListWidget, container, {});
+	restored.restoreViewState(state, groupChatTools(chatTranscriptListItems(entries)));
+	assert.equal(restored.element.querySelector<HTMLDetailsElement>('.ash-chat-tool-group > details')!.open, true);
+	assert.equal(restored.element.querySelector<HTMLDetailsElement>('.ash-chat-tool-invocation')!.open, true);
+	entries.push(call('next', 'create_artifact', 'next'));
+	const items = chatTranscriptListItems(entries);
+	assert.equal(groupChatTools(items).length, 2);
+	assert.equal(groupChatTools(items.map(item => item.id === 'edit' ? { ...item, toolInvocation: { ...item.toolInvocation!, waitingFor: 'approval' } } : item)).length, 3);
+});
+
+test('Chat counts distinct file targets and commands without hiding failures or mutating approval evidence', () => {
+	const calls = ['a.md', 'b.md', 'a.md', ''].map((path, index): IChatListItem => {
+		const id = String(index);
+		return {
+			id, type: 'toolCall', transient: false, text: 'evidence',
+			toolInvocation: {
+				call: {
+					type: 'toolCall', itemId: id, turnId: 'turn', toolCallId: id, name: path ? 'read_file' : 'shell-command', argumentsJson: '{}',
+					binding: {
+						registryGeneration: 1, definitionDigest: 'fixture', sourceChain: [], caller: { type: 'direct' },
+						activity: path ? { type: 'fileRead', path, offset: 1, limit: 100 } : { type: 'command', program: 'pwd', arguments: [], workingDirectory: '/workspace' }
+					},
+				},
+				result: { type: 'toolResult', itemId: 'r' + id, turnId: 'turn', toolCallId: id, text: 'ok', isError: false },
+				output: [], stopped: false,
+			},
+		};
+	});
+	assert.equal(groupChatTools(calls)[0].text, 'Read 2 files and ran a command');
+	assert.equal(calls.filter(row => row.toolInvocation).length, 4);
+	const waiting = { ...calls[0].toolInvocation!, result: undefined, waitingFor: 'approval' as const };
+	const waitingRows = groupChatTools([{ ...calls[0], toolInvocation: waiting }, ...calls.slice(1)]);
+	assert.equal(waitingRows[0].toolInvocation, waiting);
+	assert.equal(waitingRows[1].toolGroup?.calls.length, 3);
+	const failed = { ...calls[0].toolInvocation!, result: { ...calls[0].toolInvocation!.result!, isError: true } };
+	assert.match(groupChatTools([{ ...calls[0], toolInvocation: failed }, ...calls.slice(1)])[0].text, /failed/);
+	const running = { ...calls[0].toolInvocation!, result: undefined, executionStarted: true };
+	assert.equal(groupChatTools([{ ...calls[0], toolInvocation: running }, ...calls.slice(1)])[0].text, 'Reading a file');
+});
+
+test('Grouped file links require a successful file activity inside the original directory', () => {
+	using resources = new DisposableStore();
+	const services = resources.add(createChatListTestServices(resources));
+	services.registerInstance(IAgentThreadService, createDisconnectedAgentThreadService(async operation => { throw new Error(operation); }));
+	const opened: string[] = [];
+	using widget = services.createInstance(ChatListWidget, document.createElement('main'), { onDidRequestLink: (target: string) => opened.push(target) });
+	const render = (path: string, isError = false) => widget.render(groupChatTools([{
+		id: 'read', type: 'toolCall', text: 'read', transient: false,
+		fileReferenceDirectory: { resource: URI.file('/workspace'), target: { type: 'workspace', dirId: 'first' } },
+		toolInvocation: {
+			call: {
+				type: 'toolCall', itemId: 'read', turnId: 'turn', toolCallId: 'read', name: 'read_file', argumentsJson: '{}',
+				binding: {
+					registryGeneration: 1, definitionDigest: 'fixture', sourceChain: [], caller: { type: 'direct' },
+					activity: { type: 'fileRead', path, offset: 1, limit: 100 }
+				},
+			},
+			result: { type: 'toolResult', itemId: 'result', turnId: 'turn', toolCallId: 'read', text: 'evidence', isError },
+			stopped: false, output: [],
+		},
+	}]));
+	render('notes/report #1.md');
+	const link = widget.element.querySelector<HTMLAnchorElement>('summary a')!;
+	assert.equal(link.textContent, 'report #1.md');
+	link.click();
+	assert.deepEqual(opened, [URI.file('/workspace/notes/report #1.md').toString()]);
+	assert.equal(widget.element.querySelector<HTMLDetailsElement>('.ash-chat-tool-invocation')!.open, false);
+	render('../outside.txt');
+	assert.equal(widget.element.querySelector('summary a'), null);
+	render('/workspace/../outside.txt');
+	assert.equal(widget.element.querySelector('summary a'), null);
+	render('notes/report #1.md', true);
+	assert.equal(widget.element.querySelector('summary a'), null);
 });
 
 test('streaming tool content preserves disclosure focus, failure state and restored expansion', () => {

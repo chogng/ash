@@ -1,3 +1,5 @@
+import { updateCreatedArtifactTitle } from '../../../common/artifactSessionBinding.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { dirname } from '../../../../base/common/resources.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
@@ -43,6 +45,7 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 		@ILogService private readonly log: ILogService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IUserDataProfileService profiles: IUserDataProfileService,
+		@IStorageService private readonly storage: IStorageService,
 	) {
 		super();
 		this.home = getArtifactDraftHome(profiles.currentProfile.location).joinPathSegment('tables');
@@ -94,9 +97,9 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 
 	public resource(draft: ArtifactTableModel): URI { return this.home.joinPathSegment(`${draft.id}.json`); }
 
-	public async create(kind: ArtifactTableKind): Promise<ArtifactTableModel> {
+	public async create(kind: ArtifactTableKind, rows: string[][] = [['']], title?: string): Promise<ArtifactTableModel> {
 		await this.ready;
-		const draft = new ArtifactTableModel(generateUuid(), kind, [['']], undefined, this.queueSave, undefined, Date.now());
+		const draft = new ArtifactTableModel(generateUuid(), kind, rows, undefined, this.queueSave, title, Date.now());
 		await this.files.createDirectory(this.home);
 		draft.revision = (await this.files.writeFile({ resource: this.resource(draft), content: this.serialize(draft) }, { create: true, overwrite: false })).revision;
 		this.catalog.set(new Map(this.catalog.get()).set(draft.id, draft), undefined);
@@ -116,6 +119,7 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 		if (this.catalog.get().get(draft.id) !== draft || this.deleting.has(draft)) return;
 		draft.rename(title);
 		await this.flush();
+		updateCreatedArtifactTitle(this.storage, this.resource(draft), draft.title.get() ?? title);
 	}
 
 	public async delete(draft: ArtifactTableModel): Promise<void> {

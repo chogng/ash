@@ -1,3 +1,4 @@
+import type { ArtifactInitialContent } from '../../../../../../.build/protocol/typescript/index.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 
@@ -39,7 +40,10 @@ export type ArtifactCanvasEdit =
 	| { readonly type: 'motion'; readonly id: string; readonly duration?: number | null; readonly repeat?: boolean | null; readonly keyframes?: readonly CanvasKeyframe[] | null; }
 	| { readonly type: 'clearMotion'; readonly id: string; };
 
+export type CreateArtifactOperation = { readonly type: 'createArtifact'; readonly kind: ChatCreationKind; readonly title: string; readonly content: ArtifactInitialContent; };
+
 export type ArtifactToolOperation =
+	| CreateArtifactOperation
 	| { readonly type: 'readBoundArtifact'; }
 	| { readonly type: 'editBoundDocument'; readonly revision: string; readonly edits: readonly ArtifactDocumentEdit[]; }
 	| { readonly type: 'editBoundTable'; readonly revision: string; readonly edits: readonly ArtifactTableEdit[]; }
@@ -62,9 +66,18 @@ const editArtifact = {
 	motion: 'edit_bound_canvas',
 } satisfies Record<ChatCreationKind, string>;
 
-const artifactTools = [readArtifact, ...new Set(Object.values(editArtifact))];
+const createArtifact = 'create_artifact';
+const artifactTools = [createArtifact, readArtifact, ...new Set(Object.values(editArtifact))];
+
+// Native workspace tools retain the host's directory checks, command policy, sandbox and approvals.
+const sourceTools = ['read_file', 'pdf_read', 'glob', 'grep', 'shell-command'];
 
 /** Capture a positive ceiling for bound Turns and keep these tools out of ordinary Ash Chat Turns. */
-export function artifactToolScope(kind: ChatCreationKind | undefined): { readonly allowed?: readonly string[]; readonly disabled?: readonly string[]; } {
-	return kind ? { allowed: [readArtifact, editArtifact[kind]], disabled: ['tool_search'] } : { disabled: artifactTools };
+export function artifactToolScope(kind: ChatCreationKind | undefined, pending: ChatCreationKind | undefined, includeSources: boolean): { readonly allowed?: readonly string[]; readonly disabled?: readonly string[]; } {
+	const target = kind ?? pending;
+	if (!target) return { disabled: artifactTools };
+	const allowed = [readArtifact, editArtifact[target]];
+	if (!kind) allowed.unshift(createArtifact);
+	if (includeSources) allowed.push(...sourceTools);
+	return { allowed, disabled: ['tool_search'] };
 }

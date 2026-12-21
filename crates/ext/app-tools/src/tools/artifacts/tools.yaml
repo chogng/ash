@@ -1,26 +1,34 @@
 tool_set: app.artifacts
 tools:
+  create_artifact:
+    input_schema: artifact_create
+    description: >-
+      Create, save and open the requested artifact once its first useful content is ready. Do not read first.
+      Ask for clarification if the task is unclear. Use blank only for an explicit request for a blank artifact.
+      Use document for docs, table for sheet or data, and canvas for slides, design, whiteboard or motion.
+      Canvas additions need fresh UUIDs, a null parent for roots and a root frame for each slide.
+      Continue with the matching edit tool and returned revision. Do not create again.
   read_bound_artifact:
     input_schema: empty
     description: >-
       Read the revision, content and editing instructions of the editable artifact open in this Session.
-      Read before creating content, making changes, or answering questions about the artifact.
+      Read an existing artifact when its contents or current revision are needed. Never read before creation.
   edit_bound_document:
     input_schema: document_edit
     description: >-
-      Edit the open document at the revision returned by read_bound_artifact. Follow its format and editing instructions.
+      Edit the open document at its current revision. Follow its format and editing instructions.
       Use Markdown in a Markdown draft.
       Append to a blank document or replace a unique exact passage. To delete a passage, use an empty replacement.
       Edits address the same read snapshot. Re-read if the revision changed.
   edit_bound_table:
     input_schema: table_edit
     description: >-
-      Edit one or more regions of the open Sheet or Data table at the revision returned by read_bound_artifact.
+      Edit one or more regions of the open Sheet or Data table at its current revision.
       Use one-based row and column numbers, string cell values, and rectangular blocks.
       Cells outside the submitted regions retain their values. Re-read if the revision changed.
   edit_bound_canvas:
     input_schema: canvas_edit
     description: >-
-      Edit objects in the open Slides, Design, Whiteboard or Motion artifact at the revision returned by read_bound_artifact.
+      Edit objects in the open Slides, Design, Whiteboard or Motion artifact at its current revision.
       Add shapes with fresh UUIDs and reference their parents or existing objects by ID. A slide is a root frame.
       Update only the requested fields or motion. Re-read if the revision changed.

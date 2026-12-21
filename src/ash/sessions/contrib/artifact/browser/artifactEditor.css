@@ -100,7 +100,71 @@
 	grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
 	gap: var(--ash-spacing-size320) var(--ash-spacing-size200);
 }
-.ash-artifacts .ash-artifacts-card {
+.ash-artifacts-item {
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	min-width: 0;
+}
+.ash-artifacts-card-toolbar {
+	--ash-toolbar-actionSize: var(--ash-spacing-size320);
+	position: absolute;
+	inset-block-start: var(--ash-spacing-size160);
+	inset-inline-end: var(--ash-spacing-size160);
+}
+.ash-artifacts-card-toolbar
+	.ash-action-view-item.icon
+	> .ash-button.ash-artifacts-more {
+	--ash-button-secondaryBackground: var(--ash-menu-background);
+	--ash-popup-trigger-background: var(--ash-menu-background);
+	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	border-radius: var(--ash-cornerRadius-large);
+
+	&:is(:hover, [aria-expanded="true"]) {
+		border-color: var(
+			--ash-contrastBorder,
+			color-mix(in srgb, var(--ash-foreground) 30%, transparent)
+		);
+	}
+}
+@media (hover: hover) and (pointer: fine) {
+	.ash-artifacts-item:not(:hover, :focus-within, .ash-context-menu-target)
+		> .ash-artifacts-card-toolbar:not(.ash-toolbar-menu-visible) {
+		opacity: 0;
+		pointer-events: none;
+	}
+}
+.ash-menu.ash-artifacts-card-menu {
+	--ash-menu-min-width: 180px;
+}
+.ash-menu.ash-artifacts-folder-menu {
+	width: min(240px, 90vw);
+}
+.ash-artifacts-folder-menu .ash-artifacts-folder-search {
+	padding: 0 var(--ash-menu-content-inset) var(--ash-spacing-size60);
+	margin-bottom: var(--ash-spacing-size40);
+	border-bottom: var(--ash-strokeThickness) solid
+		var(--ash-menu-divider-color);
+}
+.ash-artifacts-folder-menu .ash-button.ash-artifacts-no-folder {
+	height: auto;
+	padding-block: var(--ash-spacing-size40);
+}
+.ash-artifacts-folder-menu .ash-icon-label-container {
+	justify-content: space-between;
+}
+.ash-artifacts-folder-menu .ash-artifacts-no-folder .ash-icon-label-container {
+	flex-direction: column;
+	align-items: flex-start;
+}
+.ash-artifacts-folder-menu .ash-icon-label-description {
+	font-size: var(--ash-fontSize-label1);
+	flex-shrink: 0;
+}
+.ash-artifacts-no-folder .ash-icon-label-description {
+	margin: 0;
+}
+.ash-artifacts .ash-artifacts-item > .ash-artifacts-card {
 	--ash-button-secondaryBackground: transparent;
 	--ash-button-hoverBackground: transparent;
 	--ash-button-activeBackground: transparent;
@@ -158,7 +222,7 @@
 	);
 }
 .ash-artifacts-results:not(.list-view)
-	.ash-artifacts-card:is(:hover, :focus-visible)
+	.ash-artifacts-item:is(:hover, :focus-within, .ash-context-menu-target)
 	.ash-artifacts-illustration {
 	background: color-mix(
 		in srgb,
@@ -245,7 +309,7 @@
 	.ash-artifacts-cover:not(.ash-reduce-motion *) {
 		transition: transform var(--ash-animation-durationFast) ease-out;
 	}
-	.ash-artifacts-card:is(:hover, :focus-visible)
+	.ash-artifacts-item:is(:hover, :focus-within, .ash-context-menu-target)
 		.ash-artifacts-cover:not(.ash-reduce-motion *) {
 		transform: translateY(-4px);
 	}
@@ -258,8 +322,18 @@
 	flex-direction: row;
 	align-items: center;
 	padding: var(--ash-spacing-size80);
+	padding-inline-end: calc(
+		var(--ash-spacing-size320) + var(--ash-spacing-size160)
+	);
 }
-.list-view .ash-artifacts-card:hover {
+.list-view .ash-artifacts-card-toolbar {
+	inset-block-start: 50%;
+	inset-inline-end: var(--ash-spacing-size80);
+	transform: translateY(-50%);
+}
+.list-view
+	.ash-artifacts-item:is(:hover, .ash-context-menu-target)
+	.ash-artifacts-card {
 	background: var(--ash-list-hoverBackground);
 }
 .list-view .ash-artifacts-illustration {
@@ -298,13 +372,15 @@
 	border: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
 }
 
-.ash-artifacts-sort .ash-dropdown-menu-indicator {
-	display: none;
+.ash-artifacts-actions
+	.ash-segmented-control-icon
+	> .ash-segmented-control-option {
+	width: var(--ash-spacing-size320);
 }
 .ash-artifacts-sort {
 	position: relative;
 }
-.ash-artifacts-sort.filtered::after {
+.ash-artifacts-actions.filtered .ash-artifacts-sort::after {
 	position: absolute;
 	inset-block-start: var(--ash-spacing-size40);
 	inset-inline-end: var(--ash-spacing-size40);

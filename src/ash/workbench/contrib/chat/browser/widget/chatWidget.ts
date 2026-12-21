@@ -97,6 +97,8 @@ export interface IChatWidgetModel extends IDisposable {
 	readonly untitledSessionId: string | undefined;
 	readonly goal: ThreadGoal | undefined;
 	readonly items: readonly IChatListItem[];
+	/** Display-only projection. Approval and navigation retain the original calls. */
+	presentTranscript?(items: readonly IChatListItem[]): readonly IChatListItem[];
 	readonly supportsInlineFollowUps?: boolean;
 	readonly inputState: ChatInputState;
 	/** Input semantics belong to the source surface, even when it presents another conversation kind. */
@@ -512,7 +514,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			previous.element.replaceWith(widget.element);
 			this.listWidget = widget;
 			widget.setScrollToLatestHost(this.input.changesActionsHost, this.input.composerForm, this.input.changesSummaryVisible, this.voiceWidget?.element);
-			widget.restoreViewState(state, this.model.items, this.responseWorking);
+			widget.restoreViewState(state, this.presentationItems(), this.responseWorking);
 		}));
 		this._register(this.model.onDidChangeComposer(() => {
 			this.input.invalidatePendingInput();
@@ -631,7 +633,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	}
 
 	public restoreViewState(state: IChatWidgetViewState): void {
-		this.listWidget.restoreViewState({ ...state, visible: this.visible, focus: undefined }, this.model.items, this.responseWorking);
+		this.listWidget.restoreViewState({ ...state, visible: this.visible, focus: undefined }, this.presentationItems(), this.responseWorking);
 	}
 
 	public focus(item?: IChatListItem): void {
@@ -843,7 +845,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			const { phase } = this.model.inputState;
 			this.listWidget.setBusy(phase === 'loading' || phase === 'submitting');
 		}
-		this.listWidget.render(items, working);
+		this.listWidget.render(this.presentationItems(items), working);
 		const inputState = this.model.inputState;
 		this.agentPickerHidden?.set(!hasChatAgentPicker(inputState, this.viewOptions?.agentPicker ?? 'visible'));
 		this.input.render({
@@ -854,6 +856,10 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			toolInvocation: items.find(item => item.toolInvocation?.call.itemId === inputState.interaction?.itemId)?.toolInvocation,
 			conversation: this.model.sessionId && this.model.threadId ? { sessionId: this.model.sessionId, threadId: this.model.threadId } : undefined,
 		});
+	}
+
+	private presentationItems(items = this.model.items) {
+		return this.model.presentTranscript?.(items) ?? items;
 	}
 
 	private updateBackgroundShells(): void {

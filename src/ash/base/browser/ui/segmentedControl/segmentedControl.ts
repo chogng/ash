@@ -16,6 +16,9 @@ export interface SegmentedControlItem<T extends string> {
 
 export interface SegmentedControlOptions<T extends string> {
 	readonly ariaLabel: string;
+	readonly ariaControls?: string;
+	/** The outer toolbar owns Tab and continues arrow navigation beyond the segments. */
+	readonly inToolbar?: boolean;
 	readonly items: readonly SegmentedControlItem<T>[];
 	readonly selectedId: T | undefined;
 	readonly presentation?: 'label' | 'icon';
@@ -36,6 +39,8 @@ export class SegmentedControl<T extends string> extends Disposable {
 	private readonly items: readonly SegmentedControlItem<T>[];
 	private readonly sizing: 'equal' | 'content';
 	private selectedIndex: number;
+	private tabStop = -1;
+	private tabbable = true;
 	private enabled = true;
 	private busy = false;
 	private measured = false;
@@ -62,9 +67,9 @@ export class SegmentedControl<T extends string> extends Disposable {
 		this.domNode = group;
 		group.className = `ash-segmented-control ash-segmented-control-${presentation}`;
 		if (sizing === 'content') group.classList.add('ash-segmented-control-content');
-		group.setAttribute('role', 'toolbar');
+		group.setAttribute('role', options.inToolbar ? 'group' : 'toolbar');
 		group.setAttribute('aria-label', options.ariaLabel);
-		group.setAttribute('aria-orientation', 'horizontal');
+		if (!options.inToolbar) group.setAttribute('aria-orientation', 'horizontal');
 		group.style.setProperty('--ash-segmented-control-count', String(options.items.length));
 		this._register(toDisposable(() => {
 			for (const animation of group.getAnimations?.({ subtree: true }) ?? []) animation.cancel();
@@ -77,6 +82,7 @@ export class SegmentedControl<T extends string> extends Disposable {
 			button.type = 'button';
 			button.disabled = item.disabled === true;
 			button.setAttribute('aria-label', item.label);
+			if (options.ariaControls) button.setAttribute('aria-controls', options.ariaControls);
 			if (item.icon) appendIcon(item.icon, button);
 			if (presentation === 'label') {
 				const label = h(container.ownerDocument, 'span');
@@ -93,7 +99,7 @@ export class SegmentedControl<T extends string> extends Disposable {
 			return button;
 		});
 		this.applySelection(false);
-		this._register(addDisposableListener(group, 'keydown', event => this.onKeyDown(event)));
+		this._register(addDisposableListener(group, 'keydown', event => this.onKeyDown(event, !!options.inToolbar)));
 		container.append(group);
 		if (sizing === 'content') {
 			this._register(observeResize([group, ...this.buttons], () => this.syncContentIndicator(false)));
@@ -134,9 +140,13 @@ export class SegmentedControl<T extends string> extends Disposable {
 
 	/** Focuses the active or first enabled segment. */
 	focus(): void {
-		const target = this.buttons.find(button => button.tabIndex === 0 && !button.disabled)
-			?? this.buttons.find(button => !button.disabled);
-		target?.focus();
+		this.buttons[this.tabStop]?.focus();
+	}
+
+	setTabbable(tabbable: boolean): void {
+		if (this.tabbable === tabbable) return;
+		this.tabbable = tabbable;
+		this.setTabStop(this.tabStop);
 	}
 
 	/** Projects the owner's selection without requesting activation or moving focus. */
@@ -149,9 +159,10 @@ export class SegmentedControl<T extends string> extends Disposable {
 	}
 
 	private setTabStop(index: number): void {
+		this.tabStop = index;
 		this.buttons.forEach((button, i) => {
 			// Rewriting tabindex on a focused button can synchronously flush the owner's layout.
-			const tabIndex = i === index ? 0 : -1;
+			const tabIndex = this.tabbable && i === index ? 0 : -1;
 			if (button.tabIndex !== tabIndex) button.tabIndex = tabIndex;
 		});
 	}
@@ -196,8 +207,8 @@ export class SegmentedControl<T extends string> extends Disposable {
 		this.domNode.classList.add('ash-segmented-control-measured');
 	}
 
-	private onKeyDown(event: KeyboardEvent): void {
-		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+	private onKeyDown(event: KeyboardEvent, inToolbar: boolean): void {
+		if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 		const index = this.buttons.indexOf(event.target as HTMLButtonElement);
 		if (index < 0) return;
 		const rtl = getWindow(this.domNode).getComputedStyle(this.domNode).direction === 'rtl';
@@ -211,9 +222,11 @@ export class SegmentedControl<T extends string> extends Disposable {
 			case 'ArrowLeft': case 'ArrowRight': {
 				const direction = (event.key === 'ArrowRight' ? 1 : -1) * (rtl ? -1 : 1);
 				next = index;
-				for (let step = 1; step <= this.buttons.length; step++) {
-					const candidate = (index + direction * step + this.buttons.length) % this.buttons.length;
-					if (!this.buttons[candidate]!.disabled) { next = candidate; break; }
+				for (let step = 0; step < this.buttons.length; step++) {
+					next += direction;
+					if (inToolbar && (next < 0 || next >= this.buttons.length)) return;
+					next = (next + this.buttons.length) % this.buttons.length;
+					if (!this.buttons[next]!.disabled) break;
 				}
 				break;
 			}

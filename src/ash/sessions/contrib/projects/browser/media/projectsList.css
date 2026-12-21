@@ -122,6 +122,26 @@
 	font-size: calc(var(--ash-fontSize-body1) - 1px);
 }
 
+.ash-project-card.with-details {
+	height: auto;
+	min-height: 64px;
+}
+
+.ash-project-card.with-details .ash-project-card-open {
+	height: auto;
+	align-self: stretch;
+	padding-block: var(--ash-spacing-size120);
+}
+
+.ash-project-card-meta {
+	display: flex;
+	flex-wrap: wrap;
+	column-gap: var(--ash-spacing-size120);
+	color: var(--ash-description-foreground);
+	font-size: calc(var(--ash-fontSize-body1) - 1px);
+	font-variant-numeric: tabular-nums;
+}
+
 .ash-project-card-actions {
 	position: absolute;
 	inset-inline-end: var(--ash-spacing-size160);

@@ -1,3 +1,8 @@
+import type { IChatListItem } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
+import { groupChatTools } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatToolGroupSummary.js';
+import { OPEN_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { artifactBindingKey, getThreadArtifactBindings } from '../../../common/artifactSessionBinding.js';
+import { getArtifactIcon, getArtifactTitle } from '../../artifact/browser/artifactKindPresentation.js';
 import type { ChatInputState } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import type { SkillReference } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentExecutionSettingsService } from '../../../../platform/agentHost/common/agentExecutionSettingsService.js';
@@ -16,7 +21,6 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { INativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { prepareChatArtifact } from '../../artifact/browser/newArtifactAction.js';
 import { IDocumentConnection } from '../../docs/browser/documentConnection.js';
 
 /** Ash Chat's conversation policy for the Session pane, reply editor and projects. */
@@ -47,22 +51,39 @@ export class AshChatModel extends ChatWidgetModel {
 		@ILanguageModelsService models: ILanguageModelsService,
 		@IAgentExecutionSettingsService execution: IAgentExecutionSettingsService,
 		@IConfigurationService configuration: IConfigurationService,
-		@IStorageService storage: IStorageService,
+		@IStorageService private readonly artifactStorage: IStorageService,
 		@ICommandService commands: ICommandService,
 		@IContextKeyService contexts: IContextKeyService | undefined,
 		@INativeChatModelPreferencesService private readonly preferences: INativeChatModelPreferencesService | undefined,
 		@IInstantiationService services?: IInstantiationService,
 	) {
-		super(chat, { selection }, management, prompts, models, execution, configuration, storage, commands, presentation === 'compact' ? contexts : undefined, services);
+		super(chat, { selection }, management, prompts, models, execution, configuration, artifactStorage, commands, presentation === 'compact' ? contexts : undefined, services);
 		if (services) {
-			this.prepareChatArtifact = (kind, sessionId, threadId) => services.invokeFunction(prepareChatArtifact, kind, sessionId, threadId);
 			this.prepareLocalChat = (sessionId, threadId) => services.getOptional(IDocumentConnection)?.prepareChat(sessionId, threadId);
 		}
+		this._register(artifactStorage.onDidChangeValue(event => {
+			const thread = this.thread;
+			if (thread && event.key === artifactBindingKey(thread.sessionId, thread.threadId)) this.notifyPresentationChanged();
+		}));
 		if (preferences) this._register(preferences.onDidChangeModels(() => {
 			this.applyDefaultNewChatModel();
-			this.notifyModelChoicesChanged();
+			this.notifyPresentationChanged();
 		}));
 		void this.initialize();
+	}
+
+	presentTranscript(items: readonly IChatListItem[]) {
+		const thread = this.thread;
+		return groupChatTools(items, turnId => {
+			if (!thread) return undefined;
+			const { sessionId, threadId } = thread;
+			const binding = getThreadArtifactBindings(this.artifactStorage, sessionId, threadId).find(item => item.creation?.turnId === turnId);
+			if (!binding?.creation) return undefined;
+			return {
+				title: binding.creation.title, detail: getArtifactTitle(binding.kind), icon: getArtifactIcon(binding.kind),
+				command: OPEN_CREATED_ARTIFACT_COMMAND_ID, args: [sessionId, threadId, binding.creation.id],
+			};
+		});
 	}
 
 	override get inputState(): ChatInputState {
@@ -100,7 +121,7 @@ export class AshChatModel extends ChatWidgetModel {
 		if (this.presentation === 'session') {
 			this.sessionDraftModel = this.selectedModel ?? null;
 			this.sessionDraftEffort = effort;
-			this.notifyModelChoicesChanged();
+			this.notifyPresentationChanged();
 		} else super.selectDraftEffort(draft, effort);
 	}
 

@@ -1,7 +1,7 @@
 import '../../contrib/projects/browser/projects.contribution.js';
 import { TestSessionsList } from './testSessionsList.js';
 import type { IProjectsViewService } from '../../contrib/projects/browser/projectsViewService.js';
-import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, renameProject } from '../../contrib/projects/browser/projectsActions.js';
+import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, ProjectCatalogCanCreateContext, renameProject } from '../../contrib/projects/browser/projectsActions.js';
 import { validateProjectName } from '../../contrib/projects/browser/projectName.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
@@ -104,6 +104,7 @@ test('project menus and toolbar follow language changes without registering acti
 		assert.deepEqual(labels(Menus.SidebarChatProjectContext), ['置顶', '重命名', '编辑', '归档', '删除']);
 		assert.deepEqual(labels(Menus.SidebarCodeProjectContext), ['置顶', '重命名', '编辑', '机器人管理', '归档', '删除']);
 		assert.deepEqual(labels(Menus.ProjectFileContext), ['重命名', '删除']);
+		assert.deepEqual(labels(Menus.ProjectCatalogToolbar), ['搜索项目', '项目排序', '新建项目']);
 		assert.equal(toolbar.getActions()[0][1][0].label, '置顶项目');
 		context.setContext('sidebarProject.pin', false);
 		context.setContext('sidebarProject.unpin', true);
@@ -112,6 +113,7 @@ test('project menus and toolbar follow language changes without registering acti
 		assert.deepEqual(labels(Menus.SidebarChatProjectContext), ['Unpin', 'Rename', 'Edit', 'Archive', 'Delete']);
 		assert.deepEqual(labels(Menus.SidebarCodeProjectContext), ['Unpin', 'Rename', 'Edit', 'Manage Bots', 'Archive', 'Delete']);
 		assert.deepEqual(labels(Menus.ProjectFileContext), ['Rename', 'Delete']);
+		assert.deepEqual(labels(Menus.ProjectCatalogToolbar), ['Search projects', 'Sort projects', 'New project']);
 		assert.equal(toolbar.getActions()[0][1][0].label, 'Unpin project');
 		context.setContext('sidebarProject.copy', true);
 		const card = ['Unpin', 'Duplicate', 'Edit', 'Archive', 'Delete'];
@@ -121,6 +123,18 @@ test('project menus and toolbar follow language changes without registering acti
 	} finally {
 		resetNlsResolver();
 	}
+});
+
+test('project catalog keeps New project visible and disables only that action while busy', () => {
+	using context = new ContextKeyService();
+	const canCreate = ProjectCatalogCanCreateContext.bindTo(context);
+	using toolbar = new MenuService(listCommands, context).createMenu(Menus.ProjectCatalogToolbar);
+	const enabled = () => toolbar.getActions().flatMap(([, actions]) => actions.filter(action => action.enabled).map(action => action.id));
+	canCreate.set(false);
+	assert.deepEqual(enabled(), ['projects.search', 'submenu.ProjectSort']);
+	assert.equal(toolbar.getActions()[0][1].length, 3);
+	canCreate.set(true);
+	assert.deepEqual(enabled(), ['projects.search', 'submenu.ProjectSort', 'projects.catalog.create']);
 });
 
 test('catalog menus expose only supported shortcuts and retain the clicked profile for deletion', async () => {

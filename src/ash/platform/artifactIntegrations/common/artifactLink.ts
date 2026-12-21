@@ -2,7 +2,7 @@ import { URI } from '../../../base/common/uri.js';
 import { isUuid } from '../../../base/common/uuid.js';
 import { getWorkspaceRemoteAuthority, parseWorkspaceIdentifier, type IAnyWorkspaceIdentifier, type IWorkspace } from '../../workspace/common/workspace.js';
 
-export type ArtifactIdentity = { readonly type: 'canvas' | 'table'; readonly id: string; };
+export type ArtifactIdentity = { readonly type: 'canvas' | 'table' | 'docs'; readonly id: string; };
 
 export interface ArtifactLink {
 	readonly identity: ArtifactIdentity;
@@ -11,6 +11,7 @@ export interface ArtifactLink {
 
 export function parseArtifactKey(key: string): ArtifactIdentity | undefined {
 	const [type, id, extra] = key.split(':');
+	if (extra === undefined && type === 'docs' && (isUuid(id) || /^[a-f0-9]{64}$/u.test(id))) return { type, id };
 	return extra === undefined && (type === 'canvas' || type === 'table') && isUuid(id) ? { type, id } : undefined;
 }
 
@@ -38,7 +39,7 @@ export function parseArtifactLink(resource: URI): ArtifactLink | undefined {
 	if (!isArtifactLink(resource) || resource.fragment || resource.query.length > 32768) return undefined;
 	try {
 		const legacy = resource.scheme === 'ash-artifact';
-		const path = (legacy ? /^\/(canvas|table)\/([^/]+)$/u : /^\/open\/(canvas|table)\/([^/]+)$/u).exec(resource.path);
+		const path = (legacy ? /^\/(canvas|table)\/([^/]+)$/u : /^\/open\/(canvas|table|docs)\/([^/]+)$/u).exec(resource.path);
 		const identity = path && parseArtifactKey(`${path[1]}:${path[2]}`);
 		if (!identity) return undefined;
 		const query = new URLSearchParams(resource.toEncodedComponents().query);

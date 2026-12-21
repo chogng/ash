@@ -1,5 +1,5 @@
+import { chooseFixtureModel } from './chatModelPicker.js';
 import { createServer } from 'node:http';
-import type { Page } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
@@ -21,30 +21,17 @@ async function configureFixtureModel(client: Awaited<ReturnType<typeof connectPr
 	await client.request(APP_SERVER_METHODS['config/update'], { commandId: 'generated-files-default', expectedRevision: configured.revision, model });
 }
 
-async function chooseFixtureModel(page: Page, chat: ReturnType<Page['locator']>, modelId: string): Promise<void> {
-	await chat.locator('.ash-chat-input-model-action').press('ArrowDown');
-	const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
-	await expect(picker).toBeVisible();
-	const modelButton = picker.locator('.ash-chat-slider-model-button');
-	if (await modelButton.count()) {
-		if (await modelButton.getAttribute('aria-expanded') !== 'true') await modelButton.press('Enter');
-		await picker.getByRole('menuitemradio', { name: modelId, exact: true }).press('Enter');
-	} else {
-		const automatic = picker.getByRole('switch', { name: 'Auto', exact: true });
-		if (await automatic.count() && await automatic.isChecked()) await automatic.press('Space');
-		const search = picker.getByRole('combobox');
-		await search.fill(modelId);
-		await picker.getByRole('menuitemradio', { name: modelId, exact: true }).press('Enter');
-	}
-}
-
-test('A Docs card opens a blank document and both turns update the bound document', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }) => {
+test('Docs waits through clarification, opens saved content and preserves edits on follow-up', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }) => {
 	test.setTimeout(120_000);
 	const original = 'Bound document\n\nOriginal content';
 	const edited = original + '\n\nUser edit';
 	const updated = edited + '\n\nFollow-up content';
 	const model = { provider: 'custom-artifacts-fixture', model: 'gpt-6-luna' };
 	const observations: string[] = [];
+	let sourceOutput = '';
+	const releaseBackground = Promise.withResolvers<void>();
+	let backgroundRequested = false;
+	let backgroundSaved = '';
 	const toolScopes: string[][] = [];
 	const modelServer = createServer(async (request, response) => {
 		if (request.method === 'GET') {
@@ -70,13 +57,66 @@ test('A Docs card opens a blank document and both turns update the bound documen
 		let delta: object;
 		let finish: string;
 		const revision = read && /"revision"\s*:\s*"([a-f0-9]{64})"/u.exec(read)?.[1];
-		if (!write && (!read || revision)) {
+		if (messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('Write a background document'))) {
+			backgroundRequested = true;
+			await releaseBackground.promise;
+			const created = toolResult('create-background');
+			const revision = created && /"revision"\s*:\s*"([a-f0-9]{64})"/u.exec(created)?.[1];
+			const edit = toolResult('edit-background');
+			const next = !created ? {
+				id: 'create-background', name: 'create_artifact', args: { kind: 'docs', title: 'Background report', content: { type: 'document', text: original } },
+			} : revision && !edit ? {
+				id: 'edit-background', name: 'edit_bound_document', args: { revision, edits: [{ type: 'append', text: '\n\nBackground edit' }] },
+			} : undefined;
+			if (!next) backgroundSaved = edit ?? 'Missing creation revision';
+			delta = next ? {
+				tool_calls: [{
+					index: 0, id: next.id, type: 'function', function: {
+						name: next.name, arguments: JSON.stringify(next.args),
+					}
+				}]
+			} : { content: 'Background document complete.' };
+			finish = next ? 'tool_calls' : 'stop';
+		} else if (messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('Check the total'))) {
+			const calls = [
+				{ id: 'check-doc', name: 'read_bound_artifact', args: {} },
+				{
+					id: 'calculate', name: 'shell-command', args: {
+						program: process.execPath, working_directory: '.',
+						arguments: ['-e', "require('node:fs').writeFileSync('total.txt', String(6 * 7), {flag:'wx'})"],
+					}
+				},
+				{ id: 'inspect-total', name: 'read_file', args: { path: 'total.txt', offset: null, limit: null } },
+			];
+			const next = calls.find(call => toolResult(call.id) === undefined);
+			sourceOutput = toolResult('inspect-total') ?? toolResult('calculate') ?? '';
+			delta = next ? {
+				tool_calls: [{
+					index: 0, id: next.id, type: 'function', function: {
+						name: next.name, arguments: JSON.stringify(next.args),
+					}
+				}]
+			} : { content: 'Calculation complete.' };
+			finish = next ? 'tool_calls' : 'stop';
+		} else if (!messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('Write a short document')) && !followUp) {
+			delta = { content: 'What should the document cover?' };
+			finish = 'stop';
+		} else if (!followUp && !write) {
+			delta = {
+				tool_calls: [{
+					index: 0, id: 'write-first', type: 'function', function: {
+						name: 'create_artifact', arguments: JSON.stringify({ kind: 'docs', title: 'Preserving edits', content: { type: 'document', text: original } }),
+					}
+				}]
+			};
+			finish = 'tool_calls';
+		} else if (!write && (!read || revision)) {
 			const name = revision ? 'edit_bound_document' : 'read_bound_artifact';
 			if (revision && read) observations.push(read);
 			delta = {
 				tool_calls: [{
 					index: 0, id: `${revision ? 'write' : 'read'}-${turn}`, type: 'function', function: {
-						name, arguments: JSON.stringify(revision ? { revision, edits: [{ type: 'append', text: followUp ? updated.slice(edited.length) : original }] } : {}),
+						name, arguments: JSON.stringify(revision ? { revision, edits: [{ type: 'append', text: updated.slice(edited.length) }] } : {}),
 					}
 				}]
 			};
@@ -112,7 +152,7 @@ test('A Docs card opens a blank document and both turns update the bound documen
 		const chat = () => page.locator('[data-part="sessions"] :is(.chat-composer, .native-chat-composer):visible');
 		const paragraphs = page.locator('.ash-docs-workspace[data-docs-format="docx"]:visible .stanza-arkdown-prose');
 		const verifyDocument = (text: string) => expect(paragraphs).toHaveText(text.replace(/\n/g, ''));
-		await verifyDocument('');
+		await expect(paragraphs).toHaveCount(0);
 		await new Editor(chat()).waitForEditorFocus();
 		await chooseFixtureModel(page, chat(), model.model);
 		const send = async (message: string) => {
@@ -121,9 +161,22 @@ test('A Docs card opens a blank document and both turns update the bound documen
 			await editor.waitForTypeInEditor(message);
 			await page.keyboard.press('Enter');
 		};
+		await send('1');
+		await expect(page.getByText('What should the document cover?', { exact: true }).first()).toBeVisible();
+		await expect(paragraphs).toHaveCount(0);
 		await send('Write a short document about preserving edits.');
 		await verifyDocument(original);
-		expect(observations[0]).toContain('"content":""');
+		expect(observations).toHaveLength(0);
+		const group = page.locator('.ash-chat-tool-group').first();
+		await expect(group.locator('button.ash-chat-created-artifact')).toHaveText('Preserving editsDocs');
+		await expect(group.locator(':scope > details > summary')).toBeHidden();
+		await group.locator('.ash-chat-tool-invocation > summary').click();
+		await expect(group.locator('.ash-chat-tool-fields')).toContainText('Original content');
+		const response = group.locator('[data-tool-section="result"]');
+		await expect(response.locator('.ash-chat-tool-result')).toContainText('Preserving edits');
+		await response.locator('.ash-chat-tool-raw > summary').click();
+		await expect(response.locator('.ash-chat-tool-raw pre')).toContainText('revision');
+		await group.locator('.ash-chat-tool-invocation > summary').click();
 		await paragraphs.last().click();
 		await page.keyboard.press('End');
 		await page.keyboard.press('Enter');
@@ -131,24 +184,73 @@ test('A Docs card opens a blank document and both turns update the bound documen
 		await page.keyboard.insertText('User edit');
 		await verifyDocument(edited);
 		await showArtifacts();
-		const card = page.locator('[data-artifact-id]').filter({ hasText: 'Untitled Docs' });
+		const card = page.locator('[data-artifact-id]').filter({ hasText: 'Preserving edits' });
 		await expect(card).toHaveCount(1);
 		const id = await card.getAttribute('data-artifact-id');
 		await page.locator('.ash-new-artifact').getByRole('button', { name: 'Sheet', exact: true }).press('Enter');
-		await expect(page.locator('.ash-artifact-table-editor:visible')).toBeVisible();
+		await expect(page.locator('.ash-artifact-table-editor:visible')).toHaveCount(0);
 		await showArtifacts();
 		await card.press('Enter');
 		await verifyDocument(edited);
-		await expect(page.locator('[data-part="sessions"]').getByText('Write a short document about preserving edits.', { exact: true }).first()).toBeVisible();
+		await expect(page.locator('[data-part="sessions"]').getByText('Write a short document about preserving edits.', { exact: true }).filter({ visible: true }).first()).toBeVisible();
 		await new Editor(chat()).waitForEditorFocus();
 		await send('Append a follow-up and preserve my edit.');
 		await verifyDocument(updated);
+		await expect(page.locator('.ash-chat-tool-group').last().locator(':scope > details > summary')).toHaveText('Read and updated an artifact');
+		await page.locator('.ash-chat-tool-group').last().locator(':scope > details > summary').click();
+		await expect(page.locator('.ash-chat-tool-group').last().locator('.ash-chat-tool-invocation')).toHaveCount(2);
+		await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+		await expect(paragraphs).toHaveCount(0);
+		await group.locator('button.ash-chat-created-artifact').click();
+		await verifyDocument(updated);
 		expect(observations.at(-1)).toContain('User edit');
 		expect(toolScopes.length).toBeGreaterThan(1);
-		for (const scope of toolScopes) expect(scope).toEqual(['edit_bound_document', 'read_bound_artifact']);
+		const scoped = ['edit_bound_document', 'read_bound_artifact', 'glob', 'grep', 'read_file', 'pdf_read', 'shell-command'];
+		expect(toolScopes[0]).toEqual(['create_artifact', ...scoped].sort());
+		expect(toolScopes.at(-1)).toEqual(scoped.sort());
+		await new Editor(chat()).waitForEditorFocus();
+		await send('Check the total in total.txt.');
+		const approve = page.getByRole('button', { name: 'Approve once', exact: true });
+		const finished = page.getByText('Calculation complete.', { exact: true }).first();
+		await expect(approve.or(finished).first()).toBeVisible({ timeout: 20_000 });
+		if (await approve.isVisible()) await approve.click();
+		await expect(finished).toBeVisible({ timeout: 20_000 });
+		expect(sourceOutput).toContain('42');
+		await expect(page.locator('.ash-chat-transcript-working:visible')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+		const mixed = page.locator('.ash-chat-tool-group').last();
+		const summary = mixed.locator(':scope > details > summary');
+		await expect(summary).toHaveText('Read an artifact, ran a command, and read a file');
+		await expect(mixed.locator(':scope > details')).not.toHaveAttribute('open', '');
+		await summary.click();
+		await expect(mixed.locator('.ash-chat-tool-invocation')).toHaveCount(3);
+		await expect(mixed.getByRole('link', { name: 'total.txt' })).toBeVisible();
+		await mixed.locator('.ash-chat-tool-invocation > summary').first().click();
+		await expect(mixed.locator('.ash-chat-tool-fields').first()).toHaveText('Actionread');
+		await expect(mixed.locator('.ash-chat-tool-result').first()).toContainText('User edit');
+		const headings = mixed.locator('.ash-chat-tool-invocation').first().locator('details > summary:visible');
+		await expect(headings).toContainText(['Request', 'View original', 'Response', 'View original', 'Technical details']);
+		expect(await headings.evaluateAll(rows => rows.every(row => getComputedStyle(row).listStyleType === 'none'))).toBe(true);
 		await showArtifacts();
 		await expect(card).toHaveAttribute('data-artifact-id', id!);
+
+		// The creating turn can finish its versioned edit without taking focus from another chat.
+		await page.locator('.ash-new-artifact').getByRole('button', { name: 'Docs', exact: true }).press('Enter');
+		await new Editor(chat()).waitForEditorFocus();
+		await chooseFixtureModel(page, chat(), model.model);
+		await send('Write a background document.');
+		await expect.poll(() => backgroundRequested).toBe(true);
+		await showArtifacts();
+		await page.locator('.ash-new-artifact').getByRole('button', { name: 'Sheet', exact: true }).press('Enter');
+		releaseBackground.resolve();
+		await expect.poll(() => backgroundSaved, { timeout: 20_000 }).toMatch(/"saved"\s*:\s*true/u);
+		await expect(chat().locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'sheet');
+		await expect(paragraphs).toHaveCount(0);
+		await showArtifacts();
+		await page.locator('[data-artifact-id]').filter({ hasText: 'Background report' }).press('Enter');
+		await verifyDocument(original + '\n\nBackground edit');
 	} finally {
+		releaseBackground.resolve();
 		try { await connection?.close(); }
 		finally { await new Promise<void>(resolve => modelServer.close(() => resolve())); }
 	}

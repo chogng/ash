@@ -370,6 +370,7 @@
     "toolCatalog.tool.ash_extension_create": "在本地 IDE 文件夹中创建 Ash 扩展项目。",
     "toolCatalog.tool.ash_extension_check": "检查已保存的清单、入口文件和目标窗口，不运行扩展。",
     "toolCatalog.tool.ash_extension_run": "启动 Ash 开发窗口。Rust 项目会执行工作区的构建任务。",
+    "toolCatalog.tool.create_artifact": "创建可编辑的作品并写入初始内容。",
     "toolCatalog.tool.read_bound_artifact": "读取当前打开的内容及其编辑说明。",
     "toolCatalog.tool.complete_attempt_comparison": "提交本次对比的评判结果。",
     "toolCatalog.tool.create_model_comparison": "发起多模型对比评测，需开启模型评测工具。",

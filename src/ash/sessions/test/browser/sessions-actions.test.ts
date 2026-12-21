@@ -19,7 +19,9 @@ import '../../contrib/sessions/browser/sessionDetailsAction.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { NEW_SESSION_ACTION_ID } from '../../../workbench/contrib/sessions/common/chatConstants.js';
 import { ICanvasEditorService } from '../../contrib/canvasEditor/browser/canvasEditorService.js';
-import { addArtifactToChat, createArtifactSession, prepareChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';
+import { IFileService } from '../../../platform/files/common/files.js';
+import { writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
+import { addArtifactToChat, createArtifactSession, createChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';
 import { IArtifactTableService } from '../../contrib/table/common/artifactTableService.js';
 import { openArtifactCommands } from '../../contrib/artifact/common/artifactWorkspace.js';
 import { artifactSessionBindingKeyPrefix, getActiveArtifactBinding, readArtifactSessionBindings, saveArtifactSessionBinding, selectArtifactBinding } from '../../common/artifactSessionBinding.js';
@@ -181,7 +183,7 @@ test('same-kind artifacts are selected independently by session, thread and reso
 	assert.deepEqual(active().resource, first);
 });
 
-for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds only on submission`, async () => {
+for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds only on an explicit creation call`, async () => {
 	using services = new InstantiationService();
 	const values = new Map<string, string>();
 	const storage = { get: values.get.bind(values), store: values.set.bind(values), keys: () => [...values.keys()], flush: async () => { } } as unknown as IStorageService;
@@ -189,7 +191,7 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 	let mode = 'chat';
 	const table = kind === 'sheet' || kind === 'data';
 	const resource = URI.from({ scheme: 'ash-artifacts', path: `/${kind}/canvas-id` });
-	services.registerInstance(IContextKeyService, { getValue: () => mode } as unknown as IContextKeyService);
+	services.registerInstance(IContextKeyService, { getValue: (key: string) => key === 'sessions.agentWindowMode' ? mode : mode === 'chat' } as unknown as IContextKeyService);
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IArtifactTableService, {
 		async create(kind: string) { calls.push(kind); return {}; },
@@ -211,8 +213,10 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 		},
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionsService, {
+		chatSelection: constObservable({ kind: 'thread', sessionId: 'session', threadId: 'thread' }),
 		openChatDraft(_model: unknown, prepare: (id: string) => void) { prepare('draft'); },
 	} as unknown as ISessionsService);
+	services.registerInstance(IFileService, {} as IFileService);
 	using show = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => { calls.push('chat'); });
 	using createDocs = CommandsRegistry.register(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, () => {
 		calls.push('docs');
@@ -221,7 +225,10 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 	const command = kind === 'docs' ? OPEN_DOCS_ARTIFACT_COMMAND_ID : table ? openArtifactCommands.table : openArtifactCommands.canvas;
 	using open = CommandsRegistry.register(command, (_accessor, target) => {
 		assert.equal(target, command === openArtifactCommands.canvas ? 'canvas-id' : resource.toString());
-		assert.deepEqual(readArtifactSessionBindings(storage), [{ resource, sessionId: 'session', threadId: 'thread', kind, owner: 'chat' }]);
+		const [binding] = readArtifactSessionBindings(storage);
+		assert.equal(binding.creation?.title, 'Example');
+		assert.deepEqual(binding.resource, resource);
+		assert.equal(binding.kind, kind);
 		calls.push('editor');
 	});
 	using commands = new CommandService(services);
@@ -232,10 +239,11 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 	assert.deepEqual(calls, ['select', 'chat']);
 	assert.deepEqual(readArtifactSessionBindings(storage), []);
 	mode = 'chat';
-	await services.invokeFunction(prepareChatArtifact, kind, 'session', 'thread');
-	const retry = await services.invokeFunction(prepareChatArtifact, kind, 'session', 'thread');
-	assert.deepEqual(calls, ['select', 'chat', kind]);
-	await retry();
+	const create = () => services.invokeFunction(createChatArtifact, { type: 'createArtifact', kind, content: { type: 'blank' }, title: 'Example' }, 'session', 'thread', 'turn', new AbortController().signal);
+	await assert.rejects(create());
+	writePendingCreationKind(storage, { session: { sessionId: 'session' }, threadId: 'thread' }, kind);
+	await create();
+	await assert.rejects(create());
 	assert.deepEqual(calls, ['select', 'chat', kind, 'editor']);
 });
 

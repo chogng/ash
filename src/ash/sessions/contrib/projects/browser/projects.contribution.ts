@@ -23,7 +23,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { projectFileActions } from './projectFileActions.js';
 import { projectMenuKeys, sidebarProjectActions, unpinProjectAction, type SidebarProjectAction } from './projectMenuActions.js';
 import { openProjectsCommand } from './projectsViewActions.js';
-import { CREATE_PROJECT_COMMAND, ProjectSortContext, projectSortOrders, SidebarProjectPinStateContext } from './projectsActions.js';
+import { CREATE_PROJECT_COMMAND, ProjectCatalogCanCreateContext, ProjectCatalogCommands, ProjectSortContext, projectSortOrders, SidebarProjectPinStateContext } from './projectsActions.js';
 import { ProjectsEditor } from './projectsEditor.js';
 import { IProjectsViewService, ProjectsViewService } from './projectsViewService.js';
 import { IProjectMaterialFileService, ProjectMaterialFileService } from './projectMaterialFileService.js';
@@ -106,6 +106,22 @@ MenusRegistry.appendMenuItems(projectFileActions.map(({ key, group, menuShortcut
 	id: Menus.ProjectFileContext,
 	item: { command: { id: `sessions.projectFile.${key}`, ...presentation }, group, menuShortcut, order, when: ContextKeyExpr.has(`projectFile.${key}`) },
 })));
+
+MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
+	command: { id: ProjectCatalogCommands.search, title: localize2('projects.search', 'Search projects'), icon: Lxicon.search },
+	group: 'navigation', order: 1,
+});
+MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
+	submenu: Menus.ProjectSort, title: localize2('projects.sort', 'Sort projects'), icon: Lxicon.sort,
+	group: 'navigation', order: 2,
+});
+MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
+	command: {
+		id: ProjectCatalogCommands.create, title: localize2('projects.newProject', 'New project'),
+		precondition: ProjectCatalogCanCreateContext.isEqualTo(true),
+	},
+	group: 'navigation', order: 3,
+});
 
 const sortLabels = {
 	updated: localize2('projects.sortUpdated', 'Last updated'),

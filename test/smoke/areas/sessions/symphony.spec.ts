@@ -85,7 +85,7 @@ for (const [theme, scheme] of [['ash-dark', 'dark'], ['ash-high-contrast-light',
 	test.describe('Symphony welcome in ' + scheme, () => {
 		test.use({ electronUserSettings: { 'workbench.colorTheme': theme } });
 
-		test('keeps the project draft, assignment and actions usable in a narrow window', { tag: ['@electron-app-server'] }, async ({ target, application, workbench }) => {
+		test('keeps the project draft, assignment and actions usable in a narrow window', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
 			if (!('windows' in application)) throw new Error('Expected Electron');
 			const page = await workbench.openAgentsWindow(target.kind, 'code');
 			await openSidebarItem(page, 'Symphony');
@@ -100,6 +100,7 @@ for (const [theme, scheme] of [['ash-dark', 'dark'], ['ash-high-contrast-light',
 			expect(await top(lead)).toBe(await top(members));
 			await page.screenshot({ path: test.info().outputPath('symphony-empty-' + scheme + '.png'), scale: 'css' });
 			await name.fill('Launch notes');
+			await chooseProjectFolder(application, form, testWorkspace.directory);
 			await name.press('Tab');
 			await expect(lead).toBeFocused();
 			await lead.press('Tab');
@@ -136,7 +137,7 @@ for (const [theme, scheme] of [['ash-dark', 'dark'], ['ash-high-contrast-light',
 			await expect(submit).toBeInViewport();
 			await submit.click();
 			await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Projects', exact: true }).click();
-			const metadata = page.locator('.ash-symphony-project-meta');
+			const metadata = page.locator('.ash-project-card-meta');
 			await expect(metadata).toBeInViewport({ ratio: 1 });
 			expect(await metadata.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 			await page.screenshot({ path: test.info().outputPath('symphony-counts-' + scheme + '.png'), scale: 'css' });
@@ -152,6 +153,7 @@ test('Symphony creates one pinned project with the selected Bots and no issues',
 	await openSidebarItem(page, 'Symphony');
 	const form = await openNewProject(page);
 	await form.getByRole('textbox', { name: 'Project name' }).fill('Roadmap');
+	await chooseProjectFolder(application, form, testWorkspace.directory);
 	await form.getByRole('button', { name: 'Use Symphony settings' }).click();
 	await page.getByRole('menuitemradio', { name: 'planner', exact: true }).click();
 	await form.getByRole('button', { name: /Project members/ }).press('Enter');
@@ -379,7 +381,7 @@ test.describe('Symphony project menu', () => {
 		}
 	});
 
-	test('creates and sorts projects from the sidebar and groups pinned projects above them', { tag: ['@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
+	test('creates and sorts projects from the sidebar and groups pinned projects above them', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await openSidebarItem(page, '交响曲');
 		const projects = page.getByRole('tree', { name: '项目', exact: true });
@@ -397,6 +399,9 @@ test.describe('Symphony project menu', () => {
 			const dialog = page.getByRole('dialog', { name: '新建项目', exact: true });
 			await dialog.getByRole('checkbox', { name: '在侧栏置顶' }).uncheck();
 			await dialog.getByRole('textbox', { name: '项目名称', exact: true }).fill(title);
+			const directory = join(testWorkspace.directory, title);
+			await mkdir(directory, { recursive: true });
+			await chooseProjectFolder(application, dialog, directory);
 			await dialog.getByRole('button', { name: '新建项目', exact: true }).click();
 			await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
 		}
@@ -447,6 +452,30 @@ test.describe('Symphony project menu', () => {
 		await expect(page.getByRole('menuitem', { name: '取消置顶', exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(cards.first()).toBeFocused();
+		const cardToolbar = monitor.getByRole('toolbar', { name: 'Delivery', exact: true });
+		const more = cardToolbar.getByRole('button', { name: '更多操作', exact: true });
+		const pin = cardToolbar.getByRole('button', { name: '置顶项目', exact: true });
+		const unpin = cardToolbar.getByRole('button', { name: '取消置顶项目', exact: true });
+		await page.keyboard.press('Tab');
+		await expect(more).toBeFocused();
+		await more.press('ArrowRight');
+		await expect(unpin).toBeFocused();
+		await expect(unpin).toHaveAttribute('aria-pressed', 'true');
+		await unpin.press('Enter');
+		await expect.poll(rowNames).toEqual(['项目', 'Alpha', 'Delivery', 'Zulu']);
+		await expect(pin).toBeFocused();
+		await expect(pin).toHaveAttribute('aria-pressed', 'false');
+		await pin.press('ArrowLeft');
+		await expect(more).toBeFocused();
+		await more.press('Enter');
+		await expect(more).toHaveAttribute('aria-expanded', 'true');
+		const cardMenu = page.getByRole('menu');
+		await expect(cardMenu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['置顶', '编辑', '归档', '删除']);
+		await page.screenshot({ path: testInfo.outputPath('symphony-project-card-menu-zh-cn.png'), scale: 'css' });
+		await cardMenu.getByRole('menuitem', { name: '置顶', exact: true }).press('p');
+		await expect.poll(rowNames).toEqual(['置顶', 'Delivery', '项目', 'Alpha', 'Zulu']);
+		await expect(more).toBeFocused();
+		await expect(unpin).toHaveAttribute('aria-pressed', 'true');
 		await monitor.getByRole('button', { name: '搜索项目' }).click();
 		const search = monitor.getByRole('searchbox', { name: '搜索项目' });
 		await search.fill('zu');
@@ -501,8 +530,10 @@ test.describe('Symphony project menu', () => {
 			const projects = page.getByRole('tree', { name: '项目', exact: true });
 			const project = projects.getByRole('treeitem', { name: 'Delivery', exact: true });
 			await expect(project).toHaveCount(0);
-			const name = (await openNewProject(page, '新建项目')).getByRole('textbox', { name: '项目名称' });
+			const form = await openNewProject(page, '新建项目');
+			const name = form.getByRole('textbox', { name: '项目名称' });
 			await name.fill('Delivery');
+			await chooseProjectFolder(application, form, testWorkspace.directory);
 			await name.press('Enter');
 			await expect(project).toBeVisible();
 			await codeProjectUnchanged();
@@ -630,8 +661,10 @@ test.describe('Symphony project menu', () => {
 			await expect(renamed).toBeVisible();
 			await page.locator('.ash-symphony-monitor').getByRole('button', { name: 'Orchestration', exact: true }).click();
 			await expect(page.getByRole('heading', { name: 'Orchestration', exact: true })).toBeVisible();
-			await expect(page.getByRole('heading', { name: '还没有 Issue' })).toBeVisible();
-			await expect(page.getByRole('region', { name: 'Issue 看板' })).toHaveCount(0);
+			const restoredBoard = page.getByRole('region', { name: 'Issue 看板' });
+			await expect(restoredBoard).toBeVisible();
+			await expect(restoredBoard.getByRole('heading', { name: /（0）$/u })).toHaveCount(7);
+			await expect(restoredBoard.getByRole('listitem')).toHaveCount(0);
 			expect((await client.request(APP_SERVER_METHODS['symphony/project/list'], {})).projects[0]).toMatchObject({ projectId: archivedProject.projectId, archived: false });
 			await projectActions.click();
 			await action('删除').click();

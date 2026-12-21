@@ -15,26 +15,6 @@
 	--ash-list-row-scrollbar-overlap: 0px;
 }
 
-.ash-symphony-monitor .ash-project-card {
-	height: auto;
-	min-height: 64px;
-}
-
-.ash-symphony-monitor .ash-project-card-open {
-	height: auto;
-	align-self: stretch;
-	padding-block: var(--ash-spacing-size120);
-}
-
-.ash-symphony-project-meta {
-	display: flex;
-	flex-wrap: wrap;
-	column-gap: var(--ash-spacing-size120);
-	color: var(--ash-description-foreground);
-	font-size: calc(var(--ash-fontSize-body1) - 1px);
-	font-variant-numeric: tabular-nums;
-}
-
 .ash-symphony-form p,
 .ash-symphony-monitor h2,
 .ash-symphony-monitor h3,

@@ -34,6 +34,7 @@ export class AppServerAppToolsHost extends Disposable {
 			case 'ashExtensionCheck':
 			case 'ashExtensionRun':
 				throw new Error('Extension development requires a local IDE');
+			case 'createArtifact':
 			case 'readBoundArtifact':
 			case 'editBoundDocument':
 			case 'editBoundTable':

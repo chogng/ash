@@ -9,7 +9,7 @@ export interface IArtifactTableService {
 	readonly drafts: IObservable<ReadonlyMap<string, ArtifactTableModel>>;
 	readonly isRestoring: IObservable<boolean>;
 	readonly ready: Promise<void>;
-	create(kind: ArtifactTableKind): Promise<ArtifactTableModel>;
+	create(kind: ArtifactTableKind, rows?: string[][], title?: string): Promise<ArtifactTableModel>;
 	save(draft: ArtifactTableModel): Promise<void>;
 	resource(draft: ArtifactTableModel): URI;
 	rename(draft: ArtifactTableModel, title: string): Promise<void>;

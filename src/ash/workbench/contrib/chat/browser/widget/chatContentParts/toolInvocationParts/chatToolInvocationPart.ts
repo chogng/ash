@@ -21,10 +21,25 @@ import { equals } from '../../../../../../../base/common/objects.js';
 
 /** A view of one backend call; it never starts a tool or infers success from a closed Turn. */
 export class ChatToolInvocationPart extends Disposable implements IChatContentPart {
+	public setFileLink(directory: IChatListItem['fileReferenceDirectory'], open: ((href: string) => void) | undefined): void {
+		this.progress.setFileLink(this.invocation, directory, open);
+	}
+
 	public getFileTreeInfos() { return this.output.getFileTreeInfos() ?? []; }
 	public getLastFocusedFileTree() { return this.output.getLastFocusedFileTree(); }
-	public get disclosureState(): ChatToolDisclosureState { return this.progress.disclosureState; }
-	public restoreDisclosure(state: ChatToolDisclosureState): void { this.progress.restoreDisclosure(state); }
+	public get disclosureState(): ChatToolDisclosureState {
+		if (!this.invocation.groupLabel) return this.progress.disclosureState;
+		const sections = [...this.details.querySelectorAll<HTMLDetailsElement>('details[data-tool-section]:not([hidden])')];
+		return { ...this.progress.disclosureState, sections: sections.map(section => [section.dataset.toolSection!, section.open]) };
+	}
+	public restoreDisclosure(state: ChatToolDisclosureState): void {
+		this.progress.restoreDisclosure(state);
+		const sections = new Map(state.sections);
+		for (const section of this.details.querySelectorAll<HTMLDetailsElement>('details[data-tool-section]')) {
+			const open = sections.get(section.dataset.toolSection!);
+			if (open !== undefined) section.open = open;
+		}
+	}
 	/** Live output and manually opened details retain their interaction state outside the viewport. */
 	public get keepMounted(): boolean {
 		const { result, stopped, waitingFor } = this.invocation;
@@ -59,7 +74,7 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 		this.toolCallId = invocation.call.toolCallId;
 		this.domNode = h(document, 'div');
 		this.domNode.dataset.toolCallId = this.toolCallId;
-		this.progress = this._register(new ChatToolProgressSubPart(document));
+		this.progress = this._register(new ChatToolProgressSubPart(document, !!invocation.groupLabel));
 		this.details = this.progress.domNode;
 		this._register(this.progress.onDidChangeHeight(() => {
 			this.app.value?.setVisible(this.visible && this.details.open);
@@ -68,6 +83,7 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 		this.streaming = this._register(new ChatToolStreamingSubPart(document));
 		this.simple = this._register(new ChatSimpleToolProgressPart(document));
 		this.details.append(this.streaming.domNode, this.simple.domNode);
+		if (this.progress.technical) this.details.append(this.progress.technical);
 		this.installOutput(invocation);
 		this.domNode.append(this.details);
 		this._register(toDisposable(() => this.domNode.remove()));

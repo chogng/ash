@@ -102,17 +102,19 @@ export function writeNewChatDraftState(storage: IStorageService, draft: ChatDraf
 	if (previous?.attachments && previous.attachments !== attachments) storage.remove(attachmentsKey(draftId, previous.attachments), StorageScope.WORKSPACE);
 }
 
-function pendingCreationKindKey(active: IActiveSessionThread): string {
+type CreationTarget = { readonly session: { readonly sessionId: string; }; readonly threadId: string; };
+
+function pendingCreationKindKey(active: CreationTarget): string {
 	return `sessions.chat.pendingArtifactKind.${JSON.stringify([active.session.sessionId, active.threadId])}`;
 }
 
-/** A promoted draft keeps its creation choice until the first Turn is accepted. */
-export function readPendingCreationKind(storage: IStorageService, active: IActiveSessionThread): ChatCreationKind | undefined {
+/** Keep the selected kind through clarification turns until the artifact is saved or the user removes it. */
+export function readPendingCreationKind(storage: IStorageService, active: CreationTarget): ChatCreationKind | undefined {
 	const kind = storage.get(pendingCreationKindKey(active), StorageScope.WORKSPACE);
 	return isChatCreationKind(kind) ? kind : undefined;
 }
 
-export function writePendingCreationKind(storage: IStorageService, active: IActiveSessionThread, kind: ChatCreationKind | undefined): void {
+export function writePendingCreationKind(storage: IStorageService, active: CreationTarget, kind: ChatCreationKind | undefined): void {
 	storage.store(pendingCreationKindKey(active), kind, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }
 

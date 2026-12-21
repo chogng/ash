@@ -40,6 +40,7 @@ import { parseArtifactLink } from '../../../../../platform/artifactIntegrations/
 import { ChatMarkdownContentPart } from './chatContentParts/chatMarkdownContentPart.js';
 import { markdownFrameThreshold } from './chatContentParts/chatIncrementalRendering/chatIncrementalRendering.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { ChatToolGroupPart } from './chatContentParts/chatToolGroupPart.js';
 import { ChatToolInvocationPart } from './chatContentParts/toolInvocationParts/chatToolInvocationPart.js';
 import type { IChatContentPart } from './chatContentParts/chatContentParts.js';
 import type { IChatMcpAppDelegate } from './chatContentParts/toolInvocationParts/chatMcpAppModel.js';
@@ -136,6 +137,7 @@ export class ChatListItemRenderer extends Disposable {
 	private readonly resources = this._register(new MutableDisposable<ChatResourceGroupWidget>());
 	private readonly resourceChanges = this._register(new MutableDisposable());
 	public readonly element: HTMLElement;
+	public toolGroupPart: ChatToolGroupPart | undefined;
 	public toolPart: ChatToolInvocationPart | undefined;
 	public markdownPart: ChatMarkdownContentPart | undefined;
 	public thinkingPart: ChatThinkingContentPart | undefined;
@@ -178,7 +180,7 @@ export class ChatListItemRenderer extends Disposable {
 	/** Captures the scroll anchor before a synchronous row change, or queues a text-only update for the next frame. */
 	public update(item: IChatListItem, beforeLayout: () => void): 'unchanged' | 'queued' | 'updated' | 'replace' {
 		this.layoutTrace.trace('renderElement', () => `update type=${item.type} chars=${item.text.length} transient=${item.transient}`);
-		const contentPart: IChatContentPart | undefined = this.toolPart ?? this.markdownPart;
+		const contentPart: IChatContentPart | undefined = this.toolGroupPart ?? this.toolPart ?? this.markdownPart;
 		const same = sameItem(this.item, item) && equals(this.item.plan, item.plan);
 		if (same && this.item.content === item.content && (!contentPart || contentPart.hasSameContent(item))) {
 			const timeChanged = !!this.messageTime && this.item.timestamp !== item.timestamp;
@@ -218,6 +220,10 @@ export class ChatListItemRenderer extends Disposable {
 			this.hookPart.render(item.hookPart);
 			this.item = item;
 			this.updateState();
+		} else if (this.toolGroupPart && item.toolGroup) {
+			this.toolGroupPart.render(item);
+			this.item = item;
+			this.updateState();
 		} else if (this.toolPart && item.toolInvocation && this.toolPart.toolCallId === item.toolInvocation.call.toolCallId
 			&& this.item.toolInvocation?.call.turnId === item.toolInvocation.call.turnId) {
 			this.toolPart.render(item.toolInvocation, item.attachmentSource);
@@ -232,7 +238,7 @@ export class ChatListItemRenderer extends Disposable {
 				|| this.markdownPart.tryIncrementalUpdate(responseMarkdown(item), item.transient))) {
 			this.item = item;
 			this.updateState();
-		} else if (this.toolPart || !same) {
+		} else if (this.toolPart || this.toolGroupPart || !same) {
 			return 'replace';
 		}
 		this.refreshContent();
@@ -287,6 +293,7 @@ export class ChatListItemRenderer extends Disposable {
 			this.updateResponseActions?.();
 		}
 		this.media.value?.setVisible(visible);
+		this.toolGroupPart?.setVisible(visible);
 		this.toolPart?.setVisible(visible);
 		if (this.thinkingPart) {
 			this.thinkingPart.setVisible(visible);
@@ -922,6 +929,22 @@ export class ChatListItemRenderer extends Disposable {
 		article.tabIndex = -1;
 		if (item.transient) article.dataset.transient = 'true';
 		if (item.isError) article.classList.add('error');
+		if (item.type === 'turnInterrupted') {
+			article.classList.add('ash-chat-interruption');
+			article.append(h(article.ownerDocument, 'span', {}, item.text));
+			const action = item.action;
+			if (action && this.options.onDidRequestErrorAction) {
+				const retry = h(article.ownerDocument, 'button', { attributes: { type: 'button', title: action.label, 'aria-label': action.label } });
+				appendIcon(Lxicon.refresh, retry);
+				disposables.add(addDisposableListener(retry, 'click', async () => {
+					retry.disabled = true;
+					try { await this.options.onDidRequestErrorAction?.(action); }
+					finally { retry.disabled = false; }
+				}));
+				article.append(retry);
+			}
+			return;
+		}
 		if (item.type === 'resourceStop') {
 			article.classList.add('ash-chat-memory-stop');
 			const message = h(article.ownerDocument, 'div');
@@ -944,6 +967,13 @@ export class ChatListItemRenderer extends Disposable {
 					this.options.onDidChangeContent();
 				}, this.options.referenceInlineFollowUp));
 			this.inlineFollowUp = part;
+			article.append(part.domNode);
+			return;
+		}
+		if (item.toolGroup) {
+			article.classList.add('ash-chat-grouped-tools');
+			const part = this.toolGroupPart = disposables.add(this.instantiationService.createInstance(ChatToolGroupPart, article.ownerDocument, item, this.options.onDidRequestLink));
+			disposables.add(part.onDidChangeHeight(() => { this.options.onDidChangeHeight(); this.options.onDidChangeContent(); }));
 			article.append(part.domNode);
 			return;
 		}

@@ -71,6 +71,30 @@ suite('SegmentedControl contract', () => {
 		dom.window.close();
 	});
 
+	test('embedded segments share a toolbar tab stop and let arrows move past disabled edges', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		using control = new SegmentedControl(dom.window.document.body, {
+			ariaLabel: 'View', inToolbar: true, selectedId: 'list',
+			items: [{ id: 'grid', label: 'Grid' }, { id: 'list', label: 'List' }, { id: 'split', label: 'Split', disabled: true }],
+			onActivate: () => assert.fail('Navigation must not activate a segment'),
+		});
+		const buttons = [...control.domNode.querySelectorAll('button')];
+		assert.equal(control.domNode.getAttribute('role'), 'group');
+		control.setTabbable(false);
+		assert.deepEqual(buttons.map(button => button.tabIndex), [-1, -1, -1]);
+		control.setTabbable(true);
+		assert.deepEqual(buttons.map(button => button.tabIndex), [-1, 0, -1]);
+		control.focus();
+		const arrow = (key: string) => dom.window.document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+		assert.equal(arrow('ArrowRight'), true);
+		assert.equal(dom.window.document.activeElement, buttons[1]);
+		assert.equal(arrow('ArrowLeft'), false);
+		assert.equal(dom.window.document.activeElement, buttons[0]);
+		assert.equal(arrow('ArrowLeft'), true);
+		control.dispose();
+		dom.window.close();
+	});
+
 	test('supports unselected state, disabling and focusing without losing per-item disabled state', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		const activations: string[] = [];

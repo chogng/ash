@@ -1,3 +1,6 @@
+import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { createChatArtifact } from '../../artifact/browser/newArtifactAction.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -8,7 +11,7 @@ import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/
 import { DOCS_EDITOR_ID, isBoundDocsDraft, isLocalDocx } from '../../docs/common/docs.js';
 import { DocsWorkingCopy } from '../../docs/browser/docsWorkingCopy.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { getActiveArtifactBinding, getThreadArtifactBindings } from '../../../common/artifactSessionBinding.js';
+import { getActiveArtifactBinding, getThreadArtifactBindings, type ArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import type { ArtifactToolOperation, IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
 import { IArtifactTableService } from '../../table/common/artifactTableService.js';
 import { serializeCanvasDocument } from '../../canvasEditor/common/model/canvasDocument.js';
@@ -25,15 +28,17 @@ interface ArtifactContent {
 	readonly format: string;
 	readonly instructions: string;
 	readonly version?: string;
-	commit(operation: Exclude<ArtifactToolOperation, { type: 'readBoundArtifact'; }>): Promise<void>;
+	commit(operation: Exclude<ArtifactToolOperation, { type: 'readBoundArtifact' | 'createArtifact'; }>): Promise<{ content: string; version?: string; }>;
 }
 
 /** Agent operations use the same model and save path as manual editing. */
 export class ArtifactTools implements IArtifactTools {
 	// A tab switch must not redirect subsequent calls in a turn that already read a resource.
 	private readonly turnResources = new LRUCache<string, string>(128);
+	private readonly createdDocs = new LRUCache<string, string>(128);
 
 	constructor(
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IFileService private readonly files: IFileService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IStorageService private readonly storage: IStorageService,
@@ -47,8 +52,15 @@ export class ArtifactTools implements IArtifactTools {
 		const { sessionId, threadId, turnId } = caller;
 		const key = turnId && JSON.stringify([sessionId, threadId, turnId]);
 		const pinned = key && this.turnResources.get(key);
-		const binding = pinned ? getThreadArtifactBindings(this.storage, sessionId, threadId).find(item => item.resource.toString() === pinned)
-			: getActiveArtifactBinding(this.storage, sessionId, threadId);
+		let binding: ArtifactSessionBinding | undefined;
+		if (operation.type === 'createArtifact') {
+			if (!turnId || pinned) throw artifactUnavailable();
+			binding = await this.instantiation.invokeFunction(createChatArtifact, operation, sessionId, threadId, turnId, signal);
+			if (key && binding.kind === 'docs') this.createdDocs.set(key, binding.resource.toString());
+		} else {
+			binding = pinned ? getThreadArtifactBindings(this.storage, sessionId, threadId).find(item => item.resource.toString() === pinned)
+				: getActiveArtifactBinding(this.storage, sessionId, threadId);
+		}
 		if (!binding) throw new Error(localize('sessions.artifacts.noBoundArtifact', 'This Session has no bound artifact.'));
 		const { resource, kind } = binding;
 		if (key && !pinned) this.turnResources.set(key, resource.toString());
@@ -63,19 +75,33 @@ export class ArtifactTools implements IArtifactTools {
 				if (!isLocalDocx(resource) && !isBoundDocsDraft(this.profiles.currentProfile.location, resource)) {
 					throw artifactUnavailable();
 				}
-				// A persisted path alone cannot grant file access. Only a currently connected copy participates.
-				const copy = this.copies.get({ resource, typeId: DOCS_EDITOR_ID });
-				if (!(copy instanceof DocsWorkingCopy) || copy.hasExternalChange) throw artifactUnavailable();
+				// Only this host's creating turn may lease a managed draft without an editor.
+				// A persisted path or an arbitrary local DOCX is never enough to grant access.
+				const connected = () => this.copies.get({ resource, typeId: DOCS_EDITOR_ID });
+				const owned = key && this.createdDocs.get(key) === resource.toString()
+					&& isBoundDocsDraft(this.profiles.currentProfile.location, resource);
+				const editor = connected();
+				using background = !editor && owned ? await DocsWorkingCopy.open(resource, this.files,
+					this.instantiation.get(IEditorPart).domNode.ownerDocument, signal, true) : undefined;
+				const copy = editor ?? background;
+				if (!(copy instanceof DocsWorkingCopy) || copy.hasExternalChange || background && connected()) {
+					if (operation.type === 'createArtifact') return creationResult(binding);
+					throw artifactUnavailable();
+				}
+				const currentVersion = () => owned && !copy.isDirty ? copy.savedRevision : copy.editVersion;
 				const version = copy.editVersion;
 				const source = copy.model.getValue();
-				return applyArtifactOperation(resource.toString(), kind, operation, {
-					content: source, version, format: 'docx',
+				return await applyArtifactOperation(binding, operation, {
+					content: source, version: currentVersion(), format: 'docx',
 					instructions: 'Paragraphs are separated by newlines. Replace a unique exact plain-text passage inside one paragraph or append new plain-text paragraphs. Do not use Markdown. Fields, drawings and revisions are protected.',
 					commit: async edit => {
 						if (edit.type !== 'editBoundDocument') throw mismatchedEdit();
 						if (copy.supportsVersions) await history.record(source, 'before');
-						const saved = await copy.editFromChat(version, edit.edits, signal);
-						if (copy.supportsVersions) await recordSaved(saved);
+						if (background && connected()) throw revisionConflict();
+						const content = await copy.editFromChat(version, edit.edits, signal);
+						const savedVersion = currentVersion();
+						if (copy.supportsVersions) await recordSaved(content);
+						return { content, version: savedVersion };
 					},
 				}, signal);
 			}
@@ -85,7 +111,7 @@ export class ArtifactTools implements IArtifactTools {
 				const table = [...this.tables.drafts.get().values()].find(table => table.kind === kind && extUri.isEqual(this.tables.resource(table), resource));
 				if (!table) throw artifactUnavailable();
 				const version = table.version.get();
-				return applyArtifactOperation(resource.toString(), kind, operation, {
+				return applyArtifactOperation(binding, operation, {
 					content: JSON.stringify(table.rows), format: 'table-rows-json',
 					instructions: 'Rows and columns are one-based. Write rectangular blocks or delete consecutive rows or columns. Use an empty string for a blank cell. Formulas start with = where supported.',
 					commit: async edit => {
@@ -97,7 +123,9 @@ export class ArtifactTools implements IArtifactTools {
 						if (this.tables.drafts.get().get(table.id) !== table || table.version.get() !== version) throw revisionConflict();
 						table.replaceRows(rows);
 						await this.tables.save(table);
-						await recordSaved(JSON.stringify(rows));
+						const content = JSON.stringify(rows);
+						await recordSaved(content);
+						return { content };
 					},
 				}, signal);
 			}
@@ -108,7 +136,7 @@ export class ArtifactTools implements IArtifactTools {
 				await document.ready;
 				const current = document.model.value;
 				const content = serializeCanvasDocument(current);
-				return applyArtifactOperation(resource.toString(), kind, operation, {
+				return applyArtifactOperation(binding, operation, {
 					content, format: 'ash-canvas-json',
 					instructions: 'Use object IDs to address edits. For text sizes use font. Add a frame with a null parent for each slide, conventionally 1920 by 1080. To add text to a slide, use its frame ID as parent. For motion, duration is in milliseconds, keyframes include offset, x, y, rotation and opacity, and repeat controls looping.',
 					commit: async edit => {
@@ -123,6 +151,7 @@ export class ArtifactTools implements IArtifactTools {
 						const saved = serializeCanvasDocument(document.model.value);
 						if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
 						await recordSaved(saved);
+						return { content: saved };
 					},
 				}, signal);
 			}
@@ -130,18 +159,32 @@ export class ArtifactTools implements IArtifactTools {
 	}
 }
 
-async function applyArtifactOperation(resource: string, kind: string, operation: ArtifactToolOperation, target: ArtifactContent, signal: AbortSignal): Promise<unknown> {
-	const content = new TextEncoder().encode(target.content);
-	if (content.length > maxContentBytes) throw contentTooLarge();
-	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([resource, target.version, target.content])));
-	const revision = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+function creationResult(binding: ArtifactSessionBinding, revision?: string, instructions = 'Saved. Open and read this artifact before editing.') {
+	return { saved: true, artifactId: binding.creation?.id, title: binding.creation?.title, kind: binding.kind, revision, instructions };
+}
+
+async function applyArtifactOperation(binding: ArtifactSessionBinding, operation: ArtifactToolOperation, target: ArtifactContent, signal: AbortSignal): Promise<unknown> {
+	const resource = binding.resource.toString();
+	const kind = binding.kind;
+	const title = binding.creation?.title;
+	if (new TextEncoder().encode(target.content).length > maxContentBytes) {
+		if (operation.type === 'createArtifact') return creationResult(binding, undefined, 'Saved. The artifact exceeds the tool size limit.');
+		throw contentTooLarge();
+	}
+	const revision = await artifactRevision(resource, target);
 	signal.throwIfAborted();
+	if (operation.type === 'createArtifact') return creationResult(binding, revision, target.instructions);
 	if (operation.type === 'readBoundArtifact') return {
-		kind, revision, format: target.format, instructions: target.instructions, content: target.content,
+		kind, title, revision, format: target.format, instructions: target.instructions, content: target.content,
 	};
 	if (revision !== operation.revision) throw revisionConflict();
-	await target.commit(operation);
-	return { saved: true };
+	const saved = await target.commit(operation);
+	return { saved: true, kind, title, revision: await artifactRevision(resource, saved) };
+}
+
+async function artifactRevision(resource: string, target: { content: string; version?: string; }): Promise<string> {
+	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([resource, target.version, target.content])));
+	return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function mismatchedEdit(): Error {

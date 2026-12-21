@@ -369,6 +369,7 @@ test('Published document timeline isolates accounts and threads and reads the re
 	using fixture = new AutoSaveFixture();
 	const { DocsWorkingCopy } = await import('../../contrib/docs/browser/docsWorkingCopy.js');
 	const { createDocsPackage } = await import('../../contrib/docs/browser/docsWriter.js');
+	fixture.child.registerInstance(IHostService, new TestHostService());
 	const { DocsVersions } = await import('../../contrib/docs/browser/docsVersions.js');
 	const doc = browser.window.document;
 	const home = getArtifactDraftHome(fixture.child.get(IUserDataProfileService).currentProfile.location).joinPathSegment('documents');
@@ -3375,6 +3376,62 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	registration.dispose();
 	assert.equal(copies.isAutoSaveManaged(copy), false);
 	await assert.rejects(read());
+});
+
+test('Artifact creation saves the first content and supports immediate versioned edits without opening a background chat', async () => {
+	using fixture = new AutoSaveFixture();
+	await import('../../contrib/table/browser/tableDrafts.js');
+	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
+	const { IArtifactTableService } = await import('../../contrib/table/common/artifactTableService.js');
+	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
+	const { ISessionsService } = await import('../../../workbench/contrib/sessions/browser/sessionsService.js');
+	const { writePendingCreationKind } = await import('../../../workbench/contrib/sessions/common/newChatDraftState.js');
+	const { getActiveArtifactBinding } = await import('../../common/artifactSessionBinding.js');
+	using tables = fixture.child.createInstance(ArtifactTableService);
+	using canvases = fixture.child.createInstance(CanvasEditorService);
+	fixture.child.registerInstance(IArtifactTableService, tables);
+	fixture.child.registerInstance(ICanvasEditorService, canvases);
+	fixture.child.registerInstance(ISessionsService, { chatSelection: constObservable(undefined) } as unknown as import('../../../workbench/contrib/sessions/browser/sessionsService.js').ISessionsService);
+	fixture.child.registerInstance(ICommandService, { executeCommand: unexpected } as unknown as ICommandService);
+	const tools = fixture.child.createInstance(ArtifactTools);
+	const signal = new AbortController().signal;
+	for (const kind of ['sheet', 'data', 'slides', 'design', 'whiteboard', 'motion'] as const) {
+		const caller = { sessionId: 'session', threadId: kind, turnId: 'create' };
+		const target = { session: { sessionId: caller.sessionId }, threadId: kind };
+		const title = 'Example ' + kind;
+		const table = kind === 'sheet' || kind === 'data';
+		const id = generateUuid();
+		const request = {
+			type: 'createArtifact', kind, title,
+			content: table ? { type: 'table' as const, rows: [['Cost'], ['12']] } : {
+				type: 'canvas' as const, edits: [{
+					type: 'add' as const, id, parent: null, shape: { kind: 'frame' as const, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, fill: '#ffffff', clip: true },
+				}]
+			},
+		} as const;
+		writePendingCreationKind(fixture.storage, target, kind);
+		await assert.rejects(tools.execute(caller, { ...request, content: { type: 'table', rows: [['']] } }, signal));
+		await assert.rejects(tools.execute(caller, request, AbortSignal.abort()));
+		assert.equal(getActiveArtifactBinding(fixture.storage, 'session', kind), undefined);
+		const result = await tools.execute(caller, request, signal) as { artifactId: string; revision: string; saved: boolean; };
+		assert.equal(result.saved, true);
+		assert.equal(getActiveArtifactBinding(fixture.storage, 'session', kind)?.creation?.id, result.artifactId);
+		await assert.rejects(tools.execute(caller, request, signal));
+		const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { content: string; revision: string; };
+		assert.match((await read()).content, new RegExp(table ? 'Cost' : id));
+		const edit = await tools.execute(caller, table
+			? { type: 'editBoundTable', revision: result.revision, edits: [{ type: 'cells', row: 2, column: 1, rows: [['14']] }] }
+			: { type: 'editBoundCanvas', revision: result.revision, edits: [{ type: 'update', id, fields: { fill: '#112233' } }] }, signal) as { revision: string; };
+		assert.notEqual(edit.revision, result.revision);
+		assert.equal(edit.revision, (await read()).revision);
+		const renamed = 'Renamed ' + kind;
+		if (table) await tables.rename([...tables.drafts.get().values()].find(item => item.kind === kind)!, renamed);
+		else await [...canvases.artifactDocuments.get().values()].find(item => item.artifactKind === kind)!.rename(renamed);
+		assert.equal(getActiveArtifactBinding(fixture.storage, 'session', kind)?.creation?.title, renamed);
+		assert.equal((await read() as { title?: string; }).title, renamed);
+	}
+	assert.equal(tables.drafts.get().size, 2);
+	assert.equal(canvases.artifactDocuments.get().size, 4);
 });
 
 test('Bound artifact tools update the same table and reject stale and unrelated calls', async () => {

@@ -46,7 +46,7 @@ export class DocsService extends Disposable implements IDocsService {
 		this.pendingHome = URI.joinPath(this.home, 'imports');
 		this.draftHome = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location), 'docs');
 		const scan = this._register(new RunOnceScheduler(() => {
-			void this.restoreDrafts().catch(error => this.log.warn('Could not list artifact documents', error));
+			void this.refreshDrafts().catch(error => this.log.warn('Could not list artifact documents', error));
 		}, 250));
 		this._register(fileService.onDidChangeFiles(event => {
 			if (event.affects(this.draftHome)) scan.schedule();
@@ -61,7 +61,7 @@ export class DocsService extends Disposable implements IDocsService {
 
 
 	/** Draft packages survive closing an editor or removing its source chat. */
-	private async restoreDrafts(): Promise<void> {
+	async refreshDrafts(): Promise<void> {
 		const generation = ++this.scanGeneration;
 		const read = (resource: URI) => this.fileService.readDirectory(resource).catch(error => {
 			if (error instanceof FileNotFoundError) return [];

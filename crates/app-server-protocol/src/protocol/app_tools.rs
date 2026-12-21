@@ -18,6 +18,31 @@ pub use artifact_edits::ArtifactCanvasShape;
 pub use artifact_edits::ArtifactDocumentEdit;
 pub use artifact_edits::ArtifactTableEdit;
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactKind {
+    Docs,
+    Sheet,
+    Data,
+    Slides,
+    Design,
+    Whiteboard,
+    Motion,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ArtifactInitialContent {
+    /// Initial Markdown for Docs.
+    Document { text: String },
+    /// A rectangular block of string cells for Sheet or Data.
+    Table { rows: Vec<Vec<String>> },
+    /// Apply these edits to a new empty canvas.
+    Canvas { edits: Vec<ArtifactCanvasEdit> },
+    /// Only when the user explicitly requests a blank artifact.
+    Blank {},
+}
+
 /// The originating connection can execute the application operations for this window.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -92,6 +117,11 @@ pub enum AppHostOperation {
     AshExtensionRun {
         directory: String,
         target: AshExtensionTarget,
+    },
+    CreateArtifact {
+        kind: ArtifactKind,
+        title: String,
+        content: ArtifactInitialContent,
     },
     ReadBoundArtifact {},
     EditBoundDocument {

@@ -416,6 +416,37 @@ fn application_tools_declare_capability_categories_and_workflow_sets() {
 }
 
 #[test]
+fn artifact_creation_requires_matching_content_or_explicit_blank() {
+    for (kind, content) in [
+        ("sheet", json!({"type":"table","rows":[["Cost"],["12"]]})),
+        ("docs", json!({"type":"document","text":"# Notes"})),
+        ("motion", json!({"type":"blank"})),
+    ] {
+        assert!(
+            AppToolService::operation(&call(
+                "create_artifact",
+                json!({"kind":kind,"title":"Notes","content":content})
+            ))
+            .is_ok()
+        );
+    }
+    for content in [
+        json!({"type":"document","text":"# Notes"}),
+        json!({"type":"table","rows":[[" "]]}),
+        json!({"type":"table","rows":[["a"],["b","c"]]}),
+        json!({"type":"blank","path":"/tmp/other"}),
+    ] {
+        assert!(
+            AppToolService::operation(&call(
+                "create_artifact",
+                json!({"kind":"sheet","title":"Notes","content":content})
+            ))
+            .is_err()
+        );
+    }
+}
+
+#[test]
 fn artifact_edit_tools_require_a_revision_and_structured_operations() {
     let revision = "a".repeat(64);
     let canvas = json!({

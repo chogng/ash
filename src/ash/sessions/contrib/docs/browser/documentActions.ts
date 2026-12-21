@@ -1,6 +1,7 @@
 import { activeDocsKey, getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
+import type { Event } from '../../../../base/common/event.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
 import { basename } from '../../../../base/common/resources.js';
@@ -18,6 +19,7 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { isDocsResource } from '../common/docs.js';
 import { boundArtifactSessionEntry } from '../../artifact/browser/artifactSessionEntry.js';
 
+export const docsTitlePrefix = 'sessions.artifacts.documentTitle.';
 export const CONNECT_LOCAL_DOCX_COMMAND_ID = 'sessions.docs.connectLocal';
 
 export async function createDocsDocument(accessor: ServicesAccessor): Promise<void> {
@@ -79,12 +81,20 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 
 export function docsEntry(accessor: ServicesAccessor, source: IResourceEditorInput): IAgentWindowEntry {
 	const storage = accessor.get(IStorageService);
+	const key = docsTitlePrefix + source.resource.toString();
+	const onDidChangeLabel: Event<void> = listener => storage.onDidChangeValue(event => {
+		if (event.scope === StorageScope.WORKSPACE && event.key === key) listener();
+	});
 	const remember = (resource: URI) => storage.store(activeDocsKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	return {
 		...artifactDetailEntry, ...boundArtifactSessionEntry(accessor, source.resource), id: 'docs',
 		detailsContainerId: artifactPropertiesContainerId('docs'),
 		restoreCommand: 'sessions.restore.docs',
-		editorInput: createDocsInput(source),
+		editorInput: {
+			...createDocsInput(source),
+			get label() { return storage.get(key, StorageScope.WORKSPACE) ?? source.label; },
+			onDidChangeLabel,
+		},
 		onDidActivateEditor: current => remember(current.resource),
 		onEditorInputReplaced: (previous, replacement) => {
 			if (storage.get(activeDocsKey, StorageScope.WORKSPACE) === previous.resource.toString()) remember(replacement.resource);

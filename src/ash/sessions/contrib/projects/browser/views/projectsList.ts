@@ -1,8 +1,5 @@
-import { IMenuService } from '../../../../../platform/actions/common/actions.js';
-import { MenuWorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
-import { menuDeleteKey, Menus } from '../../../../browser/menus.js';
-import { textMenuProvider } from '../../../../../base/browser/contextmenu.js';
-import { addDisposableListener, h, isHTMLElement } from '../../../../../base/browser/dom.js';
+import { menuDeleteKey } from '../../../../browser/menus.js';
+import { h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -19,10 +16,10 @@ import { IContextKeyService } from '../../../../../platform/contextkey/browser/c
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
 import { IProjectDialogService } from '../projectDialogService.js';
-import { ProjectsActions, bindProjectMenuContext, type SidebarProjectMenuTarget, type ChatProjectEdit } from '../projectsActions.js';
+import { ProjectsActions, type ChatProjectEdit } from '../projectsActions.js';
 import type { ProjectsEditor } from '../projectsEditor.js';
 import { IProjectsViewService, type ProjectsState } from '../projectsViewService.js';
-import { ProjectCatalog } from './projectCatalog.js';
+import { ProjectCatalog, type ProjectCardOptions } from './projectCatalog.js';
 
 export class ProjectsList extends ProjectCatalog {
 	private readonly bodyVisible = observableValue(this, false);
@@ -45,20 +42,18 @@ export class ProjectsList extends ProjectCatalog {
 		@IChatListCatalog catalog: IChatListCatalog,
 		@IChatWorkspaceListModel private readonly chatList: IChatWorkspaceListModel,
 		@IAccessibleViewService accessible: IAccessibleViewService,
-		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IInstantiationService instantiation: IInstantiationService,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
-		@IMenuService menuService: IMenuService,
-		@IContextMenuService private readonly menus: IContextMenuService,
-		@IContextKeyService private readonly context: IContextKeyService,
+		@IContextMenuService menus: IContextMenuService,
+		@IContextKeyService context: IContextKeyService,
 	) {
-		super(parent, menus, menuService, context, {
+		super(parent, instantiation, menus, context, {
 			emptyDescription: localize('projects.welcomeDescription', 'Projects keep chats, files, and instructions together.'),
 			create: () => this.actions.createProject(),
-			sortOrder: () => projects.state.get().sortOrder,
 			sort: order => projects.setSortOrder(order),
 		});
 		const document = parent.ownerDocument;
-		this._register(context.createScoped(parent)).createKey('sessionsProjectsListFocused', true);
+		this.context.createKey('sessionsProjectsListFocused', true);
 		const title = localize('projects.title', 'Projects');
 		const archivedTitle = localize('projects.archived', 'Archived');
 		const root = this.element;
@@ -67,12 +62,12 @@ export class ProjectsList extends ProjectCatalog {
 			properties: { tabIndex: -1, hidden: true },
 		}, archivedTitle);
 		this.body.before(this.archivedHeading);
-		const { empty, toolbar, feedback } = this;
+		const { toolbar, feedback } = this;
 
 		this.actions = this._register(instantiation.createInstance(ProjectsActions, {
 			showDialog: (edit?: ChatProjectEdit, restore?: () => boolean) => editor.showProjectDialog(edit, restore ?? (() => {
 				if (!this.bodyVisible.get()) return false;
-				this.create.element.focus();
+				this.createItem.focus();
 				return true;
 			})),
 			isVisible: () => this.bodyVisible.get(),
@@ -86,36 +81,34 @@ export class ProjectsList extends ProjectCatalog {
 			const state = projects.state.read(reader);
 
 			const archived = this.showArchived.read(reader);
-			this.create.enabled = !state.busy;
+			this.canCreate.set(!state.busy);
+			this.sortOrder.set(state.sortOrder);
 			const query = this.query.read(reader);
 			const entries = this.sortedProjects.read(reader);
 			const hasProjects = !archived && entries.length > 0;
 			const initialLoad = state.loading && !state.hasLoaded;
-			empty.hidden = archived || hasProjects || initialLoad || !!state.message;
-			this.body.hidden = !empty.hidden;
 			toolbar.hidden = archived;
 			this.archivedHeading.hidden = !archived;
-			const focused = this.focusedRow();
-			this.content.clear();
-			feedback.replaceChildren();
 			this.body.setAttribute('aria-busy', String(state.loading));
-			if (archived) {
-				this.renderArchivedProjects(state, archivedGroups.read(reader));
-			} else if (hasProjects) {
-				const matches = entries.filter(project => project.title.toLocaleLowerCase().includes(query));
-				this.renderCards(matches, project => this.renderCard(project, state));
-			} else if (initialLoad) {
-				feedback.append(h(document, 'p', { className: 'ash-projects-feedback loading', attributes: { role: 'status' } },
-					localize('projects.loading', 'Loading projects…')));
-				this.renderLoading();
-			}
-			if (state.message && !state.selectedId && !state.conversationProjectId) {
-				feedback.append(h(document, 'p', { className: 'ash-projects-view-status', attributes: { role: 'status' } }, state.message));
-				this.content.add(new Button(feedback, {
-					...defaultButtonStyles, presentation: 'secondary', label: localize('projects.retry', 'Try again'), onClick: () => { void projects.reload(); },
-				}));
-			}
-			if (focused && !this.restoreRowFocus(focused)) this.focus();
+			const empty = !archived && !hasProjects && !initialLoad && !state.message;
+			this.renderContent(empty, () => {
+				if (archived) {
+					this.renderArchivedProjects(state, archivedGroups.read(reader));
+				} else if (hasProjects) {
+					const matches = entries.filter(project => project.title.toLocaleLowerCase().includes(query));
+					this.renderCards(matches, project => this.cardOptions(project, state));
+				} else if (initialLoad) {
+					feedback.append(h(document, 'p', { className: 'ash-projects-feedback loading', attributes: { role: 'status' } },
+						localize('projects.loading', 'Loading projects…')));
+					this.renderLoading();
+				}
+				if (state.message && !state.selectedId && !state.conversationProjectId) {
+					feedback.append(h(document, 'p', { className: 'ash-projects-view-status', attributes: { role: 'status' } }, state.message));
+					this.content.add(new Button(feedback, {
+						...defaultButtonStyles, presentation: 'secondary', label: localize('projects.retry', 'Try again'), onClick: () => { void projects.reload(); },
+					}));
+				}
+			});
 		}));
 
 		const verbosity = AccessibilityVerbositySettingId.Projects;
@@ -157,52 +150,24 @@ export class ProjectsList extends ProjectCatalog {
 		else this.focus();
 	}
 
-	private renderCard(project: SessionsCatalogProject, state: ProjectsState): HTMLElement {
+	private cardOptions(project: SessionsCatalogProject, state: ProjectsState): ProjectCardOptions {
 		const document = this.body.ownerDocument;
 		const { key, title, localProject, preview } = project;
 		const appearance = localProject ?? project.appearance;
-		const { card, open } = this.createCard(key, title, preview?.updatedAt ?? preview?.createdAt,
-			(appearance?.icon && getRegisteredIcon(appearance.icon, document)) || Lxicon.projects,
-			appearance?.color ? `var(${colorCssVariable(appearance.color)})` : undefined);
-		this.content.add(addDisposableListener(open, 'click', () => this.editor.openProject(key, !!localProject)));
-		const pinned = this.projects.isPinned(key);
-		const context = this.content.add(this.context.getContextKeyService(this.body).createScoped(card));
-		const target = (trigger: 'open' | 'more'): SidebarProjectMenuTarget => {
-			const restore = () => this.restoreRowFocus(trigger + ':' + key);
-			const toggle = () => {
-				this.projects.togglePinned(key);
-				if (trigger === 'open') restore();
-			};
-			return {
-				projectId: key,
-				actions: {
-					pin: pinned ? undefined : toggle,
-					unpin: pinned ? toggle : undefined,
-					copy: localProject && (async () => {
-						if (await this.projects.duplicate(key) && this.editor.isVisible()) this.editor.focus();
-					}),
-					...this.actions.projectMenuActions(project, restore, () => this.focus()),
-				},
-			};
+		return {
+			key, title, timestamp: preview?.updatedAt ?? preview?.createdAt,
+			icon: (appearance?.icon && getRegisteredIcon(appearance.icon, document)) || Lxicon.projects,
+			color: appearance?.color ? `var(${colorCssVariable(appearance.color)})` : undefined,
+			busy: state.busy, pinned: this.projects.isPinned(key),
+			open: () => this.editor.openProject(key, !!localProject),
+			togglePinned: () => this.projects.togglePinned(key),
+			actions: restore => ({
+				copy: localProject && (async () => {
+					if (await this.projects.duplicate(key) && this.editor.isVisible()) this.editor.focus();
+				}),
+				...this.actions.projectMenuActions(project, restore, () => this.focus()),
+			}),
 		};
-		const toolbarTarget = target('more');
-		bindProjectMenuContext(context, toolbarTarget);
-		const toolbar = this.content.add(this.instantiation.createInstance(MenuWorkbenchToolBar, card, Menus.ProjectItemToolbar, {
-			ariaLabel: title,
-			contextKeyService: context,
-			menuOptions: { arg: toolbarTarget },
-			contextMenuProvider: textMenuProvider(this.menus),
-			moreActionsPlacement: { beforeActionId: pinned ? 'sessions.sidebarProject.unpin' : 'sessions.sidebarProject.pin' },
-		}));
-		toolbar.element.classList.add('ash-project-card-actions');
-		toolbar.element.inert = state.busy;
-		const menu = (keyboard: boolean) => this.menus.showContextMenu({
-			menuId: Menus.ProjectCardContext, contextKeyService: context,
-			menuActionOptions: { arg: target('open') }, iconPlacement: 'none',
-			getAnchor: () => open, menuTarget: { element: card }, autoSelectFirstItem: keyboard,
-		});
-		this.bindCardMenu(open, keyboard => { if (!state.busy) menu(keyboard); });
-		return card;
 	}
 
 	private renderArchivedProjects(state: ProjectsState, groups: readonly ChatListGroup[]): void {

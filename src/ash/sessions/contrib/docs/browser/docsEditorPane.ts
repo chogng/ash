@@ -194,7 +194,9 @@ export class DocsEditorPane extends EditorPane {
 		this.documentInput = input;
 		this.comments.setEditor(this.editor.getControl());
 		if (this.workingCopy) this.autoSaveScope.value = this.autoSave.register(this.workingCopy);
-		this.titlebar.setTitle(input.label ?? basename(input.resource), 'docs');
+		const updateTitle = () => this.titlebar.setTitle(input.label ?? basename(input.resource), 'docs');
+		if (input.onDidChangeLabel) (this.copyListeners.value ??= new DisposableStore()).add(input.onDidChangeLabel(updateTitle));
+		updateTitle();
 		this.titlebar.refreshTitleActions();
 		this.refreshActions();
 	}

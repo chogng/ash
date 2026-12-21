@@ -62,6 +62,7 @@ import { IAccessibilityService } from '../../../../../platform/accessibility/com
 import { ChatVirtualRows } from './chatVirtualRows.js';
 import { chatSelectionInputSelector, chatTextInputSelector, getSelectedMarkdown, getTranscriptSelection } from '../responseSelectionResolver.js';
 import { ResponseSelectionSideChatController } from '../responseSelectionSideChatController.js';
+import type { ChatToolGroupDisclosure } from './chatContentParts/chatToolGroupPart.js';
 import type { ChatToolDisclosureState } from './chatContentParts/toolInvocationParts/chatToolProgressPart.js';
 
 interface ChatListWidgetOptions {
@@ -114,6 +115,7 @@ interface ChatListViewState {
 	readonly advisorExpansion: readonly [string, boolean][];
 	readonly contextExpansion?: readonly [string, boolean][];
 	readonly pendingInlineFollowUps?: readonly string[];
+	readonly groupExpansion?: readonly [string, ChatToolGroupDisclosure][];
 	readonly toolExpansion?: readonly [string, ChatToolDisclosureState][];
 	readonly thinkingExpansion?: readonly [string, boolean][];
 	readonly turnChangesExpansion?: readonly string[];
@@ -152,6 +154,7 @@ export class ChatListWidget extends DomWidget {
 	private readonly contextExpansion = new Map<string, boolean>();
 	private readonly pendingInlineFollowUps = new Set<string>();
 	private readonly thinkingExpansion = new Map<string, boolean>();
+	private readonly groupExpansion = new Map<string, ChatToolGroupDisclosure>();
 	private readonly toolExpansion = new Map<string, ChatToolDisclosureState>();
 	private readonly turnChangesExpansion = new Set<string>();
 	private visible = true;
@@ -856,6 +859,8 @@ export class ChatListWidget extends DomWidget {
 					},
 					onDidChangeContent: () => this._onDidChangeContent.fire(),
 				}, this.layoutTrace));
+				const groupExpansion = this.groupExpansion.get(item.id);
+				if (groupExpansion) row.toolGroupPart?.restoreDisclosure(groupExpansion);
 				const toolExpansion = this.toolExpansion.get(item.id);
 				if (toolExpansion) row.toolPart?.restoreDisclosure(toolExpansion);
 				this.viewportObserver?.observe(row.element);
@@ -898,6 +903,7 @@ export class ChatListWidget extends DomWidget {
 			for (const id of this.contextExpansion.keys()) if (!hasItem(id)) this.contextExpansion.delete(id);
 			for (const id of this.advisorExpansion.keys()) if (!hasItem(id)) this.advisorExpansion.delete(id);
 			for (const id of this.thinkingExpansion.keys()) if (!hasItem(id)) this.thinkingExpansion.delete(id);
+			for (const id of this.groupExpansion.keys()) if (!hasItem(id)) this.groupExpansion.delete(id);
 			for (const id of this.toolExpansion.keys()) if (!hasItem(id)) this.toolExpansion.delete(id);
 			for (const id of this.turnChangesExpansion) if (!hasItem(id)) this.turnChangesExpansion.delete(id);
 		}
@@ -920,6 +926,7 @@ export class ChatListWidget extends DomWidget {
 		if (row.context) this.contextExpansion.set(id, row.context.disclosure.open);
 		if (row.inlineFollowUp) this.contextExpansion.set(id, row.inlineFollowUp.domNode.open);
 		if (row.thinkingPart) this.thinkingExpansion.set(id, row.thinkingPart.domNode.open);
+		if (row.toolGroupPart) this.groupExpansion.set(id, row.toolGroupPart.disclosureState);
 		const tool = row.toolPart?.disclosureState;
 		if (tool?.userInteracted) this.toolExpansion.set(id, tool);
 	}
@@ -969,7 +976,7 @@ export class ChatListWidget extends DomWidget {
 		const editing = this.activeRequestEdit && rows.indexOf(this.activeRequestEdit.id);
 		if (editing !== undefined) pins.add(editing);
 		for (const [id, row] of this.renderedItems) {
-			if (row.hasActivePlayback || row.toolPart?.keepMounted) {
+			if (row.hasActivePlayback || row.toolPart?.keepMounted || row.toolGroupPart?.keepMounted) {
 				const index = rows.indexOf(id);
 				if (index !== undefined) pins.add(index);
 			}
@@ -1277,11 +1284,13 @@ export class ChatListWidget extends DomWidget {
 		let focus: ChatListViewState['focus'];
 		const contextExpansion = new Map(this.contextExpansion);
 		const thinkingExpansion = new Map(this.thinkingExpansion);
+		const groupExpansion = new Map(this.groupExpansion);
 		const toolExpansion = new Map(this.toolExpansion);
 		for (const [itemId, row] of this.renderedItems) {
 			if (row.context) contextExpansion.set(itemId, row.context.disclosure.open);
 			if (row.inlineFollowUp) contextExpansion.set(itemId, row.inlineFollowUp.domNode.open);
 			if (row.thinkingPart) thinkingExpansion.set(itemId, row.thinkingPart.domNode.open);
+			if (row.toolGroupPart) groupExpansion.set(itemId, row.toolGroupPart.disclosureState);
 			if (row.toolPart) toolExpansion.set(itemId, row.toolPart.disclosureState);
 			if (!row.element.contains(active)) continue;
 			if (active === row.element) { focus = { itemId, index: -1 }; continue; }
@@ -1300,6 +1309,7 @@ export class ChatListWidget extends DomWidget {
 			advisorExpansion: [...this.advisorExpansion],
 			contextExpansion: [...contextExpansion],
 			pendingInlineFollowUps: [...this.pendingInlineFollowUps],
+			groupExpansion: [...groupExpansion],
 			toolExpansion: [...toolExpansion],
 			thinkingExpansion: [...thinkingExpansion],
 			turnChangesExpansion: [...this.turnChangesExpansion],
@@ -1313,6 +1323,7 @@ export class ChatListWidget extends DomWidget {
 		for (const id of state.pendingInlineFollowUps ?? []) this.pendingInlineFollowUps.add(id);
 		for (const [id, expanded] of state.advisorExpansion) this.advisorExpansion.set(id, expanded);
 		for (const [id, expanded] of state.thinkingExpansion ?? []) this.thinkingExpansion.set(id, expanded);
+		for (const [id, disclosure] of state.groupExpansion ?? []) this.groupExpansion.set(id, disclosure);
 		for (const [id, disclosure] of state.toolExpansion ?? []) this.toolExpansion.set(id, disclosure);
 		for (const id of state.turnChangesExpansion ?? []) this.turnChangesExpansion.add(id);
 		this.render(items, working);
@@ -1321,6 +1332,7 @@ export class ChatListWidget extends DomWidget {
 			const context = this.renderedItems.get(id)?.context;
 			if (context) context.disclosure.open = expanded;
 		}
+		for (const [id, disclosure] of state.groupExpansion ?? []) this.renderedItems.get(id)?.toolGroupPart?.restoreDisclosure(disclosure);
 		for (const [id, disclosure] of state.toolExpansion ?? []) {
 			this.renderedItems.get(id)?.toolPart?.restoreDisclosure(disclosure);
 		}

@@ -1162,6 +1162,9 @@ suite('Projects toolbar', () => {
 			await expect(dialog).toHaveCount(0);
 
 			await expect(toolbar.getByRole('button')).toHaveCount(3);
+			await expect(toolbar.locator('[data-action-id="projects.search"] button:visible')).toHaveCount(1);
+			await expect(toolbar.locator('[data-action-id="submenu.ProjectSort"] button')).toHaveAttribute('aria-haspopup', 'menu');
+			await expect(toolbar.locator('[data-action-id="projects.catalog.create"] button')).toHaveAttribute('aria-haspopup', 'dialog');
 			await expect(globalSearch).toBeHidden();
 			await page.locator('[data-action-id="ash.sessions.toggleSidebar"] button').click();
 			await expect(globalSearch).toBeVisible();
@@ -1178,9 +1181,8 @@ suite('Projects toolbar', () => {
 			await expect(row).toHaveCount(0);
 			await search.fill('fixture');
 			await expect(row).toBeVisible();
-			await search.press('Escape');
-			await expect(trigger).toBeFocused();
-			await expect(search).toBeHidden();
+			await search.press('ArrowLeft');
+			await expect(search).toBeFocused();
 			await filter.click();
 			await expect(menu.getByRole('menuitemradio')).toHaveCount(3);
 			await filter.click();
@@ -1189,9 +1191,18 @@ suite('Projects toolbar', () => {
 			await expect(menu.getByRole('menuitemradio')).toHaveCount(3);
 			const sortName = chinese ? '按名称' : 'Alphabetical';
 			await menu.getByRole('menuitemradio', { name: sortName, exact: true }).press('Enter');
+			await expect(search).toHaveValue('fixture');
+			await expect(search).toBeVisible();
 			await filter.press('Enter');
 			await expect(menu.getByRole('menuitemradio', { name: sortName, exact: true })).toHaveAttribute('aria-checked', 'true');
 			await page.keyboard.press('Escape');
+			await filter.press('ArrowLeft');
+			await expect(search).toBeFocused();
+			await search.press('Escape');
+			await expect(trigger).toBeFocused();
+			await expect(search).toBeHidden();
+			await trigger.press('ArrowRight');
+			await expect(filter).toBeFocused();
 			await filter.press('ControlOrMeta+f');
 			await expect(catalog.getByRole('searchbox')).toHaveCount(0);
 			const searchDialog = page.locator('.ash-sessions-search-dialog');

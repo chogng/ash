@@ -31,6 +31,8 @@ import { appendIcon } from '../lxicons/lxicon.js';
 import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
 
 export interface MenuActionViewItemOptions extends ActionViewItemOptions {
+	/** A search row can replace its sibling results while retaining its own action and focus. */
+	readonly setMenuActions?: (actions: readonly IAction[]) => void;
 	/** Independent row operations; they execute without selecting the parent menu item. */
 	readonly inlineActions?: readonly IAction[];
 	readonly getIcon?: (action: IAction) => Icon | URI | undefined;
@@ -465,7 +467,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 			}
 			this.onWillOpenSubmenu?.(this);
 			const content = this.menu.getContainer();
-			const rowSelector = ':scope > .ash-action-view-item > .ash-button';
+			const rowSelector = ':scope > .ash-action-view-item > :is(.ash-button, .ash-input-box)';
 			const alignBottom = this.options.submenuOptions?.submenuVerticalAlignment === 'bottom';
 			// The anchor is the row, so the host's gap includes its menu inset.
 			const gap = parseFloat(getWindow(content).getComputedStyle(this.button.element).getPropertyValue('--ash-menu-submenu-gap'));
@@ -910,6 +912,7 @@ export class Menu extends ActionBar {
 
 	protected override createActionViewItem(action: IAction): ActionViewItem {
 		const itemOptions: MenuItemHostOptions = {
+			setMenuActions: actions => this.setActions(actions),
 			onInvalidFocus: () => this.focusFirst(),
 			onDidChangeIconColumn: () => this.updateIconColumn(),
 			menuStyles: this.styles,

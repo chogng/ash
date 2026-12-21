@@ -42,15 +42,28 @@ import { URI } from '../../../base/common/uri.js';
 import { EXTERNAL_DOCUMENT_SCHEME, isCodeArtifactThread, saveArtifactSessionBinding } from '../../common/artifactSessionBinding.js';
 import { SessionArtifactType, type ISessionArtifact } from '../../../platform/agentHost/common/sessionArtifacts.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import { getChatCreationContext } from '../../common/chatCreation.js';
+import { artifactToolScope } from '../../services/appTools/common/artifactTools.js';
+import { getArtifactRequestContext, getChatCreationContext } from '../../common/chatCreation.js';
 import { BotAgentRole, type RoleBot } from '../../../workbench/contrib/sessions/common/agentBot.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
 const unboundArtifactToolSelection = {
 	type: 'toolSelection',
-	disabled: ['read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'],
+	disabled: ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'],
 };
+
+test('All creation kinds share source tools and expose only their own editor in local Chat', () => {
+	const sources = ['read_file', 'pdf_read', 'glob', 'grep', 'shell-command'];
+	for (const kind of chatCreationKinds) {
+		const editor = kind === 'docs' ? 'edit_bound_document' : kind === 'sheet' || kind === 'data' ? 'edit_bound_table' : 'edit_bound_canvas';
+		const scoped = ['read_bound_artifact', editor];
+		assert.deepEqual(artifactToolScope(undefined, kind, true), { allowed: ['create_artifact', ...scoped, ...sources], disabled: ['tool_search'] });
+		assert.deepEqual(artifactToolScope(kind, undefined, true), { allowed: [...scoped, ...sources], disabled: ['tool_search'] });
+		assert.deepEqual(artifactToolScope(kind, undefined, false), { allowed: scoped, disabled: ['tool_search'] });
+	}
+	assert.deepEqual(artifactToolScope(undefined, undefined, true), { disabled: unboundArtifactToolSelection.disabled });
+});
 
 function snapshot(threadId: string, sequence = 1, waiting = false): ThreadRead {
 	const usage = { modelInvocations: 0, inputTokens: { reported: 0, complete: true }, outputTokens: { reported: 0, complete: true }, cachedInputTokens: { reported: 0, complete: true }, cacheWriteInputTokens: { reported: 0, complete: true }, reasoningTokens: { reported: 0, complete: true } };
@@ -128,6 +141,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 	const selection = { kind: 'session' as const, active: { session, threadId: 'A' } };
 	const stored = new Map<string, string>();
 	const storage = {
+		onDidChangeValue: Event.None,
 		flush: async () => { },
 		get: (key: string) => stored.get(key),
 		store: (key: string, value: string | undefined) => value === undefined ? stored.delete(key) : stored.set(key, value),
@@ -542,9 +556,9 @@ for (const remove of [false, true]) test(`bound Chat keeps the artifact when the
 		resource: URI.file('/artifacts/slides'), kind: 'slides', sessionId: f.session.sessionId, threadId: active.threadId,
 	});
 	await f.model.initialize();
-	assert.equal(f.model.creationKind, 'slides');
+	assert.equal(f.model.creationKind, undefined);
 	if (remove) {
-		assert.equal(f.model.setCreationKind(undefined), true);
+		assert.equal(f.model.setCreationKind(undefined), false);
 		assert.equal(f.model.creationKind, undefined);
 	}
 	await f.model.send('Plan the launch');
@@ -554,6 +568,27 @@ for (const remove of [false, true]) test(`bound Chat keeps the artifact when the
 	assert.match(input, /ash\.boundArtifact/);
 	assert.match(input, /edit_bound_canvas/);
 	assert.doesNotMatch(input, /ash\.creation\./);
+});
+
+test('An interrupted Chat retains the successful tool and offers a guarded retry only for the last turn', async () => {
+	const value = snapshot('A', 2, true);
+	const turnId = 'turn-A';
+	const call = { type: 'toolCall' as const, turnId, itemId: 'call', toolCallId: 'x', name: 'read_file', argumentsJson: '{}' };
+	const result = { type: 'toolResult' as const, turnId, itemId: 'result', toolCallId: 'x', text: 'ok', isError: false };
+	const items = [call, result];
+	const f = fixture('Cowork', async () => ({
+		...value, updates: [],
+		thread: { ...value.thread, turns: [{ ...value.thread.turns[0], items, status: 'interrupted' }] },
+		transcript: { ...value.transcript, entries: items.map(item => ({ type: 'item', item, entryId: item.itemId, turnId, transient: false })) },
+	}));
+	using resources = f.resources;
+	await f.model.initialize();
+	assert.deepEqual(f.model.items.map(row => row.type), ['toolCall', 'turnInterrupted']);
+	assert.equal(f.model.items[0].toolInvocation?.result?.text, 'ok');
+	assert.equal(f.model.items[1].action?.type, 'retry');
+	await assert.rejects(f.model.retryFailedTurn('older-turn'));
+	await f.model.retryFailedTurn(turnId);
+	assert.equal(f.starts.length, 1);
 });
 
 test('external documents scope the submitted tools without sharing a local binding or naming a specific app', async () => {
@@ -581,8 +616,8 @@ for (const background of [false, true]) {
 		if (background) await f.model.sendInBackground('Write a guide', undefined, [context]);
 		else await f.model.send('Write a guide', undefined, [context]);
 		assert.deepEqual(f.starts[0].input, [
-			unboundArtifactToolSelection,
-			{ type: 'context', ...context }, { type: 'context', ...getChatCreationContext('docs') }, { type: 'text', text: 'Write a guide' },
+			{ type: 'toolSelection', allowed: ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'read_file', 'pdf_read', 'glob', 'grep', 'shell-command'], disabled: ['tool_search'] },
+			{ type: 'context', ...context }, { type: 'context', ...getArtifactRequestContext('docs') }, { type: 'text', text: 'Write a guide' },
 		]);
 		assert.equal(f.backgroundSends, background ? 1 : 0);
 		assert.equal(f.model.untitledSessionId, background ? f.draft.untitledSessionId : undefined);
@@ -601,7 +636,7 @@ for (const background of [false, true]) {
 		fail = false;
 		await send();
 		assert.equal(f.starts.length, 2);
-		for (const request of f.starts) assert.deepEqual(request.input[1], { type: 'context', ...getChatCreationContext('docs') });
+		for (const request of f.starts) assert.deepEqual(request.input[1], { type: 'context', ...getArtifactRequestContext('docs') });
 	});
 }
 
@@ -615,23 +650,26 @@ test('Chat Docs materialization failure keeps the draft selection for a subseque
 	assert.equal(f.starts.length, 0);
 	f.sessions.materializeUntitledSession = materialize;
 	await f.model.send('Write a guide');
-	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...getChatCreationContext('docs') });
+	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...getArtifactRequestContext('docs') });
 });
 
-test('Chat Docs materializing before first send preserves intent but subsequent Turns do not repeat it', async () => {
+test('Chat Docs keeps its creation intent through clarification and reconnect until removed', async () => {
 	const f = creationDraftFixture(); using resources = f.resources;
 	await f.model.initialize();
 	await f.model.prepareConversation();
 	assert.equal(f.sessions.untitledSessions.length, 0);
 	await f.model.send('Write a guide');
-	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...getChatCreationContext('docs') });
+	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...getArtifactRequestContext('docs') });
 	const accepted = messageHistory('A', 4, 'Accepted');
 	f.threadApi.read = async () => accepted;
 	f.threadApi.subscribe = async () => ({ ...accepted, updates: [] });
 	f.reconnect();
 	await waitFor(() => f.model.thread?.sequence === 4);
 	await f.model.send('Continue');
-	assert.deepEqual(f.starts[1].input, [unboundArtifactToolSelection, { type: 'text', text: 'Continue' }]);
+	assert.deepEqual(f.starts[1].input[1], { type: 'context', ...getArtifactRequestContext('docs') });
+	assert.equal(f.model.setCreationKind(undefined), true);
+	await f.model.send('Continue without Docs');
+	assert.deepEqual(f.starts[2].input, [unboundArtifactToolSelection, { type: 'text', text: 'Continue without Docs' }]);
 });
 
 test('Changing Sheet to Slides during a failed first send affects only the retry after reopening', async () => {
@@ -656,7 +694,7 @@ test('Changing Sheet to Slides during a failed first send affects only the retry
 	assert.equal(f.model.setCreationKind('slides'), true);
 	await release.complete();
 	await rejected;
-	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...getChatCreationContext('sheet') });
+	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...getArtifactRequestContext('sheet') });
 
 	f.model.dispose();
 	const reopened = f.open({ kind: 'untitled', session: f.sessions.untitledSessions[0]! });
@@ -668,11 +706,10 @@ test('Changing Sheet to Slides during a failed first send affects only the retry
 		return accepted;
 	};
 	await reopened.send('Retry this');
-	assert.deepEqual(f.starts[1].input[1], { type: 'context', ...getChatCreationContext('slides') });
-	assert.equal(reopened.creationKind, undefined);
-	assert.equal(readPendingCreationKind(f.storage, { session: f.session, threadId: 'A' }), undefined);
+	assert.deepEqual(f.starts[1].input[1], { type: 'context', ...getArtifactRequestContext('slides') });
+	assert.equal(reopened.creationKind, 'slides');
 	await reopened.send('Follow up');
-	assert.deepEqual(f.starts[2].input, [unboundArtifactToolSelection, { type: 'text', text: 'Follow up' }]);
+	assert.deepEqual(f.starts[2].input[1], { type: 'context', ...getArtifactRequestContext('slides') });
 });
 
 test('Navigation during Sheet materialization retires the send without lending its intent to another Thread', async () => {
@@ -704,7 +741,7 @@ test('Navigation during Sheet materialization retires the send without lending i
 	assert.deepEqual(f.starts[1].input, [unboundArtifactToolSelection, { type: 'text', text: 'Continue without a type' }]);
 });
 
-test('Acceptance consumes the promoted Slides choice after navigation', async () => {
+test('Navigation keeps the pending Slides choice on the originating thread', async () => {
 	const f = creationDraftFixture('slides');
 	using resources = f.resources;
 	await f.model.initialize();
@@ -721,13 +758,13 @@ test('Acceptance consumes the promoted Slides choice after navigation', async ()
 	const active = { session: f.session, threadId: 'A' };
 	try {
 		assert.equal(f.sessions.untitledSessions[0]?.creationKind, 'slides');
-		assert.equal(readPendingCreationKind(f.storage, active), undefined);
+		assert.equal(readPendingCreationKind(f.storage, active), 'slides');
 		f.model.retarget({ kind: 'session', active: { session: f.session, threadId: 'B' } });
 	} finally {
 		await release.complete();
 		await sending;
 	}
-	assert.equal(readPendingCreationKind(f.storage, active), undefined);
+	assert.equal(readPendingCreationKind(f.storage, active), 'slides');
 	assert.equal(f.sessions.untitledSessions.length, 0);
 });
 

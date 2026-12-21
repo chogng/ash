@@ -7,6 +7,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 export interface IDocsService {
 	readonly onDidChange: Event<void>;
 	readonly drafts: readonly URI[];
+	refreshDrafts(): Promise<void>;
 	readonly error: string | undefined;
 	importMarkdown(source: ArtifactSource, markdown: string, title?: string): Promise<ArtifactResource>;
 	recoverImports(): Promise<void>;

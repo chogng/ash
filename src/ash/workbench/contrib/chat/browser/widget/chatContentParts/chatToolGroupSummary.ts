@@ -1,4 +1,5 @@
 import { getNLSLanguage, localize } from '../../../../../../nls.js';
+import type { IChatListItem, IChatToolGroup } from '../../../common/model/chatViewModel.js';
 import type { IChatToolInvocation } from '../../../common/chatService/chatService.js';
 import { isImageGenerationToolInvocation } from './toolInvocationParts/chatToolPartUtilities.js';
 
@@ -56,6 +57,14 @@ export function getToolActivityPresentation(invocation: IChatToolInvocation): { 
 		state = 'pending';
 		label = localize('chat.tool.pending', '{0} · Awaiting result', activity);
 	}
+	if (invocation.groupLabel) {
+		switch (state) {
+			case 'pending': label = invocation.streaming ? localize('chat.tool.arguments', 'Preparing arguments') : localize('chat.tool.queued', 'Waiting to run'); break;
+			case 'failed': label = localize('chat.tool.failedAction', 'Operation failed'); break;
+			case 'stopped': label = localize('chat.tool.stoppedAction', 'Stopped without a result'); break;
+			case 'completed': case 'running': label = invocation.groupLabel.action; break;
+		}
+	}
 	return { state, label };
 }
 
@@ -94,5 +103,122 @@ function getActivityLabel(call: IChatToolInvocation['call']): string {
 		case 'command': return localize('chat.tool.activity.command', 'Run {0}', [activity.program, ...activity.arguments.map(argument => JSON.stringify(argument))].join(' '));
 		case 'run': return localize('chat.tool.activity.run', 'Run {0}', call.name);
 		default: return call.name;
+	}
+}
+
+/** Group adjacent, non-interactive calls without changing the stored transcript or hiding approvals. */
+export function groupChatTools(items: readonly IChatListItem[], cardForTurn?: (turnId: string) => IChatToolGroup['card']): readonly IChatListItem[] {
+	const grouped: IChatListItem[] = [];
+	let calls: IChatToolGroup['calls'][number][] = [];
+	let first: IChatListItem | undefined;
+	const flush = () => {
+		if (!first) return;
+		const turnId = calls[0].call.turnId;
+		const card = calls.some(tool => tool.call.name === 'create_artifact' && tool.result && !tool.result.isError && isArtifactTool(tool)) ? cardForTurn?.(turnId) : undefined;
+		const summary = calls.length === 1 ? getToolActivityPresentation(calls[0]).label : summarizeCalls(calls);
+		grouped.push({
+			id: first.id, type: 'toolCall', text: summary, fileReferenceDirectory: first.fileReferenceDirectory, toolGroup: { calls, card },
+			transient: calls.some(call => !call.result && !call.stopped), isError: calls.some(call => call.result?.isError),
+		});
+		first = undefined;
+		calls = [];
+	};
+	for (const item of items) {
+		const tool = item.toolInvocation;
+		if (!tool || tool.waitingFor || tool.subagentActivity || isImageGenerationToolInvocation(tool)
+			|| tool.result?.content?.some(part => part.type !== 'text')) {
+			flush();
+			grouped.push(item);
+			continue;
+		}
+		if (calls.length && calls[0].call.turnId !== tool.call.turnId) flush();
+		first ??= item;
+		calls.push({ ...tool, attachmentSource: item.attachmentSource, groupLabel: groupLabel(tool) });
+	}
+	flush();
+	return grouped;
+}
+
+function summarizeCalls(calls: IChatToolGroup['calls']): string {
+	const language = getNLSLanguage();
+	// Do not infer a parallel batch's state from the last call alone.
+	const active = [...calls].reverse().find(tool => !tool.result && !tool.stopped);
+	if (active && !calls.some(tool => tool.result?.isError || tool.stopped && !tool.result)) return getToolActivityPresentation(active).label;
+	if (calls.every(tool => tool.result && !tool.result.isError && isArtifactTool(tool))) {
+		const names = new Set(calls.map(tool => tool.call.name));
+		if (names.has('read_bound_artifact') && names.size > 1 && !names.has('create_artifact')) {
+			return localize('chat.tool.readAndEdited', 'Read and updated an artifact');
+		}
+		if (names.has('create_artifact')) return localize('chat.tool.created', 'Created an artifact');
+	}
+	const buckets = new Map<string, { label: string; targets: Set<string>; }>();
+	for (const tool of calls) {
+		const { state, label } = getToolActivityPresentation(tool);
+		const activity = tool.call.binding?.activity;
+		const kind = state !== 'completed' ? state : isArtifactTool(tool) ? tool.call.name : activity?.type ?? 'run';
+		let bucket = buckets.get(kind);
+		if (!bucket) buckets.set(kind, bucket = { label, targets: new Set() });
+		// Count unique resources for file operations and actual invocations for commands.
+		const target = state === 'completed' && (activity?.type === 'fileRead' || activity?.type === 'fileEdit') ? activity.path : tool.call.toolCallId;
+		bucket.targets.add(target);
+	}
+	const phrases = [...buckets].map(([kind, { label, targets }], index) => {
+		const count = targets.size;
+		if (count > 1) {
+			switch (kind) {
+				case 'fileRead': label = localize('chat.tool.readFiles', 'Read {0} files', count); break;
+				case 'fileEdit': label = localize('chat.tool.editedFiles', 'Edited {0} files', count); break;
+				case 'command': label = localize('chat.tool.ranCommands', 'Ran {0} commands', count); break;
+				case 'run': label = localize('chat.tool.usedTools', 'Used {0} tools', count); break;
+				default: label = localize('chat.tool.repeated', '{0} × {1}', label, count);
+			}
+		}
+		return index && language.startsWith('en') ? label.charAt(0).toLowerCase() + label.slice(1) : label;
+	});
+	if (phrases.length > 3) {
+		// Never drop an unsuccessful outcome to fit a compact header.
+		if (calls.some(call => !call.result || call.result.isError)) return getToolGroupSummary(calls);
+		const remaining = [...buckets.values()].slice(2).reduce((n, bucket) => n + bucket.targets.size, 0);
+		phrases.splice(2, phrases.length, localize('chat.tool.moreSteps', '{0} more steps', remaining));
+	}
+	return new Intl.ListFormat(language).format(phrases);
+}
+
+export function isArtifactTool({ call }: IChatToolInvocation): boolean {
+	return ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'].includes(call.name)
+		&& !!call.binding?.sourceChain.some(source => source.type === 'product' && source.component === 'ash-app-tools');
+}
+
+function groupLabel(tool: IChatToolInvocation): NonNullable<IChatToolInvocation['groupLabel']> {
+	const { call, result } = tool;
+	const done = !!result && !result.isError;
+	const activity = call.binding?.activity;
+	if (isArtifactTool(tool)) {
+		let title: string | undefined;
+		if (done && result.text.length <= 512 * 1024) {
+			try {
+				const value: unknown = JSON.parse(result.text);
+				if (value && typeof value === 'object' && 'title' in value && typeof value.title === 'string') title = value.title;
+			} catch { /* A truncated result still has a reliable action. */ }
+		}
+		switch (call.name) {
+			case 'create_artifact': return { action: done ? localize('chat.tool.created', 'Created an artifact') : localize('chat.tool.creating', 'Creating an artifact'), target: title };
+			case 'read_bound_artifact': return { action: done ? localize('chat.tool.readArtifact', 'Read an artifact') : localize('chat.tool.readingArtifact', 'Reading an artifact'), target: title };
+			case 'edit_bound_document':
+			case 'edit_bound_table':
+			case 'edit_bound_canvas': return { action: done ? localize('chat.tool.editedArtifact', 'Updated an artifact') : localize('chat.tool.editingArtifact', 'Updating an artifact'), target: title };
+		}
+	}
+	switch (activity?.type) {
+		case 'command': return { action: done ? localize('chat.tool.ranCommand', 'Ran a command') : localize('chat.tool.runningCommand', 'Running a command') };
+		case 'fileRead': return { action: done ? localize('chat.tool.readFile', 'Read a file') : localize('chat.tool.readingFile', 'Reading a file'), target: activity.path };
+		case 'fileEdit': return { action: done ? localize('chat.tool.editedFile', 'Edited a file') : localize('chat.tool.editingFile', 'Editing a file'), target: activity.path };
+		case 'search': case 'fileSearch':
+			return { action: done ? localize('chat.tool.searched', 'Searched') : localize('chat.tool.searching', 'Searching'), target: 'target' in activity ? activity.target : activity.pattern };
+		case 'list': case 'fileList':
+			return { action: done ? localize('chat.tool.listed', 'Listed files') : localize('chat.tool.listing', 'Listing files'), target: 'target' in activity ? activity.target : activity.path };
+		case 'read': case 'edit':
+			return { action: activity.type === 'read' ? localize('chat.tool.readTarget', 'Read') : localize('chat.tool.editTarget', 'Edit'), target: activity.target };
+		default: return { action: done ? localize('chat.tool.usedTool', 'Used a tool') : localize('chat.tool.usingTool', 'Using a tool'), target: call.name };
 	}
 }

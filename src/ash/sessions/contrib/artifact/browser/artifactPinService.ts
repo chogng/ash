@@ -1,6 +1,6 @@
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun, observableValue } from '../../../../base/common/observable.js';
+import { autorun, observableValue, type IReader } from '../../../../base/common/observable.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
@@ -15,7 +15,7 @@ import { getArtifactIcon } from './artifactKindPresentation.js';
 import { createArtifactCatalogSources, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
 
 export interface IArtifactPinService {
-	has(identity: ArtifactIdentity): boolean;
+	has(identity: ArtifactIdentity, reader?: IReader): boolean;
 	setPinned(identity: ArtifactIdentity, pinned: boolean): void;
 }
 
@@ -68,8 +68,8 @@ export class ArtifactPinService extends Disposable implements IArtifactPinServic
 		}));
 	}
 
-	has(identity: ArtifactIdentity): boolean {
-		return this.keys.get().has(`${identity.type}:${identity.id}`);
+	has(identity: ArtifactIdentity, reader?: IReader): boolean {
+		return this.keys.read(reader).has(`${identity.type}:${identity.id}`);
 	}
 
 	setPinned(identity: ArtifactIdentity, pinned: boolean): void {

@@ -7447,6 +7447,8 @@ typescript_bindings! {
     crate::protocol::app_tools::ArtifactCanvasKeyframe,
     crate::protocol::app_tools::ArtifactCanvasShape,
     crate::protocol::app_tools::ArtifactDocumentEdit,
+    crate::protocol::app_tools::ArtifactInitialContent,
+    crate::protocol::app_tools::ArtifactKind,
     crate::protocol::app_tools::ArtifactTableEdit,
     crate::protocol::app_tools::ModelComparisonWorkspaceMode,
     crate::protocol::app_tools::ModelComparisonSelection,

@@ -1,4 +1,14 @@
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { isUuid } from '../../../../base/common/uuid.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
+import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
+import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
+import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
+import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
+import { createDocsDraftFile, createDocsOpener, docsTitlePrefix } from './documentActions.js';
+import { DocsWorkingCopy } from './docsWorkingCopy.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { h } from '../../../../base/browser/dom.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { readDocxPackage, word } from './docsPackage.js';
@@ -6,12 +16,12 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IDocsService } from '../common/docsService.js';
 import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, DOCX_MAX_BYTES, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { Event } from '../../../../base/common/event.js';
-import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
-import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings } from '../../../common/artifactSessionBinding.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings, updateCreatedArtifactTitle } from '../../../common/artifactSessionBinding.js';
 import { localize } from '../../../../nls.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { basename } from '../../../../base/common/resources.js';
+import { basename, dirname, extUri } from '../../../../base/common/resources.js';
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
@@ -23,6 +33,23 @@ export function isRetainedDocsInput(input: IResourceEditorInput, generated: IArt
 	return (isDocsResource(resource) || input.editorId === DOCS_EDITOR_ID && /\.md$/iu.test(resource.path))
 		&& !docs.isProfileDocumentPath(resource) && !generated.hasResource(resource);
 }
+
+// Links name only a catalog ID. Never interpret a URL parameter as a document path.
+CommandsRegistry.register(openArtifactCommands.docs, async (accessor, id) => {
+	if (typeof id !== 'string') return false;
+	if (isUuid(id)) {
+		const docs = accessor.get(IDocsService);
+		const open = createDocsOpener(accessor);
+		await docs.refreshDrafts();
+		const draft = docs.drafts.find(resource => basename(dirname(resource)) === id);
+		if (!draft) return false;
+		await open(draft, { label: basename(draft) });
+	} else {
+		if (!/^[a-f0-9]{64}$/u.test(id)) return false;
+		await accessor.get(ICommandService).executeCommand(openPublishedDocument, id);
+	}
+	return true;
+});
 
 const openPublishedDocument = 'sessions.docs.openPublishedDocument';
 
@@ -57,8 +84,53 @@ registerArtifactCatalogSource(accessor => {
 	const generated = accessor.get(IArtifactCatalogService);
 	const docs = accessor.get(IDocsService);
 	const storage = accessor.get(IStorageService);
+	const services = accessor.get(IInstantiationService);
+	const home = getArtifactDraftHome(accessor.get(IUserDataProfileService).currentProfile.location);
+	const draftHome = home.joinPathSegment('docs');
+	// Keep action references stable when an unrelated editor or catalog entry changes.
+	async function rename(this: ArtifactCard, title: string) {
+		const resource = this.resource!;
+		storage.store(docsTitlePrefix + resource.toString(), title, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		updateCreatedArtifactTitle(storage, resource, title);
+	}
+	async function duplicate(this: ArtifactCard, title: string) {
+		const resource = this.resource!;
+		const working = services.get(IWorkingCopyService).get(resource).find(copy => copy.isDirty);
+		const bytes = working instanceof DocsWorkingCopy ? await working.serialize(new AbortController().signal, true)
+			: working?.backupKind === 'text' ? new TextEncoder().encode(working.backup())
+				: (await files.readFileBytes(resource, { size: DOCX_MAX_BYTES })).bytes;
+		const copy = await services.invokeFunction(createDocsDraftFile, isDocsResource(resource) ? 'document.docx' : 'document.md', bytes);
+		storage.store(docsTitlePrefix + copy.toString(), title, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		await docs.refreshDrafts();
+	}
+	async function remove(this: ArtifactCard) {
+		const resource = this.resource!;
+		if (this.artifactResource) {
+			const file = generated.files.find(entry => entry.resource.toString() === this.artifactResource && this.workspaceKey === `docs:${entry.id}`);
+			if (!file || !await generated.removeDocument(file.source.sessionId, file.id)) {
+				throw new Error(localize({ bundle: 'ash.artifacts', key: 'artifactUnavailable' }, 'This artifact is unavailable.'));
+			}
+		} else {
+			await files.delete(resource, 'ignore', 'fileOrEmptyDirectory');
+			if (!(await files.readDirectory(dirname(resource))).length) await files.delete(dirname(resource), 'ignore', 'fileOrEmptyDirectory');
+			await docs.refreshDrafts();
+		}
+		storage.remove(docsTitlePrefix + resource.toString(), StorageScope.WORKSPACE);
+		await new ArtifactVersionHistory(files, home, resource).remove();
+	}
+	function documentCard(card: ArtifactCard): ArtifactCard {
+		const resource = card.resource!;
+		const id = basename(dirname(resource));
+		const draft = isUuid(id) && extUri.isEqual(dirname(dirname(resource)), draftHome);
+		return {
+			...card, watchPreviewResource: true, createPreview, rename, duplicate,
+			title: storage.get(docsTitlePrefix + resource.toString(), StorageScope.WORKSPACE) ?? card.title,
+			workspaceKey: draft ? `docs:${id}` : card.workspaceKey,
+			delete: draft ? remove : card.delete,
+		};
+	}
 	const bindingsChanged: Event<void> = listener => storage.onDidChangeValue(event => {
-		if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(artifactSessionBindingKeyPrefix)) listener();
+		if (event.scope === StorageScope.WORKSPACE && (event.key.startsWith(artifactSessionBindingKeyPrefix) || event.key.startsWith(docsTitlePrefix))) listener();
 	});
 	return {
 		isRestoring: observableFromEvent(generated, generated.onDidChange, () => generated.loading),
@@ -68,16 +140,19 @@ registerArtifactCatalogSource(accessor => {
 				title: file.title, owner: 'you', resource: file.resource, createdAt: file.createdAt,
 				kind: 'docs',
 				detail: localize('document.output.docx', 'Word document (DOCX)'),
-				artifactResource: file.resource.toString(),
+				artifactResource: file.resource.toString(), workspaceKey: `docs:${file.id}`,
+				delete: file.source.providerId === LOCAL_AGENT_HOST_PROVIDER_ID && file.source.accountId === null && file.source.partId === 'markdown'
+					? remove : undefined,
 				command: { id: openPublishedDocument, args: [file.id] },
 			}));
 			const documents = new Set<string>();
 			for (const binding of readArtifactSessionBindings(storage)) {
 				if (binding.kind !== 'docs' || !isDocsResource(binding.resource) || generated.hasResource(binding.resource)) continue;
 				const identity = binding.resource.toString();
+				if (documents.has(identity)) continue;
 				documents.add(identity);
 				cards.push({
-					title: isLocalDocx(binding.resource) ? basename(binding.resource) : localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle('docs')),
+					title: binding.creation?.title ?? (isLocalDocx(binding.resource) ? basename(binding.resource) : localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle('docs'))),
 					kind: 'docs', owner: 'you', resource: binding.resource, detail: getArtifactTitle('docs'),
 					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});
@@ -104,7 +179,7 @@ registerArtifactCatalogSource(accessor => {
 					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});
 			}
-			return cards.map(card => ({ ...card, watchPreviewResource: true, createPreview }));
+			return cards.map(documentCard);
 		}),
 	};
 });
