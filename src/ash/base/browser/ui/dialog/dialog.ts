@@ -160,7 +160,7 @@ export class Dialog extends Disposable {
 			const close = this._register(new ActionBar(header, {
 				ariaLabel: label,
 				actions: [{
-					id: 'dialog.close', label, tooltip: label, icon: Lxicon.dialogClose, enabled: true,
+					id: 'dialog.close', label, tooltip: '', icon: Lxicon.dialogClose, enabled: true,
 					run: () => this.requestClose(),
 				}],
 				actionViewItemProvider: (action, actionOptions) => new LabelActionViewItem(action, {

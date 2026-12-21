@@ -4,6 +4,9 @@ import { asCssVariableName, sizeValueToCss } from '../../../../../../../platform
 import { defaultButtonStyles, defaultCheckboxStyles, defaultDialogStyles, defaultInputBoxStyles } from '../../../../../../../platform/theme/browser/defaultStyles.js';
 import { Dialog, DialogContentsAlignment, type IDialogResult } from '../../../../../../../base/browser/ui/dialog/dialog.js';
 import { Button } from '../../../../../../../base/browser/ui/button/button.js';
+import { setHoverDelegate } from '../../../../../../../base/browser/ui/hover/hoverDelegate.js';
+import { BrowserContextViewService } from '../../../../../../../platform/contextview/browser/contextViewService.js';
+import { HoverService } from '../../../../../../../platform/hover/browser/hoverService.js';
 import { Emitter, Event } from '../../../../../../../base/common/event.js';
 import { DisposableStore, MutableDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { DeferredPromise } from '../../../../../../../base/common/async.js';
@@ -108,6 +111,15 @@ Object.defineProperty(globalThis, 'ash', {
 let directoryPermission: IDirectoryPermissionRequestService | undefined;
 let cancelDirectoryPermission = (): void => { };
 window.addEventListener('pagehide', () => commandResources.dispose(), { once: true });
+const hover = commandResources.add(new HoverService(
+	commandResources.add(new InMemoryConfigurationService()),
+	commandResources.add(new BrowserContextViewService(document.body)),
+	{
+		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
+		showContextMenu() { }, hideContextMenu() { },
+	},
+));
+commandResources.add(setHoverDelegate(hover));
 let controller: AbortController;
 let bareDialog: Dialog;
 window.ashDialogIntegration = {

@@ -585,6 +585,24 @@ suite('dialog browser component', () => {
 		});
 	});
 
+	test('hovering Close shows no tooltip and does not overflow the dialog', async function () {
+		const { page } = browserTests;
+		await page.clock.install();
+		await page.goto('/dialog.html');
+		await page.evaluate(() => window.ashDialogIntegration.showChoice(true));
+		const dialog = page.getByRole('dialog', { name: 'Choose action' });
+		await dialog.evaluate(element => { element.style.backdropFilter = 'blur(8px)'; });
+		const close = dialog.getByRole('button', { name: 'Close Dialog' });
+		await close.hover();
+		await page.clock.runFor(1500);
+		await expect(close).not.toHaveAttribute('title');
+		await expect(page.getByRole('tooltip')).toHaveCount(0);
+		expect(await dialog.evaluate(element => [
+			element.scrollWidth - element.clientWidth,
+			element.scrollHeight - element.clientHeight,
+		])).toEqual([0, 0]);
+	});
+
 	test('form action prompts preserve severity and action indices, focus Cancel, and fit narrow windows', async function () {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 210, height: 500 });
