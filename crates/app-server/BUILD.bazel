@@ -1,6 +1,7 @@
 load("//:defs.bzl", "ash_rust_crate", "ash_tool_catalog_build_script")
 
 ash_tool_catalog_build_script(
+    build_script_env = {"ASH_GITHUB_TOOL_CATALOG": "$(execpath //extensions/github:agent/tools.yaml)"},
     data = glob(["tools/*/tools.yaml"]) + ["//extensions/github:agent/tools.yaml"],
 )
 
