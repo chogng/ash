@@ -2,6 +2,10 @@ name: Media integration
 
 on:
   workflow_call:
+    inputs:
+      owner-pr:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -21,17 +25,50 @@ jobs:
             target: x86_64-pc-windows-msvc
           - runner: windows-11-arm
             target: aarch64-pc-windows-msvc
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      (matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 45
     defaults:
       run:
         shell: bash
     steps:
+      - name: Get the verified Ash source archive
+        id: source
+        if: runner.environment == 'self-hosted'
+        continue-on-error: true
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -I C:/ci/ash-source.py
+          else
+            python3 -I /usr/local/bin/ash-source.py
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ash-cargo-cache
+        with:
+          task: media
+        if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: ". -> .build/cargo"
+      - name: Check preinstalled Node.js
+        if: runner.environment == 'self-hosted'
+        id: node
+        run: |
+          if [[ "$(node --version 2>/dev/null)" == "v$(cat .nvmrc)" ]]; then
+            echo "installed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.node.outputs.installed != 'true'
         with:
           node-version-file: .nvmrc
       - name: Prepare the locked LiveKit Server
@@ -43,13 +80,13 @@ jobs:
       - name: Build the collaboration service
         run: |
           python -B scripts/cargo.py build --locked --profile ci-test -p ash-collab-server --bin ash-collab-server
-          echo "ASH_TEST_COLLABORATION_SERVER=$(node -p 'require("node:path").resolve(".build/cargo/ci-test/ash-collab-server.exe")')" >> "$GITHUB_ENV"
+          echo "ASH_TEST_COLLABORATION_SERVER=$(node -p 'require("node:path").resolve(process.env.CARGO_TARGET_DIR || ".build/cargo", "ci-test/ash-collab-server.exe")')" >> "$GITHUB_ENV"
       - name: Build local room and recognition programs separately
         run: |
           python -B scripts/cargo.py build --locked --profile ci-test -p ash-livekit-host --bin ash-livekit-client --features host
           python -B scripts/cargo.py build --locked --profile ci-test -p ash-recognizer-host --bin ash-realtime-voice --features host
-          echo "ASH_LIVEKIT_CLIENT_PATH=$(node -p 'require("node:path").resolve(".build/cargo/ci-test/ash-livekit-client.exe")')" >> "$GITHUB_ENV"
-          echo "ASH_RECOGNIZER_PATH=$(node -p 'require("node:path").resolve(".build/cargo/ci-test/ash-realtime-voice.exe")')" >> "$GITHUB_ENV"
+          echo "ASH_LIVEKIT_CLIENT_PATH=$(node -p 'require("node:path").resolve(process.env.CARGO_TARGET_DIR || ".build/cargo", "ci-test/ash-livekit-client.exe")')" >> "$GITHUB_ENV"
+          echo "ASH_RECOGNIZER_PATH=$(node -p 'require("node:path").resolve(process.env.CARGO_TARGET_DIR || ".build/cargo", "ci-test/ash-realtime-voice.exe")')" >> "$GITHUB_ENV"
       - name: Test local room and recognition process contracts
         run: |
           python -B scripts/cargo.py test --locked -p ash-livekit-client --lib

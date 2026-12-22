@@ -3,11 +3,18 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import unittest
+from tempfile import TemporaryDirectory
 from contextlib import nullcontext
 from unittest.mock import patch
 
-from scripts.cargo import main, prepare_test_executable, run_process_tests
+from scripts.cargo import (
+    cli_artifacts,
+    main,
+    prepare_test_executable,
+    run_process_tests,
+)
 
 
 class CodeModeHostTests(unittest.TestCase):
@@ -52,6 +59,10 @@ class CodeModeHostTests(unittest.TestCase):
         environment.assert_not_called()
 
     def setUp(self) -> None:
+        # These command tests exercise helper selection without fetching PDFium.
+        pdfium = patch("build.lib.cargo_inputs.prepare_pdfium", return_value=None)
+        pdfium.start()
+        self.addCleanup(pdfium.stop)
         ripgrep = patch("build.lib.ripgrep.resolve_ripgrep")
         self.ripgrep = ripgrep.start()
         self.ripgrep.return_value.executable = Path("/runtime/rg")
@@ -72,6 +83,22 @@ class CodeModeHostTests(unittest.TestCase):
         )
         target.start()
         self.addCleanup(target.stop)
+
+    @patch.dict(
+        "scripts.cargo.os.environ", {"ASH_TGREP_CACHE_ROOT": "/pool/tgrep"}, clear=True
+    )
+    @patch("scripts.cargo.cargo_command_packages", return_value={"ash-tgrep"})
+    @patch("build.lib.tgrep.resolve_tgrep")
+    @patch("scripts.cargo.subprocess.run")
+    def test_runner_cache_still_resolves_the_locked_tgrep(self, run, resolve, packages):
+        run.return_value = subprocess.CompletedProcess([], 0)
+        resolve.return_value.executable = Path("/pool/tgrep/verified/tgrep")
+        self.assertEqual(main(["test", "-p", "ash-tgrep", "--lib"]), 0)
+        self.assertEqual(resolve.call_args.args[2], "/pool/tgrep")
+        self.assertEqual(
+            run.call_args.kwargs["env"]["ASH_TGREP_PATH"],
+            str(resolve.return_value.executable),
+        )
 
     @patch.dict(
         "scripts.cargo.os.environ", {"ASH_TGREP_PATH": "/runtime/tgrep"}, clear=True
@@ -346,10 +373,9 @@ class CodeModeHostTests(unittest.TestCase):
     @patch("scripts.cargo.subprocess.run")
     @patch("scripts.cargo.prepare_test_executable", return_value="/runtime/watch_probe")
     @patch("build.lib.cargo_inputs.resolve_v8_cargo_env", return_value={})
-    @patch("build.lib.cargo_inputs.prepare_pdfium", return_value=None)
     @patch("scripts.cargo.cargo_command_packages")
     def test_real_tui_embedded_server_gets_only_the_macos_watcher_host(
-        self, packages, _pdfium, resolve_v8, prepare, run, target
+        self, packages, resolve_v8, prepare, run, target
     ) -> None:
         packages.return_value = {
             "ash-cli",
@@ -657,6 +683,70 @@ class ProcessTestRunnerTests(unittest.TestCase):
         )
         cache.start()
         self.addCleanup(cache.stop)
+
+    @unittest.skipIf(sys.platform == "win32", "Unix CLI and SSH job")
+    @patch("scripts.cargo.subprocess.run")
+    def test_cli_job_reuses_only_matching_intact_artifacts(self, run):
+        with TemporaryDirectory() as tmp:
+            env = {"RUNNER_TEMP": tmp, "ASH_REUSE_CLI_TESTS": "1", "GITHUB_SHA": "a"}
+            artifacts = [
+                self.artifact("ash", "bin"),
+                self.artifact("stdio"),
+                self.artifact("commands"),
+            ]
+            for record in artifacts:
+                path = Path(tmp, record["target"]["name"])
+                path.write_bytes(b"compiled")
+                record["executable"] = str(path)
+            build = subprocess.CompletedProcess(
+                [], 0, "\n".join(map(json.dumps, artifacts))
+            )
+            ok = subprocess.CompletedProcess([], 0)
+            run.side_effect = [build, ok, ok, ok, ok]
+
+            host = Path(tmp, "host")
+            host.write_bytes(b"helper")
+            env["ASH_MARKDOWN_MATH_BIN"] = str(host)
+
+            def invoke(targets, extra=""):
+                args = f"test -p ash-cli --test {targets} --profile ci-test --locked {extra}".split()
+                prepared = cli_artifacts(
+                    args[: args.index("--")] if "--" in args else args, env, None
+                )
+                return run_process_tests("cargo", args, env, prepared=prepared)
+
+            self.assertEqual(invoke("stdio --test commands", "-- --list"), 0)
+            del env["ASH_MARKDOWN_MATH_BIN"]
+            self.assertEqual(invoke("stdio"), 0)
+            self.assertEqual(env["ASH_MARKDOWN_MATH_BIN"], str(host))
+            self.assertEqual(invoke("commands daemon"), 0)
+            self.assertEqual(
+                run.call_args_list[3].args[0], [artifacts[1]["executable"]]
+            )
+            self.assertEqual(
+                run.call_args_list[4].args[0], [artifacts[2]["executable"], "daemon"]
+            )
+            self.assertEqual(
+                run.call_args.kwargs["env"]["CARGO_BIN_EXE_ash"],
+                artifacts[0]["executable"],
+            )
+            run.side_effect = [subprocess.CompletedProcess([], 42, "")] * 4
+            env["GITHUB_SHA"] = "b"
+            self.assertEqual(invoke("stdio"), 42)
+            env["GITHUB_SHA"] = "a"
+            replacement = Path(tmp, "replacement")
+            replacement.write_bytes(b"mutate")
+            replacement.replace(host)
+            self.assertEqual(invoke("stdio"), 42)
+            # Re-record so the next fallback tests the CLI binary independently.
+            run.side_effect = [build, ok, ok] + [
+                subprocess.CompletedProcess([], 42, "")
+            ] * 2
+            self.assertEqual(invoke("stdio --test commands", "-- --list"), 0)
+            Path(tmp, "ash").write_bytes(b"changed")
+            self.assertEqual(invoke("commands daemon"), 42)
+            Path(tmp, "ash-cli-tests.json").write_text("{")
+            self.assertEqual(invoke("stdio"), 42)
 
     def artifact(self, name: str, kind: str = "test") -> dict:
         return {

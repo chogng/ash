@@ -1,6 +1,10 @@
 use ash_tool_catalog::Source;
 
 fn main() {
+    // Bazel stages other packages outside the synthetic Cargo manifest directory.
+    println!("cargo:rerun-if-env-changed=ASH_GITHUB_TOOL_CATALOG");
+    let github_catalog = std::env::var("ASH_GITHUB_TOOL_CATALOG")
+        .unwrap_or_else(|_| "../../extensions/github/agent/tools.yaml".into());
     ash_tool_catalog::write_descriptions(
         "tool_descriptions.rs",
         &[
@@ -56,7 +60,7 @@ fn main() {
                 ],
             },
             Source {
-                path: "../../extensions/github/agent/tools.yaml",
+                path: &github_catalog,
                 tool_set: None,
                 bindings: &[
                     ("github_pr_read", "github_pr_read"),

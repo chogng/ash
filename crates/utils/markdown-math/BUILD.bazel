@@ -5,4 +5,5 @@ exports_files(["src/lib.rs", "src/projection.rs"], visibility = ["//crates/app-s
 ash_rust_crate(
     name = "markdown-math",
     crate_name = "ash_utils_markdown_math",
+    crate_features = ["projection"],
 )

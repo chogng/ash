@@ -232,6 +232,16 @@ fn managed_stop_returns_after_connections_and_services_are_released() {
     assert!(IpcStream::connect(endpoint).is_err());
 }
 
+// Binding precedes hashing the executable. A stale record can also survive
+// SIGKILL, so neither a socket nor a PID file alone proves this child is ready.
+#[cfg(unix)]
+fn published_identity(endpoint: &std::path::Path, pid: u32) -> bool {
+    std::fs::read(endpoint.with_extension("pid.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .is_some_and(|record| record["pid"] == pid)
+}
+
 #[cfg(unix)]
 #[test]
 fn managed_forced_exit_reclaims_owned_extension_sessions_and_allows_profile_restart() {
@@ -276,7 +286,7 @@ fn managed_forced_exit_reclaims_owned_extension_sessions_and_allows_profile_rest
             ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None);
         let deadline = Instant::now() + Duration::from_secs(30);
         while !directory.path().join("descendant").exists()
-            || IpcStream::connect(&endpoint).is_err()
+            || !published_identity(&endpoint, child.0.id())
         {
             assert!(
                 child.0.try_wait().unwrap().is_none(),
@@ -351,7 +361,7 @@ fn managed_forced_exit_reclaims_owned_extension_sessions_and_allows_profile_rest
                 .unwrap(),
         );
         let deadline = Instant::now() + Duration::from_secs(30);
-        while IpcStream::connect(&endpoint).is_err() {
+        while !published_identity(&endpoint, replacement.0.id()) {
             assert!(replacement.0.try_wait().unwrap().is_none());
             assert!(
                 Instant::now() < deadline,

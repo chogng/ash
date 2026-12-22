@@ -110,6 +110,8 @@ exports_files([
     "Cargo.toml",
     "rust-toolchain.toml",
     "resources/extension-recommendations.json",
+    "resources/product-services/offline-plugins.json",
+    "third_party/github-mcp-server/runtime-lock.json",
     "test/fixtures/languages/associations.json",
     "test/fixtures/languages/folding.json",
     "test/fixtures/tree-sitter/languages.json",

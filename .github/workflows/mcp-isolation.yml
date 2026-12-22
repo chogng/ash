@@ -3,7 +3,10 @@ name: MCP isolation
 on:
   pull_request:
     paths:
+      - ".github/actions/ash-cargo-cache/action.yml"
+      - "build/lib/ci_targets.py"
       - ".github/workflows/mcp-isolation.yml"
+      - ".github/actions/setup-ubuntu-apt/action.yml"
       - "crates/arg0/**"
       - "crates/ext/mcp/**"
       - "crates/exec-server*/**"
@@ -22,26 +25,60 @@ permissions:
 
 jobs:
   isolation:
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
+      github.actor == 'chogng' && github.triggering_actor == 'chogng' &&
+      github.event.sender.id == 56059950 && github.event.pull_request.user.id == 56059950 &&
+      github.event.pull_request.head.repo.id == 1311735110 &&
+      github.event.pull_request.base.repo.id == 1311735110) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
+       matrix.runner == 'windows-2025' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, macos-15, windows-2025]
     steps:
+      - name: Get the verified Ash source archive
+        id: source
+        if: runner.environment == 'self-hosted'
+        continue-on-error: true
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -I C:/ci/ash-source.py
+          else
+            python3 -I /usr/local/bin/ash-source.py
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
         with:
           persist-credentials: false
+      - uses: ./.github/actions/ash-cargo-cache
+        with:
+          task: mcp
+        if: runner.environment == 'self-hosted'
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
+        if: runner.environment == 'github-hosted'
         with:
           override: false
           rustflags: ""
-      - name: Install Linux isolation dependencies
+      - uses: ./.github/actions/setup-ubuntu-apt
+        if: runner.os == 'Linux'
+        with:
+          dependencies: isolation
+      - name: Locate Bubblewrap
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends bubblewrap slirp4netns netcat-openbsd libdbus-1-dev libssl-dev pkg-config
           echo "ASH_BWRAP_PATH=$(command -v bwrap)" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-linux-sandbox
+        if: runner.os == 'Linux'
+        with:
+          direct-bubblewrap: "true"
       - name: Check process roles, limits, negotiation and executor isolation
         shell: bash
         run: |
@@ -59,10 +96,9 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             run_tests ash-windows-sandbox --lib -- minimal_read
           else
-            for host in "$PWD"/.build/cargo/ci-test/deps/mcp_child-*; do
-              if [[ -f "$host" && -x "$host" ]]; then
+            for host in "${CARGO_TARGET_DIR:-$PWD/.build/cargo}"/ci-test/deps/mcp_child-*; do
+              if [[ -f "$host" && -x "$host" && ( -z "${ASH_TEST_MCP_HOST:-}" || "$host" -nt "$ASH_TEST_MCP_HOST" ) ]]; then
                 export ASH_TEST_MCP_HOST="$host"
-                break
               fi
             done
             test -n "${ASH_TEST_MCP_HOST:-}"

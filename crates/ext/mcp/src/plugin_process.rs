@@ -13,6 +13,9 @@ const DATA: &str = "${PLUGIN_DATA}";
 const BOOTSTRAP_ENV: &[&str] = &[
     "PATH",
     "SystemRoot",
+    // MXC requires this bootstrap path when default inheritance is disabled.
+    #[cfg(windows)]
+    "LOCALAPPDATA",
     "WINDIR",
     "PATHEXT",
     "TEMP",

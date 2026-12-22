@@ -1,0 +1,19 @@
+name: Ash local Cargo cache
+description: Lease a task-specific SSD target for the lifetime of a dedicated runner job
+inputs:
+  task:
+    description: Build graph sharing this Cargo target
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ASH_TASK: ${{ inputs.task }}
+      run: |
+        set -euo pipefail
+        python=python3
+        if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+        "$python" -B -m build.lib.ci_targets "$ASH_TASK"
+        rustc -Vv
+        cargo -V

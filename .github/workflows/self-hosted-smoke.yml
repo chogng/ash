@@ -2,7 +2,26 @@ name: Self-hosted smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      worker:
+        description: Run twice on a single dedicated worker instead of the matrix
+        type: choice
+        options:
+          - auto
+          - ash-linux-1
+          - ash-linux-2
+          - ash-linux-3
+          - ash-windows-1
+          - ash-windows-2
+          - ash-windows-3
+          - ash-windows-4
+        default: auto
+      pool:
+        description: Run twice on every dedicated Ash runner
+        type: boolean
+        default: false
   push:
+    branches: [main]
     paths:
       - .github/workflows/self-hosted-smoke.yml
 
@@ -15,11 +34,31 @@ permissions:
 
 jobs:
   smoke:
+    if: >-
+      ${{ !inputs.pool && (!inputs.worker || inputs.worker == 'auto') && github.repository == 'chogng/ash' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) }}
     name: Smoke (ash-linux)
     runs-on: [self-hosted, Linux, X64, ash-linux]
     timeout-minutes: 15
     steps:
+      - &ash-source
+        name: Get the verified Ash source archive
+        id: source
+        if: runner.environment == 'self-hosted'
+        continue-on-error: true
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -I C:/ci/ash-source.py
+          else
+            python3 -I /usr/local/bin/ash-source.py
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
+        with:
+          persist-credentials: false
 
       - name: Check runner environment
         run: |
@@ -30,8 +69,12 @@ jobs:
           df -h /
           sudo -n true
           python3 --version
-          git rev-parse HEAD
-          git log -1 --oneline
+          if [[ -d .git ]]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          else
+            test -f Cargo.lock
+            echo "Source archive $GITHUB_SHA"
+          fi
 
       - name: Check network endpoints
         run: |
@@ -42,3 +85,41 @@ jobs:
             https://registry.npmmirror.com; do
             curl -s -o /dev/null -m 10 -w "$url -> %{http_code} %{time_total}s\n" "$url"
           done
+
+  compile:
+    if: >-
+      github.repository == 'chogng/ash' && github.event_name == 'workflow_dispatch' &&
+      github.actor == 'chogng' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: >-
+          ${{ fromJSON(inputs.worker && inputs.worker != 'auto' &&
+          format('[{0}]', toJSON(inputs.worker)) || inputs.pool &&
+          '["ash-linux-1","ash-linux-2","ash-linux-3","ash-windows-1","ash-windows-2","ash-windows-3","ash-windows-4"]' ||
+          '["ash-linux","ash-windows","ubuntu-24.04","windows-2025"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - *ash-source
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ash-cargo-cache
+        with:
+          task: smoke
+        if: runner.environment == 'self-hosted'
+      - name: Compile and test MCP child
+        shell: bash
+        run: &compile |
+          set -euo pipefail
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          rustc -Vv
+          time "$python" -B scripts/cargo.py test --locked --profile ci-test -p ash-arg0 --lib --test mcp_child
+      - name: Repeat with the same Cargo target
+        if: inputs.pool || (inputs.worker && inputs.worker != 'auto')
+        shell: bash
+        run: *compile

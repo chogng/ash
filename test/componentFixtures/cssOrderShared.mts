@@ -559,6 +559,8 @@ export class Renderer {
 						page = await this.context!.newPage();
 						page.setDefaultTimeout(Math.max(1, deadline - Date.now()));
 						await openReadyPage(page, `/componentFixture.html?fixture=${encodeURIComponent(fixture.id)}`, Math.max(1, deadline - Date.now()));
+						// Keep the focused search field's caret hidden between captures too.
+						await page.addStyleTag({ content: 'input, textarea, [contenteditable] { caret-color: transparent !important; }' });
 						await page.mouse.move(0, 0);
 						const selectors = await page.evaluate(() => window.componentFixture.selectors);
 						const image = async (): Promise<Buffer> => {
