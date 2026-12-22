@@ -1546,6 +1546,185 @@ test('switching Artifacts content leaves focus with the invoking control until t
 	}
 });
 
+test('Whiteboard shapes round trip as editable labels and export arrows without editing overlays', async () => {
+	const { createWhiteboardShape, shapeNames, whiteboardLabel } = await import('../../contrib/whiteboard/browser/whiteboardShapes.js');
+	const { connectShapes } = await import('../../contrib/whiteboard/browser/whiteboardConnections.js');
+	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	const model = fixture.editors.activeEditor.get()!.workingCopy.model;
+	const kinds = Object.keys(shapeNames) as (keyof typeof shapeNames)[];
+	const shapes = kinds.map((kind, index) => createWhiteboardShape(kind, { x: index * 240, y: 0, width: 1, height: 1 }));
+	model.applyEdit(shapes);
+	const source = shapes[kinds.indexOf('rectangle')], target = shapes[kinds.indexOf('parallelogram')];
+	connectShapes(model, source, target);
+	const arrow = model.value.shapes.at(-1)!;
+	assert.ok(arrow.kind === 'path');
+	assert.ok(Math.abs(arrow.x + arrow.width - (target.x + target.width * .08)) < .01);
+	const doc = parseCanvasDocument(serializeCanvasDocument(model.value));
+	assert.deepEqual(doc.shapes, model.value.shapes);
+	assert.equal(doc.shapes.filter(whiteboardLabel).length, kinds.length - 3);
+	const svg = exportCanvasSvg(doc);
+	assert.match(svg, /data-design-stroke/);
+	assert.doesNotMatch(svg, /ash-whiteboard|NaN|Infinity/);
+});
+
+test('Whiteboard stores video and poster separately, rejects invalid sources and exports the poster alone', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	const editor = fixture.editors.activeEditor.get()!;
+	const copy = editor.workingCopy;
+	const poster = Buffer.from('poster');
+	const movie = Buffer.alloc(1024 * 1024, 42);
+	const media = (bytes: Buffer) => {
+		const sha256 = createHash('sha256').update(bytes).digest('hex');
+		return { sha256, path: `assets/${sha256}` };
+	};
+	const video = { ...media(movie), mediaType: 'video/webm' as const };
+	const version = { id: generateUuid(), ...media(poster), mediaType: 'image/png' as const, width: 160, height: 90, video };
+	const asset = { id: generateUuid(), name: 'Demo.webm', versions: [version] };
+	const image: CanvasShape = {
+		id: generateUuid(), kind: 'image', assetId: asset.id, assetVersionId: version.id, x: -80, y: -45, width: 160, height: 90,
+		rotation: 0, fill: '#ffffff', crop: { x: 0, y: 0, width: 1, height: 1 },
+	};
+	const document = documentFromShapes([image], copy.model.value, [asset]);
+	const manifest = serializeCanvasDocument(document);
+	assert.throws(() => parseCanvasDocument(manifest.replace(video.path, '../clip.webm')), /Invalid design asset version/);
+	assert.throws(() => parseCanvasDocument(manifest.replace('video/webm', 'text/html')), /Invalid design asset version/);
+	const files = { [version.sha256]: poster.toString('base64'), [video.sha256]: movie.toString('base64') };
+	copy.restoreBackup(JSON.stringify({ manifest, media: files }));
+	assert.equal(editor.domNode.querySelector('.ash-whiteboard-play')?.getAttribute('aria-label'), 'Play Demo.webm');
+	assert.equal(copy.getEmbeddedImageSources().get(version.id)?.url, `data:image/png;base64,${poster.toString('base64')}`);
+	assert.deepEqual(JSON.parse(copy.backup()).media, files);
+	assert.throws(() => copy.restoreBackup(JSON.stringify({ manifest, media: { [version.sha256]: files[version.sha256] } })), /Missing design backup media/);
+	assert.equal(Buffer.compare(copy.readMedia(video), movie), 0);
+	fileContent = ''; revision = '0'; binaryFiles.clear();
+	assert.equal(await copy.saveDocument(resource), true);
+	assert.equal(Buffer.compare(binaryFiles.get(URI.joinPath(resource, video.path).toString())!, movie), 0);
+	assert.equal(Buffer.compare(binaryFiles.get(URI.joinPath(resource, version.path).toString())!, poster), 0);
+	await copy.openDocument();
+	assert.deepEqual(copy.model.value, document);
+	assert.equal(Buffer.compare(copy.readMedia(video), movie), 0);
+	assert.equal(editor.domNode.querySelectorAll('.ash-whiteboard-play').length, 1);
+});
+
+test('Whiteboard table cells, section children and reverse elbow drags keep independent geometry', async () => {
+	const { createWhiteboardShape } = await import('../../contrib/whiteboard/browser/whiteboardShapes.js');
+	const { connectorRoute } = await import('../../contrib/canvasEditor/common/model/canvasConnectors.js');
+	const { hitTestCanvasShapes } = await import('../../contrib/canvasEditor/common/model/hitTest.js');
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	const model = fixture.editors.activeEditor.get()!.workingCopy.model;
+	const section = createWhiteboardShape('section', { x: -30, y: -50, width: 400, height: 240 });
+	const table = createWhiteboardShape('table', { x: 0, y: 0, width: 300, height: 150 });
+	assert.ok(table.kind === 'group');
+	assert.equal(table.children.filter(child => child.kind === 'text').length, 9);
+	const commands = new DocumentCommands(model);
+	commands.insertShape(section);
+	commands.insertShape(table);
+	assert.equal(model.value.shapes.length, 1);
+	for (let i = 0; i < 9; i++) {
+		const point = { x: 50 + 100 * (i % 3), y: 25 + 50 * Math.floor(i / 3) };
+		assert.equal(hitTestCanvasShapes(model.value.shapes, point, true)?.id, table.children[i + 1].id);
+	}
+	const arrow = createWhiteboardShape('elbow', { x: 30, y: 10, width: 200, height: 100 }, { start: { x: 230, y: 10 }, end: { x: 30, y: 110 } });
+	assert.ok(arrow.kind === 'path');
+	assert.deepEqual(arrow.nodes.map(n => [n.x, n.y]), [[1, 0], [.5, 0], [.5, 1], [0, 1]]);
+	assert.equal(arrow.nodes.at(-1)?.endpoint, 'triangle-arrow');
+	const person = createWhiteboardShape('person', { x: 0, y: 0, width: 100, height: 150 });
+	const cylinder = createWhiteboardShape('cylinder', { x: 300, y: 0, width: 180, height: 150 });
+	const route = connectorRoute(person, cylinder);
+	assert.ok(route[0].x > 80 && route[0].x < 100);
+	assert.ok(Math.abs(route.at(-1)!.x - 300) < .01);
+});
+
+test('Whiteboard draws labeled shapes, previews adjacent nodes and connects existing ones in selection order', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const viewport = editor.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
+	let captured: number | undefined;
+	viewport.setPointerCapture = id => { captured = id; };
+	viewport.hasPointerCapture = id => captured === id;
+	viewport.releasePointerCapture = () => { captured = undefined; };
+	const pointer = (target: Element, type: string, clientX: number, clientY: number) => target.dispatchEvent(new browser.window.PointerEvent(type, { pointerId: 1, button: 0, isPrimary: true, clientX, clientY, bubbles: true, cancelable: true }));
+	fixture.click('Shape tools');
+	const picker = browser.window.document.querySelector('.ash-whiteboard-shapes')!;
+	assert.equal(picker.querySelectorAll('button').length, 15);
+	picker.querySelector<HTMLButtonElement>('[aria-label="Decision"]')!.click();
+	pointer(viewport, 'pointerdown', 100, 100);
+	pointer(viewport, 'pointermove', 280, 200);
+	pointer(viewport, 'pointerup', 280, 200);
+	const decision = model.value.shapes[0];
+	assert.ok(decision.kind === 'group' && decision.children[0].kind === 'path');
+	assert.deepEqual(decision.children[0].nodes.map(node => [node.x, node.y]), [[.5, 0], [1, .5], [.5, 1], [0, .5]]);
+	assert.deepEqual([...editor.selection.ids], [decision.id]);
+	const port = () => viewport.querySelector('[data-direction="ArrowRight"]')!;
+	pointer(port(), 'pointerover', 294, 150);
+	assert.ok(viewport.querySelector('.ash-whiteboard-ghost'));
+	assert.equal(model.value.shapes.length, 1);
+	pointer(port(), 'pointerdown', 294, 150);
+	pointer(viewport, 'pointerup', 294, 150);
+	assert.deepEqual(model.value.shapes.map(shape => shape.kind), ['group', 'group', 'path']);
+	const [, next, arrow] = model.value.shapes;
+	assert.ok(arrow.kind === 'path');
+	assert.deepEqual(arrow.connector, { from: decision.id, to: next.id });
+	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)).shapes, model.value.shapes);
+	model.undo();
+	assert.deepEqual([...model.value.shapes], [decision]);
+	model.redo();
+	editor.selectShapes([next.id, decision.id]);
+	fixture.click('Connect selection');
+	const reverse = model.value.shapes.at(-1)!;
+	assert.ok(reverse.kind === 'path');
+	assert.deepEqual(reverse.connector, { from: next.id, to: decision.id });
+	pressCanvas(editor, 'Enter');
+	const text = viewport.querySelector('[contenteditable]')!;
+	assert.ok(text);
+	text.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+	assert.deepEqual([...editor.selection.ids], [decision.id]);
+	pressCanvas(editor, 'ArrowDown', { altKey: true });
+	assert.equal(model.value.shapes.length, 6);
+});
+
+test('Whiteboard cancels port gestures, connects by drag and reroutes the arrow before commit', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const viewport = editor.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
+	viewport.setPointerCapture = () => { };
+	viewport.hasPointerCapture = () => false;
+	const commands = new DocumentCommands(model);
+	const from = commands.addShape('rectangle', { x: 100, y: 100 });
+	const to = commands.addShape('rectangle', { x: 400, y: 100 });
+	editor.selectShape(from);
+	const pointer = (type: string, clientX: number, clientY: number, target: Element = viewport) => target.dispatchEvent(new browser.window.PointerEvent(type, { pointerId: 1, button: 0, isPrimary: true, clientX, clientY, bubbles: true, cancelable: true }));
+	const start = () => pointer('pointerdown', 174, 100, viewport.querySelector('[data-direction="ArrowRight"]')!);
+	start();
+	pointer('pointermove', 400, 100);
+	assert.ok(viewport.querySelector('.ash-whiteboard-target'));
+	pressCanvas(editor, 'Escape');
+	pointer('pointerup', 400, 100);
+	assert.equal(model.value.shapes.length, 2);
+	start();
+	pointer('pointerup', 400, 100);
+	const arrow = model.value.shapes[2];
+	assert.ok(arrow.kind === 'path');
+	assert.deepEqual(arrow.connector, { from, to });
+	const wire = () => viewport.querySelector(`[data-shape-id="${arrow.id}"]`)!.outerHTML;
+	const before = wire();
+	pointer('pointerdown', 400, 100);
+	pointer('pointermove', 400, 180);
+	assert.notEqual(wire(), before);
+	assert.equal(model.value.shapes[2], arrow);
+	pointer('pointerup', 400, 180);
+	assert.equal(model.value.shapes[2].height, 80);
+	model.undo();
+	assert.deepEqual(model.value.shapes[2], arrow);
+});
+
 test('Artifacts offers Chat creation choices and retains each canvas document, selection and camera', () => {
 	using fixture = new ArtifactFixture();
 	assert.equal(fixture.page.domNode.querySelectorAll('.ash-new-artifact-button').length, 7);
@@ -2736,9 +2915,9 @@ test('Chinese progressive blur fields, descriptions and keyboard help are locali
 });
 
 
-const { ArtifactTableService } = await import('../../contrib/table/browser/artifactTableService.js');
+const { SheetsService } = await import('../../contrib/sheets/browser/sheetsService.js');
 const { ArtifactVersionHistory } = await import('../../contrib/artifact/browser/artifactVersionHistory.js');
-const { tableVersions } = await import('../../contrib/table/browser/tableVersions.js');
+const { workbookVersions } = await import('../../contrib/sheets/browser/workbookVersions.js');
 const { canvasVersions } = await import('../../contrib/canvasEditor/browser/canvasVersions.js');
 const { getArtifactDraftHome } = await import('../../contrib/artifact/browser/artifactStorage.js');
 
@@ -2801,7 +2980,7 @@ test('Artifact fixtures restore as ordinary editable documents and never overwri
 	await view.runCommand('sessions.artifacts.openCanvasArtifact', deck.model.value.documentId);
 	view.click('Add slide');
 	await deck.flushAutoSave();
-	using tables = fixture.child.createInstance(ArtifactTableService);
+	using tables = fixture.child.createInstance(SheetsService);
 	await tables.ready;
 	assert.equal(tables.drafts.get().size, 2);
 	const sheet = [...tables.drafts.get().values()].find(draft => draft.kind === 'sheet')!;
@@ -2814,7 +2993,7 @@ test('Artifact fixtures restore as ordinary editable documents and never overwri
 	await restored.editors.loadArtifactDocuments();
 	assert.equal(restored.editors.artifactDocuments.get().size, 4);
 	assert.equal(restored.editors.artifactDocuments.get().get(deck.model.value.documentId)!.model.value.shapes.length, 3);
-	using restoredTables = fixture.child.createInstance(ArtifactTableService);
+	using restoredTables = fixture.child.createInstance(SheetsService);
 	await restoredTables.ready;
 	assert.equal(restoredTables.drafts.get().size, 1);
 	assert.equal(restoredTables.drafts.get().get(sheet.id)!.rows[1][0], 'Edited fixture');
@@ -3253,42 +3432,40 @@ test('Stroke and both shadow types share color controls, keep alpha and close pi
 	}
 });
 
-test('Table cell edits persist in the file model after disposing and reopening the editor widget', async () => {
+test('Data cell edits persist in the file model after disposing and reopening the editor widget', async () => {
 	using fixture = new AutoSaveFixture();
 	const { prepareArtifactFixtures } = await import('./fixtures/artifactExamples.contribution.js');
-	const { ArtifactTableEditorWidget } = await import('../../contrib/table/browser/artifactTableEditorWidget.js');
+	const { DataEditorWidget } = await import('../../contrib/sheets/browser/dataEditorWidget.js');
 	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
-	using tables = fixture.child.createInstance(ArtifactTableService);
-	await tables.ready;
-	for (const source of tables.drafts.get().values()) {
-		const widget = new ArtifactTableEditorWidget(browser.window.document, 'Table', source);
-		browser.window.document.body.append(widget.domNode);
-		const cell = widget.domNode.querySelector('input')!;
-		cell.value = `Edited ${source.kind}`;
-		cell.dispatchEvent(new browser.window.Event('input', { bubbles: true }));
-		widget.dispose();
-		// Renaming flushes the same pending file model, without an editor-owned copy.
-		await tables.rename(source, `Saved ${source.kind}`);
-		assert.equal(JSON.parse((await fixture.files.readFile(tables.resource(source))).content).rows[0][0], `Edited ${source.kind}`);
-	}
-	using restored = fixture.child.createInstance(ArtifactTableService);
+	using sheets = fixture.child.createInstance(SheetsService);
+	await sheets.ready;
+	const source = [...sheets.drafts.get().values()].find(draft => draft.kind === 'data')!;
+	const widget = new DataEditorWidget(browser.window.document, 'Data', source);
+	browser.window.document.body.append(widget.domNode);
+	const cell = widget.domNode.querySelector('input')!;
+	cell.value = 'Edited data';
+	cell.dispatchEvent(new browser.window.Event('input', { bubbles: true }));
+	widget.dispose();
+	// Renaming flushes the same pending file model, without an editor-owned copy.
+	await sheets.rename(source, 'Saved data');
+	assert.equal(JSON.parse((await fixture.files.readFile(sheets.resource(source))).content).rows[0][0], 'Edited data');
+	using restored = fixture.child.createInstance(SheetsService);
 	await restored.ready;
-	for (const source of restored.drafts.get().values()) {
-		using widget = new ArtifactTableEditorWidget(browser.window.document, source.title.get()!, source);
-		assert.equal(widget.domNode.querySelector('input')!.value, `Edited ${source.kind}`);
-		assert.equal(widget.domNode.getAttribute('aria-label'), `Saved ${source.kind}`);
-	}
+	const reopened = restored.drafts.get().get(source.id)!;
+	using view = new DataEditorWidget(browser.window.document, reopened.title.get()!, reopened);
+	assert.equal(view.domNode.querySelector('input')!.value, 'Edited data');
+	assert.equal(view.domNode.getAttribute('aria-label'), 'Saved data');
 });
 
-test('Table artifact commands open resource inputs and restore the same file without mounting a workspace', async () => {
+test('Sheets commands open resource inputs and restore the same file without mounting a workspace', async () => {
 	using fixture = new AutoSaveFixture();
 	const { prepareArtifactFixtures } = await import('./fixtures/artifactExamples.contribution.js');
-	const { IArtifactTableService } = await import('../../contrib/table/common/artifactTableService.js');
-	const { ArtifactTableEditor } = await import('../../contrib/table/browser/artifactTableEditor.js');
-	await import('../../contrib/table/browser/artifactTableCatalog.js');
+	const { ISheetsService } = await import('../../contrib/sheets/common/sheetsService.js');
+	const { SheetsEditor } = await import('../../contrib/sheets/browser/sheetsEditor.js');
+	await import('../../contrib/sheets/browser/sheetsCatalog.js');
 	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
-	using tables = fixture.child.createInstance(ArtifactTableService);
-	fixture.child.registerInstance(IArtifactTableService, tables);
+	using tables = fixture.child.createInstance(SheetsService);
+	fixture.child.registerInstance(ISheetsService, tables);
 	const entries: import('../../services/agentWindow/common/agentWindowService.js').IAgentWindowEntry[] = [];
 	fixture.child.registerInstance(IAgentWindowService, {
 		...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected,
@@ -3301,18 +3478,18 @@ test('Table artifact commands open resource inputs and restore the same file wit
 	await tables.ready;
 	for (const source of tables.drafts.get().values()) {
 		const resource = tables.resource(source).toString();
-		assert.equal(await commands.executeCommand('sessions.artifacts.openTable', resource), true);
-		assert.equal(await commands.executeCommand('sessions.artifacts.openTable', source.id), true);
-		assert.equal(await commands.executeCommand('sessions.artifacts.openTable', `table:${source.id}`), true);
-		await commands.executeCommand('sessions.restore.artifactsTable');
+		assert.equal(await commands.executeCommand('sessions.artifacts.openSheets', resource), true);
+		assert.equal(await commands.executeCommand('sessions.artifacts.openSheets', source.id), true);
+		assert.equal(await commands.executeCommand('sessions.artifacts.openSheets', `table:${source.id}`), true);
+		await commands.executeCommand('sessions.restore.artifactsSheets');
 		for (const entry of entries.splice(0)) {
 			assert.equal(entry.editorInput?.resource.toString(), resource);
-			assert.equal(entry.editorInput?.editorId, ArtifactTableEditor.ID);
+			assert.equal(entry.editorInput?.editorId, SheetsEditor.ID);
 			assert.equal(entry.detailsContainerId, `workbench.sessions.auxiliaryBar.${source.kind}Properties`);
-			assert.equal(entry.restoreCommand, 'sessions.restore.artifactsTable');
+			assert.equal(entry.restoreCommand, 'sessions.restore.artifactsSheets');
 		}
 	}
-	assert.equal(await commands.executeCommand('sessions.artifacts.openTable', URI.file('/unrelated.json').toString()), false);
+	assert.equal(await commands.executeCommand('sessions.artifacts.openSheets', URI.file('/unrelated.json').toString()), false);
 	assert.equal(entries.length, 0);
 });
 
@@ -3327,7 +3504,7 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	const { docx } = await import('../../contrib/docs/test/browser/docsFixture.js');
 	const { DocsWorkingCopy } = await import('../../contrib/docs/browser/docsWorkingCopy.js');
 	const { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } = await import('../../../workbench/services/workingCopy/common/workingCopyBackupService.js');
-	const { IArtifactTableService } = await import('../../contrib/table/common/artifactTableService.js');
+	const { ISheetsService } = await import('../../contrib/sheets/common/sheetsService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
 	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
@@ -3336,7 +3513,7 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	fixture.child.registerInstance(IAccessibilityService, accessibility);
 	fixture.child.registerInstance(IHoverService, hover);
 	fixture.child.registerInstance(IWorkingCopyBackupService, new InMemoryWorkingCopyBackupService('docx'));
-	fixture.child.registerInstance(IArtifactTableService, {} as import('../../contrib/table/common/artifactTableService.js').IArtifactTableService);
+	fixture.child.registerInstance(ISheetsService, {} as import('../../contrib/sheets/common/sheetsService.js').ISheetsService);
 	fixture.child.registerInstance(ICanvasEditorService, {} as import('../../contrib/canvasEditor/browser/canvasEditorService.js').ICanvasEditorService);
 	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
 	const resource = URI.file('/example.docx');
@@ -3380,16 +3557,16 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 
 test('Artifact creation saves the first content and supports immediate versioned edits without opening a background chat', async () => {
 	using fixture = new AutoSaveFixture();
-	await import('../../contrib/table/browser/tableDrafts.js');
+	await import('../../contrib/sheets/browser/sheetsDrafts.js');
 	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
-	const { IArtifactTableService } = await import('../../contrib/table/common/artifactTableService.js');
+	const { ISheetsService } = await import('../../contrib/sheets/common/sheetsService.js');
 	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
 	const { ISessionsService } = await import('../../../workbench/contrib/sessions/browser/sessionsService.js');
 	const { writePendingCreationKind } = await import('../../../workbench/contrib/sessions/common/newChatDraftState.js');
 	const { getActiveArtifactBinding } = await import('../../common/artifactSessionBinding.js');
-	using tables = fixture.child.createInstance(ArtifactTableService);
+	using tables = fixture.child.createInstance(SheetsService);
 	using canvases = fixture.child.createInstance(CanvasEditorService);
-	fixture.child.registerInstance(IArtifactTableService, tables);
+	fixture.child.registerInstance(ISheetsService, tables);
 	fixture.child.registerInstance(ICanvasEditorService, canvases);
 	fixture.child.registerInstance(ISessionsService, { chatSelection: constObservable(undefined) } as unknown as import('../../../workbench/contrib/sessions/browser/sessionsService.js').ISessionsService);
 	fixture.child.registerInstance(ICommandService, { executeCommand: unexpected } as unknown as ICommandService);
@@ -3436,13 +3613,13 @@ test('Artifact creation saves the first content and supports immediate versioned
 
 test('Bound artifact tools update the same table and reject stale and unrelated calls', async () => {
 	using fixture = new AutoSaveFixture();
-	const { IArtifactTableService } = await import('../../contrib/table/common/artifactTableService.js');
+	const { ISheetsService } = await import('../../contrib/sheets/common/sheetsService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
 	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
-	using tables = fixture.child.createInstance(ArtifactTableService);
+	using tables = fixture.child.createInstance(SheetsService);
 	using canvases = fixture.child.createInstance(CanvasEditorService);
-	fixture.child.registerInstance(IArtifactTableService, tables);
+	fixture.child.registerInstance(ISheetsService, tables);
 	fixture.child.registerInstance(ICanvasEditorService, canvases);
 	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
 	const draft = await tables.create('sheet');
@@ -3485,7 +3662,7 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	const entries = await fixture.history(resource).list();
 	assert.deepEqual(entries.map(entry => entry.origin), ['chat', 'before', 'chat', 'before']);
 	const history = fixture.history(resource);
-	const target = tableVersions(tables, draft);
+	const target = workbookVersions(tables, draft);
 	const original = await entries[2].read();
 	assert.equal(original, '[["Generated"]]');
 	const stale = target.capture();
@@ -3501,19 +3678,83 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	assert.equal((await history.list()).length, restored.length);
 	await history.restore(target.capture(), await restored[1].read());
 	assert.deepEqual(JSON.parse((await fixture.files.readFile(resource)).content).rows, [['Typing'], ['Follow-up']]);
+	// Switching between identical worksheets must invalidate an earlier edit target.
+	draft.addSheet(draft.rows.map(row => [...row]));
+	const { CellFormat, fontSizeFormat } = await import('../../contrib/sheets/common/worksheet.js');
+	const formats = { A1: CellFormat.Bold | CellFormat.Strikethrough | CellFormat.Wrap | fontSizeFormat(16), C3: CellFormat.BorderBottom };
+	const colors = { A1: { text: '#2563c4', fill: '#fff0b5' }, B2: { fill: '#fbdad7' } };
+	const borders = { C3: { bottom: { line: 'double', color: '#2563c4' } } } as const;
+	const rules = [{ kind: 'highlight', condition: 'contains', value: 'Typing', color: '#fff0b5', range: { top: 0, left: 0, bottom: 1, right: 0 } }] as const;
+	draft.setConditionalFormats(rules);
+	const charts = [{ type: 'bar', title: 'Views', range: rules[0].range, x: 12, y: 80, width: 360, height: 240 }] as const;
+	draft.setCharts(charts);
+	assert.ok(target.lines?.(target.capture().content).includes('Bar chart · Views · A1:A2 · 12, 80 · 360 × 240'));
+	draft.setFormats(formats, colors, borders);
+	draft.toggleGridlines();
+	draft.setColumnWidth(0, 156);
+	assert.ok(target.lines?.(target.capture().content).some(line => line.includes('156 px')));
+	assert.ok(target.lines?.(target.capture().content).includes('A1 · Bold · Strikethrough · 16 pt · Wrap · Text color #2563c4 · Fill color #fff0b5'));
+	assert.ok(target.lines?.(target.capture().content).includes('B2 · Fill color #fbdad7'));
+	assert.ok(target.lines?.(target.capture().content).includes('C3 · Bottom border Double #2563c4'));
+	assert.ok(target.lines?.(target.capture().content).includes('Gridlines hidden'));
+	assert.ok(target.lines?.(target.capture().content).includes('A1:A2 · Text contains Typing · #fff0b5'));
+	const onSecond = await read();
+	draft.selectSheet(0);
+	await assert.rejects(tools.execute(caller, {
+		type: 'editBoundTable', revision: onSecond.revision, edits: [
+			{ type: 'cells', row: 1, column: 1, rows: [['Wrong sheet']] },
+		]
+	}, signal), /changed/u);
+	draft.selectSheet(1);
+	const updated = await tools.execute(caller, {
+		type: 'editBoundTable', revision: (await read()).revision, edits: [
+			{ type: 'cells', row: 1, column: 1, rows: [['New']] },
+		]
+	}, signal) as { revision: string; };
+	assert.equal(updated.revision, (await read()).revision);
+	assert.equal(draft.sheets[0].rows[0][0], 'Typing');
+	using reopened = fixture.child.createInstance(SheetsService);
+	await reopened.ready;
+	assert.deepEqual(reopened.drafts.get().get(draft.id)?.content, draft.content);
+	const savedSheet = await (await history.list())[1].read();
+	const area = { top: 0, left: 0, bottom: 1, right: 0 };
+	draft.merge(area, 'all');
+	assert.ok(target.lines?.(target.capture().content).some(line => line.includes('A1:A2')));
+	await tables.save(draft);
+	using merged = fixture.child.createInstance(SheetsService);
+	await merged.ready;
+	assert.deepEqual(merged.drafts.get().get(draft.id)?.merges.at(1, 0), area);
+	await history.restore(target.capture(), savedSheet);
+	assert.equal(draft.merges.at(1, 0), undefined);
+	assert.equal(draft.activeSheet, 1);
+	assert.equal(draft.rows[0][0], 'Typing');
+	assert.deepEqual(draft.sheet.formats, formats);
+	assert.deepEqual(draft.sheet.colors, colors);
+	assert.deepEqual(draft.sheet.borderStyles, borders);
+	assert.deepEqual(draft.sheet.conditionalFormats, rules);
+	assert.deepEqual(draft.sheet.charts, charts);
+	assert.equal(draft.sheet.gridlines, false);
+	assert.equal(draft.sheet.widths[0], 156);
+	draft.toggleProtection(draft.sheet);
+	const protectedSheet = await read();
+	await assert.rejects(tools.execute(caller, {
+		type: 'editBoundTable', revision: protectedSheet.revision,
+		edits: [{ type: 'cells', row: 1, column: 1, rows: [['Blocked']] }],
+	}, signal), /protected/u);
+	assert.deepEqual(await read(), protectedSheet);
 	await tables.delete(draft);
 	assert.deepEqual(await history.list(), []);
 });
 
 test('Bound artifact tools preserve the canvas identity across all creation types', async () => {
 	using fixture = new AutoSaveFixture();
-	const { IArtifactTableService } = await import('../../contrib/table/common/artifactTableService.js');
+	const { ISheetsService } = await import('../../contrib/sheets/common/sheetsService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
 	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
 	using canvases = fixture.child.createInstance(CanvasEditorService);
 	fixture.child.registerInstance(ICanvasEditorService, canvases);
-	fixture.child.registerInstance(IArtifactTableService, { create: unexpected } as unknown as import('../../contrib/table/common/artifactTableService.js').IArtifactTableService);
+	fixture.child.registerInstance(ISheetsService, { create: unexpected } as unknown as import('../../contrib/sheets/common/sheetsService.js').ISheetsService);
 	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
 	const tools = fixture.child.createInstance(ArtifactTools);
 	const signal = new AbortController().signal;
@@ -3557,9 +3798,9 @@ test('Bound artifact tools preserve the canvas identity across all creation type
 
 test('Artifact history checks integrity and never replaces content when the safety copy fails', async () => {
 	using fixture = new AutoSaveFixture();
-	using tables = fixture.child.createInstance(ArtifactTableService);
+	using tables = fixture.child.createInstance(SheetsService);
 	const draft = await tables.create('data');
-	const target = tableVersions(tables, draft);
+	const target = workbookVersions(tables, draft);
 	const history = fixture.history(target.resource);
 	let path: URI | undefined;
 	fixture.beforeWrite = async file => { if (file.path.includes('/history/')) path = file; };
@@ -3576,9 +3817,9 @@ test('Artifact history checks integrity and never replaces content when the safe
 
 test('Artifact timeline compares two saved versions, confirms and restores the previewed one', async () => {
 	using fixture = new AutoSaveFixture();
-	using tables = fixture.child.createInstance(ArtifactTableService);
+	using tables = fixture.child.createInstance(SheetsService);
 	const draft = await tables.create('sheet');
-	const target = tableVersions(tables, draft);
+	const target = workbookVersions(tables, draft);
 	const history = fixture.history(target.resource);
 	for (const text of ['First', 'Second', 'Third']) {
 		draft.setCell(0, 0, text);
@@ -3624,15 +3865,15 @@ test('Artifact timeline compares two saved versions, confirms and restores the p
 
 async function artifactCleanupFixture() {
 	const fixture = new AutoSaveFixture();
-	const { IArtifactTableService } = await import('../../contrib/table/common/artifactTableService.js');
+	const { ISheetsService } = await import('../../contrib/sheets/common/sheetsService.js');
 	const { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } = await import('../../../workbench/services/workingCopy/common/workingCopyBackupService.js');
 	const { ISessionsManagementService } = await import('../../../workbench/contrib/sessions/common/sessionsManagement.js');
-	const { SessionArtifactLifecycle } = await import('../../contrib/artifact/browser/sessionArtifactLifecycle.js');
+	const { SessionArtifactLifecycle } = await import('../../contrib/sessions/browser/sessionArtifactLifecycle.js');
 	const { saveArtifactSessionBinding, readArtifactSessionBindings } = await import('../../common/artifactSessionBinding.js');
 	const { child, storage } = fixture;
-	const tables = child.createInstance(ArtifactTableService);
+	const tables = child.createInstance(SheetsService);
 	const canvases = child.createInstance(CanvasEditorService);
-	child.registerInstance(IArtifactTableService, tables);
+	child.registerInstance(ISheetsService, tables);
 	child.registerInstance(ICanvasEditorService, canvases);
 	child.registerInstance(IEditorPart, { groups: [], domNode: browser.window.document.body } as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
 	child.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());

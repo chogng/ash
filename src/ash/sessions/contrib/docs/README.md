@@ -19,7 +19,7 @@ Chat 和 Code 共用 [Arkdown](ARKDOWN.md)。Chat 的 Docs 提供文档工具栏
 
 ## 连接外部文档应用
 
-[documentConnection.ts](browser/documentConnection.ts) 通过[文档提供程序协议](../../../../../sdk/typescript/README.md#local-document-providers)发现已安装插件。Word 连接器只连接应用，无需启动 Word、选择文档或创建聊天。Word 0.12.0 起声明 `scope: "application"`。普通本地聊天首次发送消息时按线程绑定实时工具，已有聊天仍可使用文件工具。断开、禁用、卸载或关闭窗口时释放授权。旧版 Word 插件只支持文件工具，其他单文档提供程序仍按文档名确认后绑定专用聊天。
+实时文档连接由宿主的[文档控制服务](../documentControl/browser/documentControlService.ts)管理，遵循[文档提供程序协议](../../../../../sdk/typescript/README.md#local-document-providers)。编辑器不持有桌面访问权限。
 
 `mcp_ash_word_document_status` 按指定名称或路径查询一份或多份文档。已打开的文档按 `document` 读取和修改，包括未保存的更改。实时工具按文档核对 `revision`，切换窗口不改变目标。批量替换按顺序执行，逐份返回结果。保存和撤销由 Word 负责。已关闭的 DOCX 使用完整路径和文件摘要，`edit_file` 更新原文件，`edit_copy` 另存副本。状态不明时暂停写入。
 

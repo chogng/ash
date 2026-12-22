@@ -141,6 +141,7 @@
     "permissionRead": "读取工作区文件",
     "permissionWrite": "写入工作区文件",
     "permissionProcess": "运行 {0}",
+    "permissionDesktopApplication": "通过受限桌面接口访问 {0}",
     "permissionLocalProcess": "运行包内程序",
     "reviewUpdatePermissions": "将 {0} 更新到 {1} 前，请确认权限",
     "unknownMcpPermissions": "扩展源未提供此 MCP 服务的权限信息。",

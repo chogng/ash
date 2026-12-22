@@ -7,6 +7,8 @@ import { CancellationToken } from '../../../common/cancellation.js';
 /** Base-owned inputs understood by any managed Hover implementation. */
 export interface HoverDelegateSetupOptions {
 	readonly target: HTMLElement;
+	/** Allow an icon-only menu item to show its label within the owning popup. */
+	readonly allowInMenu?: boolean;
 	readonly commandId?: string;
 	/** Element whose context owns the command when the trigger lives outside it. */
 	readonly keybindingTarget?: HTMLElement;

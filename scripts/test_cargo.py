@@ -364,7 +364,7 @@ class CodeModeHostTests(unittest.TestCase):
         )
         # A broader invocation still owns unit tests that require those programs.
         self.assertEqual(main([*arguments, "--lib"]), 0)
-        self.assertEqual(len(prepare.call_args_list), 5)
+        self.assertEqual(len(prepare.call_args_list), 6)
 
     @patch.dict(
         "scripts.cargo.os.environ", {"ASH_TGREP_PATH": "/runtime/tgrep"}, clear=True
@@ -479,7 +479,7 @@ class CodeModeHostTests(unittest.TestCase):
                     [call.args[3] for call in prepare.call_args_list],
                     ["ash-markdown-math", "ash-debug-lldb"]
                     + (
-                        ["ash-app-server-runtime"]
+                        ["ash-app-server-runtime", "ash-app-server-runtime"]
                         if package == "ash-app-server-runtime"
                         else []
                     ),
@@ -490,6 +490,13 @@ class CodeModeHostTests(unittest.TestCase):
                 )
                 self.assertEqual(environment["ASH_DEBUG_LLDB_BIN"], "/runtime/helper")
                 if package == "ash-app-server-runtime":
+                    self.assertEqual(
+                        environment["ASH_CONNECTOR_TEST_SERVER"], "/runtime/helper"
+                    )
+                    self.assertEqual(
+                        prepare.call_args_list[-2].kwargs["target_name"],
+                        "connector_fixture",
+                    )
                     self.assertEqual(
                         environment["ASH_MANAGED_LIFECYCLE_TEST_HOST"],
                         "/runtime/helper",

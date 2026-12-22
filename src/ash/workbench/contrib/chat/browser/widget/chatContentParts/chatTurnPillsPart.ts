@@ -49,7 +49,7 @@ export class ChatTurnPillsContentPart extends Disposable {
 	render(changes: IChatListItem['turnChanges'], fileDiffs: readonly ChatTurnFileChange[], beforeLayout?: () => void): boolean {
 		const changed = this.files?.render(changes ? fileDiffs : [], beforeLayout, changes ? fileDiffs.length || changes.files : 0) === true;
 		if (!changes) {
-			if (this.files) this.files.domNode.open = false;
+			this.files?.setExpanded(false);
 			this.pending?.abort();
 			if (this.stats.button.hasFocus()) this.row.focus({ preventScroll: true });
 		}

@@ -1,4 +1,5 @@
 import '../../../../../base/browser/ui/edgeFade.css';
+import { getCanvasDocumentOptions } from '../canvasDocumentOptions.js';
 import { canvasShortcutKeys, canvasVectorShortcutKeys } from '../canvasShortcutKeys.js';
 import { describeCanvasEffect } from '../canvasEffectLabels.js';
 import { canvasEffects } from '../../common/model/canvasEffects.js';
@@ -18,7 +19,7 @@ import { CanvasEditorMode, CanvasTool } from '../../common/config/canvasEditorCo
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
 import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../common/model/hitTest.js';
 import type { ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
-import type { CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { canvasBounds, type CanvasBounds, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
@@ -31,6 +32,7 @@ import { CanvasEditorInputController } from '../controller/canvasEditorInputCont
 import { ArtifactToolbar } from '../../../artifact/browser/widget/artifactToolbar.js';
 import { ArtifactContextMenu } from '../../../artifact/browser/widget/artifactContextMenu.js';
 import type { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
+import { resolveCanvasConnectors } from '../../common/model/canvasConnectors.js';
 import { CanvasEditorActions, canvasInteraction } from '../canvasEditorActions.js';
 import type { CanvasEditorContributionFactory, ICanvasEditorView, ICanvasDrawingContribution, ICanvasPropertiesContribution, ICanvasEditorContribution, ICanvasEditorExtensions, ICanvasTextContribution } from '../canvasEditorBrowser.js';
 
@@ -85,11 +87,12 @@ export class CanvasEditorWidget extends Disposable {
 		this.canvas = this._register(contributionsFactory.createCanvasView(ownerDocument));
 		this.canvas.setTool(this.tool);
 		const stage = h(ownerDocument, 'div', { className: 'ash-sessions-design-stage ash-artifact-surface ash-fade-vertical' });
-		this.toolbar = this._register(instantiationService.createInstance(ArtifactToolbar, ownerDocument, { appearance: 'canvas' }));
+		const menuClassName = getCanvasDocumentOptions(workingCopy.mode)?.menuClassName ?? 'ash-canvas-editor-menu';
+		this.toolbar = this._register(instantiationService.createInstance(ArtifactToolbar, ownerDocument, { appearance: 'canvas', menuClassName }));
 		this.contextMenu = this._register(instantiationService.createInstance(ArtifactContextMenu, {
 			getActions: () => this.getContextMenuActions(),
 			getActionsContext: () => this,
-			menuClassName: 'ash-canvas-editor-menu',
+			menuClassName,
 		}));
 		this.toolActions = this.toolbar.createActionGroup(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
 		this.modeActions = this.toolbar.createActionGroup(localize('sessions.artifacts.canvasEditorModes', 'Editor modes'));
@@ -100,6 +103,7 @@ export class CanvasEditorWidget extends Disposable {
 		);
 		const contributions = this.contributions = this._register(contributionsFactory.createFeatures({
 			ownerDocument,
+			editorDomNode: this.domNode,
 			canvasDomNode: this.canvas.domNode,
 			overlayDomNode: this.canvas.overlayDomNode,
 			toDesignPoint: point => { const rect = this.canvas.domNode.getBoundingClientRect(); return this.camera.toWorld({ x: point.clientX - rect.left, y: point.clientY - rect.top }); },
@@ -109,6 +113,10 @@ export class CanvasEditorWidget extends Disposable {
 			getTool: () => this.tool,
 			getInteraction: () => this.interaction,
 			getMode: () => this.mode,
+			setTool: tool => this.setTool(tool),
+			editText: (id, returnTo) => this.text.edit(id, returnTo),
+			ensureVisible: bounds => this.ensureVisible(bounds),
+			importVideo: () => this.importMedia('video'),
 			finishEditing: () => { this.text.finish(); this.cancelGesture(); },
 			selectShape: id => this.selectShape(id),
 			renderCanvas: () => this.renderShapes(),
@@ -219,6 +227,24 @@ export class CanvasEditorWidget extends Disposable {
 		this.select(ids);
 		this.render();
 	}
+	/** Pan just far enough to keep a new object and its controls within reach. */
+	private ensureVisible(bounds: CanvasBounds): void {
+		const { clientWidth, clientHeight } = this.canvas.domNode;
+		if (!clientWidth || !clientHeight) { return; }
+		const { scale, panX, panY } = this.camera;
+		const shift = (start: number, size: number, end: number) => size > end - 32
+			? (end + 32 - size) / 2 - start : Math.max(32 - start, Math.min(0, end - start - size));
+		const dx = shift(bounds.x * scale + panX, bounds.width * scale, clientWidth - 32);
+		const dy = shift(bounds.y * scale + panY, bounds.height * scale, clientHeight - this.toolbar.domNode.offsetHeight - 48);
+		if (dx || dy) { this.camera.panBy(dx, dy); this.applyTransform(); }
+	}
+
+	public fitContent(): void {
+		const bounds = canvasBounds(this.workingCopy.model.value.shapes.filter(shape => shape.visible !== false));
+		this.camera.fitBounds(bounds, this.dimension.width, this.canvas.domNode.clientHeight - this.toolbar.domNode.offsetHeight, { x: 40, y: 48 });
+		this.applyTransform();
+	}
+
 	public revealShape(id: string): void {
 		const entry = getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => entry.shape.id === id);
 		if (!entry) { return; }
@@ -293,7 +319,13 @@ export class CanvasEditorWidget extends Disposable {
 		if (this.workingCopy.isBusy) { return; }
 		// A direct insertion selects its result, including when the text tool was active.
 		this.setTool(CanvasTool.Select);
-		this.select([this.commands.addShape(kind, this.camera.toWorld({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 }), localize('sessions.design.text', 'Text'))]);
+		if (this.contributions.tools?.createShape && (kind === 'rectangle' || kind === 'ellipse')) {
+			const shape = this.contributions.tools.createShape({ ...this.viewportCenter(), width: 1, height: 1 }, kind);
+			this.commands.insertShape(shape);
+			this.select([shape.id]);
+		} else {
+			this.select([this.commands.addShape(kind, this.viewportCenter(), localize('sessions.design.text', 'Text'))]);
+		}
 		this.render();
 		this.focus();
 	}
@@ -332,16 +364,22 @@ export class CanvasEditorWidget extends Disposable {
 		this.focus();
 	}
 
-	private viewportCenter(): CanvasPoint { return this.camera.toWorld({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 }); }
+	public viewportCenter(): CanvasPoint { return this.camera.toWorld({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 }); }
 
-	public async importImage(): Promise<void> {
+	public importImage(): Promise<void> { return this.importMedia('image'); }
+
+	private async importMedia(kind: 'image' | 'video'): Promise<void> {
 		if (this.workingCopy.isBusy || this.interaction !== 'edit') { return; }
 		this.cancelGesture();
 		const selected = getCanvasShapeEntries(this.workingCopy.model.value.shapes).find(entry => this.selection.ids.has(entry.shape.id));
 		const center = selected?.world.kind === 'frame' ? { x: selected.world.x + selected.world.width / 2, y: selected.world.y + selected.world.height / 2 } : this.viewportCenter();
-		const id = await this.workingCopy.importImage(center);
+		const id = await this.workingCopy.importMedia(center, kind);
 		if (this.isDisposed) { return; }
-		if (id) { this.select([id]); this.render(); }
+		if (id) {
+			this.select([id]);
+			if (this.contributions.tools && this.tool !== CanvasTool.Select) { this.setTool(CanvasTool.Select); }
+			else { this.render(); }
+		}
 		this.focus();
 	}
 
@@ -423,7 +461,8 @@ export class CanvasEditorWidget extends Disposable {
 			const updated = fillPreview?.id === shape.id ? fillPreview : this.input.preview.find(preview => preview.id === shape.id) ?? shape;
 			if (updated.kind !== 'frame' && updated.kind !== 'group') { return updated; } const children = updated.children.map(preview); return children.every((child, index) => child === updated.children[index]) ? updated : { ...updated, children };
 		};
-		const shapes = (scene?.shapes ?? this.workingCopy.model.value.shapes).map(preview);
+		const source = (scene?.shapes ?? this.workingCopy.model.value.shapes).map(preview);
+		const shapes = this.input.preview.length ? resolveCanvasConnectors(source) : source;
 		const selected = getCanvasShapeEntries(shapes).filter(entry => this.selection.ids.has(entry.shape.id));
 		this.canvas.render({
 			shapes,
@@ -446,7 +485,7 @@ export class CanvasEditorWidget extends Disposable {
 		const showProperties = this.hasProperties;
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties);
-		for (const feature of this.contributions.byId.values()) feature.afterRender?.(this.camera.scale);
+		for (const feature of this.contributions.byId.values()) feature.afterRender?.(this.camera.scale, shapes);
 		this.viewChange.fire();
 	}
 
@@ -493,6 +532,7 @@ export class CanvasEditorWidget extends Disposable {
 			new Separator(),
 			this.action('addFrame', localize('sessions.design.addFrame', 'Add frame (F)'), () => this.addFrame(), !this.workingCopy.isBusy && this.interaction === 'edit'),
 			this.action('importImage', localize('sessions.design.importImage', 'Import image'), () => this.importImage(), !this.workingCopy.isBusy && this.interaction === 'edit'),
+			...(this.contributions.tools?.getDocumentActions?.() ?? []),
 			this.action('export', localize('sessions.design.export', 'Export SVG'), () => this.runFileOperation(() => this.workingCopy.exportDocument()), !this.workingCopy.isBusy && shapes.length > 0),
 			...(!this.workingCopy.artifactKind ? [this.action('open', localize('sessions.design.open', 'Open design'), () => this.runFileOperation(() => this.workingCopy.openDocument()), !this.workingCopy.isBusy)] : []),
 			...(this.workingCopy.needsSaveRetry ? [this.action('retrySave', localize('sessions.design.retrySave', 'Retry saving'), () => this.workingCopy.flushAutoSave(), !this.workingCopy.isRestoring)] : []),
@@ -504,7 +544,7 @@ export class CanvasEditorWidget extends Disposable {
 		this.renderShapes();
 		const shapes = this.workingCopy.model.value.shapes;
 		const selected = this.selectedShape;
-		const editorActions = this.editorActions.update(this.tool, this.mode, this.workingCopy.isBusy);
+		const editorActions = this.editorActions.update(this.tool, this.mode, this.workingCopy.isBusy, this.contributions.tools?.toolLayout);
 		if (editorActions) {
 			this.toolActions.setActions(editorActions.tools);
 			this.modeActions.setActions(editorActions.modes);
@@ -648,7 +688,7 @@ export class CanvasEditorWidget extends Disposable {
 		}
 		if (event.key === 'Escape' && this.selection.editingGradient) { this.selection.editingGradient = false; this.render(); event.preventDefault(); return; }
 		if (event.key === 'Escape' && this.selection.editingVector) { this.selection.editingVector = false; this.selection.paintingVector = false; this.selection.editingWidth = false; this.announceSelection(); this.render(); event.preventDefault(); return; }
-		if (event.key === 'Enter' && this.selectedShape?.kind === 'path' && !this.commands.components.isInstanceChild(this.selectedShape.id)) { this.selection.editingVector = !this.selection.editingVector; this.announceSelection(); this.render(); event.preventDefault(); return; }
+		if (event.key === 'Enter' && this.selectedShape?.kind === 'path' && !this.selectedShape.connector && !this.commands.components.isInstanceChild(this.selectedShape.id)) { this.selection.editingVector = !this.selection.editingVector; this.announceSelection(); this.render(); event.preventDefault(); return; }
 		if (event.key === 'Escape') { this.cancelGesture(); this.select([]); this.render(); event.preventDefault(); return; }
 		if (this.input.isGesturing) { return; }
 

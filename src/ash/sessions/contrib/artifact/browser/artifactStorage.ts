@@ -3,7 +3,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 
 export const activeCanvasKey = 'sessions.artifacts.activeCanvas';
-export const activeTableKey = 'sessions.artifacts.activeTable';
+export const activeWorkbookKey = 'sessions.artifacts.activeTable';
 export const activeDocsKey = 'sessions.docs.activeDocument';
 
 /** Persistent identities are profile-relative, even when the desktop storage directory moves. */

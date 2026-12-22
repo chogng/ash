@@ -13,9 +13,8 @@ test('Collab retains channel navigation while Agent settings are open', { tag: [
 	let page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await openSidebarItem(page, 'Discussions');
-	await page.getByRole('button', { name: 'Contacts', exact: true }).click();
 	await page.getByRole('button', { name: 'Discussion Space', exact: true }).click();
-	const collaboration = page.locator('[data-part="editor"] .ash-desktop-auxiliarybar [data-view-container-id="ash.collaboration"]');
+	const collaboration = page.locator('[data-part="editor"] .ash-contacts-editor');
 	await expect(collaboration.getByRole('button', { name: 'Connect Channels', exact: true })).toBeVisible();
 	await expect(collaboration.locator('.ash-view-pane')).toHaveCount(1);
 	await expect(collaboration.locator('.ash-pane-view-header')).toBeVisible();
@@ -35,9 +34,10 @@ test('Collab retains channel navigation while Agent settings are open', { tag: [
 	const pinnedCollab = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true });
 	await expect(pinnedCollab).toBeVisible();
 	await pinnedCollab.click();
-	await expect(page.locator('[data-view-container-id="ash.collaboration"]').getByRole('button', { name: 'Connect Channels', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Discussion Space', exact: true }).click();
+	await expect(page.locator('.ash-contacts-editor').getByRole('button', { name: 'Connect Channels', exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('collaboration-window.png') });
 	page = await workbench.reopenAgentsWindow(application, page);
 	await expect(page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Discussions', exact: true })).toBeVisible();
-	await expect(page.locator('[data-view-container-id="ash.collaboration"]').getByRole('button', { name: 'Connect Channels', exact: true })).toBeVisible();
+	await expect(page.locator('.ash-contacts-editor').getByRole('button', { name: 'Connect Channels', exact: true })).toBeVisible();
 });

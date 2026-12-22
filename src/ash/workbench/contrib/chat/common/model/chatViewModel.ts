@@ -1,4 +1,5 @@
 import type { Icon } from '../../../../../base/common/icon.js';
+import { isPreferredNameContext } from '../../../../../platform/chat/common/chatSettings.js';
 import type { ChatMarkdownRichContent } from './chatMarkdownRichContent.js';
 import type { FileSearchDirectory } from '../../../../../platform/search/common/fileSearch.js';
 import type { IChatToolInvocation } from '../chatService/chatService.js';
@@ -55,6 +56,8 @@ export interface IChatListItem {
 	/** Execution directory of this reply, independent of the currently selected workspace. */
 	readonly fileReferenceDirectory?: FileSearchDirectory;
 	readonly feedbackSource?: ChatResponseFeedbackTarget;
+	/** An intermediate part of a turn, with no response actions or time of its own. */
+	readonly isResponseProgress?: boolean;
 	/** Completed turn represented by selectable reasoning or reply text. */
 	readonly sideChatTurnId?: string;
 	/** Client identity of the accepted request represented by this message or reply. */
@@ -114,17 +117,21 @@ export function inlineFollowUpItemId(threadId: string): string {
 export function getCompletedChatResponseSource(value: unknown): ChatResponseFeedbackTarget | undefined {
 	if (!value || typeof value !== 'object' || !('type' in value) || value.type !== 'agentMessage'
 		|| !('transient' in value) || value.transient !== false || ('isError' in value && value.isError)
+		|| ('isResponseProgress' in value && value.isResponseProgress)
 		|| !('feedbackSource' in value) || !isChatResponseFeedbackTarget(value.feedbackSource)) return undefined;
 	return value.feedbackSource;
 }
 
 /** Projects an existing transient text append independently of the rest of its turn. */
-export function chatStreamingResponseUpdate(previous: ThreadTranscriptEntry | undefined, next: ThreadTranscriptEntry, fileReferenceDirectory?: FileSearchDirectory): ChatStreamingResponseUpdate | undefined {
+export function chatStreamingResponseUpdate(previous: ThreadTranscriptEntry | undefined, next: ThreadTranscriptEntry, fileReferenceDirectory?: FileSearchDirectory, groupResponsesByTurn = false): ChatStreamingResponseUpdate | undefined {
 	if (previous?.type !== 'item' || next.type !== 'item' || previous.entryId !== next.entryId || previous.turnId !== next.turnId
 		|| !previous.transient || !next.transient || previous.item.type !== 'agentMessage' || next.item.type !== 'agentMessage'
 		|| previous.item.itemId !== next.item.itemId || !/\S/u.test(previous.item.text) || next.item.text.length <= previous.item.text.length
 		|| !next.item.text.startsWith(previous.item.text)) return undefined;
-	return { previousText: previous.item.text, item: { ...chatTranscriptListItem(next), fileReferenceDirectory } };
+	return {
+		previousText: previous.item.text,
+		item: { ...chatTranscriptListItem(next), fileReferenceDirectory, ...(groupResponsesByTurn && { isResponseProgress: true }) },
+	};
 }
 
 /** Delivering messages belong to the running turn once accepted by Core. */
@@ -181,7 +188,14 @@ export function chatTranscriptListItems(
 	entries: readonly ThreadTranscriptEntry[],
 	latestTurnId?: string,
 	turns: readonly Turn[] = [],
-	source?: { readonly sessionId: string; readonly threadId: string; readonly commandTerminals?: boolean; readonly isAshChat?: boolean; readonly directoryForTurn?: (turn: Turn) => FileSearchDirectory | undefined; },
+	source?: {
+		readonly sessionId: string;
+		readonly threadId: string;
+		readonly commandTerminals?: boolean;
+		readonly isAshChat?: boolean;
+		readonly groupResponsesByTurn?: boolean;
+		readonly directoryForTurn?: (turn: Turn) => FileSearchDirectory | undefined;
+	},
 	forkHistory?: { readonly archived: boolean; readonly hasOlderTurns?: boolean; },
 	changeSets: readonly TurnChangeSetSummary[] = [],
 ): readonly IChatListItem[] {
@@ -210,10 +224,14 @@ export function chatTranscriptListItems(
 	const requestClientIds = new Map<string, string>();
 	const finalReplies = new Map<string, string>();
 	for (const entry of entries) {
-		if (entry.type === 'item' && entry.item.type === 'userMessage' && entry.item.clientId && !entry.transient && !requestClientIds.has(entry.turnId)) {
+		if (entry.type !== 'item' || entry.transient) continue;
+		if (entry.item.type === 'userMessage' && entry.item.clientId && !requestClientIds.has(entry.turnId)) {
 			requestClientIds.set(entry.turnId, entry.item.clientId);
 		}
-		if (entry.type === 'item' && entry.item.type === 'agentMessage' && !entry.transient && (turnChanges.has(entry.turnId) || skillsByTurn.has(entry.turnId))) {
+		// A committed message can precede more tool calls. Providers without phases
+		// use the last committed reply once the whole turn has completed.
+		if (entry.item.type === 'agentMessage' && completedTurns.has(entry.turnId)
+			&& (!source?.groupResponsesByTurn || entry.item.phase == null || entry.item.phase === 'final_answer')) {
 			finalReplies.set(entry.turnId, entry.entryId);
 		}
 	}
@@ -250,6 +268,7 @@ export function chatTranscriptListItems(
 	const calls = new Map(entries.flatMap(entry => entry.type === 'item' && entry.item.type === 'toolCall' && entry.item.name === 'advisor' ? [[key(entry.turnId, entry.item.toolCallId), entry] as const] : []));
 	const results = new Set(entries.flatMap(entry => entry.type === 'item' && entry.item.type === 'toolResult' ? [key(entry.turnId, entry.item.toolCallId)] : []));
 	const items = entries.flatMap<IChatListItem>(entry => {
+		if (entry.type === 'item' && entry.item.type === 'userContext' && isPreferredNameContext(entry.item)) return [];
 		if (entry.type === 'toolOutput') {
 			const call = toolCalls.get(key(entry.turnId, entry.toolCallId));
 			if (call?.item.type === 'toolCall' && call.item.name !== 'advisor') return [];
@@ -312,6 +331,9 @@ export function chatTranscriptListItems(
 		const fileReferenceDirectory = item.type === 'agentMessage' && entry.turnId !== undefined ? responseDirectories?.get(entry.turnId) : undefined;
 		if (fileReferenceDirectory) item = { ...item, fileReferenceDirectory };
 		const isFinalReply = finalReplies.get(entry.turnId ?? '') === entry.entryId;
+		if (source?.groupResponsesByTurn && (item.type === 'reasoning' || (item.type === 'agentMessage' && !isFinalReply))) {
+			item = { ...item, isResponseProgress: true };
+		}
 		if (isFinalReply && entry.turnId !== undefined) {
 			const loadedSkills = skillsByTurn.get(entry.turnId);
 			if (loadedSkills) item = { ...item, loadedSkills };

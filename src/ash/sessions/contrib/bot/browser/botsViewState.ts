@@ -11,9 +11,9 @@ import type { IActiveSessionThread, ISession } from '../../../../workbench/servi
 import { agentRoleKey, chatAgentForRole, getBotRoleMetadata, type RoleBot, userBotConversationKey } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { botDraftId, type BotSessionTarget, type IBotEntry } from './bot.js';
-import { readBotAvatar } from './botAvatar.js';
+import { parseAvatar } from '../../../browser/ui/avatar.js';
 
-const conversationPrefix = 'sessions.bots.conversation.';
+export const conversationPrefix = 'sessions.bots.conversation.';
 
 const builtInAppearance = new Map<string, Pick<IBotEntry, 'icon' | 'avatar' | 'prompts'> & { description?: string; }>([
 	['advisor', { icon: Lxicon.commentDiscussion, avatar: '🦊', description: localize('sessions.bots.advisorDescription', 'Get a second opinion on a plan or decision.') }],
@@ -68,7 +68,7 @@ export class BotsViewState extends Disposable {
 
 	readAvatar(id: string, reader?: IReader): string | undefined {
 		this.avatarChanges.read(reader);
-		return readBotAvatar(this.storage.get('sessions.bots.avatar.' + id, StorageScope.PROFILE));
+		return parseAvatar(this.storage.get('sessions.bots.avatar.' + id, StorageScope.PROFILE));
 	}
 
 	setAvatar(id: string, avatar: string | null): void {

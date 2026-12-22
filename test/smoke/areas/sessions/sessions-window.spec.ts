@@ -3600,7 +3600,7 @@ test('Sessions replace a conversation in their own grid and restore its draft th
 	await new Editor(restoredSlot).waitForEditorContents(text => text === 'Keep the replaced conversation draft');
 });
 
-emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the same session, draft, attachments and history', async ({
+emptyWorkspaceTest('Sessions Activity Bar retains the Code draft, attachments and history across Contacts and Chat', async ({
 	application,
 	target,
 	workbench,
@@ -3610,13 +3610,23 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 	await new Workbench(page).switchAgentWindowMode('chat');
 	let composer = page.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input):visible').first();
 	let editor = new Editor(page.locator('.ash-sessions-chat-slot.active:visible'));
+	await replaceChatInput(editor, 'Independent Chat draft');
+	const originalInput = await editor.input.elementHandle();
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).focus();
+	await page.keyboard.press('ArrowRight');
+	await expect(
+		page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }),
+	).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(
+		page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }),
+	).toHaveAttribute('aria-pressed', 'true');
 	await replaceChatInput(editor, 'Keep this draft');
 	await composer.getByRole('button', { name: 'Add context', exact: true }).click();
 	const upload = page.waitForEvent('filechooser');
 	await page.getByRole('menuitem', { name: 'Upload', exact: true }).click();
 	await (await upload).setFiles({ name: 'context.ts', mimeType: 'text/plain', buffer: Buffer.from('export const code = true;') });
 	await expect(composer.locator('.ash-chat-code-reference')).toHaveText('context.ts');
-	const originalInput = await editor.input.elementHandle();
 	const identity = await page
 		.locator('.ash-sessions-chat-slot.active :is(.ash-chat,.ash-native-chat)')
 		.getAttribute('data-untitled-session-id');
@@ -3629,20 +3639,11 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 			'data-untitled-session-id', identity!,
 		);
 	};
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).focus();
-	await page.keyboard.press('ArrowRight');
-	await expect(
-		page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }),
-	).toBeFocused();
-	await page.keyboard.press('Enter');
-	await expect(
-		page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }),
-	).toHaveAttribute('aria-pressed', 'true');
-	await expect(navigation.locator('[aria-current="page"]')).toHaveCount(1);
-	const codeDetails = page.locator('[data-part="editor"] .ash-desktop-auxiliarybar');
-	await expect(codeDetails).toBeHidden();
-	await new QuickAccess(page).runCommand('ash.sessions.toggleDetails');
-	await expect(codeDetails).toBeVisible();
+	await expect(navigation.locator('[aria-current="page"]')).toHaveCount(0);
+	const contacts = page.locator('[data-part="editor"] .ash-contacts-directory');
+	await expect(contacts).toBeHidden();
+	await page.getByRole('button', { name: 'Toggle Side Panel', exact: true }).click();
+	await expect(page.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: 'Contacts', exact: true })).toBeVisible();
 	await expectDraft('Keep this draft');
 	expect(await editor.input.evaluate((element, original) => element === original, originalInput)).toBe(false);
 	await editor.input.focus();
@@ -3651,22 +3652,29 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 	for (const _ of 'Keep this draft') await page.keyboard.press('Shift+ArrowRight');
 	await page.keyboard.insertText('Edited from Code');
 	await navigation.getByRole('button', { name: 'Discussions', exact: true }).click();
-	await expect(page.locator('.ash-bots-page')).toBeVisible();
-	await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
+	await expect(contacts).toBeVisible();
+	await expect(page.locator('.ash-bots-page')).toBeHidden();
 	await expectDraft('Edited from Code');
 	await new Workbench(page).switchAgentWindowMode('chat');
-	await expect(codeDetails).toBeHidden();
+	await expect(contacts).toBeHidden();
 	expect(await editor.input.evaluate((element, original) => element === original, originalInput)).toBe(true);
+	await editor.waitForEditorContents(text => text === 'Independent Chat draft');
+	await expect(composer.locator('.ash-chat-code-reference')).toHaveCount(0);
+	await new Workbench(page).switchAgentWindowMode('code');
+	await expectDraft('Edited from Code');
 	const back = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true });
 	const forward = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Forward', exact: true });
-	await expect(back).toBeDisabled();
+	await expect(back).toBeEnabled();
 	await page.locator('[data-action-id="sessions.newSession"] button').click();
 	await editor.waitForEditorContents(text => text === '');
 	await expect(composer.locator('.ash-chat-code-reference')).toHaveCount(0);
 	await back.click();
 	await expectDraft('Edited from Code');
 	await expect(forward).toBeEnabled();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	await back.click();
+	await editor.waitForEditorContents(text => text === 'Independent Chat draft');
+	await forward.click();
+	await expectDraft('Edited from Code');
 	await expect(forward).toBeEnabled();
 	await forward.click();
 	await editor.waitForEditorContents(text => text === '');
@@ -3690,7 +3698,7 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 	);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await expectDraft('Edited from Code');
-	expect(await editor.input.evaluate((element, original) => element === original, restoredInput)).toBe(false);
+	expect(await editor.input.evaluate((element, original) => element === original, restoredInput)).toBe(true);
 	await restoredInput?.dispose();
 	await originalInput?.dispose();
 	page = await workbench.reopenAgentsWindow(application, page);

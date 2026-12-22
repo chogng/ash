@@ -8,6 +8,7 @@ import { localize } from '../../../../nls.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IDiscussions, type Discussions } from './discussions.js';
@@ -34,6 +35,7 @@ export class DiscussionTurns extends Disposable {
 	constructor(
 		@IDiscussions private readonly discussions: Discussions,
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
+		@ISessionsListModelService private readonly list: ISessionsListModelService,
 		@IChatService private readonly chat: IChatService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
@@ -88,6 +90,7 @@ export class DiscussionTurns extends Disposable {
 			const sessionId = session.sessionId;
 			if (token.isCancellationRequested) return;
 			job.target = { sessionId, threadId };
+			if (!task) this.list.recordDiscussionRun(session);
 			this.changed.fire();
 			const read = () => this.chat.readThread(sessionId, threadId, { type: 'latest', turnLimit: 1 });
 			const { thread } = await read();

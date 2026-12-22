@@ -12,7 +12,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { INativeChatModelPreferencesService } from '../../chat/browser/nativeChatModelPreferencesService.js';
 import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, readLastCodeConversationModel, resolveCodeConversationModel, type CodeConversationDefaults } from '../../../common/codeConversationDefaults.js';
-import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { IProjectService, projectFolders } from '../../../../platform/projects/common/projectService.js';
 import type { ModelReasoningEffort, ModelRef } from '../../../../platform/models/common/agentModels.js';
 import type { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { Emitter } from '../../../../base/common/event.js';
@@ -38,6 +38,8 @@ export class AutomationDialog extends Disposable {
 	private readonly name: HTMLInputElement;
 	private readonly description: HTMLInputElement;
 	private readonly prompt: HTMLTextAreaElement;
+	private readonly chat: boolean;
+	private readonly projectRoots = new Map<string, string>();
 	private readonly directory?: HTMLInputElement;
 	private providerId: string;
 	private readonly provider?: SelectBox;
@@ -74,7 +76,7 @@ export class AutomationDialog extends Disposable {
 		super();
 		const document = parent.ownerDocument;
 		const initial = options.existing ?? options.initialValues;
-		const chat = initial?.target?.session.type === 'newChat' || options.sessionMode === 'chat';
+		const chat = this.chat = initial?.target?.session.type === 'newChat' || options.sessionMode === 'chat';
 		this.form = h(document, 'form', { className: 'ash-automation-form' });
 		this.form.dataset.automationKind = chat ? 'chat' : 'code';
 		this.name = this.input(this.form, localize('automations.title', 'Title'));
@@ -91,19 +93,30 @@ export class AutomationDialog extends Disposable {
 		const toolbar = h(document, 'div', { className: 'ash-automation-pickers' });
 		composer.append(this.textField(localize('automations.instructions', 'Instructions'), this.prompt), toolbar);
 		this.providerId = initial?.target?.providerId ?? providers[0]!.id;
-		if (chat) {
-			const projectId = initial?.target?.projectId;
-			const available = projects.list().then(items => items
-				.filter(item => !item.archived)
-				.map(item => ({ value: item.id, label: item.name })));
+		// Keep explicit destinations on older tasks until the user changes them.
+		const target = initial?.target;
+		const explicit = target?.session.type === 'continue' || (!!target?.directory && !target.projectId);
+		const canSelectHost = !chat && providers.length > 1 && !options.existing;
+		const local = this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID;
+		const canUseLocal = local || canSelectHost && providers.some(item => item.id === LOCAL_AGENT_HOST_PROVIDER_ID);
+		if (canUseLocal && !explicit) {
+			const projectId = target?.projectId;
+			if (projectId) this.projectRoots.set(projectId, target.directory);
+			const available = projects.list().then(items => items.filter(item => !item.archived).map(item => {
+				if (!chat && item.id !== projectId) {
+					const folder = item.primaryFolder ?? projectFolders(item)[0];
+					this.projectRoots.set(item.id, folder?.fsPath ?? '');
+				}
+				return { value: item.id, label: item.name };
+			}));
 			this.project = this.catalogPicker(toolbar, localize('automations.project', 'Project'), localize('automations.noProject', 'No project'),
 				projectId ? { value: projectId, label: localize('automations.unavailableProject', 'Unavailable project') } : undefined, available);
 		}
 		toolbar.hidden = this.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID;
-		if (!chat) {
+		if (!chat && (!local || explicit || canSelectHost)) {
 			const destination = h(document, 'div', { className: 'ash-automation-destination' });
 			this.form.append(destination);
-			const provider = this.provider = providers.length > 1 && !options.existing ? this.select(destination, localize('automations.provider', 'Run on'),
+			const provider = this.provider = canSelectHost ? this.select(destination, localize('automations.provider', 'Run on'),
 				providers.map(item => ({ value: item.id, label: item.label })), this.providerId) : undefined;
 			const directory = this.directory = this.input(destination, localize('automations.directory', 'Directory'));
 			directory.value = initial?.target?.directory ?? defaultDirectory;
@@ -118,15 +131,21 @@ export class AutomationDialog extends Disposable {
 			const value = saved?.type === 'continue' ? JSON.stringify({ type: saved.type, sessionId: saved.sessionId, threadId: saved.threadId }) : 'new';
 			if (!sessions.some(option => option.value === value)) sessions.push({ value, label: localize('automations.savedConversation', 'Saved session') });
 			const conversation = this.conversation = this.select(destination, localize('automations.conversation', 'Session'), sessions, value);
+			const updateDestination = () => {
+				const useProject = this.usesProjectPicker;
+				directory.disabled = directory.parentElement!.hidden = conversation.element.hidden = useProject;
+				toolbar.hidden = this.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID;
+			};
+			updateDestination();
 			if (provider) this._register(provider.onDidSelect(({ value }) => {
 				this.providerId = value;
 				directory.value = '';
 				conversation.setOptions(choices());
-				toolbar.hidden = value !== LOCAL_AGENT_HOST_PROVIDER_ID;
+				updateDestination();
 			}));
 		}
 		this.reasoningEffort = initial?.target?.reasoningEffort;
-		if (this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID || !options.existing && providers.some(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID)) {
+		if (canUseLocal) {
 			this.initialModel = this.model = initial?.target?.model;
 			this.renderModelPicker(toolbar, instantiation, primary.models, !initial?.target?.model);
 		}
@@ -357,15 +376,24 @@ export class AutomationDialog extends Disposable {
 		}
 	}
 
+	private get usesProjectPicker(): boolean {
+		return !!this.project && this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID;
+	}
+
+	private get executionDirectory(): string {
+		return this.usesProjectPicker ? this.projectRoots.get(this.project!.value ?? '') ?? '' : this.directory?.value.trim() ?? '';
+	}
+
 	private read(): IAutomationDialogResult {
 		const previous = (this.options.existing ?? this.options.initialValues)?.target;
 		const model = this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID
 			? this.model
 			: previous?.providerId === this.providerId ? previous.model : undefined;
 		const reasoningEffort = this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? this.reasoningEffort : previous?.reasoningEffort;
-		const projectId = this.project?.value;
-		const session: AutomationTarget['session'] = !this.conversation ? { type: 'newChat' }
-			: this.conversation.value === 'new' ? { type: 'new' } : JSON.parse(this.conversation.value!);
+		const projectId = this.usesProjectPicker ? this.project?.value : undefined;
+		const conversation = this.usesProjectPicker ? undefined : this.conversation?.value;
+		const session: AutomationTarget['session'] = this.chat ? { type: 'newChat' }
+			: conversation && conversation !== 'new' ? JSON.parse(conversation) : { type: 'new' };
 		const value = {
 			name: this.name.value.trim(),
 			description: this.description.value.trim() || undefined,
@@ -377,7 +405,7 @@ export class AutomationDialog extends Disposable {
 				...(model && { model }),
 				...(model && reasoningEffort && { reasoningEffort }),
 				...(projectId && { projectId }),
-				directory: this.directory?.value.trim() ?? '',
+				directory: this.executionDirectory,
 				session,
 			}
 		};
@@ -440,6 +468,7 @@ export class AutomationDialog extends Disposable {
 			if (this.model && this.message.textContent === chooseModelError) this.message.textContent = '';
 			changed.fire();
 		};
+		if (this.project) this._register(this.project.onDidSelect(applyDefault));
 		if (this.directory) this._register(addDisposableListener(this.directory, 'input', applyDefault));
 		if (this.conversation) this._register(this.conversation.onDidSelect(applyDefault));
 		if (this.provider) this._register(this.provider.onDidSelect(applyDefault));
@@ -495,8 +524,7 @@ export class AutomationDialog extends Disposable {
 
 	/** Capture new-conversation preferences once. Only a change of destination can change the suggested model. */
 	private newConversationModel(instantiation: IInstantiationService, models: ILanguageModelsService, visible: readonly ModelCatalogEntry[]): () => ModelRef | undefined {
-		const directory = this.directory;
-		if (!directory) {
+		if (this.chat) {
 			const model = instantiation.get(INativeChatModelPreferencesService).getDefaultNewChatModel(visible);
 			return () => model;
 		}
@@ -504,8 +532,8 @@ export class AutomationDialog extends Disposable {
 		const last = readLastCodeConversationModel(instantiation.get(IStorageService), LOCAL_AGENT_HOST_PROVIDER_ID)
 			?? { model: models.getDefaultNewChatModel(visible) ?? null };
 		return () => {
-			if (this.conversation?.value !== 'new') return undefined;
-			const root = directory.value.trim();
+			if (!this.usesProjectPicker && this.conversation?.value !== 'new') return undefined;
+			const root = this.executionDirectory;
 			const workspace = root ? codeConversationWorkspaceKey({ type: 'local', root }) : undefined;
 			return resolveCodeConversationModel(settings, workspace ?? null, last).model ?? undefined;
 		};

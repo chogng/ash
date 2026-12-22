@@ -3,6 +3,13 @@ use std::path::Path;
 use crate::GitClient;
 use crate::GitResult;
 
+/// Which repository may supply ambient context for a working directory.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GitEnvironmentScope {
+    ContainingRepository,
+    RootOnly,
+}
+
 /// Best-effort repository facts for immutable agent environment context.
 /// Missing fields indicate an unavailable or unsafe query, including history in an unborn repository.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -23,16 +30,34 @@ impl GitClient {
     /// Captures repository context using bounded, non-interactive queries with hooks and
     /// configured filesystem-monitor programs disabled, even for repository-inspection grants.
     pub async fn environment_summary(&self, start: &Path) -> GitResult<GitEnvironmentSummary> {
+        self.environment_summary_in(start, GitEnvironmentScope::ContainingRepository)
+            .await
+    }
+
+    pub async fn environment_summary_in(
+        &self,
+        start: &Path,
+        scope: GitEnvironmentScope,
+    ) -> GitResult<GitEnvironmentSummary> {
         // Ordinary directories need no Git process, including its installation probe.
         // Check again on every invocation so a newly initialized repository is visible.
         // Explicit executables retain their own discovery semantics.
-        if self.uses_system_executable() && !repository_may_exist(start) {
+        if self.uses_system_executable() && !repository_may_exist(start, scope) {
             return Err(crate::GitError::NotAWorkingTree {
                 path: start.to_path_buf(),
             });
         }
         let repository = self.open_repository(start).await?;
         let cwd = repository.worktree_root();
+        // Git can skip an invalid .git marker and discover an enclosing checkout.
+        // Check its answer before querying status or history.
+        if scope == GitEnvironmentScope::RootOnly
+            && dunce::canonicalize(start).ok().as_deref() != Some(cwd)
+        {
+            return Err(crate::GitError::NotAWorkingTree {
+                path: start.to_path_buf(),
+            });
+        }
         // These independent queries describe this invocation; do not serve a prior
         // invocation's status after an editor, Tool, or external Git process ran.
         let (branch, main_branch, content_queries) = tokio::join!(
@@ -162,20 +187,25 @@ impl GitClient {
     }
 }
 
-fn repository_may_exist(start: &Path) -> bool {
+fn repository_may_exist(start: &Path, scope: GitEnvironmentScope) -> bool {
     let Ok(start) = dunce::canonicalize(start) else {
         return true;
     };
-    start.ancestors().any(|directory| {
-        // A worktree has a .git directory/file; a standalone Git directory has HEAD.
-        // Unknown metadata must fall back to Git rather than be treated as absence.
-        [".git", "HEAD"].into_iter().any(|name| {
-            match std::fs::symlink_metadata(directory.join(name)) {
-                Ok(_) => true,
-                Err(error) => error.kind() != std::io::ErrorKind::NotFound,
-            }
+    start
+        .ancestors()
+        .take_while(|directory| {
+            scope == GitEnvironmentScope::ContainingRepository || *directory == start
         })
-    })
+        .any(|directory| {
+            // A worktree has a .git directory/file; a standalone Git directory has HEAD.
+            // Unknown metadata must fall back to Git rather than be treated as absence.
+            [".git", "HEAD"].into_iter().any(|name| {
+                match std::fs::symlink_metadata(directory.join(name)) {
+                    Ok(_) => true,
+                    Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+                }
+            })
+        })
 }
 
 #[cfg(test)]

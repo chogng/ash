@@ -1,3 +1,4 @@
+import { bindChatDisclosure, setChatDisclosureExpanded } from '../chatDisclosure.js';
 import { URI } from '../../../../../../../base/common/uri.js';
 import { extUri, basename } from '../../../../../../../base/common/resources.js';
 import type { FileSearchDirectory } from '../../../../../../../platform/search/common/fileSearch.js';
@@ -15,16 +16,21 @@ export interface ChatToolDisclosureState {
 	readonly open: boolean;
 	readonly userInteracted: boolean;
 	readonly sections?: readonly [string, boolean][];
+	readonly technical?: boolean;
+	readonly scroll?: readonly [number, number][];
 }
 
 /** Owns the stable disclosure and summary; execution state is projected from transcript evidence. */
 export class ChatToolProgressSubPart extends BaseChatToolInvocationSubPart<HTMLDetailsElement> {
 	private userInteracted = false;
 	public get hasUserInteracted(): boolean { return this.userInteracted; }
-	public get disclosureState(): ChatToolDisclosureState { return { open: this.domNode.open, userInteracted: this.userInteracted }; }
+	public get disclosureState(): ChatToolDisclosureState {
+		return { open: this.domNode.open, userInteracted: this.userInteracted, technical: this.technical?.open };
+	}
 	public restoreDisclosure(state: ChatToolDisclosureState): void {
 		this.userInteracted = state.userInteracted;
-		this.domNode.open = state.open;
+		this.setExpanded(state.open);
+		if (this.technical) setChatDisclosureExpanded(this.technical, !!state.technical);
 	}
 	public readonly summary: HTMLElement;
 	private readonly statusIcon: HTMLElement;
@@ -52,7 +58,7 @@ export class ChatToolProgressSubPart extends BaseChatToolInvocationSubPart<HTMLD
 		this.statusIcon = h(document, 'span');
 		this.statusIcon.className = 'ash-chat-tool-status-icon';
 		this.statusIcon.setAttribute('aria-hidden', 'true');
-		this.label = h(document, 'span');
+		this.label = h(document, 'span', { className: 'ash-chat-tool-action' });
 		this.target = h(document, 'span', { className: 'ash-chat-tool-target' });
 		this.fileLink = h(document, 'a', { className: 'ash-chat-tool-target' });
 		this._register(addDisposableListener(this.fileLink, 'click', event => {
@@ -67,17 +73,26 @@ export class ChatToolProgressSubPart extends BaseChatToolInvocationSubPart<HTMLD
 		this.activity = h(document, 'pre');
 		this.domNode.append(this.summary);
 		if (grouped) {
-			const technical = h(document, 'details', { className: 'ash-chat-tool-technical' },
-				h(document, 'summary', {}, localize('chat.tool.technical', 'Technical details')), this.source, this.activity);
-			this._register(addDisposableListener(technical, 'toggle', () => this.changedHeight.fire()));
+			const summary = h(document, 'summary', {}, localize('chat.tool.technical', 'Technical details'));
+			const technical = h(document, 'details', { className: 'ash-chat-tool-technical' }, summary, this.source, this.activity);
+			bindChatDisclosure(this._store, technical, () => this.changedHeight.fire());
 			this.technical = technical;
 		} else this.domNode.append(this.source, this.activity);
-		this._register(addDisposableListener(this.domNode, 'toggle', () => this.changedHeight.fire()));
+		bindChatDisclosure(this._store, this.domNode, () => this.changedHeight.fire());
+	}
+
+	public setExpanded(open: boolean): void {
+		setChatDisclosureExpanded(this.domNode, open);
 	}
 
 	public render(invocation: IChatToolInvocation): void {
 		const { call, result } = invocation;
-		this.setText(this.target, invocation.groupLabel?.target ?? '');
+		const command = !!invocation.groupLabel && call.binding?.activity?.type === 'command';
+		this.domNode.classList.toggle('ash-chat-tool-command', command);
+		const target = invocation.groupLabel?.target ?? '';
+		// A collapsed script must not merge separate lines into one apparent command.
+		const lineBreak = command ? target.search(/[\r\n]/u) : -1;
+		this.setText(this.target, lineBreak < 0 ? target : target.slice(0, lineBreak) + '…');
 		const { state, label } = getToolActivityPresentation(invocation);
 		if (this.label.textContent !== label) {
 			this.label.textContent = label;

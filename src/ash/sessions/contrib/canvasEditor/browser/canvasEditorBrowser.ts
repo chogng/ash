@@ -1,10 +1,11 @@
+import type { CanvasToolLayout } from './canvasEditorActions.js';
 import type { CanvasTextStyle } from '../common/model/canvasText.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { DocumentCommands } from '../common/commands/documentCommands.js';
 import type { CanvasEditorMode, CanvasTool } from '../common/config/canvasEditorConfiguration.js';
-import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
+import type { CanvasBounds, CanvasPoint } from '../../canvas/common/canvasGeometry.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
 import type { CanvasSelection } from '../common/canvasSelection.js';
 import type { CanvasViewport } from '../../canvas/common/canvasViewport.js';
@@ -39,8 +40,16 @@ export interface ICanvasModeProperties {
 
 export type CanvasInteraction = 'edit' | 'select' | 'none';
 
+export interface CanvasShapeDrag {
+	readonly start: CanvasPoint;
+	readonly end: CanvasPoint;
+}
+
 /** Optional capabilities are owned by a single editor instance and released with it. */
 export interface ICanvasEditorContribution extends IDisposable {
+	readonly toolLayout?: CanvasToolLayout;
+	getDocumentActions?(): readonly IAction[];
+	createShape?(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape;
 	readonly layer?: HTMLElement;
 	readonly overlay?: HTMLElement;
 	readonly propertySection?: HTMLElement;
@@ -52,7 +61,7 @@ export interface ICanvasEditorContribution extends IDisposable {
 	setActive?(active: boolean): void;
 	setVisible?(visible: boolean): void;
 	focus?(): boolean;
-	afterRender?(scale: number): void;
+	afterRender?(scale: number, shapes: readonly CanvasShape[]): void;
 	updateSelection?(shape: CanvasShape | undefined, busy: boolean): void;
 	getAccessibleContent?(): string | undefined;
 	describeShape?(shape: CanvasShape): string | undefined;
@@ -80,7 +89,7 @@ export interface ICanvasTextContribution {
 	readonly typingStyle: CanvasTextStyle | undefined;
 	readonly range: { start: number; end: number; } | undefined;
 	readonly onDidChangeSelection: Event<void>;
-	edit(id: string): void;
+	edit(id: string, returnTo?: string): void;
 	finish(commit?: boolean): void;
 	update(): void;
 	format(style: CanvasTextStyle, styleId?: string): void;
@@ -91,6 +100,7 @@ export interface ICanvasTextContribution {
 
 /** Each editor owns one contribution set; the set releases its feature instances together. */
 export interface ICanvasEditorExtensions extends IDisposable {
+	readonly tools?: ICanvasEditorContribution;
 	readonly drawing: ICanvasDrawingContribution;
 	readonly text: ICanvasTextContribution;
 	readonly properties: ICanvasPropertiesContribution;
@@ -100,6 +110,7 @@ export interface ICanvasEditorExtensions extends IDisposable {
 
 export interface CanvasEditorContributionContext {
 	readonly ownerDocument: Document;
+	readonly editorDomNode: HTMLElement;
 	readonly canvasDomNode: HTMLElement;
 	readonly overlayDomNode: SVGGElement;
 	toDesignPoint(point: { readonly clientX: number; readonly clientY: number; }): CanvasPoint;
@@ -107,9 +118,13 @@ export interface CanvasEditorContributionContext {
 	readonly commands: DocumentCommands;
 	readonly selection: CanvasSelection;
 	getTool(): CanvasTool;
+	setTool(tool: CanvasTool): void;
+	editText(id: string, returnTo?: string): void;
+	ensureVisible(bounds: CanvasBounds): void;
 	getMode(): CanvasEditorMode;
 	getInteraction(): CanvasInteraction;
 	finishEditing(): void;
+	importVideo(): Promise<void>;
 	selectShape(id: string): void;
 	renderCanvas(): void;
 	focusCanvas(): void;

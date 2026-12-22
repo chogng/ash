@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { test } from 'mocha';
+import { WorkbookModel } from '../../common/workbookModel.js';
+import { CellFormat, isWorkbook } from '../../common/worksheet.js';
+
+test('Rectangular edits expand a worksheet and preserve a minimum row and column', () => {
+	let saves = 0;
+	const model = new WorkbookModel('book', 'sheet', [['original']], undefined, () => saves++);
+	model.setCells(0, 1, [['a', 'b'], ['c', 'd']]);
+	assert.deepEqual(model.rows, [['original', 'a', 'b'], ['', 'c', 'd']]);
+	assert.equal(saves, 1);
+	model.deleteRow(0);
+	model.deleteColumn(1);
+	assert.deepEqual(model.rows, [['', 'd']]);
+	model.deleteColumn(0);
+	const revision = model.version.get();
+	model.deleteRow(0);
+	model.deleteColumn(0);
+	assert.deepEqual(model.rows, [['d']]);
+	assert.equal(model.version.get(), revision);
+	assert.equal(saves, 4);
+});
+
+test('Duplicate inserts an independent copy next to the target and avoids hidden name collisions', () => {
+	const book = new WorkbookModel('copy', 'sheet', [['10', '=A1*2']], undefined, () => { });
+	const original = book.sheet;
+	book.setFormats({ B1: CellFormat.Bold }, { B1: { fill: '#ff00aa' } });
+	book.setColumnWidth(1, 129);
+	book.setTabColor(original, '#2563c4');
+	book.addSheet();
+	book.renameSheet('sheet1 (2)');
+	book.hideSheet(book.sheet);
+	book.addSheet();
+	book.duplicateSheet(original);
+	assert.deepEqual(book.sheets.map(sheet => sheet.name), ['Sheet1', 'Sheet1 (3)', 'sheet1 (2)', 'Sheet3']);
+	assert.equal(book.activeSheet, 1);
+	assert.deepEqual(book.sheet, { ...original, name: 'Sheet1 (3)' });
+	assert.notEqual(book.sheet.colors?.B1, original.colors?.B1);
+	book.setCell(0, 0, '20');
+	book.setColumnWidth(1, 175);
+	assert.equal(original.rows[0][0], '10');
+	assert.equal(original.widths[1], 129);
+	assert.ok(isWorkbook(book.content));
+});
+
+test('Hidden sheets cannot become active implicitly or leave a workbook without visible tabs', () => {
+	const book = new WorkbookModel('tabs', 'sheet', [['one']], undefined, () => { });
+	book.addSheet([['two']]);
+	book.addSheet([['three']]);
+	book.addSheet([['four']]);
+	const [one, two, three, four] = book.sheets;
+	book.hideSheet(three);
+	book.selectSheet(2);
+	assert.equal(book.sheet, four);
+	book.deleteSheet(one);
+	assert.equal(book.sheet, four);
+	book.hideSheet(four);
+	assert.equal(book.sheet, two);
+	const version = book.version.get();
+	book.hideSheet(two);
+	book.deleteSheet();
+	assert.equal(book.version.get(), version);
+	assert.ok(isWorkbook(book.content));
+	assert.equal(isWorkbook({ ...book.content, activeSheet: 1 }), false);
+	book.showSheet(three);
+	assert.equal(book.sheet, three);
+	book.deleteSheet();
+	assert.equal(book.sheet, two);
+});
+
+test('Protection and tab colors survive single-sheet saves and reset to plain rows', () => {
+	const book = new WorkbookModel('protected', 'sheet', [['old', 'value'], ['1', '2']], undefined, () => { });
+	book.setTabColor(book.sheet, 'red');
+	assert.equal(book.sheet.tabColor, undefined);
+	book.setTabColor(book.sheet, '#12345680');
+	assert.ok(isWorkbook(book.content));
+	book.toggleProtection(book.sheet);
+	const saved = structuredClone(book.content);
+	const restored = new WorkbookModel('restored', 'sheet', structuredClone(saved), undefined, () => { });
+	const version = restored.version.get();
+	restored.setCell(0, 0, 'new');
+	restored.setCells(0, 1, [['paste']]);
+	restored.replaceSheet({ ...restored.sheet, rows: [['replacement']] });
+	restored.merge({ top: 0, left: 0, bottom: 0, right: 1 }, 'all');
+	restored.setColumnWidth(0, 400);
+	restored.setFormats({ A1: CellFormat.Bold });
+	restored.toggleGridlines();
+	restored.addColumn();
+	restored.deleteRow(0);
+	assert.equal(restored.renameSheet('Changed'), false);
+	assert.equal(restored.version.get(), version);
+	assert.deepEqual(restored.content, saved);
+	for (const bad of [{ tabColor: 'red' }, { protected: 1 }, { hidden: 'false' }, { hidden: true }]) {
+		assert.equal(isWorkbook({ ...saved, sheets: [{ ...restored.sheet, ...bad }] }), false);
+	}
+	restored.setTabColor(restored.sheet);
+	assert.ok(isWorkbook(restored.content));
+	restored.toggleProtection(restored.sheet);
+	assert.deepEqual(restored.content, book.rows);
+	restored.setCell(0, 0, 'new');
+	assert.equal(restored.rows[0][0], 'new');
+});

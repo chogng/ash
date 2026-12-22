@@ -160,7 +160,7 @@ export class PluginViews extends Disposable {
 				}));
 				const icon = getRegisteredIcon(spec.icon, this.layout.mainContainer.ownerDocument) ?? Lxicon.extensions;
 				store.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-					command: { id: spec.id, title: spec.owner.title, icon, toggled: ContextKeyExpr.equals(activeKey, spec.id) },
+					command: { id: spec.id, title: spec.owner.title, icon, tags: spec.tags, toggled: ContextKeyExpr.equals(activeKey, spec.id) },
 					group: 'navigation', order: 46, when: AgentWindowModeContext.isEqualTo('chat'),
 				}));
 				this.registrations.set(spec.id, store);

@@ -1,3 +1,4 @@
+import { bindChatDisclosure } from './chatDisclosure.js';
 import './media/chatMarkdownPart.css';
 import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
 import { status } from '../../../../../../base/browser/ui/aria/aria.js';
@@ -154,7 +155,7 @@ export class ChatResourceGroupWidget extends Disposable {
 			node.append(copy);
 		}
 		node.append(body);
-		lifetime.add(addDisposableListener(node, 'toggle', () => this.changedHeight.fire()));
+		bindChatDisclosure(lifetime, node, () => this.changedHeight.fire());
 		if (!previous) this.domNode.append(node);
 		if (focused) summary.focus({ preventScroll: true });
 		else if (focusIndex >= 0) node.querySelectorAll<HTMLElement>('button, pre')[focusIndex]?.focus({ preventScroll: true });

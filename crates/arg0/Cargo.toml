@@ -23,6 +23,7 @@ ash-file-watcher = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 mxc-sdk = { workspace = true }
+ash-windows-desktop.workspace = true
 
 [lints]
 workspace = true

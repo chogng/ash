@@ -17,6 +17,7 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 	private readonly overlay: SVGForeignObjectElement;
 	private editor: HTMLDivElement | undefined;
 	private id: string | undefined;
+	private returnTo: string | undefined;
 	private start = 0;
 	private end = 0;
 	private composing = false;
@@ -53,11 +54,12 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 		this._register(addDisposableListener(this.overlay, 'drop', event => { event.preventDefault(); event.stopPropagation(); this.typingGroup = {}; this.replace(event.dataTransfer?.getData('text/plain') ?? ''); this.typingGroup = {}; }));
 		for (const event of ['copy', 'cut', 'paste'] as const) { this._register(addDisposableListener(this.overlay, event, event => this.clipboard(event))); }
 	}
-	public edit(id: string): void {
+	public edit(id: string, returnTo?: string): void {
 		if (this.context.workingCopy.isBusy || this.context.getInteraction() !== 'edit') { return; }
 		const shape = this.context.commands.text.get(id);
 		if (!shape) { return; }
 		if (this.id !== id) { this.finish(); this.id = id; this.start = 0; this.end = shape.text.length; this.typingGroup = {}; }
+		this.returnTo = returnTo;
 		this.context.selectShape(id);
 		this.update();
 		this.editor?.focus(); this.restoreSelection();
@@ -66,7 +68,7 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 	public finish(commit = true): void {
 		if (!this.id) { return; }
 		if (this.composing) { this.composing = false; if (commit) { this.commitDOM(); } }
-		this.id = undefined; this.pendingStyle = undefined; this.pendingStyleId = undefined; this.pendingOverrides = []; this.rendered = undefined;
+		this.id = undefined; this.returnTo = undefined; this.pendingStyle = undefined; this.pendingStyleId = undefined; this.pendingOverrides = []; this.rendered = undefined;
 		this.overlay.style.display = 'none'; this.overlay.replaceChildren(); this.editor = undefined;
 		this.selectionEmitter.fire();
 	}
@@ -180,7 +182,14 @@ export class CanvasTextEditor extends Disposable implements ICanvasTextContribut
 	private keyDown(event: KeyboardEvent): void {
 		event.stopPropagation();
 		if (event.isComposing || this.composing) { return; }
-		if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) { event.preventDefault(); this.finish(); this.context.canvasDomNode.closest<HTMLElement>('[role="region"]')?.focus(); this.context.renderCanvas(); return; }
+		if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
+			event.preventDefault();
+			const returnTo = this.returnTo;
+			this.finish();
+			if (returnTo) { this.context.selectShape(returnTo); } else { this.context.renderCanvas(); }
+			this.context.focusCanvas();
+			return;
+		}
 		if (!(event.ctrlKey || event.metaKey)) { return; }
 		const key = event.key.toLowerCase();
 		if (key === 'z' || key === 'y') { event.preventDefault(); this.history(key === 'y' || event.shiftKey); }

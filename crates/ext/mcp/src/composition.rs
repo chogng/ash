@@ -687,7 +687,10 @@ struct McpToolService {
 }
 
 impl McpToolService {
-    fn documents(&self, name: &ToolName) -> Option<&Arc<crate::chat::DocumentBindings>> {
+    fn documents(
+        &self,
+        name: &ToolName,
+    ) -> Option<&Arc<crate::document_control::DocumentBindings>> {
         let remote = self.owner.resolve(name)?.remote();
         self.chat_providers.documents(remote.server().as_str())
     }

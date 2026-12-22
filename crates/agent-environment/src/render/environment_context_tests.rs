@@ -33,6 +33,7 @@ fn render_is_deterministic_and_escapes_host_values_and_paths() {
         rendered.contains("<git_recent_commits>abc123 &apos;message&apos;</git_recent_commits>")
     );
     assert!(rendered.contains("other&gt;root</dir>"));
+    assert!(rendered.contains("`git status`"));
     assert!(rendered.contains("do not grant file or command permissions"));
     assert_eq!(rendered, snapshot.render());
 }
@@ -56,6 +57,7 @@ fn missing_repository_is_rendered_explicitly() {
 
     assert!(rendered.contains("<is_git_repo>false</is_git_repo>"));
     assert!(rendered.contains("<git_branch>(none)</git_branch>"));
+    assert!(!rendered.contains("`git status`"));
 }
 
 fn absolute_path(name: &str) -> std::path::PathBuf {

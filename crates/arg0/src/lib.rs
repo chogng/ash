@@ -8,6 +8,13 @@ pub use mcp_child::registered_host;
 /// The parent holds its product lease while this sandboxed child runs. Enter before
 /// the regular launcher tries to open the installation lock for writing.
 pub fn dispatch_hook() -> Option<Result<(), String>> {
+    #[cfg(windows)]
+    if std::env::args_os()
+        .skip(1)
+        .eq([OsString::from(ash_windows_desktop::ROLE)])
+    {
+        return Some(ash_windows_desktop::run().map_err(|error| error.to_string()));
+    }
     if let Some(result) = mcp_child::dispatch() {
         return Some(result);
     }

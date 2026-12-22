@@ -29,6 +29,12 @@ function records(items: unknown, max: number): Record<string, unknown>[] {
 	return items;
 }
 
+function parseTags(value: unknown): string[] | undefined {
+	if (value === undefined) return undefined;
+	if (!Array.isArray(value) || value.length > 16) throw new TypeError('Invalid plugin view tags');
+	return value.map(tag => text(tag, 32));
+}
+
 // The original fixed-layout format used a different marker and filename.
 export function pluginViewAsset(skill: SkillDescriptor) {
 	const metadata = skill.metadata;
@@ -70,6 +76,7 @@ export function parsePluginView(content: string, id: string, owner: PluginViewOw
 	if (!sections.some(block => block.type === 'button' || (block.type === 'taskGrid' && block.tasks.length))) throw new TypeError('Missing draft action');
 	return {
 		id, owner, skill, sections, icon: text(value.icon, 48),
+		tags: parseTags(value.tags),
 		badge: value.badge === undefined ? undefined : localized(value.badge, 16),
 	};
 }

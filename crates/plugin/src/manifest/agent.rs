@@ -268,11 +268,21 @@ impl PluginManifest {
     }
 }
 
+/// A single Windows application requested by this stdio service. The launcher
+/// must independently authorize the target application and desktop adapter.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DesktopAccess {
+    pub application: String,
+    pub modules: Vec<String>,
+}
+
 /// Non-secret process settings from the standard stdio component.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct AgentStdioOptions {
     pub env: BTreeMap<String, String>,
     pub cwd: Option<String>,
+    pub desktop_access: Option<DesktopAccess>,
 }
 
 pub enum AgentMcpServer {
@@ -556,15 +566,23 @@ enum Server {
 
 fn parse_server(mut value: Value) -> Option<AgentMcpServer> {
     let fields = value.as_object_mut()?;
-    if fields
-        .remove("extensions")
-        .is_some_and(|v| !valid_extensions(&v))
+    let extensions = fields.remove("extensions");
+    if extensions.as_ref().is_some_and(|v| !valid_extensions(v))
         || fields.get("cwd").is_some_and(|v| !v.is_string())
     {
         return None;
     }
+    let desktop_access = extensions
+        .as_ref()
+        .and_then(|ext| ext[ASH].get("desktopAccess"))
+        .map(DesktopAccess::deserialize)
+        .transpose()
+        .ok()?;
     match serde_json::from_value(value).ok()? {
         Server::Http { url, headers } => {
+            if desktop_access.is_some() {
+                return None;
+            }
             let url = Url::parse(&url).ok()?;
             (headers.is_empty()
                 && url.scheme() == "https"
@@ -607,7 +625,11 @@ fn parse_server(mut value: Value) -> Option<AgentMcpServer> {
             Some(AgentMcpServer::Stdio {
                 executable,
                 args,
-                options: AgentStdioOptions { env, cwd },
+                options: AgentStdioOptions {
+                    env,
+                    cwd,
+                    desktop_access,
+                },
             })
         }
     }

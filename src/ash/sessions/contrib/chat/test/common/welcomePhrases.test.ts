@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
+import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
+import { observeGreetingName, ProfileConfiguration } from '../../../../common/profile.js';
 import { Registry } from '../../../../../platform/registry/common/platform.js';
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../../platform/configuration/common/configurationRegistry.js';
-import { NEW_SESSION_WELCOME_MESSAGES_SETTING, NEW_SESSION_WELCOME_NAME_SETTING, NEW_SESSION_WELCOME_PHRASES_SETTING } from '../../../../../workbench/contrib/sessions/common/chatConstants.js';
+import { NEW_SESSION_WELCOME_MESSAGES_SETTING, NEW_SESSION_WELCOME_PHRASES_SETTING } from '../../../../../workbench/contrib/sessions/common/chatConstants.js';
 import { getNewSessionWelcomePhrases, NEW_SESSION_WELCOME_NAME_PLACEHOLDER, resolveWelcomePhraseTemplate } from '../../../../../workbench/contrib/sessions/common/welcomePhrases.js';
 import '../../browser/chat.contribution.js';
 
@@ -32,9 +34,25 @@ suite('New session welcome phrases', () => {
 		assert.deepEqual(getNewSessionWelcomePhrases({ mode: 'replace', phrases: [] }, 'Ash'), []);
 	});
 
+	test('uses the existing welcome name, falls back to the full name and preserves both when disabled', async () => {
+		using configuration = new TestConfigurationService();
+		const name = observeGreetingName(configuration);
+		await configuration.write(JSON.stringify({ 'sessions.chat.experimental.welcomeName': '  Sam ', [ProfileConfiguration.fullName]: ' Sam Lee ' }));
+		const welcome = () => getNewSessionWelcomePhrases({ mode: 'replace', phrases: ['Hello, ${name}!'] }, name.get());
+		assert.deepEqual(welcome(), ['Hello, Sam!']);
+		await configuration.updateValue(ProfileConfiguration.greetByName, false);
+		assert.deepEqual(welcome(), ['Hello!']);
+		await configuration.updateValue(ProfileConfiguration.greetByName, true);
+		assert.deepEqual(welcome(), ['Hello, Sam!']);
+		await configuration.updateValue(ProfileConfiguration.preferredName, '  ');
+		assert.deepEqual(welcome(), ['Hello, Sam Lee!']);
+		await configuration.updateValue(ProfileConfiguration.fullName, '');
+		assert.deepEqual(welcome(), ['Hello!']);
+	});
+
 	test('registers application settings and rejects invalid persisted values', () => {
 		const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
-		for (const key of [NEW_SESSION_WELCOME_PHRASES_SETTING, NEW_SESSION_WELCOME_NAME_SETTING, NEW_SESSION_WELCOME_MESSAGES_SETTING, 'accessibility.verbosity.newSessionWelcome']) {
+		for (const key of [NEW_SESSION_WELCOME_PHRASES_SETTING, ...Object.values(ProfileConfiguration), NEW_SESSION_WELCOME_MESSAGES_SETTING, 'accessibility.verbosity.newSessionWelcome']) {
 			assert.equal(registry.getConfiguration(key)?.scope, ConfigurationScope.APPLICATION);
 		}
 		const parse = registry.getConfiguration(NEW_SESSION_WELCOME_MESSAGES_SETTING)!.parse;

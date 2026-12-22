@@ -1,0 +1,115 @@
+.ash-artifacts-workspace[data-artifact-mode="whiteboard"] {
+	.ash-canvas-viewport {
+		--ash-canvas-grid-size: 48px;
+		--ash-canvas-grid-line: color-mix(
+			in srgb,
+			var(--ash-foreground) 4%,
+			transparent
+		);
+	}
+
+	.ash-artifact-toolbar.canvas {
+		--ash-artifact-toolbar-background: var(--ash-menu-background);
+		--ash-artifact-toolbar-foreground: var(--ash-foreground);
+		--ash-actionBar-toggledBackground: color-mix(
+			in srgb,
+			var(--ash-focusBorder) 15%,
+			transparent
+		);
+		gap: var(--ash-spacing-size60);
+	}
+
+	.ash-artifact-toolbar-group:not(:has(button)) {
+		display: none;
+	}
+}
+
+[data-color-scheme="dark"]
+	.ash-artifacts-workspace[data-artifact-mode="whiteboard"]
+	.ash-canvas-viewport {
+	--ash-canvas-grid-line: color-mix(
+		in srgb,
+		var(--ash-editor-background) 6%,
+		transparent
+	);
+}
+
+.ash-whiteboard-shapes {
+	display: grid;
+	grid-template-columns: repeat(5, 32px);
+	gap: var(--ash-spacing-size40);
+	padding: var(--ash-spacing-size60);
+
+	.ash-button.ash-button-standard {
+		width: 32px;
+		height: 32px;
+		padding: 0;
+	}
+
+	svg {
+		width: 20px;
+		height: 20px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.5;
+		stroke-linejoin: round;
+	}
+}
+
+.ash-whiteboard-port {
+	cursor: crosshair;
+
+	.ash-whiteboard-dot {
+		fill: var(--ash-focusBorder);
+		stroke: var(--ash-editor-background);
+		stroke-width: 1.5px;
+		pointer-events: none;
+	}
+
+	&.occupied:not(:hover) .ash-whiteboard-dot {
+		opacity: 0;
+	}
+
+	&:hover .ash-whiteboard-dot {
+		r: 8px;
+	}
+}
+
+.ash-whiteboard-play {
+	cursor: pointer;
+	pointer-events: all;
+	fill: white;
+
+	circle {
+		fill: rgb(0 0 0 / 65%);
+		stroke: white;
+	}
+
+	&:hover circle,
+	&:focus-visible circle {
+		fill: var(--ash-focusBorder);
+	}
+}
+
+.ash-whiteboard-video.ash-dialog {
+	width: min(86vw, 960px);
+
+	video {
+		display: block;
+		width: 100%;
+		max-height: 72vh;
+	}
+}
+
+.ash-whiteboard-preview {
+	fill: none;
+	stroke: var(--ash-focusBorder);
+	stroke-width: 2px;
+	vector-effect: non-scaling-stroke;
+	pointer-events: none;
+}
+
+.ash-whiteboard-ghost {
+	fill: color-mix(in srgb, var(--ash-focusBorder) 8%, transparent);
+	stroke-dasharray: 5 4;
+}

@@ -260,6 +260,8 @@
     "chat.turnError.connection.detail": "请检查网络连接后重试。",
     "chat.turnError.configuration.label": "模型配置",
     "chat.turnError.configuration.detail": "请检查模型设置或选择其他模型。",
+    "chat.turnError.configuration.missingWindow": "无法确定此模型的上下文窗口大小。",
+    "chat.turnError.openModelSettings": "打开模型设置",
     "chat.turnError.modelRetired.label": "模型已退役",
     "chat.turnError.modelUnavailable.label": "模型不可用",
     "chat.turnError.modelUnavailable.detail": "请选择可用的模型以继续。",

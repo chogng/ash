@@ -504,6 +504,39 @@
 	margin-inline: calc(-1 * var(--ash-spacing-size160));
 }
 
+.ash-profile-photo-row > .ash-configuration-setting-copy {
+	flex-direction: row;
+	align-items: center;
+}
+
+.ash-profile-photo-row > .ash-button {
+	position: relative;
+	padding: 0;
+	border-radius: var(--ash-cornerRadius-circle);
+
+	& > .ash-icon {
+		position: absolute;
+		visibility: hidden;
+		color: var(--ash-foreground);
+	}
+
+	&:is(:hover, :focus-visible, [aria-expanded="true"]) {
+		> .ash-sessions-avatar {
+			opacity: 0.3;
+			color: transparent;
+		}
+
+		> .ash-icon {
+			visibility: visible;
+		}
+	}
+}
+
+.ash-profile-photo-row .ash-sessions-avatar {
+	inline-size: var(--ash-spacing-size400);
+	block-size: var(--ash-spacing-size400);
+}
+
 .ash-sessions-settings-page .ash-configuration-setting > .ash-button {
 	justify-self: end;
 	max-width: 100%;
@@ -769,6 +802,7 @@
 	.ash-sessions-settings-page
 		.ash-configuration-setting:not(
 			.ash-configuration-toggle-setting,
+			.ash-profile-photo-row,
 			.ash-settings-shortcut-row
 		) {
 		grid-template-columns: minmax(0, 1fr);

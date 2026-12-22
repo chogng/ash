@@ -176,11 +176,10 @@ test.describe('Localized Bots', () => {
 			});
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
 			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '讨论', exact: true }).click();
-			const tree = page.locator('.ash-bots-sidebar').getByRole('tree');
+			const tree = page.locator('.ash-contacts-editor').getByRole('tree');
 			const bots = page.locator('.ash-bots-page');
 			const input = new Editor(bots.locator('.ash-chat-input-part'));
 			const open = async (name: string) => {
-				if (!await tree.getByText(name, { exact: true }).isVisible()) await page.getByRole('button', { name: '通讯录', exact: true }).click();
 				await tree.getByText(name, { exact: true }).click();
 				await expect(bots).toHaveAccessibleName(name);
 				await expect(input.input).toBeVisible();
@@ -200,7 +199,9 @@ test.describe('Localized Bots', () => {
 			await page.keyboard.press('Escape');
 			const bounds = (await bots.boundingBox())!;
 			const conversation = (await bots.locator('.ash-bots-conversation').boundingBox())!;
-			expect(Math.abs(conversation.y - bounds.y)).toBeLessThan(2);
+			const header = (await bots.locator('.ash-discussion-header').boundingBox())!;
+			expect(Math.abs(header.y - bounds.y)).toBeLessThan(2);
+			expect(Math.abs(conversation.y - (header.y + header.height))).toBeLessThan(2);
 			await expect(bots.getByRole('button', { name: '新建会话', exact: true })).toHaveCount(0);
 			const composer = (await bots.locator('.ash-chat-input-part').boundingBox())!;
 			expect(bounds.y + bounds.height - composer.y - composer.height).toBeLessThan(24);
@@ -269,7 +270,7 @@ test.describe('Localized Bots', () => {
 			});
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
 			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '讨论', exact: true }).click();
-			const tree = page.locator('.ash-bots-sidebar').getByRole('tree');
+			const tree = page.locator('.ash-contacts-editor').getByRole('tree');
 			const item = (name: string) => tree.getByRole('treeitem', { name, exact: true });
 			await expect(tree.getByRole('treeitem', { name: /^(工作区机器人|我的机器人)$/u })).toHaveCount(0);
 			const reviewer = item('审查员');
@@ -293,7 +294,10 @@ test.describe('Localized Bots', () => {
 			await expect(advisor.locator('.ash-bots-tree-group')).not.toHaveClass(/ash-context-menu-target/);
 			await tree.press('Shift+F10');
 			await action('更换头像').press('Enter');
-			await page.getByRole('dialog', { name: '更换头像' }).getByRole('button', { name: '熊猫' }).click();
+			const avatarDialog = page.getByRole('dialog', { name: '更换头像' });
+			await avatarDialog.getByRole('button', { name: '表情' }).click();
+			await avatarDialog.getByRole('button', { name: '熊猫' }).click();
+			await avatarDialog.getByRole('button', { name: '保存', exact: true }).click();
 			await expect(advisor.locator('.ash-bot-avatar')).toHaveAttribute('data-portrait', '🐼');
 			await expect(botPage).toHaveAccessibleName('审查员');
 
@@ -310,7 +314,6 @@ test.describe('Localized Bots', () => {
 			expect(Math.max(...positions) - Math.min(...positions)).toBeLessThan(1);
 			await testInfo.attach('issue-bot-menu-zh-CN', { body: await page.screenshot(), contentType: 'image/png' });
 			await page.keyboard.press('Escape');
-			await page.getByRole('button', { name: '通讯录', exact: true }).click();
 			const personal = item('menu-helper');
 			await expect(personal).toHaveAttribute('aria-level', '1');
 			await personal.click({ button: 'right' });
@@ -352,9 +355,10 @@ test.describe('Localized Bots', () => {
 					executionTarget: { type: 'local', root: testWorkspace.directory },
 				})).session : undefined;
 				if (source) {
-					await page.locator('.ash-sessions-list-item').getByText(sourceTitle, { exact: true }).click();
+					await page.locator('.ash-sessions-list:visible .ash-sessions-list-item').getByText(sourceTitle, { exact: true }).first().click();
 				}
 				await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '讨论', exact: true }).click();
+				await page.locator('.ash-contacts-editor').getByRole('treeitem', { name: '审查员', exact: true }).click();
 				const bots = page.locator('.ash-bots-page');
 				const card = bots.locator('.ash-sessions-chat-input-card');
 				const inputPart = bots.locator('.ash-chat-input-part');
@@ -362,10 +366,11 @@ test.describe('Localized Bots', () => {
 				const send = card.getByRole('button', { name: '发送', exact: true });
 				await expect(composer.input).toBeVisible();
 				await expect(composer.input).toHaveAccessibleName(/给审查员发消息/u);
-				const tree = page.locator('.ash-bots-sidebar').getByRole('tree');
+				const tree = page.locator('.ash-contacts-editor').getByRole('tree');
 				await tree.press('Alt+F1');
 				await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/当前智能体会请求该角色协助/u);
 				await page.keyboard.press('Escape');
+				await composer.input.focus();
 				const originalCard = await card.elementHandle();
 				const bounds = await bots.boundingBox();
 				const inputBounds = await inputPart.boundingBox();
@@ -417,7 +422,6 @@ test.describe('Localized Bots', () => {
 				await expect(transcript).toContainText('这次改动还缺哪些测试？');
 				await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['coding', 'completed'], ['coding', 'completed']]);
 
-				await page.getByRole('button', { name: '通讯录', exact: true }).click();
 				await tree.getByRole('treeitem', { name: /^顾问(?:,|$)/u }).click();
 				await expect(bots.getByRole('textbox', { name: /给审查员发消息/u })).toHaveCount(0);
 				if (source) await expect(bots.getByRole('textbox', { name: /给顾问发消息/u })).toBeVisible();
@@ -443,7 +447,7 @@ test.describe('Localized Bots', () => {
 				await page.locator('[data-part="titlebar"]').getByRole('button', { name: '后退', exact: true }).click();
 				if (await codeMode().getAttribute('aria-pressed') !== 'true') await codeMode().click();
 			};
-			const botTree = () => page.locator('.ash-bots-sidebar').getByRole('tree');
+			const botTree = () => page.locator('.ash-contacts-editor').getByRole('tree');
 			const botPage = () => page.locator('.ash-bots-page');
 			const botName = 'personal-helper';
 			const projectId = 'personal-bot-project';
@@ -455,13 +459,8 @@ test.describe('Localized Bots', () => {
 			const readUserRole = async () => (await client.request(APP_SERVER_METHODS['agent/roles/catalog'], {})).agents.find(role => role.name === botName);
 			await codeMode().click();
 			await openBots();
-			const sidebarTitle = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
-			await page.getByRole('button', { name: '通讯录', exact: true }).click();
-			const back = sidebarTitle.getByRole('button', { name: '后退', exact: true });
-			const create = sidebarTitle.getByRole('button', { name: '创建机器人', exact: true });
-			const titleBounds = (await sidebarTitle.locator('.ash-sidebar-title-label').boundingBox())!;
-			await expect(back).toHaveCount(0);
-			expect((await create.boundingBox())!.x).toBeGreaterThan(titleBounds.x);
+			const create = page.locator('.ash-contacts-toolbar').getByRole('button', { name: '创建机器人', exact: true });
+			await expect(create).toBeEnabled();
 			await create.press('Enter');
 			const dialog = page.getByRole('dialog', { name: '创建机器人', exact: true });
 			await expect(dialog.getByRole('textbox', { name: '机器人名称', exact: true })).toBeFocused();
@@ -469,7 +468,11 @@ test.describe('Localized Bots', () => {
 			await dialog.getByRole('textbox', { name: '描述', exact: true }).fill('Personal engineering helper');
 			await dialog.getByRole('textbox', { name: '指令', exact: true }).fill('Personal helper fixture instructions.\nReturn concise answers.');
 			await dialog.getByRole('button', { name: '更换头像', exact: true }).click();
-			await page.getByRole('dialog', { name: '更换头像' }).getByRole('button', { name: '熊猫', exact: true }).click();
+			const avatarDialog = page.getByRole('dialog', { name: '更换头像' });
+			await avatarDialog.getByRole('button', { name: '纸刻' }).click();
+			await avatarDialog.getByRole('button', { name: '杏色' }).click();
+			await avatarDialog.getByRole('button', { name: '保存', exact: true }).click();
+			await expect(dialog.locator('.ash-bot-avatar [data-avatar]')).toHaveAttribute('data-avatar', 'paper:rain:apricot');
 			await testInfo.attach('create-personal-bot', { body: await dialog.screenshot(), contentType: 'image/png' });
 			await dialog.getByRole('button', { name: '创建机器人', exact: true }).click();
 			await expect(dialog).toBeHidden();
@@ -479,14 +482,16 @@ test.describe('Localized Bots', () => {
 			const send = async (container: ReturnType<typeof botPage>, prompt: string) => {
 				const composer = new Editor(container.locator('.ash-chat-input-part'));
 				await composer.waitForEditorFocus();
-				await composer.waitForTypeInEditor(prompt);
+				await page.keyboard.insertText(prompt);
+				await composer.waitForEditorContents(text => text.replace(/\n/g, '').includes(prompt));
 				await expect(container.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
 				await composer.input.press('Enter');
 			};
 			await send(botPage(), 'Use the personal role instructions in Bots');
 			await expect(botPage().getByRole('log')).toContainText('Personal helper followed its instructions.');
-			await expect(botTree().getByRole('treeitem', { name: /^personal-helper(?:,|$)/u })
-				.locator('.ash-bots-message-preview')).toHaveText('Personal helper followed its instructions.');
+			const recentBot = page.locator('.ash-sessions-list:visible').getByRole('button', { name: /^personal-helper(?:\.|$)/u });
+			await expect(recentBot).toHaveCount(1);
+			await expect(recentBot).toHaveAttribute('aria-current', 'page');
 			expect((await readProject()).sessionIds).toEqual([]);
 			const personalSession = (await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.find(session => session.title === botName);
 			expect(personalSession).toBeDefined();
@@ -499,7 +504,7 @@ test.describe('Localized Bots', () => {
 			}
 			await botTree().getByRole('treeitem', { name: /^personal-helper(?:,|$)/u }).click();
 			await expect(botPage().getByRole('log')).toContainText('Personal helper followed its instructions.');
-			await expect(botPage().getByRole('log').locator('.ash-chat-item-agentMessage .ash-chat-participant-avatar').first()).toHaveAttribute('data-portrait', '🐼');
+			await expect(botPage().getByRole('log').locator('.ash-chat-item-agentMessage .ash-chat-participant-avatar [data-avatar]').first()).toHaveAttribute('data-avatar', 'paper:rain:apricot');
 			await returnToCode();
 			const project = page.getByRole('button', { name: 'Personal Bot project', exact: true });
 			const newSession = page.locator('.ash-sessions-list-project-row').filter({ has: project })
@@ -677,7 +682,7 @@ test.describe('Localized Bots', () => {
 			expect(preserved?.threads.some(thread => thread.threadId === sessionId)).toBe(true);
 			const { thread: preservedThread } = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: sessionId!, threadId: sessionId! });
 			expect(preservedThread.turns).toHaveLength(2);
-			await returnToCode();
+			await expect(botPage()).toBeHidden();
 			await page.locator(`[data-item="session:${personalSession!.sessionId}"]`).getByText(botName, { exact: true }).click();
 			await expect(chat.getByRole('log')).toContainText('Personal helper followed its instructions.');
 			await send(chat, 'Use the personal role instructions after deletion');
@@ -808,7 +813,7 @@ test.describe('Localized Bots', () => {
 			});
 			await expect.poll(async () => (await read()).thread.turns.at(-1)?.status).toBe('completed');
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
-			await page.locator('.ash-sessions-list-item').filter({ hasText: 'Bots fixture source' }).click();
+			await page.locator('.ash-sessions-list:visible .ash-sessions-list-item').filter({ hasText: 'Bots fixture source' }).first().click();
 			const chat = page.locator('.ash-sessions-chat-slot.active:visible');
 			const codeComposer = new Editor(chat.locator('.ash-chat-input-part'));
 			await codeComposer.waitForEditorFocus();
@@ -821,7 +826,7 @@ test.describe('Localized Bots', () => {
 			const openBots = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: '讨论', exact: true }).click();
 			await openBots();
 			const bots = page.locator('.ash-bots-page');
-			const sidebar = page.locator('.ash-bots-sidebar');
+			const sidebar = page.locator('.ash-contacts-editor');
 			const prompt = page.locator('.ash-quick-input-host input:visible');
 			const submit = async (message: string) => {
 				const composer = new Editor(chat.locator('.ash-chat-input-part'));
@@ -830,6 +835,7 @@ test.describe('Localized Bots', () => {
 				await composer.input.press('Enter');
 			};
 
+			await sidebar.getByRole('treeitem', { name: '审查员', exact: true }).click();
 			const reviewer = new Editor(bots.locator('.ash-chat-input-part'));
 			await reviewer.waitForEditorFocus();
 			await reviewer.waitForTypeInEditor('Check concurrent edits');
@@ -838,14 +844,12 @@ test.describe('Localized Bots', () => {
 			await expect(bots.getByRole('log')).not.toContainText('Role fixture seed');
 			expect((await read()).thread.turns).toHaveLength(2);
 
-			await page.getByRole('button', { name: '通讯录', exact: true }).click();
 			await sidebar.getByRole('treeitem', { name: /^顾问(?:,|$)/u }).click({ button: 'right' });
 			await page.getByRole('menuitem', { name: '咨询顾问', exact: true }).click();
 			await prompt.fill('Check the migration plan');
 			await prompt.press('Enter');
 			await expect.poll(async () => (await read()).thread.turns.map(turn => turn.kind)).toEqual(['coding', 'coding', 'advisor']);
 			await openBots();
-			if (!await sidebar.getByRole('searchbox').isVisible()) await page.getByRole('button', { name: '通讯录', exact: true }).click();
 			await sidebar.getByRole('treeitem', { name: /^顾问(?:,|$)/u }).click();
 			const advisorComposer = new Editor(bots.locator('.ash-chat-input-part'));
 			await advisorComposer.waitForEditorFocus();
@@ -855,7 +859,6 @@ test.describe('Localized Bots', () => {
 			await expect(bots.getByRole('log')).not.toContainText('Role fixture seed');
 			expect((await read()).thread.turns).toHaveLength(3);
 
-			await page.getByRole('button', { name: '通讯录', exact: true }).click();
 			await sidebar.getByRole('treeitem', { name: 'fixture-agent', exact: true }).click();
 			const workspaceInput = new Editor(bots.locator('.ash-chat-input-part'));
 			await workspaceInput.waitForEditorFocus();
@@ -864,7 +867,6 @@ test.describe('Localized Bots', () => {
 			await expect(bots.getByRole('log')).toContainText('Workspace role received the task.');
 			await expect(bots.getByRole('log').locator('.ash-chat-item-agentMessage .ash-chat-participant').last()).toContainText('fixture-agent');
 
-			await page.getByRole('button', { name: '通讯录', exact: true }).click();
 			await sidebar.getByRole('treeitem', { name: '议题', exact: true }).click();
 			await sidebar.getByText('议题', { exact: true }).click({ button: 'right' });
 			await page.getByRole('menuitem', { name: '开始处理议题', exact: true }).click();

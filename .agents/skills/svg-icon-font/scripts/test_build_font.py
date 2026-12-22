@@ -17,6 +17,7 @@ from fontTools.misc.transform import Transform
 from fontTools.pens.areaPen import AreaPen
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.pointInsidePen import PointInsidePen
+from fontTools.pens.statisticsPen import StatisticsPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables
@@ -484,6 +485,18 @@ glyphs:
                             glyphs[name].draw(TransformPen(pen, transform))
                             radii.extend(abs(edge) for edge in pen.bounds)
                         self.assertLessEqual(max(radii) - min(radii), 2, radii)
+
+    def test_creation_glyphs_keep_ink_centered_at_toolbar_size(self):
+        with TTFont(ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2") as font:
+            for weight in (400, 500, 600, 700):
+                glyphs = font.getGlyphSet(location={"wght": weight, "opsz": 20})
+                for name in ("docs", "slides", "design", "sheet", "whiteboard", "data", "motion"):
+                    with self.subTest(name=name, weight=weight):
+                        # A wide screen above thin legs can have centered bounds but top-heavy ink.
+                        pen = StatisticsPen(glyphs)
+                        glyphs[name].draw(pen)
+                        self.assertAlmostEqual(pen.meanX * 20 / UPM, 10, delta=0.75)
+                        self.assertAlmostEqual(pen.meanY * 20 / UPM, 10, delta=0.75)
 
     def test_creation_glyphs_share_the_same_stroke_at_each_weight(self):
         # Measure the outer edge relative to the leftmost SVG centerline.

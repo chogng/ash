@@ -1,4 +1,5 @@
 import { ContextKeyExpr, RawContextKey } from '../../platform/contextkey/common/contextkey.js';
+import { SessionsCodeEditorContext } from '../../workbench/common/contextkeys.js';
 import type { ChatCreationKind } from '../../workbench/services/sessions/common/session.js';
 import type { AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
 
@@ -19,6 +20,12 @@ export const DiscussionsPageContext = new RawContextKey<boolean>('sessions.activ
 /** The Code conversation page is active. Other pages can use Code window mode. */
 export const CodeConversationPageContext = new RawContextKey<boolean>('sessions.activity.codeSelected', false);
 export const ChatConversationPageContext = new RawContextKey<boolean>('sessions.chatConversationPage', false);
+/** The window can toggle the editor even when its tab strip is hidden. */
+export const SessionsSidePaneAvailable = ContextKeyExpr.or(
+	ChatConversationPageContext.isEqualTo(true),
+	SessionsCodeEditorContext.isEqualTo(true),
+	SessionsEditorPageHasConversationContext.isEqualTo(true),
+)!;
 /** The ordinary Chat page owns the Activity Bar selection for both saved conversations and drafts. */
 export const ChatNavigationSelectedContext = new RawContextKey<boolean>('sessions.activity.chatNavigationSelected', false);
 export const SessionsSidebarFocusContext = new RawContextKey<boolean>('sessions.sidebarFocus', false);

@@ -102,7 +102,7 @@ impl ThreadDirs {
             hooks
                 .bind_thread_dir(thread_id.clone(), root.clone())
                 .map_err(|error| error.to_string())?;
-            file_access.bind_thread_dir(thread_id.clone(), root);
+            file_access.bind_managed_thread_dir(thread_id.clone(), root, binding.kind());
         }
         let has_recovered_bindings = !bindings.is_empty();
         let dirs = Arc::new(Self {
@@ -201,7 +201,8 @@ impl ThreadDirs {
         self.hooks
             .bind_thread_dir(thread_id.clone(), root.clone())
             .map_err(|error| error.to_string())?;
-        self.file_access.bind_thread_dir(thread_id.clone(), root);
+        self.file_access
+            .bind_managed_thread_dir(thread_id.clone(), root, binding.kind());
         self.refresh_language_roots();
         Ok(())
     }

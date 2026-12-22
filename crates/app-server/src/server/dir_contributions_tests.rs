@@ -470,6 +470,54 @@ fn dirs_are_rendered_only_for_the_matching_session() {
 }
 
 #[test]
+fn directory_copy_environment_excludes_the_repository_holding_the_profile() {
+    let source = TempDir::new().unwrap();
+    let outer = TempDir::new().unwrap();
+    assert!(
+        std::process::Command::new("git")
+            .args(["init", "--quiet", "--initial-branch", "outer"])
+            .current_dir(outer.path())
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(outer.path().join("unrelated-change.txt"), "outside").unwrap();
+    let copy = outer.path().join("profile/worktrees/copy/dir");
+    fs::create_dir_all(&copy).unwrap();
+    let dir = Dir::open_local(&copy).unwrap();
+    let thread = ThreadId::new("dir-contributions-thread").unwrap();
+    let grants = Arc::new(DirGrants::default());
+    let contributions = DirContributions::discover(
+        source.path(),
+        Arc::clone(&grants),
+        Some(load_instructions_authorization(source.path())),
+        None,
+        RepositoryInspection::Allowed,
+    )
+    .unwrap();
+    let snapshot = || instruction_snapshot(&contributions, "copy-session");
+    grants.bind_managed_thread_dir(thread.clone(), dir.clone(), ManagedDirKind::Directory);
+    let context = snapshot();
+    let environment = context.environment().unwrap();
+    assert_eq!(environment.host().cwd(), dir.canonical_path());
+    assert_eq!(
+        environment.repository(),
+        &ash_agent_environment::RepositoryEnvironment::NotDetected
+    );
+    assert!(!environment.render().contains("unrelated-change.txt"));
+
+    // A selected subdirectory of a real worktree still needs the containing repository.
+    grants.bind_managed_thread_dir(thread, dir, ManagedDirKind::Git);
+    assert!(
+        snapshot()
+            .environment()
+            .unwrap()
+            .render()
+            .contains("unrelated-change.txt")
+    );
+}
+
+#[test]
 fn thread_environment_matches_execution_authority_without_changing_session_roots() {
     let source = TempDir::new().unwrap();
     let managed = TempDir::new().unwrap();

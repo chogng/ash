@@ -1,6 +1,4 @@
 use std::fs;
-use std::io::BufRead;
-use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 use std::thread;
@@ -19,10 +17,10 @@ use ash_protocol::ToolOutputArtifactData;
 use ash_protocol::ToolSourceProvenance;
 use ash_protocol::TurnId;
 use core_api::CoreError;
-use serde_json::Value;
 use serde_json::json;
 
 use super::super::AppServerOptions;
+use super::super::LocalConnectorRuntime;
 use super::super::LocalProfileRuntime;
 use super::super::open_app_server;
 use super::local_call;
@@ -33,6 +31,10 @@ const FIXTURE_TOKEN: &str = "fixture-token";
 const READ_LOG: &str = "mcp-reads";
 const RESOURCE_URI: &str = "fixture://connector/record";
 const WAIT: Duration = Duration::from_secs(10);
+
+fn fixture_binary() -> std::ffi::OsString {
+    std::env::var_os("ASH_CONNECTOR_TEST_SERVER").expect("run with just test")
+}
 
 #[test]
 fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
@@ -63,7 +65,13 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
             .apply(plugin_request(plugins, command_id, command))
             .unwrap();
     }
-    // Both sandboxed servers share the installed plugin's writable data directory.
+    let connectors = LocalConnectorRuntime::from_plugin_authority(
+        &runtime.state,
+        plugins.clone(),
+        Arc::clone(&runtime.secrets),
+    )
+    .unwrap();
+    // Both servers share the installed plugin's writable data directory.
     let reads = plugins.snapshot().activation().packages()[0]
         .data_root()
         .join(READ_LOG);
@@ -71,6 +79,7 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
         let server = open_app_server(
             AppServerOptions::new(profile.path())
                 .with_profile_runtime(Arc::clone(&runtime))
+                .with_connector_runtime(connectors.clone())
                 .with_dir_root(dir)
                 .without_built_in_skills(),
             crate::TEST_ADAPTERS,
@@ -155,7 +164,11 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
                 );
                 break name;
             }
-            assert!(Instant::now() < deadline, "Connector tool was not loaded");
+            assert!(
+                Instant::now() < deadline,
+                "Connector tool was not loaded: {:?}",
+                server.mcp_runtime.status(&Default::default()).servers
+            );
             thread::sleep(Duration::from_millis(10));
         };
         let call = ToolCall {
@@ -261,16 +274,8 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
 }
 
 fn fixture_package(root: &Path) -> LocalPluginPackage {
-    #[cfg(windows)]
-    let (launcher, script) = ("launch.cmd", "@echo off\r\n%*\r\n");
-    #[cfg(unix)]
-    let (launcher, script) = ("launch.sh", "#!/bin/sh\nexec \"$@\"\n");
-    fs::write(root.join(launcher), script).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(root.join(launcher), fs::Permissions::from_mode(0o700)).unwrap();
-    }
+    let launcher = format!("connector-fixture{}", std::env::consts::EXE_SUFFIX);
+    fs::copy(fixture_binary(), root.join(&launcher)).unwrap();
     fs::write(root.join("plugin.json"), json!({
         "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
         "name": "revocation", "version": "1.0.0",
@@ -291,59 +296,10 @@ fn fixture_package(root: &Path) -> LocalPluginPackage {
             }]
         }}
     }).to_string()).unwrap();
-    let (_, module) = module_path!().split_once("::").unwrap();
     fs::write(root.join("fixture-mcp.json"), json!({
         "transport": {
-            "type": "stdio", "executable": launcher, "credentialEnv": "ASH_REVOCATION_FIXTURE_TOKEN",
-            "args": [std::env::current_exe().unwrap(), "--exact",
-                format!("{module}::stdio_connector_fixture"), "--nocapture"]
+            "type": "stdio", "executable": launcher, "credentialEnv": "ASH_REVOCATION_FIXTURE_TOKEN"
         }
     }).to_string()).unwrap();
     LocalPluginPackage::load(root).unwrap()
-}
-
-#[test]
-fn stdio_connector_fixture() {
-    let Ok(token) = std::env::var("ASH_REVOCATION_FIXTURE_TOKEN") else {
-        return;
-    };
-    assert_eq!(token, FIXTURE_TOKEN);
-    let reads = Path::new(&std::env::var_os("PLUGIN_DATA").unwrap()).join(READ_LOG);
-    let mut stdout = std::io::stdout().lock();
-    for line in std::io::stdin().lock().lines() {
-        let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
-        let Some(id) = request.get("id") else {
-            continue;
-        };
-        let result = match request["method"].as_str().unwrap() {
-            "initialize" => json!({
-                "protocolVersion": request["params"]["protocolVersion"],
-                "capabilities": {"tools":{}, "resources":{}},
-                "serverInfo": {"name":"connector-fixture", "version":"1"}
-            }),
-            "tools/list" => json!({"tools":[{
-                "name":"revocation_probe", "inputSchema":{"type":"object","properties":{}}
-            }]}),
-            "resources/read" => {
-                let mut log = fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&reads)
-                    .unwrap();
-                writeln!(log, "read").unwrap();
-                json!({"contents":[{
-                    "uri":request["params"]["uri"], "mimeType":"text/plain", "text":"fixture data"
-                }]})
-            }
-            method => panic!("unexpected fixture request: {method}"),
-        };
-        // libtest may write its test name before the first response.
-        writeln!(
-            stdout,
-            "\n{}",
-            json!({"jsonrpc":"2.0", "id":id, "result":result})
-        )
-        .unwrap();
-        stdout.flush().unwrap();
-    }
 }

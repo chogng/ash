@@ -1,22 +1,33 @@
-import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
-import { observableValue } from '../../../../base/common/observable.js';
 import { Emitter } from '../../../../base/common/event.js';
+import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { ICallService } from '../../../../platform/call/common/callService.js';
 import { IChannelService, isArchivedDirect, type ChannelMessage, type ChannelSpace, type DiscussionReference } from '../../../../platform/collab/common/channelService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { IBotsViewState, type BotsViewState } from './botsViewState.js';
+import { DiscussionsPageContext } from '../../../common/contextkeys.js';
 import type { IBotEntry } from './bot.js';
+import { IBotsViewState, type BotsViewState } from './botsViewState.js';
 
 export const IDiscussions = createServiceIdentifier<Discussions>('discussions');
 export const discussionPrefix = 'discussion:';
 const localPrefix = discussionPrefix + 'local:';
 const preferencesKey = 'sessions.discussions.preferences';
+export const discussionDraftPrefix = 'sessions.discussions.draft.';
+
+interface DiscussionPreferences {
+	pinned?: boolean;
+	read?: number;
+	proactive?: boolean;
+	openedAt?: number;
+}
 
 export interface Discussion {
 	readonly id: string;
@@ -27,6 +38,7 @@ export interface Discussion {
 	readonly readOnly?: boolean;
 	readonly direct?: boolean;
 	readonly latest?: ChannelMessage;
+	readonly createdAt?: number;
 }
 
 interface LocalDiscussion extends Discussion {
@@ -66,19 +78,22 @@ export class Discussions extends Disposable {
 	readonly onDidChange = this.changed.event;
 	private readonly recentMessages = new Map<string, ChannelMessage>();
 	private openingDirect = false;
-	readonly contacts = observableValue(this, false);
-	chosen?: string;
+	readonly active;
 	private readonly local = new Map<string, LocalDiscussion>();
-	private readonly preferences: Record<string, { pinned?: boolean; read?: number; proactive?: boolean; }>;
+	private readonly preferences: Record<string, DiscussionPreferences>;
 	constructor(
 		@IInstantiationService instantiation: IInstantiationService,
+		@IContextKeyService contexts: IContextKeyService,
 		@IBotsViewState readonly roles: BotsViewState,
 		@IStorageService private readonly storage: IStorageService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@ICommandService private readonly commands: ICommandService,
+		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
+		const selected = observableFromEvent(this, contexts.onDidChangeContext, () => contexts.getValue(DiscussionsPageContext.key));
+		this.active = derived(reader => selected.read(reader) ? roles.activeBot.read(reader) : undefined);
 		this.channels = instantiation.invokeFunction(accessor => accessor.getOptional(IChannelService));
 		const calls = instantiation.invokeFunction(accessor => accessor.getOptional(ICallService));
 		this.canCall = !!calls && calls.canStart !== false;
@@ -98,8 +113,7 @@ export class Discussions extends Disposable {
 			for (const id of this.recentMessages.keys()) if (!visible.has(id)) this.recentMessages.delete(id);
 			const active = this.roles.activeBot.get();
 			if (active.startsWith(discussionPrefix) && !active.startsWith(localPrefix) && !visible.has(active)) {
-				this.chosen = undefined;
-				this.roles.selectDefault();
+				void this.closeActive();
 			}
 			this.changed.fire();
 		}));
@@ -126,16 +140,18 @@ export class Discussions extends Disposable {
 
 	find(id: string): Discussion | undefined { return this.entries.find(entry => entry.id === id); }
 	history(id: string): readonly ChannelMessage[] { return this.local.get(id)?.messages ?? []; }
+
+	openedAt(id: string): number | undefined { return this.preferences[id]?.openedAt; }
 	isPinned(id: string): boolean { return !!this.preferences[id]?.pinned; }
 	proactive(id: string): boolean { return !!this.preferences[id]?.proactive; }
-	update(id: string, values: { pinned?: boolean; read?: number; proactive?: boolean; }): void {
+	update(id: string, values: DiscussionPreferences): void {
 		this.preferences[id] = { ...this.preferences[id], ...values };
 		this.storage.store(preferencesKey, JSON.stringify(this.preferences), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		this.changed.fire();
 	}
 
-	forgetBot(id: string): void {
-		if (this.chosen === id) this.chosen = undefined;
+	async forgetBot(id: string): Promise<void> {
+		if (this.active.get() === id) await this.closeActive();
 		if (this.preferences[id]) {
 			delete this.preferences[id];
 			this.storage.store(preferencesKey, JSON.stringify(this.preferences), StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -143,17 +159,19 @@ export class Discussions extends Disposable {
 	}
 
 	open(id: string): void {
-		this.chosen = id;
-		this.roles.activeBot.set(id, undefined);
-		this.contacts.set(false, undefined);
+		void this.commands.executeCommand('sessions.discussions.openBot', id).catch(error => this.notifications.error(error));
+	}
+
+	private async closeActive(): Promise<void> {
+		if (this.active.get()) await this.commands.executeCommand('sessions.open.code', 'conversation').catch(error => this.notifications.error(error));
 	}
 
 	draft(id: string): string {
-		return this.storage.get('sessions.discussions.draft.' + id, StorageScope.WORKSPACE) ?? '';
+		return this.storage.get(discussionDraftPrefix + id, StorageScope.WORKSPACE) ?? '';
 	}
 
 	setDraft(id: string, value: string): void {
-		const key = 'sessions.discussions.draft.' + id;
+		const key = discussionDraftPrefix + id;
 		if (value) this.storage.store(key, value, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		else this.storage.remove(key, StorageScope.WORKSPACE);
 	}
@@ -202,10 +220,7 @@ export class Discussions extends Disposable {
 			message: localize('sessions.discussions.confirmDelete', 'Delete “{0}” and its local discussion history?', room.name),
 			primaryButton: localize('sessions.discussions.delete', 'Delete Local Discussion'),
 		})).confirmed || this.isDisposed) return;
-		if (this.roles.activeBot.get() === id) {
-			this.chosen = undefined;
-			this.roles.selectDefault();
-		}
+		if (this.active.get() === id) await this.closeActive();
 		this.setDraft(id, '');
 		delete this.preferences[id];
 		this.storage.store(preferencesKey, JSON.stringify(this.preferences), StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -321,7 +336,7 @@ export class Discussions extends Disposable {
 			if (!name?.trim() || this.isDisposed) return;
 			if (!peopleIds.length) {
 				const id = localPrefix + generateUuid();
-				this.save({ id, name: name.trim(), bots, messages: [] });
+				this.save({ id, name: name.trim(), bots, messages: [], createdAt: Date.now() });
 				this.open(id);
 				return;
 			}

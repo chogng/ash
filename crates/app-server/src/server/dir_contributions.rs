@@ -31,6 +31,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::RwLock;
 use std::sync::mpsc;
+use worktree::ManagedDirKind;
 
 struct DirContributionCatalog {
     authorization: Authorization,
@@ -647,11 +648,13 @@ impl HarnessContextProvider for DirContributions {
         let thread_dir = match &request.scope {
             HarnessContextScope::Environment => None,
             HarnessContextScope::Thread { thread_id, .. }
-            | HarnessContextScope::Turn { thread_id, .. } => self.dir_grants.thread_dir(thread_id),
+            | HarnessContextScope::Turn { thread_id, .. } => {
+                self.dir_grants.thread_dir_binding(thread_id)
+            }
         };
         let instruction_root = thread_dir
             .as_ref()
-            .map_or(self.dir_root.as_path(), |dir| dir.canonical_path());
+            .map_or(self.dir_root.as_path(), |(dir, _)| dir.canonical_path());
         let base_paths = matching_paths(instruction_root, request.read_paths);
         self.refresh_instructions();
         let (primary, nested) = {
@@ -715,8 +718,8 @@ impl HarnessContextProvider for DirContributions {
         drop(environments);
         // The Session retains its source context. A bound Thread owns Tool-relative paths,
         // so its invocation must describe that directory and its repository facts.
-        let source = if let Some(dir) = thread_dir
-            && source.cwd() != dir.canonical_path()
+        let source = if let Some((dir, kind)) = thread_dir
+            && (source.cwd() != dir.canonical_path() || kind == ManagedDirKind::Directory)
         {
             let inspection = match &request.scope {
                 HarnessContextScope::Environment => RepositoryInspection::Omit,
@@ -727,9 +730,15 @@ impl HarnessContextProvider for DirContributions {
                         .thread_scope(thread_id, ash_file_access::Permission::InspectRepository)
                         .ok()
                         .flatten()
-                        .is_some()
+                        .is_some_and(|scope| scope.primary().dir() == &dir)
                     {
-                        RepositoryInspection::Allowed
+                        match kind {
+                            // The profile holding a directory copy may itself be in a checkout.
+                            ManagedDirKind::Directory => RepositoryInspection::RootOnly,
+                            ManagedDirKind::Git | ManagedDirKind::Source => {
+                                RepositoryInspection::Allowed
+                            }
+                        }
                     } else {
                         RepositoryInspection::Omit
                     }

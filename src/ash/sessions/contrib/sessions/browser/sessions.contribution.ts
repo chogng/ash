@@ -13,7 +13,9 @@ import { AutomationSessionsListingContribution } from './automationSessionsListi
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { combinedDisposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
+import { SessionArtifactLifecycle } from './sessionArtifactLifecycle.js';
+import { combinedDisposable, Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../browser/menus.js';
@@ -65,7 +67,8 @@ registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.B
 	let running = false;
 	const link = derived(reader => {
 		if (!visible.read(reader) || customViews.activeCustomView.read(reader)) return undefined;
-		if (mode.read(reader) !== 'code' && conversation.hasDesktopChatSource.read(reader)) {
+		if (conversation.hasDesktopChatSource.read(reader)) {
+			if (mode.read(reader) === 'code') return undefined;
 			const entry = getSelectedChatListEntry(catalog, reader);
 			if (entry?.share) return { run: entry.share.run, enabled: entry.share.enabled && !entry.disabled && !entry.actionsDisabled };
 			const native = sessions.chatSelection.read(reader);
@@ -161,4 +164,9 @@ registerWorkbenchContribution(SessionsMouseNavigationContribution.ID, WorkbenchP
 registerWorkbenchContribution(AutomationSessionsListingContribution.ID, WorkbenchPhase.BlockRestore,
 	accessor => accessor.get(IInstantiationService).createInstance(AutomationSessionsListingContribution));
 
+registerSingleton(ISessionArtifactLifecycle, SessionArtifactLifecycle, InstantiationType.Eager);
+registerWorkbenchContribution('sessions.artifactLifecycle', WorkbenchPhase.AfterRestored, accessor => {
+	accessor.get(ISessionArtifactLifecycle);
+	return Disposable.None;
+});
 registerSingleton(ISessionGitActionsService, SessionGitActionsService, InstantiationType.Delayed);

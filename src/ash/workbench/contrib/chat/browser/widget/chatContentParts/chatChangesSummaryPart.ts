@@ -12,10 +12,9 @@ export class ChatCheckpointFileChangesSummaryContentPart extends ChatCollapsible
 	private fileCount = 0;
 
 	constructor(private readonly row: HTMLElement, expanded: boolean, @IInstantiationService instantiation: IInstantiationService) {
-		super(row.ownerDocument, 'ash-chat-changed-files');
+		super(row.ownerDocument, 'ash-chat-changed-files', expanded);
 		this.edits = this._register(instantiation.createInstance(ChatWorkspaceEditContentPart, row.ownerDocument, () => this.changedHeight.fire()));
 		this.domNode.hidden = true;
-		this.domNode.open = expanded;
 		this.domNode.append(this.edits.domNode);
 	}
 

@@ -2,7 +2,7 @@ import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext, ChatNavigationSelectedContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
-import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, type ISessionsListRecentItem, type ISessionsListTreeNode, type SessionGrouping } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { projectForFolder, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
@@ -132,6 +132,7 @@ export class SessionsList extends DomWidget {
 	private readonly createProjectAction: Action | undefined;
 	private readonly items = this._register(new DisposableMap<string, SessionListItem>());
 	private readonly sections = this._register(new DisposableMap<string, SessionListSection>());
+	private readonly contributedSessions = new Map<string, ISessionsListRecentItem>();
 	private selectedNativeRow: SessionListItem | undefined;
 	private readonly nativeRows = new WeakMap<SessionListItem, { session: ISession; projectName?: string; management?: SessionManagementInfo; }>();
 	private activeUnlistedSessionId: string | undefined;
@@ -1160,7 +1161,7 @@ export class SessionsList extends DomWidget {
 	private updateNativeSelection(): void {
 		if (this.catalog) { return; }
 		const selection = this.displayedSelection;
-		// The active automation exception can add or remove a row.
+		// The active session exception can add or remove a row.
 		if (this.unlistedSessionId(selection) !== this.activeUnlistedSessionId) {
 			this.render();
 			return;
@@ -1306,8 +1307,14 @@ export class SessionsList extends DomWidget {
 
 		const external = this.catalog?.snapshot.get();
 		const pendingArchives = this.sessionService.pendingArchives.get();
+		const recentItems = this.entry ? [] : this.listModel.recentItems.get().filter(item => !item.mode || item.mode === this.mode);
+		this.contributedSessions.clear();
+		for (const item of recentItems) {
+			if (item.sessionId) this.contributedSessions.set(item.sessionId, item);
+		}
 		const catalog = getSessionsListEntries(this.catalog ? [] : this.sessionService.sessions.filter(session => !pendingArchives.has(session.sessionId)), this.listModel,
-			activeSelection?.kind === 'session' ? activeSelection.active.session.sessionId : undefined);
+			activeSelection?.kind === 'session' ? activeSelection.active.session.sessionId : undefined, alerts);
+		const standalone = recentItems.filter(item => !item.sessionId);
 		const groups = this.groups.getGroups().filter(group => group.kind !== 'comparison' || this.listModel.showComparisonGroups);
 		const sections = external?.sections ?? [];
 		const catalogProjects = sections.flatMap(section => section.projects);
@@ -1323,8 +1330,11 @@ export class SessionsList extends DomWidget {
 			for (const row of project.rows) if (!catalogEntries.has(row.id)) catalogEntries.set(row.id, row);
 		}
 		const placements = buildSessionsListModel({
-			entries: external ? Array.from(catalogEntries.values(), row => pinnedIds.has(row.id) ? { ...row, pinned: true } : row)
-				: catalog.map(session => ({ id: sessionKey(session.sessionId), sessionId: session.sessionId, pinned: this.listModel.isSessionPinned(session) })),
+			entries: [
+				...standalone,
+				...external ? Array.from(catalogEntries.values(), row => pinnedIds.has(row.id) ? { ...row, pinned: true } : row)
+					: catalog.map(session => ({ id: sessionKey(session.sessionId), sessionId: session.sessionId, pinned: this.listModel.isSessionPinned(session) })),
+			],
 			projects: external ? catalogProjects.map(project => [project.key, project.rows.map(row => row.id)] as const)
 				: this.projects.map(project => [project.id, project.sessionIds.map(sessionKey)] as const),
 			groups: external ? sections.filter(section => section.key.startsWith('group:')).map(section => [section.key.slice(6), section.rows.map(row => row.id)] as const)
@@ -1384,14 +1394,15 @@ export class SessionsList extends DomWidget {
 			return item;
 		};
 		const projectById = new Map(catalogProjects.map(project => [project.key, project]));
-		// These rows share the catalog renderer and sorting, but have no conversation to move or archive.
-		for (const entry of this.entry ? [] : this.listModel.recentItems.get()) {
+		for (const entry of standalone) {
 			const row: SessionsCatalogRow = { ...entry, open: () => entry.open(), organization: () => undefined };
-			this.catalogRows.set(row.id, row);
-			const item = renderCatalogRow(row, row.id, []);
-			item.button.setAttribute('aria-description', entry.description);
-			item.setContextMenu(() => entry.getActions());
-			contributedRecent.push([item.domNode, undefined]);
+			place(entry.id, undefined, key => {
+				this.catalogRows.set(key, row);
+				const item = renderCatalogRow(row, key, []);
+				item.button.setAttribute('aria-description', entry.description);
+				item.setContextMenu(() => entry.getActions());
+				return item.domNode;
+			});
 		}
 		for (const row of catalogEntries.values()) {
 			place(row.id, row.groupingContext, (key, section) => {
@@ -1495,7 +1506,9 @@ export class SessionsList extends DomWidget {
 				sortKeys.set(item.domNode, sort.field === 'name' ? session.title : sessionSortTime(session, sort.field));
 				const targetId = attention?.threadId ?? thread.threadId;
 				const management = attention?.reason === 'input' ? activeChats.find(chat => chat.threadId === attention.threadId)?.management ?? session.management : session.management;
-				const selected = current?.threadId === thread.threadId;
+				const contributed = this.contributedSessions.get(session.sessionId);
+				const selected = current?.threadId === thread.threadId || !!contributed?.selected;
+				if (contributed) item.defaultIcon = contributed.sidebarIcon;
 				const previous = this.nativeRows.get(item);
 				// A different Session's notification must not recreate menus, previews and status icons.
 				if (previous?.session !== session || previous.management !== management || previous.projectName !== projectName || item.target?.threadId !== targetId) {
@@ -1503,7 +1516,11 @@ export class SessionsList extends DomWidget {
 					item.target = { sessionId: session.sessionId, threadId: targetId };
 					item.selectionThreadId = thread.threadId;
 					item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected,
-						() => this.openRow(options => this.viewService.openSession(session.sessionId, targetId, options)), management);
+						() => {
+							const source = this.contributedSessions.get(session.sessionId);
+							if (source && targetId === thread.threadId) return source.open();
+							return this.openRow(options => this.viewService.openSession(session.sessionId, targetId, options));
+						}, management);
 					item.setContextMenu(() => this.getItemActions({ kind: 'session', active: { session, threadId: thread.threadId } }, item));
 					this.updateSessionPreview(item, thread, projectName);
 				} else {

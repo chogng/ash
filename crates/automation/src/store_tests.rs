@@ -83,10 +83,20 @@ fn scheduled_effort_requires_a_model_and_survives_reopening_in_the_run_snapshot(
 }
 
 #[test]
-fn only_new_chats_can_join_a_profile_project() {
+fn new_sessions_can_run_with_or_without_a_project() {
     let directory = tempfile::tempdir().unwrap();
     let mut definition = request(directory.path()).definition;
+    definition.directory.clear();
+    validate_definition(&definition).unwrap();
+    definition.directory = "relative".into();
+    assert!(validate_definition(&definition).is_err());
+    definition.directory = directory.path().to_string_lossy().into_owned();
     definition.project_id = Some(ash_protocol::ProjectId::new("brief").unwrap());
+    validate_definition(&definition).unwrap();
+    definition.session = AutomationSession::Continue {
+        session_id: ash_protocol::SessionId::new("session").unwrap(),
+        thread_id: ash_protocol::ThreadId::new("thread").unwrap(),
+    };
     assert!(matches!(
         validate_definition(&definition),
         Err(AutomationError::Invalid(_))

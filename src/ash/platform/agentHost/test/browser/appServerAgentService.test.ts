@@ -1,3 +1,4 @@
+import { preferredNameInput } from '../../../chat/common/chatSettings.js';
 import { URI } from '../../../../base/common/uri.js';
 import { createHash } from 'node:crypto';
 import { Emitter } from '../../../../base/common/event.js';
@@ -1086,7 +1087,7 @@ test('Moving a conversation checks both the destination and the original Thread 
 });
 
 test('Queue adapters preserve durable identity and revision and map guarded mutations without transport objects', async () => {
-	const request = { sessionId: 'session', threadId: 'thread', commandId: 'queued', directory: '/workspace', approvalMode: 'manual', toolMode: 'direct', model: null, reasoningEffort: null, steerTurn: null, input: [{ type: 'text', text: 'Before\n' }, { type: 'context', name: 'note', content: 'Frozen' }, { type: 'text', text: 'After' }, { type: 'toolSelection', disabled: [], allowed: ['read_file'] }] };
+	const request = { sessionId: 'session', threadId: 'thread', commandId: 'queued', directory: '/workspace', approvalMode: 'manual', toolMode: 'direct', model: null, reasoningEffort: null, steerTurn: null, input: [preferredNameInput('Sam'), { type: 'text', text: 'Before\n' }, { type: 'context', name: 'note', content: 'Frozen' }, { type: 'text', text: 'After' }, { type: 'toolSelection', disabled: [], allowed: ['read_file'] }] };
 	const wire = { request, revision: 9, status: 'paused', turnId: null, error: null };
 	const calls: unknown[] = [];
 	let failure: unknown;

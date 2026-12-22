@@ -12,6 +12,7 @@ import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
+import { artifactFilesRoot } from '../../../../src/ash/platform/artifactCatalog/common/artifactFiles.js';
 import { getSingleFolderWorkspaceIdentifier } from '../../../../src/ash/platform/workspaces/node/workspaces.js';
 import { ArtifactWorkspaceId } from '../../../../src/ash/sessions/contrib/artifact/common/artifactWorkspace.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
@@ -143,7 +144,7 @@ test.describe('Artifacts conversation ownership', () => {
 		const codeModel = 'fixture-code';
 		const modes = [
 			{ name: 'Docs', command: 'workbench.action.document.new', body: '.ash-docs-workspace:visible', model: 'fixture-docs' },
-			{ name: 'Sheets', command: undefined, body: '.ash-artifact-table-workspace.editable.sheet:visible', model: 'fixture-sheet' },
+			{ name: 'Sheets', command: undefined, body: '.ash-sheets-editor:visible', model: 'fixture-sheet' },
 			{ name: 'Design', command: 'sessions.artifacts.open.design', body: '[data-artifact-mode="design"]:visible', model: 'fixture-design' },
 		] as const;
 		const modelIds = [codeModel, ...modes.map(mode => mode.model)];
@@ -161,11 +162,10 @@ test.describe('Artifacts conversation ownership', () => {
 		if (!address || typeof address === 'string') throw new Error('Missing model fixture port');
 		const root = await realpath(testWorkspace.directory);
 		const profile = await application.evaluate(() => process.env.ASH_HOME!);
-		const workspaceId = getSingleFolderWorkspaceIdentifier(URI.file(root)).id;
-		const tables = join(profile, 'creator', workspaceId, 'tables');
+		const drafts = artifactFilesRoot(URI.file(profile)).joinPathSegment('tables').fsPath;
 		const sheetId = randomUUID();
-		await mkdir(tables, { recursive: true });
-		await writeFile(join(tables, `${sheetId}.json`), JSON.stringify({ kind: 'sheet', rows: [['Fixture sheet', '', '']] }));
+		await mkdir(drafts, { recursive: true });
+		await writeFile(join(drafts, `${sheetId}.json`), JSON.stringify({ kind: 'sheet', rows: [['Fixture sheet', '', '']] }));
 		await writeFile(join(root, 'code-only.txt'), 'Code workspace change');
 
 		const connection = await connectProfile(application, undefined, root, workbench.page);
@@ -270,7 +270,7 @@ test.describe('Artifacts conversation ownership', () => {
 					await addFile(chat, file);
 					chatTokens.push(text);
 					chatFiles.push(file);
-					await page.locator('[data-part="titlebar"]').getByRole('button', { name: '关闭编辑区域', exact: true }).press('Enter');
+					await page.locator('[data-part="titlebar"]').getByRole('button', { name: '切换侧面板', exact: true, pressed: true }).press('Enter');
 					await expect(body).toBeHidden();
 					expect(await chatEditor.input.evaluate((element, before) => element === before, original)).toBe(true);
 					await expect(modelButton(chat)).toHaveText(artifact.model);
@@ -587,7 +587,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(help).toHaveValue(/窗口顶栏显示已打开的作品标签[\s\S]*属性按钮可打开当前作品的属性面板[\s\S]*点击 Artifacts 导航返回首页/u);
 	await page.keyboard.press('Escape');
 	await expect(showProperties).toBeFocused();
-	await page.locator('[data-part="titlebar"]').getByRole('button', { name: '关闭编辑区域', exact: true }).press('Enter');
+	await page.locator('[data-part="titlebar"]').getByRole('button', { name: '切换侧面板', exact: true, pressed: true }).press('Enter');
 	await expect(header).toHaveCount(0);
 });
 
@@ -1373,7 +1373,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		const reopenedPages = page.locator('[data-artifact-mode="slides"]:visible').getByRole('combobox', { name: 'Pages', exact: true }).getByRole('option');
 		await expect(reopenedPages).toHaveCount(3);
 		await expect(page.getByText('The Agents Window already has an unsent draft in this chat.', { exact: false })).toHaveCount(0);
-		await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+		await page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: true }).click();
 		const chatInput = page.locator('[data-part="sessions"] .stanza-editor-input:visible');
 		await chatInput.focus();
 		await page.keyboard.insertText('Keep this unsent draft while opening the artifact.');
@@ -1381,7 +1381,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		const legacyLink = `ash://artifact${parsedLink.pathname}?${legacyQuery.toString().replaceAll('%', '%25')}`;
 		await application.evaluate(({ app }, url) => { app.emit('open-url', { preventDefault() { } }, url); }, legacyLink);
 		await expect(reopenedPages).toHaveCount(3);
-		await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+		await page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: true }).click();
 		await expect(page.locator('[data-part="sessions"] .stanza-editor:visible'))
 			.toContainText('Keep this unsent draft while opening the artifact.');
 		await openArtifacts(page);

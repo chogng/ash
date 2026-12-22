@@ -51,6 +51,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { writeNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
+import { OPEN_AGENT_WINDOW_MODE_COMMAND } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -151,7 +152,16 @@ export class AutomationsCardsWidget extends Disposable {
 	private readonly cards = new Map<string, PlanCard>();
 	private readonly pending = new Set<string>();
 	private readonly pendingChanged = observableValue(this, 0);
-	private readonly selection = observableValue<AutomationSelection | undefined>(this, undefined);
+	private readonly destination = observableValue<AutomationSelection | undefined>(this, undefined);
+	private readonly selection = derived(reader => {
+		const selected = this.destination.read(reader);
+		if (!selected) return undefined;
+		const target = selected.kind === 'plan'
+			? this.automations.automations.read(reader).find(plan => plan.id === selected.id)?.target
+			: this.automations.runs.read(reader).find(run => run.id === selected.id)?.definition.target;
+		return target && !matchesScheduledScope(target, this.chatMode.read(reader)) ? undefined : selected;
+	});
+	private readonly chatMode: IObservable<boolean>;
 	private readonly detailLifetime = this._register(new MutableDisposable<DisposableStore>());
 	private readonly details: HTMLElement;
 	private readonly attention: HTMLElement;
@@ -182,7 +192,11 @@ export class AutomationsCardsWidget extends Disposable {
 		super();
 		const catalog = projects.state.get();
 		if (!catalog.hasLoaded && !catalog.loading) void projects.reload();
-		this.displayPlans = derived(reader => automations.automations.read(reader).filter(plan => matchesScheduledScope(plan.target)));
+		this.chatMode = observableFromEvent(this, contexts.onDidChangeContext, () => contexts.getValue(AgentWindowModeContext.key) === 'chat');
+		this.displayPlans = derived(reader => {
+			const chat = this.chatMode.read(reader);
+			return automations.automations.read(reader).filter(plan => matchesScheduledScope(plan.target, chat));
+		});
 		const models = observableValue<readonly ModelCatalogEntry[]>(this, []);
 		let catalogRevision = 0;
 		const refreshModels = async () => {
@@ -205,7 +219,8 @@ export class AutomationsCardsWidget extends Disposable {
 			widgetsChanged.read(reader);
 			scopesChanged.read(reader);
 			localProgressChanged.read(reader);
-			const runs = automations.runs.read(reader).filter(run => matchesScheduledScope(run.definition.target));
+			const chat = this.chatMode.read(reader);
+			const runs = automations.runs.read(reader).filter(run => matchesScheduledScope(run.definition.target, chat));
 			const widgets = chatWidgets.getAllWidgets();
 			if (!runs.length || !widgets.length) return runs;
 			const scopes = providerScopes.getScopes();
@@ -288,9 +303,8 @@ export class AutomationsCardsWidget extends Disposable {
 		appendIcon(Lxicon.hourglass, emptyIcon);
 		empty.append(emptyIcon,
 			h(document, 'h3', {}, localize('scheduled.emptyTitle', 'Create your first scheduled task')),
-			h(document, 'p', {}, localize('scheduled.emptyDescription', 'Set instructions and a schedule for a Chat or Code task.')));
-		const windowMode = observableFromEvent(this, contexts.onDidChangeContext, () => contexts.getValue(AgentWindowModeContext.key));
-		this.templates = this.createTemplates(templates, () => windowMode.get() === 'chat');
+			h(document, 'p', {}, localize('scheduled.emptyDescription', 'Set instructions and a schedule for the task.')));
+		this.templates = this.createTemplates(templates, () => this.chatMode.get());
 		const noMatches = h(document, 'div', { className: 'ash-automation-no-matches' });
 		noMatches.append(h(document, 'p', { attributes: { role: 'status' } }, localize('scheduled.noMatches', 'No scheduled tasks match your filters.')));
 		this._register(new Button(noMatches, {
@@ -333,7 +347,7 @@ export class AutomationsCardsWidget extends Disposable {
 			filter.tooltip = selectedFilter === 'all' ? filterLabel : automationPlanStatusLabel(selectedFilter);
 			this.pendingChanged.read(reader);
 			const hosts = automations.availableProviders.read(reader);
-			const canCreate = windowMode.read(reader) === 'chat' ? supportsChatSchedules(hosts) : hosts.length > 0;
+			const canCreate = this.chatMode.read(reader) ? supportsChatSchedules(hosts) : hosts.length > 0;
 			const focused = getActiveElement(document);
 			const hadPlanFocus = isHTMLElement(focused) && (plansSection.contains(focused) || controls.contains(focused));
 			for (const template of this.templates) template.disabled = !canCreate;
@@ -594,7 +608,7 @@ export class AutomationsCardsWidget extends Disposable {
 
 	public showDestination(state: string | undefined): void {
 		if (!state) {
-			this.selection.set(undefined, undefined);
+			this.destination.set(undefined, undefined);
 			return;
 		}
 		const id = scheduledTaskId(state);
@@ -604,7 +618,7 @@ export class AutomationsCardsWidget extends Disposable {
 	private openDetails(selection: AutomationSelection): void {
 		const focused = getActiveElement(this.element.ownerDocument);
 		if (!this.selection.get() && isHTMLElement(focused)) this.returnFocus = focused;
-		this.selection.set(selection, undefined);
+		this.destination.set(selection, undefined);
 		this.focus();
 	}
 
@@ -643,7 +657,7 @@ export class AutomationsCardsWidget extends Disposable {
 		const mode = selected.kind === 'run' ? fact(localize('scheduled.scope', 'Task type')) : undefined;
 		const updateTarget = (target: AutomationTarget | undefined) => {
 			if (mode) mode.textContent = target ? taskModeLabel(target) : '';
-			directory.parentElement!.hidden = !target || target.session.type === 'newChat';
+			directory.parentElement!.hidden = !target?.directory;
 			directory.textContent = target?.directory ?? '';
 		};
 		if (selected.kind === 'plan') {
@@ -955,6 +969,7 @@ export class AutomationsCustomViewContribution extends Disposable {
 		@IContextKeyService contexts: IContextKeyService,
 		@IConfigurationService configuration: IConfigurationService,
 		@INotificationService notifications: INotificationService,
+		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
 		const registrations = this._register(new MutableDisposable<DisposableStore>());
@@ -992,13 +1007,12 @@ export class AutomationsCustomViewContribution extends Disposable {
 			}
 			for (const id of previous.keys()) if (!runs.some(run => run.id === id)) previous.delete(id);
 			for (const run of runs) {
-				if (!matchesScheduledScope(run.definition.target)) continue;
 				if (!ready.has(run.providerId) || previous.get(run.id) === run.status) continue;
 				previous.set(run.id, run.status);
 				notices.get(run.id)?.close();
 				notices.delete(run.id);
 				// The first history snapshot stays in the page; later status changes produce a toast once.
-				if (!knownProviders.has(run.providerId)) continue;
+				if (!knownProviders.has(run.providerId) || !matchesScheduledScope(run.definition.target)) continue;
 				const severity = run.status === 'failed' && configuration.getValue<boolean>('sessions.automations.notifyOnFailure') !== false ? Severity.Error
 					: run.status === 'needsInput' ? Severity.Warning
 						: run.status === 'completed' && configuration.getValue<boolean>('sessions.automations.notifyOnSuccess') === true ? Severity.Info : undefined;
@@ -1011,8 +1025,13 @@ export class AutomationsCustomViewContribution extends Disposable {
 							tooltip: '',
 							enabled: true,
 							id: 'sessions.automations.viewResult', label: localize('automations.viewResult', 'View result'),
-							run: () => {
+							run: async () => {
 								if (!available.get()) return;
+								const mode = run.definition.target.session.type === 'newChat' ? 'chat' : 'code';
+								if (windowMode.get() !== mode) {
+									await instantiation.get(ICommandService).executeCommand(OPEN_AGENT_WINDOW_MODE_COMMAND, mode);
+									if (windowMode.get() !== mode || !available.get()) return;
+								}
 								views.showCustomView(SCHEDULED_CUSTOM_VIEW_ID, { state: run.id });
 							}
 						}]

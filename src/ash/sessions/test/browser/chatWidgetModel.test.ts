@@ -1,6 +1,7 @@
 import type { ICommandService } from '../../../platform/commands/common/commands.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
-import { ChatAIDisabledSettingId } from '../../../platform/chat/common/chatSettings.js';
+import { ChatAIDisabledSettingId, preferredNameInput } from '../../../platform/chat/common/chatSettings.js';
+import { ProfileConfiguration } from '../../common/profile.js';
 import { ChatRequestQueueKind, ChatThreadNotFoundError } from '../../../workbench/services/chat/common/chatService.js';
 import { observableFromEvent, observableValue } from '../../../base/common/observable.js';
 import { TestConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
@@ -19,7 +20,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/comm
 import { ChatWidgetModel, type ChatWidgetSelection } from '../../browser/chatWidgetModel.js';
 import { AshChatModel } from '../../contrib/chat/browser/ashChatModel.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
-import { IDocumentConnection, type DocumentConnection } from '../../contrib/docs/browser/documentConnection.js';
+import { IDocumentControlService, type DocumentControlService } from '../../contrib/documentControl/browser/documentControlService.js';
 import { codeConversationWorkspaceKey } from '../../common/codeConversationDefaults.js';
 import { SessionsChatService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';
 import type { ISessionProviderScope, ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -410,6 +411,23 @@ function creationHistory(status: Turn['status'] = 'completed', kind = 'docs', re
 	};
 }
 
+test('Chat treats streaming text appends like the full transcript until the turn completes', async () => {
+	const history = creationHistory('running', 'docs', [{ type: 'agentMessage', itemId: 'reply', turnId: 'shared-turn', text: 'Checking' }]);
+	const f = fixture('Cowork', async () => ({ ...history, updates: [] }));
+	using resources = f.resources;
+	await f.model.initialize();
+	const progress: boolean[] = [];
+	using presentation = f.model.onDidChangePresentation(update => {
+		if (update) progress.push(update.item.isResponseProgress === true);
+	});
+	f.transcripts.fire({
+		sessionId: 'session', threadId: 'A', durableSequence: 3, revision: 4,
+		changes: [{ type: 'appendAgentText', entryId: 'item:reply', text: ' files' }],
+	});
+	assert.deepEqual(progress, [true]);
+	assert.equal(f.model.items.at(-1)?.isResponseProgress, true);
+});
+
 test('Compact Ash Chat keeps project drafts ready and reuses catalog setup across navigation', async () => {
 	const history = new DeferredPromise<ThreadSubscription>();
 	const f = fixture('Cowork', async threadId => threadId === 'B' ? history.p : { ...snapshot(threadId), updates: [] });
@@ -462,13 +480,15 @@ test('Chat creation contexts use stable names and actionable directions for all 
 	assert.match(getChatCreationContext('docs').content, /editable Word document \(\.docx\)/);
 });
 
-for (const mode of ['Code', 'Cowork'] as const) test(`${mode} hides artifact instructions in restored and live transcripts without dropping user attachments`, async () => {
+for (const mode of ['Code', 'Cowork'] as const) test(`${mode} hides profile and artifact contexts in restored and live transcripts without dropping user attachments`, async () => {
 	const history = messageHistory('A', 1, 'Reply');
 	const turnId = 'shared-turn';
 	const context = (name: string, itemId: string, sourceUrl?: string) => ({
 		type: 'userContext' as const, name, itemId, turnId, content: 'Snapshot', sourceUrl,
 	});
 	const items: ThreadItem[] = [
+		{ ...preferredNameInput('小林'), type: 'userContext', itemId: 'profile', turnId },
+		context('ash.profile.preferredName', 'similar-file'),
 		context('ash.boundArtifact', 'binding'),
 		context('ash.creation.docs', 'creation'),
 		context('ash.notes.md', 'file'),
@@ -482,15 +502,16 @@ for (const mode of ['Code', 'Cowork'] as const) test(`${mode} hides artifact ins
 	}));
 	using resources = f.resources;
 	await f.model.initialize();
-	assert.deepEqual(f.model.items.map(item => item.id), ['file', 'linked', 'request']);
+	assert.deepEqual(f.model.items.map(item => item.id), ['similar-file', 'file', 'linked', 'request']);
 	assert.equal(f.model.thread?.turns[0].items.length, items.length);
 	f.transcripts.fire({
 		sessionId: 'session', threadId: 'A', durableSequence: 1, revision: 2, changes: [
+			{ type: 'upsert', entry: { type: 'item', entryId: 'name', turnId, transient: true, item: { ...preferredNameInput('林'), type: 'userContext', itemId: 'name', turnId } } },
 			{ type: 'upsert', entry: { type: 'item', entryId: 'live', turnId, transient: true, item: context('ash.boundArtifact', 'live') } },
 			{ type: 'upsert', entry: { type: 'item', entryId: 'extra', turnId, transient: true, item: context('ash.boundArtifact.txt', 'extra') } },
 		]
 	});
-	assert.deepEqual(f.model.items.map(item => item.id), ['file', 'linked', 'request', 'extra']);
+	assert.deepEqual(f.model.items.map(item => item.id), ['similar-file', 'file', 'linked', 'request', 'extra']);
 });
 
 test('Chat excludes discovered models without a context window and blocks a saved selection until a usable model is chosen', async () => {
@@ -534,12 +555,12 @@ test('ordinary Chat prepares connected applications on the existing thread witho
 	const f = fixture('Cowork'); using resources = f.resources;
 	using services = new InstantiationService();
 	const prepared: string[][] = [];
-	services.registerInstance(IDocumentConnection, {
+	services.registerInstance(IDocumentControlService, {
 		prepareChat: async (sessionId: string, threadId: string) => {
 			assert.equal(f.starts.length, 0);
 			prepared.push([sessionId, threadId]);
 		},
-	} as DocumentConnection);
+	} as DocumentControlService);
 	using model = new AshChatModel({ kind: 'session', active: { session: f.session, threadId: 'A' } }, 'compact',
 		f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
 	await model.initialize();
@@ -658,15 +679,18 @@ test('Chat Docs keeps its creation intent through clarification and reconnect un
 	await f.model.initialize();
 	await f.model.prepareConversation();
 	assert.equal(f.sessions.untitledSessions.length, 0);
-	await f.model.send('Write a guide');
-	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...getArtifactRequestContext('docs') });
-	const accepted = messageHistory('A', 4, 'Accepted');
+	await f.model.send('Create this document');
+	const docs = getArtifactRequestContext('docs');
+	assert.match(docs.content, /Never infer a subject .*Git status/);
+	assert.match(docs.content, /ask a brief question without calling tools.*repeats the format/);
+	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...docs });
+	const accepted = messageHistory('A', 4, 'What should the document cover?');
 	f.threadApi.read = async () => accepted;
 	f.threadApi.subscribe = async () => ({ ...accepted, updates: [] });
 	f.reconnect();
 	await waitFor(() => f.model.thread?.sequence === 4);
-	await f.model.send('Continue');
-	assert.deepEqual(f.starts[1].input[1], { type: 'context', ...getArtifactRequestContext('docs') });
+	await f.model.send('Docs');
+	assert.deepEqual(f.starts[1].input[1], { type: 'context', ...docs });
 	assert.equal(f.model.setCreationKind(undefined), true);
 	await f.model.send('Continue without Docs');
 	assert.deepEqual(f.starts[2].input, [unboundArtifactToolSelection, { type: 'text', text: 'Continue without Docs' }]);
@@ -818,6 +842,34 @@ for (const kind of ['chat', 'code'] as const) {
 	});
 }
 
+test('Chat compares turns with their managed checkout while the catalog only knows the source folder', async () => {
+	const directory = { type: 'local' as const, root: '/managed/checkout' };
+	const history = (status: Turn['status']): ThreadRead => {
+		const value = creationHistory(status);
+		return {
+			...value, directory,
+			thread: { ...value.thread, turns: value.thread.turns.map(turn => ({ ...turn, directory })) },
+		};
+	};
+	const f = fixture('Cowork', async () => ({ ...history('running'), updates: [] }));
+	using resources = f.resources;
+	await f.model.initialize();
+	const changes = () => f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text);
+	assert.deepEqual(changes(), []);
+
+	const completed = history('completed');
+	f.threadApi.read = async () => ({ ...completed, thread: { ...completed.thread, sequence: 4 } });
+	f.updates.fire({ sessionId: 'session', threadId: 'A', durableSequence: 4, update: { type: 'committed', event: { type: 'turnCompleted', turnId: 'shared-turn' } } });
+	await waitFor(() => f.model.thread?.sequence === 4);
+	await f.model.selectThread({ session: { ...f.session, title: 'Renamed' }, threadId: 'A' });
+	assert.deepEqual(changes(), []);
+
+	await f.model.selectThread({ session: { ...f.session, workspace: { authorityId: 'local', root: '/new' } }, threadId: 'A' });
+	assert.deepEqual(changes(), ['/new']);
+	await f.model.selectThread({ session: { ...f.session, workspace: null }, threadId: 'A' });
+	assert.deepEqual(changes(), ['Working directory removed.']);
+});
+
 test('Chat keeps the original artifact and shows the current workspace after switching or removing it', async () => {
 	const value = creationHistory();
 	const first = { type: 'agentMessage' as const, itemId: 'first-reply', turnId: 'first', text: 'Before binding' };
@@ -859,6 +911,7 @@ for (const mode of ['Code', 'Cowork'] as const) test(`${mode} observes multiple 
 		transcript: { ...value.transcript, threadId },
 		updates: [],
 	})); using resources = f.resources;
+	IsSessionsWindowContext.bindTo(f.contextKeys).set(true);
 	await f.model.initialize();
 	const session = f.session;
 	await f.model.selectThread({ session, threadId: 'A' });
@@ -882,6 +935,7 @@ for (const mode of ['Code', 'Cowork'] as const) test(`${mode} observes multiple 
 	assert.deepEqual(getChatSessionArtifacts(session, 'A'), [file, script]);
 	const cards = f.model.items.filter(item => item.files?.length);
 	assert.equal(cards.length, 2);
+	assert.deepEqual(cards.filter(item => !item.isResponseProgress).map(item => item.feedbackSource?.itemId), ['updated']);
 	assert.deepEqual(cards[1].files, [{ resource: script.uri, label: script.label }]);
 	const card = cards[0];
 	assert.equal(card.feedbackSource?.itemId, 'document');
@@ -1035,6 +1089,63 @@ test('resolved attachments carry positions without mutating shared snapshots or 
 		{ name: 'same.txt', content: 'Second', reference: attachments[1].reference },
 	]);
 	assert.equal('reference' in snapshot, false);
+});
+
+for (const kind of ['Code', 'Cowork'] as const) test(`${kind} shares only the preferred name with the model regardless of welcome greetings`, async () => {
+	const f = fixture(kind);
+	using resources = f.resources;
+	await f.model.initialize();
+	await f.configuration.updateValue(ProfileConfiguration.fullName, '林青');
+	await f.configuration.updateValue(ProfileConfiguration.preferredName, '  小林  ');
+	await f.configuration.updateValue(ProfileConfiguration.greetByName, false);
+	const text = 'How should you address me?';
+	const message = { type: 'text', text };
+	const profile = { type: 'context', name: 'ash.profile.preferredName', content: 'The user prefers to be addressed as "小林".' };
+	await f.model.send(text);
+	assert.deepEqual(f.starts[0].input, [unboundArtifactToolSelection, profile, message]);
+	const options = { sessionId: 'session', threadId: 'A', expectedSequence: 2, text };
+	await f.chat.queueTurn(options);
+	assert.deepEqual(f.queues[0].input, [profile, message]);
+	await f.configuration.updateValue(ProfileConfiguration.greetByName, true);
+	await f.chat.steerTurn({ ...options, turnId: 'started' });
+	assert.deepEqual(f.steers[0].input, [profile, message]);
+	f.turnApi.askInline = async request => {
+		assert.deepEqual(request.input, [profile, message]);
+		return { sessionId: request.sessionId, threadId: 'inline' };
+	};
+	await f.chat.askInline({ ...options, sourceTurnId: 'started' });
+	await f.configuration.updateValue(ProfileConfiguration.preferredName, '  ');
+	await f.chat.startTurn(options);
+	assert.deepEqual(f.starts[1].input, [message]);
+});
+
+test('rewriting a request replaces or removes the original preferred name without changing attachments', async () => {
+	const f = fixture('Code');
+	using resources = f.resources;
+	const read = snapshot('A', 8, true);
+	const turn = read.thread.turns[0];
+	const ids = { clientId: 'original', turnId: turn.turnId };
+	const items: typeof turn.items = [
+		{ ...ids, ...preferredNameInput('Old'), type: 'userContext', itemId: 'profile' },
+		{ ...ids, type: 'userContext', itemId: 'note', name: 'note', content: 'Original file' },
+		{ ...ids, type: 'userMessage', itemId: 'message', text: 'Original' },
+	];
+	f.threadApi.read = async () => ({ ...read, thread: { ...read.thread, turns: [{ ...turn, status: 'completed', items }] } });
+	const inputs: unknown[] = [];
+	f.threadApi.rewrite = async request => {
+		inputs.push(request.input);
+		return { sessionId: request.sessionId, threadId: 'edited' };
+	};
+	const request = { sessionId: 'session', threadId: 'A', turnId: turn.turnId, itemId: 'message', commandId: 'replay' };
+	await f.configuration.updateValue(ProfileConfiguration.preferredName, 'New');
+	await f.chat.rewriteRequest(request);
+	await f.configuration.updateValue(ProfileConfiguration.preferredName, '');
+	await f.chat.rewriteRequest({ ...request, commandId: 'edit', text: 'Edited' });
+	const note = { type: 'context', name: 'note', content: 'Original file' };
+	assert.deepEqual(inputs, [
+		[preferredNameInput('New'), note, { type: 'text', text: 'Original' }],
+		[note, { type: 'text', text: 'Edited' }],
+	]);
 });
 
 test('legacy contexts retain prefix placement and adjacent inline attachments omit empty text items', async () => {

@@ -118,6 +118,11 @@ export class DocumentCommands {
 		const cloneIds = new Map(entries.filter(entry => selected.has(entry.shape.id) && !(entry.shape.kind === 'frame' && entry.shape.component?.kind === 'main')).flatMap(entry => flattenCanvasShapes([entry.shape])).map(shape => [shape.id, generateUuid()]));
 		const clone = (shape: CanvasShape): CanvasShape => {
 			const copy = { ...shape, id: cloneIds.get(shape.id)!, ...(shape.interactions ? { interactions: shape.interactions.map(interaction => ({ ...interaction, actions: mapPrototypeActions(interaction.actions, action => ({ ...action, ...(action.destination ? { destination: cloneIds.get(action.destination) ?? action.destination } : {}) })) })) } : {}) };
+			if (copy.kind === 'path' && copy.connector) {
+				const from = cloneIds.get(copy.connector.from), to = cloneIds.get(copy.connector.to);
+				// A copied wire without its objects is an independent, editable path.
+				return { ...copy, connector: from && to ? { from, to } : undefined };
+			}
 			return copy.kind === 'frame' || copy.kind === 'group' ? { ...copy, children: copy.children.map(clone) } : copy;
 		};
 		const duplicate = (shapes: readonly CanvasShape[]): readonly CanvasShape[] => shapes.flatMap<CanvasShape>(shape => {

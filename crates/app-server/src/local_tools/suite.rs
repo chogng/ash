@@ -200,7 +200,6 @@ pub(crate) trait CommandTerminalService: Send + Sync {
 /// The fixed local coding-tool suite and its path-scoped execution state.
 pub(crate) struct LocalToolSuite<B> {
     shell: LocalShellSessions<B>,
-    session_environments: Arc<crate::session_environment::SessionEnvironments>,
     search: Arc<search::Service>,
     authorization: Authorization,
     grant: ash_file_access::Grant,
@@ -266,7 +265,6 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         }
         Self {
             shell,
-            session_environments: Arc::default(),
             search,
             authorization,
             grant,
@@ -1363,8 +1361,9 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                     .map_err(|error| CoreError::Execution(error.to_string()))?
                     .with_dir_root(resolved.root.canonical_path())
                     .with_environment(
-                        self.session_environments
-                            .command_environment(Some(session_id), Some(thread_id))?,
+                        self.shell
+                            .environments
+                            .resolve(Some(session_id), Some(thread_id))?,
                     );
                 let (scope, authorizations) = self.command_scope_for(
                     &resolved.authorization,
@@ -1556,14 +1555,6 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         } else {
             execute()
         }
-    }
-
-    pub(super) fn with_session_environments(
-        mut self,
-        environments: Arc<crate::session_environment::SessionEnvironments>,
-    ) -> Self {
-        self.session_environments = environments;
-        self
     }
 
     fn review_shell_session(

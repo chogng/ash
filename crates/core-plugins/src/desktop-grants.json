@@ -1,0 +1,38 @@
+[
+  {
+    "packageId": "ash.docs@ash",
+    "server": "word-live",
+    "application": "Word.Application",
+    "target": {
+      "binaryName": "WINWORD.EXE",
+      "productName": "Microsoft Office",
+      "publisherName": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+      "windowClass": "_WwG",
+      "interface": "wordDocumentV1"
+    }
+  },
+  {
+    "packageId": "ash.sheets@ash",
+    "server": "excel-live",
+    "application": "Excel.Application",
+    "target": {
+      "binaryName": "EXCEL.EXE",
+      "productName": "Microsoft Office",
+      "publisherName": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+      "windowClass": "EXCEL7",
+      "interface": "excelWorkbookV1"
+    }
+  },
+  {
+    "packageId": "ash.slides@ash",
+    "server": "powerpoint-live",
+    "application": "PowerPoint.Application",
+    "target": {
+      "binaryName": "POWERPNT.EXE",
+      "productName": "Microsoft Office",
+      "publisherName": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+      "windowClass": "mdiClass",
+      "interface": "powerPointPresentationV1"
+    }
+  }
+]

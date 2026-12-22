@@ -41,6 +41,10 @@ pub(crate) struct PluginSandbox {
     interpreter: Option<PathBuf>,
     dependencies: Option<PathBuf>,
     hosts: BTreeSet<String>,
+    #[cfg(windows)]
+    managed_node: Option<PathBuf>,
+    #[cfg(windows)]
+    desktop: Option<Arc<crate::desktop::Broker>>,
 }
 
 impl PluginSandbox {
@@ -58,7 +62,38 @@ impl PluginSandbox {
             interpreter: None,
             dependencies: None,
             hosts,
+            #[cfg(windows)]
+            managed_node: None,
+            #[cfg(windows)]
+            desktop: None,
         }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn with_managed_node(mut self, program: &Path) -> Self {
+        self.managed_node = Some(program.to_owned());
+        self
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn attach_desktop(
+        &mut self,
+        grant: &ash_core_plugins::DesktopGrant,
+        entry: &Path,
+        args: &[String],
+        options: &ash_plugin::AgentStdioOptions,
+    ) -> io::Result<(&Path, PathBuf)> {
+        if self.managed_node.is_none() || !self.hosts.is_empty() {
+            return Err(io::Error::other(
+                "Desktop access requires an offline managed Node service",
+            ));
+        }
+        let broker = crate::desktop::Broker::prepare(grant, &self.package, entry, args, options)?;
+        let entry = broker.entry().to_owned();
+        self.package = broker.root().to_owned();
+        self.dependencies = None;
+        self.desktop = Some(Arc::new(broker));
+        Ok((&self.package, entry))
     }
 
     pub(crate) fn with_interpreter(mut self, root: &Path) -> Self {
@@ -72,7 +107,7 @@ impl PluginSandbox {
         self
     }
 
-    fn scope(&self, cwd: &Path, scratch: &Path) -> io::Result<SandboxScope> {
+    fn scope(&self, cwd: &Path, scratch: &Path) -> io::Result<(SandboxScope, PathBuf)> {
         // Dependencies may contain a private copy of the package. Never grant
         // its parent when the interpreter uses the immutable package instead.
         let package = self.package.canonicalize()?;
@@ -114,13 +149,17 @@ impl PluginSandbox {
         roots.push((code.clone(), SandboxDirAccess::ReadOnly));
         let open = |path: &Path| Dir::open_local(path).map_err(io::Error::other);
         let command_dir = open(if cwd.starts_with(&data) { &data } else { &code })?;
+        let relative = command_dir
+            .strip_canonical_prefix(cwd)
+            .map_err(io::Error::other)?;
         let grants = roots
             .into_iter()
             .map(|(path, access)| Ok(SandboxDirGrant::new(open(&path)?, access)))
             .collect::<io::Result<Vec<_>>>()?;
-        SandboxScope::new(command_dir, grants, vec![])
+        let scope = SandboxScope::new(command_dir, grants, vec![])
             .map(|scope| scope.with_host_read(HostReadScope::Minimal))
-            .map_err(io::Error::other)
+            .map_err(io::Error::other)?;
+        Ok((scope, Path::new(".").join(relative)))
     }
 
     fn state(&self) -> serde_json::Value {
@@ -129,11 +168,19 @@ impl PluginSandbox {
         } else {
             serde_json::json!({"mode": "managed", "protocol":"https-connect", "hosts":self.hosts,"port":443})
         };
-        serde_json::json!({
+        let state = serde_json::json!({
             "version": 1,
             "filesystem": {"pluginRoot":"readOnly","pluginData":"readWrite","workspace":"none"},
             "network":network
-        })
+        });
+        #[cfg(windows)]
+        if let Some(broker) = &self.desktop {
+            let mut state = state;
+            state["desktop"] =
+                serde_json::json!({"application":broker.application(), "mode":"brokered"});
+            return state;
+        }
+        state
     }
 }
 
@@ -157,15 +204,24 @@ impl StdioExecutor for PluginSandbox {
             .as_ref()
             .and_then(|l| l.path.parent())
             .map(Path::to_owned);
-        let scope = sandbox.scope(cwd, scratch.path())?;
-        let relative = cwd
-            .strip_prefix(scope.command_dir().canonical_path())
-            .map_err(io::Error::other)?;
-        let mut request = SandboxCommand::new(
-            command.program(),
-            command.arguments(),
-            Path::new(".").join(relative),
-        );
+        let (scope, relative) = sandbox.scope(cwd, scratch.path())?;
+        let mut request = SandboxCommand::new(command.program(), command.arguments(), relative);
+        #[cfg(windows)]
+        if let Some(node) = &self.managed_node {
+            if node.as_os_str() != command.program() {
+                return Err(io::Error::other("Managed Node interpreter changed"));
+            }
+            request = request.with_managed_node();
+        }
+        #[cfg(windows)]
+        if let Some(broker) = &self.desktop {
+            if self.managed_node.is_none()
+                || cwd != broker.root()
+                || !matches!(command.arguments(), [flag, entry] if flag == "--no-global-search-paths" && Path::new(entry) == broker.entry())
+            {
+                return Err(io::Error::other("Desktop service launch changed"));
+            }
+        }
         let mut env = command
             .environment()
             .iter()
@@ -215,20 +271,28 @@ impl StdioExecutor for PluginSandbox {
             );
             (NetworkAccess::Managed, Some(proxy))
         };
-        let backend = exec_server::LocalSandbox::new(InstallContext::current()).build();
-        let manager = SandboxManager::new(scope.command_dir().clone(), backend);
         let policy = SandboxPolicy::new(FileSystemAccess::DirectoryWrite, network)
             .with_isolated_service(ash_sandboxing::ServiceLimits::from_host()?);
         #[cfg(windows)]
-        let policy = if std::env::var_os("ASH_MCP_WINDOWS_ACCOUNT").as_deref()
-            == Some(std::ffi::OsStr::new("1"))
+        let policy = if self.desktop.is_none()
+            && std::env::var_os("ASH_MCP_WINDOWS_ACCOUNT").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
         {
             policy
                 .with_host_acl_changes(ash_sandboxing::HostAclChanges::ScopedWithTraversal)
                 .with_file_system_isolation(ash_sandboxing::FileSystemIsolation::WindowsAccount)
+        } else if network == NetworkAccess::Denied {
+            policy
+                .with_host_acl_changes(ash_sandboxing::HostAclChanges::Scoped)
+                .with_file_system_isolation(
+                    ash_sandboxing::FileSystemIsolation::WindowsAppContainer,
+                )
         } else {
             policy
         };
+        let backend =
+            exec_server::LocalSandbox::new(InstallContext::current()).build_for_service(policy);
+        let manager = SandboxManager::new(scope.command_dir().clone(), backend);
         let prepared = manager
             .prepare_scoped(&request, policy, &scope)
             .map_err(io::Error::other)?;
@@ -246,6 +310,8 @@ impl StdioExecutor for PluginSandbox {
         Ok(Execution {
             child,
             resources: Box::new((proxy, scratch, launcher)),
+            #[cfg(windows)]
+            desktop: self.desktop.clone().map(|broker| (broker, command.clone())),
             sandbox_state: Some(state),
             sandbox_launcher: metadata,
         })

@@ -139,6 +139,27 @@ test('managed hovers respect the open menu boundary and share its lifetime', () 
 	assert.equal(container.querySelector('[role="tooltip"]')?.textContent, 'Outside hint');
 });
 
+test('only opted-in menu items show hints while a dropdown is open', () => {
+	const container = requiredElement<HTMLElement>('main');
+	const trigger = requiredElement<HTMLButtonElement>('#first');
+	const row = h(document, 'button');
+	const menu = h(document, 'div', {}, row);
+	using configuration = new InMemoryConfigurationService();
+	using views = new BrowserContextViewService(container);
+	using menus = new TestContextMenuService();
+	using service = new HoverService(configuration, views, menus);
+	assert.ok(views.show({ anchor: trigger, content: menu, presentation: 'menu', isTargetWithin: node => node === trigger }));
+	menus.show();
+	using outside = service.showHover({ target: trigger, content: 'Outside', allowInMenu: true });
+	using ordinary = service.showHover({ target: row, content: 'Ordinary' });
+	assert.ok(!outside.visible && !ordinary.visible);
+	using hint = service.showHover({ target: row, content: 'Outer borders', allowInMenu: true });
+	assert.equal(menu.parentElement!.querySelector('[role="tooltip"]')?.textContent, 'Outer borders');
+	views.hide();
+	assert.equal(hint.visible, false);
+	assert.equal(row.hasAttribute('aria-describedby'), false);
+});
+
 test('a managed hover inside an anchored dialog leaves the dialog open', () => {
 	const container = requiredElement<HTMLElement>('main');
 	const anchor = requiredElement<HTMLButtonElement>('#second');

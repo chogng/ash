@@ -364,19 +364,21 @@ fn slow_commit_does_not_block_other_uploads_and_shares_one_receipt() {
             })
         });
         let started = Instant::now();
-        while !matches!(upload.progress.try_lock(), Err(TryLockError::WouldBlock)) {
-            assert!(
-                started.elapsed() < CONCURRENT_REQUEST_TIMEOUT,
-                "commit did not reach publication"
-            );
-            thread::yield_now();
-        }
         {
-            let mut uploads = fixture
-                .transfers
-                .uploads
-                .try_lock()
-                .expect("publication held the upload table lock");
+            // Expiry briefly locks progress under the table lock. Only publication
+            // holds progress while another request can access the table.
+            let mut uploads = loop {
+                if let Ok(uploads) = fixture.transfers.uploads.try_lock()
+                    && matches!(upload.progress.try_lock(), Err(TryLockError::WouldBlock))
+                {
+                    break uploads;
+                }
+                assert!(
+                    started.elapsed() < CONCURRENT_REQUEST_TIMEOUT,
+                    "commit did not reach publication with the upload table unlocked"
+                );
+                thread::yield_now();
+            };
             assert_eq!(
                 expire_uploads(&mut uploads, Instant::now() + UPLOAD_LIFETIME),
                 4

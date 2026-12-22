@@ -19,6 +19,23 @@
 	height: var(--ash-sessions-sidebar-row-height);
 }
 
+.ash-sessions-activity-item > .ash-badge {
+	--ash-badge-style-badge-background: color-mix(
+		in srgb,
+		var(--ash-foreground) 6%,
+		transparent
+	);
+	--ash-badge-style-badge-foreground: color-mix(
+		in srgb,
+		var(--ash-description-foreground) 70%,
+		var(--ash-foreground)
+	);
+	margin-inline-start: var(--ash-spacing-size20);
+	height: 18px;
+	padding-inline: var(--ash-spacing-size80);
+	font-weight: var(--ash-fontWeight-medium);
+}
+
 .ash-sessions-activity-shortcut {
 	display: none;
 	margin-inline-start: auto;

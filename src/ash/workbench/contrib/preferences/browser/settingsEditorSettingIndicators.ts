@@ -2,6 +2,7 @@ import { h } from '../../../../base/browser/dom.js';
 import { IHoverService, type IManagedHover } from '../../../../platform/hover/browser/hoverService.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
+import { getFeatureMaturityInfo } from '../../../common/featureMaturity.js';
 
 export interface SettingsTreeIndicatorsState {
 	readonly isPending: boolean;
@@ -73,15 +74,10 @@ export class SettingsTreeIndicatorsLabel extends Disposable {
 	}
 
 	public updateMetadata(tags: readonly string[] | undefined): void {
-		const experimental = tags?.includes('experimental');
-		const preview = tags?.includes('preview');
-		this.maturityDomNode.hidden = !experimental && !preview;
-		this.maturityDomNode.textContent = experimental
-			? localize({ bundle: 'ash.settings', key: 'status.experimental' }, 'Experimental')
-			: preview ? localize({ bundle: 'ash.settings', key: 'status.preview' }, 'Preview') : '';
-		this.maturityHover.update(experimental
-			? localize({ bundle: 'ash.settings', key: 'status.experimentalDescription' }, 'This feature is experimental and may change or be removed.')
-			: preview ? localize({ bundle: 'ash.settings', key: 'status.previewDescription' }, 'This feature is in preview and may change.') : undefined);
+		const info = getFeatureMaturityInfo(tags, 'settings');
+		this.maturityDomNode.hidden = !info;
+		this.maturityDomNode.textContent = info?.label ?? '';
+		this.maturityHover.update(info?.description);
 	}
 
 	public update(state: SettingsTreeIndicatorsState): void {

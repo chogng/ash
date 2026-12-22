@@ -20,6 +20,8 @@ pub enum FileSystemIsolation {
     /// Windows restricted account, scoped ACLs and bounded writable-path auditing.
     /// This does not establish a host-wide read-only filesystem boundary.
     WindowsAccount,
+    /// Capability-free AppContainer and restricted token for offline services.
+    WindowsAppContainer,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -179,6 +181,8 @@ impl SandboxPolicy {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SandboxCommand {
     program: OsString,
+    #[cfg(windows)]
+    managed_node: bool,
     arguments: Vec<OsString>,
     working_directory: PathBuf,
     network_proxy: Option<ManagedNetworkAccess>,
@@ -199,6 +203,8 @@ impl SandboxCommand {
     ) -> Self {
         Self {
             program: program.into(),
+            #[cfg(windows)]
+            managed_node: false,
             arguments: arguments.into_iter().map(Into::into).collect(),
             working_directory: working_directory.into(),
             network_proxy: None,
@@ -208,6 +214,20 @@ impl SandboxCommand {
 
     pub fn program(&self) -> &OsStr {
         &self.program
+    }
+
+    /// Use the trusted Node bootstrap on Windows. The caller must hold a
+    /// lease on the host-verified interpreter. Plugin entries are untrusted
+    /// and load only after the startup thread has dropped impersonation.
+    #[cfg(windows)]
+    pub fn with_managed_node(mut self) -> Self {
+        self.managed_node = true;
+        self
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn is_managed_node(&self) -> bool {
+        self.managed_node
     }
 
     pub fn arguments(&self) -> &[OsString] {
@@ -239,6 +259,8 @@ impl SandboxCommand {
     pub(crate) fn with_working_directory(&self, working_directory: PathBuf) -> Self {
         Self {
             program: self.program.clone(),
+            #[cfg(windows)]
+            managed_node: self.managed_node,
             arguments: self.arguments.clone(),
             working_directory,
             network_proxy: self.network_proxy,

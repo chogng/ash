@@ -12,9 +12,8 @@ export class ChatCollapsibleMarkdownContentPart extends ChatCollapsibleContentPa
 		readonly summaryClassName?: string;
 		readonly title?: string;
 	}) {
-		super(document, options.className);
+		super(document, options.className, options.expanded);
 		this.visible = options.visible;
-		this.domNode.open = options.expanded;
 		this.summary.className = options.summaryClassName ?? '';
 		this.summary.textContent = options.title ?? '';
 		this.domNode.append(markdown.domNode);
@@ -31,7 +30,6 @@ export class ChatCollapsibleMarkdownContentPart extends ChatCollapsibleContentPa
 
 	/** Reveal the text synchronously before navigation focuses its code block. */
 	expandContent(): void {
-		this.domNode.open = true;
-		this.expansionDidChange(true);
+		this.setExpanded(true);
 	}
 }

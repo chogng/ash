@@ -15,6 +15,7 @@ import type { ChatToolCallBinding } from '../../../../../../../platform/agentHos
 import type { ToolResultPresentation } from '../../../../../../../platform/agentHost/common/agent.js';
 import { IChatSessionNavigationService } from '../../../../../../services/chat/common/chatSessionNavigationService.js';
 import { ChatToolOutputSubPart } from '../../../../browser/widget/chatContentParts/toolInvocationParts/chatToolOutputPart.js';
+import { groupChatTools } from '../../../../browser/widget/chatContentParts/chatToolGroupSummary.js';
 import { ChatListWidget } from '../../../../browser/widget/chatListWidget.js';
 import { chatTranscriptListItems, type IChatListItem } from '../../../../common/model/chatViewModel.js';
 import type { ThreadTranscriptEntry, Turn } from '../../../../../../services/chat/common/chatService.js';
@@ -371,6 +372,254 @@ suite('Tool activity and input/output presentation', () => {
 suite('Rendered tool input/output', () => {
 	const browserTests = useBrowserTests();
 
+	function completedCommand(index: number, program: string, args: string[], directory: string, stdout: string): IChatListItem {
+		const id = String(index);
+		const item = toolItem({ type: 'command', program, arguments: args, workingDirectory: directory });
+		const invocation = item.toolInvocation!;
+		const call = {
+			...invocation.call, itemId: id, toolCallId: id, name: 'shell-command',
+			argumentsJson: JSON.stringify({ program, arguments: args, working_directory: directory }),
+			binding: { ...invocation.call.binding!, sourceChain: [{ type: 'product' as const, component: 'ash-app-server' }] },
+		};
+		const text = JSON.stringify({
+			tool: 'shell-command', result: {
+				stdout, stderr: 'warning\n', stdout_truncated: false, stderr_truncated: false, exit_code: 0,
+			}
+		});
+		const result = { type: 'toolResult' as const, itemId: 'result-' + id, turnId: call.turnId, toolCallId: id, isError: false, text };
+		return { ...item, id, transient: false, toolInvocation: { ...invocation, call, result } };
+	}
+
+	test('grouped commands keep long batches compact and copy the command and output independently', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 420, height: 720 });
+		await page.goto('/chatTranscript.html?sessions&workbench&locale=zh-CN');
+		setNlsMessages('zh-CN', chineseCatalog.bundles);
+		using restore = toDisposable(resetNlsResolver);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setTheme('light'));
+		await page.locator('main').evaluate(main => { main.style.width = '360px'; main.style.height = '680px'; });
+		const directory = '/workspace/' + 'a'.repeat(180);
+		const script = Array.from({ length: 50 }, (_, i) => `echo "line ${i}"`).join('\n');
+		const command = (index: number, program: string, args: string[]) => completedCommand(index, program, args, directory, ' 2 files changed\n');
+		const calls = [command(0, 'git', ['diff', '--cached', '--stat']), command(1, 'sh', ['-c', script])];
+		const render = () => page.evaluate(items => window.ashChatTranscriptIntegration.renderItems(items), groupChatTools(calls));
+		await render();
+		const group = page.locator('.ash-chat-tool-group > details');
+		const rows = group.locator('.ash-chat-tool-rows');
+		const first = rows.locator('.ash-chat-tool-invocation').first();
+		const summary = first.locator(':scope > summary');
+		const copied = () => page.evaluate(() => window.ashChatTranscriptIntegration.state().copied);
+		await expect(group.locator(':scope > summary')).toHaveText('已运行 2 条命令');
+		await expect(group).not.toHaveAttribute('open');
+		// Both levels must render and release synchronously, even if the browser
+		// coalesces every native toggle before the next frame.
+		assert.deepEqual(await group.evaluate(node => {
+			const header = node.querySelector('summary')!;
+			const panel = node.querySelector('.ash-chat-tool-rows')!;
+			header.click();
+			const opened = panel.querySelectorAll('[data-tool-call-id]').length;
+			panel.querySelector('summary')!.click();
+			const outputs = panel.querySelectorAll('.ash-chat-tool-command-line').length;
+			header.click();
+			const released = panel.childElementCount;
+			header.click();
+			const restored = panel.querySelectorAll('.ash-chat-tool-command-line').length;
+			panel.querySelector('summary')!.click();
+			header.click();
+			return [opened, outputs, released, restored, panel.childElementCount];
+		}), [2, 1, 0, 1, 0]);
+		await group.locator(':scope > summary').click();
+		await expect(summary.locator('.ash-chat-tool-target')).toHaveText('git diff --cached --stat');
+		await expect(rows.locator('.ash-chat-tool-command-line')).toHaveCount(0);
+		await summary.press('Enter');
+		const technical = first.locator('.ash-chat-tool-technical');
+		await expect(technical.locator('[data-tool-section="input"]')).toBeHidden();
+		const copy = first.getByRole('button', { name: '复制命令', exact: true });
+		await expect(first.getByText('退出码：0')).toBeVisible();
+		await page.locator('main').screenshot({ path: browserTests.info.outputPath('grouped-commands.png') });
+		const size = await copy.boundingBox();
+		await page.evaluate(() => window.ashChatTranscriptIntegration.holdClipboard());
+		await copy.press('Enter');
+		await expect(copy).toHaveAttribute('aria-busy', 'true');
+		await expect(copy.locator('.ash-icon-copy')).toBeVisible();
+		await page.evaluate(() => window.ashChatTranscriptIntegration.releaseClipboard());
+		await expect.poll(copied).toBe('git diff --cached --stat');
+		await expect(copy.locator('.ash-icon-check')).toBeVisible();
+		assert.deepEqual(await copy.boundingBox(), size);
+		await expect(copy).toBeFocused();
+		await expect(first.getByRole('button', { name: '复制结果' })).toBeHidden();
+		const stdout = first.getByRole('button', { name: '复制标准输出' });
+		await stdout.click();
+		await expect.poll(copied).toBe(' 2 files changed\n');
+		await expect(stdout.locator('.ash-icon-check')).toBeVisible();
+		await first.getByRole('button', { name: '复制标准错误' }).click();
+		await expect.poll(copied).toBe('warning\n');
+		await technical.locator(':scope > summary').click();
+		await technical.locator('[data-tool-section="input"] summary').click();
+		await expect(technical.getByRole('region', { name: '请求' })).toHaveText(calls[0].toolInvocation!.call.argumentsJson);
+		assert.equal((await first.innerText()).split(directory).length - 1, 1);
+		assert.equal(await rows.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+		await summary.click();
+		calls.push(...Array.from({ length: 98 }, (_, i) => command(i + 2, 'git', ['show', 'HEAD~' + i])));
+		await render();
+		await expect(group.locator(':scope > summary')).toHaveText('已运行 100 条命令');
+		const commands = rows.locator('.ash-chat-tool-invocation');
+		// At the top, cover the viewport and keep a Tab target beyond its edge.
+		// An exact row boundary can put one more row outside the visible area.
+		await expect.poll(() => rows.evaluate(panel => {
+			const bottom = panel.getBoundingClientRect().top + panel.clientTop + panel.clientHeight;
+			const mounted = [...panel.querySelectorAll('[data-tool-call-id]')];
+			const offscreen = mounted.filter(row => row.getBoundingClientRect().top >= bottom - 0.5).length;
+			return offscreen >= 1 && offscreen <= 2;
+		})).toBe(true);
+		await expect(rows.locator('.ash-chat-tool-command-line')).toHaveCount(0);
+		await expect(technical.locator('[data-tool-section="input"]')).toHaveCount(0);
+		await summary.press('Enter');
+		await expect(technical.getByRole('region', { name: '请求' })).toBeVisible();
+		await summary.press('Enter');
+		await expect(rows.locator('.ash-chat-tool-command-line')).toHaveCount(0);
+		assert.equal(await rows.evaluate(node => node.scrollHeight > node.clientHeight && node.clientHeight <= innerHeight / 2), true);
+		// Native Tab must cross the edge of the mounted window in both directions.
+		await summary.focus();
+		for (let i = 0; i < 32; i++) await page.keyboard.press('Tab');
+		await expect(rows.locator('[data-tool-call-id="32"] > details > summary')).toBeFocused();
+		for (let i = 0; i < 32; i++) await page.keyboard.press('Shift+Tab');
+		await expect(summary).toBeFocused();
+		const second = rows.locator('[data-tool-call-id="1"] > details');
+		await expect(second.locator('summary .ash-chat-tool-target')).toHaveText(`sh -c 'echo "line 0"…`);
+		await second.locator(':scope > summary').click();
+		const line = second.locator('.ash-chat-tool-command-line pre');
+		assert.equal(await line.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollWidth <= node.clientWidth), true);
+		await second.getByRole('button', { name: '复制命令', exact: true }).click();
+		await expect.poll(copied).toBe(`sh -c '${script}'`);
+		await line.evaluate(node => { node.scrollTop = 96; });
+		await second.locator(':scope > summary').click();
+		await expect(rows.locator('.ash-chat-tool-command-line, [data-tool-section], button')).toHaveCount(0);
+		assert.equal(await second.evaluate(node => getComputedStyle(node, '::details-content').display), 'none');
+		await second.locator(':scope > summary').click();
+		await expect.poll(() => line.evaluate(node => node.scrollTop)).toBe(96);
+
+		// Visit every command, leaving all disclosures open. Rows beyond the viewport
+		// can be retired, but the focused summary stays attached.
+		await summary.focus();
+		await line.evaluate(node => {
+			const range = document.createRange();
+			range.selectNodeContents(node);
+			document.getSelection()!.removeAllRanges();
+			document.getSelection()!.addRange(range);
+		});
+		assert.equal(await page.evaluate(() => document.getSelection()?.toString()), `sh -c '${script}'`);
+		const last = rows.locator('[data-tool-call-id="99"] > details');
+		await rows.evaluate(node => { node.scrollTop = node.scrollHeight; });
+		await expect(last).toBeVisible();
+		await expect(summary).toBeFocused();
+		assert.equal(await page.evaluate(() => document.getSelection()?.toString()), `sh -c '${script}'`);
+		await page.evaluate(() => document.getSelection()?.removeAllRanges());
+		await rows.evaluate(node => { node.scrollTop = 0; });
+		await expect(line).toBeVisible();
+		await expect.poll(() => line.evaluate(node => node.scrollTop)).toBe(96);
+		await group.locator(':scope > summary').focus();
+		await rows.evaluate(async node => {
+			for (let index = 0; index < 100; index++) {
+				const command = node.querySelector<HTMLDetailsElement>(`[data-tool-call-id="${index}"] > details`)!;
+				const header = command.querySelector('summary')!;
+				header.scrollIntoView({ block: 'start' });
+				if (!command.open) header.click();
+				await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+				if (!command.querySelector('.ash-chat-tool-command-line')) throw new Error('Missing command ' + index);
+			}
+		});
+		assert.ok(await commands.count() < 32);
+		await last.getByRole('button', { name: '复制命令', exact: true }).click();
+		await expect.poll(copied).toBe("git show 'HEAD~97'");
+		await last.locator('[data-tool-section="stdout"] summary').click();
+		const header = group.locator(':scope > summary');
+		await header.click();
+		await expect(rows.locator('*')).toHaveCount(0);
+		await expect(header).toBeFocused();
+		await header.press('Enter');
+		await expect(last).toBeInViewport();
+		await expect(last).toHaveAttribute('open');
+		await expect(last.locator('[data-tool-section="stdout"]')).not.toHaveAttribute('open');
+		assert.ok(await commands.count() < 32);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.recreateTranscript());
+		await expect(last).toBeInViewport();
+		await expect(last.locator('[data-tool-section="stdout"]')).not.toHaveAttribute('open');
+		await last.locator('[data-tool-section="stdout"] summary').click();
+		await last.getByRole('button', { name: '复制标准输出' }).click();
+		await expect.poll(copied).toBe(' 2 files changed\n');
+		await rows.evaluate(node => { node.scrollTop = 0; });
+		await expect(technical.getByRole('region', { name: '请求' })).toBeVisible();
+		await expect.poll(() => line.evaluate(node => node.scrollTop)).toBe(96);
+
+		// Screen readers can browse the full open group without scrolling its viewport.
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setTypography({ 'editor.accessibilitySupport': 'on' }));
+		await expect(rows.locator('.ash-chat-tool-invocation[open]')).toHaveCount(100);
+		await header.click();
+		await expect(rows.locator('*')).toHaveCount(0);
+	});
+
+	test('virtual history releases open command groups after focus leaves and restores the output position', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&workbench');
+		const commands = [0, 1].map(index => completedCommand(index, 'git', ['status'], '/workspace', 'modified: example.ts\n'.repeat(50)));
+		await page.evaluate(group => {
+			const ui = window.ashChatTranscriptIntegration;
+			ui.showChatApp(false, true);
+			ui.clearCopiedMessage();
+			for (let i = 0; i < 100; i++) ui.appendChatItem({ ...group, id: 'group-' + i });
+		}, groupChatTools(commands)[0]);
+		const viewport = page.locator('#app-chat .ash-chat-transcript-viewport > .ash-scrollbar-viewport');
+		const group = viewport.locator('[data-item-id="group-99"] .ash-chat-tool-group > details');
+		await group.locator(':scope > summary').press('Enter');
+		const header = group.locator('[data-tool-call-id="1"] > details > summary');
+		await header.press('Enter');
+		const output = group.locator('[data-tool-section="stdout"] pre');
+		await expect(output).toBeVisible();
+		await output.evaluate(node => { node.scrollTop = 96; });
+		await viewport.evaluate(node => { node.scrollTop = 0; });
+		await expect(viewport.locator('[data-item-id="group-0"]')).toBeAttached();
+		await expect(header).toBeFocused();
+		await viewport.locator('.ash-chat-transcript-content').focus();
+		await viewport.evaluate(node => { node.scrollTop = 120; });
+		await expect(group).toHaveCount(0);
+		await viewport.evaluate(node => { node.scrollTop = node.scrollHeight; });
+		await expect(group).toHaveAttribute('open');
+		await expect(output).toBeVisible();
+		await expect.poll(() => output.evaluate(node => node.scrollTop)).toBe(96);
+	});
+
+	test('a single grouped command preserves literal arguments and copies updated output without the directory', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&workbench');
+		const item = toolItem({ type: 'command', program: 'printf', arguments: ['%s', '', "it's $HOME", '&&', 'x'.repeat(500)], workingDirectory: '/workspace' });
+		const invocation = item.toolInvocation!;
+		const render = (text: string) => page.evaluate(items => window.ashChatTranscriptIntegration.renderItems(items), groupChatTools([{
+			...item, toolInvocation: {
+				...invocation, output: [{
+					type: 'toolOutput', entryId: 'out', turnId: 'turn', toolCallId: 'call', stream: 'stdout', text,
+				}]
+			},
+		}]));
+		await page.locator('main').evaluate(main => { main.style.width = '320px'; });
+		await render('first');
+		const row = page.locator('.ash-chat-tool-invocation');
+		await expect(row).toHaveAttribute('open');
+		assert.equal(await row.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+		const copied = () => page.evaluate(() => window.ashChatTranscriptIntegration.state().copied);
+		await row.getByRole('button', { name: 'Copy command', exact: true }).click();
+		await expect.poll(copied).toBe(`printf %s '' 'it'"'"'s $HOME' '&&' ${'x'.repeat(500)}`);
+		const stdout = row.getByRole('button', { name: 'Copy standard output' });
+		await stdout.focus();
+		await render('first\nsecond\n');
+		await expect(stdout).toBeFocused();
+		await stdout.press('Enter');
+		await expect.poll(copied).toBe('first\nsecond\n');
+		await row.locator(':scope > summary').click();
+		await expect(row.locator('.ash-chat-tool-target')).toHaveCSS('text-overflow', 'ellipsis');
+		assert.equal(await row.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+	});
+
 	test('the accessible view reads only the focused terminal tool and follows its output', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html');
@@ -606,6 +855,13 @@ suite('Rendered tool input/output', () => {
 		const failed = { ...completed, toolInvocation: { ...completed.toolInvocation, result: { ...completed.toolInvocation.result, isError: true } } };
 		await render(failed);
 		await expect(outer).toHaveAttribute('open');
+		await reset();
+		// A correction to a deferred command must still surface a failure immediately.
+		await render(groupChatTools([completed])[0]);
+		await expect(outer.locator('.ash-chat-tool-command-line')).toHaveCount(0);
+		await render(groupChatTools([failed])[0]);
+		await expect(outer).toHaveAttribute('open');
+		await expect(outer.getByRole('region', { name: 'Error' })).toHaveText('done');
 		await reset();
 		await page.evaluate(() => window.ashChatTranscriptIntegration.setAutoExpandToolFailures(false));
 		await render(failed);

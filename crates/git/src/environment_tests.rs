@@ -1,5 +1,35 @@
 use crate::GitClient;
+use crate::GitEnvironmentScope;
 use crate::test_support::TestRepository;
+
+#[tokio::test]
+async fn root_only_environment_skips_enclosing_repository_until_local_init() {
+    let outer = TestRepository::init();
+    outer.write("outer.txt", "outside");
+    let dir = outer.path("copy");
+    std::fs::create_dir(&dir).unwrap();
+    let client = GitClient::system();
+    let scope = GitEnvironmentScope::RootOnly;
+    assert!(
+        client
+            .environment_summary(&dir)
+            .await
+            .unwrap()
+            .status
+            .unwrap()
+            .contains("outer.txt")
+    );
+    assert!(matches!(
+        client.environment_summary_in(&dir, scope).await,
+        Err(crate::GitError::NotAWorkingTree { .. })
+    ));
+    std::fs::create_dir(dir.join(".git")).unwrap();
+    assert!(client.environment_summary_in(&dir, scope).await.is_err());
+    outer.git(&["-C", "copy", "init", "--initial-branch=inner"]);
+    let summary = client.environment_summary_in(&dir, scope).await.unwrap();
+    assert_eq!(summary.branch.as_deref(), Some("inner"));
+    assert!(!summary.status.unwrap().contains("outer.txt"));
+}
 
 #[tokio::test]
 async fn plain_directory_environment_skips_processes_without_caching_repository_absence() {

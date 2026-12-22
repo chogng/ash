@@ -1,3 +1,4 @@
+import { bindChatDisclosure, setChatDisclosureExpanded } from './chatDisclosure.js';
 import type { IChatToolInvocation } from '../../../common/chatService/chatService.js';
 import type { IChatListItem } from '../../../common/model/chatViewModel.js';
 import { Button } from '../../../../../../base/browser/ui/button/button.js';
@@ -5,9 +6,9 @@ import type { ToolResultTextPage, ToolResultTextSource } from '../../../../../..
 import { IAgentThreadService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
-import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
+import { h } from '../../../../../../base/browser/dom.js';
 import { Emitter } from '../../../../../../base/common/event.js';
-import { Disposable, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../../nls.js';
 import { isArtifactTool } from './chatToolGroupSummary.js';
 import './media/chatCollapsibleContentPart.css';
@@ -53,6 +54,7 @@ function responseSummary(text: string, invocation: IChatToolInvocation): string 
 
 interface ToolTextSection {
 	readonly details: HTMLDetailsElement;
+	original?: DisposableStore;
 	readonly summary: HTMLElement;
 	readonly content: HTMLElement;
 	readonly text: Text;
@@ -95,13 +97,13 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 			details.append(summary, '\n', content);
 			this.domNode.append(details);
 			this.sections.set(key, { details, summary, content, text });
-			this._register(addDisposableListener(details, 'toggle', () => this.changedHeight.fire()));
+			bindChatDisclosure(this._store, details, () => this.changedHeight.fire());
 		}
 		this._register(toDisposable(() => this.domNode.remove()));
 	}
 
-	public get outputRegions(): readonly HTMLElement[] {
-		return outputSections.map(key => this.sections.get(key)!.content);
+	public getSection(key: 'input' | typeof outputSections[number]): ToolTextSection {
+		return this.sections.get(key)!;
 	}
 
 	/** Reads the same literal output as the disclosures, including the current page of a large result. */
@@ -150,8 +152,10 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 		let changed = false;
 		for (const [key, section] of this.sections) {
 			const value = values[key];
-			if (invocation.groupLabel && section.details.hidden && value.text) section.details.open = true;
-			if (invocation.groupLabel && !invocation.streaming && (key === 'input' || key === 'result')) {
+			// The command line already presents the input. Keep its original request in technical details.
+			const commandInput = key === 'input' && invocation.call.binding?.activity?.type === 'command';
+			if (invocation.groupLabel && !commandInput && section.details.hidden && value.text) setChatDisclosureExpanded(section.details, true);
+			if (invocation.groupLabel && !commandInput && !invocation.streaming && (key === 'input' || key === 'result')) {
 				const input = key === 'input';
 				const text = !input && this.pager.value ? '' : value.text;
 				if ((input ? this.requestText : this.responseText) !== text) {
@@ -162,11 +166,12 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 					const previous = section.content.closest<HTMLDetailsElement>('details.ash-chat-tool-raw');
 					if (previous) previous.replaceWith(section.content);
 					section.details.querySelector('.ash-chat-tool-fields, .ash-chat-tool-result')?.remove();
+					section.original?.clear();
 					if (readable) {
-						const raw = h(document, 'details', { className: 'ash-chat-tool-raw' },
-							h(document, 'summary', {}, localize('chat.tool.raw', 'View original')));
-						raw.open = previous?.open ?? false;
-						raw.ontoggle = () => this.changedHeight.fire();
+						const summary = h(document, 'summary', {}, localize('chat.tool.raw', 'View original'));
+						const raw = h(document, 'details', { className: 'ash-chat-tool-raw' }, summary);
+						section.original ??= this._register(new DisposableStore());
+						bindChatDisclosure(section.original, raw, () => this.changedHeight.fire(), previous?.open);
 						section.details.append(typeof readable === 'string' ? h(document, 'pre', { className: 'ash-chat-tool-result' }, readable) : readable, raw);
 						raw.append(section.content);
 					}

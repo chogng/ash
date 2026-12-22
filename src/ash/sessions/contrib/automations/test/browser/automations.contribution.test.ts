@@ -2,6 +2,7 @@ import '../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js
 import { IProjectsViewService } from '../../../projects/browser/projectsViewService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IMenuService, isMenuItem, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { URI } from '../../../../../base/common/uri.js';
 import { codeConversationWorkspaceKey } from '../../../../common/codeConversationDefaults.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
@@ -586,7 +587,7 @@ test('Only a successful run at the current one-time deadline completes the task'
 	} finally { value.resources.dispose(); }
 });
 
-test('Scheduled shows both modes together and opens each result in its owning mode', async () => {
+test('Scheduled scopes tasks, history and retained details to the current mode', async () => {
 	const value = fixture();
 	try {
 		const host = value.host(LOCAL_AGENT_HOST_PROVIDER_ID);
@@ -630,22 +631,24 @@ test('Scheduled shows both modes together and opens each result in its owning mo
 			button.click();
 		};
 		const counts = () => ['[data-automation-id]', '[data-run-id]'].map(selector => widget.element.querySelectorAll(selector).length);
-		assert.deepEqual(counts(), [2, 0]);
+		assert.deepEqual(counts(), [1, 0]);
 		assert.equal(widget.element.querySelectorAll('.ash-automation-directory, .ash-automation-plan-status, .ash-automation-card .ash-automation-prompt').length, 0);
-		assert.equal(widget.element.querySelectorAll('.ash-automation-metadata > .ash-automation-schedule + .ash-automation-model').length, 2);
+		assert.equal(widget.element.querySelectorAll('.ash-automation-metadata > .ash-automation-schedule + .ash-automation-model').length, 1);
 		const openRun = (sessionId: string) => {
 			const run = value.facade.runs.get().find(item => item.sessionId === sessionId)!;
 			widget.showDestination(scheduledTaskState(run.automationId));
-			assert.deepEqual(counts(), [2, 1]);
+			assert.deepEqual(counts(), [1, 1]);
 			widget.element.querySelector<HTMLButtonElement>('[data-run-id]')!.click();
 		};
+		contexts.setContext('sessions.agentWindowMode', 'chat');
 		openRun(chatPlan.id);
 		click('Open chat');
-		contexts.setContext('sessions.agentWindowMode', 'chat');
+		contexts.setContext('sessions.agentWindowMode', 'code');
+		assert.equal(widget.breadcrumbs.get(), undefined);
 		openRun(plan.id);
 		click('Open session');
 		assert.deepEqual(opened, ['chat/chat-plan', [LOCAL_AGENT_HOST_PROVIDER_ID, plan.id, 'thread'].join('/')]);
-		assert.deepEqual(counts(), [2, 0]);
+		assert.deepEqual(counts(), [1, 0]);
 	} finally { value.resources.dispose(); }
 });
 
@@ -722,7 +725,20 @@ test('Recents tracks each enabled plan by provider before any run and preserves 
 		await value.facade.refresh();
 
 		const entries = () => list.recentItems.get();
-		const task = value.facade.automations.get().find(plan => plan.name === 'two')!;
+		assert.deepEqual(entries(), []);
+		const local = value.host(LOCAL_AGENT_HOST_PROVIDER_ID);
+		await local.store.refresh();
+		const initial = local.store.automations.get()[0]!;
+		await value.facade.createAutomation({
+			...initial, name: 'Digest',
+			target: { ...initial.target, session: { type: 'newChat' }, directory: '' },
+		});
+		assert.deepEqual(entries().map(row => row.title), ['Digest']);
+		entries()[0]!.open();
+		assert.equal(contexts.getValue('sessions.scheduledTaskSelected'), true);
+		contexts.setContext('sessions.agentWindowMode', 'code');
+		assert.equal(contexts.getValue('sessions.scheduledTaskSelected'), false);
+		const task = await value.facade.createAutomation({ ...second.store.automations.get()[0]!, name: 'two' });
 		const entry = entries().find(row => row.title === 'two')!;
 		assert.equal(new Set(entries().map(row => row.id)).size, 2);
 		entry.open();
@@ -2440,7 +2456,8 @@ suite('automations browser component', () => {
 		const { page } = browserTests;
 		await page.goto('/automations.html?chat=1');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		const workspace = codeConversationWorkspaceKey({ type: 'local', root: '/project' })!;
+		const root = URI.file('/project').fsPath;
+		const workspace = codeConversationWorkspaceKey({ type: 'local', root })!;
 		const entries = ['Backend', 'Last', 'Profile', 'Project'].map(model => ({
 			model: { provider: 'fixture', model }, displayName: model, longContext: null,
 		}));
@@ -2457,31 +2474,45 @@ suite('automations browser component', () => {
 		await open();
 		const dialog = page.getByRole('dialog', { name: 'New task' });
 		const trigger = dialog.locator('.ash-chat-input-model-action');
-		const directory = dialog.getByLabel('Directory');
+		await expect(dialog.getByLabel('Directory')).toHaveCount(0);
+		await expect(dialog.getByRole('combobox', { name: 'Session', exact: true })).toHaveCount(0);
+		const project = dialog.getByRole('combobox', { name: 'Project' });
+		const selectProject = async (label: string) => {
+			await project.click();
+			await page.locator('.ash-select-box-list').getByText(label, { exact: true }).click();
+		};
+		await expect(project).toHaveText('No project');
 		await expect(trigger).toHaveText('Profile');
-		await directory.fill('/project');
+		await selectProject('Briefings');
 		await expect(trigger).toHaveText('Project');
 		await trigger.click();
 		await page.getByRole('menuitemradio', { name: 'Backend' }).click();
-		await directory.fill('/other');
+		await selectProject('No project');
 		await expect(trigger).toHaveText('Backend');
 		await page.evaluate(() => window.ashAutomations.setLocalModels(undefined));
 		await expect(dialog.getByRole('status', { name: 'Save status' })).toHaveText('Could not load Model.');
 		await expect(trigger).toBeDisabled();
 		await page.evaluate(items => window.ashAutomations.setLocalModels(items), entries);
 		await expect(trigger).toBeEnabled();
-		await directory.fill('/project');
+		await selectProject('Briefings');
 		await expect(trigger).toHaveText('Backend');
 		await dialog.getByLabel('Title', { exact: true }).fill('Review');
 		await dialog.getByLabel('Instructions').fill('Review changes');
 		await dialog.getByRole('button', { name: 'Create' }).click();
 		await expect(dialog).toHaveCount(0);
-		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1)?.model)).toEqual(entries[0]!.model);
+		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1))).toMatchObject({
+			model: entries[0]!.model, projectId: 'brief', directory: root, session: { type: 'new' },
+		});
 		await page.evaluate(() => window.ashAutomations.setCodeDefaults({ workspaces: {} }));
 		await open();
 		await expect(trigger).toHaveText('Last');
-		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await dialog.getByLabel('Title', { exact: true }).fill('Independent task');
+		await dialog.getByLabel('Instructions').fill('Summarize');
+		await dialog.getByRole('button', { name: 'Create' }).click();
 		await expect(dialog).toHaveCount(0);
+		const independent = await page.evaluate(() => window.ashAutomations.saved.at(-1));
+		expect(independent).toMatchObject({ directory: '', session: { type: 'new' } });
+		expect(independent?.projectId).toBeUndefined();
 		await page.evaluate(() => window.ashAutomations.rememberCodeModel(null));
 		await open();
 		await expect(trigger).toHaveText('Backend');

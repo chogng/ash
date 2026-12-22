@@ -21,7 +21,7 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { INativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IDocumentConnection } from '../../docs/browser/documentConnection.js';
+import { IDocumentControlService } from '../../documentControl/browser/documentControlService.js';
 
 /** Ash Chat's conversation policy for the Session pane, reply editor and projects. */
 export class AshChatModel extends ChatWidgetModel {
@@ -59,7 +59,7 @@ export class AshChatModel extends ChatWidgetModel {
 	) {
 		super(chat, { selection }, management, prompts, models, execution, configuration, artifactStorage, commands, presentation === 'compact' ? contexts : undefined, services);
 		if (services) {
-			this.prepareLocalChat = (sessionId, threadId) => services.getOptional(IDocumentConnection)?.prepareChat(sessionId, threadId);
+			this.prepareLocalChat = (sessionId, threadId) => services.getOptional(IDocumentControlService)?.prepareChat(sessionId, threadId);
 		}
 		this._register(artifactStorage.onDidChangeValue(event => {
 			const thread = this.thread;

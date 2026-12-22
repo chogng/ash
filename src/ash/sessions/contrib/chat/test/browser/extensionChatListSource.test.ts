@@ -37,6 +37,7 @@ function fixture(services: InstantiationService) {
 	services.registerInstance(IChatViewFactory, {
 		onDidUnregisterSource: Event.None,
 		registerSource(id, view) {
+			if (typeof view === 'function') assert.fail();
 			views.set(id, view);
 			return toDisposable(() => views.delete(id));
 		},

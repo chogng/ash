@@ -5,18 +5,19 @@ import { DisposableStore, MutableDisposable } from '../../../../base/common/life
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 
-export function bindSidebarShortcut(target: HTMLElement, hint: HTMLElement, command: string, keybindings: IKeybindingService, context?: IContextKeyService, onDidChange?: Event<unknown>): DisposableStore {
+export function bindSidebarShortcut(target: HTMLElement, hint: HTMLElement, command: string, keybindings: IKeybindingService, context?: IContextKeyService, onDidChange?: Event<unknown>, getDescription?: () => string | undefined): DisposableStore {
 	const store = new DisposableStore();
 	const shortcut = store.add(new MutableDisposable<KeybindingLabel>());
 	const update = () => {
 		const binding = keybindings.lookupKeybinding(command, context);
+		// Keep the shortcut available alongside the row description even when the keycaps are hidden.
+		const description = [getDescription?.(), binding && getKeybindingLabel(binding, KeybindingLabelStyle.Aria)].filter(Boolean).join(' ');
+		if (description) target.setAttribute('aria-description', description);
+		else target.removeAttribute('aria-description');
 		if (!binding) {
-			target.removeAttribute('aria-description');
 			shortcut.clear();
 			return;
 		}
-		// Keep the shortcut available to assistive technology even when the keycaps are hidden.
-		target.setAttribute('aria-description', getKeybindingLabel(binding, KeybindingLabelStyle.Aria));
 		if (shortcut.value) shortcut.value.keybinding = binding;
 		else shortcut.value = new KeybindingLabel(hint, { keybinding: binding, presentation: 'keycap', useArrowSymbols: true });
 	};

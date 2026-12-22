@@ -48,6 +48,7 @@ import { ChatConfiguration, ChatEditorConfiguration, ChatInputConfiguration, MOD
 import { ChatToolsSettingsModel } from '../../../../workbench/contrib/chat/browser/chatToolsSettingsModel.js';
 import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { PROMPT_TIMELINE_DISPLAY_SETTING } from '../../../../workbench/contrib/chat/common/promptTimeline.js';
+import { createProfileSettings } from './profileSettings.js';
 import './media/sessionsPreferences.css';
 import '../../../../workbench/services/extensions/browser/resourceEditorAccessibility.js';
 import '../../../../workbench/browser/media/settingsCard.css';
@@ -114,6 +115,8 @@ import { ServiceCollection } from '../../../../platform/instantiation/common/ser
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import '../../symphony/browser/symphonySettingsModel.js';
 import './agentToolsSettingsModel.js';
+import { DocumentControlSettings } from './documentControlSettings.js';
+import { IDocumentControlService } from '../../documentControl/browser/documentControlService.js';
 import { keyboardShortcutsCategory, keyboardShortcutsSettingsTitle } from './keyboardShortcutsSettingsModel.js';
 import { archivedChatsSettingsTitle } from './archivedChatsSettingsModel.js';
 import { chatDebugSettingsId, chatDebugTitle } from '../../../../workbench/contrib/chat/common/chatDebug.js';
@@ -350,6 +353,7 @@ export class SessionsPreferences extends Disposable {
 					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In Desktop app, Startup window chooses the window that opens when Ash starts. Choose Manage next to Storage to set the folder for project file copies.') : '')
 						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Models lists models from all connected providers. Use Settings search to find a model.', modelsTitle(), apiKeysTitle.value, subscriptionsTitle()) + '\n\n'
+						+ localize('sessions.profile.avatarMenuHelp', 'In Profile, press Enter on Change avatar to upload a photo, choose an avatar or restore the default.') + ' '
 						+ localize('sessions.settings.theme.help', 'In Appearance, Theme switches between System, Light, and Dark.') + ' '
 						+ chatContentWidthHelp() + ' '
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
@@ -1222,6 +1226,10 @@ const sessionForm = {
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,
 } as const;
 registerSettingsSection({
+	...sessionForm, id: 'profile.details', categoryId: 'profile', order: -1,
+	createModel: createProfileSettings,
+});
+registerSettingsSection({
 	...sessionForm, id: 'general.subpages', categoryId: 'general',
 	createModel: (instantiation, { container }) => {
 		const resources = new DisposableStore();
@@ -1579,6 +1587,14 @@ registerSettingsSection({
 	isAvailable: services => services.getOptional(IRemoteAgentHostService)?.isAvailable === true,
 	createModel: (instantiation, { openFormDialog }) => instantiation.createInstance(ConnectionsSettings, openFormDialog),
 });
+
+if (isNative && isWindows) {
+	registerSettingsSection({
+		...sessionForm, id: 'computer-use.documents', categoryId: 'computer-use',
+		isAvailable: services => !!services.getOptional(IDocumentControlService),
+		createModel: instantiation => instantiation.createInstance(DocumentControlSettings),
+	});
+}
 
 if (isNative) {
 	const manage = () => localize({ bundle: 'ash', key: 'sessions.browser.manage' }, 'Manage');

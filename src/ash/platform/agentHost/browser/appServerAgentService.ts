@@ -1,6 +1,7 @@
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { TaskQueue } from '../../../base/common/async.js';
 import { URI } from '../../../base/common/uri.js';
+import { isPreferredNameContext } from '../../chat/common/chatSettings.js';
 import { createSshRemoteAuthority, createSshRemoteWorkspaceUri, withRemoteWorkspacePath } from '../../remote/common/remote.js';
 import type { SessionCreateParams as SessionCreateParamsDto } from '../../../../../.build/protocol/typescript/index.js';
 import type { IAgentHostResourceService } from '../common/agentHostResourceService.js';
@@ -672,7 +673,7 @@ function queuedMessage(value: QueuedMessageDto): QueuedMessage {
 		sessionId: value.request.sessionId, threadId: value.request.threadId, commandId: value.request.commandId,
 		revision: value.revision, status: value.status, execution: value.request.taskCommand ?? 'agent',
 		text: value.request.input.flatMap(item => item.type === 'text' ? [item.text] : []).join(''),
-		contextCount: value.request.input.filter(item => item.type !== 'text').length,
+		contextCount: value.request.input.filter(item => item.type !== 'text' && !(item.type === 'context' && isPreferredNameContext(item))).length,
 		turnId: value.turnId ?? undefined, error: value.error ?? undefined,
 	};
 }

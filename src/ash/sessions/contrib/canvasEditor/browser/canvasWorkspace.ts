@@ -5,6 +5,7 @@ import { canvasVersions } from './canvasVersions.js';
 import { ArtifactVersionController } from '../../artifact/browser/artifactVersionController.js';
 import './canvasWorkspace.css';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
+import type { Icon } from '../../../../base/common/icon.js';
 import { Action } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Event } from '../../../../base/common/event.js';
@@ -60,6 +61,7 @@ const ArtifactWorkspaceHasManagedDocument = new RawContextKey<boolean>('sessions
 interface ArtifactWorkspaceAction<T> {
 	readonly id: string;
 	readonly title: ILocalizedString;
+	readonly icon?: Icon;
 	readonly precondition?: ContextKeyExpression;
 	readonly when?: ContextKeyExpression;
 	run(workspace: T): unknown;
@@ -138,6 +140,7 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 					super({
 						id: `${idPrefix}.${action.id}`,
 						title: action.title,
+						icon: action.icon,
 						precondition,
 						menu: { id: Menus.ArtifactToolbar, when: visible, group, order },
 					});
@@ -165,16 +168,11 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		this.editorHost = this._register(scopedInstantiation.createInstance(CanvasEditorHost, this.mode));
 		this.editorHost.create(this.contentDomNode, document);
 		ArtifactKindContext.bindTo(scope).set(this.artifactKind);
-		const exportAction = (id: string, title: ILocalizedString, run: () => Promise<void>) => {
-			const action = this._register(new Action(id, title.value, '', true, run));
-			this._register(onDidChangeLanguage(() => { action.label = title.value; }));
-			return action;
-		};
-		const exportSvg = exportAction('sessions.artifacts.canvas.exportSvg', localize2('sessions.design.export', 'Export SVG'), () => this.document.exportDocument());
+		const exportSvg = this.exportAction('sessions.artifacts.canvas.exportSvg', localize2('sessions.design.export', 'Export SVG'), () => this.document.exportDocument());
 		const offerCopy = getCanvasDocumentOptions(this.mode)?.standaloneFileAction === 'saveCopy';
 		CanvasWorkspaceOffersOpen.bindTo(scope).set(!offerCopy);
 		this.exportActions = offerCopy || this.document.artifactKind !== undefined
-			? [exportAction('sessions.artifacts.canvas.exportCopy', this.document.copyTitle, () => this.document.saveCopy()), exportSvg]
+			? [this.exportAction('sessions.artifacts.canvas.exportCopy', this.document.copyTitle, () => this.document.saveCopy()), exportSvg]
 			: [exportSvg];
 		ArtifactWorkspaceHasManagedDocument.bindTo(scope).set(this.document.artifactKind !== undefined);
 		this.editor.setWorkspaceToolbarContext(this);
@@ -194,6 +192,12 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 			this._register(this.editor.onDidChangeView(updateContext));
 		}
 		updateContext();
+	}
+
+	protected exportAction(id: string, title: ILocalizedString, run: () => Promise<void>): Action {
+		const action = this._register(new Action(id, title.value, '', true, run));
+		this._register(onDidChangeLanguage(() => { action.label = title.value; }));
+		return action;
 	}
 
 	protected createPageNavigation(): HTMLElement {
@@ -221,11 +225,12 @@ export class CanvasWorkspace extends Disposable implements IArtifactWorkspace {
 		this.domNode.classList.toggle('narrow', dimension.width < 600);
 		this.editorHost.layout(dimension);
 	}
+	protected revealInitialShape(id: string): void { this.editor.revealShape(id); }
 	public revealInitialContent(): void {
 		const { clientWidth, clientHeight } = this.contentDomNode;
 		if (this.initialFrame && clientWidth > 0 && clientHeight > 0) {
 			this.editorHost.layout({ width: clientWidth, height: clientHeight });
-			this.editor.revealShape(this.initialFrame);
+			this.revealInitialShape(this.initialFrame);
 			this.initialFrame = undefined;
 			const animatedShape = flattenCanvasShapes(this.document.model.value.shapes).find(shape => shape.motion);
 			if (animatedShape) { this.editor.selectShape(animatedShape.id); }

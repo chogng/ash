@@ -1723,6 +1723,34 @@
       "rendering": "symbolic"
     },
     {
+      "id": "align-automatic",
+      "files": {
+        "20": "20/align-automatic.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "align-bottom",
+      "files": {
+        "20": "20/align-bottom.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "align-middle",
+      "files": {
+        "20": "20/align-middle.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "align-top",
+      "files": {
+        "20": "20/align-top.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "appearance",
       "files": {
         "20": "20/appearance.svg"
@@ -1733,6 +1761,69 @@
       "id": "artifacts-filled",
       "files": {
         "20": "20/artifacts-filled.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "border-bottom",
+      "files": {
+        "20": "20/border-bottom.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "border-clear",
+      "files": {
+        "20": "20/border-clear.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "border-horizontal",
+      "files": {
+        "20": "20/border-horizontal.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "border-inner",
+      "files": {
+        "20": "20/border-inner.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "border-left",
+      "files": {
+        "20": "20/border-left.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "border-outer",
+      "files": {
+        "20": "20/border-outer.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "border-right",
+      "files": {
+        "20": "20/border-right.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "border-top",
+      "files": {
+        "20": "20/border-top.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "border-vertical",
+      "files": {
+        "20": "20/border-vertical.svg"
       },
       "rendering": "symbolic"
     },
@@ -1772,6 +1863,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "chart-column",
+      "files": {
+        "20": "20/chart-column.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "chat-session",
       "files": {
         "20": "20/chat-session.svg"
@@ -1800,9 +1898,30 @@
       "rendering": "symbolic"
     },
     {
+      "id": "color-scale",
+      "files": {
+        "20": "20/color-scale.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "comment-session",
       "files": {
         "20": "20/comment-session.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "conditional-format",
+      "files": {
+        "20": "20/conditional-format.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "currency-dollar",
+      "files": {
+        "20": "20/currency-dollar.svg"
       },
       "rendering": "symbolic"
     },
@@ -1821,9 +1940,30 @@
       "rendering": "symbolic"
     },
     {
+      "id": "data-bar",
+      "files": {
+        "20": "20/data-bar.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "database",
       "files": {
         "20": "20/database.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "decimal-decrease",
+      "files": {
+        "20": "20/decimal-decrease.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "decimal-increase",
+      "files": {
+        "20": "20/decimal-increase.svg"
       },
       "rendering": "symbolic"
     },
@@ -1891,6 +2031,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "fill-color",
+      "files": {
+        "20": "20/fill-color.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "folder-opened",
       "files": {
         "20": "20/folder-opened.svg"
@@ -1901,6 +2048,13 @@
       "id": "font",
       "files": {
         "20": "20/font.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "font-size",
+      "files": {
+        "20": "20/font-size.svg"
       },
       "rendering": "symbolic"
     },
@@ -1929,6 +2083,13 @@
       "id": "heading-3",
       "files": {
         "20": "20/heading-3.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "highlight-cells",
+      "files": {
+        "20": "20/highlight-cells.svg"
       },
       "rendering": "symbolic"
     },
@@ -2066,6 +2227,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "merge-cells",
+      "files": {
+        "20": "20/merge-cells.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "minimize",
       "files": {
         "20": "20/minimize.svg"
@@ -2094,9 +2262,23 @@
       "rendering": "symbolic"
     },
     {
+      "id": "number-format",
+      "files": {
+        "20": "20/number-format.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "pass-filled",
       "files": {
         "20": "20/pass-filled.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "percent",
+      "files": {
+        "20": "20/percent.svg"
       },
       "rendering": "symbolic"
     },
@@ -2136,9 +2318,23 @@
       "rendering": "symbolic"
     },
     {
+      "id": "scientific",
+      "files": {
+        "20": "20/scientific.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "sheet",
       "files": {
         "20": "20/sheet.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "shuffle",
+      "files": {
+        "20": "20/shuffle.svg"
       },
       "rendering": "symbolic"
     },
@@ -2192,6 +2388,20 @@
       "rendering": "symbolic"
     },
     {
+      "id": "text-color",
+      "files": {
+        "20": "20/text-color.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "text-wrap",
+      "files": {
+        "20": "20/text-wrap.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "translate",
       "files": {
         "20": "20/translate.svg"
@@ -2202,6 +2412,13 @@
       "id": "underline",
       "files": {
         "20": "20/underline.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "unmerge-cells",
+      "files": {
+        "20": "20/unmerge-cells.svg"
       },
       "rendering": "symbolic"
     },

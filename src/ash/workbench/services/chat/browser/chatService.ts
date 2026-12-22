@@ -1,6 +1,6 @@
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { configuredChatToolScope } from '../common/chatToolScope.js';
-import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
+import { ChatAIDisabledSettingId, ChatPreferredNameSettingId, preferredNameInput } from '../../../../platform/chat/common/chatSettings.js';
 import type { AskInlineOptions, ChatContextUsage, IChatRequestSubmittedEvent, RewriteChatRequestOptions, StartReviewOptions } from '../common/chatService.js';
 import { getAcceptedChatRequest, isTaskSlashCommand } from '../common/chatService.js';
 import type { AgentInteractionOffer, AgentInput, CommandInterpretation, ThreadRead, ThreadSnapshotHistory } from '../../../../platform/agentHost/common/agent.js';
@@ -205,6 +205,7 @@ export class ChatService extends Disposable implements IChatService {
 			const firstText = input.findIndex(item => item.type === 'text');
 			input.splice(firstText, 1, ...messageInput(options.text, options.contexts));
 		}
+		applyPreferredName(input, this.configuration);
 		applyToolScope(input, configuredChatToolScope(this.configuration));
 		const commandInterpretation = options.text === undefined ? 'accepted'
 			: isTaskSlashCommand(options.text) ? 'product' : options.commandInterpretation;
@@ -454,13 +455,15 @@ export class ChatService extends Disposable implements IChatService {
 		this.assertAIEnabled();
 		this.requireSubmissionOwner(options);
 		const epoch = this.connectionEpoch;
+		const input = messageInput(options.text, options.contexts);
+		applyPreferredName(input, this.configuration);
 		await this.turnApi.steer({
 			commandId: options.commandId ?? commandId('steer'),
 			sessionId: options.sessionId,
 			threadId: options.threadId,
 			turnId: options.turnId,
 			expectedSequence: options.expectedSequence,
-			input: messageInput(options.text, options.contexts),
+			input,
 		}, options.signal);
 		if (!this.isDisposed && epoch === this.connectionEpoch) this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: false, requestSequence: options.expectedSequence });
 	}
@@ -553,8 +556,14 @@ function toContextInput(context: ResolvedChatContext): AgentInput {
 
 function turnInput(options: Pick<StartTurnOptions, 'skills' | 'text' | 'contexts' | 'toolScope'>, configuration: IConfigurationService): AgentInput[] {
 	const input = messageInput(options.text, options.contexts);
+	applyPreferredName(input, configuration);
 	applyToolScope(input, configuredChatToolScope(configuration, options.toolScope));
 	return [...(options.skills ?? []).map(skill => ({ type: 'skill' as const, skill })), ...input];
+}
+
+function applyPreferredName(input: AgentInput[], configuration: IConfigurationService): void {
+	const name = configuration.getValue<string | undefined>(ChatPreferredNameSettingId)?.trim();
+	if (name && input.length) input.unshift(preferredNameInput(name));
 }
 
 function applyToolScope(input: AgentInput[], scope: StartTurnOptions['toolScope']): void {

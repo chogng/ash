@@ -1,3 +1,5 @@
+import { IDocumentControlService, type DocumentControlService } from '../../contrib/documentControl/browser/documentControlService.js';
+import { isWindows } from '../../../base/common/platform.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { lightColorTheme } from '../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../platform/theme/test/common/testThemeService.js';
@@ -421,6 +423,18 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerSingleton(IHoverService, () => new HoverService(configuration, windowContextView, services.get(ContextMenus)));
 	services.registerInstance(AccessibleView, accessibleView);
 	services.registerInstance(IAppServerSkillApi, { onDidChangeSkills: Event.None, readTextResource: async () => { throw new Error('No Skill body in this test fixture'); }, list: async () => ({ generation: 0, skills: [] }), read: async () => ({ revision: 0, catalog: { generation: 0, skills: [] }, diagnostics: [] }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { } });
+	const documentAccess = new Set<string>();
+	services.registerInstance(IDocumentControlService, {
+		onDidChange: Event.None,
+		listApplications: async () => ['Writer', 'Sheet'].map(name => ({
+			name, id: name + '.Application', enabled: documentAccess.has(name), busy: false, revokeFailed: false,
+			setEnabled: async (enabled: boolean, current: () => boolean) => {
+				assert.ok(current());
+				if (enabled) documentAccess.add(name);
+				else documentAccess.delete(name);
+			},
+		})),
+	} as unknown as DocumentControlService);
 	services.registerInstance(IExtensionManagementService, { onDidChangeInstalled: Event.None, listInstalled: async () => [], listEditorExtensions: async () => ({ extensions: [] }) } as unknown as IExtensionManagementService);
 	// Search renders Customize as well as Models; its required services belong to this dialog fixture.
 	const unsupportedExtensionAction = async (): Promise<never> => { throw new Error('Extension mutation is outside this Preferences test'); };
@@ -1947,6 +1961,26 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton('computer-use').textContent, '电脑操控');
 		assert.equal(categoryButton('computer-use').getAttribute('aria-current'), 'page');
 		assert.equal(categoryButton('screenshot'), null);
+		if (isWindows) {
+			const application = (name: string) => settingsPage()!.querySelector<HTMLInputElement>(`[data-settings-item-id="computer-use.documents.${name}.Application"] [role="switch"]`)!;
+			await new Promise<void>(resolve => setImmediate(resolve));
+			assert.equal(application('Writer').checked, false);
+			assert.equal(application('Writer').getAttribute('aria-label'), 'Writer 的文档访问权限');
+			application('Writer').click();
+			await new Promise<void>(resolve => setImmediate(resolve));
+			assert.equal(application('Writer').checked, true);
+			assert.equal(application('Sheet').checked, false);
+			await preferences.open({ query: '@id:computer-use.documents.Writer.Application' });
+			assert.equal(application('Writer').checked, true);
+			assert.equal(application('Sheet'), null);
+			await preferences.open({ section: 'design' });
+			await preferences.open({ section: 'computer-use' });
+			await new Promise<void>(resolve => setImmediate(resolve));
+			assert.equal(application('Writer').checked, true);
+			application('Writer').click();
+			await new Promise<void>(resolve => setImmediate(resolve));
+			assert.equal(documentAccess.size, 0);
+		}
 		const openSnapshot = [...settingsPage()!.querySelectorAll('button')].find(button => button.textContent === '打开快照设置');
 		assert.ok(openSnapshot);
 		openSnapshot.click();

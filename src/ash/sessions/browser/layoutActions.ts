@@ -17,12 +17,10 @@ import { IAgentWorkbenchLayoutService } from './workbench.js';
 import { IEditorPartsService } from '../../workbench/browser/parts/editor/editorParts.js';
 import type { EditorParts } from './parts/editorParts.js';
 import { Menus } from './menus.js';
-import { ChatConversationPageContext, ConversationCoveredContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext } from '../common/contextkeys.js';
+import { ConversationCoveredContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext, SessionsSidePaneAvailable } from '../common/contextkeys.js';
 
 const codeTools = SessionsCodeEditorContext.isEqualTo(true);
-const sidePanePage = ContextKeyExpr.or(ChatConversationPageContext.isEqualTo(true), codeTools);
-const editorPageWithConversation = SessionsEditorPageHasConversationContext.isEqualTo(true);
-const conversationTogglePage = ContextKeyExpr.or(editorPageWithConversation, sidePanePage);
+const conversationToggle = ContextKeyExpr.and(SessionsSidePaneAvailable, EditorAreaVisibleContext.isEqualTo(true));
 
 registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
 	constructor() {
@@ -67,7 +65,11 @@ registerAction2(class ToggleSessionPartAction extends Action2 {
 				tooltip: restoreSplitView,
 				icon: Lxicon.minimize,
 			},
-			menu: { id: Menus.EditorPartLayout, when: editorPageWithConversation, group: 'navigation', order: 1 },
+			menu: {
+				id: Menus.TitleBarSidePane,
+				when: ContextKeyExpr.and(conversationToggle, SessionsEditorPageHasConversationContext.isEqualTo(true)),
+				group: 'navigation', order: 1,
+			},
 		});
 	}
 
@@ -75,7 +77,7 @@ registerAction2(class ToggleSessionPartAction extends Action2 {
 		const contextKeys = accessor.get(IContextKeyService);
 		if (!contextKeys.getValue(IsSessionsWindowContext.key)) return;
 		const layout = accessor.get(IAgentWorkbenchLayoutService);
-		if (!layout.isPartVisible('editor') || !contextKeys.contextMatchesRules(conversationTogglePage)) return;
+		if (!layout.isPartVisible('editor') || !contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
 		return accessor.get(IAgentWindowService).setConversationVisible(!layout.isPartAvailable('sessions'), { preserveFocus: true });
 	}
 });
@@ -90,7 +92,7 @@ MenusRegistry.appendMenuItem(Menus.TitleBarSidePane, {
 			icon: Lxicon.minimize,
 		},
 	},
-	when: ContextKeyExpr.and(sidePanePage, EditorAreaVisibleContext.isEqualTo(true)),
+	when: ContextKeyExpr.and(conversationToggle, SessionsEditorPageHasConversationContext.isEqualTo(false)),
 	group: 'navigation',
 	order: 1,
 });
@@ -101,19 +103,16 @@ registerAction2(class CloseEditorPartAction extends Action2 {
 			title: localize2('sessions.layout.closeEditor', 'Close editor'),
 			tooltip: localize2('sessions.layout.closeEditorTooltip', 'Close'),
 			icon: Lxicon.layoutSidebarRightOff,
-			menu: { id: Menus.EditorPartLayout, group: 'navigation', order: 2 },
 		});
 	}
 
 	override run(accessor: ServicesAccessor): void {
-		if (!accessor.get(IContextKeyService).getValue(IsSessionsWindowContext.key)) return;
+		const contextKeys = accessor.get(IContextKeyService);
+		if (!contextKeys.getValue(IsSessionsWindowContext.key) || !contextKeys.getValue(SessionsEditorPageHasConversationContext.key)) return;
 		const layout = accessor.get(IAgentWorkbenchLayoutService);
 		const editor = accessor.get(IEditorPartsService) as EditorParts;
 		if (!editor.area.hasProductPage || !layout.isPartVisible('editor')) return;
-		layout.updateParts(() => {
-			layout.setPartAvailable('sessions', true);
-			layout.hidePart('editor');
-		});
+		layout.hidePart('editor');
 		layout.focus();
 	}
 });

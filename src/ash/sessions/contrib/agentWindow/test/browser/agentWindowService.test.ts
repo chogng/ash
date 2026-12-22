@@ -119,7 +119,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 	});
 
-	test('the shared side panel command is scoped to conversation pages', async () => {
+	test('the shared side panel command is scoped to pages that support a conversation and editor', async () => {
 		using fixture = new EntryFixture();
 		const commands = fixture.commands;
 		const id = TOGGLE_SIDE_PANEL_COMMAND_ID;
@@ -131,6 +131,19 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.visible.get('editor'), true);
 		await commands.executeCommand(id);
 		assert.equal(fixture.visible.get('editor'), false);
+
+		const sheet = { resource: URI.file('/draft.xlsx') };
+		await fixture.service.openEntry({
+			...chatEntry, id: 'sheet', content: 'editor', editorTool: 'artifacts', editorInput: sheet,
+			sessionsVisibility: 'visible', chatSource: 'desktop-chat',
+		});
+		await fixture.service.setConversationVisible(false);
+		await paletteAction()!.run();
+		assert.equal(fixture.visible.get('editor'), false);
+		assert.equal(fixture.visible.get('sessions'), true);
+		await paletteAction()!.run();
+		assert.equal(fixture.visible.get('editor'), true);
+		assert.equal(fixture.activeInput, sheet);
 
 		await fixture.service.openEntry({ ...chatEntry, id: 'projects', content: 'editor' });
 		assert.equal(fixture.visible.get('editor'), true);
@@ -1142,22 +1155,17 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.deepEqual(fixture.opened, [{ id: chatEntry.sidebarContainerId, focus: false }]);
 	});
 
-	test('Discussions shows space details only while its page is open', async () => {
+	test('Code conversation sources retain the workspace navigation and yield to a native session open', async () => {
 		using fixture = new EntryFixture();
-		await fixture.service.openEntry(chatEntry);
-		await fixture.commands.executeCommand('sessions.discussions.showSpace');
-		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 		await fixture.service.openEntry(documentEntry);
-		await fixture.commands.executeCommand('sessions.discussions.showSpace');
-		assert.equal(fixture.filesDetailsOpen, false);
+		const source = { ...documentEntry, id: 'group', chatSource: 'group', activityContext: 'group.selected' };
+		await fixture.service.openEntry(source);
 		assert.equal(fixture.opened.at(-1)?.id, documentEntry.sidebarContainerId);
-		await fixture.service.openEntry({
-			...documentEntry, id: 'discussions', content: 'editor', sidebarContainerId: 'sessions.navigation.discussions',
-			detailsContainerId: 'ash.collaboration', showDetailsByDefault: false,
-		});
-		await fixture.commands.executeCommand('sessions.discussions.showSpace');
-		assert.equal(fixture.visible.get('auxiliarybar'), true);
-		assert.ok(fixture.opened.some(view => view.id === 'sessions.navigation.discussions'));
+		assert.equal(fixture.chatSource.at(-1), 'group');
+		assert.equal(fixture.contextKeys.getValue('group.selected'), true);
+		await fixture.service.openEntry(documentEntry, undefined, { focus: 'conversation' });
+		assert.equal(fixture.chatSource.at(-1), undefined);
+		assert.equal(fixture.contextKeys.getValue('group.selected'), false);
 	});
 
 	test('Artifacts keeps the Chat sidebar', async () => {

@@ -34,7 +34,7 @@ import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/part
 import { WorkbenchPartView } from '../../workbench/browser/workbenchPartView.js';
 import type { ExtensionColorThemeService } from '../../workbench/services/extensions/browser/extensionColorThemeService.js';
 import { defaultSidebarWidth, minimumSidebarWidth, SessionsLayoutPolicy, sessionsPartIds, type SessionsPartId } from './layoutPolicy.js';
-import { ChatConversationPageContext, AgentWindowModeContext } from '../common/contextkeys.js';
+import { ChatConversationPageContext, AgentWindowModeContext, SessionsEditorPageHasConversationContext, SessionsSidePaneAvailable } from '../common/contextkeys.js';
 import {
 	Workbench,
 	type IWorkbenchOptions,
@@ -995,9 +995,8 @@ export class DesktopWorkbenchLayout
 
 	public toggleSidePane(): boolean {
 		const editors = this.editorParts;
+		if (!editors || this.customViewVisible || !this.contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return this.isSidePaneVisible();
 		const code = this.contextKeys.getValue(SessionsCodeEditorContext.key) === true;
-		const chat = this.contextKeys.getValue(ChatConversationPageContext.key) === true;
-		if (!editors || this.customViewVisible || (!code && !chat)) return this.isSidePaneVisible();
 		if (this.isSidePaneVisible()) {
 			if (code) {
 				this.reopenFilesDetails = editors.filesDetailsOpen;
@@ -1008,8 +1007,15 @@ export class DesktopWorkbenchLayout
 			return this.isSidePaneVisible();
 		}
 
+		// A retained product page already owns its editor group and active tab.
+		if (editors.area.hasProductPage) {
+			this.showPart('editor');
+			editors.focus();
+			return this.isSidePaneVisible();
+		}
+
 		const groups = editors.mainWindowGroups.filter(group => group.inputs.length && editors.isGroupVisible(group.id));
-		const group = chat && groups.includes(editors.activeGroup) ? editors.activeGroup : groups[0];
+		const group = !code && groups.includes(editors.activeGroup) ? editors.activeGroup : groups[0];
 		if (!group && code) editors.filesPart.hideDetails();
 		this.updateParts(() => {
 			if (group) editors.activateGroup(group.id);
@@ -1155,7 +1161,9 @@ export class DesktopWorkbenchLayout
 		if (partId === 'sidebar' && this.desiredVisibility.sidebar === visible && this.isPartVisible('sidebar') === visible) return;
 		this.updateParts(() => {
 			// The conversation resumes when the editor that covered it closes.
-			if (partId === 'editor' && !visible && this.primaryPart === 'sessions') this.setPartAvailable('sessions', true);
+			if (partId === 'editor' && !visible && (this.primaryPart === 'sessions' || this.contextKeys.getValue(SessionsEditorPageHasConversationContext.key))) {
+				this.setPartAvailable('sessions', true);
+			}
 			this.desiredVisibility[partId] = visible;
 			this.setViewVisible(this.view(partId), this.desiredViewVisible(partId) && !this.unavailableParts.has(partId));
 		});

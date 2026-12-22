@@ -36,12 +36,12 @@ Code uses the original Session and Thread, including their history and execution
 policy. Opening the Thread does not change its kind or its default Chat link destination.
 
 Bots and Code Chat resolve role identities from the target provider’s Agent Role catalog.
-A sidebar row opens a direct conversation with that role. The first send creates a
+Contacts opens a role in the Code conversation area. The first send creates a
 Session with its exact role source and name. Further messages use the same Thread.
 The profile remembers the most recent conversation per role, provider and workspace.
-Personal and workspace folders choose a recipient on first send. Built-in roles
-may supply a display name, avatar or suggested prompts. All roles share the
-same conversation UI.
+Built-in roles may supply a display name, avatar or suggested prompts.
+A group discussion shares one transcript and composer across its participants.
+Each responding Agent runs independently. Explicit tasks keep their own Sessions.
 
 A leading `@role` asks the current Agent to delegate. The original message,
 attachments and selected role or Project member go to the current Thread. The

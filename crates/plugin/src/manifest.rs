@@ -6,6 +6,7 @@ mod validation;
 pub use agent::AGENT_MCP_PATH;
 pub use agent::AgentMcpServer;
 pub use agent::AgentStdioOptions;
+pub use agent::DesktopAccess;
 pub use agent::InlineMcp;
 pub use agent::MAX_MCP_DEFINITION_BYTES;
 pub use agent::PLUGIN_SCHEMA;

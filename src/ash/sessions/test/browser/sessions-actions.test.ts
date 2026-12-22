@@ -1,6 +1,6 @@
 import '../../contrib/docs/browser/docsDrafts.js';
 import '../../contrib/canvasEditor/browser/canvasDrafts.js';
-import '../../contrib/table/browser/tableDrafts.js';
+import '../../contrib/sheets/browser/sheetsDrafts.js';
 import { constObservable } from '../../../base/common/observable.js';
 import { quickInputServiceTestControls } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { QuickInputType, QuickInputHideReason, type IQuickInput, type IQuickInputHideEvent, type IQuickPickDidAcceptEvent } from '../../../platform/quickinput/common/quickInput.js';
@@ -22,7 +22,7 @@ import { ICanvasEditorService } from '../../contrib/canvasEditor/browser/canvasE
 import { IFileService } from '../../../platform/files/common/files.js';
 import { writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { addArtifactToChat, createArtifactSession, createChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';
-import { IArtifactTableService } from '../../contrib/table/common/artifactTableService.js';
+import { ISheetsService } from '../../contrib/sheets/common/sheetsService.js';
 import { openArtifactCommands } from '../../contrib/artifact/common/artifactWorkspace.js';
 import { artifactSessionBindingKeyPrefix, getActiveArtifactBinding, readArtifactSessionBindings, saveArtifactSessionBinding, selectArtifactBinding } from '../../common/artifactSessionBinding.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
@@ -159,7 +159,7 @@ test('same-kind artifacts are selected independently by session, thread and reso
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IEditorService, { activeEditor: { resource: first } } as IEditorService);
 	services.registerInstance(ISessionsService, { chatSelection: constObservable({ kind: 'thread', ...owner }) } as unknown as ISessionsService);
-	services.registerInstance(IArtifactTableService, { create: async () => ({}), resource: () => second } as unknown as IArtifactTableService);
+	services.registerInstance(ISheetsService, { create: async () => ({}), resource: () => second } as unknown as ISheetsService);
 	using chat = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => undefined);
 	const opened: unknown[] = [];
 	using open = CommandsRegistry.register(openArtifactCommands.table, (_accessor, target) => opened.push(target));
@@ -193,10 +193,10 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 	const resource = URI.from({ scheme: 'ash-artifacts', path: `/${kind}/canvas-id` });
 	services.registerInstance(IContextKeyService, { getValue: (key: string) => key === 'sessions.agentWindowMode' ? mode : mode === 'chat' } as unknown as IContextKeyService);
 	services.registerInstance(IStorageService, storage);
-	services.registerInstance(IArtifactTableService, {
+	services.registerInstance(ISheetsService, {
 		async create(kind: string) { calls.push(kind); return {}; },
 		resource: () => resource,
-	} as unknown as IArtifactTableService);
+	} as unknown as ISheetsService);
 	services.registerInstance(ICanvasEditorService, {
 		createArtifactDocument(kind: string) {
 			return {

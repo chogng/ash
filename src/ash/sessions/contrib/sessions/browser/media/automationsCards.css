@@ -271,25 +271,36 @@
 	border-radius: var(--ash-cornerRadius-circle);
 	background: var(--ash-description-foreground);
 }
-.ash-sessions-window .ash-automation-run[data-status="stopped"] .ash-automation-run-status {
+.ash-sessions-window
+	.ash-automation-run[data-status="stopped"]
+	.ash-automation-run-status {
 	display: none;
 }
-.ash-sessions-window .ash-automation-run[data-status="completed"] .ash-automation-run-status {
+.ash-sessions-window
+	.ash-automation-run[data-status="completed"]
+	.ash-automation-run-status {
 	background: var(--ash-charts-blue);
 }
-.ash-sessions-window .ash-automation-run[data-status="failed"] .ash-automation-run-status {
+.ash-sessions-window
+	.ash-automation-run[data-status="failed"]
+	.ash-automation-run-status {
 	background: var(--ash-charts-red);
 }
-.ash-sessions-window .ash-automation-run[data-status="needsInput"] .ash-automation-run-status {
+.ash-sessions-window
+	.ash-automation-run[data-status="needsInput"]
+	.ash-automation-run-status {
 	background: var(--ash-charts-orange);
 }
 @media (prefers-reduced-motion: no-preference) {
-	.ash-sessions-window .ash-automation-run[data-status="running"] .ash-automation-run-status:not(.ash-reduce-motion *) {
+	.ash-sessions-window
+		.ash-automation-run[data-status="running"]
+		.ash-automation-run-status:not(.ash-reduce-motion *) {
 		animation: ash-automation-breathe 1.8s ease-in-out infinite;
 	}
 }
 @keyframes ash-automation-breathe {
-	0%, 100% {
+	0%,
+	100% {
 		background-color: #606060;
 	}
 	50% {

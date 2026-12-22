@@ -43,21 +43,39 @@
 	);
 }
 
-.ash-artifact-toolbar-group .ash-button.ash-button-standard {
-	width: 32px;
-	height: 32px;
+.ash-artifact-toolbar-group
+	.ash-action-view-item
+	> .ash-button:where(.ash-button-standard) {
+	width: var(--ash-toolbar-actionSize);
+	height: var(--ash-toolbar-actionSize);
 	padding: 0;
 }
 
-.ash-artifact-toolbar-group .ash-dropdown-with-primary-dropdown > .ash-button {
-	width: 20px;
-	min-width: 0;
+.ash-artifact-toolbar-group .ash-split-action:not(.separated) {
+	--ash-split-action-dropdown-width: var(--ash-spacing-size200);
 }
 
 .ash-artifact-toolbar-group
-	.ash-button.icon-only
+	.ash-action-view-item:not(.ash-dropdown-menu-indicator-visible)
+	> .ash-button.icon-only
 	> .ash-dropdown-menu-indicator {
 	display: none;
+}
+
+/* The icon and chevron share one button. A square icon slot clips the main glyph. */
+.ash-artifact-toolbar-group
+	.ash-toolbar
+	> .ash-dropdown-menu-indicator-visible
+	> .ash-button.icon-only {
+	width: max-content;
+	padding-inline: var(--ash-spacing-size40);
+	gap: var(--ash-spacing-size20);
+}
+
+.ash-artifact-toolbar-group
+	.ash-dropdown-menu-indicator-visible
+	.ash-dropdown-menu-indicator {
+	color: var(--ash-description-foreground);
 }
 
 /* Menus live in the context-view host, outside the canvas DOM. */

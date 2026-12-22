@@ -1,3 +1,4 @@
+import { bindChatDisclosure, setChatDisclosureExpanded } from './chatContentParts/chatDisclosure.js';
 import { DropdownMenu } from '../../../../../base/browser/ui/dropdown/dropdown.js';
 import { ChatResourcePill } from '../../../../browser/chatResourcePill.js';
 import { createChatPillButton } from '../../../../browser/chatPills.js';
@@ -127,6 +128,7 @@ export class ChatListItemRenderer extends Disposable {
 	private updateTurnChanges: ((beforeLayout?: () => void) => boolean) | undefined;
 	private updateReferences: ((beforeLayout?: () => void) => boolean) | undefined;
 	private updateCitations: ((beforeLayout?: () => void) => boolean) | undefined;
+	private responseSources: HTMLElement | undefined;
 	private messageTime: HTMLTimeElement | undefined;
 	private readonly memoryReferences = this._register(new DisposableMap<string, IDisposable & { readonly element: HTMLButtonElement; }>());
 	private readonly media = this._register(new MutableDisposable<ChatAttachmentsContentPart>());
@@ -142,7 +144,7 @@ export class ChatListItemRenderer extends Disposable {
 	public markdownPart: ChatMarkdownContentPart | undefined;
 	public thinkingPart: ChatThinkingContentPart | undefined;
 	public inlineFollowUp: ChatInlineFollowUpPart | undefined;
-	private advisorPart: ChatCollapsibleMarkdownContentPart | undefined;
+	public advisorPart: ChatCollapsibleMarkdownContentPart | undefined;
 	public context: {
 		readonly disclosure: HTMLDetailsElement;
 		readonly summary: HTMLElement;
@@ -180,6 +182,7 @@ export class ChatListItemRenderer extends Disposable {
 	/** Captures the scroll anchor before a synchronous row change, or queues a text-only update for the next frame. */
 	public update(item: IChatListItem, beforeLayout: () => void): 'unchanged' | 'queued' | 'updated' | 'replace' {
 		this.layoutTrace.trace('renderElement', () => `update type=${item.type} chars=${item.text.length} transient=${item.transient}`);
+		if (this.responseActionContext && item.isResponseProgress) return 'replace';
 		const contentPart: IChatContentPart | undefined = this.toolGroupPart ?? this.toolPart ?? this.markdownPart;
 		const same = sameItem(this.item, item) && equals(this.item.plan, item.plan);
 		if (same && this.item.content === item.content && (!contentPart || contentPart.hasSameContent(item))) {
@@ -278,6 +281,10 @@ export class ChatListItemRenderer extends Disposable {
 	}
 
 	private refreshContent(): void {
+		// A streaming row can become the final answer without replacing its Markdown.
+		if (this.item.type === 'agentMessage' && !this.item.isResponseProgress && !this.responseActionContext) {
+			this.renderResponseFooter(this._store);
+		}
 		this.updateMessageTime();
 		this.updateResponseActions?.();
 		this.updateTurnChanges?.();
@@ -373,7 +380,7 @@ export class ChatListItemRenderer extends Disposable {
 				if (!lifetime.isDisposed) this.notifications.error(error instanceof Error ? error : String(error));
 			}
 		};
-		if (!footer) {
+		if (this.item.type !== 'agentMessage') {
 			for (const file of entries) {
 				lifetime.add(new Button(controls, {
 					...defaultButtonStyles, label: file.label, icon: Lxicon.file,
@@ -477,6 +484,32 @@ export class ChatListItemRenderer extends Disposable {
 		return actions;
 	}
 
+	private renderResponseCitations(attachments: HTMLElement, lifetime: DisposableStore): void {
+		let citations: ChatResponseCitationsContentPart | undefined;
+		this.updateCitations = beforeLayout => {
+			let sources = this.item.citations;
+			if (sources?.length && this.options.openParagraphSources) {
+				// Keep the footer for sources without an inline citation in the reply.
+				const inline = new Set<string>();
+				for (const part of this.item.markdown?.richContent?.parts ?? []) {
+					if (part.kind === 'citations') for (const entry of part.entries) inline.add(entry.url);
+				}
+				if (inline.size) sources = sources.filter(source => source.type !== 'web' || !inline.has(source.url));
+			}
+			if (!citations && sources?.length) {
+				const web = this.responseSources = h(this.element.ownerDocument, 'span', { className: 'ash-chat-response-sources', properties: { hidden: true } });
+				if (this.messageTime) this.messageTime.before(web);
+				else attachments.append(web);
+				citations = lifetime.add(this.instantiationService.createInstance(
+					ChatResponseCitationsContentPart, this.element, web,
+					(url: string) => { void this.openPortableLink(url).catch(error => this.notifications.error(String(error))); },
+					() => { this.options.onDidChangeHeight(); this.options.onDidChangeContent(); },
+				));
+			}
+			return citations?.render(sources, beforeLayout) === true;
+		};
+	}
+
 	private renderResponseFooter(lifetime: DisposableStore): void {
 		const actions = this.createMessageActions();
 		const context = lifetime.add(this.contextKeys.createScoped(actions));
@@ -530,28 +563,10 @@ export class ChatListItemRenderer extends Disposable {
 		const toolbar = footer = this.createMessageToolbar(actions, MenuId.ChatMessageFooter, localize('chat.message.actions', 'Response actions'), context, lifetime);
 		toolbar.context = response;
 		actions.prepend(toolbar.element);
-		let citations: ChatResponseCitationsContentPart | undefined;
-		this.updateCitations = beforeLayout => {
-			let sources = this.item.citations;
-			if (sources?.length && this.options.openParagraphSources) {
-				// Keep the footer for sources without an inline citation in the reply.
-				const inline = new Set<string>();
-				for (const part of this.item.markdown?.richContent?.parts ?? []) {
-					if (part.kind === 'citations') for (const entry of part.entries) inline.add(entry.url);
-				}
-				if (inline.size) sources = sources.filter(source => source.type !== 'web' || !inline.has(source.url));
-			}
-			if (!citations && sources?.length) {
-				const web = h(actions.ownerDocument, 'span', { className: 'ash-chat-response-sources', properties: { hidden: true } });
-				actions.insertBefore(web, this.messageTime ?? null);
-				citations = lifetime.add(this.instantiationService.createInstance(
-					ChatResponseCitationsContentPart, this.element, web,
-					(url: string) => { void this.openPortableLink(url).catch(error => this.notifications.error(String(error))); },
-					() => { this.options.onDidChangeHeight(); this.options.onDidChangeContent(); },
-				));
-			}
-			return citations?.render(sources, beforeLayout) === true;
-		};
+		// Sources and files can arrive before turn completion. Keep their controls
+		// when promoting the same message to the completed reply.
+		if (this.publishedFileControls) actions.prepend(this.publishedFileControls);
+		if (this.responseSources) this.messageTime?.before(this.responseSources);
 		let trailing: readonly IAction[] = [];
 		const update = () => {
 			if (this.isDisposed) return;
@@ -1020,13 +1035,12 @@ export class ChatListItemRenderer extends Disposable {
 			summary.textContent = item.contextSourceUrl ? localize('chat.context.viewSnapshot', 'View attachment snapshot') : item.text;
 			const content = h(article.ownerDocument, item.contextEntries ? 'div' : 'pre');
 			if (!item.contextEntries) content.tabIndex = 0;
-			disclosure.open = this.options.contextExpansion.get(item.id) ?? false;
 			disclosure.append(summary, content);
 			article.append(disclosure);
-			disposables.add(addDisposableListener(disclosure, 'toggle', () => {
-				this.options.contextExpansion.set(item.id, disclosure.open);
+			bindChatDisclosure(disposables, disclosure, open => {
+				this.options.contextExpansion.set(item.id, open);
 				this.options.onDidChangeHeight();
-			}));
+			}, this.options.contextExpansion.get(item.id));
 			this.context = { disclosure, summary, content, entries: new Map() };
 			this.renderContext(item, false);
 			return;
@@ -1111,6 +1125,7 @@ export class ChatListItemRenderer extends Disposable {
 				const thinking = disposables.add(new ChatThinkingContentPart(article.ownerDocument, markdown, {
 					expanded: this.options.thinkingExpansion.get(item.id) ?? false,
 					visible: this.options.isVisible(),
+					scrollable: item.isResponseProgress === true,
 				}));
 				thinking.updateThinking(item);
 				disposables.add(thinking.onDidChangeHeight(() => {
@@ -1187,7 +1202,7 @@ export class ChatListItemRenderer extends Disposable {
 		this.markdownPart = markdownPart;
 		this.attachments = attachments;
 		if (item.type === 'agentMessage') {
-			this.renderResponseFooter(disposables);
+			this.renderResponseCitations(attachments, disposables);
 		} else if (item.historyRedoTarget) {
 			this.renderMessageCommandActions(this.createMessageActions(), disposables, [{
 				id: RedoChatHistoryActionId, label: localize('chat.history.redoMessage', 'Redo last request'), icon: Lxicon.redo,
@@ -1227,7 +1242,7 @@ export class ChatListItemRenderer extends Disposable {
 		}
 		if (completed && context.disclosure.open) {
 			if (context.content.contains(context.content.ownerDocument.activeElement)) context.summary.focus({ preventScroll: true });
-			context.disclosure.open = false;
+			setChatDisclosureExpanded(context.disclosure, false);
 		}
 		const ids = new Set(item.contextEntries.map(entry => entry.id));
 		for (const [id, entry] of context.entries) {
@@ -1263,6 +1278,7 @@ function sameItemPresentation(left: IChatListItem, right: IChatListItem): boolea
 	return left.id === right.id && left.type === right.type && left.contextText === right.contextText && left.contextSourceUrl === right.contextSourceUrl
 		&& left.memoryAction?.enabled === right.memoryAction?.enabled && left.memoryAction?.label === right.memoryAction?.label
 		&& equals(left.inlineFollowUp, right.inlineFollowUp)
+		&& left.isResponseProgress === right.isResponseProgress
 		&& left.canGiveModelFeedback === right.canGiveModelFeedback && left.canForkAfterResponse === right.canForkAfterResponse
 		&& left.canRunAnotherVersion === right.canRunAnotherVersion && left.canCompareResults === right.canCompareResults
 		&& left.feedbackSource?.sessionId === right.feedbackSource?.sessionId

@@ -305,6 +305,14 @@ impl ExtensionSources {
         )?;
         validate_resolved(&id, request.version.as_deref(), &details.package)?;
         details.package.id = id.to_string();
+        for capability in &mut details.capabilities {
+            crate::desktop_access::add_review_permission(
+                &details.package,
+                capability.kind,
+                &capability.id,
+                &mut capability.permissions,
+            );
+        }
         Ok(details)
     }
 

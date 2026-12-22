@@ -1537,8 +1537,12 @@ test('Plugin views bind only to active Agent Window packages with a matching ski
 	}), 'view', owner, skill);
 	const grid = parse({}).sections.find(block => block.type === 'taskGrid');
 	assert.equal(grid?.tasks[0].label, task.label);
-	const native = (blocks: object[]) => parsePluginView(JSON.stringify({ version: 2, icon: 'book', blocks }), 'view', owner, { ...skill, metadata: { 'ash-view': '2' } });
+	const native = (blocks: object[], tags?: unknown) => parsePluginView(JSON.stringify({ version: 2, icon: 'book', blocks, tags }), 'view', owner, { ...skill, metadata: { 'ash-view': '2' } });
 	const button = { type: 'button', label: 'Start', action: 'chat.draft' };
+	assert.equal(native([button]).tags, undefined);
+	assert.deepEqual(native([button], ['preview']).tags, ['preview']);
+	assert.throws(() => native([button], 'preview'));
+	assert.throws(() => native([button], [{ label: 'Beta' }]));
 	assert.deepEqual(native([button, { type: 'heading', text: 'Test' }]).sections.map(b => b.type), ['button', 'heading']);
 	assert.throws(() => native([{ ...button, action: 'chat.send' }]));
 	assert.throws(() => native([button, { type: 'html', html: '<script>' }]));

@@ -67,6 +67,8 @@ pub fn initialize() -> io::Result<()> {
         use windows_sys::Win32::System::Console::STD_ERROR_HANDLE;
         use windows_sys::Win32::System::Console::STD_INPUT_HANDLE;
         use windows_sys::Win32::System::Console::STD_OUTPUT_HANDLE;
+        use windows_sys::Win32::System::Diagnostics::Debug::GetErrorMode;
+        use windows_sys::Win32::System::Diagnostics::Debug::SEM_FAILCRITICALERRORS;
         use windows_sys::Win32::System::Diagnostics::Debug::SEM_NOGPFAULTERRORBOX;
         use windows_sys::Win32::System::Diagnostics::Debug::SetErrorMode;
         use windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_DEFAULT_DIRS;
@@ -76,7 +78,9 @@ pub fn initialize() -> io::Result<()> {
             if SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) == 0 {
                 return Err(io::Error::last_os_error());
             }
-            SetErrorMode(SEM_NOGPFAULTERRORBOX);
+            // Children inherit this before DLL initialization, when they cannot
+            // yet report startup failures over stdio or dismiss a modal dialog.
+            SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
         }
         for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
             // SAFETY: these are borrowed process handles, inspected before worker threads start.

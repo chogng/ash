@@ -127,6 +127,11 @@ export class ContextView
 			view.options?.presentation === 'dialog' && view.element.contains(target));
 	}
 
+	static getContainingMenu(target: Element): ContextView | undefined {
+		return findLast(visibleContextViews.get(target.ownerDocument) ?? [], view =>
+			view.options?.presentation === 'menu' && view.element.contains(target));
+	}
+
 	static getHoverScope(target: HTMLElement): ContextView | undefined {
 		return findLast(visibleContextViews.get(target.ownerDocument) ?? [], view =>
 			(view.options?.blockOutsidePointer || (view.options?.presentation === 'dialog' && view.contains(target))) &&

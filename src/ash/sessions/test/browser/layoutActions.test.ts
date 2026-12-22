@@ -1,5 +1,7 @@
 import { registerSessionSelectionActions } from '../../contrib/sessions/browser/sessionsActions.js';
 import { registerSideChatAction } from '../../contrib/chat/browser/sideChatActions.js';
+import { registerSidePaneToggleAction } from '../../contrib/agentWindow/browser/agentWindowActions.js';
+import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { Direction } from '../../../base/browser/ui/grid/grid.js';
 import { constObservable, observableValue } from '../../../base/common/observable.js';
 import { DesktopMainEditorPart } from '../../browser/parts/desktopEditorPart.js';
@@ -40,7 +42,7 @@ import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../browser/menus.js';
 import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
 import { SessionsEditorPageHasConversationContext, AgentWindowModeContext, CodeConversationPageContext, SessionsSettingsVisibleContext } from '../../common/contextkeys.js';
-import { AppServerAvailableContext, IsSessionsWindowContext, PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
+import { AppServerAvailableContext, EditorAreaVisibleContext, IsSessionsWindowContext, PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import { Position } from '../../../workbench/services/layout/browser/layoutService.js';
 import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { EditorPaneRegistry } from '../../../workbench/browser/editor.js';
@@ -265,25 +267,33 @@ test('Sessions layout commands resolve the current window and release its contex
 		const group = hosts.editor.activeGroup;
 		layout.showPart('editor');
 		layout.setPartAvailable('sessions', false);
-		using partMenu = new MenuService(commands, contextKeys).createMenu(Menus.EditorPartLayout);
+		using sidePane = registerSidePaneToggleAction(() => undefined);
+		using partMenu = new MenuService(commands, contextKeys).createMenu(Menus.TitleBarSidePane);
 		const partActions = () => partMenu.getActions().flatMap(([, actions]) => actions);
 		SessionsCodeEditorContext.bindTo(contextKeys).set(false);
-		assert.deepEqual(partActions().map(action => action.id), ['sessions.closeEditorPart']);
+		const editorVisible = EditorAreaVisibleContext.bindTo(contextKeys);
+		editorVisible.set(true);
+		assert.deepEqual(partActions(), []);
 		await commands.executeCommand('sessions.toggleSessionPart');
 		assert.equal(layout.isPartAvailable('sessions'), false);
 		SessionsEditorPageHasConversationContext.bindTo(contextKeys).set(true);
 		assert.deepEqual(partActions().map(action => [action.id, action.label, action.tooltip, action.icon]), [
 			['sessions.toggleSessionPart', 'Restore split view', 'Restore split view', Lxicon.minimize],
-			['sessions.closeEditorPart', 'Close editor', 'Close', Lxicon.layoutSidebarRightOff],
+			[TOGGLE_SIDE_PANEL_COMMAND_ID, 'Toggle Side Panel', 'Toggle Side Panel', Lxicon.layoutSidebarRight],
 		]);
-		await partActions()[1]!.run();
+		await commands.executeCommand('sessions.closeEditorPart');
 		assert.equal(layout.isPartVisible('editor'), false);
 		assert.equal(layout.isPartVisible('sessions'), true);
 		assert.equal(group.activeInput, input);
 		assert.deepEqual(group.inputs, [input], 'Hiding the Part retains its product page');
+		editorVisible.set(false);
+		assert.deepEqual(partActions().map(action => [action.id, action.icon, action.checked]), [
+			[TOGGLE_SIDE_PANEL_COMMAND_ID, Lxicon.layoutSidebarRightOff, false],
+		]);
+		layout.showPart('editor');
+		editorVisible.set(true);
 		assert.equal(partActions()[0]!.label, 'Maximize editor');
 		assert.equal(partActions()[0]!.tooltip, 'Maximize editor');
-		layout.showPart('editor');
 		assert.equal(group.activeInput, input);
 
 		hosts.editor.setGroupVisible(pageGroupId, false);

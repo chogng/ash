@@ -2,10 +2,45 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { documentFromShapes, flattenCanvasShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAutoLayout, type CanvasShape } from '../../common/model/canvasDocument.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
+import { isCanvasConnector, connectorGeometry, connectorRoute } from '../../common/model/canvasConnectors.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../common/model/hitTest.js';
 import { sampleDesignMotion } from '../../../motion/common/motion.js';
+
+test('Canvas arrows track object bounds through edits, copies, deletion and reload', () => {
+	using model = new CanvasModel();
+	const commands = new DocumentCommands(model);
+	const from = commands.addShape('rectangle', { x: 60, y: 40 });
+	const to = commands.addShape('ellipse', { x: 300, y: 40 });
+	const [a, b] = model.value.shapes;
+	const arrow: CanvasShape = {
+		id: generateUuid(), kind: 'path', fill: '#445566', closed: false, strokeWidth: 2,
+		connector: { from, to }, ...connectorGeometry(connectorRoute(a, b), undefined, 'triangle-arrow'),
+	};
+	commands.insertShape(arrow);
+	const points = () => {
+		const path = model.value.shapes.find(isCanvasConnector)!;
+		return path.nodes.map(node => [path.x + node.x * path.width, path.y + node.y * path.height]);
+	};
+	assert.deepEqual(points(), [[120, 40], [240, 40]]);
+	commands.updateShape({ ...b, y: 80 });
+	assert.deepEqual(points(), [[120, 40], [180, 40], [180, 120], [240, 120]]);
+	const serialized = serializeCanvasDocument(model.value);
+	model.replace(parseCanvasDocument(serialized));
+	assert.equal(model.value.shapes.find(isCanvasConnector)?.nodes.at(-1)?.endpoint, 'triangle-arrow');
+	commands.updateShape({ ...b, x: 0, y: 300, height: 160 });
+	assert.deepEqual(points(), [[60, 80], [60, 300]]);
+	commands.removeShapes(new Set([from]));
+	assert.deepEqual(model.value.shapes.map(s => s.id), [to]);
+	model.undo();
+	assert.deepEqual(points(), [[60, 80], [60, 300]]);
+	const [fromCopy, toCopy, arrowCopy] = commands.duplicate(new Set([from, to, arrow.id]));
+	assert.deepEqual(model.value.shapes.filter(isCanvasConnector).map(s => [s.id, s.connector]), [
+		[arrow.id, { from, to }], [arrowCopy, { from: fromCopy, to: toCopy }],
+	]);
+	assert.throws(() => parseCanvasDocument(serialized.replace(`"from": "${from}"`, `"from": "${to}"`)), TypeError);
+});
 
 test('Design transparent fills survive serialization and the committed undo history', () => {
 	using model = new CanvasModel();

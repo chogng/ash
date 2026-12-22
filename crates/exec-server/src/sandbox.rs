@@ -24,6 +24,27 @@ impl LocalSandbox {
         }
     }
 
+    /// Only offline services can opt into the single-process Windows backend.
+    /// Keep it out of command and terminal readiness diagnostics.
+    pub fn build_for_service(self, policy: ash_sandboxing::SandboxPolicy) -> SandboxBackends {
+        #[cfg(windows)]
+        if policy.is_isolated_service()
+            && policy.file_system_isolation()
+                == ash_sandboxing::FileSystemIsolation::WindowsAppContainer
+        {
+            return SandboxBackends::new(vec![
+                ("mxc", Arc::new(self.mxc)),
+                (
+                    "appcontainer",
+                    Arc::new(ash_sandboxing::AppContainerSandbox),
+                ),
+            ]);
+        }
+        #[cfg(not(windows))]
+        let _ = policy;
+        self.build()
+    }
+
     /// Uses MXC first and, on Windows, the account backend for compatible requests.
     /// SandboxBackends selects before launch and never changes the requested policy.
     pub fn build(self) -> SandboxBackends {

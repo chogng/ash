@@ -1,6 +1,7 @@
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun, derived } from '../../../../base/common/observable.js';
+import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -49,9 +50,11 @@ export class AutomationSessionsListingContribution extends Disposable {
 			const opening = views.activeCustomViewOpen.read(reader);
 			return opening?.descriptor.id === SCHEDULED_CUSTOM_VIEW_ID ? opening.state : undefined;
 		});
+		const windowMode = observableFromEvent(this, contexts.onDidChangeContext, () => contexts.getValue(AgentWindowModeContext.key));
 		const recentItems = derived(reader => {
 			const selected = activeTask.read(reader);
-			return automations.automations.read(reader).filter(plan => plan.enabled && matchesScheduledScope(plan.target)).map(plan => {
+			const chat = windowMode.read(reader) === 'chat';
+			return automations.automations.read(reader).filter(plan => plan.enabled && matchesScheduledScope(plan.target, chat)).map(plan => {
 				const id = scheduledTaskState(plan.id);
 				return {
 					id, title: plan.name, description: localize('scheduled.title', 'Scheduled'),

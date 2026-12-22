@@ -50,5 +50,11 @@ ash-rmcp-client = { workspace = true }
 ash-secrets = { workspace = true }
 ash-tools = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+ash-windows-desktop.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+ash-windows-desktop = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true

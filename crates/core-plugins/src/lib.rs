@@ -1,5 +1,6 @@
 //! Product owner for Plugin discovery, installation, activation, and Extensions sources.
 
+mod desktop_access;
 mod editor_extension_policy;
 mod extension_packages_activation;
 mod extension_packages_store;
@@ -27,6 +28,7 @@ pub use ash_plugin_materialization::LocalPluginPackage;
 pub use ash_plugin_materialization::MAX_ARCHIVE_BYTES;
 pub use ash_plugin_materialization::PluginArchive;
 pub use ash_plugin_materialization::PluginPackageStore;
+pub use desktop_access::DesktopGrant;
 pub use editor_extension_policy::BuiltInToolPermission;
 pub use editor_extension_policy::EditorExtensionPolicy;
 pub use editor_extension_policy::EditorExtensionPolicyAction;

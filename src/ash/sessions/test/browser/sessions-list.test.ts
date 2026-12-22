@@ -1580,6 +1580,22 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 
 });
 
+test('Discussion runs stay with the group unless pinned or awaiting attention', () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using domLifetime = toDisposable(() => dom.window.close());
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
+	const run = { sessionId: 'reply' };
+	new SessionsListModelService(storage).recordDiscussionRun(run);
+	const model = new SessionsListModelService(storage);
+	assert.equal(model.isSessionListed(run), false);
+	assert.equal(model.isSessionListed({ sessionId: 'task' }), true);
+	assert.equal(model.isSessionListed(run, true), true);
+	model.pinSession(run);
+	assert.equal(model.isSessionListed(run), true);
+	model.unpinSession(run);
+	assert.equal(model.isSessionListed(run), false);
+});
+
 test('The sidebar filters durable automation metadata and preserves the active session and same-ID sessions on other hosts', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());

@@ -2,6 +2,7 @@ import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
+import { isPreferredNameContext } from '../../../../platform/chat/common/chatSettings.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -204,7 +205,7 @@ export async function startSessionComparison(
 		switch (item.type) {
 			case 'userMessage': return [localize('sessions.compare.userMessage', 'User: {0}', item.text)];
 			case 'agentMessage': return [localize('sessions.compare.agentMessage', 'Agent: {0}', item.text)];
-			case 'userContext': return [localize('sessions.compare.contextMessage', 'Attachment ({0}): {1}', item.name, item.content)];
+			case 'userContext': return isPreferredNameContext(item) ? [] : [localize('sessions.compare.contextMessage', 'Attachment ({0}): {1}', item.name, item.content)];
 			default: return [];
 		}
 	})).join('\n\n');

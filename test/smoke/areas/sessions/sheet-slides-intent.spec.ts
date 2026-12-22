@@ -113,7 +113,7 @@ test('Sheet and Slides wait for content, preserve background focus and respect r
 		await send('Create a budget for the launch');
 		await expect.poll(() => posts[1]).toContain('ash.artifactRequest.sheet');
 		await expect(pill).toHaveCount(0);
-		await expect(page.locator('.ash-artifact-table-editor[data-artifact-mode="sheet"]:visible')).toBeVisible();
+		await expect(page.locator('.ash-sheets-editor:visible')).toBeVisible();
 		await expect(page.locator('.ash-chat-created-artifact:visible')).toContainText('Launch budget');
 		await expect(page.locator('.ash-sessions-design-stage:visible')).toHaveCount(0);
 		expect(posts[1]).toContain('create_artifact');

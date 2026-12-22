@@ -1837,7 +1837,7 @@ fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
         }
     }
     #[cfg(windows)]
-    let input = "Write-Output ('ash-terminal-' + 'ready')\rexit\r";
+    let input = "Write-Output ('ash-terminal-' + 'ready')\r";
     #[cfg(not(windows))]
     let input = "printf 'ash-terminal-ready\\n\\377'\nexit\n";
     let written = call(
@@ -1856,6 +1856,8 @@ fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
     let deadline = Instant::now() + Duration::from_secs(5);
     #[cfg(windows)]
     let mut command_statuses = Vec::new();
+    #[cfg(windows)]
+    let mut exit_sent = false;
     let exit_code = loop {
         let read = call(
             &server,
@@ -1884,7 +1886,22 @@ fn terminal_rpc_drives_a_dir_rooted_pty_to_exit() {
         }
         #[cfg(windows)]
         for event in read["result"]["commandEvents"].as_array().unwrap() {
-            command_statuses.push(event["status"].as_str().unwrap().to_owned());
+            let status = event["status"].as_str().unwrap();
+            command_statuses.push(status.to_owned());
+            // PowerShell can discard typeahead while it runs the first command.
+            if !exit_sent && matches!(status, "completed" | "succeeded") {
+                let exit = call(
+                    &server,
+                    &mut connection,
+                    serde_json::json!({
+                        "jsonrpc":"2.0", "id":request_id, "method":"terminal/write",
+                        "params":{"terminalId":terminal_id,"data":"exit\r"}
+                    }),
+                );
+                request_id += 1;
+                assert!(exit["error"].is_null(), "{exit}");
+                exit_sent = true;
+            }
         }
         if read["result"]["exited"] == true {
             break read["result"]["exitCode"].as_i64().unwrap();

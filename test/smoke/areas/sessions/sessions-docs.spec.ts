@@ -126,8 +126,15 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			expect(await header.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 			await page.setViewportSize(viewport);
 		}
-		await page.locator('[data-part="titlebar"]').getByRole('button', { name: locale === 'en' ? 'Close editor' : '关闭编辑区域', exact: true }).press('Enter');
-		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
+		const sidePanel = page.locator('[data-part="titlebar"]').getByRole('button', { name: locale === 'en' ? 'Toggle Side Panel' : '切换侧面板', exact: true });
+		await sidePanel.press('Enter');
+		await expect(sessions).toBeVisible();
+		await expect(editor).toBeHidden();
+		await expect(sidePanel).toHaveAttribute('aria-pressed', 'false');
+		await sidePanel.press('Enter');
+		await expect(paragraph).toHaveText('Retained Docs draft');
+		await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
+		await sidePanel.press('Enter');
 		await artifacts.press('Enter');
 		await expect(page.locator('.ash-artifacts-home')).toBeVisible();
 		await expect(sessions).toBeHidden();

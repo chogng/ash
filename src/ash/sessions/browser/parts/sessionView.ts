@@ -5,7 +5,7 @@ import { ScrollableElement } from '../../../base/browser/ui/scrollbar/scrollable
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import type { IView } from '../../../base/browser/ui/grid/grid.js';
-import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, type IDisposable, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { autorun, observableValue } from '../../../base/common/observable.js';
 import { localize } from '../../../nls.js';
 import { toCssContentWidth } from '../../../workbench/contrib/chat/common/widget/chatLayoutService.js';
@@ -21,7 +21,11 @@ export interface ISessionsConversationPane extends ISessionChatView {
 	};
 }
 
-interface ISessionViewOptions<TSelection, TChat extends ISessionChatView> {
+// Contributed conversations may own a composer that cannot transfer a native Chat draft.
+export type ISessionPane = IDisposable & Pick<ISessionChatView, 'element' | 'setVisible' | 'focus' | 'setSplit' | 'addContext' | 'appendToDraft' | 'startVoiceConversation'>
+	& Partial<Pick<ISessionChatView, 'input'>>;
+
+interface ISessionViewOptions<TSelection, TChat extends ISessionPane> {
 	readonly selection: TSelection;
 	readonly kind: SessionsConversationKind;
 	readonly contentWidth: Pick<ChatContentWidthController, 'maxContentWidth' | 'widthPreview'>;
@@ -35,7 +39,7 @@ interface ISessionViewOptions<TSelection, TChat extends ISessionChatView> {
 let nextChatPaneId = 0;
 
 /** One Session's retained chat surface, shared by the Chat and Code compositions. */
-export class SessionView<TSelection, TChat extends ISessionChatView> extends Disposable implements IView {
+export class SessionView<TSelection, TChat extends ISessionPane> extends Disposable implements IView {
 	readonly element: HTMLElement;
 	readonly minimumWidth = 300;
 	readonly maximumWidth = Number.POSITIVE_INFINITY;
@@ -115,7 +119,7 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 		const previous = this.activeChat;
 		const next = this.getOrCreatePane(kind);
 		const focused = this.element.contains(this.element.ownerDocument.activeElement);
-		previous.input.moveDraftTo(next.input);
+		if (next.input) previous.input?.moveDraftTo(next.input);
 		previous.setVisible(false);
 		previous.element.remove();
 		this.kind = kind;

@@ -76,7 +76,11 @@ The list consumes sessions from `ISessionsManagementService`. Providers expose w
 
 Code and the regular IDE project saved Ash conversations from the same provider catalogs. An active conversation can be opened and continued in either surface with its existing execution context, including when it has no execution folder. Code's project and folder requirements apply to draft creation.
 
-Features register observable Recents entries through `ISessionsListModelService` for both Chat and Code. Scheduled contributes one entry per enabled task using its provider-scoped ID, even before its first run. Opening an entry shows task details. Disabling or deleting the task removes its entry independently of the visibility of its run conversations.
+Features register observable Recents entries through `ISessionsListModelService` and can scope them to one mode.
+
+Code shows one entry per discussion. An active, pinned or drafted Bot conversation uses a temporary row until the first send links it to the native Session. Other roles stay in Contacts. Agent replies belong to the discussion. Their run Sessions appear separately when active, pinned or in need of attention.
+
+Scheduled contributes one entry per enabled task using its provider-scoped ID, even before its first run. Opening an entry shows task details. Disabling or deleting the task removes its entry independently of the visibility of its run conversations.
 
 Sessions created by automation runs are hidden by default, with an exception for the active session. Chat and Code share the automation visibility preference and per-session overrides. The reply-based mode lists an automation session after the first accepted user submission. The profile remembers the Include Task Run Conversations filter independently of the default policy. The filter includes task runs unless the user explicitly hid the session. Runs that continue an existing conversation leave its classification intact. Automations retains its own run history. Surfaces that need session-row presentation without sectioning use `SessionsFlatList`.
 

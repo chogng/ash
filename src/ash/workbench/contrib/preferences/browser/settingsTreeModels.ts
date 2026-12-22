@@ -10,6 +10,7 @@ import type { SettingsSectionContext, SettingsCompositionModel } from './setting
 import type { SettingsGroupDescriptor } from './settingsLayout.js';
 import { ExtensionIdentifier } from '../../../../platform/extensions/common/extensions.js';
 import { EXTENSION_SETTING_TAG } from '../common/preferences.js';
+import { getFeatureMaturity } from '../../../common/featureMaturity.js';
 
 export type SettingsHost = 'workbench' | 'sessions';
 
@@ -180,9 +181,9 @@ export class SettingsSearchQuery {
 		if (this.extensionFilters.length > 0 && (!target.extensionId || !this.extensionFilters.includes(ExtensionIdentifier.toKey(target.extensionId)))) {
 			return false;
 		}
-		const tags = new Set(target.tags?.map(tag => tag.toLocaleLowerCase()));
-		if (this.stableOnly && (tags.has('experimental') || tags.has('preview'))) return false;
-		if (this.tagFilters.some(tag => !tags.has(tag))) return false;
+		const tags = target.tags?.map(tag => tag.toLocaleLowerCase());
+		if (this.stableOnly && getFeatureMaturity(tags)) return false;
+		if (this.tagFilters.some(tag => !tags?.includes(tag))) return false;
 		if (this.idFilter) {
 			const id = target.id?.toLocaleLowerCase();
 			const matchesId = this.idFilter.endsWith('*')

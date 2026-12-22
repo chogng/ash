@@ -23,7 +23,7 @@ export class ChatInputOutputMarkdownProgressPart extends ChatCollapsibleContentP
 		return [...this.parts].flatMap(([, entry]) => entry.part.codeblocks.map(info => ({
 			...info, focus: () => {
 				if (this.isDisposed || !this.visible) return;
-				this.domNode.open = true;
+				this.setExpanded(true);
 				entry.part.setVisible(true);
 				info.focus();
 			}

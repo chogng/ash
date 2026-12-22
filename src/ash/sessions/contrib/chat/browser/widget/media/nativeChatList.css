@@ -78,12 +78,15 @@
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 
+.ash-sessions-window
+	:is(.ash-chat-item-reasoning, .ash-native-chat-item-reasoning),
 .ash-chat-item.ash-chat-grouped-tools,
 .ash-native-chat-item.ash-chat-grouped-tools {
 	padding: 0;
 	border: 0;
 }
 
+.ash-sessions-window .ash-chat-thinking > summary,
 .ash-chat-tool-group > details > summary:not([hidden]),
 .ash-chat-tool-rows .ash-chat-tool-invocation > summary {
 	display: flex;
@@ -94,15 +97,29 @@
 	color: var(--ash-description-foreground);
 }
 
-.ash-chat-tool-group > details > summary {
-	padding: 2px 4px;
+.ash-sessions-window .ash-chat-thinking > summary,
+.ash-chat-tool-group > details > summary,
+.ash-chat-tool-group.single .ash-chat-tool-invocation > summary {
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size40);
 }
 
+.ash-sessions-window .ash-chat-thinking > summary {
+	width: fit-content;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.ash-sessions-window .ash-chat-thinking > summary:hover {
+	background: transparent;
+}
+
+.ash-sessions-window .ash-chat-thinking > summary:hover,
 .ash-chat-tool-group > details > summary:hover,
 .ash-chat-tool-rows .ash-chat-tool-target {
 	color: var(--ash-foreground);
 }
 
+.ash-sessions-window .ash-chat-thinking > summary::after,
 .ash-chat-tool-group > details > summary::after,
 .ash-chat-tool-rows .ash-chat-tool-invocation > summary::after {
 	content: "";
@@ -114,9 +131,56 @@
 	transform: rotate(-45deg);
 }
 
+.ash-sessions-window .ash-chat-thinking[open] > summary::after,
 .ash-chat-tool-group > details[open] > summary::after,
 .ash-chat-tool-rows .ash-chat-tool-invocation[open] > summary::after {
 	transform: translateY(-1px) rotate(45deg);
+}
+
+.ash-sessions-window .ash-chat-thinking > .ash-chat-markdown-part {
+	margin-block-start: var(--ash-spacing-size80);
+	margin-inline-start: var(--ash-spacing-size40);
+	padding: 0 var(--ash-spacing-size120);
+	border-inline-start: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
+	color: var(--ash-description-foreground);
+	font-size: 0.9375em;
+	max-block-size: min(10lh, 32vh);
+	overflow: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ash-scrollbarSlider-background) transparent;
+	container-type: scroll-state;
+	scroll-padding-block: 1lh;
+
+	&:is(:hover, :focus-within) {
+		scrollbar-color: var(--ash-scrollbarSlider-hoverBackground) transparent;
+	}
+
+	&:focus-visible {
+		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+		outline-offset: var(--ash-spacing-size20);
+	}
+
+	/* Only fade the edge with more text beyond it. */
+	&::before,
+	&::after {
+		position: sticky;
+		block-size: 1lh;
+	}
+
+	@container scroll-state(scrollable: top) {
+		&::before {
+			content: "";
+			margin-block-end: -1lh;
+		}
+	}
+
+	@container scroll-state(scrollable: bottom) {
+		&::after {
+			content: "";
+			margin-block-start: -1lh;
+		}
+	}
 }
 
 .ash-chat-tool-rows {
@@ -126,8 +190,25 @@
 	overflow: clip;
 }
 
-.ash-chat-tool-rows > div + div {
+.ash-chat-tool-rows > div + [data-tool-call-id] {
 	border-top: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-chat-tool-rows.has-commands {
+	max-block-size: min(22lh, 50vh);
+	overflow: auto;
+	scrollbar-width: thin;
+}
+
+/* Keep output margins inside the measured row. */
+.ash-chat-tool-rows.has-commands > [data-tool-call-id] {
+	display: flow-root;
+}
+
+/* Drop the native details slot's cached layout after releasing command rows or output. */
+.ash-chat-tool-group > [data-rows-released]::details-content,
+.ash-chat-tool-command[data-output-released]::details-content {
+	display: none;
 }
 
 .ash-chat-tool-rows .ash-chat-tool-invocation > summary {
@@ -145,6 +226,91 @@
 	.ash-chat-tool-invocation[data-state="completed"]
 	.ash-chat-tool-status-icon {
 	display: none;
+}
+
+.ash-chat-tool-group:not(.single)
+	.ash-chat-tool-command[data-state="completed"]:not([open])
+	.ash-chat-tool-action,
+.ash-chat-tool-command[open] .ash-chat-tool-target {
+	display: none;
+}
+
+.ash-chat-tool-command .ash-chat-tool-action {
+	flex-shrink: 0;
+	max-inline-size: 80%;
+}
+
+.ash-chat-tool-command .ash-chat-tool-target,
+.ash-chat-tool-command-line > pre {
+	font-family: var(--ash-chat-code-font-family, monospace);
+	font-size: var(--ash-chat-code-font-size, var(--ash-fontSize-body1));
+}
+
+.ash-chat-tool-command-line {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--ash-spacing-size80);
+	margin: 0 12px 6px;
+	padding: 4px 8px;
+	border-radius: var(--ash-cornerRadius-small);
+	background: color-mix(in srgb, var(--ash-foreground) 5%, transparent);
+}
+
+.ash-chat-tool-command-line > pre {
+	flex: auto;
+	min-width: 0;
+	margin: 0;
+	padding: 4px;
+	max-block-size: min(8lh, 24vh);
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	scrollbar-width: thin;
+}
+
+.ash-chat-tool-command-line > button,
+.ash-chat-tool-copy-output > button {
+	flex: none;
+	color: var(--ash-description-foreground);
+}
+
+.ash-chat-tool-command .ash-chat-tool-io-section {
+	position: relative;
+}
+
+.ash-chat-tool-copy-output {
+	position: absolute;
+	display: flex;
+	inset-block-start: 4px;
+	inset-inline-end: 8px;
+}
+
+.ash-chat-tool-command .ash-chat-tool-io-section[open] > summary {
+	padding-inline-end: 36px;
+}
+
+.ash-chat-tool-command-status {
+	margin: 6px 12px;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+}
+
+.ash-chat-tool-command-status:empty {
+	display: none;
+}
+
+.ash-chat-tool-command .ash-chat-tool-technical {
+	overflow-wrap: anywhere;
+}
+
+.ash-chat-tool-command .ash-chat-tool-source {
+	margin: 4px 0;
+}
+
+.ash-chat-tool-command .ash-chat-tool-technical .ash-chat-tool-io-section {
+	margin-inline: 0;
 }
 
 .ash-chat-tool-rows .ash-chat-tool-io-section {
@@ -250,10 +416,6 @@
 	border-radius: 0;
 }
 
-.ash-chat-tool-group.single .ash-chat-tool-invocation > summary {
-	padding: 2px 4px;
-}
-
 .ash-chat-tool-rows a.ash-chat-tool-target {
 	color: var(--ash-textLink-activeForeground);
 	text-decoration: underline;
@@ -287,7 +449,7 @@
 	overflow: auto;
 	margin: 4px 0;
 	padding: 4px 8px;
-	font-family: var(--ash-editor-font-family, monospace);
+	font-family: var(--ash-chat-code-font-family, monospace);
 }
 
 .ash-chat-interruption {

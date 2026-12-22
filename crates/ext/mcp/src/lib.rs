@@ -6,6 +6,9 @@ mod child_launcher;
 mod composition;
 mod connector;
 mod control;
+#[cfg(windows)]
+mod desktop;
+mod document_control;
 mod elicitation;
 mod plugin;
 mod plugin_process;

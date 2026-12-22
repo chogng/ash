@@ -7,6 +7,7 @@ use ash_file_access::Authorization;
 use ash_file_access::Grant;
 use ash_file_access::Permission;
 use ash_git::GitClient;
+use ash_git::GitEnvironmentScope;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -17,6 +18,7 @@ const MAX_GIT_STATUS_LINES: usize = 40;
 
 pub(super) enum RepositoryInspection {
     Allowed,
+    RootOnly,
     Omit,
     OnSnapshot(Authorization),
 }
@@ -39,7 +41,16 @@ impl RepositorySource {
         git: &GitClient,
     ) -> Result<Self, AgentEnvironmentError> {
         Ok(match inspection {
-            RepositoryInspection::Allowed => Self::Captured(capture_repository(root, git)?),
+            RepositoryInspection::Allowed => Self::Captured(capture_repository(
+                root,
+                git,
+                GitEnvironmentScope::ContainingRepository,
+            )?),
+            RepositoryInspection::RootOnly => Self::Captured(capture_repository(
+                root,
+                git,
+                GitEnvironmentScope::RootOnly,
+            )?),
             RepositoryInspection::Omit => Self::Captured(RepositoryEnvironment::NotDetected),
             RepositoryInspection::OnSnapshot(authorization) => Self::authorized(authorization),
         })
@@ -145,7 +156,13 @@ impl AgentEnvironmentSource {
                         || {
                             repository
                                 .snapshot
-                                .get_or_init(|| capture_repository(dir.canonical_path(), &self.git))
+                                .get_or_init(|| {
+                                    capture_repository(
+                                        dir.canonical_path(),
+                                        &self.git,
+                                        GitEnvironmentScope::ContainingRepository,
+                                    )
+                                })
                                 .clone()
                         },
                     )
@@ -182,6 +199,7 @@ fn command_output(dir_root: &Path, program: &str, arguments: &[&str]) -> Option<
 fn capture_repository(
     dir_root: &Path,
     git: &GitClient,
+    scope: GitEnvironmentScope,
 ) -> Result<RepositoryEnvironment, AgentEnvironmentError> {
     // InspectRepository does not authorize executing repository-configured programs.
     // Keep process identity, query hardening, and resource limits in the shared Git owner.
@@ -194,7 +212,7 @@ fn capture_repository(
                 .block_on(
                     crate::git_service::current_client()
                         .with_shared_reads(git)
-                        .environment_summary(dir_root),
+                        .environment_summary_in(dir_root, scope),
                 )
                 .ok()
         });

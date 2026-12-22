@@ -2273,6 +2273,72 @@ fn interrupt_turn_is_a_retry_safe_typed_command() {
 }
 
 #[test]
+fn interrupt_tolerates_progress_only_within_the_target_turn() {
+    let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
+    let thread = create_thread(&threads, "stop while executing");
+    let before = threads.thread_sequence(&thread).unwrap();
+    let turn = start_turn(&threads, &thread, "start");
+    let call = threads
+        .record_tool_call(
+            &thread,
+            &turn,
+            RecordToolCallRequest {
+                tool_call_id: None,
+                name: ToolName::new("search").unwrap(),
+                arguments_json: "{}".into(),
+                binding: None,
+            },
+        )
+        .unwrap();
+    let observed = threads.thread_sequence(&thread).unwrap();
+    threads
+        .record_tool_result(
+            &thread,
+            &turn,
+            RecordToolResultRequest {
+                tool_call_id: call.tool_call_id,
+                output: ToolCallOutput::Success("result".into()),
+            },
+        )
+        .unwrap();
+    let current = threads.thread_sequence(&thread).unwrap();
+    let interrupt = |sequence| {
+        threads.interrupt_turn(
+            &thread,
+            InterruptTurnRequest {
+                command_id: CommandId::new("stop").unwrap(),
+                expected_sequence: SequenceExpectation::Exact(sequence),
+                turn_id: turn.clone(),
+            },
+        )
+    };
+    for invalid in [before, current + 1] {
+        assert!(matches!(
+            interrupt(invalid),
+            Err(CoreError::ThreadStore(
+                ash_thread_store::ThreadStoreError::SequenceConflict { .. }
+            ))
+        ));
+    }
+    let stopped = interrupt(observed).unwrap();
+    assert_eq!(stopped.sequence, current + 2);
+    let next = start_turn(&threads, &thread, "next");
+    assert_eq!(
+        interrupt(observed).unwrap().disposition,
+        InterruptTurnDisposition::Replayed
+    );
+    let snapshot = threads.read_thread(&thread).unwrap();
+    assert_eq!(
+        snapshot.find_turn(&turn).unwrap().status,
+        TurnStatus::Interrupted
+    );
+    assert_eq!(
+        snapshot.find_turn(&next).unwrap().status,
+        TurnStatus::Running
+    );
+}
+
+#[test]
 fn completed_turn_rejects_a_late_interrupt() {
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
     let thread = create_thread(&threads, "test");

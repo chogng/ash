@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::Weak;
 
 use ash_async_utils::CancellationSource;
@@ -15,6 +14,8 @@ use crate::composition::ConnectorInvocationFence;
 use crate::composition::McpInvocationAuthority;
 use crate::composition::McpInvocationTransport;
 use crate::connector::RuntimeInvocationFence;
+use crate::document_control::DocumentBindings;
+use crate::document_control::DocumentRequest;
 use crate::runtime::McpRuntimeOwner;
 
 #[derive(Clone, Default)]
@@ -105,82 +106,6 @@ enum ArchiveRequest {
     },
 }
 
-/// Window bindings are random opaque handles. No local paths, tool names or
-/// application commands can be selected by the caller.
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
-enum DocumentRequest {
-    Describe {},
-    Connect {},
-    Disconnect {
-        id: String,
-    },
-    #[serde(rename_all = "camelCase")]
-    Bind {
-        id: String,
-        session_id: String,
-        thread_id: String,
-    },
-}
-
-impl DocumentRequest {
-    fn valid(&self) -> bool {
-        let token = |value: &str| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit());
-        match self {
-            Self::Describe {} | Self::Connect {} => true,
-            Self::Disconnect { id } => token(id),
-            Self::Bind {
-                id,
-                session_id,
-                thread_id,
-            } => {
-                token(id)
-                    && (1..=512).contains(&session_id.len())
-                    && (1..=512).contains(&thread_id.len())
-            }
-        }
-    }
-}
-
-/// One installed server generation owns these grants. A handle can be bound once
-/// and never travels in a model argument, approval record or saved tool result.
-#[derive(Default)]
-pub(crate) struct DocumentBindings {
-    handles: Mutex<BTreeMap<(String, String), String>>,
-}
-
-impl DocumentBindings {
-    fn bind(&self, session: String, thread: String, id: String) -> Option<()> {
-        let mut handles = self.handles.lock().ok()?;
-        let key = (session, thread);
-        if handles.contains_key(&key) || handles.values().any(|value| *value == id) {
-            return None;
-        }
-        handles.insert(key, id);
-        Some(())
-    }
-
-    fn disconnect(&self, id: &str) {
-        if let Ok(mut handles) = self.handles.lock() {
-            handles.retain(|_, value| value != id);
-        }
-    }
-
-    pub(crate) fn visible(&self, session: &str) -> bool {
-        self.handles
-            .lock()
-            .is_ok_and(|handles| handles.keys().any(|(s, _)| s == session))
-    }
-
-    pub(crate) fn handle(&self, session: &str, thread: &str) -> Option<String> {
-        self.handles
-            .lock()
-            .ok()?
-            .get(&(session.to_owned(), thread.to_owned()))
-            .cloned()
-    }
-}
-
 impl ArchiveRequest {
     fn valid(&self) -> bool {
         let transfer_id = match self {
@@ -244,7 +169,9 @@ impl McpChatProviders {
                         && !server.as_str().ends_with(":mcp:chat-archive")
                         && matches!(authority.transport, McpInvocationTransport::Stdio { .. }) =>
                 {
-                    RouteKind::Document(Arc::default())
+                    RouteKind::Document(Arc::new(DocumentBindings::new(
+                        package.desktop_application(),
+                    )))
                 }
                 ("chat_archive", None)
                     if package.chat_session_digest().is_some()
@@ -285,6 +212,19 @@ impl McpChatProviders {
         Self {
             owner: Arc::downgrade(owner),
             routes,
+        }
+    }
+
+    /// Old turns can keep their tool catalog alive after a new one is published.
+    pub(crate) fn retire_replaced_documents(&self, replacement: &Self) {
+        for (server, route) in &self.routes {
+            if let RouteKind::Document(current) = &route.kind
+                && !replacement
+                    .documents(server)
+                    .is_some_and(|next| Arc::ptr_eq(current, next))
+            {
+                current.retire();
+            }
         }
     }
 
@@ -330,11 +270,31 @@ impl McpChatProviders {
                     return None;
                 }
                 match bound.request {
+                    DocumentRequest::Authorize { id, application } => {
+                        bindings.authorize(&application, id)?;
+                        return Some(serde_json::json!({"kind":"authorized"}).to_string());
+                    }
+                    DocumentRequest::CheckAccess { id } => {
+                        return Some(
+                            serde_json::json!({
+                                "kind":"access", "enabled":bindings.can_bind(Some(&id))
+                            })
+                            .to_string(),
+                        );
+                    }
+                    DocumentRequest::Revoke { id } => {
+                        bindings.revoke(&id)?;
+                        return Some(serde_json::json!({"kind":"revoked"}).to_string());
+                    }
                     DocumentRequest::Bind {
                         id,
                         session_id,
                         thread_id,
+                        grant,
                     } => {
+                        if !bindings.can_bind(grant.as_deref()) {
+                            return None;
+                        }
                         let tools: Vec<_> = owner
                             .definitions()
                             .iter()
@@ -360,7 +320,7 @@ impl McpChatProviders {
                         {
                             return None;
                         }
-                        bindings.bind(session_id, thread_id, id)?;
+                        bindings.bind(session_id, thread_id, id, grant)?;
                         return Some(serde_json::json!({"kind":"bound","tools":tools}).to_string());
                     }
                     request => {

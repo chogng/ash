@@ -1,0 +1,287 @@
+import { findFirst, findLast } from '../../../../base/common/arraysFind.js';
+import { observableValue, type IObservable } from '../../../../base/common/observable.js';
+import type { ConditionalFormat } from './conditionalFormats.js';
+import type { SheetChart } from './sheetCharts.js';
+import type { NumberSettings } from './numberFormats.js';
+import { SheetMerges, type MergeMode, type SheetRange } from './sheetRanges.js';
+import { asWorkbook, columnWidth, createWorksheet, deleteLines, isColor, maxSheetCells, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
+
+export type WorkbookKind = 'sheet' | 'data';
+
+const defaults = Intl.DateTimeFormat().resolvedOptions();
+
+export class WorkbookModel {
+	private readonly titleValue;
+	private readonly versionValue = observableValue(this, 0);
+	public readonly version: IObservable<number> = this.versionValue;
+	public readonly title: IObservable<string | undefined>;
+
+	constructor(
+		public readonly id: string,
+		public readonly kind: WorkbookKind,
+		content: WorkbookContent,
+		public revision: string | undefined,
+		private readonly onChange: (draft: WorkbookModel) => void,
+		title?: string,
+		public readonly createdAt?: number,
+	) {
+		this.book = asWorkbook(content);
+		this.titleValue = observableValue(this, title);
+		this.title = this.titleValue;
+	}
+
+	private book: Workbook;
+	private mergeIndex?: SheetMerges;
+	public get sheets(): readonly Worksheet[] { return this.book.sheets; }
+	public get activeSheet(): number { return this.book.activeSheet; }
+	public get sheet(): Worksheet { return this.sheets[this.activeSheet]; }
+	public get locale(): string { return this.book.locale ?? defaults.locale; }
+	public get timeZone(): string { return this.book.timeZone ?? defaults.timeZone; }
+	public setNumberSettings(settings: NumberSettings): void {
+		if (this.locale === settings.locale && this.timeZone === settings.timeZone) return;
+		this.book.locale = settings.locale;
+		this.book.timeZone = settings.timeZone;
+		this.changed();
+	}
+	private get cells(): string[][] { return this.sheet.rows; }
+	public get rows(): readonly (readonly string[])[] { return this.cells; }
+	public get columnCount(): number { return this.cells[0].length; }
+	public get merges(): SheetMerges {
+		if (!this.mergeIndex || this.mergeIndex.ranges !== this.sheet.merges) this.mergeIndex = new SheetMerges(this.sheet.merges, maxSheetCells);
+		return this.mergeIndex;
+	}
+
+	/** Keep the original file and history format for plain single worksheets. */
+	public get content(): WorkbookContent {
+		return this.sheets.length === 1 && this.sheet.name === 'Sheet1' && !this.sheet.tabColor && !this.sheet.protected
+			&& !this.sheet.merges?.length && this.sheet.gridlines !== false && !this.sheet.conditionalFormats?.length && !this.sheet.charts?.length
+			&& !this.sheet.dropdowns?.length && !this.book.locale && !this.book.timeZone && !Object.keys(this.sheet.numberFormats ?? {}).length
+			&& !Object.keys(this.sheet.formats).length && !Object.keys(this.sheet.colors ?? {}).length
+			&& !Object.keys(this.sheet.widths).length ? this.cells : this.book;
+	}
+
+	public restore(content: WorkbookContent): void {
+		this.book = asWorkbook(content);
+		this.changed();
+	}
+
+	public replaceSheet(sheet: Worksheet): void {
+		if (this.sheet.protected) return;
+		this.sheet.rows = sheet.rows;
+		this.sheet.formats = sheet.formats;
+		if (sheet.numberFormats) this.sheet.numberFormats = sheet.numberFormats;
+		else delete this.sheet.numberFormats;
+		if (sheet.colors) this.sheet.colors = sheet.colors;
+		else delete this.sheet.colors;
+		if (sheet.borderStyles) this.sheet.borderStyles = sheet.borderStyles;
+		else delete this.sheet.borderStyles;
+		if (sheet.gridlines === false) this.sheet.gridlines = false;
+		else delete this.sheet.gridlines;
+		if (sheet.conditionalFormats?.length) this.sheet.conditionalFormats = sheet.conditionalFormats;
+		else delete this.sheet.conditionalFormats;
+		if (sheet.dropdowns?.length) this.sheet.dropdowns = sheet.dropdowns;
+		else delete this.sheet.dropdowns;
+		if (sheet.charts?.length) this.sheet.charts = sheet.charts;
+		else delete this.sheet.charts;
+		this.sheet.widths = sheet.widths;
+		if (sheet.merges?.length) this.sheet.merges = sheet.merges;
+		else delete this.sheet.merges;
+		this.changed();
+	}
+
+	public merge(range: SheetRange, mode: MergeMode): void {
+		if (this.kind !== 'sheet' || this.sheet.protected || Math.max(this.cells.length, range.bottom + 1) * Math.max(this.columnCount, range.right + 1) > maxSheetCells) return;
+		const merges = this.merges.withMerge(range, mode);
+		if (mode !== 'unmerge' && this.cells[range.bottom]?.[range.right] === undefined) {
+			setWorksheetCells(this.cells, range.bottom, range.right, [['']]);
+		}
+		if (merges.length) this.sheet.merges = merges;
+		else delete this.sheet.merges;
+		this.changed();
+	}
+
+	public setColumnWidth(index: number, width: number): void {
+		if (this.sheet.protected) return;
+		if (width === columnWidth.default) delete this.sheet.widths[index];
+		else this.sheet.widths[index] = width;
+		this.changed();
+	}
+
+	public setCharts(charts: readonly SheetChart[]): void {
+		if (this.sheet.protected) return;
+		if (charts.length) this.sheet.charts = charts;
+		else delete this.sheet.charts;
+		this.changed();
+	}
+
+	public setConditionalFormats(rules: readonly ConditionalFormat[]): void {
+		if (this.sheet.protected) return;
+		if (rules.length) this.sheet.conditionalFormats = rules;
+		else delete this.sheet.conditionalFormats;
+		this.changed();
+	}
+
+	public toggleGridlines(): void {
+		if (this.sheet.protected) return;
+		if (this.sheet.gridlines === false) delete this.sheet.gridlines;
+		else this.sheet.gridlines = false;
+		this.changed();
+	}
+
+	public setFormats(formats: Worksheet['formats'], colors = this.sheet.colors, borders = this.sheet.borderStyles, numbers = this.sheet.numberFormats): void {
+		if (this.sheet.protected) return;
+		if (numbers && Object.keys(numbers).length) this.sheet.numberFormats = numbers;
+		else delete this.sheet.numberFormats;
+		this.sheet.formats = formats;
+		if (colors && Object.keys(colors).length) this.sheet.colors = colors;
+		else delete this.sheet.colors;
+		if (borders && Object.keys(borders).length) this.sheet.borderStyles = borders;
+		else delete this.sheet.borderStyles;
+		this.changed();
+	}
+
+	public selectSheet(index: number): void {
+		if (!this.sheets[index] || this.sheets[index].hidden || this.activeSheet === index) return;
+		this.book.activeSheet = index;
+		this.changed();
+	}
+
+	public addSheet(rows: string[][] = [['']]): void {
+		let number = this.sheets.length + 1;
+		while (this.sheets.some(sheet => sheet.name.toLowerCase() === 'sheet' + number)) number++;
+		this.book.sheets.push(createWorksheet(rows, 'Sheet' + number));
+		this.selectSheet(this.sheets.length - 1);
+	}
+
+	public canRenameSheet(name: string, sheet: Worksheet): boolean {
+		return !sheet.protected && this.sheets.includes(sheet) && !!name.trim() && name.length <= 100
+			&& !this.sheets.some(other => other !== sheet && other.name.toLowerCase() === name.toLowerCase());
+	}
+
+	public renameSheet(name: string, sheet = this.sheet): boolean {
+		if (!this.canRenameSheet(name, sheet)) return false;
+		sheet.name = name;
+		this.changed();
+		return true;
+	}
+
+	public duplicateSheet(sheet: Worksheet): void {
+		const index = this.sheets.indexOf(sheet);
+		if (index < 0) return;
+		const names = new Set(this.sheets.map(other => other.name.toLowerCase()));
+		let number = 2, name: string;
+		do {
+			const suffix = ' (' + number++ + ')';
+			name = sheet.name.slice(0, 100 - suffix.length) + suffix;
+		} while (names.has(name.toLowerCase()));
+		const copy = structuredClone(sheet);
+		copy.name = name;
+		delete copy.hidden;
+		this.book.sheets.splice(index + 1, 0, copy);
+		this.book.activeSheet = index + 1;
+		this.changed();
+	}
+
+	public setTabColor(sheet: Worksheet, color?: string): void {
+		if (!this.sheets.includes(sheet) || color === sheet.tabColor || color !== undefined && !isColor(color)) return;
+		if (color) sheet.tabColor = color;
+		else delete sheet.tabColor;
+		this.changed();
+	}
+
+	public toggleProtection(sheet: Worksheet): void {
+		if (!this.sheets.includes(sheet)) return;
+		if (sheet.protected) delete sheet.protected;
+		else sheet.protected = true;
+		this.changed();
+	}
+
+	public showSheet(sheet: Worksheet): void {
+		const index = this.sheets.indexOf(sheet);
+		if (index < 0 || !sheet.hidden) return;
+		delete sheet.hidden;
+		this.selectSheet(index);
+	}
+
+	public canHideSheet(sheet: Worksheet): boolean {
+		return !sheet.hidden && this.sheets.includes(sheet) && this.sheets.some(other => other !== sheet && !other.hidden);
+	}
+
+	public hideSheet(sheet: Worksheet): void { this.removeTab(sheet, false); }
+	public deleteSheet(sheet = this.sheet): void {
+		if (!sheet.protected) this.removeTab(sheet, true);
+	}
+
+	private removeTab(sheet: Worksheet, remove: boolean): void {
+		if (!this.canHideSheet(sheet)) return;
+		const index = this.sheets.indexOf(sheet);
+		// Keep the active worksheet when the menu was opened on a different tab.
+		const active = this.sheet !== sheet ? this.sheet
+			: findFirst(this.sheets, other => !other.hidden, index + 1) ?? findLast(this.sheets, other => !other.hidden, index - 1)!;
+		if (remove) this.book.sheets.splice(index, 1);
+		else sheet.hidden = true;
+		this.book.activeSheet = this.sheets.indexOf(active);
+		this.changed();
+	}
+
+	public rename(title: string): void {
+		this.titleValue.set(title, undefined);
+		this.changed();
+	}
+
+	public setCell(row: number, column: number, value: string): void {
+		if (this.sheet.protected) return;
+		if (this.cells[row]?.[column] === undefined) {
+			if (value) this.setCells(row, column, [[value]]);
+			return;
+		}
+		if (this.cells[row][column] === value) { return; }
+		this.cells[row][column] = value;
+		this.changed();
+	}
+
+	/** Applies a rectangular clipboard block as one model change and save request. */
+	public setCells(row: number, column: number, values: readonly (readonly string[])[]): void {
+		if (this.sheet.protected) return;
+		setWorksheetCells(this.cells, row, column, values);
+		this.changed();
+	}
+
+	public deleteRow(row: number): void {
+		if (this.sheet.protected || this.cells.length === 1) return;
+		deleteLines(this.sheet, 'row', row, 1, this.kind === 'sheet');
+		this.changed();
+	}
+
+	public deleteColumn(column: number): void {
+		if (this.sheet.protected || this.columnCount === 1) return;
+		deleteLines(this.sheet, 'column', column, 1, this.kind === 'sheet');
+		this.changed();
+	}
+
+	private changed(): void {
+		this.versionValue.set(this.versionValue.get() + 1, undefined);
+		this.onChange(this);
+	}
+
+	public addRow(): void {
+		if (this.sheet.protected) return;
+		this.cells.push(Array<string>(this.columnCount).fill(''));
+		this.changed();
+	}
+
+	public addColumn(): void {
+		if (this.sheet.protected) return;
+		for (const row of this.cells) { row.push(''); }
+		this.changed();
+	}
+}
+
+export function setWorksheetCells(cells: string[][], row: number, column: number, values: readonly (readonly string[])[]): void {
+	const width = Math.max(cells[0].length, column + values.reduce((width, line) => Math.max(width, line.length), 0));
+	while (cells.length < row + values.length) cells.push(Array<string>(cells[0].length).fill(''));
+	for (const line of cells) while (line.length < width) line.push('');
+	for (const [offset, line] of values.entries()) {
+		for (const [cell, value] of line.entries()) cells[row + offset][column + cell] = value;
+	}
+}
