@@ -10,8 +10,16 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from build.lib.ci_targets import active, claim, prune, retire_compiler, stamp_sources
-from build.lib.file_lock import shared_lock
+from build.lib.ci_targets import (
+    active,
+    claim,
+    prune,
+    prune_tgrep,
+    retire_compiler,
+    stamp_protocol,
+    stamp_sources,
+)
+from build.lib.file_lock import exclusive_lock, shared_lock
 
 
 class TaskTargets(unittest.TestCase):
@@ -97,6 +105,23 @@ class TaskTargets(unittest.TestCase):
         retire_compiler(target, "toolchain B")
         self.assertFalse(data.exists())
 
+    def test_retire_unused_tgrep_only_after_release(self):
+        cache = self.root / "tgrep" / "locked" / ("f" * 64)
+        cache.mkdir(parents=True)
+        exe = cache / "tgrep.exe"
+        exe.touch()
+        index = cache / "build.json"
+        index.touch()
+        prune_tgrep(self.root)
+        self.assertTrue(exe.exists())
+        os.utime(index, (1, 1))
+        with exclusive_lock(cache / ".build.lock", create=True):
+            prune_tgrep(self.root)
+            self.assertTrue(exe.exists())
+        prune_tgrep(self.root)
+        self.assertFalse(exe.exists())
+        self.assertFalse(index.exists())
+
     def test_identical_extractions_and_rollbacks(self):
         src = self.root / "src"
         src.mkdir()
@@ -116,5 +141,6 @@ class TaskTargets(unittest.TestCase):
             os.utime(file, (1, 1))
             with patch("build.lib.ci_targets.time.time_ns", return_value=stamp * 10**9):
                 stamp_sources(src, target)
+                stamp_protocol(src, target)
             self.assertEqual(file.stat().st_mtime, expected)
             self.assertEqual(metadata.stat().st_mtime, expected)

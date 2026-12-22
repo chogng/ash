@@ -423,6 +423,10 @@ def main(arguments: list[str] | None = None) -> int:
     if "ash-app-server-protocol" in packages:
         # Prepare outside Cargo's build lock; the exporter bootstraps without metadata.
         generate_protocol(root=REPOSITORY_ROOT, cargo=args.cargo)
+        if target_root := environment.get("ASH_CI_TASK_TARGET"):
+            from build.lib.ci_targets import stamp_protocol
+
+            stamp_protocol(REPOSITORY_ROOT, Path(target_root))
     if args.deny_warnings:
         # Cargo replays cached diagnostics for this gate without changing rustc's
         # artifact identity, unlike appending -D warnings to RUSTFLAGS.
