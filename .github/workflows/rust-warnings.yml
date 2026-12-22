@@ -17,17 +17,6 @@ permissions:
   pull-requests: read
 
 jobs:
-  placement:
-    if: >-
-      ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) }}
-    uses: ./.github/workflows/ash-placement.yml
-    with:
-      domain: rust-warnings
-
   changes:
     runs-on: ubuntu-24.04
     outputs:
@@ -57,12 +46,14 @@ jobs:
 
   warnings:
     name: ${{ matrix.runner }}
-    needs: [placement, changes]
-    if: ${{ !cancelled() && !failure() }}
     runs-on: >-
-      ${{ needs.placement.result == 'success' &&
-      (matrix.runner == 'ubuntu-24.04' && (github.run_attempt == 1 && contains(needs.placement.outputs.linux, '3') && needs.changes.outputs.tui != 'true' && 'ash-linux-3' || 'ash-linux') ||
-       matrix.runner == 'windows-latest' && (github.run_attempt == 1 && contains(needs.placement.outputs.windows, '3') && 'ash-windows-3' || 'ash-windows')) || matrix.runner }}
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
+       matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -94,6 +85,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/ash-cargo-cache
+        with:
+          task: warnings
         if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         if: runner.environment == 'github-hosted'
@@ -179,11 +172,15 @@ jobs:
 
   tui:
     name: TUI tests
-    needs: [changes, placement]
-    if: ${{ !cancelled() && !failure() && needs.changes.outputs.tui == 'true' }}
+    needs: changes
+    if: needs.changes.outputs.tui == 'true'
     runs-on: >-
-      ${{ needs.placement.result == 'success' &&
-      (github.run_attempt == 1 && contains(needs.placement.outputs.linux, '3') && 'ash-linux-3' || 'ash-linux') || 'ubuntu-24.04' }}
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - *ash-source
@@ -193,6 +190,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/ash-cargo-cache
+        with:
+          task: tui
         if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         if: runner.environment == 'github-hosted'

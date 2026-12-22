@@ -1,0 +1,204 @@
+"""One local SSD target per build graph on the dedicated Ash guests."""
+
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+from build.lib.cargo_cache import trim_artifact_cache
+from build.lib.file_lock import exclusive_lock
+
+TASKS = ("backend", "cli", "media", "mcp", "tui", "warnings", "smoke")
+GIB = 1024**3
+DAY = 86400
+
+
+def active(root, target):
+    owner = target / ".owner"
+    if not owner.exists():
+        return False
+    worker, token = owner.read_text().split()
+    if worker not in ("1", "2", "3") or not re.fullmatch("[a-f0-9]{32}", token):
+        raise ValueError("Invalid Ash cache owner")
+    # The runner removes job temp files at completion and before accepting a
+    # new job, including after cancellation. Never expire a running build by age.
+    return (root / worker / "_temp" / token).is_file()
+
+
+def checked(root, name):
+    target = root / "tasks" / name
+    if target.resolve() != target or target.is_symlink():
+        raise ValueError("Unexpected task target")
+    return target
+
+
+def prune(root, *, keep=None, available=shutil.disk_usage, reserve=12):
+    """Called with the allocation lock held. Retire whole profiles, oldest first."""
+    candidates = []
+    for name in [*TASKS, "spill-1", "spill-2", "spill-3"]:
+        target = checked(root, name)
+        if target == keep or not target.is_dir() or active(root, target):
+            continue
+        owner = target / ".owner"
+        if not owner.exists():
+            owner = target / ".migrated"
+        if not owner.exists():
+            # Preserve a migrated target's age even when a failed cleanup
+            # creates maintenance lock files directly below it.
+            age = target.stat().st_mtime_ns
+            owner.touch()
+            os.utime(owner, ns=(age, age))
+        stamp = owner.stat().st_mtime
+        candidates.append((stamp, target))
+    pressure = available(root).free < reserve * GIB
+    for stamp, target in sorted(candidates):
+        age = time.time() - stamp
+        expired = age >= (3600 if target.name.startswith("spill-") else 7 * DAY)
+        if expired or (pressure and available(root).free < (reserve + 4) * GIB):
+            size = trim_artifact_cache(target, 0, idle_seconds=0)
+            if size:
+                print(f"Reclaimed {size // 2**20} MiB from {target.name}", flush=True)
+
+
+def claim(root, worker, task):
+    if task not in TASKS or worker not in ("1", "2", "3"):
+        raise ValueError("Unknown task or worker")
+    with exclusive_lock(root / ".task-lock", create=True):
+        target = checked(root, task)
+        if active(root, target):
+            target = checked(root, "spill-" + worker)
+            if active(root, target):
+                raise RuntimeError("Worker already has an active overflow target")
+        target.mkdir(parents=True, exist_ok=True)
+        token = uuid.uuid4().hex
+        (root / worker / "_temp" / token).touch(exist_ok=False)
+        tmp = target / ".claim"
+        tmp.write_text(f"{worker} {token}")
+        tmp.replace(target / ".owner")
+        # Leave headroom for simultaneous cold graphs on each 100 GiB disk.
+        prune(
+            root,
+            keep=target,
+            reserve=12 if (target / "ci-test/.cargo-lock").exists() else 20,
+        )
+        return target
+
+
+def retire_compiler(target, version):
+    # A changed rustc build invalidates all of its units. Dependency and source
+    # edits still rely on Cargo fingerprints and do not flush a hot profile.
+    marker = target / ".compiler"
+    if marker.is_file() and marker.read_text() != version:
+        size = trim_artifact_cache(target, 0, idle_seconds=0)
+        print(f"Retired previous compiler outputs: {size // 2**20} MiB")
+    marker.write_text(version)
+    reports = target / "cargo-timings"
+    if reports.is_dir() and reports.resolve() == reports:
+        for report in reports.glob("cargo-timing-*.html"):
+            if time.time() - report.stat().st_mtime > 7 * DAY:
+                report.unlink()
+
+
+def stamp_sources(source, target):
+    """Keep unchanged Rust input times across GitHub archives with new commit dates."""
+    index = target / ".rust-inputs.json"
+    try:
+        old = json.loads(index.read_text()) if index.is_file() else {}
+    except ValueError:
+        old = {}
+
+    def stamp_input(path):
+        info = path.lstat()
+        if path.is_symlink() or info.st_nlink != 1:
+            return None
+        key = path.relative_to(source).as_posix()
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        previous = old.get(key)
+        if previous and previous[0] == digest:
+            stamp = previous[1]
+        else:
+            # A rollback can carry an archive timestamp older than the output.
+            stamp = time.time_ns()
+        if info.st_mtime_ns != stamp:
+            os.utime(path, ns=(info.st_atime_ns, stamp))
+        return key, [digest, stamp]
+
+    def inputs():
+        # The source installer can retain a previously validated export on
+        # another worker. Its old timestamp alone does not identify the schema.
+        metadata = source / ".build/protocol/metadata.json"
+        if metadata.is_file() and metadata.resolve() == metadata:
+            yield metadata
+        for directory, dirs, files in os.walk(source):
+            dirs[:] = [
+                d
+                for d in dirs
+                if d not in (".git", ".build", ".cache", "node_modules", "target")
+            ]
+            # Include assets used by include_str! and include_bytes!.
+            parts = Path(directory).relative_to(source).parts
+            in_crate = parts and parts[0] in ("crates", "cli", "extensions")
+            for name in files:
+                if (
+                    in_crate
+                    or name.endswith(".rs")
+                    or name in ("Cargo.lock", "Cargo.toml")
+                ):
+                    yield Path(directory, name)
+
+    with ThreadPoolExecutor(max_workers=8 if os.name == "nt" else 4) as pool:
+        current = dict(item for item in pool.map(stamp_input, inputs()) if item)
+    reused = sum(old.get(key) == record for key, record in current.items())
+    tmp = index.with_suffix(".tmp")
+    tmp.write_text(json.dumps(current))
+    tmp.replace(index)
+    print(f"Unchanged Rust inputs: {reused}/{len(current)}")
+
+
+def main(task):
+    win = os.name == "nt"
+    root = Path("S:/Ash" if win else "/mnt/ash")
+    if not (root / "ash-ssd.id").is_file() or root.resolve() != root:
+        raise RuntimeError("Missing Ash SSD")
+    if task == "--prune":
+        with exclusive_lock(root / ".task-lock", create=True):
+            prune(root)
+        return
+    worker = os.environ["RUNNER_NAME"].split("-")[-1]
+    if (
+        os.environ["GITHUB_REPOSITORY"] != "chogng/ash"
+        or Path(os.environ["RUNNER_TEMP"]).resolve() != root / worker / "_temp"
+        or Path.cwd().resolve() != root / worker / "ash/ash"
+    ):
+        raise RuntimeError("Unexpected runner workspace")
+    target = claim(root, worker, task)
+    # Cargo coordinates registry and git updates with its own package locks.
+    # Keep one canonical path per VM so dep-info survives a change of worker.
+    home = Path("C:/ci/cargo") if win else Path.home() / ".cargo"
+    if not home.is_dir():
+        raise RuntimeError(f"Missing Cargo home: {home}")
+    retire_compiler(target, subprocess.check_output(["rustc", "-vV"], text=True))
+    stamp_sources(Path.cwd(), target)
+    env = {
+        "CARGO_HOME": home,
+        "CARGO_TARGET_DIR": target,
+        "SCCACHE_BASEDIRS": os.pathsep.join(map(str, [root / worker, target, home])),
+        "ASH_TGREP_CACHE_ROOT": root / worker / "ash/.ash-tgrep",
+        "CARGO_BUILD_JOBS": 10 if win else 12,
+    }
+    print(f"Task {task} on {os.environ['RUNNER_NAME']} using {target}, registry {home}")
+    with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
+        for key, value in env.items():
+            print(f"{key}={value}", file=output)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

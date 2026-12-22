@@ -5,13 +5,10 @@ fn main() {
         println!("cargo:rerun-if-changed=build.rs");
         return;
     }
-    // Shared Cargo caches can reuse the build-script executable across source roots.
-    // Read Cargo's invocation directory at runtime instead of embedding the compiling root.
-    let path = std::path::PathBuf::from(
-        std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo must provide the manifest directory"),
-    )
-    .join("../../.build/protocol/metadata.json");
-    println!("cargo:rerun-if-changed={}", path.display());
+    // Cargo runs build scripts in the package directory. Keep the watch path
+    // relative so another runner can reuse the same protocol fingerprint.
+    let path = "../../.build/protocol/metadata.json";
+    println!("cargo:rerun-if-changed={path}");
     let source = std::fs::read_to_string(path).expect(
         "protocol metadata is missing; run just generate-protocol before direct Cargo builds",
     );

@@ -1,20 +1,19 @@
 name: Ash local Cargo cache
-description: Keep compiled dependencies outside the cleaned checkout on dedicated Ash runners
+description: Lease a task-specific SSD target for the lifetime of a dedicated runner job
+inputs:
+  task:
+    description: Build graph sharing this Cargo target
+    required: true
 runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        ASH_TASK: ${{ inputs.task }}
       run: |
         set -euo pipefail
-        jobs=12
-        if [[ "$RUNNER_OS" == Windows ]]; then jobs=10; fi
-        target="$RUNNER_WORKSPACE/.ash-cargo"
-        mkdir -p "$target"
-        echo "CARGO_TARGET_DIR=$target" >> "$GITHUB_ENV"
-        echo "ASH_TGREP_CACHE_ROOT=$RUNNER_WORKSPACE/.ash-tgrep" >> "$GITHUB_ENV"
-        echo "CARGO_BUILD_JOBS=$jobs" >> "$GITHUB_ENV"
-        echo "Runner $RUNNER_NAME workspace $RUNNER_WORKSPACE"
-        echo "Cargo home ${CARGO_HOME:-$HOME/.cargo}"
-        echo "Cargo target $target ($jobs jobs)"
+        python=python3
+        if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+        "$python" -B -m build.lib.ci_targets "$ASH_TASK"
         rustc -Vv
         cargo -V

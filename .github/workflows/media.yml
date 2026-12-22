@@ -16,17 +16,6 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  placement:
-    if: >-
-      ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) }}
-    uses: ./.github/workflows/ash-placement.yml
-    with:
-      domain: media
-
   integration:
     strategy:
       fail-fast: false
@@ -36,11 +25,13 @@ jobs:
             target: x86_64-pc-windows-msvc
           - runner: windows-11-arm
             target: aarch64-pc-windows-msvc
-    needs: placement
-    if: ${{ !cancelled() && !failure() }}
     runs-on: >-
-      ${{ needs.placement.result == 'success' &&
-      (matrix.runner == 'windows-latest' && (github.run_attempt == 1 && contains(needs.placement.outputs.windows, '2') && 'ash-windows-2' || 'ash-windows')) || matrix.runner }}
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      (matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 45
     defaults:
       run:
@@ -62,6 +53,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ash-cargo-cache
+        with:
+          task: media
         if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         if: runner.environment == 'github-hosted'

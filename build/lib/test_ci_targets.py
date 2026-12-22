@@ -1,0 +1,120 @@
+"""Check the shared task allocator with real file locks and temporary SSD layouts."""
+
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import shutil
+import time
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from build.lib.ci_targets import active, claim, prune, retire_compiler, stamp_sources
+from build.lib.file_lock import shared_lock
+
+
+class TaskTargets(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        for worker in "123":
+            (self.root / worker / "_temp").mkdir(parents=True)
+
+    def release(self, worker):
+        path = self.root / worker / "_temp"
+        shutil.rmtree(path)
+        path.mkdir()
+
+    def test_same_task_moves_between_workers_but_not_during_a_job(self):
+        first = claim(self.root, "1", "backend")
+        other = claim(self.root, "2", "backend")
+        self.assertNotEqual(first, other)
+        os.utime(first / ".owner", (1, 1))
+        self.assertTrue(active(self.root, first))
+        self.release("1")
+        self.assertFalse(active(self.root, first))
+        self.assertEqual(claim(self.root, "3", "backend"), first)
+        self.assertNotEqual(claim(self.root, "1", "cli"), first)
+        with self.assertRaises(ValueError):
+            claim(self.root, "2", "../backend")
+
+    def test_concurrent_claims_and_temporary_target_retirement(self):
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            targets = list(
+                pool.map(lambda worker: claim(self.root, worker, "backend"), "123")
+            )
+        self.assertEqual(len(set(targets)), 3)
+        self.assertEqual(sum(path.name == "backend" for path in targets), 1)
+        for worker, target in zip("123", targets, strict=True):
+            self.profile(target.name)
+            self.release(worker)
+            old = time.time() - 4000
+            os.utime(target / ".owner", (old, old))
+        prune(self.root, available=lambda _: SimpleNamespace(free=50 * 1024**3))
+        for target in targets:
+            self.assertEqual(
+                (target / "ci-test/lib.rlib").exists(), target.name == "backend"
+            )
+
+    def profile(self, task):
+        target = self.root / "tasks" / task
+        profile = target / "ci-test"
+        profile.mkdir(parents=True, exist_ok=True)
+        (profile / ".cargo-lock").touch()
+        data = profile / "lib.rlib"
+        data.write_bytes(b"test")
+        return data
+
+    def test_age_pressure_and_cargo_lock(self):
+        target = claim(self.root, "1", "cli")
+        used = self.profile("cli")
+        stale = self.profile("mcp")
+        fresh = self.profile("backend")
+        os.utime(stale.parents[1], (1, 1))
+
+        def high(_):
+            return SimpleNamespace(free=50 * 1024**3)
+
+        with shared_lock(stale.parent / ".cache-lease", create=True):
+            prune(self.root, available=high)
+            self.assertTrue(stale.exists())
+        prune(self.root, available=high)
+        self.assertFalse(stale.exists())
+        self.assertTrue(fresh.exists())
+        os.utime(target / ".owner", (1, 1))
+        prune(self.root, available=lambda _: SimpleNamespace(free=1))
+        self.assertTrue(used.exists())
+        self.assertFalse(fresh.exists())
+
+    def test_only_a_compiler_change_retires_the_profile(self):
+        data = self.profile("cli")
+        target = data.parents[1]
+        retire_compiler(target, "toolchain A")
+        retire_compiler(target, "toolchain A")
+        self.assertTrue(data.exists())
+        retire_compiler(target, "toolchain B")
+        self.assertFalse(data.exists())
+
+    def test_identical_extractions_and_rollbacks(self):
+        src = self.root / "src"
+        src.mkdir()
+        metadata = src / ".build/protocol/metadata.json"
+        metadata.parent.mkdir(parents=True)
+        file = src / "input.rs"
+        target = claim(self.root, "1", "backend")
+        for stamp, content, expected in [
+            (20, "A", 20),
+            (30, "A", 20),
+            (40, "B", 40),
+            (50, "A", 50),
+        ]:
+            file.write_text(content)
+            metadata.write_text(content)
+            os.utime(metadata, (1, 1))
+            os.utime(file, (1, 1))
+            with patch("build.lib.ci_targets.time.time_ns", return_value=stamp * 10**9):
+                stamp_sources(src, target)
+            self.assertEqual(file.stat().st_mtime, expected)
+            self.assertEqual(metadata.stat().st_mtime, expected)

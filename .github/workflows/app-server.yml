@@ -16,30 +16,25 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  placement:
-    if: >-
+  tests:
+    name: Backend tests (${{ matrix.runner }})
+    runs-on: >-
       ${{ github.repository == 'chogng/ash' &&
       ((github.event_name == 'pull_request' && inputs.owner-pr) ||
        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) }}
-    uses: ./.github/workflows/ash-placement.yml
-    with:
-      domain: app-server
-
-  tests:
-    name: Backend tests (${{ matrix.runner }})
-    needs: placement
-    if: ${{ !cancelled() && !failure() }}
-    runs-on: >-
-      ${{ needs.placement.result == 'success' &&
-      (matrix.runner == 'ubuntu-24.04' && (github.run_attempt == 1 && contains(needs.placement.outputs.linux, '1') && 'ash-linux-1' || 'ash-linux') ||
-       matrix.runner == 'windows-latest' && (github.run_attempt == 1 && contains(needs.placement.outputs.windows, '1') && 'ash-windows-1' || 'ash-windows')) || matrix.runner }}
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
+       matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, macos-15, windows-latest]
+    env:
+      # Windows CI spends most of the test build optimizing the runtime twice.
+      # Keep the same runtime profile for library, helper and process builds.
+      RUNTIME_PROFILE: ${{ matrix.runner == 'windows-latest' && '--config profile.ci-test.package.ash-app-server-runtime.opt-level=0' || '' }}
     defaults:
       run:
         shell: bash
@@ -62,6 +57,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-just
       - uses: ./.github/actions/ash-cargo-cache
+        with:
+          task: backend
         if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
         if: runner.environment == 'github-hosted'
@@ -87,19 +84,26 @@ jobs:
             cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
           fi
       - name: Test backend domain and host libraries
-        run: just test ash-app-server-runtime -p ash-app-server -p ash-app-server-daemon --lib --profile ci-test --locked
+        run: >-
+          just test ash-app-server-runtime -p ash-app-server -p ash-app-server-daemon
+          --lib --profile ci-test --locked --timings ${{ env.RUNTIME_PROFILE }}
       - name: Test real App Server transports and restart boundaries
-        run: just test-processes ash-app-server --test stdio --test websocket --test managed_initialize --test managed_lifecycle --test mcp_restart --test protocol_schema --test session_worktree --profile ci-test --locked
+        run: >-
+          just test-processes ash-app-server --test stdio --test websocket --test managed_initialize
+          --test managed_lifecycle --test mcp_restart --test protocol_schema --test session_worktree
+          --profile ci-test --locked ${{ env.RUNTIME_PROFILE }}
 
   stdio-lifecycle:
     env:
       ASH_REUSE_CLI_TESTS: "1"
     name: stdio and SSH lifecycle (${{ matrix.runner }})
-    needs: placement
-    if: ${{ !cancelled() && !failure() }}
     runs-on: >-
-      ${{ needs.placement.result == 'success' &&
-      (matrix.runner == 'ubuntu-24.04' && (github.run_attempt == 1 && contains(needs.placement.outputs.linux, '2') && 'ash-linux-2' || 'ash-linux')) || matrix.runner }}
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
+      (matrix.runner == 'ubuntu-24.04' && 'ash-linux') || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -113,6 +117,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/ash-cargo-cache
+        with:
+          task: cli
         if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         if: runner.environment == 'github-hosted'

@@ -774,8 +774,7 @@ class CiWorkflowTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/app-server.yml").read_text()
         lifecycle = workflow.split("\n  stdio-lifecycle:\n", 1)[1]
         self.assertIn("runner: [ubuntu-24.04, macos-15]", lifecycle)
-        self.assertIn("    if: ${{ !cancelled() && !failure() }}", lifecycle)
-        self.assertIn("|| matrix.runner }}", lifecycle)
+        self.assertNotRegex(lifecycle, r"(?m)^    if:")
         self.assertNotIn("continue-on-error", lifecycle)
         self.assertNotIn("--skip", lifecycle)
         self.assertIn("TARGETS[default_target()]", lifecycle)

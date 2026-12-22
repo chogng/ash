@@ -94,6 +94,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ash-cargo-cache
+        with:
+          task: smoke
         if: runner.environment == 'self-hosted'
       - name: Compile and test MCP child
         shell: bash
