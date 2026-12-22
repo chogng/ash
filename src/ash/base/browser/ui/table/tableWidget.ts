@@ -143,7 +143,7 @@ export class Table<TRow> extends Disposable {
 			}
 			const index = Number(row.dataset.index);
 			this.setFocus([index], event);
-			if (!(event.target as HTMLElement).closest('button,input,select,a')) {
+			if (!(event.target as HTMLElement).closest('button,input,textarea,select,a')) {
 				this.setSelection([index], event);
 				row.focus();
 			}
