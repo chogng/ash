@@ -480,7 +480,13 @@ fn status_mcp_connectors_and_skills_return_real_surfaces() {
             .iter()
             .map(|item| item.label())
             .collect::<Vec<_>>(),
-        ["code-review", "create-instructions", "skill-creator"]
+        [
+            "ash-extension-development",
+            "code-review",
+            "create-instructions",
+            "github-workflow",
+            "skill-creator"
+        ]
     );
 
     drop(client);
@@ -554,36 +560,47 @@ fn hooks_documented_user_examples_pass_backend_configuration_validation() {
     let (mut client, state_root) = client();
     let catalog = client.list_hooks(Default::default()).unwrap();
     let path = &catalog.sources[0].config_path;
-    let mut document = match fs::read_to_string(path) {
+    let document = match fs::read_to_string(path) {
         Ok(document) => document,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => panic!("Could not read {}: {error}", path.display()),
     };
     let readme = include_str!("../../../hooks/README.md");
-    for example in readme.split("```toml\n").skip(1) {
-        document.push('\n');
-        document.push_str(example.split("```").next().unwrap());
+    let examples = readme
+        .split("```toml\n")
+        .skip(1)
+        .map(|example| example.split_once("```").unwrap().0)
+        .collect::<Vec<_>>();
+    let [prompt, runtime_action, tool] = examples.as_slice() else {
+        panic!("expected the prompt hook, its runtime alternative and the tool hook");
+    };
+    let (header, _) = prompt
+        .split_once(r#"["user:hook:prompt-check".action]"#)
+        .unwrap();
+    // The managed runtime replaces the process action in the same TOML table.
+    for hook in [prompt.to_string(), format!("{header}{runtime_action}")] {
+        let document = format!("{document}\n{hook}\n{tool}");
+        // Publish a complete editor save: the configuration monitor can migrate an
+        // empty file observed between truncation and write into a new default document.
+        let pending = path.with_extension("toml.pending");
+        fs::write(&pending, document).unwrap();
+        fs::rename(pending, path).unwrap();
+        let catalog = client.list_hooks(Default::default()).unwrap();
+        assert_eq!(
+            catalog.sources[0]
+                .hooks
+                .iter()
+                .filter(|hook| hook.builtin.is_none())
+                .count(),
+            2
+        );
+        assert!(
+            catalog.sources[0]
+                .hooks
+                .iter()
+                .all(|hook| hook.enablement == HookEnablementDto::Disabled)
+        );
     }
-    // Publish a complete editor save: the configuration monitor can migrate an
-    // empty file observed between truncation and write into a new default document.
-    let pending = path.with_extension("toml.pending");
-    fs::write(&pending, document).unwrap();
-    fs::rename(pending, path).unwrap();
-    let catalog = client.list_hooks(Default::default()).unwrap();
-    assert_eq!(
-        catalog.sources[0]
-            .hooks
-            .iter()
-            .filter(|hook| hook.builtin.is_none())
-            .count(),
-        2
-    );
-    assert!(
-        catalog.sources[0]
-            .hooks
-            .iter()
-            .all(|hook| hook.enablement == HookEnablementDto::Disabled)
-    );
     drop(client);
     let _ = fs::remove_dir_all(state_root);
 }
