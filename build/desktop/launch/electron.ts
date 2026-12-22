@@ -96,7 +96,6 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 		process.off('disconnect', disconnected);
 	}
 	const sourceRoot = resolve(import.meta.dirname, '../../..');
-	const executable = resolveDevelopmentElectronExecutable(sourceRoot);
 	const args = process.argv.slice(2);
 	const watch = args[0] === '--watch';
 	if (watch) args.shift();
@@ -291,6 +290,7 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 			process.exit(1);
 		}
 	}
+	const executable = resolveDevelopmentElectronExecutable(sourceRoot);
 	if (!stopped && !backendPrepared && environment.ASH_DESKTOP_UI_ONLY !== '1') {
 		console.log('[app-server] Preparing the development backend (builds Rust binaries if needed)...');
 		try { await prepareAppServer('host-provided-node', cancellation.signal, subsecond ? serviceEnvironment : undefined); }
