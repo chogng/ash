@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -112,8 +113,110 @@ def prepare_test_executable(
     return executable
 
 
+def cli_artifacts(arguments, environment, artifacts):
+    """Reuse only the two locked CLI targets prepared in this job's private temp."""
+    if (
+        os.name == "nt"
+        or environment.get("ASH_REUSE_CLI_TESTS") != "1"
+        or not environment.get("RUNNER_TEMP")
+    ):
+        return None
+    prefix = ["test", "-p", "ash-cli", "--test"]
+    suffix = ["--profile", "ci-test", "--locked"]
+    if arguments[:4] != prefix or arguments[-3:] != suffix:
+        return None
+    selection = arguments[4:-3]
+    plan = Path(environment["RUNNER_TEMP"]) / "ash-cli-tests.json"
+    identity = [
+        environment.get(key)
+        for key in (
+            "GITHUB_RUN_ID",
+            "GITHUB_RUN_ATTEMPT",
+            "GITHUB_JOB",
+            "GITHUB_SHA",
+            "CARGO_TARGET_DIR",
+            "RUSTFLAGS",
+            "CARGO_BUILD_WARNINGS",
+        )
+    ]
+
+    helpers = {
+        "ASH_FILE_WATCHER_TEST_HOST",
+        "ASH_MARKDOWN_MATH_BIN",
+        "ASH_DEBUG_LLDB_BIN",
+        "ASH_CODE_MODE_HOST_BIN",
+        "ASH_MANAGED_LIFECYCLE_TEST_HOST",
+        "ASH_APP_SERVER_PATH",
+    }
+
+    # This is a freshness check within one Unix job and Cargo lease, never
+    # authentication of downloads. Reading each multi-GiB set costs more than Cargo.
+    def fingerprint(path):
+        stat = Path(path).stat()
+        return [
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+        ]
+
+    try:
+        if selection == ["stdio", "--test", "commands"]:
+            if artifacts is None:
+                plan.unlink(missing_ok=True)
+            else:
+                plan.write_text(
+                    json.dumps(
+                        [
+                            identity,
+                            artifacts,
+                            [fingerprint(a["executable"]) for a in artifacts],
+                            {
+                                key: [environment[key], fingerprint(environment[key])]
+                                for key in helpers
+                                if key in environment
+                            },
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+        elif artifacts is None and selection in (["stdio"], ["commands", "daemon"]):
+            previous, records, fingerprints, hosts = json.loads(
+                plan.read_text(encoding="utf-8")
+            )
+            if previous != identity or len(records) != len(fingerprints):
+                return None
+            if not isinstance(hosts, dict) or not hosts.keys() <= helpers:
+                return None
+            for key, (path, expected) in hosts.items():
+                if environment.get(key, path) != path or fingerprint(path) != expected:
+                    return None
+            selected = []
+            for record, expected in zip(records, fingerprints, strict=True):
+                if (
+                    record["profile"]["test"]
+                    and record["target"]["name"] != selection[0]
+                ):
+                    continue
+                if fingerprint(record["executable"]) != expected:
+                    return None
+                selected.append(record)
+            if sum(a["profile"]["test"] for a in selected) == 1:
+                environment.update({key: value[0] for key, value in hosts.items()})
+                print("Reusing prepared CLI test:", selection[0], flush=True)
+                return "\n".join(map(json.dumps, selected))
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
 def run_process_tests(
-    cargo: str, arguments: list[str], environment: dict[str, str]
+    cargo: str,
+    arguments: list[str],
+    environment: dict[str, str],
+    *,
+    prepared: str | None = None,
 ) -> int:
     """Compile selected integration tests, then run them independently of Cargo's Job."""
     separator = arguments.index("--") if "--" in arguments else len(arguments)
@@ -136,31 +239,40 @@ def run_process_tests(
         "--manifest-path",
         "--color",
     }
-    result = subprocess.run(
-        [cargo, *compile_arguments, "--no-run", "--message-format=json"],
-        cwd=REPOSITORY_ROOT,
-        env=environment,
-        stdout=subprocess.PIPE,
-        text=True,
-        check=False,
-    )
+    output = prepared
+    if output is None:
+        result = subprocess.run(
+            [cargo, *compile_arguments, "--no-run", "--message-format=json"],
+            cwd=REPOSITORY_ROOT,
+            env=environment,
+            stdout=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        output = result.stdout
+        returncode = result.returncode
+    else:
+        returncode = 0
+    artifacts = []
     tests = []
     binaries: dict[str, dict[str, str]] = {}
-    for line in result.stdout.splitlines():
+    for line in output.splitlines():
         message = parse_cargo_message(line)
         if diagnostic := cargo_rendered_diagnostic(message):
             sys.stderr.write(diagnostic)
         if message is None:
             print(line)
         elif message.get("reason") == "compiler-artifact" and message.get("executable"):
+            artifacts.append(message)
             if message["profile"]["test"] and "test" in message["target"]["kind"]:
                 tests.append(message)
             elif "bin" in message["target"]["kind"]:
                 binaries.setdefault(message["package_id"], {})[
                     "CARGO_BIN_EXE_" + message["target"]["name"]
                 ] = message["executable"]
-    if result.returncode:
-        return result.returncode
+    if returncode:
+        return returncode
+    cli_artifacts(compile_arguments, environment, artifacts)
     iterator = iter(compile_arguments[1:])
     for argument in iterator:
         if argument in value_options:
@@ -311,6 +423,10 @@ def main(arguments: list[str] | None = None) -> int:
     if "ash-app-server-protocol" in packages:
         # Prepare outside Cargo's build lock; the exporter bootstraps without metadata.
         generate_protocol(root=REPOSITORY_ROOT, cargo=args.cargo)
+        if target_root := environment.get("ASH_CI_TASK_TARGET"):
+            from build.lib.ci_targets import stamp_protocol
+
+            stamp_protocol(REPOSITORY_ROOT, Path(target_root))
     if args.deny_warnings:
         # Cargo replays cached diagnostics for this gate without changing rustc's
         # artifact identity, unlike appending -D warnings to RUSTFLAGS.
@@ -360,7 +476,9 @@ def main(arguments: list[str] | None = None) -> int:
         executable = resolve_tgrep(
             TARGETS[target],
             REPOSITORY_ROOT / "third_party/tgrep/runtime-lock.json",
-            REPOSITORY_ROOT / "third_party/.cache/tgrep",
+            environment.get(
+                "ASH_TGREP_CACHE_ROOT", REPOSITORY_ROOT / "third_party/.cache/tgrep"
+            ),
         )
         environment["ASH_TGREP_PATH"] = str(executable.executable)
     with leased_cache(
@@ -368,6 +486,14 @@ def main(arguments: list[str] | None = None) -> int:
         profile=profile_from_arguments(cargo_arguments),
         target_triple=cargo_target(cargo_arguments),
     ):
+        if args.process_tests:
+            prepared = cli_artifacts(cargo_options, environment, None)
+            if prepared is not None:
+                if "ash-app-server-runtime" in packages:
+                    environment.setdefault("RUST_MIN_STACK", "8388608")
+                return run_process_tests(
+                    args.cargo, cargo_arguments, environment, prepared=prepared
+                )
         if (
             cargo_arguments[0] == "test"
             and "apple-darwin" in target

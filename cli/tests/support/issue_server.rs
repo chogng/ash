@@ -102,10 +102,18 @@ impl IssueServer {
                 &CancellationSource::new().token(),
             )
             .unwrap();
+        let skills = fixture.profile().join("builtin-skills");
+        std::fs::create_dir_all(skills.join("github-workflow")).unwrap();
+        std::fs::write(
+            skills.join("github-workflow/SKILL.md"),
+            include_str!("../../../crates/skills/assets/github-workflow/SKILL.md"),
+        )
+        .unwrap();
         let server = Arc::new(
             ash_app_server::open_app_server(
                 ash_app_server::AppServerOptions::new(fixture.profile())
                     .with_codex_home(fixture.codex_home())
+                    .with_built_in_skill_root(skills)
                     .with_dir_root(fixture.workspace())
                     // This server runs in the test process, outside the CLI child's environment.
                     .with_plugin_activation(

@@ -35,6 +35,14 @@ fn data_survives_upgrades_and_working_directory_cannot_escape() {
         launch("v1", "./server").unwrap().current_dir(),
         Some(base.join("v1/server").as_path())
     );
+    #[cfg(windows)]
+    assert_eq!(
+        launch("v1", "./server")
+            .unwrap()
+            .environment()
+            .get(std::ffi::OsStr::new("LOCALAPPDATA")),
+        std::env::var_os("LOCALAPPDATA").as_ref()
+    );
     std::fs::write(data.join("state"), "saved").unwrap();
     assert_eq!(
         launch("v2", "${PLUGIN_DATA}").unwrap().current_dir(),

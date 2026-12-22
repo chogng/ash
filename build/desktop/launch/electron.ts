@@ -96,7 +96,6 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 		process.off('disconnect', disconnected);
 	}
 	const sourceRoot = resolve(import.meta.dirname, '../../..');
-	const executable = resolveDevelopmentElectronExecutable(sourceRoot);
 	const args = process.argv.slice(2);
 	const watch = args[0] === '--watch';
 	if (watch) args.shift();
@@ -134,10 +133,6 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 		delete environment.ASH_DEV_LAUNCHER;
 	}
 	const serviceEnvironment: NodeJS.ProcessEnv = { ...environment, ASH_SMOKE_RUN_DIRECTORY: process.env.ASH_SMOKE_RUN_DIRECTORY, ASH_DEV_PROCESS_SUPERVISED: process.env.ASH_DEV_PROCESS_SUPERVISED };
-	if (subsecond) {
-		serviceEnvironment.ASH_ELECTRON_RUN_AS_NODE_PATH = executable;
-		serviceEnvironment.ASH_USE_DEVELOPMENT_SECRETSTORAGE = '1';
-	}
 
 	let electronRun: ProcessRun | undefined;
 	const servicesRun = developmentServices ? new ProcessRun(sourceRoot, undefined, 5_000) : undefined;
@@ -290,6 +285,11 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 			await stop();
 			process.exit(1);
 		}
+	}
+	const executable = resolveDevelopmentElectronExecutable(sourceRoot);
+	if (subsecond) {
+		serviceEnvironment.ASH_ELECTRON_RUN_AS_NODE_PATH = executable;
+		serviceEnvironment.ASH_USE_DEVELOPMENT_SECRETSTORAGE = '1';
 	}
 	if (!stopped && !backendPrepared && environment.ASH_DESKTOP_UI_ONLY !== '1') {
 		console.log('[app-server] Preparing the development backend (builds Rust binaries if needed)...');

@@ -21,6 +21,8 @@ from check_blob_size import changed_paths
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / ".github/ci-workflows.json"
 CONTROL_PATHS = {
+    ".github/actions/ash-cargo-cache/action.yml",
+    "build/lib/ci_targets.py",
     ".just-version",
     ".github/actions/setup-just/action.yml",
     ".github/ci-workflows.json",

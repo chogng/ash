@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .package_binaries import validate_input_binary
+from build.lib.prebuilt import prebuilt
 from build.download.artifacts import (
     archive_is_valid,
     download_and_verify,
@@ -75,6 +76,17 @@ def resolve_executable(
             binary_sha256=sha256(executable),
         )
 
+    shared = prebuilt(runtime, spec.target, lock_path) if runtime == "ripgrep" else None
+    if shared and (shared / executable_name).is_file():
+        binary = shared / executable_name
+        return ExecutableResolution(
+            binary,
+            version,
+            "upstream-release",
+            sha256(binary),
+            artifact.archive,
+            artifact.sha256,
+        )
     artifact_cache = cache_root / version / artifact.key
     archive_path = artifact_cache / artifact.archive
     if not archive_is_valid(archive_path, artifact):

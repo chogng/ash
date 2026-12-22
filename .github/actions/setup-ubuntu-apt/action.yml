@@ -1,10 +1,44 @@
 name: Set up Ubuntu APT
 description: Use the official Ubuntu fallback mirrors and bound download retries on CI runners.
+inputs:
+  dependencies:
+    description: Optional package group for native builds, lifecycle tests or isolation tests
+    default: ""
 runs:
   using: composite
   steps:
     - shell: bash
+      env:
+        GROUP: ${{ inputs.dependencies }}
+        RUNNER_KIND: ${{ runner.environment }}
       run: |
+        set -euo pipefail
+        packages=()
+        case "$GROUP" in
+          build|lifecycle)
+            packages=(build-essential bubblewrap libcap-dev libdbus-1-dev libgtk-3-dev libssl-dev libwayland-dev libxkbcommon-dev pkg-config)
+            if [[ "$GROUP" == lifecycle ]]; then
+              packages+=(clang libclang-dev cmake lsof openssh-client openssh-server)
+            fi
+            ;;
+          isolation) packages=(bubblewrap slirp4netns netcat-openbsd libdbus-1-dev libssl-dev pkg-config) ;;
+          "") ;;
+          *) echo "Unknown package group $GROUP" >&2; exit 1 ;;
+        esac
+        if [[ "$RUNNER_KIND" == self-hosted && ${#packages[@]} -gt 0 ]]; then
+          missing=()
+          for package in "${packages[@]}"; do
+            if [[ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" != installed ]]; then
+              missing+=("$package")
+            fi
+          done
+          if [[ ${#missing[@]} == 0 ]]; then
+            echo "All $GROUP packages already installed"
+            exit 0
+          fi
+          packages=("${missing[@]}")
+        fi
+
         # The hosted runner's mirror list also contains the public Ubuntu archive and security mirrors.
         if [[ -f /etc/apt/apt-mirrors.txt ]]; then
           sudo sed -i -E '\#^https?://azure\.archive\.ubuntu\.com/ubuntu/?([[:space:]]|$)#d' /etc/apt/apt-mirrors.txt
@@ -14,3 +48,7 @@ runs:
         Acquire::http::Timeout "15";
         Acquire::https::Timeout "15";
         EOF
+        if [[ ${#packages[@]} -gt 0 ]]; then
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends "${packages[@]}"
+        fi

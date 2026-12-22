@@ -135,12 +135,18 @@ fn two_windows_share_one_session_and_logout_invalidates_captured_grants() {
             .try_iter()
             .any(|state| state.accounts.len() == 1)
     );
+    let observed = first.account_revision().current();
     second_login
         .logout_account(&ash_login::AccountRef {
             provider: "github".into(),
             account_id: account.id,
         })
         .unwrap();
+    let logged_out = second.account_revision().current();
+    assert!(logged_out > observed);
+    // A stale tool grant cannot invalidate the newer state in either window.
+    first.account_revision().invalidate(observed);
+    assert_eq!(first.account_revision().current(), logged_out);
     assert!(first_login.read().unwrap().accounts.is_empty());
     assert!(second_login.read().unwrap().accounts.is_empty());
     assert_eq!(
