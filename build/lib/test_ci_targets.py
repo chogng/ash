@@ -127,6 +127,8 @@ class TaskTargets(unittest.TestCase):
         src.mkdir()
         metadata = src / ".build/protocol/metadata.json"
         metadata.parent.mkdir(parents=True)
+        embedded = src / "third_party/tgrep/runtime-lock.json"
+        embedded.parent.mkdir(parents=True)
         file = src / "input.rs"
         target = claim(self.root, "1", "backend")
         for stamp, content, expected in [
@@ -136,6 +138,7 @@ class TaskTargets(unittest.TestCase):
             (50, "A", 50),
         ]:
             file.write_text(content)
+            embedded.write_text(content)
             metadata.write_text(content)
             os.utime(metadata, (1, 1))
             os.utime(file, (1, 1))
@@ -143,4 +146,5 @@ class TaskTargets(unittest.TestCase):
                 stamp_sources(src, target)
                 stamp_protocol(src, target)
             self.assertEqual(file.stat().st_mtime, expected)
+            self.assertEqual(embedded.stat().st_mtime, expected)
             self.assertEqual(metadata.stat().st_mtime, expected)

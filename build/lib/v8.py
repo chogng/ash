@@ -139,6 +139,10 @@ def resolve_v8_cargo_env(
     result = {
         "RUSTY_V8_SRC_BINDING_PATH": str(resolve(pair.binding)),
     }
+    # Cargo tracks the mirror even with explicit files. Avoid a checkout-specific
+    # path in the fingerprint when using the shared, verified binding.
+    if shared and Path(result["RUSTY_V8_SRC_BINDING_PATH"]).parent == shared:
+        result["RUSTY_V8_MIRROR"] = str(shared.parent)
     # Match upstream's opt-in check mode: no static library is needed until
     # linking. Do not enable it automatically for tests or executable builds.
     if environment.get("RUSTY_V8_SKIP_DOWNLOAD") not in {"1", "true", "yes"}:

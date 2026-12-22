@@ -185,9 +185,23 @@ def stamp_sources(source, target):
             # Include assets used by include_str! and include_bytes!.
             parts = Path(directory).relative_to(source).parts
             in_crate = parts and parts[0] in ("crates", "cli", "extensions")
+            # Build scripts and include_str! also read files outside the crates.
+            embedded = parts[:2] in (
+                ("examples", "extensions"),
+                ("resources", "product-services"),
+            )
             for name in files:
                 if (
                     in_crate
+                    or embedded
+                    or (
+                        parts == ("resources",)
+                        and name == "extension-recommendations.json"
+                    )
+                    or (
+                        parts == ("build", "desktop") and name == "native-grammars.json"
+                    )
+                    or (parts[:1] == ("third_party",) and name == "runtime-lock.json")
                     or name.endswith(".rs")
                     or name in ("Cargo.lock", "Cargo.toml")
                 ):
