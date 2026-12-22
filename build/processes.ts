@@ -1,10 +1,10 @@
 import { OwnedProcessGroup, type ProcessOutput } from './processGroup.ts';
 import { execFile, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, parse, relative, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
@@ -70,14 +70,19 @@ export class ProcessRun {
 	private commandGroup: OwnedProcessGroup | undefined;
 	private finishGrace: (() => void) | undefined;
 	private readonly owned = new Map<number, ProcessIdentity>();
-	private readonly windowsProcessTable = process.platform === 'win32' ? new WindowsProcessTable() : undefined;
+	private readonly windowsProcessTable: WindowsProcessTable | undefined;
 	private readonly registrations: Awaited<ReturnType<typeof registerRunResource>>[] = [];
 	public stopped = false;
 
 	private readonly cwd: string;
 	private readonly directory: string | undefined;
 	private readonly graceMs: number;
-	constructor(cwd: string, directory?: string, graceMs = 45_000) { this.cwd = cwd; this.directory = directory; this.graceMs = graceMs; }
+	constructor(cwd: string, directory?: string, graceMs = 45_000, temporaryDirectory?: string) {
+		this.cwd = cwd;
+		this.directory = directory;
+		this.graceMs = graceMs;
+		this.windowsProcessTable = process.platform === 'win32' ? new WindowsProcessTable(temporaryDirectory) : undefined;
+	}
 
 	/** Prepare platform ownership; POSIX commands acquire a live group leader on first use. */
 	public prepare(): Promise<void> {
@@ -172,11 +177,22 @@ export class ProcessRun {
 
 	private async resources(): Promise<RunResource[]> {
 		if (!this.directory) return [];
-		const names = (await readdir(this.directory)).filter(name => name.startsWith('resource-') && name.endsWith('.json'));
+		const directories = [this.directory];
 		const resources: RunResource[] = [];
-		for (const name of names) {
-			try { resources.push(JSON.parse(await readFile(join(this.directory, name), 'utf8'))); }
-			catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+		while (directories.length) {
+			const directory = directories.pop()!;
+			let entries;
+			try { entries = await readdir(directory, { withFileTypes: true }); }
+			catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
+			for (const entry of entries) {
+				const path = join(directory, entry.name);
+				if (entry.isDirectory() && /^run-[a-z0-9]{6}$/i.test(entry.name)) {
+					directories.push(path);
+				} else if (entry.isFile() && entry.name.startsWith('resource-') && entry.name.endsWith('.json')) {
+					try { resources.push(JSON.parse(await readFile(path, 'utf8'))); }
+					catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+				}
+			}
 		}
 		return resources;
 	}
@@ -350,6 +366,8 @@ interface WindowsProcessSession {
 
 /** Reuses one native process table helper until the owning process run closes. */
 class WindowsProcessTable {
+	private readonly temporaryDirectory: string | undefined;
+	constructor(temporaryDirectory?: string) { this.temporaryDirectory = temporaryDirectory; }
 	private session: WindowsProcessSession | undefined;
 	private pending: Promise<void> = Promise.resolve();
 
@@ -382,7 +400,7 @@ class WindowsProcessTable {
 	}
 
 	private async request(command: string): Promise<string[]> {
-		const { child, lines, exit } = this.session ??= startWindowsProcessSession();
+		const { child, lines, exit } = this.session ??= startWindowsProcessSession(this.temporaryDirectory);
 		const timeout = setTimeout(() => child.kill(), commandTimeout);
 		try {
 			child.stdin.write(command + '\n');
@@ -404,9 +422,12 @@ class WindowsProcessTable {
 	}
 }
 
-function startWindowsProcessSession(): WindowsProcessSession {
-	// Windows PowerShell needs its own module path when invoked from PowerShell 7.
-	const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PSMODULEPATH'));
+function startWindowsProcessSession(temporaryDirectory?: string): WindowsProcessSession {
+	// Windows PowerShell needs its own module path. Its Add-Type compiler also
+	// creates temporary files, so give it the same directory as the workers.
+	const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !['PSMODULEPATH', 'TEMP', 'TMP', 'TMPDIR'].includes(name.toUpperCase())));
+	const temporary = temporaryDirectory ?? windowsTemporaryRoot();
+	Object.assign(env, { TEMP: temporary, TMP: temporary, TMPDIR: temporary });
 	const command = Buffer.from(windowsProcessInterop, 'utf16le').toString('base64');
 	let child: ChildProcessWithoutNullStreams;
 	try {
@@ -562,6 +583,35 @@ public static class AshProcessTable
 [AshProcessTable]::Run()
 `;
 
+function isInsideDirectory(parent: string, child: string): boolean {
+	const path = relative(parent, child);
+	return !!path && path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path);
+}
+
+function windowsTemporaryRoot(): string {
+	return join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Temp');
+}
+
+async function processRunTemporaryRoot(): Promise<string> {
+	// A Windows debugging shell may point TEMP at a short path on the drive.
+	const base = process.platform === 'win32'
+		? windowsTemporaryRoot()
+		: process.env.ASH_RUN_TEMP_ROOT ?? tmpdir();
+	if (!isAbsolute(base)) throw new Error('Process run temporary root must be absolute.');
+	const root = await realpath(base);
+	if (root === parse(root).root) throw new Error('Process run temporary root cannot be a filesystem root.');
+	return root;
+}
+
+async function inheritedRunDirectory(root: string, path: string): Promise<string> {
+	if (!isAbsolute(path)) throw new Error('Inherited process run directory must be absolute.');
+	const directory = await realpath(path);
+	if (!isInsideDirectory(root, directory) || !(await stat(directory)).isDirectory()) {
+		throw new Error('Inherited process run directory must be under the system temporary directory.');
+	}
+	return directory;
+}
+
 /**
  * Installs cancellation before any work starts and owns the cross-process registry.
  * Pass the supplied environment to children; callbacks creating temporary files
@@ -569,14 +619,13 @@ public static class AshProcessTable
  */
 export async function withProcessRun(cwd: string, action: (run: ProcessRun, environment: NodeJS.ProcessEnv) => Promise<void>, options: { graceMs?: number; } = {}): Promise<void> {
 	const inherited = process.env.ASH_SMOKE_RUN_DIRECTORY;
-	// Keep the path short enough for Chromium's temporary Unix sockets.
-	const directory = inherited ?? await mkdtemp(join(tmpdir(), 'ash-run-'));
-	const temporaryDirectory = join(directory, 'tmp');
-	const run = new ProcessRun(cwd, directory, options.graceMs);
+	let directory: string | undefined;
+	let temporaryDirectory: string | undefined;
+	let run: ProcessRun | undefined;
 	let interruption: number | undefined;
 	const interrupt = (signal: NodeJS.Signals): void => {
 		interruption ??= signal === 'SIGINT' ? 130 : 143;
-		void run.stop(signal).catch(() => { /* close reports cancellation errors. */ });
+		void run?.stop(signal).catch(() => { /* close reports cancellation errors. */ });
 	};
 	const onInterrupt = (): void => interrupt('SIGINT');
 	const onTerminate = (): void => interrupt('SIGTERM');
@@ -585,13 +634,23 @@ export async function withProcessRun(cwd: string, action: (run: ProcessRun, envi
 	let actionFailed = false;
 	let actionFailure: unknown;
 	try {
-		await mkdir(temporaryDirectory, { recursive: true });
+		const root = await processRunTemporaryRoot();
+		// The parent can find registries of interrupted child runs without giving
+		// a child ownership of its siblings or of the parent's files.
+		const parent = inherited === undefined ? root : await inheritedRunDirectory(root, inherited);
+		directory = await mkdtemp(join(parent, inherited === undefined ? 'ash-run-' : 'run-'));
+		temporaryDirectory = join(directory, 'tmp');
+		await mkdir(temporaryDirectory);
+		if (interruption !== undefined) return;
+		run = new ProcessRun(cwd, directory, options.graceMs, temporaryDirectory);
 		await run.prepare();
+		if (run.stopped) return;
 		// Killed workers and native helpers cannot run their own temporary-file
 		// destructors. Their supervisor removes this tree after all processes exit.
 		await action(run, {
 			...process.env,
 			ASH_SMOKE_RUN_DIRECTORY: directory,
+			ASH_RUN_TEMP_ROOT: root,
 			TMPDIR: temporaryDirectory,
 			TMP: temporaryDirectory,
 			TEMP: temporaryDirectory,
@@ -605,17 +664,20 @@ export async function withProcessRun(cwd: string, action: (run: ProcessRun, envi
 			throw error;
 		}
 	} finally {
+		const cleanupErrors: unknown[] = [];
+		try { await run?.close(); } catch (error) { cleanupErrors.push(error); }
 		try {
-			try { await run.close(); if (interruption) process.exitCode = interruption; }
-			catch (error) {
-				if (actionFailed) throw new AggregateError([actionFailure, error], 'Process action and cleanup failed');
-				throw error;
-			}
-		}
+			if (directory) await rm(directory, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
+		} catch (error) { cleanupErrors.push(error); }
 		finally {
 			process.off('SIGINT', onInterrupt);
 			process.off('SIGTERM', onTerminate);
-			if (!inherited) await rm(directory, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
+			if (interruption !== undefined) process.exitCode = interruption;
+		}
+		if (cleanupErrors.length) {
+			if (actionFailed) throw new AggregateError([actionFailure, ...cleanupErrors], 'Process action and cleanup failed');
+			if (cleanupErrors.length === 1) throw cleanupErrors[0];
+			throw new AggregateError(cleanupErrors, 'Process run cleanup failed');
 		}
 	}
 }

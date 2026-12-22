@@ -3,7 +3,7 @@ import childProcess, { execFile, spawn, type ChildProcessWithoutNullStreams } fr
 import { once } from 'node:events';
 import { chmod, copyFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { join, resolve } from 'node:path';
+import { dirname, join, parse, relative, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { promisify } from 'node:util';
@@ -11,6 +11,50 @@ import { pathToFileURL } from 'node:url';
 import { isProcessRunning, ProcessRun, withProcessRun } from './processes.ts';
 
 const repository = resolve(import.meta.dirname, '..');
+
+test('a nested process run cleans its own temporary files and leaves the caller’s directory', async () => {
+	await withProcessRun(repository, async (parent, environment) => {
+		const directory = environment.ASH_SMOKE_RUN_DIRECTORY!;
+		const sentinel = join(directory, 'parent.txt');
+		await writeFile(sentinel, 'parent owns this');
+		const result = await parent.command(process.execPath, ['--input-type=module', '-e', [
+			'import { writeFile } from "node:fs/promises";',
+			'import { join } from "node:path";',
+			'import { withProcessRun } from ' + JSON.stringify(pathToFileURL(join(repository, 'build/processes.ts')).href) + ';',
+			'await withProcessRun(process.cwd(), async (_run, environment) => {',
+			'  await writeFile(join(environment.TEMP, "child.txt"), "child owns this");',
+			'  console.log(environment.ASH_SMOKE_RUN_DIRECTORY);',
+			'  throw new Error("deliberate child failure");',
+			'}).catch(error => { if (error.message !== "deliberate child failure") throw error; });',
+		].join('\n')], environment, true);
+		assert.equal(result.code, 0, result.output);
+		const child = result.output.trim();
+		assert.equal(dirname(child), directory);
+		await assert.rejects(stat(child), { code: 'ENOENT' });
+		assert.equal(await readFile(sentinel, 'utf8'), 'parent owns this');
+	});
+});
+
+test('an inherited drive root is rejected before the action runs', async () => {
+	const source = 'import { withProcessRun } from ' + JSON.stringify(pathToFileURL(join(repository, 'build/processes.ts')).href) + '; '
+		+ 'await withProcessRun(process.cwd(), () => { throw new Error("action ran"); });';
+	await assert.rejects(promisify(execFile)(process.execPath, ['--input-type=module', '-e', source], {
+		cwd: repository, env: { ...process.env, ASH_SMOKE_RUN_DIRECTORY: parse(repository).root },
+	}), { code: 1, stderr: /Inherited process run directory must be under the system temporary directory/u });
+});
+
+test('Windows ignores an overridden TEMP at the drive root', { skip: process.platform !== 'win32' }, async () => {
+	const source = 'import { withProcessRun } from ' + JSON.stringify(pathToFileURL(join(repository, 'build/processes.ts')).href) + '; '
+		+ 'await withProcessRun(process.cwd(), async (_run, environment) => console.log(environment.ASH_SMOKE_RUN_DIRECTORY));';
+	const drive = parse(repository).root;
+	const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', source], {
+		cwd: repository, env: { ...process.env, TEMP: drive, TMP: drive, ASH_SMOKE_RUN_DIRECTORY: undefined },
+	});
+	const directory = stdout.trim();
+	const path = relative(join(process.env.LOCALAPPDATA!, 'Temp'), directory);
+	assert.ok(path.startsWith('ash-run-') && !path.includes(sep), directory);
+	await assert.rejects(stat(directory), { code: 'ENOENT' });
+});
 
 for (const fails of [false, true]) {
 	test(`process runs remove worker temporary files after ${fails ? 'failure' : 'success'}`, async () => {
