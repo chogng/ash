@@ -297,7 +297,7 @@ def main(task):
     if not home.is_dir():
         raise RuntimeError(f"Missing Cargo home: {home}")
     compiler = subprocess.check_output(["rustc", "-vV"], text=True)
-    compact = not win and task in ("backend", "cli")
+    compact = not win and task in ("backend", "cli", "tui")
     # Retire the old DWARF graph once instead of keeping both profiles on disk.
     retire_compiler(target, compiler + ("ci-test debug=0" if compact else ""))
     print(
@@ -322,6 +322,7 @@ def main(task):
         )
     if compact:
         env["CARGO_PROFILE_CI_TEST_DEBUG"] = 0
+    if not win and task in ("backend", "cli"):
         env["ASH_CI_SOURCE"] = stage_checkout(Path.cwd(), target)
     print(f"Task {task} on {os.environ['RUNNER_NAME']} using {target}, registry {home}")
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:

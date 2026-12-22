@@ -13,11 +13,19 @@ target. Only small pool smoke probes use separate overflow directories.
 Linux Backend and CLI jobs copy each fresh checkout under the leased target
 after restoring unchanged input timestamps. This keeps Cargo's absolute paths
 stable across workers without carrying deleted sources into the next run.
-Linux CI test builds omit debug information on these targets to limit SSD use.
+Linux Backend, CLI and TUI test builds omit debug information to reduce
+binary hashing during process startup and limit SSD use.
 The guest maintenance job uses the same allocator lock and Cargo leases.
 It retires unused task profiles after seven days and overflow profiles after
 one hour. Disk pressure reclaims idle overflow profiles first, then older task profiles.
 A compiler change retires incompatible outputs on the next use.
+
+For trusted x64 jobs, install `ash-source.py` from `.github/scripts` on both
+guests and `ash-bundle.sh` on Linux. Linux history checks use a local bare
+repository at `~/.cache/ash-ci/main.git` with a `main` branch containing the
+seed commit in `blocking-ci.yml`. To rotate it, fetch main on the guest
+before updating the seed. The hosted selection job sends only newer Git
+objects. Every restore checks the exact candidate SHA before running tests.
 
 On main, selection compares with the most recent completed main push and also
 retries domains selected there that failed, were cancelled, or never ran. This
