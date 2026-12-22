@@ -1,6 +1,6 @@
 # `ash-package-store`
 
-> 状态：Current。本文拥有本 crate 的发布、选择、租约与清理契约；完整包的组装内容由 [`build`](../../build/README.md) 拥有，开发产物位置见 [`docs/build.md`](../../docs/build.md)。
+> 状态：Current。本文拥有本 crate 的发布、选择、租约与清理契约；组包规则见[共享包布局与发布](../../docs/build.md#共享包布局与发布)，开发产物位置见[输出布局](../../docs/build.md#输出布局)。
 
 `validate_package_identity` validates a complete immutable package and recomputes its `buildId` without publishing or changing selection. Installation hosts retain their own launcher layout.
 
@@ -12,7 +12,7 @@
 
 ## 智能体办公和数据分析工具
 
-`installation` 功能下的 [tools](src/tools.rs) 只接受[随产品发布的清单](src/tool-releases.json)中的目标。归档由 [ash-agent-tools](https://github.com/chogng/ash-agent-tools) 构建，桌面打包与在线重装按相同的标签和目标平台选择 GitHub Release 附件。更新步骤见[构建说明](../../build/README.md#desktop-agent-tools)。升级 Python 次版本时同步调整 `bin/python3.13`。
+`installation` 功能下的 [tools](src/tools.rs) 只接受[随产品发布的清单](src/tool-releases.json)中的目标。归档由 [ash-agent-tools](https://github.com/chogng/ash-agent-tools) 构建，桌面打包与在线重装按相同的标签和目标平台选择 GitHub Release 附件。更新步骤见[构建说明](../../docs/build.md#桌面端-agent-工具)。升级 Python 次版本时同步调整 `bin/python3.13`。
 
 - `capabilities/agent-node` 和 `capabilities/agent-python` 分别管理版本和停用标记。列举只查选择记录。尚未解包时诊断随附归档，解包后诊断和启动重新验证安装文件。每次调用持有共享租约直到结束。
 - 首次调用从产品目录 `ash-resources/agent-tools/` 提取对应平台的固定归档。确认重新安装后只请求所选工具的一个 ZIP，流式写入临时文件，校验长度和 SHA-256 后再解包。每个 ZIP 最多 256 MiB，解包最多 2 GiB。发布前的失败保留原选择，修复保留停用状态。依赖或转换脚本变化同样会触发版本切换。

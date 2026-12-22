@@ -92,7 +92,7 @@ Electron 的 pnpm 前置钩子并行准备运行包、键盘模块和前端生�
 
 开发启动器使用 `.build/desktop/dev/profile` 和 `.build/desktop/dev/user-data`，Workbench 与 Agents 共享开发数据；设置 `ASH_HOME` 可以指定其他开发配置。资源或运行工具锁文件修改后执行 VS Code 任务 `Prepare Ash Backend`，或 `pnpm prepare:backend`，准备完成后已运行的完整开发窗口会切换到新版本。
 
-需要单独监听桌面后端时，先执行 `pnpm prepare:backend`，再在仓库根目录执行 `pnpm dev:rust`。仅 UI、`dev:ui:connected`、`dev:web` 和 `dev:web:agents:ui` 不监听后端。后端开发包和下载规则见 [共享包构建](../build/README.md)。
+需要单独监听桌面后端时，先执行 `pnpm prepare:backend`，再在仓库根目录执行 `pnpm dev:rust`。仅 UI、`dev:ui:connected`、`dev:web` 和 `dev:web:agents:ui` 不监听后端。后端开发包和下载规则见 [共享包构建](build.md#共享包布局与发布)。
 
 ### 打开工作区
 
@@ -214,24 +214,9 @@ iframe 通过 `acquireAshWebviewApi().postMessage()` 通信，宿主校验来源
 
 ## 常用命令
 
-以下命令均在仓库根目录执行；仓库通用 Rust、Python 和构建工具验证见 [构建指南](build.md#测试)。
+[前端构建](build.md#前端构建)、[前端测试](build.md#前端测试)、[UI 场景录屏](build.md#ui-场景录屏)和 [Electron 安装排错](build.md#electron-安装失败)见构建指南。
 
-| 命令                            | 覆盖范围                                       |
-| ------------------------------- | ---------------------------------------------- |
-| `pnpm build`                    | Electron Main、Preload 和 Renderer             |
-| `pnpm build:stanza`             | 独立编辑器                                     |
-| `pnpm typecheck:renderer`       | Renderer 类型检查                              |
-| `pnpm test:main`                | 构建工具和前端单测                             |
-| `pnpm test:integration`         | 浏览器集成测试                                 |
-| `pnpm test:web`                 | 浏览器生产资源与本地文件操作，无 App Server    |
-| `pnpm test:web:dev`             | 同一 Browser UI 项目，运行 Vite 开发资源       |
-| `pnpm test:web-integration`     | 浏览器与真实 App Server                        |
-| `pnpm test:desktop:smoke:ui`    | Electron UI，无 App Server                     |
-| `pnpm run smoketest`            | 准备并运行 Electron 与真实 App Server 冒烟测试 |
-| `pnpm run smoketest-no-compile` | 运行已准备好的同一套冒烟测试                   |
-| `pnpm test:desktop:app`         | Code 模式的 Electron 编辑器应用测试            |
-
-测试入口会准备对应输入；完整 Web 测试不构建 Electron Main/Preload。Electron UI、Browser UI 和真实后端测试使用各自的 Playwright 项目，失败时查看报告和 trace。
+### 工作台回归场景
 
 Academy 文件打开与保存已纳入 `pnpm test:desktop:app`，直接在 Code 工作台验证。旧模式迁移见 [工作台与文档贡献](workbench.md)。
 
@@ -248,24 +233,6 @@ pnpm run smoketest-no-compile test/smoke/areas/tasks/task-agent.spec.ts
 ```
 
 [Frontend CI](../.github/workflows/frontend.yml) 在 Windows 和 macOS 的 connected Electron 构建后单独运行这 28 个用例，普通 connected Electron 步骤排除同组测试以避免重复。关闭窗口的用例保留空白测试窗口及独立后端连接，先确认 Task 进程退出、后端仍可响应，再拆卸 fixture。失败诊断沿用 Playwright 报告、trace 和截图，并附加实际 Agent Thread 与 mock 模型交互记录；CI 将这些文件上传到对应的 frontend 诊断 artifact。
-
-### UI 场景录屏
-
-[test/scenario](../test/scenario) 的 Playwright 运行器保存步骤截图、trace、录屏、字幕 MP4 和 HTML 报告；FFmpeg 要求见 [构建指南](build.md#ui-场景录屏)。
-
-先执行 `pnpm run scenario:compile`。已有开发构建时运行 `node test/scenario/out/runScenario.js <scenario.cjs> --dev`，Web 场景增加 `--web --headless`。需要从构建开始准备时使用 `pnpm run scenario -- <scenario.cjs> --dev`。临时场景和证据放在 `.build/ash-playwright-mcp/`，证据位于 `evidence/` 子目录。
-
-## 安装失败时
-
-遇到 `ERR_PNPM_ENOENT`、`electron_tmp` 或 Electron 目录 rename 错误时，关闭本项目的 Electron、Vite 和相关 Node 进程，再在仓库根目录重建依赖：
-
-```powershell
-Remove-Item -LiteralPath .\node_modules -Recurse -Force
-pnpm install
-pnpm dev
-```
-
-这里只删除生成的依赖目录。Electron 安装脚本由 [pnpm-workspace.yaml](../pnpm-workspace.yaml) 的 `allowBuilds` 管理。
 
 ## 继续阅读
 

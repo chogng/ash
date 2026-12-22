@@ -41,7 +41,7 @@
 
 [ash-agent-tools](https://github.com/chogng/ash-agent-tools) 统一维护[上游版本及摘要](https://github.com/chogng/ash-agent-tools/blob/v0.1.3/sources.lock.json)、转换器和测试。每个版本在 [GitHub Releases](https://github.com/chogng/ash-agent-tools/releases/tag/v0.1.3) 发布按平台、按运行时划分的 ZIP、`tool-releases.json` 和 `SHA256SUMS`。只有工具仓库构建时需要访问上游依赖源。
 
-Ash [导入已发布清单](../../build/README.md#desktop-agent-tools)，在构建和重装时直接使用固定的标签和文件名。用户无需提供地址、登录 GitHub 或手动导入文件。确认重装后，主机只下载所选运行时的 ZIP，验证通过才解包并切换。失败时保留原选择。旧版客户端仍按原标签修复，已发布的附件必须保留。回滚时在 Ash 中恢复已验证的清单。
+Ash [导入已发布清单](../../docs/build.md#桌面端-agent-工具)，在构建和重装时直接使用固定的标签和文件名。用户无需提供地址、登录 GitHub 或手动导入文件。确认重装后，主机只下载所选运行时的 ZIP，验证通过才解包并切换。失败时保留原选择。旧版客户端仍按原标签修复，已发布的附件必须保留。回滚时在 Ash 中恢复已验证的清单。
 
 ## 调研起点
 

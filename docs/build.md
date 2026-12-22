@@ -1,10 +1,18 @@
 # 构建与开发
 
-本文说明环境准备、产品构建、验证和缓存清理。Electron、Browser、Stanza 的启动模式、热更新和前端测试见 [前端开发](frontend.md)；产品关系见 [产品线](product-lines.md)。
+所有命令均在仓库根目录执行。首次开发先[准备环境](#构建入口)并[初始化](#初始化)，再按[产品](product-lines.md)选择入口。
+
+| 任务         | 入口                                                                                                                                                   |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 启动开发环境 | [桌面端和 TUI](#启动)、[前端启动与热更新](frontend.md#启动项目)、[Dev Container](#dev-containerlinux-desktopweb-与后端)                                |
+| 编译或组包   | [产品与 Rust](#构建与维护)、[前端构建](#前端构建)、[共享运行包](#共享运行包)、[组包与签名](#共享包布局与发布)、[发布符号](#发布调试符号与离线崩溃解析) |
+| 验证改动     | [测试](#测试)、[前端测试](#前端测试)、[提交前验证](#提交前本地验证与-ci)、[CI 检查](#ci-检查)                                                          |
+| 排查构建问题 | [Electron 安装失败](#electron-安装失败)、[输出布局](#输出布局)、[清理与缓存](#清理与缓存)、[协议生成](#协议生成与复用)                                 |
+| 分析耗时     | [Rust 依赖检查与构建测量](#rust-依赖检查与构建测量)、[历史记录](#历史测量与适用范围)                                                                   |
 
 ## 构建入口
 
-以下命令均在仓库根目录执行。工具版本以仓库配置为准：
+工具版本以仓库配置为准。
 
 | 工具          | 版本来源                                                                                                      |
 | ------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -23,7 +31,7 @@ macOS 架构支持范围见 [Getting started](../README.md#getting-started)。
 
 安装 Rust、Just、仓库要求的 uv 和 Python 3.11 及以上版本。首次初始化使用 PATH 中的 `python3`；确认 `python3 -c 'import tomllib'` 成功。macOS 自带 Python 可能不满足要求，可用 `uv run --python 3.12 just install` 初始化；Apple Silicon 上的 Homebrew Python 3.12 也可将 `/opt/homebrew/opt/python@3.12/libexec/bin` 放在 PATH 前部。初始化后，Just 和前端构建入口优先复用 `scripts/.venv`，日常启动无需再包装 `uv run`。
 
-完整后端包使用锁定的 [LiveKit Server 预编译产物](../third_party/livekit/README.md)，无需安装 Go。Linux 的完整后端构建需要 ALSA 开发库；沙箱构建需要 C 编译器和 libcap，见 [共享包构建](../build/README.md)。
+完整后端包使用锁定的 [LiveKit Server 预编译产物](../third_party/livekit/README.md)，无需安装 Go。Linux 的完整后端构建需要 ALSA 开发库；沙箱构建需要 C 编译器和 libcap，见 [共享包构建](#共享包布局与发布)。
 
 源码 Desktop 默认使用 `.build/desktop/dev/profile` 和独立的 `.build/desktop/dev/user-data`；开发 Web 默认使用 `.build/desktop/dev/web-profile`。开发凭据存放在对应 profile 的 `development-secrets/values/` 私有文件中，Unix 目录权限为 `0700`、文件为 `0600`，Windows 使用仅当前账户可访问的 DACL。文件未加密，同一账户运行的应用可以读取。开发后端不自动生成签名证书，也不为默认凭据存储访问系统钥匙串；可在 Models 设置中显式切换加密存储以测试钥匙串集成。
 
@@ -74,9 +82,21 @@ Python 工具依赖只在 [`scripts/pyproject.toml`](../scripts/pyproject.toml) 
 
 pnpm 根据 `devEngines.runtime` 下载并使用固定的 Node 版本，通常不需要单独安装 Node。`pnpm install` 可在 PowerShell 与 Bash 中执行。运行 Electron 或 Browser Workbench 前需要前端依赖；只开发 CLI/TUI 时按所需 Rust 工具和后端资源准备环境。
 
-### 项目命令
+#### Electron 安装失败
 
-#### 启动
+遇到 `ERR_PNPM_ENOENT`、`electron_tmp` 或 Electron 目录 rename 错误时，关闭本项目的 Electron、Vite 和相关 Node 进程，再在仓库根目录重建依赖：
+
+```powershell
+Remove-Item -LiteralPath .\node_modules -Recurse -Force
+pnpm install
+pnpm dev
+```
+
+这里只删除生成的依赖目录。Electron 安装脚本由 [pnpm-workspace.yaml](../pnpm-workspace.yaml) 的 `allowBuilds` 管理。
+
+## 项目命令
+
+### 启动
 
 | 产品                 | 命令            | F5 配置          |
 | -------------------- | --------------- | ---------------- |
@@ -85,35 +105,7 @@ pnpm 根据 `devEngines.runtime` 下载并使用固定的 Node 版本，通常�
 
 仅前端、只监听前端、完整 Web 和独立编辑器的区别及对应命令见 [前端启动方式](frontend.md#启动项目)。
 
-#### Rust 模块与叶函数热更新实验
-
-`ash-build` 是 Ash 自有的开发构建器，当前覆盖无状态的 `ash-app-server-diff` 适配器及其中一个登记的标量叶函数 `zero_based_line_index`。完整模块使用当前固定的 Cargo/rustc 检查和增量构建；符合限制的函数体修改会提取成无第三方依赖的临时 crate，由同一 Cargo/rustc 单独检查和编译。不需要安装或运行 rust-analyzer。构建器尚未接入通用函数语义分析、MIR 失效跟踪或 Cranelift JIT，不能当作 ra-jit 的等价替代；独立分析能力见下方桥接入口。
-
-在启动 Electron 开发实例的同一终端设置独立目录，例如 Windows PowerShell：
-
-```powershell
-$env:ASH_RUST_LIVE_DIRECTORY = "$PWD\.build\desktop\dev\rust-live"
-just live-build
-pnpm dev
-```
-
-正常开发构建会启用 App Server 的 `rust-live` feature。此路径还要求 `debug_assertions`，默认 release 配置不编入装载路径。未设置环境变量时保留普通构建流程；退出实验时移除该变量并重新执行正常开发准备。
-
-Electron Rust watcher 仅把 `crates/app-server-diff/src/` 内的 `.rs` 修改交给模块构建器；共享 diff 算法、其他 crate、协议和 Cargo 清单修改仍执行普通后端构建。已有完整构建失败时，后续模块保存也必须先重试该完整构建。Web watcher 保留原来的构建与选择流程。
-
-初始化和 `just live-build` 建立完整模块基线。watcher 的适配器保存会请求常驻 `ash-build` 的函数路径，并通过独立的未修改 RA 桥接更新内存源码、检查类型／布局和 MIR：仅当其余源码、清单、工具链、模块代次以及函数签名和行／列占位保持一致时，单独编译该函数。当前支持参数、整数／布尔字面量、基本运算、条件表达式及列出的 `usize` 饱和／环绕算术方法；局部绑定、宏、外部名字、扩展方法、泛型和其他函数均回到完整模块编译。布局变化也保守回退，以免改变后续 `line!()`／`column!()` 的值。一次性 Python `--functions-only` 参数也通过相同桥接，但每次重载 RA；watcher 使用 `--serve` 复用分析库。依赖／协议保存关闭旧会话后执行完整构建，退出 watcher 通过 EOF 释放子进程及缓存租约。
-
-函数 DLL 只交换 `usize` 和状态码，按完整模块的独立代次隔离。每次 diff 请求选择一次函数镜像，所有行和 hunk 使用同一代；编译错误保留上一版本，函数 panic 则用模块原生实现重新计算整个请求。编译器相关的语法与 TOML 依赖只在 `ash-dev-build` 的 `compiler` feature 下启用，宿主仅依赖装载器。生成 crate 复制实际 `dev`／`dev-small` 配置及 diff 包覆盖值，复用工作区 Cargo 配置中的目标、链接器、CRT 和缓存；自定义编译器／flags 等环境覆盖会保守回到完整模块。
-
-模块通过版本化 C ABI 传递有界 JSON 字节，宿主同步复制返回内容，双方各自释放自己的 Rust 分配。模块发布在协议 schema hash 隔离的目录中，用内容摘要命名 DLL／动态库，校验可装载性和 ABI 后原子更新 `current.json`；借用检查或其他编译错误不会前移指针。请求持有当前模块的引用，更新时旧请求可以完成，之后的新请求使用新模块。加载异常保留上一可用模块；没有可用模块时使用宿主编译时的适配器并记录原因。
-
-模块与函数对象暂不自动回收，清理实验发布目录前先退出加载它的开发宿主。构建产物继续使用现有 Cargo 缓存租约和预算，保持当前静态 CRT、链接器和 profile 参数。本地 ra-jit 提供了失效边界、不可变产物和运行时替换的设计参考；该实现未复制或依赖其 rust-analyzer 分支，也未改动本地 ra-jit 检出。
-
-#### 未修改 rust-analyzer 的分析桥接
-
-`just analyze-rust <源路径> <UTF-8 字节偏移>` 通过独立进程调用上游 `ra_ap_* = 0.0.358`，不依赖 ra-jit 分支。已在真实 Ash 工作区验证函数、类型、布局、结构化 MIR 摘要、引用、声明宏及内存增量分析；过程宏和生成源码通过独立 Cargo fixture 验证。`ash-build` 已将桥接用于已注册标量函数的编译准入；机器码继续由 rustc 生成。使用、JSON 协议和能力缺口见 [Rust 分析桥接](rust-analysis.md)。
-
-#### 构建与维护
+### 构建与维护
 
 | 命令                                              | 结果                                                                       |
 | ------------------------------------------------- | -------------------------------------------------------------------------- |
@@ -150,9 +142,72 @@ VS Code 的 TS/JS、配置与文档保存格式化使用工作区推荐的 [Simp
 
 `just spellcheck` 使用固定版本 codespell，扫描范围和允许词分别由 [`.codespellrc`](../.codespellrc)、[`.codespellignore`](../.codespellignore) 维护。`pnpm stylelint` 检查生产 CSS 的变量与选择器；更新变量清单使用 `pnpm stylelint:update` 并审阅差异。
 
-验证完整开发包时使用 `just ash-package`，需要让 Code TUI 运行该包时使用 `just ash-package-run`。日常 `just ash-code` 只准备源码运行所需程序。
+### 前端构建
 
-### 测试
+独立前端构建复用已校验的协议。首次构建或协议输入变化时，先运行 `pnpm protocol:generate`，也可[从匹配的后端包恢复协议](#协议生成与复用)。
+
+| 命令                       | 覆盖范围                                          |
+| -------------------------- | ------------------------------------------------- |
+| `pnpm build`               | Electron Main、Preload 和 Renderer                |
+| `pnpm build:stanza`        | 独立编辑器                                        |
+| `pnpm build:web`           | 不连接 App Server 的 Web 工作台                   |
+| `pnpm build:web:full`      | 连接 App Server 的 Web 工作台                     |
+| `pnpm prepare:desktop`     | 准备 Electron、原生模块和生成文件，必要时生成协议 |
+| `pnpm prepare:backend`     | 准备 Desktop 后端包                               |
+| `pnpm prepare:backend:web` | 准备带 Node 的 Web 后端包                         |
+
+两种 Web 构建共用输出目录，切换模式会覆盖上一次的产物。需要验证两种模式时，每次构建后先运行对应测试。完整 Desktop 和 Web 启动入口会自动准备后端。
+
+### 共享运行包
+
+`just ash-package` 构建完整开发包，`just ash-package-run` 使用该包启动 TUI。日常 `just ash-code` 只准备源码运行所需程序。
+
+发布时按目标平台选择 `--target`，输出目录必须尚不存在。以下以 macOS arm64 为例，第一条命令随包提供 Node，第二条使用 Electron 提供的 Node。
+
+```sh
+python3 -B build/app_server.py \
+  --target aarch64-apple-darwin \
+  --package-dir /absolute/path/to/ash-package
+```
+
+```sh
+python3 -B build/app_server.py \
+  --target aarch64-apple-darwin \
+  --javascript-runtime host-provided-node \
+  --package-dir dist/ash-electron
+```
+
+包内容和签名顺序见[共享包布局](#共享包布局与发布)。Code 还需要[加入 CLI 并归档](../build/code/README.md)。
+
+### Rust 模块与叶函数热更新实验
+
+`ash-build` 是 Ash 自有的开发构建器，当前覆盖无状态的 `ash-app-server-diff` 适配器及其中一个登记的标量叶函数 `zero_based_line_index`。完整模块使用当前固定的 Cargo/rustc 检查和增量构建；符合限制的函数体修改会提取成无第三方依赖的临时 crate，由同一 Cargo/rustc 单独检查和编译。不需要安装或运行 rust-analyzer。构建器尚未接入通用函数语义分析、MIR 失效跟踪或 Cranelift JIT，不能当作 ra-jit 的等价替代；独立分析能力见下方桥接入口。
+
+在启动 Electron 开发实例的同一终端设置独立目录，例如 Windows PowerShell：
+
+```powershell
+$env:ASH_RUST_LIVE_DIRECTORY = "$PWD\.build\desktop\dev\rust-live"
+just live-build
+pnpm dev
+```
+
+正常开发构建会启用 App Server 的 `rust-live` feature。此路径还要求 `debug_assertions`，默认 release 配置不编入装载路径。未设置环境变量时保留普通构建流程；退出实验时移除该变量并重新执行正常开发准备。
+
+Electron Rust watcher 仅把 `crates/app-server-diff/src/` 内的 `.rs` 修改交给模块构建器；共享 diff 算法、其他 crate、协议和 Cargo 清单修改仍执行普通后端构建。已有完整构建失败时，后续模块保存也必须先重试该完整构建。Web watcher 保留原来的构建与选择流程。
+
+初始化和 `just live-build` 建立完整模块基线。watcher 的适配器保存会请求常驻 `ash-build` 的函数路径，并通过独立的未修改 RA 桥接更新内存源码、检查类型／布局和 MIR：仅当其余源码、清单、工具链、模块代次以及函数签名和行／列占位保持一致时，单独编译该函数。当前支持参数、整数／布尔字面量、基本运算、条件表达式及列出的 `usize` 饱和／环绕算术方法；局部绑定、宏、外部名字、扩展方法、泛型和其他函数均回到完整模块编译。布局变化也保守回退，以免改变后续 `line!()`／`column!()` 的值。一次性 Python `--functions-only` 参数也通过相同桥接，但每次重载 RA；watcher 使用 `--serve` 复用分析库。依赖／协议保存关闭旧会话后执行完整构建，退出 watcher 通过 EOF 释放子进程及缓存租约。
+
+函数 DLL 只交换 `usize` 和状态码，按完整模块的独立代次隔离。每次 diff 请求选择一次函数镜像，所有行和 hunk 使用同一代；编译错误保留上一版本，函数 panic 则用模块原生实现重新计算整个请求。编译器相关的语法与 TOML 依赖只在 `ash-dev-build` 的 `compiler` feature 下启用，宿主仅依赖装载器。生成 crate 复制实际 `dev`／`dev-small` 配置及 diff 包覆盖值，复用工作区 Cargo 配置中的目标、链接器、CRT 和缓存；自定义编译器／flags 等环境覆盖会保守回到完整模块。
+
+模块通过版本化 C ABI 传递有界 JSON 字节，宿主同步复制返回内容，双方各自释放自己的 Rust 分配。模块发布在协议 schema hash 隔离的目录中，用内容摘要命名 DLL／动态库，校验可装载性和 ABI 后原子更新 `current.json`；借用检查或其他编译错误不会前移指针。请求持有当前模块的引用，更新时旧请求可以完成，之后的新请求使用新模块。加载异常保留上一可用模块；没有可用模块时使用宿主编译时的适配器并记录原因。
+
+模块与函数对象暂不自动回收，清理实验发布目录前先退出加载它的开发宿主。构建产物继续使用现有 Cargo 缓存租约和预算，保持当前静态 CRT、链接器和 profile 参数。本地 ra-jit 提供了失效边界、不可变产物和运行时替换的设计参考；该实现未复制或依赖其 rust-analyzer 分支，也未改动本地 ra-jit 检出。
+
+### 未修改 rust-analyzer 的分析桥接
+
+`just analyze-rust <源路径> <UTF-8 字节偏移>` 通过独立进程调用上游 `ra_ap_* = 0.0.358`，不依赖 ra-jit 分支。已在真实 Ash 工作区验证函数、类型、布局、结构化 MIR 摘要、引用、声明宏及内存增量分析；过程宏和生成源码通过独立 Cargo fixture 验证。`ash-build` 已将桥接用于已注册标量函数的编译准入；机器码继续由 rustc 生成。使用、JSON 协议和能力缺口见 [Rust 分析桥接](rust-analysis.md)。
+
+## 测试
 
 | 命令                                            | 覆盖范围                                                 |
 | ----------------------------------------------- | -------------------------------------------------------- |
@@ -164,9 +219,29 @@ VS Code 的 TS/JS、配置与文档保存格式化使用工作区推荐的 [Simp
 | `pnpm test`                                     | Rust 协议验证、构建工具检查和前端单测                    |
 | `pnpm test:build`                               | TypeScript 构建工具单测                                  |
 
-Electron、Browser、编辑器的构建和测试命令，以及测试是否启动 App Server，见 [前端验证命令](frontend.md#常用命令)。
+### 前端测试
 
-#### 提交前本地验证与 CI
+| 命令                            | 覆盖范围                                       |
+| ------------------------------- | ---------------------------------------------- |
+| `pnpm typecheck:renderer`       | Renderer 类型检查                              |
+| `pnpm valid-layers-check`       | 检查分层依赖、宿主 API 和各运行环境的类型      |
+| `pnpm test:main`                | 构建工具和前端单测                             |
+| `pnpm test:integration`         | 浏览器集成测试                                 |
+| `pnpm test:web`                 | 浏览器生产资源与本地文件操作，无 App Server    |
+| `pnpm test:web:dev`             | 同一 Browser UI 项目，运行 Vite 开发资源       |
+| `pnpm test:web-integration`     | 浏览器与真实 App Server                        |
+| `pnpm test:desktop:smoke:ui`    | Electron UI，无 App Server                     |
+| `pnpm run smoketest`            | 准备并运行 Electron 与真实 App Server 冒烟测试 |
+| `pnpm run smoketest-no-compile` | 运行已准备好的同一套冒烟测试                   |
+| `pnpm test:desktop:app`         | Code 模式的 Electron 编辑器应用测试            |
+
+测试入口会准备对应输入；完整 Web 测试不构建 Electron Main/Preload。Electron UI、Browser UI 和真实后端测试使用各自的 Playwright 项目，失败时查看报告和 trace。
+
+单元、编辑器和扩展单测可加 `--plan` 查看所选文件及原因，或加 `--affected` 按改动筛选。无法判断影响范围或共享运行时代码变化时运行全套。文件过滤未命中或执行零项测试会失败。单测默认最多并行四个进程，`--workers 1` 串行执行。
+
+源码、生成文件、编译配置和依赖均未变化时，可用 `pnpm test:unit:no-compile` 或 `pnpm test:editor:unit:no-compile` 复跑。输入变化后重新编译。具体用例见[工作台回归场景](frontend.md#工作台回归场景)。
+
+### 提交前本地验证与 CI
 
 交付前在当前平台完成受影响范围的必要验证；已有诊断和通过结果覆盖当前输入时直接复用，无需为提交或推送重复构建。Rust 按所属包及受影响消费者使用下方的 `just verify`，可用 `--lib`、`--test <target>` 和 `--filter <test-name>` 缩小测试范围；前端按改动选择已有类型检查、构建以及按文件或场景过滤的测试入口。完整 workspace 回归与跨平台 CI 矩阵由远端工作流执行；本地全量复现仅在明确要求时运行。预计长时间验证前按 [测试规范](../.github/instructions/testing.instructions.md#learnings) 确认范围。
 
@@ -174,7 +249,7 @@ Electron、Browser、编辑器的构建和测试命令，以及测试是否启�
 
 交付说明列出实际执行的命令、平台和结果。剩余验证应注明具体工作流或作业、平台或目标及本地无法覆盖的原因；缺少依赖或既有失败造成的阻塞也要明确说明。完整要求见 [测试规范](../.github/instructions/testing.instructions.md#本地结果与-ci-覆盖)。
 
-#### 固定开发步骤
+### 固定开发步骤
 
 以下入口由 [`scripts/workflow.py`](../scripts/workflow.py) 组织现有命令：
 
@@ -227,11 +302,15 @@ ASH_USE_INMEMORY_SECRETSTORAGE=1 just test-tui -- --test-threads=4 --skip actual
 
 同一轮验证按单测、必要的 PTY 场景、warning 检查顺序运行；不要同时启动这些 Cargo 任务。`test-tui-unit` 和 `test-tui` 复用 `.build/cargo` 中同配置的产物，并发运行仍会等待 Cargo 构建锁。
 
-#### UI 场景录屏
+### UI 场景录屏
 
-场景录屏需要带 `drawtext` 滤镜的 FFmpeg：macOS 使用 `ffmpeg-full` 并将其 `bin` 加入 PATH，Windows 可安装 `Gyan.FFmpeg`，Linux 可安装 `ffmpeg`。运行方法和证据目录见 [前端 UI 场景录屏](frontend.md#ui-场景录屏)。
+场景录屏需要带 `drawtext` 滤镜的 FFmpeg：macOS 使用 `ffmpeg-full` 并将其 `bin` 加入 PATH，Windows 可安装 `Gyan.FFmpeg`，Linux 可安装 `ffmpeg`。
 
-#### Bazel TUI 场景测试
+[test/scenario](../test/scenario) 的 Playwright 运行器保存步骤截图、trace、录屏、字幕 MP4 和 HTML 报告。
+
+先执行 `pnpm run scenario:compile`。已有开发构建时运行 `node test/scenario/out/runScenario.js <scenario.cjs> --dev`，Web 场景增加 `--web --headless`。需要从构建开始准备时使用 `pnpm run scenario -- <scenario.cjs> --dev`。临时场景和证据放在 `.build/ash-playwright-mcp/`，证据位于 `evidence/` 子目录。
+
+### Bazel TUI 场景测试
 
 运行与 Linux CI 相同的 CLI/TUI 场景：
 
@@ -245,7 +324,7 @@ bazel test //cli:tui-real-scenarios --compilation_mode=opt \
 
 Linux 构建需安装 `pkg-config` 和 `libwayland-dev`。Bazel 只导入宿主的 Wayland client 共享库，不把 pkg-config 返回的整个系统库目录加入链接路径，避免宿主 libc 覆盖固定工具链的 libc；运行时仍由操作系统提供 Wayland。
 
-### Dev Container：Linux Desktop、Web 与后端
+## Dev Container：Linux Desktop、Web 与后端
 
 安装 Docker 和 VS Code Dev Containers 扩展，执行 **Dev Containers: Reopen in Container**。配置见 [`.devcontainer/`](../.devcontainer)，首次创建需联网安装工具、项目依赖、Chromium 和后端资源。
 
@@ -308,7 +387,7 @@ macOS 和 Windows 发布组包使用同一个准备入口，不再无条件重�
 
 全部产物的 64 GiB 预算已包含增量缓存。整套产物回收保留锁文件，跳过最近一分钟使用过的 profile 以及持有运行租约或 Cargo 锁的 profile。仓库入口在自动清理前取得本次构建的租约，并持有到命令结束。直接运行 Cargo 产物的进程没有运行租约。自定义 `CARGO_TARGET_DIR` 的仓库构建使用对应目录的预算，显式清理可用 `--target-dir` 指定仓库内的输出目录。
 
-开发运行版本由发布器按租约回收，保留当前版本与仍在运行的版本。验证脚本应在结束时删除自行创建的临时编译、索引目录，只保留报告和复现材料；`just bench-build` 会自动清理自己的编译目录。开发包的发布与回收规则见 [共享包构建](../build/README.md)和 [Code 构建](../build/code/README.md)。
+开发运行版本由发布器按租约回收，保留当前版本与仍在运行的版本。验证脚本应在结束时删除自行创建的临时编译、索引目录，只保留报告和复现材料；`just bench-build` 会自动清理自己的编译目录。开发包的发布与回收规则见 [开发包发布与回收](#开发包发布与回收)和 [Code 构建](../build/code/README.md)。
 
 Docker 缓存单独用 `just prune-docker-cache` 维护，默认固定本机 `desktop-linux` context，拒绝远端 endpoint；其他本机 context 用 `--context` 指定。macOS 执行 `just prune-docker-cache --install` 安装当前用户的每小时 launchd 任务，不依赖宿主机继续构建。任务不启动 Docker Desktop；未运行时记录失败，下一小时重试。卸载时执行 `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/dev.ash.docker-cache.plist` 并删除该 plist。
 
@@ -316,9 +395,23 @@ Docker 维护通过 BuildKit 按最近使用顺序回收超过 8 GB 的构建缓
 
 `scripts/cargo.py` 的普通 check、test、clippy 命令默认使用共享 `ci-test` profile，包括 `just check`、`just test` 和 `just rust-warnings`；显式 `--profile`、`--release` 或 `-r` 优先。`ci-test` 只是编译配置名，不执行 CI 流水线。产品开发程序和协议生成器继续复用 `dev-small`，发布使用 release；普通 build/run 保留 Cargo 默认配置及现有工具的产物路径，保留各自的体积与调试约束。`just rust-warnings` 检查新生成与已缓存的编译警告，保持 `RUSTFLAGS` 与普通构建一致，避免生成另一套产物。
 
-单次纯类型检查使用锁定的 Bun 1.5.0：Renderer、Common、Protocol、Extensions、Memories、Stanza、构建工具和单元测试运行器工具均通过 `bun check -p <config> --all` 检查。Browser integration、Smoke automation 和 Scenario 的配置也都是 `noEmit`，其准备阶段使用 Bun 检查类型。现有 pnpm 入口继续准备协议、本地化等生成输入；Common 沿用配置中的增量检查，Renderer 和 Web 本地构建启用 `-i`。分层检查通过 [项目引用](../build/checker/tsconfig.layers.json) 一次检查七个环境，各自保留独立的类型声明。Bun 将增量缓存写入 Git 忽略的 `*.bun-check.tsbuildinfo`，与 TS7 的缓存分开。追加 `--force` 可强制全量检查，共享机器可用 `--threads 4` 限制并行度。对照测量与工具职责见 [构建工具说明](../build/README.md)。
+### 前端编译器与缓存
+
+单次纯类型检查使用锁定的 Bun 1.5.0：Renderer、Common、Protocol、Extensions、Memories、Stanza、构建工具和单元测试运行器工具均通过 `bun check -p <config> --all` 检查。Browser integration、Smoke automation 和 Scenario 的配置也都是 `noEmit`，其准备阶段使用 Bun 检查类型。现有 pnpm 入口继续准备协议、本地化等生成输入；Common 沿用配置中的增量检查，Renderer 和 Web 本地构建启用 `-i`。分层检查通过 [项目引用](../build/checker/tsconfig.layers.json) 一次检查七个环境，各自保留独立的类型声明。Bun 将增量缓存写入 Git 忽略的 `*.bun-check.tsbuildinfo`，与 TS7 的缓存分开。追加 `--force` 可强制全量检查，共享机器可用 `--threads 4` 限制并行度。对照数据见 [Bun 1.5 测量](#bun-15-type-check-measurements)。
 
 Electron 主进程/preload、单元测试与扩展测试的 JavaScript 编译，以及开发 host watch 和 `typecheck:web:watch`，继续使用 TypeScript 7.0.2；Bun 1.5.0 尚不支持独立的 `bun check --watch`。工作区将编译器固定在 `@ash/typescript-compiler` npm 别名下，`pnpm exec tsc` 调用 TS7。Vite/Rolldown 和 Scenario 的 esbuild 继续打包，Node.js、Mocha 和 Playwright 继续执行测试，pnpm 管理依赖与锁文件。`typescript` 别名保留 `@typescript/typescript6@6.0.2` 兼容包提供的 TS6 JavaScript API，供本地化提取、热更新分析、格式化和架构测试使用；它提供独立的 `tsc6` 命令。升级时同步根目录和 `build/` 的编译器/API 依赖、`test/scenario/` 的编译器依赖及锁文件，并验证 host watch 的失败与恢复、preload 导入限制和 Web/Electron 启动。
+
+### 前端构建实现
+
+`build/checker/layersChecker.ts` 在 Bun 上使用 TypeScript Compiler API 跟踪重命名导入、再导出和推断出的原生服务引用。检查器利用模块解析缩小推断范围，遇到环境声明或模块扩充暴露服务时保留完整推断。宿主全局对象按符号来源检查，防止依赖的 Node 声明向 Web 代码开放宿主 API。
+
+Desktop Host 用 Node 监听源码、生成协议、本地化、项目配置和包输入，避免 TS7 依赖树监听器因缓存和运行产物触发 FSEvents 溢出。保存合并为串行增量构建，构建期间最多保留一次待处理请求。`[host] Input changed:` 标明触发源。只有通过验证的 Main 或 Preload 内容发生变化才重启 Electron。单测独立进程在支持的文件系统上通过 reflink 保存输出快照，重新编译时各文件保持独立。
+
+图标生成、本地化、CSS 检查和 TS/JS 格式化使用 Bun。格式化器按 Git 字面路径筛选，无参数时只枚举归属目录。每个工作进程至少处理 250 个文件，最多四个进程，小批次和编辑器缓冲区在当前进程处理。浏览器扩展准备仍用 Node，Bun 1.4.3 对照中压缩后的 Markdown Webview 资源字节发生过变化。
+
+本地化提取每批最多读取 32 个文件，保持诊断和目录顺序。没有 NLS 导入或颜色注册的源码跳过解析，含转义的文件仍交给解析器。本地化、扩展和图标监听器串行重新读取全部输入，生成期间只保留一次待执行任务。Vite 关闭时移除监听、取消等待任务并抑制在途生成触发的重载，中间件模式也适用。
+
+### 协议生成与复用
 
 前端与构建工具直接消费 `.build/protocol/typescript/` 的共享生成协议，产物不提交到 Git。桌面启动准备、Rust Just 和打包入口优先复用本地缓存或源码匹配的后端包，缺少匹配产物时用 Rust 工具链重新生成。独立前端准备使用 `--no-build`，只复用校验通过的缓存或后端包。修改后端协议后可运行 `just generate-protocol`，再运行 `pnpm typecheck:protocol`；直接 Cargo 构建前必须先准备。协议生成器与开发后端统一使用 `dev-small` profile，复用相同配置的依赖产物；生成器的 `export` feature 仍保留独立编译变体。受版本控制的图标工厂使用 `pnpm icons:generate` 更新。
 
@@ -328,19 +421,140 @@ Electron 主进程/preload、单元测试与扩展测试的 JavaScript 编译，
 
 开发和发布后端包均携带 `ash-resources/protocol/` 中的 TS 类型、运行时解码器、JSON Schema 和 metadata，以及 `ash-resources/protocol-sources.json` 源码指纹。所有文件进入现有包摘要和 build identity。该复用只免去协议生成所需的 Rust；编译或修改后端仍需要 Rust，运行时继续严格校验协议 major 和 schema hash。
 
+## 共享包布局与发布
+
+[共享运行包命令](#共享运行包)调用 `build/app_server.py`。开发和发布共用 `build/lib/package.py` 与 `build/lib/package-layout.json`。组包器在目标目录旁的临时目录完成组装和全文件校验，再重命名到目标位置，拒绝覆盖已有目录。
+
+```text
+<package>/
+├── ash-package.json
+├── bin/
+│   ├── ash-app-server-daemon[.exe]
+│   ├── ash-app-server[.exe]
+│   ├── ash-remote[.exe]
+│   ├── ash-remote-server[.exe]
+│   └── ash-exec-server[.exe]
+├── ash-path/
+│   └── rg[.exe]
+└── ash-resources/
+    ├── protocol/                    # TS types, decoders, JSON Schema, metadata
+    ├── protocol-sources.json        # portable source and artifact digests
+    ├── tgrep/tgrep[.exe]              # Agent grep runtime
+    ├── bwrap                         # Linux only
+    ├── node/                           # packaged-node variant only
+    │   └── bin/
+    │       └── node[.exe]          # shared JavaScript LSP runtime
+    ├── skills/
+    │   └── skill-creator/SKILL.md
+    ├── extensions/
+    │   ├── css/package.json
+    │   ├── ...
+    │   └── yaml/package.json
+    ├── product-services/
+    │   ├── product-services.json      # official service endpoints
+    │   └── extensions-root.json      # public pinned TUF root
+    └── licenses/
+        ├── bubblewrap/COPYING        # Linux only
+        ├── node/LICENSE                # packaged-node variant only
+        ├── tgrep/LICENSE
+        ├── ripgrep/
+        │   ├── LICENSE-MIT
+        │   └── UNLICENSE
+        └── vscode/LICENSE.txt        # built-in Editor Extension resources
+```
+
+### 运行时选择
+
+布局版本 2 用 `javascriptRuntime.kind` 声明运行时，校验器检查文件与声明是否一致。
+
+| 类型                 | 使用方                            | 组包要求                                                                                                                             |
+| -------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `packaged-node`      | CLI、Web、Remote、独立 App Server | 发布默认值，随包提供 Node 和许可证。完整 Web 开发显式选择此类型。                                                                    |
+| `host-provided-node` | Electron Desktop                  | 开发默认值，发布时用 `--electron-version` 绑定精确版本。宿主提供 `process.execPath`，通过 run-as-Node 运行标准 JS 扩展和语言服务器。 |
+
+`build/desktop/package_runtime.py` 也能从已校验的独立包生成宿主版本，保留源包，移除 Node 程序、许可证、组件和签名记录。daemon 将 Electron 路径、SHA-256、Electron/Node 版本与选中的包清单原子提交，签名文件保持不变。普通客户端复用选择，重启时重新探测。Electron 缺失或不兼容时，Rust 后端仍可用，相关 JS 能力停用。显式选择时若绑定或可用性变化，daemon 切换进程代次。Desktop 通过签名整包更新，独立 App Server 更新不能替换 Desktop 绑定包。
+
+`build/remote.py` 读取 [Remote 目标清单](../remote-server/package.json)，仅为声明的 POSIX 目标交付带 Node 的包，跳过本地媒体构建、附件和下载描述。
+
+### 编译与预构建输入
+
+`build/lib/cargo_inputs.py` 根据选定依赖图准备语法、V8 和语音链接输入。组包器先验证预构建文件，再用一次带锁的 Cargo 构建补齐 App Server、独立 daemon、Code Mode Host、Remote 和目标所需的沙箱程序。开发与发布均遵循 `CARGO_TARGET_DIR`，只接受 Cargo JSON 消息报告的产物路径，缺少请求的产物即失败。
+
+- 已构建或已签名的程序可通过 `--server-bin`、`--app-server-daemon-bin`、`--remote-bin`、`--remote-server-bin`、`--exec-server-bin` 和 `--code-mode-host-bin` 原样复制。摘要写入 `ash-package.json`。
+- 标准扩展使用 `resources/extension-host` 和绑定的 Node 或 Electron。开发包和发布包默认省略 Rust/V8 扩展宿主。发布时可通过 `--external-js-ext-bin` 加入，已有该组件的包继续参与完整性和签名校验。
+- Windows 开发和发布显式选择 MSVC 目标。Bazel 的 `//:v8_host_binaries` 仅提供 Code Mode Host，可选扩展宿主单独构建 `//crates/external-js-ext:ash-external-js-ext`。两者的宿主依赖均使用 MSVC，外围产品可保留 GNU ABI，通过 IPC 通信。用 `bazel cquery <target> --output=files` 获取相对 `bazel info execution_root` 的实际路径，避免猜测平台切换后的输出目录。
+
+### 下载与平台资源
+
+`build/download/artifacts.py` 对限长下载流计算摘要，每次使用独立临时文件，通过校验后才发布。失败请求不会删除其他进程的结果。`build/lib/ripgrep.py` 和 `build/lib/node.py` 按目标核对锁定的大小和 SHA-256，只解压指定的普通文件和所需许可证。组包不从 PATH 查找 Node。可用 `--rg-bin`、`--node-bin` 覆盖程序。musl 发布必须显式提供 Node，许可证仍取自锁定的上游归档。LiveKit 由 `build/lib/livekit.py` 解析。
+
+| 平台    | 沙箱交付                                                                                                                                                                                                                                 |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS   | MXC 使用 Seatbelt 策略和系统启动器。                                                                                                                                                                                                     |
+| Linux   | 校验 [bubblewrap 源码](../crates/vendor/bubblewrap/README.md)，用目标 C 编译器和 libcap 构建 `ash-bwrap`，放入 `ash-resources/bwrap`，可用 `--bwrap-bin` 覆盖。MXC 代理网络还需要 slirp4netns、util-linux、iptables 和内核命名空间支持。 |
+| Windows | 直接链接 MXC SDK，随包校验并签名 `bin/ash-windows-sandbox.exe` 和 `bin/ash-windows-sandbox-service.exe`，服务可通过 `--windows-sandbox-service-bin` 提供。许可证放在 `ash-resources/licenses/mxc/LICENSE.md`。                           |
+
+内置 Skill 从 `crates/skills/assets/` 复制到 `ash-resources/skills/`，声明式扩展从 `extensions/` 复制到 `ash-resources/extensions/`。两者都拒绝链接和无效目录。扩展共用的 `third_party/vscode/LICENSE.txt` 只复制一份。运行时发现和贡献语义见[扩展包](../crates/external-ext/src/packages/README.md)和[编辑器扩展](editor-extensions.md)。
+
+组包器复制 `resources/product-services/`，检查 schema v2 来源列表、名称唯一性、官方固定值，以及各信任根文件的大小、路径边界和普通文件类型。运行时负责端点、发布者策略和 TUF 验证。
+
+### 桌面端 Agent 工具
+
+Desktop 在计算运行时身份前调用 [stage_agent_tools](../build/lib/agent_tools.py)。Desktop 和 App Server 按[产品清单](../crates/package-store/src/tool-releases.json)固定的 [Release](https://github.com/chogng/ash-agent-tools/releases) 标签选择 `ash-<runtime>-<target>.zip`，核对长度和 SHA-256，构建缓存位于 `.build/agent-tools/inputs/`。构建和修复使用公开下载地址，无需 GitHub 凭据。独立 App Server 和 Remote 各自交付。
+
+维护者在 [ash-agent-tools](https://github.com/chogng/ash-agent-tools) 更新依赖、许可证和转换器。发布后执行 `scripts/.venv/bin/python -m build.lib.agent_tools <新标签>`，通过 GitHub CLI 对照发布元数据验证清单和所有附件后替换产品清单。审阅差异并运行[运行时测试](../crates/package-store/README.md)。
+
+### 可选 MarkItDown 运行时
+
+在已安装 uv 的目标机执行 `python3 -B build/markitdown/package.py --output .build/markitdown/release`，从锁定的 CPython 和 wheel 集合生成独立归档及摘要。用 `--artifact-url` 指定最终 HTTPS 地址可生成能力描述。
+
+解压后在归档根目录使用 `python/bin/python3.12`（Windows 为 `python/python.exe`）执行 `-I -B -X utf8 convert.py <文件>`。本地 PDF、DOCX、PPTX 和 XLSX 转换为 UTF-8 Markdown 后写入标准输出。Desktop 发布和导入流程尚未使用该归档。
+
+### tgrep 组包与搜索验收
+
+`build/lib/tgrep.py` 和开发入口 `build/prepare.py` 按[运行时锁](../third_party/tgrep/runtime-lock.json)使用相同的 tgrep 源码、Ash 补丁和文件搜索排序与准入代码。各目标按 release 编译，关闭调试信息并剥离符号，编译配置计入缓存身份。所有产品和 Remote 都携带 `ash-resources/tgrep/tgrep[.exe]` 和 MIT 许可证，程序纳入组件摘要、文件清单和签名，布局保持版本 2。构建时可用 `--tgrep-bin` 覆盖，开发运行时可用 `ASH_TGREP_PATH`。查询期间不下载程序。
+
+```sh
+just test-search-package --package-dir /absolute/path/to/package \
+  --report /absolute/path/to/search-smoke.json
+```
+
+宿主提供 Node 的开发包可追加 `--node-bin <绝对路径>`。测试使用隔离的配置和工作区，从 PATH 移除两种搜索引擎，校验包内 tgrep 摘要，通过 stdio RPC 测试索引、分页、当前磁盘搜索和 Codebase 检索。App Server 必须正常退出并清理 tgrep，强制关闭会失败，清理诊断保留原始错误。发布工作流在签名上传前验证当前 runner 能运行的包。
+
+### 开发包发布与回收
+
+`build/prepare.py` 先检查后端源码、构建设置、资源和运行时锁的指纹。命中时直接复用最新清单选中的包，跳过 Cargo 和归档解析。仅修改 CLI、终端 crate 或 Code 签名助手不会使 Electron 后端包失效。未命中时使用 `dev-small` 增量编译，复用已验证的解压文件，再按实际程序和资源计算第二次指纹。输入未变仍复用原包。
+
+新包通过全文件验证后发布到 `.build/runtime/dev/store-v1/<target>/<javascript-runtime>/dev-small/packages/<version>/<build-id>`，并生成不可变的编号清单。包存储保留选中包、回滚包和仍有进程租约的包。
+
+`build/desktop/develop.py --prepare` 与 Rust 监听器共用构建锁和 Cargo 缓存。监听期间只增量编译后端，复用选定资源包。资源或工具锁变化后需重新准备。每个开发版本通过同一文件系统内的硬链接复用未变化的程序对象和 `ash-path/`，单独复制 `ash-resources/`，满足扩展和 Skill 文件只能有一个硬链接的要求。删除准备包后仍可运行。`ash-development.json` 的版本参与身份计算，资源发布契约变化会生成新版本，开发版本不能用于发布安装。
+
+`develop.py` 原子写入 `.build/desktop/dev/app-server/current.json`，其中 `version: 3`、`runtime: generations/<sha256>`。Desktop 通过 `ASH_DEV_RUNTIME_ROOT` 限定资源根目录，自定义启动器可用 `ASH_DEV_APP_SERVER_GENERATION` 指定指针文件绝对路径。每个配置目录共用一个重载器，断开本地连接后重启一次 daemon，再重连活动窗口。
+
+发布、回收和选择共用 `publish.lock`。Desktop 从回收目录外的准备包启动 `lease-development`，在释放发布锁前读取指针并取得租约。标准输入管道随 Electron 生命周期关闭，重载器在连接切换完成前同时保留当前和待切换租约。每次选择成功后，即使版本没变，也会尝试回收旧版本。只有取得独占 `.lease` 锁才能删除未选中版本，随后清理没有硬链接引用的程序对象。
+
+### 签名与归档
+
+`buildId` 覆盖按路径排序的文件摘要与身份元数据，计算时排除自身和清单字段。`ASH_UPDATE_PUBLIC_KEY` 或 `--update-public-key` 将更新公钥绑定到 App Server 组件，供发布后端验证独立稳定版更新。无公钥的开发包不自动检查更新。
+
+1. 共享包不含 `ash`。Code 使用 [package.py](../build/code/package.py) 加入 CLI 和 Ed25519 更新公钥，重新计算包身份。
+2. 依次执行 `build/sign.py`、`build/code/archive.py`、`ash-update-sign`。macOS 和 Windows 签名并验证每个程序后重新计算摘要和 `buildId`。macOS 默认临时签名，配置 Developer ID 后启用公证。所需凭据缺失会在上传前失败，详见[产品更新](product-updates.md)。
+3. macOS 生成无顶层目录的 ZIP，Linux 和 Windows 生成无顶层目录的 tar.gz。Code 与 Remote 共用 [archive.py](../build/lib/archive.py)，gzip 级别为 6，清空原文件名，时间戳为零。各构建器维护 tar 格式、顺序、权限和元数据。首次安装验证同名 SHA-256 文件，后续更新验证签名描述并复查每个文件。
+4. Code 和独立 App Server 分别签名、归档，通过 `ash-code-promote.yml` 和 `ash-app-server-promote.yml` 独立推进稳定版。
+
+CI 从仓库变量 `ASH_UPDATE_PUBLIC_KEY` 和密钥 `ASH_UPDATE_SIGNING_KEY` 读取公钥与对应的 32 字节种子（hex 或 base64）。维护者先构建签名工具，仅向 `ash-update-sign public-key` 进程提供种子，保存输出的公钥。种子不得提交、传入构建参数或暴露给 Cargo 构建脚本。
+
+### 运行包验收
+
+[构建工具测试](#测试)离线验证目标锁、两种 Node 布局、内置扩展和 Skill、模板、许可证、信任根、归档解压、平台程序、权限、拒绝覆盖和摘要失败清理。测试在临时目录准备独立协议源码、产物与指纹，使用生产校验逻辑。所有平台验证依赖排除和硬链接拒绝，POSIX 另测符号链接。
+
+[Desktop 运行时验收](../.github/workflows/desktop-runtime-acceptance.yml)由前端 CI 调用，也可手动触发。Windows 和 macOS 使用未签名 Desktop 包与紧凑开发后端，验证启动退出、终端和文件操作、TUI 复用与重启、崩溃恢复、绑定升级回滚、版本不兼容和 Electron 缺失。真实 Electron LSP 与扩展窗口测试覆盖初始化、请求、退出和进程归属。发布优化、签名和公证由发布工作流验证。
+
 ## 发布调试符号与离线崩溃解析
 
-第一阶段已接入 Cargo 发布组包、符号归档和离线工具。符号接入时，release 仅增加 `line-tables-only`、`split-debuginfo = off`、`strip = false`；macOS 发布入口覆盖为 `packed`，当时未调整优化、LTO、codegen units、开发和测试 profile。后续 Windows x64 组包优化见下文历史测量。本机已验证 macOS arm64 的真实 release 程序、内联源码行、离线 Mach-O core 加载及栈展开；Linux/Windows 与正式签名、上传流程须由发布 CI 验证。统一 panic 采集、Electron 和 JavaScript 符号属于后续阶段。
+第一阶段已接入 Cargo 发布组包、符号归档和离线工具。符号接入时，release 仅增加 `line-tables-only`、`split-debuginfo = off`、`strip = false`；macOS 发布入口覆盖为 `packed`，当时未调整优化、LTO、codegen units、开发和测试 profile。后续 Windows x64 组包优化见[历史测量](#rust-与产品构建)。[宿主工具验收](#发布符号工具验收)覆盖 macOS arm64 的真实 release 程序、内联源码行、离线 Mach-O core 加载及栈展开；Linux/Windows 与正式签名、上传流程须由发布 CI 验证。统一 panic 采集、Electron 和 JavaScript 符号属于后续阶段。
 
-### 宿主工具验收
-
-2026-10-18，在 macOS 27.0.1（26A434）、arm64 实机执行 `just check-build-tools` 和 `just test-python build scripts` 通过：构建测试 249 项、脚本测试 196 项，各跳过 1 项。跳过项分别要求 Windows 长路径边界和显式构建的 Agent eval 产品程序；12 项发布符号回归均执行通过。宿主使用 Xcode Command Line Tools 26.2、Apple LLVM 17.0.0、LLDB 1703.0.236.21（Python scripting 可用）、Rust 1.98.0 和 Python 3.12.14。未安装 `llvm-symbolizer`，因此真实源码行与内联帧解析走 `/usr/bin/atos`，没有用 mock 代替平台符号工具。
-
-本次覆盖真实优化 Rust 测试程序的 dSYM 收集与 staging 剥离、UUID／摘要核对、Cargo dSYM 符号链接归档、ASLR 地址转换及错误构建拒绝，并通过真实 LLDB 加载确定的离线 Mach-O core、展开第一方栈帧并保留未解析的外部帧。初次完整入口因两个测试把 `/var` 别名当作物理路径而失败，修正预期为解析后的路径后重跑通过；构建参数和环境隔离断言保留。工具、源码指纹、红绿日志与结果见 `.build/macos-symbol-acceptance-20261018/validation.json`。这些是宿主工具与测试程序验收，不代表本次执行了正式产品签名、系统崩溃采集或发布上传。
-
-此前已有 Windows 真实工具预检及 23 项相关测试记录（跳过 2 项）。2026-10-18，WSL2 `AshBuild`（Ubuntu 24.04、x86_64、Rust 1.98.0、LLVM 18）执行 `just --set python python3 check-build-tools` 和 `just --set python python3 test-python build scripts`，构建 248 项（跳过 3 项）、脚本 196 项（跳过 4 项）通过，包含真实 ELF/DWARF 符号处理；这两组是既有平台证据，本次未重跑。
-
-### 第一阶段使用
+### 生成和解析符号
 
 本地发布前设置编译身份和符号目录；`ASH_BUILD_ID` 必须为这次编译的新身份，不能在编译结束后才注入。Python 使用仓库虚拟环境的 3.11+ 解释器；先运行 `just check-build-tools` 验证宿主符号工具，各平台安装要求与 `ASH_LLVM_BIN` 用法见[初始化](#初始化)。dump 导入另外需要支持 Python 的 LLDB。
 
@@ -490,7 +704,7 @@ WER 的行为与权限参考 [Microsoft 的本地 dump 文档](https://learn.mic
 
 `ci-test` 继承 `test` 的优化配置：共享包为 1，TUI 为 0，App Server 及其客户端为 `s`。不要全局降到 0，否则 macOS 服务程序的 `__eh_frame` 可能超过 compact-unwind 的 16 MiB 偏移限制。
 
-Windows x64 后端 release 组包在[共享可执行文件构建入口](../build/lib/package_binaries.py)显式传入 `--config profile.release.codegen-units=1`，覆盖也进入既有符号编译记录。优化级别保持 3，LTO 沿用默认值；根 Cargo release、开发/测试 profile 和直接构建的 CLI/TUI 配置保持原有职责。该覆盖只应用于 `release` 与 `x86_64-pc-windows-msvc` 的组合，测量依据见下文。
+Windows x64 后端 release 组包在[共享可执行文件构建入口](../build/lib/package_binaries.py)显式传入 `--config profile.release.codegen-units=1`，覆盖也进入既有符号编译记录。优化级别保持 3，LTO 沿用默认值；根 Cargo release、开发/测试 profile 和直接构建的 CLI/TUI 配置保持原有职责。该覆盖只应用于 `release` 与 `x86_64-pc-windows-msvc` 的组合，详见 [Windows x64 体积对照](#2026-10-17windows-x64-release-体积-ab)。
 
 协议消费者使用队列、通话、协作和任务交付的轻量契约，服务实现使用同一份类型；schema/export 按需启用。优化依赖范围与实际编辑循环后，再决定是否调整编译参数。本地保留增量编译；使用 sccache 的 CI 作业关闭增量编译，不能直接照搬到本地。
 
@@ -558,7 +772,21 @@ just bench-build ash-cli --profile dev-small --jobs 4 --compare .build/build-hea
 
 测量真实源码编辑时，恢复原内容后保留新的文件修改时间，再构建最终产物。把修改时间退回编辑前可能让另一个 profile 误用实验源码的缓存；仅触碰时间戳且内容未变的场景不受此限制。
 
-### CI 检查
+## CI 检查
+
+### 前端构建与验收
+
+前端 CI 在各平台检查 Renderer 和自动化类型，复用已准备的输入。日常开发使用[前端构建](#前端构建)和[测试](#前端测试)中的完整入口。
+
+- `pnpm prepare:generated` 准备生成文件并检查 Common，供 `test:unit:prepared`、`build:stanza:prepared` 和 `test:browser:integration:prepared` 复用。`pnpm build:prepared` 还要求 Renderer 和自动化检查通过，仍会编译 Host 并验证 preload。
+- `pnpm bundle:web` 和 `pnpm bundle:web:full` 只运行 Vite。连接后端的 `test:smoke:browser:full:no-compile` 需要预先准备后端，各测试使用独立的配置目录。
+- 构建工具测试先执行 `pnpm --dir test/scenario compile`，再执行 `pnpm --dir build run test:prepared`。格式化器行为测试归构建工具测试。单测运行器回归使用 `pnpm test:unit:runner`，在测试编译后单独执行。
+
+Windows 安装验收在宿主工具已就绪后运行 `python -B build/setup_acceptance.py --output .build/benchmarks/windows-setup`。脚本在仓库外复制 Git 可见的源码，从空 pnpm 和浏览器缓存开始，验证冻结锁文件安装、离线重装、两次重建、中英文 Git 浏览器集成和切换版本后的协议指纹。结果见 `setup.json` 和命令日志。修复失败步骤后可用 `--resume` 重试，依赖变化或基线测试后的源码变化需要重新开始。
+
+手动 [Bun CI 验收](../.github/workflows/bun-acceptance.yml) 对比 Linux 和 Windows 的冷安装与离线缓存安装，记录输入摘要、五轮预热后交替检查和 TS2322/TS2345 诊断。冷安装不能证明检查时文件系统缓存为空。产品构建和测试由 Frontend 工作流验证。
+
+### 工作流选择与检查范围
 
 [blocking-ci.yml](../.github/workflows/blocking-ci.yml) 是常规检查的 PR、main 推送和 merge queue 入口。路径规则集中在 [ci-workflows.json](../.github/ci-workflows.json)，选择器读取完整 Git diff，不受 GitHub 路径过滤的文件数量限制；没有基线的新分支和手动运行检查全部常规工作流。子工作流保留独立手动入口，Bazel 的 release 入口和依赖安全的每周检查也保留。平台与发布工作流继续使用自己的入口。
 
@@ -590,7 +818,180 @@ python -B scripts/check_blob_size.py --head HEAD
 
 相关文件变更推送到 main 后，性能检查在同一 runner 和工具链下对协议包前后版本各测三轮；耗时中位数同时增加超过 25% 和两秒时失败。具体触发条件和平台分工以工作流为准。
 
-### 历史测量与适用范围
+## 构建源码与仓库脚本边界
+
+`build/` 下的产品入口组合共享构建工具，Vite 和 Cargo 负责编译。`desktop/runtimeStore.ts` 为 Electron 和 Web 读取开发包选择，`lib/development_store.py` 为 Desktop 和 Code 管理开发版本。`protocol/generate.py` 准备 Rust 协议，`protocol/artifacts.py` 校验可移植指纹和包内产物。
+
+根 `justfile` 和 `package.json` 声明命令并调用构建工具。`scripts/` 可以调用 `build/`；构建实现不反向调用仓库脚本。前端构建工具使用 TypeScript，后端构建和组包使用 Python。测试内容归对应产品，运行产物归 `.build/`。
+
+工具需要从仓库根发现的 Cargo、pnpm、Bazel 和 TypeScript 配置留在根目录；Node workspace 共用根锁文件。共享包布局和发布流程见 [构建器说明](#共享包布局与发布)，桌面开发生命周期见 [前端开发](frontend.md)，文档站由独立的 `ash-docs` 仓库负责。
+
+## 历史测量与适用范围
+
+测量结果仅适用于记录中的源码、平台和缓存条件。复测方法见[构建测量](#构建测量)。
+
+### 前端构建工具
+
+<details>
+<summary>查看前端构建工具记录</summary>
+
+#### Bun 1.5 type-check measurements
+
+On macOS arm64, each cell shows median wall time in ms and peak RSS in MiB
+over five runs after one warm-up. The measurements use direct compiler processes
+with warm filesystem caches, excluding preparation, import analysis and bundling.
+The 1.4.4 layer result sums seven sequential checks and uses the largest process
+RSS. Bun 1.5.0 uses one process, with `-i --force` for full checks and `-i`
+for unchanged inputs. Parallel projects increase peak memory on full checks.
+
+| Scope              | 1.4.4 full |  1.5.0 full | 1.5.0 unchanged |
+| ------------------ | ---------: | ----------: | --------------: |
+| Common             |  167 / 240 |   157 / 204 |         40 / 25 |
+| Renderer           |  554 / 747 |   489 / 596 |         45 / 30 |
+| Seven environments | 1853 / 734 | 1365 / 1361 |         60 / 67 |
+
+A separate Renderer probe added two files and changed an exported numeric
+literal consumed by the second file on each run. Median wall time fell from
+533 ms to 89 ms. Changes with many dependents can approach full-check costs.
+
+#### Windows 格式化与本地化
+
+Windows x64 Bun 1.4.3 comparisons used one warmup
+and five alternating runs per version, with these median process times:
+
+| Incremental optimization        | Check                          |  Before |   After |
+| ------------------------------- | ------------------------------ | ------: | ------: |
+| Filter before file status reads | `format:ts build/format.ts`    |  537 ms |  454 ms |
+| Skip unrelated syntax trees     | Localization source validation | 2303 ms | 1733 ms |
+| Scope Git enumeration           | `format:ts build/format.ts`    |  433 ms |  269 ms |
+| Batch source reads              | Localization source validation | 1906 ms | 1686 ms |
+
+Diagnostics matched, and all ten generated localization files had identical
+hashes, including the English and Chinese catalogs. The measurements use a warm
+filesystem cache and exclude pnpm and protocol-generation prehooks. Each pair
+measures the named change against the preceding implementation; separate pairs
+must not be added together. Scoped Git enumeration retained all 4547 source-root
+inventory entries. Script snapshots, commands, logs and hashes are in
+`.build/benchmarks/bun-review-followup/` and `.build/benchmarks/bun-review-io/`.
+
+#### 开发资源监听
+
+On Windows x64 with Node 24.21.0, eight notifications separated by 75 ms timers
+triggered eight localization scans before this change and three to four afterward.
+One warmup preceded three alternating runs per version with a warm filesystem
+cache. Median time from the first notification until generation drained fell
+from 8.718 s to 4.158 s (52%). Synchronous parsing can delay notification timers;
+their actual delivery times are recorded. All ten output hashes matched, and
+unchanged outputs caused no reloads. This measures a burst of development edits,
+not startup or single-save latency. Snapshots, commands, timings and hashes are
+in `.build/benchmarks/watch-rebuild/`.
+
+#### Renderer 跨平台对照
+
+Linux ARM64 Renderer checks were compared in the existing Debian 12 devcontainer
+on an Apple M5, with 10 Docker VM CPUs and about 8 GB VM memory. The source and
+prepared protocol/localization data were snapshotted onto container storage.
+After one warmup, five alternating full checks per checker had median times of
+0.814 s for TS7 7.0.2 and 0.337 s for Bun 1.4.3; median peak RSS was 1.042 GiB and
+0.341 GiB respectively. Both passed the complete Renderer project, and injected
+TS2322/TS2345 diagnostics matched in file, position, code and message. Raw data,
+resource limits and the input manifest are in
+`.build/benchmarks/bun-renderer-linux-arm64/`. These are warm-cache container
+measurements.
+
+The eleven no-emit projects were also compared on macOS/Apple M5 using the
+repository's pinned Bun and TS7 packages, prepared inputs, a first process start
+and five alternating repeated full checks per checker. Input hashes and file
+lists stayed stable within each project's measurement. Diagnostics matched in
+file, position, code and message, including existing source errors and isolated
+TS2322/TS2345 probes; the build-tools probe also verified `erasableSyntaxOnly`.
+Bun's repeated full checks were 1.8–3.8 times faster in this run. Raw commands,
+input manifests, diagnostics, timings and peak RSS are in
+`.build/benchmarks/bun-typechecks/results.json`. These measurements use a warm
+filesystem cache; the first process start does not establish OS cold-cache or
+installation performance. Common's unchanged incremental TS7 checks took a
+median 137 ms versus Bun's full-check 119 ms; those runs are recorded separately
+in `.build/benchmarks/bun-typechecks/common-incremental.json`.
+
+Local Windows x64 acceptance on 2026-10-12 used Bun 1.4.3, TS7 7.0.2 and
+Node 24.21.0 with 16 logical CPUs and 63.8 GiB physical memory. Both checkers
+passed all eleven no-emit projects. After warmup, five alternating full Renderer
+checks had median process times of 1.146 s for Bun and 3.236 s for TS7, with
+median peak working sets of 0.391 GiB and 1.040 GiB. Renderer input hashes stayed
+stable; TS2322/TS2345 probes matched in file, position, code and message and
+emitted no probe files. The five targeted build/lifecycle/host-watch tests,
+`pnpm build`, `pnpm build:web`, and one startup smoke each for Browser UI and
+Electron UI passed with no test skips. Electron rebuild initially failed Python
+discovery and passed with process-local `PYTHON` selecting `scripts/.venv`.
+Commands, input manifests, diagnostics and measurements are in
+`.build/benchmarks/bun-windows/`. Earlier measurements overlapping a rebuild or
+source edits were excluded. These warm-cache local results do not cover the CI
+runner, cold installation, cache restoration, full job time or connected-backend
+acceptance.
+
+#### Bun CI 验收
+
+- [x] CI runner comparison completed on 2026-10-12 at `81e60027d` in
+      [Bun CI acceptance](https://github.com/chogng/ash/actions/runs/38196463913).
+      All four jobs and the report passed with Bun 1.4.3 and TS7 7.0.2. Each
+      runner reported four logical CPUs. Successful Renderer checks and injected
+      TS2322/TS2345 diagnostics matched, probe checks emitted no files, and input
+      hashes stayed stable both within each job and between each platform's cold
+      and warm jobs. The five alternating full checks after warmup gave:
+
+| Runner         | pnpm store | Bun ms / MiB | TS7 ms / MiB  | Install s | Cache restore s | Complete job s |
+| -------------- | ---------- | ------------ | ------------- | --------- | --------------- | -------------- |
+| ubuntu-24.04   | cold       | 1943 / 311.3 | 3241 / 1179.8 | 10.0      | —               | 208            |
+| ubuntu-24.04   | restored   | 1909 / 312.3 | 3186 / 1169.5 | 0.5       | 2               | 194            |
+| windows-latest | cold       | 1004 / 317.4 | 2101 / 1145.6 | 59.6      | —               | 288            |
+| windows-latest | restored   | 2177 / 313.4 | 3918 / 1128.7 | 2.6       | 6               | 356            |
+
+Checker times and peak memory are medians. Linux uses GNU time maximum RSS;
+Windows uses peak working set. Installation covers the whole pnpm workspace,
+including Bun, TS7 and package build scripts. Warm jobs restore only the pnpm
+store and use `pnpm install --offline`; other toolchain and backend caches are
+outside that cache. Complete job time includes setup, preparation, both checkers,
+cache operations and evidence upload. It does not compare separate Bun and TS7
+product jobs: the slower Windows warm job illustrates variation between fresh
+runners despite the faster package installation. The checker processes use warm
+filesystem caches in both installation phases.
+
+Raw manifests, commands, logs and memory samples are in the four `bun-ci-*`
+artifacts; `bun-ci-summary` retains completed jobs and step timings. The separate
+[Frontend run](https://github.com/chogng/ash/actions/runs/38196550734) at the same
+commit did not pass: Linux build-tool tests reported missing generated language
+pack resources in two budget fixtures and a host watch rebuild timeout; macOS
+backend preparation could not find the `rusty_v8` static library. Product build
+and connected-backend acceptance remain incomplete.
+
+</details>
+
+### 发布符号工具验收
+
+<details>
+<summary>查看发布符号工具验收记录</summary>
+
+2026-10-18，在 macOS 27.0.1（26A434）、arm64 实机执行 `just check-build-tools` 和 `just test-python build scripts` 通过：构建测试 249 项、脚本测试 196 项，各跳过 1 项。跳过项分别要求 Windows 长路径边界和显式构建的 Agent eval 产品程序；12 项发布符号回归均执行通过。宿主使用 Xcode Command Line Tools 26.2、Apple LLVM 17.0.0、LLDB 1703.0.236.21（Python scripting 可用）、Rust 1.98.0 和 Python 3.12.14。未安装 `llvm-symbolizer`，因此真实源码行与内联帧解析走 `/usr/bin/atos`，没有用 mock 代替平台符号工具。
+
+本次覆盖真实优化 Rust 测试程序的 dSYM 收集与 staging 剥离、UUID／摘要核对、Cargo dSYM 符号链接归档、ASLR 地址转换及错误构建拒绝，并通过真实 LLDB 加载确定的离线 Mach-O core、展开第一方栈帧并保留未解析的外部帧。初次完整入口因两个测试把 `/var` 别名当作物理路径而失败，修正预期为解析后的路径后重跑通过；构建参数和环境隔离断言保留。工具、源码指纹、红绿日志与结果见 `.build/macos-symbol-acceptance-20261018/validation.json`。这些是宿主工具与测试程序验收，不代表本次执行了正式产品签名、系统崩溃采集或发布上传。
+
+此前已有 Windows 真实工具预检及 23 项相关测试记录（跳过 2 项）。2026-10-18，WSL2 `AshBuild`（Ubuntu 24.04、x86_64、Rust 1.98.0、LLVM 18）执行 `just --set python python3 check-build-tools` 和 `just --set python python3 test-python build scripts`，构建 248 项（跳过 3 项）、脚本 196 项（跳过 4 项）通过，包含真实 ELF/DWARF 符号处理；这两组是既有平台证据，本次未重跑。
+
+</details>
+
+### tgrep 体积与功能验收
+
+<details>
+<summary>查看tgrep 体积与功能验收记录</summary>
+
+WSL2 Ubuntu 24.04 x64 上，版本 `1.2.2-ash.29b7e2e.1` 剥离符号后从 21,882,856 字节降至 14,084,552 字节，减少 35.64%。真实 ash-tgrep 搜索和进程生命周期测试通过。磁盘扫描与索引在字面量、正则、Unicode、忽略大小写、glob、无匹配以及写入后重建索引的场景下结果一致。
+
+</details>
+
+### Rust 与产品构建
+
+<details>
+<summary>查看Rust 与产品构建记录</summary>
 
 #### 2026-12-11 Windows Desktop 整包冷构建
 
@@ -659,6 +1060,13 @@ macOS arm64、Rust 1.99.1、同一已准备运行时下，仅触碰 TUI 源文�
 自动清理曾回收整个 `dev-small` profile，随后 F5 准备运行时需要重编依赖。两个独立 Cargo profile 的复现中，先预热产物，再编辑终端程序并触发超预算清理。调整清理策略前，三轮均重编终端和后端程序。调整后，三轮均只重编终端程序。复现只检验 Cargo 产物复用，不用于估算 Ash 的构建耗时。
 
 F5 改为按协议选择已发布包后，在同一台 macOS 主机上连续两次运行实际前置任务，用时 1.82 秒和 1.64 秒。当时完整后端准备的源码缓存键已失效，两轮均复用同一个兼容后端包，没有编译 Rust crate。用时不含调试器启动。
+
+</details>
+
+### 2026 年 11 月后端构建对照
+
+<details>
+<summary>查看2026 年 11 月后端构建对照记录</summary>
 
 #### 2026-11-26 Desktop 后端协议依赖复用
 
@@ -852,6 +1260,13 @@ App Server runtime 原先直接依赖 `ash-build-identity`，因此只有 Git co
 同日继续消除 LiveKit 的重复链接：Go 仅在输出文件已存在且 build ID 匹配时复用可执行文件，原先每次使用空临时目录，因此即使编译缓存齐全也会重新链接。现在先按上次成功构建的完整 SHA-256 校验缓存程序，再复制到临时输出路径；每次仍执行 Go，让其判断源码、工具链、目标和选项变化。每个目标的构建与校验记录发布使用同一文件锁；缺失、损坏或不匹配的记录不复用，失败不替换上一版本。同时，开发包准备向二进制构建传递已完成的协议准备结果，避免再次检查同一协议；音视频宿主继续使用独立 Cargo feature 组。
 
 在相同 macOS arm64 与工具链下，LiveKit 准备三轮为 3.211／1.743／1.733 秒，建立新校验记录后为 0.499／0.487／0.527 秒，中位数 1.743 → 0.499 秒，减少约 71%，产物 SHA-256 相同。首次建立记录的 3.676 秒单列，不计入复用样本。完整开发包准备的复测遇到并发 Cargo 锁等待和源码编译，已排除，不能据此宣称完整启动提速。真实 Go fixture 验证了源码与 CGO 选项变化重建、保留 build ID 的二进制损坏修复，以及失败保留上一产物和记录；相关 Python 测试 39 项通过，1 项 Windows 专用测试跳过。原始样本、被排除的日志及脚本位于 `.build/build-health/startup-20261029-followup/`。
+
+</details>
+
+### 2026 年 10 月构建与启动对照
+
+<details>
+<summary>查看2026 年 10 月构建与启动对照记录</summary>
 
 #### 2026-10-22：客户端测试依赖成本
 
@@ -1148,6 +1563,13 @@ Windows x64 上先用 Core 回归复现原实现加载无关历史的失败，�
 
 此前的 `candidate-*`、`v2-*`、`retry*`、`frozen-*`、`quiet-*` 尝试均保留。它们分别受到 Git refs 更新、Cargo 锁、前端重建或外部 rebase 的影响，其中 `quiet-*` 在候选空库第 4 次被输入守卫中止；没有将这些组混入本次匹配对照，也没有把不同源码上此前约 25 秒的结果当作本次修复基线。
 
+</details>
+
+### Rust 热更新与增量构建实验
+
+<details>
+<summary>查看Rust 热更新与增量构建实验记录</summary>
+
 #### 2026-10-21：Windows x64 Rust 模块热更新原型
 
 在当前检出 `937af130ec21b2c9a213250ce165eee722c078f2` 加本轮修改、同一台 i5-12600KF Windows x64 上验证 `ash-build`。使用固定 Rust 1.98.0、LLD、现有静态 CRT 和 `dev-small` 参数；正式宿主与开发模块均由官方 Cargo/rustc 构建。没有接入 ra-jit 的分析或代码生成核心，没有函数级编译结论。
@@ -1400,7 +1822,12 @@ Rust watcher 每次保存会生成不同的诊断文件路径。发布入口在�
 
 同样的两次热缓存计时中，依赖记录降至 458、458 毫秒，Cargo 为 3041、2966 毫秒，打包发布为 1223、1079 毫秒。普通 Desktop watcher 共验证五次真实 Rust 保存，每次均匹配新版 App Server PID、发布代次和全部 60 行 RPC 结果，Electron 全程只启动一次。排除两次建立记录的保存，与上轮相同的后三次编辑相比，构建与发布的中位数从 5961 降至 5446 毫秒，保存至新版 RPC 从 10706 变为 10998 毫秒。这组三次热缓存样本没有测出端到端提速。原始分段和 RPC 样本分别保存在 `.build/build-health/build-phases/` 和 `.build/build-health/desktop-reload/discovery-results.jsonl`。
 
+</details>
+
 ### 2026-10-21：Windows 构建工具全量复核
+
+<details>
+<summary>查看2026-10-21：Windows 构建工具全量复核记录</summary>
 
 在当前 Windows 11 x64、build 22631 的普通权限进程中，以 `b2cbfdac794596616d6ed024085978b442dd5539` 加本轮修改验收，Node 为仓库固定的 `v24.21.0`。首先对原待办的四个文件复跑，22 项中 15 通过、5 失败、2 跳过，确认 SDK 导出、Host watcher、两种 Electron profile 和文件符号链接 fixture 均仍有失败。全量检查又暴露了 npm 定位、启动恢复 fixture 和 Academy 场景收集的旧接线问题。
 
@@ -1420,8 +1847,4 @@ pnpm run smoketest-no-compile test/smoke/areas/windows/home.spec.ts --grep 'Desk
 
 证据位于 `.build/build-tools-acceptance-20261021/`：`source.diff`、`runtime.json`、`focused-initial.log`、`full.log`、`full-fixed.log`、最终 `full-final.log`、`host-build.log` 及 `desktop-startup-final.log`。修正前失败、诊断探针和首次启动命令零匹配的选择记录均保留，未计入最终通过结果。
 
-## 构建源码与仓库脚本边界
-
-根 `justfile` 和 `package.json` 声明命令并调用上述实现。`scripts/` 可以调用 `build/`；构建实现不反向调用仓库脚本。前端构建工具使用 TypeScript，后端构建和组包使用 Python。测试内容归对应产品，运行产物归 `.build/`。
-
-工具需要从仓库根发现的 Cargo、pnpm、Bazel 和 TypeScript 配置留在根目录；Node workspace 共用根锁文件。共享包布局和发布流程见 [构建器说明](../build/README.md)，桌面开发生命周期见 [前端开发](frontend.md)，文档站由独立的 `ash-docs` 仓库负责。
+</details>

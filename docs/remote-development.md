@@ -427,7 +427,7 @@ SSH launcher 使用 `BatchMode=yes`，不会在后台窗口等待密码输入。
 远端分发要求由根目录 [`remote-server/package.json`](../remote-server/package.json) 声明。
 `just remote-package --target <target> --package-dir <directory>` 通过
 [`build/remote.py`](../build/remote.py) 读取支持平台和随包 Node 要求，再复用
-[`共享包构建`](../build/README.md)。独立发布由
+[`共享包构建`](build.md#共享包布局与发布)。独立发布由
 [`remote-server.yml`](../.github/workflows/remote-server.yml) 完成；发布命令和客户端绑定见
 [`Remote 分发`](../remote-server/README.md#independent-release-and-first-connection)。Desktop 发布等待同协议的
 独立 Release，只打入 URL 与摘要，不打入远端连接器或完整远端包；本机 App Server 保留。
