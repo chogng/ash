@@ -443,8 +443,17 @@ class ProtocolPreparationTests(unittest.TestCase):
 
     def test_dep_info_tracks_new_modules_and_templates_only_after_discovery(self):
         template = self.root / "template file.ts"
+
+        # A coarse Windows clock can put the write and export in the same
+        # tick. Model a completed save, separate from the concurrent-save tests.
+        def prepare_after_save(path):
+            info = path.stat()
+            started = max(info.st_mtime_ns, info.st_ctime_ns) + 1
+            with patch("build.protocol.generate.time.time_ns", return_value=started):
+                self.prepare()
+
         template.write_text("initial")
-        self.prepare()
+        prepare_after_save(template)
         (self.protocol / "README.md").write_text("notes")
         (self.protocol / "src/ignored_tests.rs").write_text("tests")
         (self.protocol / "src/.editor.swp").write_text("temp")
@@ -456,7 +465,7 @@ class ProtocolPreparationTests(unittest.TestCase):
         (self.protocol / "src/lib.rs").write_text("mod extra;")
         extra = self.protocol / "src/extra.rs"
         extra.write_text("first")
-        self.prepare()
+        prepare_after_save(extra)
         extra.write_text("second")
         self.prepare()
         self.assertEqual(self.exporter.call_count, 4)
