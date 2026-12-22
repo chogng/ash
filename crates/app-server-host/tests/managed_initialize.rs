@@ -467,9 +467,14 @@ fn agents_connection_routes_ssh_sessions_and_merges_the_catalog() {
         read["result"]["session"]["executionTarget"]["host"],
         "test-host"
     );
-    assert_eq!(
-        read["result"]["session"]["threads"][0]["threadId"],
-        thread_id
+    // The session may also contain its initial thread.
+    assert!(
+        read["result"]["session"]["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["threadId"] == thread_id && entry["title"] == "Main"),
+        "{read}"
     );
 }
 

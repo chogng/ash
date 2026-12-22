@@ -39,7 +39,11 @@ jobs:
     env:
       # Windows CI spends most of the test build optimizing the runtime twice.
       # Keep the same runtime profile for library, helper and process builds.
-      RUNTIME_PROFILE: ${{ matrix.runner == 'windows-latest' && '--config profile.ci-test.package.ash-app-server-runtime.opt-level=0' || '' }}
+      # Lifecycle probes hash the real executable repeatedly. Strip Linux DWARF
+      # from the host only, keeping symbols and the dependency graph intact.
+      RUNTIME_PROFILE: >-
+        ${{ matrix.runner == 'windows-latest' && '--config profile.ci-test.package.ash-app-server-runtime.opt-level=0' ||
+        matrix.runner == 'ubuntu-24.04' && '--config profile.ci-test.package.ash-app-server.strip=\"debuginfo\"' || '' }}
     defaults:
       run:
         shell: bash
