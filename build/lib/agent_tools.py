@@ -101,7 +101,7 @@ def _refresh(tag: str) -> None:
             catalog["targets"] = {
                 k: v for k, v in catalog["targets"].items() if k in TARGETS
             }
-            path.write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
+            path.write_bytes((json.dumps(catalog, indent=2) + "\n").encode("utf-8"))
         path.chmod(0o644)
         path.replace(CATALOG)
 
