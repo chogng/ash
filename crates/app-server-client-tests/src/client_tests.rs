@@ -556,23 +556,31 @@ fn in_process_client_uses_session_first_contract_and_canonical_updates() {
         assert!(Instant::now() < deadline, "Turn did not complete");
         thread::sleep(Duration::from_millis(1));
     };
-    let notifications = client.drain_notifications().expect("notifications decode");
-    let output = notifications
-        .iter()
-        .find_map(|notification| match notification {
-            ServerNotification::SessionThreadUpdate(update) => match &update.update {
-                ThreadUpdate::Committed {
-                    event:
-                        ThreadEvent::ItemCompleted {
-                            item: ThreadItem::AgentMessage { text, .. },
-                            ..
-                        },
-                } => Some(text.as_str()),
+    // The snapshot can become visible before the notification is delivered.
+    let output = loop {
+        let notifications = client.drain_notifications().expect("notifications decode");
+        if let Some(text) = notifications
+            .into_iter()
+            .find_map(|notification| match notification {
+                ServerNotification::SessionThreadUpdate(update) => match update.update {
+                    ThreadUpdate::Committed {
+                        event:
+                            ThreadEvent::ItemCompleted {
+                                item: ThreadItem::AgentMessage { text, .. },
+                                ..
+                            },
+                    } => Some(text),
+                    _ => None,
+                },
                 _ => None,
-            },
-            _ => None,
-        });
-    assert_eq!(output, Some("Ash: hello"));
+            })
+        {
+            break text;
+        }
+        assert!(Instant::now() < deadline, "Agent message was not delivered");
+        thread::sleep(Duration::from_millis(1));
+    };
+    assert_eq!(output, "Ash: hello");
     assert_eq!(snapshot.thread.turns[0].turn_id, turn.turn_id);
     assert_eq!(snapshot.thread.turns[0].status, TurnStatus::Completed);
     assert!(matches!(

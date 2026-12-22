@@ -348,19 +348,22 @@ fn proof_probe_child() {
                     0
                 );
                 let (reader, mut writer) = io::pipe().unwrap();
-                let mut child = super::super::windows::spawn(
-                    &command,
-                    Some(reader),
-                    tempfile::tempfile().unwrap(),
-                )
-                .unwrap();
+                let log = tempfile::NamedTempFile::new().unwrap();
+                let mut child =
+                    super::super::windows::spawn(&command, Some(reader), log.reopen().unwrap())
+                        .unwrap();
                 drop(listener);
                 let rebound = TcpListener::bind(address);
                 let mut payload = serde_json::to_vec(&proof).unwrap();
                 payload.push(b'\n');
                 writer.write_all(&payload).unwrap();
                 drop(writer);
-                assert!(child.wait().unwrap().success());
+                let status = child.wait().unwrap();
+                assert!(
+                    status.success(),
+                    "probe {status}: {}",
+                    std::fs::read_to_string(log.path()).unwrap()
+                );
                 rebound.expect("the backend retained the carrier's listening socket");
             }
         }

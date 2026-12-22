@@ -220,6 +220,18 @@ def stamp_sources(source, target):
     print(f"Unchanged Rust inputs: {reused}/{len(current)}")
 
 
+def stage_checkout(source, target):
+    """Give Cargo and compiled env! paths a real directory owned by this lease."""
+    checkout = target / "checkout"
+    if checkout.is_symlink():
+        raise ValueError("Unexpected checkout link")
+    if checkout.exists():
+        shutil.rmtree(checkout)
+    # Preserve stamped mtimes and executable bits. Never overlay a previous SHA.
+    subprocess.run(["cp", "-a", "--reflink=auto", source, checkout], check=True)
+    return checkout
+
+
 def main(task):
     win = os.name == "nt"
     root = Path("S:/Ash" if win else "/mnt/ash")
@@ -252,6 +264,11 @@ def main(task):
         "ASH_CI_TASK_TARGET": target,
         "CARGO_BUILD_JOBS": 10 if win else 12,
     }
+    if task in ("backend", "cli"):
+        # Bound simultaneous process trees on the shared guests.
+        env["RUST_TEST_THREADS"] = 4
+    if not win and task in ("backend", "cli"):
+        env["ASH_CI_SOURCE"] = stage_checkout(Path.cwd(), target)
     print(f"Task {task} on {os.environ['RUNNER_NAME']} using {target}, registry {home}")
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
         for key, value in env.items():
