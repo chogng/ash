@@ -35,7 +35,18 @@ jobs:
       # First-isolate sandbox pool initialization must be serialized.
       RUST_TEST_THREADS: "1"
     steps:
+      - &archive
+        name: Verify and extract Ash source
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -I C:/ci/ash-source.py
+          else
+            python3 -I /usr/local/bin/ash-source.py
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: runner.environment == 'github-hosted'
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
@@ -62,7 +73,9 @@ jobs:
       'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
+      - *archive
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: runner.environment == 'github-hosted'
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1

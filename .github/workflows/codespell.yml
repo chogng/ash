@@ -26,7 +26,16 @@ jobs:
       'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: runner.environment == 'self-hosted' && github.workflow == 'CI'
+        with:
+          name: ash-input-${{ github.sha }}
+          path: ${{ runner.temp }}/ash-input
+      - name: Verify and check out the candidate
+        if: runner.environment == 'self-hosted' && github.workflow == 'CI'
+        run: bash /usr/local/bin/ash-bundle.sh
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: runner.environment == 'github-hosted' || github.workflow != 'CI'
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0

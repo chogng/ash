@@ -31,17 +31,8 @@ jobs:
     permissions:
       contents: read
       actions: read
-    runs-on: &linux >-
-      ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
-      github.actor == 'chogng' && github.triggering_actor == 'chogng' &&
-      github.event.sender.id == 56059950 && github.event.pull_request.user.id == 56059950 &&
-      github.event.pull_request.head.repo.id == 1311735110 &&
-      github.event.pull_request.base.repo.id == 1311735110) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        github.ref == 'refs/heads/main')) &&
-      'ash-linux' || 'ubuntu-24.04' }}
+    # Fetch the complete history once, including the merge candidate.
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       selection: ${{ steps.select.outputs.selection }}
@@ -50,6 +41,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Pack candidate history relative to the dedicated Linux seed
+        if: github.repository == 'chogng/ash' && github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == 1311735110)
+        id: bundle
+        run: |
+          seed=df88481c5d86432bacc10edb072543027265ebe4
+          git bundle create "$RUNNER_TEMP/ash.bundle" HEAD "^$seed"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.bundle.outcome == 'success'
+        with:
+          name: ash-input-${{ github.sha }}
+          path: ${{ runner.temp }}/ash.bundle
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
       - name: Select workflows from the complete Git diff
         id: select
         env:
@@ -169,10 +174,30 @@ jobs:
       - rust-warnings
       - tooling
       - v8-security
-    runs-on: *linux
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
+      github.actor == 'chogng' && github.triggering_actor == 'chogng' &&
+      github.event.sender.id == 56059950 && github.event.pull_request.user.id == 56059950 &&
+      github.event.pull_request.head.repo.id == 1311735110 &&
+      github.event.pull_request.base.repo.id == 1311735110) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        github.ref == 'refs/heads/main')) &&
+      'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
+      - name: Verify and extract Ash source
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -I C:/ci/ash-source.py
+          else
+            python3 -I /usr/local/bin/ash-source.py
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: runner.environment == 'github-hosted'
         with:
           persist-credentials: false
       - name: Require the selected checks to succeed

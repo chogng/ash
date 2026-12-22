@@ -28,7 +28,18 @@ jobs:
     outputs:
       tui: ${{ steps.impact.outputs.tui || steps.full.outputs.tui }}
     steps:
+      - &archive
+        name: Verify and extract Ash source
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -I C:/ci/ash-source.py
+          else
+            python3 -I /usr/local/bin/ash-source.py
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: runner.environment == 'github-hosted'
         with:
           persist-credentials: false
       - name: Find changed paths
@@ -173,7 +184,9 @@ jobs:
       'ash-windows' || 'windows-latest' }}
     timeout-minutes: 15
     steps:
+      - *archive
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: runner.environment == 'github-hosted'
         with:
           persist-credentials: false
       - uses: ./.github/actions/ash-cargo-cache
