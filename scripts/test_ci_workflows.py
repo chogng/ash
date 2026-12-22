@@ -108,7 +108,15 @@ class CiWorkflowTests(unittest.TestCase):
             values = dict(
                 line.split("=", 1) for line in output.read_text().splitlines()
             )
-            self.assertEqual(len(json.loads(values["targets"])), 6)
+            declared = json.loads((ROOT / "remote-server/package.json").read_text())
+            self.assertCountEqual(
+                json.loads(values["targets"]),
+                [
+                    target
+                    for target in declared["ash"]["targets"]
+                    if not target.endswith("-musl")
+                ],
+            )
             output.unlink()
             subprocess.run(
                 [sys.executable, "-c", plan],

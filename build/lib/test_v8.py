@@ -118,7 +118,7 @@ class V8ArtifactTests(unittest.TestCase):
         )
 
     def test_consumer_metadata_rejects_version_or_artifact_drift(self) -> None:
-        self.assertEqual(validate_consumer_inputs()["targets"], 8)
+        self.assertEqual(validate_consumer_inputs()["targets"], len(TARGETS))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             for name in (

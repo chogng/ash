@@ -15,12 +15,6 @@
       "sha256": "fd371f24e45bb040866a382554eb8d30e1ddf19cd06499372d78d8c3263b23f6",
       "size": 16779200
     },
-    "x86_64-apple-darwin": {
-      "url": "https://github.com/chogng/ash-livekit-server/releases/download/livekit-v1.13.7-ash.1/livekit_1.13.7_x86_64-apple-darwin.tar.gz",
-      "archive": "livekit_1.13.7_x86_64-apple-darwin.tar.gz",
-      "sha256": "16f3ff5e56f0f2de78b24682c7cee3264cc606dcfe1de84c4ad3efb7154789b7",
-      "size": 18197621
-    },
     "x86_64-unknown-linux-gnu": {
       "url": "https://github.com/chogng/ash-livekit-server/releases/download/livekit-v1.13.7-ash.1/livekit_1.13.7_x86_64-unknown-linux-gnu.tar.gz",
       "archive": "livekit_1.13.7_x86_64-unknown-linux-gnu.tar.gz",

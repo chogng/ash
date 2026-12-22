@@ -9,7 +9,6 @@
     "aarch64-apple-darwin": "darwin-arm64",
     "aarch64-pc-windows-msvc": "win-arm64",
     "aarch64-unknown-linux-gnu": "linux-arm64",
-    "x86_64-apple-darwin": "darwin-x64",
     "x86_64-pc-windows-msvc": "win-x64",
     "x86_64-unknown-linux-gnu": "linux-x64"
   },
@@ -25,14 +24,6 @@
       "format": "tar.xz",
       "executable": "node-v24.18.1-darwin-arm64/bin/node",
       "license": "node-v24.18.1-darwin-arm64/LICENSE"
-    },
-    "darwin-x64": {
-      "archive": "node-v24.18.1-darwin-x64.tar.xz",
-      "size": 28704372,
-      "sha256": "f892c7895720f40d3750bde24f3554242d36f23602b5167b5b73ec4d13938aef",
-      "format": "tar.xz",
-      "executable": "node-v24.18.1-darwin-x64/bin/node",
-      "license": "node-v24.18.1-darwin-x64/LICENSE"
     },
     "linux-arm64": {
       "archive": "node-v24.18.1-linux-arm64.tar.xz",

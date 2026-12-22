@@ -27,7 +27,7 @@ export async function buildEditorPackage(packageRoot: string, binaries: readonly
 	}
 	const platforms = new Set<string>();
 	for (const binary of binaries) {
-		if (!/^(?:darwin-(?:arm64|x64)|linux-(?:arm64|armhf|x64)|win32-(?:arm64|ia32|x64))$/u.test(binary.targetPlatform) || platforms.has(binary.targetPlatform)) throw new Error('Invalid or duplicate editor executable platform');
+		if (!/^(?:darwin-arm64|linux-(?:arm64|armhf|x64)|win32-(?:arm64|ia32|x64))$/u.test(binary.targetPlatform) || platforms.has(binary.targetPlatform)) throw new Error('Invalid or duplicate editor executable platform');
 		platforms.add(binary.targetPlatform);
 		if (!(await stat(binary.path)).isFile()) throw new Error('Editor executable must be a regular file');
 	}

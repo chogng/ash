@@ -61,16 +61,11 @@ jobs:
           release_tag="v${version}"
           output=".build/stable-desktop"
           mkdir -p "$output"
-          for target in aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc
+          for target in aarch64-apple-darwin x86_64-pc-windows-msvc
           do
             case "$target" in
-              *-apple-darwin)
-                case "$target" in
-                  aarch64-*) arch="arm64" ;;
-                  *) arch="x64" ;;
-                esac
-                archive="Ash-darwin-${arch}.zip"; format="zip" ;;
-              *) archive="AshSetup-${version}-win32-x64.exe"; format="windows-exe" ;;
+              aarch64-apple-darwin) archive="Ash-darwin-arm64.zip"; format="zip" ;;
+              x86_64-pc-windows-msvc) archive="AshSetup-${version}-win32-x64.exe"; format="windows-exe" ;;
             esac
             gh release download "$release_tag" --pattern "$archive" --dir "$output"
             node build/release/sanity.ts attest \

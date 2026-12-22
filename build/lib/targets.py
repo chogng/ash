@@ -42,6 +42,11 @@ class TargetSpec:
             self.windows_abi is not None
         ):
             raise ValueError("Windows targets require exactly one ABI")
+        if (
+            self.operating_system == OperatingSystem.MACOS
+            and self.architecture != CpuArchitecture.ARM64
+        ):
+            raise ValueError("macOS targets require Apple Silicon")
 
     @property
     def target(self) -> str:
@@ -113,7 +118,6 @@ class TargetSpec:
 def _target_specs() -> tuple[TargetSpec, ...]:
     return (
         TargetSpec(OperatingSystem.MACOS, CpuArchitecture.ARM64),
-        TargetSpec(OperatingSystem.MACOS, CpuArchitecture.X86_64),
         TargetSpec(
             OperatingSystem.LINUX,
             CpuArchitecture.ARM64,

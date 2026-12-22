@@ -1,7 +1,7 @@
 import { withProcessRun } from '../processes.ts';
 import { join, resolve } from 'node:path';
 
-if (process.platform !== 'darwin' || !['arm64', 'x64'].includes(process.arch)) throw new Error('macOS package verification requires a macOS arm64 or x64 host');
+if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('macOS package verification requires an Apple Silicon Mac');
 const appRoot = resolve(import.meta.dirname, '../..');
 const bundle = resolve(appRoot, 'dist', `Ash-darwin-${process.arch}`, 'Ash.app');
 await withProcessRun(appRoot, async (run, environment) => {

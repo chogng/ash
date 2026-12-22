@@ -15,12 +15,12 @@ must succeed; only a job explicitly excluded by selection may be skipped.
 
 Dependency source production and releases have separate repositories and queues:
 
-- [V8](https://github.com/chogng/ash-rusty-v8) owns patched source validation,
-  eight-target archive/binding releases and producer/native consumer verification.
+- [V8](https://github.com/chogng/rusty-v8) owns source validation,
+  seven-target archive/binding releases and producer/native consumer verification.
   Ash's required `v8-security.yml` checks the pinned pairs and runtime mitigations.
 - [LiveKit Server](https://github.com/chogng/ash-livekit-server) owns upstream
-  source/build pins and six-target native binary releases. Ash consumes exact
-  archive hashes; its normal builds do not compile the Go server.
+  source/build pins and native binary releases. Ash pins archive hashes for its
+  five supported targets and uses prebuilt binaries.
 
 `media.yml` retains real LiveKit room, authority and process integration tests.
 It is selected for media changes, not every native-resource helper change.

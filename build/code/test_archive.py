@@ -229,7 +229,6 @@ class AshCodeArchiveTests(unittest.TestCase):
             executable.chmod(0o755)
             target = {
                 ("Darwin", "arm64"): "aarch64-apple-darwin",
-                ("Darwin", "x86_64"): "x86_64-apple-darwin",
                 ("Linux", "aarch64"): "aarch64-unknown-linux-gnu",
                 ("Linux", "x86_64"): "x86_64-unknown-linux-gnu",
             }[(platform.system(), platform.machine())]

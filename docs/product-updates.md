@@ -263,7 +263,7 @@ Remote runtime 的下载、兼容握手、安装与回滚继续由 `ash-remote-c
 
 ### 发布系统
 
-- 六个平台目标完整、版本与 tag 一致、产物不可覆盖；
+- 五个平台目标完整，版本与 tag 一致，产物不可覆盖。
 - macOS 可执行文件通过 `codesign --verify --strict`。Developer ID 构建通过公证，Desktop 产物还须通过 `stapler validate`。
 - Windows 每个 Ash 可执行文件和最终安装器通过 `signtool verify /pa /all /v`，且签名包含
   SHA-256 RFC 3161 时间戳；

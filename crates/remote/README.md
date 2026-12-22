@@ -13,7 +13,7 @@ store credentials, decide how a runtime is installed, or render a Remote UI.
   Windows separators normalize to `/`; literal POSIX backslashes are preserved.
 - `RemoteRuntime::new` identifies a runtime selected by an installer or an already-compatible
   `ash code` CLI. It is an executable reference, not a product identity.
-- `RemotePlatform` represents Linux GNU/musl, macOS and Windows MSVC on `aarch64`/`x86_64`.
+- `RemotePlatform` represents macOS on Apple Silicon and Linux GNU/musl and Windows MSVC on `aarch64`/`x86_64`.
   It cannot represent a Linux target without a libc ABI.
 
 The profile is deliberately credential-free. A product host passes its SSH agent and OpenSSH

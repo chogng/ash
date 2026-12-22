@@ -13,7 +13,7 @@ from build.lib import agent_tools
 class AgentToolTests(unittest.TestCase):
     def test_only_pinned_ash_release_assets_are_used(self):
         catalog = json.loads(agent_tools.CATALOG.read_text(encoding="utf-8"))
-        self.assertEqual(set(catalog["targets"]), agent_tools.TARGETS)
+        self.assertEqual(catalog["targets"].keys(), agent_tools.TARGETS.keys())
         for target in agent_tools.TARGETS:
             with self.subTest(target=target):
                 archives = agent_tools._archives(catalog, target)
@@ -32,8 +32,10 @@ class AgentToolTests(unittest.TestCase):
                 agent_tools._archives({**catalog, "tag": tag}, "aarch64-apple-darwin")
 
     def test_refresh_checks_all_github_digests_before_replacing_the_catalog(self):
-        data = agent_tools.CATALOG.read_bytes()
-        catalog = json.loads(data)
+        expected = agent_tools.CATALOG.read_bytes()
+        catalog = json.loads(expected)
+        published = {**catalog["targets"], "other-platform": {}}
+        data = json.dumps({**catalog, "targets": published}).encode()
         tag = catalog["tag"]
         assets = [
             {
@@ -75,7 +77,7 @@ class AgentToolTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), b"previous")
                 assets[-1]["size"] -= 1
                 agent_tools._refresh(tag)
-                self.assertEqual(path.read_bytes(), data)
+                self.assertEqual(path.read_bytes(), expected)
 
     def test_cached_inputs_are_checked_and_the_output_is_independent(self):
         def archive(name):

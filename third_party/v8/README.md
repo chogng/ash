@@ -1,10 +1,10 @@
 # Code Mode V8 消费输入
 
-Ash 通过 `runtime-lock.json` 固定独立依赖仓库的 archive/binding 配对，当前 crate 为 `152.2.0`、内嵌 V8 为 `15.2.124.1`。发布产物来自 [ash-rusty-v8](https://github.com/chogng/ash-rusty-v8/releases/tag/rusty-v8-v152.2.0)，迁移保留原配对摘要与发布证据。
+Ash 通过 `runtime-lock.json` 固定独立依赖仓库的 archive/binding 配对，当前 crate 为 `152.2.0`、内嵌 V8 为 `15.2.124.1`。发布产物来自 [rusty-v8](https://github.com/chogng/rusty-v8/releases/tag/rusty-v8-v152.2.0)，迁移保留原配对摘要与发布证据。
 
 ## 职责
 
-- `ash-rusty-v8` 拥有源码锁、C++ 补丁、Chromium libc++、Bazel/GN 生产工具链、独立 ABI 探针和八平台发布。生产入口见[独立仓库说明](https://github.com/chogng/ash-rusty-v8#readme)。
+- `rusty-v8` 负责锁定上游源码和编译工具链、运行独立 ABI 探针、发布七个平台的产物。生产入口见[独立仓库说明](https://github.com/chogng/rusty-v8#readme)。
 - Ash 拥有 Cargo/Bazel 消费版本、产物校验、Code Mode 运行语义和产品集成测试。主仓库不保留 V8 源码生产入口，也不触发依赖仓库构建。
 - `crates/v8-runtime` 拥有进程级初始化、运行时防护及沙盒内存分配器；权限、模块加载、执行与取消由各宿主负责。
 
@@ -21,7 +21,7 @@ just verify ash-v8-poc --features sandbox
 bazel test //crates/v8-poc:v8-poc-unit-tests --compilation_mode=opt --test_arg=--test-threads=1
 ```
 
-`--check` 只验证消费版本、沙盒 profile、Cargo lock 与 Bazel 配对摘要，不编译引擎。Bazel 生产脚本、源码图和 C++ 补丁由独立仓库维护。
+`--check` 只验证消费版本、沙盒 profile、Cargo lock 与 Bazel 配对摘要，不编译引擎。
 
 显式 `RUSTY_V8_ARCHIVE`、binding 或 mirror 覆盖继续遵循上游规则，调用方负责提供同版本、目标和功能配置的配对。显式 `V8_FROM_SOURCE=1` 由上游 Cargo crate 处理，不属于 Ash 日常 CI；Ash 运行时防护仍覆盖这些输入。
 

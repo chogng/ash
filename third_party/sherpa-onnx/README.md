@@ -21,7 +21,7 @@ Rust 安全 API 直接使用 crates.io 的 `sherpa-onnx =1.13.8`。仅 `sherpa-o
 显式设置此变量时使用调用方提供的库目录。`SHERPA_ONNX_ARCHIVE_DIR` 可提供锁定归档的本地副本，
 仍校验大小与哈希；预热资源后可离线构建。
 
-支持 Windows MSVC、macOS、Linux GNU 的 x64/ARM64 共六个目标。Windows 使用静态 CRT。
+支持 Apple Silicon Mac，以及 Windows MSVC 和 Linux GNU 的 x64、ARM64 版本，共五个目标。Windows 使用静态 CRT。
 上游 Linux 归档依赖 glibc，不能用于 musl；在资源仓库提供真正的 musl 构建前，自动准备会明确报错。
 
 资源仓库每周检查上游稳定版本，更新时同步审阅 FFI ABI、链接输入、平台要求和依赖许可证，

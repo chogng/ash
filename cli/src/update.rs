@@ -898,8 +898,6 @@ pub(super) fn validate_package(
 pub(super) fn current_target() -> Result<&'static str, String> {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Ok("aarch64-apple-darwin")
-    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        Ok("x86_64-apple-darwin")
     } else if cfg!(all(
         target_os = "linux",
         target_env = "gnu",

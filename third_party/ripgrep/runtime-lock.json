@@ -11,7 +11,6 @@
     "aarch64-pc-windows-msvc": "aarch64-pc-windows-msvc",
     "aarch64-unknown-linux-gnu": "aarch64-unknown-linux-gnu",
     "aarch64-unknown-linux-musl": "aarch64-unknown-linux-musl",
-    "x86_64-apple-darwin": "x86_64-apple-darwin",
     "x86_64-pc-windows-msvc": "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu": "x86_64-unknown-linux-musl",
     "x86_64-unknown-linux-musl": "x86_64-unknown-linux-musl"
@@ -44,13 +43,6 @@
       "sha256": "374f1886be881e8e8683d7107278f7af1b6017fda75eb97de71f5783f42b0110",
       "format": "tar.gz",
       "executable": "ripgrep-16.0.0-aarch64-unknown-linux-musl/rg"
-    },
-    "x86_64-apple-darwin": {
-      "archive": "ripgrep-16.0.0-x86_64-apple-darwin.tar.gz",
-      "size": 1855282,
-      "sha256": "aa9183b0e0bfac03c5818895ad18b75001c402d230063898abfe5a58cd413caa",
-      "format": "tar.gz",
-      "executable": "ripgrep-16.0.0-x86_64-apple-darwin/rg"
     },
     "x86_64-pc-windows-msvc": {
       "archive": "ripgrep-16.0.0-x86_64-pc-windows-msvc.zip",

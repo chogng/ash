@@ -26,17 +26,14 @@ pub enum RemoteLinuxLibc {
 
 /// A supported Remote platform and its exact package target.
 ///
-/// Constructors keep impossible combinations out of the model: macOS has no Linux libc choice,
-/// while Linux always identifies the package ABI as GNU or musl.
+/// macOS runs on Apple Silicon. Linux always identifies the package ABI as GNU or musl.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RemotePlatform {
     Linux {
         architecture: RemoteArchitecture,
         libc: RemoteLinuxLibc,
     },
-    MacOs {
-        architecture: RemoteArchitecture,
-    },
+    MacOs,
     Windows {
         architecture: RemoteArchitecture,
     },
@@ -62,8 +59,7 @@ impl RemotePlatform {
                 RemoteArchitecture::X86_64,
                 RemoteLinuxLibc::Musl,
             )),
-            b"aarch64-apple-darwin" => Some(Self::mac_os(RemoteArchitecture::Aarch64)),
-            b"x86_64-apple-darwin" => Some(Self::mac_os(RemoteArchitecture::X86_64)),
+            b"aarch64-apple-darwin" => Some(Self::MacOs),
             b"aarch64-pc-windows-msvc" => Some(Self::windows(RemoteArchitecture::Aarch64)),
             b"x86_64-pc-windows-msvc" => Some(Self::windows(RemoteArchitecture::X86_64)),
             _ => None,
@@ -75,11 +71,6 @@ impl RemotePlatform {
         Self::Linux { architecture, libc }
     }
 
-    /// Creates a macOS package target.
-    pub const fn mac_os(architecture: RemoteArchitecture) -> Self {
-        Self::MacOs { architecture }
-    }
-
     /// Creates a Windows MSVC package target.
     pub const fn windows(architecture: RemoteArchitecture) -> Self {
         Self::Windows { architecture }
@@ -89,16 +80,15 @@ impl RemotePlatform {
     pub const fn executable_suffix(self) -> &'static str {
         match self {
             Self::Windows { .. } => ".exe",
-            Self::Linux { .. } | Self::MacOs { .. } => "",
+            Self::Linux { .. } | Self::MacOs => "",
         }
     }
 
     /// Returns the architecture shared by platform probing and artifact selection.
     pub const fn architecture(self) -> RemoteArchitecture {
         match self {
-            Self::Linux { architecture, .. }
-            | Self::MacOs { architecture }
-            | Self::Windows { architecture } => architecture,
+            Self::MacOs => RemoteArchitecture::Aarch64,
+            Self::Linux { architecture, .. } | Self::Windows { architecture } => architecture,
         }
     }
 
@@ -121,12 +111,7 @@ impl RemotePlatform {
                 architecture: RemoteArchitecture::X86_64,
                 libc: RemoteLinuxLibc::Musl,
             } => "x86_64-unknown-linux-musl",
-            Self::MacOs {
-                architecture: RemoteArchitecture::Aarch64,
-            } => "aarch64-apple-darwin",
-            Self::MacOs {
-                architecture: RemoteArchitecture::X86_64,
-            } => "x86_64-apple-darwin",
+            Self::MacOs => "aarch64-apple-darwin",
             Self::Windows {
                 architecture: RemoteArchitecture::Aarch64,
             } => "aarch64-pc-windows-msvc",

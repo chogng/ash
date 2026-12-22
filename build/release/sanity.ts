@@ -16,7 +16,6 @@ const root = resolve(import.meta.dirname, '../..');
 const runFile = promisify(execFile);
 const hosts = [
 	{ runner: 'macos-26', target: 'aarch64-apple-darwin', platform: 'darwin', arch: 'arm64' },
-	{ runner: 'macos-26-intel', target: 'x86_64-apple-darwin', platform: 'darwin', arch: 'x64' },
 	{ runner: 'ubuntu-24.04-arm', target: 'aarch64-unknown-linux-gnu', platform: 'linux', arch: 'arm64' },
 	{ runner: 'ubuntu-24.04', target: 'x86_64-unknown-linux-gnu', platform: 'linux', arch: 'x64' },
 	{ runner: 'windows-11-arm', target: 'aarch64-pc-windows-msvc', platform: 'win32', arch: 'arm64' },

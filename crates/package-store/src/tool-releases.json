@@ -44,18 +44,6 @@
         "sha256": "da20a672342f8b1817c54ab3660396fddf61bf95f0d0a190c5955986676df1aa"
       }
     },
-    "x86_64-apple-darwin": {
-      "node": {
-        "version": "24.22.3",
-        "size": 127597284,
-        "sha256": "eb9f5f0691a14ec5b58e92bad8780c313a01a31ac210745e74d6550e5e225149"
-      },
-      "python": {
-        "version": "3.13.14",
-        "size": 193997408,
-        "sha256": "300dcb31fad9f9e2b6bc59b747cb88a1b2d88017a9f839d7c58da0cc714b0dc1"
-      }
-    },
     "x86_64-pc-windows-msvc": {
       "node": {
         "version": "24.22.3",

@@ -29,16 +29,13 @@ fn supported_remote_platforms_map_to_canonical_package_targets() {
             RemotePlatform::linux(RemoteArchitecture::X86_64, RemoteLinuxLibc::Musl),
             "x86_64-unknown-linux-musl",
         ),
-        (
-            RemotePlatform::mac_os(RemoteArchitecture::Aarch64),
-            "aarch64-apple-darwin",
-        ),
-        (
-            RemotePlatform::mac_os(RemoteArchitecture::X86_64),
-            "x86_64-apple-darwin",
-        ),
+        (RemotePlatform::MacOs, "aarch64-apple-darwin"),
     ];
 
+    assert_eq!(
+        RemotePlatform::MacOs.architecture(),
+        RemoteArchitecture::Aarch64
+    );
     for (platform, target) in targets {
         assert_eq!(platform.target_triple(), target);
         assert_eq!(platform.to_string(), target);

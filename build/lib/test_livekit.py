@@ -106,7 +106,7 @@ class LivekitTests(unittest.TestCase):
             self.assertFalse((archive.parent / target / "livekit-server").exists())
 
     def test_missing_artifacts_never_fall_back_to_source_builds(self):
-        for target in ("aarch64-apple-darwin", "x86_64-apple-darwin", "unsupported"):
+        for target in ("aarch64-apple-darwin", "unsupported"):
             with (
                 self.subTest(target=target),
                 tempfile.TemporaryDirectory() as temporary,
