@@ -1,3 +1,4 @@
+import { bindChatDisclosure } from './chatDisclosure.js';
 import './media/chatInlineFollowUpPart.css';
 import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
 import { Button } from '../../../../../../base/browser/ui/button/button.js';
@@ -68,12 +69,11 @@ export class ChatInlineFollowUpPart extends Disposable {
 		}));
 		this.submitButton.toggleClassName('ash-chat-inline-follow-up-submit', true);
 		this.domNode.append(this.summary, this.messages, this.status, form);
-		this.domNode.open = expansion.get(rowId) ?? false;
-		this._register(addDisposableListener(this.domNode, 'toggle', () => {
-			expansion.set(rowId, this.domNode.open);
-			if (this.domNode.open) this.ensureListening();
+		bindChatDisclosure(this._store, this.domNode, open => {
+			expansion.set(rowId, open);
+			if (open) this.ensureListening();
 			onChange();
-		}));
+		}, expansion.get(rowId));
 		this._register(this.contentChanged.event(onChange));
 		this._register(addDisposableListener(this.input, 'input', () => this.updateControls()));
 		this._register(addDisposableListener(this.input, 'keydown', (event: KeyboardEvent) => {

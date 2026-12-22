@@ -95,6 +95,28 @@ function createChatListTestServices(resources: DisposableStore, parent?: Paramet
 	return services;
 }
 
+test('restoring mounted disclosures before native toggle preserves independent advisor and reasoning state', () => {
+	using resources = new DisposableStore();
+	const services = resources.add(createChatListTestServices(resources));
+	using widget = services.createInstance(ChatListWidget, document.createElement('main'), {});
+	const items: IChatListItem[] = [
+		{ id: 'advisor', type: 'advisor', text: 'Advice', transient: false },
+		{ id: 'reasoning', type: 'reasoning', text: 'Reasoning', transient: false },
+	];
+	widget.render(items);
+	const advisor = widget.getRowElement('advisor')!.querySelector('details')!;
+	const thinking = widget.getRowElement('reasoning')!.querySelector('details')!;
+	const initial = widget.getViewState();
+	advisor.querySelector('summary')!.click();
+	thinking.querySelector('summary')!.click();
+	assert.deepEqual([advisor.open, thinking.open], [false, true]);
+	const toggled = widget.getViewState();
+	widget.restoreViewState(initial, items);
+	assert.deepEqual([advisor.open, thinking.open], [true, false]);
+	widget.restoreViewState(toggled, items);
+	assert.deepEqual([advisor.open, thinking.open], [false, true]);
+});
+
 test('Chat updates a structured Turn plan in place and keeps step text literal', () => {
 	using resources = new DisposableStore();
 	const services = resources.add(createChatListTestServices(resources));

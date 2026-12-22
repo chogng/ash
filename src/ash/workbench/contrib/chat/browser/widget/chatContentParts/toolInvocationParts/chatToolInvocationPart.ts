@@ -1,3 +1,4 @@
+import { setChatDisclosureExpanded } from '../chatDisclosure.js';
 import { ChatToolStreamingSubPart } from './chatToolStreamingSubPart.js';
 import { ChatTerminalToolProgressPart } from './chatTerminalToolProgressPart.js';
 import { ChatSimpleToolProgressPart } from './chatSimpleToolProgressPart.js';
@@ -25,19 +26,42 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 		this.progress.setFileLink(this.invocation, directory, open);
 	}
 
-	public getFileTreeInfos() { return this.output.getFileTreeInfos() ?? []; }
-	public getLastFocusedFileTree() { return this.output.getLastFocusedFileTree(); }
+	public getFileTreeInfos() { return this.output?.getFileTreeInfos() ?? []; }
+	public getLastFocusedFileTree() { return this.output?.getLastFocusedFileTree(); }
 	public get disclosureState(): ChatToolDisclosureState {
 		if (!this.invocation.groupLabel) return this.progress.disclosureState;
+		if (!this.output) return { ...this.progress.disclosureState, sections: this.savedSections, scroll: this.savedScroll };
 		const sections = [...this.details.querySelectorAll<HTMLDetailsElement>('details[data-tool-section]:not([hidden])')];
-		return { ...this.progress.disclosureState, sections: sections.map(section => [section.dataset.toolSection!, section.open]) };
+		const positions = this.output instanceof ChatTerminalToolProgressPart
+			? this.output.scrollTargets.map((node): [number, number] => [node.scrollLeft, node.scrollTop]) : undefined;
+		return {
+			...this.progress.disclosureState,
+			sections: sections.map(section => [section.dataset.toolSection!, section.open]),
+			scroll: positions?.some(([left, top]) => left || top) ? positions : undefined,
+		};
 	}
 	public restoreDisclosure(state: ChatToolDisclosureState): void {
 		this.progress.restoreDisclosure(state);
-		const sections = new Map(state.sections);
-		for (const section of this.details.querySelectorAll<HTMLDetailsElement>('details[data-tool-section]')) {
-			const open = sections.get(section.dataset.toolSection!);
-			if (open !== undefined) section.open = open;
+		this.savedSections = state.sections;
+		this.savedScroll = state.scroll;
+		if (this.output) this.restoreSections();
+		else if (state.open) this.renderDetails();
+	}
+	private restoreSections(): void {
+		if (this.savedSections?.length) {
+			const sections = new Map(this.savedSections);
+			this.savedSections = undefined;
+			for (const section of this.details.querySelectorAll<HTMLDetailsElement>('details[data-tool-section]')) {
+				const open = sections.get(section.dataset.toolSection!);
+				if (open !== undefined) setChatDisclosureExpanded(section, open);
+			}
+		}
+		if (this.savedScroll && this.output instanceof ChatTerminalToolProgressPart) {
+			const targets = this.output.scrollTargets;
+			this.savedScroll.forEach(([left, top], i) => {
+				if (left || top) targets[i].scrollTo(left, top);
+			});
+			this.savedScroll = undefined;
 		}
 	}
 	/** Live output and manually opened details retain their interaction state outside the viewport. */
@@ -49,7 +73,9 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 	public readonly toolCallId: string;
 	private readonly details: HTMLDetailsElement;
 	private readonly progress: ChatToolProgressSubPart;
-	private output!: ChatToolOutputSubPart | ChatTerminalToolProgressPart;
+	private output?: ChatToolOutputSubPart | ChatTerminalToolProgressPart;
+	private savedSections?: ChatToolDisclosureState['sections'];
+	private savedScroll?: readonly [number, number][];
 	private readonly outputLifetime = this._register(new MutableDisposable<DisposableStore>());
 	private readonly streaming: ChatToolStreamingSubPart;
 	private readonly simple: ChatSimpleToolProgressPart;
@@ -65,7 +91,7 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 	constructor(
 		document: Document,
 		private invocation: IChatToolInvocation,
-		source: IChatListItem['attachmentSource'],
+		private source: IChatListItem['attachmentSource'],
 		private readonly appDelegate: IChatMcpAppDelegate | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
@@ -77,6 +103,8 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 		this.progress = this._register(new ChatToolProgressSubPart(document, !!invocation.groupLabel));
 		this.details = this.progress.domNode;
 		this._register(this.progress.onDidChangeHeight(() => {
+			if (this.details.open && !this.output) this.renderDetails();
+			else if (!this.details.open && this.output) this.deferCommandOutput();
 			this.app.value?.setVisible(this.visible && this.details.open);
 			this._onDidChangeHeight.fire();
 		}));
@@ -84,17 +112,17 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 		this.simple = this._register(new ChatSimpleToolProgressPart(document));
 		this.details.append(this.streaming.domNode, this.simple.domNode);
 		if (this.progress.technical) this.details.append(this.progress.technical);
-		this.installOutput(invocation);
 		this.domNode.append(this.details);
 		this._register(toDisposable(() => this.domNode.remove()));
 		this.render(invocation, source);
 	}
 
-	private installOutput(invocation: IChatToolInvocation): void {
+	private installOutput(invocation: IChatToolInvocation): ChatToolOutputSubPart | ChatTerminalToolProgressPart {
+		this.details.removeAttribute('data-output-released');
 		const lifetime = new DisposableStore();
 		this.outputLifetime.value = lifetime;
 		this.output = lifetime.add(invocation.call.binding?.activity?.type === 'command'
-			? this.instantiation.createInstance(ChatTerminalToolProgressPart, this.domNode.ownerDocument, this.progress.summary)
+			? this.instantiation.createInstance(ChatTerminalToolProgressPart, this.domNode.ownerDocument, this.progress.summary, this.progress.technical)
 			: this.instantiation.createInstance(ChatToolOutputSubPart, this.domNode.ownerDocument));
 		lifetime.add(this.output.onDidChangeHeight(() => this._onDidChangeHeight.fire()));
 		if (this.output instanceof ChatTerminalToolProgressPart) {
@@ -106,38 +134,64 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 				shouldAutoExpand: () => this.visible && !this.details.open && !this.progress.hasUserInteracted,
 				hasRealOutput: () => terminal.hasRealOutput,
 			}));
-			lifetime.add(autoExpand.onDidRequestExpand(() => { this.autoExpanded = true; this.details.open = true; }));
+			lifetime.add(autoExpand.onDidRequestExpand(() => { this.autoExpanded = true; this.progress.setExpanded(true); }));
 		}
 		this.output.setVisible(this.visible);
 		this.details.insertBefore(this.output.domNode, this.simple.domNode);
+		return this.output;
 	}
 
 	/** Updates text in place so a streaming result retains its disclosure and keyboard focus. */
 	public render(invocation: IChatToolInvocation, source?: IChatListItem['attachmentSource']): void {
 		this.invocation = invocation;
-		const { call, result } = invocation;
+		this.source = source;
 		this.progress.render(invocation);
+		if (!this.details.open && this.deferCommandOutput()) return;
+		this.renderDetails();
+	}
+
+	/** A closed text command only needs its reading position, not its output DOM and listeners. */
+	private deferCommandOutput(): boolean {
+		const { call, groupLabel, result } = this.invocation;
+		if (!groupLabel || call.binding?.activity?.type !== 'command' || !result || result.isError) return false;
+		if (!this.output) return true;
+		// The result pager owns its current page and any pending read.
+		if (!(this.output instanceof ChatTerminalToolProgressPart) || result.outputPreview) return false;
+		const state = this.disclosureState;
+		this.savedSections = state.sections;
+		this.savedScroll = state.scroll;
+		this.outputLifetime.clear();
+		this.output = undefined;
+		this.details.toggleAttribute('data-output-released', true);
+		return true;
+	}
+
+	private renderDetails(): void {
+		const { invocation, source } = this;
+		const { call, result } = invocation;
 		this.renderSubagent(invocation, source);
 		const imageGeneration = isImageGenerationToolInvocation(invocation);
 		const content = result?.content ?? [];
 		const command = invocation.call.binding?.activity?.type === 'command';
 		const active = this.domNode.ownerDocument.activeElement as HTMLElement | null;
-		const focusedOutput = active && this.output.domNode.contains(active) ? active : undefined;
-		if (command !== (this.output instanceof ChatTerminalToolProgressPart)) this.installOutput(invocation);
+		const focusedOutput = active && this.output?.domNode.contains(active) ? active : undefined;
+		const output = !this.output || command !== (this.output instanceof ChatTerminalToolProgressPart)
+			? this.installOutput(invocation) : this.output;
 		this.streaming.render(invocation);
-		this.output.render(invocation, source, {
+		output.render(invocation, source, {
 			generatedImages: imageGeneration && !!result && !result.isError && content.some(part => part.type === 'imageUrl' || part.type === 'imageAttachment'),
 		});
-		this.output.domNode.hidden = this.simple.render(invocation) && !result?.outputPreview;
+		output.domNode.hidden = this.simple.render(invocation) && !result?.outputPreview;
+		this.restoreSections();
 		if (focusedOutput && !focusedOutput.isConnected && this.domNode.ownerDocument.activeElement === this.domNode.ownerDocument.body) {
-			this.output.domNode.querySelector<HTMLElement>('[data-tool-section="input"] pre')?.focus({ preventScroll: true });
+			output.domNode.querySelector<HTMLElement>('[data-tool-section="input"] pre')?.focus({ preventScroll: true });
 		}
-		if (this.output instanceof ChatTerminalToolProgressPart && !this.progress.hasUserInteracted) {
+		if (output instanceof ChatTerminalToolProgressPart && !this.progress.hasUserInteracted) {
 			if (result?.isError && this.configuration.getValue<boolean>(ChatConfiguration.AutoExpandToolFailures) !== false) {
 				this.autoExpanded = true;
-				this.details.open = true;
+				this.progress.setExpanded(true);
 			} else if (result && !result.isError && this.autoExpanded) {
-				this.details.open = false;
+				this.progress.setExpanded(false);
 				this.autoExpanded = false;
 			}
 		}
@@ -180,13 +234,13 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 	}
 
 	public get codeblocks() {
-		return this.output.codeblocks.map(info => ({
+		return this.output?.codeblocks.map(info => ({
 			...info, focus: () => {
 				if (this.isDisposed || !this.visible) return;
-				this.details.open = true;
+				this.progress.setExpanded(true);
 				info.focus();
 			}
-		}));
+		})) ?? [];
 	}
 
 	public hasSameContent(other: IChatListItem): boolean {
@@ -203,6 +257,6 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 		this.visible = visible;
 		this.app.value?.setVisible(visible && this.details.open);
 		this.subagent.value?.setVisible(visible);
-		this.output.setVisible(visible);
+		this.output?.setVisible(visible);
 	}
 }

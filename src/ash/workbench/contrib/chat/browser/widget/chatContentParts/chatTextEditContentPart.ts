@@ -2,6 +2,7 @@ import { h } from '../../../../../../base/browser/dom.js';
 import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { observableValue } from '../../../../../../base/common/observable.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { createUuid } from '../../../../../../base/common/uuid.js';
@@ -41,29 +42,30 @@ export class ChatTextEditContentPart extends Disposable {
 		this.button.element.setAttribute('aria-expanded', 'false');
 		row.append(this.panel);
 		this._register(toDisposable(() => { this.panel.remove(); this.button.element.remove(); }));
-		this._register(this.button.onDidClick(() => { void this.toggle(); }));
+		const expanded = observableValue(this, false);
+		this._register(this.button.onDidClick(() => expanded.set(!expanded.get())));
+		this._register(expanded.onDidChange(open => {
+			this.button.element.setAttribute('aria-expanded', String(open));
+			this.panel.hidden = !open;
+			if (open) void this.showPreview();
+			else {
+				this.preview.clear();
+				this.onDidChangeHeight();
+			}
+		}));
 	}
 
 	updateFile(file: ChatTurnFileChange & { readonly preview: NonNullable<ChatTurnFileChange['preview']>; }): void {
 		this.file = file;
 	}
 
-	private async toggle(): Promise<void> {
-		if (!this.panel.hidden) {
-			this.preview.clear();
-			this.panel.hidden = true;
-			this.button.element.setAttribute('aria-expanded', 'false');
-			this.onDidChangeHeight();
-			return;
-		}
+	private async showPreview(): Promise<void> {
 		const resources = this.preview.value = new DisposableStore();
 		const controller = new AbortController();
 		resources.add(toDisposable(() => controller.abort()));
-		this.panel.hidden = false;
 		this.status.hidden = false;
 		this.status.textContent = localize('chat.turnChanges.previewLoading', 'Loading file changes…');
 		this.host.hidden = true;
-		this.button.element.setAttribute('aria-expanded', 'true');
 		this.onDidChangeHeight();
 		try {
 			const contents = await this.file.preview.read(controller.signal);

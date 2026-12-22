@@ -1,3 +1,4 @@
+import { bindChatDisclosure, setChatDisclosureExpanded } from './chatContentParts/chatDisclosure.js';
 import { DropdownMenu } from '../../../../../base/browser/ui/dropdown/dropdown.js';
 import { ChatResourcePill } from '../../../../browser/chatResourcePill.js';
 import { createChatPillButton } from '../../../../browser/chatPills.js';
@@ -143,7 +144,7 @@ export class ChatListItemRenderer extends Disposable {
 	public markdownPart: ChatMarkdownContentPart | undefined;
 	public thinkingPart: ChatThinkingContentPart | undefined;
 	public inlineFollowUp: ChatInlineFollowUpPart | undefined;
-	private advisorPart: ChatCollapsibleMarkdownContentPart | undefined;
+	public advisorPart: ChatCollapsibleMarkdownContentPart | undefined;
 	public context: {
 		readonly disclosure: HTMLDetailsElement;
 		readonly summary: HTMLElement;
@@ -1034,13 +1035,12 @@ export class ChatListItemRenderer extends Disposable {
 			summary.textContent = item.contextSourceUrl ? localize('chat.context.viewSnapshot', 'View attachment snapshot') : item.text;
 			const content = h(article.ownerDocument, item.contextEntries ? 'div' : 'pre');
 			if (!item.contextEntries) content.tabIndex = 0;
-			disclosure.open = this.options.contextExpansion.get(item.id) ?? false;
 			disclosure.append(summary, content);
 			article.append(disclosure);
-			disposables.add(addDisposableListener(disclosure, 'toggle', () => {
-				this.options.contextExpansion.set(item.id, disclosure.open);
+			bindChatDisclosure(disposables, disclosure, open => {
+				this.options.contextExpansion.set(item.id, open);
 				this.options.onDidChangeHeight();
-			}));
+			}, this.options.contextExpansion.get(item.id));
 			this.context = { disclosure, summary, content, entries: new Map() };
 			this.renderContext(item, false);
 			return;
@@ -1242,7 +1242,7 @@ export class ChatListItemRenderer extends Disposable {
 		}
 		if (completed && context.disclosure.open) {
 			if (context.content.contains(context.content.ownerDocument.activeElement)) context.summary.focus({ preventScroll: true });
-			context.disclosure.open = false;
+			setChatDisclosureExpanded(context.disclosure, false);
 		}
 		const ids = new Set(item.contextEntries.map(entry => entry.id));
 		for (const [id, entry] of context.entries) {

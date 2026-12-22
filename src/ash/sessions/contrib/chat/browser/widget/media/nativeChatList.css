@@ -190,8 +190,25 @@
 	overflow: clip;
 }
 
-.ash-chat-tool-rows > div + div {
+.ash-chat-tool-rows > div + [data-tool-call-id] {
 	border-top: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-chat-tool-rows.has-commands {
+	max-block-size: min(22lh, 50vh);
+	overflow: auto;
+	scrollbar-width: thin;
+}
+
+/* Keep output margins inside the measured row. */
+.ash-chat-tool-rows.has-commands > [data-tool-call-id] {
+	display: flow-root;
+}
+
+/* Drop the native details slot's cached layout after releasing command rows or output. */
+.ash-chat-tool-group > [data-rows-released]::details-content,
+.ash-chat-tool-command[data-output-released]::details-content {
+	display: none;
 }
 
 .ash-chat-tool-rows .ash-chat-tool-invocation > summary {
@@ -209,6 +226,91 @@
 	.ash-chat-tool-invocation[data-state="completed"]
 	.ash-chat-tool-status-icon {
 	display: none;
+}
+
+.ash-chat-tool-group:not(.single)
+	.ash-chat-tool-command[data-state="completed"]:not([open])
+	.ash-chat-tool-action,
+.ash-chat-tool-command[open] .ash-chat-tool-target {
+	display: none;
+}
+
+.ash-chat-tool-command .ash-chat-tool-action {
+	flex-shrink: 0;
+	max-inline-size: 80%;
+}
+
+.ash-chat-tool-command .ash-chat-tool-target,
+.ash-chat-tool-command-line > pre {
+	font-family: var(--ash-chat-code-font-family, monospace);
+	font-size: var(--ash-chat-code-font-size, var(--ash-fontSize-body1));
+}
+
+.ash-chat-tool-command-line {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--ash-spacing-size80);
+	margin: 0 12px 6px;
+	padding: 4px 8px;
+	border-radius: var(--ash-cornerRadius-small);
+	background: color-mix(in srgb, var(--ash-foreground) 5%, transparent);
+}
+
+.ash-chat-tool-command-line > pre {
+	flex: auto;
+	min-width: 0;
+	margin: 0;
+	padding: 4px;
+	max-block-size: min(8lh, 24vh);
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	scrollbar-width: thin;
+}
+
+.ash-chat-tool-command-line > button,
+.ash-chat-tool-copy-output > button {
+	flex: none;
+	color: var(--ash-description-foreground);
+}
+
+.ash-chat-tool-command .ash-chat-tool-io-section {
+	position: relative;
+}
+
+.ash-chat-tool-copy-output {
+	position: absolute;
+	display: flex;
+	inset-block-start: 4px;
+	inset-inline-end: 8px;
+}
+
+.ash-chat-tool-command .ash-chat-tool-io-section[open] > summary {
+	padding-inline-end: 36px;
+}
+
+.ash-chat-tool-command-status {
+	margin: 6px 12px;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+}
+
+.ash-chat-tool-command-status:empty {
+	display: none;
+}
+
+.ash-chat-tool-command .ash-chat-tool-technical {
+	overflow-wrap: anywhere;
+}
+
+.ash-chat-tool-command .ash-chat-tool-source {
+	margin: 4px 0;
+}
+
+.ash-chat-tool-command .ash-chat-tool-technical .ash-chat-tool-io-section {
+	margin-inline: 0;
 }
 
 .ash-chat-tool-rows .ash-chat-tool-io-section {

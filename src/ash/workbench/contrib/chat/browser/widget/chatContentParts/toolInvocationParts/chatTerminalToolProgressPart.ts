@@ -2,6 +2,7 @@ import { addDisposableListener, h } from '../../../../../../../base/browser/dom.
 import { restoreFocus } from '../../../../../../../base/browser/focus.js';
 import { status } from '../../../../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../../../../base/browser/ui/button/button.js';
+import { Lxicon } from '../../../../../../../base/common/lxicons.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../../../platform/accessibility/browser/accessibleView.js';
 import { IClipboardService } from '../../../../../../../platform/clipboard/common/clipboardService.js';
 import { ICommandService } from '../../../../../../../platform/commands/common/commands.js';
@@ -15,6 +16,7 @@ import type { IChatToolInvocation } from '../../../../common/chatService/chatSer
 import type { IChatListItem } from '../../../../common/model/chatViewModel.js';
 import { BaseChatToolInvocationSubPart } from './chatToolInvocationSubPart.js';
 import { ChatToolOutputSubPart } from './chatToolOutputPart.js';
+import { CopyActionViewItem, type CopyActionOperation } from '../../copyActionViewItem.js';
 import type { IToolOutputPresentation } from '../chatToolInputOutputContentPart.js';
 import { Emitter } from '../../../../../../../base/common/event.js';
 import { toDisposable } from '../../../../../../../base/common/lifecycle.js';
@@ -40,14 +42,17 @@ export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart 
 	private lastOutput: IChatToolInvocation['output'] = [];
 	public hasRealOutput = false;
 	private readonly command: HTMLElement;
-	private readonly directory: HTMLElement;
-	private readonly copy: Button;
+	private readonly directory?: HTMLElement;
+	private directoryText = '';
+	private readonly copy?: Button;
+	private readonly commandStatus?: HTMLElement;
 	private readonly terminalActions: HTMLElement;
 	private terminalTarget: IAgentCommandTerminalTarget | undefined;
 	private readonly output: ChatToolOutputSubPart;
 
 	constructor(document: Document,
 		private readonly invocationSummary: HTMLElement,
+		technical: HTMLDetailsElement | undefined,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IClipboardService clipboard: IClipboardService,
 		@INotificationService notifications: INotificationService,
@@ -60,21 +65,30 @@ export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart 
 		this.command = h(document, 'pre');
 		this.command.tabIndex = 0;
 		this.command.setAttribute('aria-label', localize('chat.approval.command', 'Command and arguments'));
-		this.directory = h(document, 'p');
-		const actions = h(document, 'div');
-		this.copy = this._register(new Button(actions, {
-			...defaultButtonStyles,
-			label: localize('chat.tool.copyCommand', 'Copy command and arguments'),
-			presentation: 'secondary',
-			onClick: () => {
-				void clipboard.writeText(this.command.textContent ?? '').then(() => {
-					if (!this.isDisposed) { status(localize('chat.tool.commandCopied', 'Command and arguments copied.')); }
-				}, error => {
-					if (!this.isDisposed) { notifications.error(localize('chat.tool.commandCopyFailed', 'Could not copy the command: {0}', String(error))); }
-				});
-			},
-		}));
-		this.copy.element.classList.add('ash-chat-tool-copy-command');
+		this.output = this._register(instantiation.createInstance(ChatToolOutputSubPart, document));
+		this._register(this.output.onDidChangeHeight(() => this.changedHeight.fire()));
+		const copyCommand = {
+			run: () => clipboard.writeText(this.command.textContent ?? ''),
+			onSuccess: () => { if (!this.isDisposed) status(localize('chat.tool.commandCopied', 'Command and arguments copied.')); },
+			onError: (error: unknown) => { if (!this.isDisposed) notifications.error(localize('chat.tool.commandCopyFailed', 'Could not copy the command: {0}', String(error))); },
+		};
+		if (technical) {
+			const line = h(document, 'div', { className: 'ash-chat-tool-command-line' }, this.command);
+			this.domNode.append(line);
+			this.renderCopy(line, 'chat.tool.copyCommandLine', localize('chat.tool.copyCommandLine', 'Copy command'), copyCommand);
+			const input = this.output.inputOutput.getSection('input').details;
+			technical.append(input);
+			this._register(toDisposable(() => input.remove()));
+			this.commandStatus = h(document, 'p', { className: 'ash-chat-tool-command-status' });
+		} else {
+			this.directory = h(document, 'p');
+			this.domNode.append(this.command, this.directory);
+			this.copy = this._register(new Button(this.domNode, {
+				...defaultButtonStyles, label: localize('chat.tool.copyCommand', 'Copy command and arguments'), presentation: 'secondary',
+				onClick: () => { void copyCommand.run().then(copyCommand.onSuccess, copyCommand.onError); },
+			}));
+			this.copy.element.classList.add('ash-chat-tool-copy-command');
+		}
 		this.terminalActions = h(document, 'div');
 		this.terminalActions.className = 'ash-chat-tool-terminal-actions';
 		this.terminalActions.hidden = true;
@@ -94,11 +108,23 @@ export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart 
 				},
 			}));
 		}
-		actions.append(this.terminalActions);
-		this.output = this._register(instantiation.createInstance(ChatToolOutputSubPart, document));
-		this._register(this.output.onDidChangeHeight(() => this.changedHeight.fire()));
-		this.domNode.append(this.command, this.directory, actions, this.output.domNode);
-		for (const region of this.output.inputOutput.outputRegions) {
+		this.domNode.append(this.terminalActions, this.output.domNode);
+		if (this.commandStatus) this.domNode.append(this.commandStatus);
+		for (const [key, label] of [
+			['stdout', localize('chat.tool.copyStdout', 'Copy standard output')],
+			['stderr', localize('chat.tool.copyStderr', 'Copy standard error')],
+			['result', localize('chat.tool.copyResult', 'Copy result')],
+		] as const) {
+			const { summary, content: region } = this.output.inputOutput.getSection(key);
+			if (technical) {
+				const host = h(document, 'span', { className: 'ash-chat-tool-copy-output' });
+				summary.after(host);
+				this.renderCopy(host, `chat.tool.copy.${key}`, label, {
+					run: () => clipboard.writeText(region.textContent ?? ''),
+					onSuccess: () => status(localize('chat.tool.outputCopied', 'Output copied.')),
+					onError: error => notifications.error(localize('chat.tool.outputCopyFailed', 'Could not copy the output: {0}', String(error))),
+				});
+			}
 			this._register(addDisposableListener(region, 'focus', () => {
 				// Rows are built off DOM. Bind the context once the region has a live Chat ancestor.
 				if (!ChatTerminalToolProgressPart.outputOwners.has(region)) {
@@ -112,6 +138,11 @@ export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart 
 				else region.removeAttribute('aria-description');
 			}));
 		}
+	}
+
+	private renderCopy(container: HTMLElement, id: string, label: string, operation: CopyActionOperation): void {
+		const action = { id, label, tooltip: localize('chat.message.copyTooltip', 'Copy'), icon: Lxicon.copy, enabled: true, run: operation.run };
+		this._register(new CopyActionViewItem(action, { iconOnly: true, buttonStyles: defaultButtonStyles }, () => operation, 'small')).render(container);
 	}
 
 	public render(invocation: IChatToolInvocation, source: IChatListItem['attachmentSource'], options: { readonly generatedImages: boolean; }): void {
@@ -134,21 +165,33 @@ export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart 
 		this.active = running;
 		const activity = invocation.call.binding?.activity;
 		const command = activity?.type === 'command' ? activity : undefined;
-		const commandText = command ? `${command.program} ${JSON.stringify(command.arguments)}` : '';
+		const commandText = command ? invocation.groupLabel?.target ?? `${command.program} ${JSON.stringify(command.arguments)}` : '';
 		const directoryText = command ? localize('chat.tool.workingDirectory', 'Working directory: {0}', command.workingDirectory) : '';
-		const commandChanged = this.command.textContent !== commandText || this.directory.textContent !== directoryText;
+		const commandChanged = this.command.textContent !== commandText || this.directoryText !== directoryText;
 		if (this.command.textContent !== commandText) this.command.textContent = commandText;
 		this.command.hidden = !command;
-		if (this.directory.textContent !== directoryText) this.directory.textContent = directoryText;
-		this.directory.hidden = !command;
-		this.copy.enabled = command !== undefined;
-		this.output.render(invocation, source, options, presentation);
-		if (commandChanged) this.changedHeight.fire();
+		this.directoryText = directoryText;
+		if (this.directory) {
+			if (this.directory.textContent !== directoryText) this.directory.textContent = directoryText;
+			this.directory.hidden = !command;
+		}
+		if (this.copy) this.copy.enabled = command !== undefined;
+		// Keep exit and truncation notices separate from the copyable output streams.
+		const statusText = presentation?.result ?? '';
+		const statusChanged = this.commandStatus && this.commandStatus.textContent !== statusText;
+		if (statusChanged) this.commandStatus.textContent = statusText;
+		this.output.render(invocation, source, options, this.commandStatus && presentation ? { ...presentation, result: '' } : presentation);
+		if (commandChanged || statusChanged) this.changedHeight.fire();
 	}
 
 	public getCommandAndOutputAsText(): string {
-		const command = [this.command.textContent, this.directory.textContent].filter(Boolean).join('\n');
-		return [command, this.output.inputOutput.getOutputText()].filter(Boolean).join('\n\n');
+		const command = [this.command.textContent, this.directoryText].filter(Boolean).join('\n');
+		return [command, this.output.inputOutput.getOutputText(), this.commandStatus?.textContent].filter(Boolean).join('\n\n');
+	}
+
+	public get scrollTargets(): readonly HTMLElement[] {
+		const sections = ['input', 'stdout', 'stderr', 'result'] as const;
+		return [this.command, ...sections.map(key => this.output.inputOutput.getSection(key).content)];
 	}
 
 	public focusOutput(origin: HTMLElement): void {

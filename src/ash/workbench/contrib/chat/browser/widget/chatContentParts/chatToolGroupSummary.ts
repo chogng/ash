@@ -1,4 +1,5 @@
 import { getNLSLanguage, localize } from '../../../../../../nls.js';
+import { escapeNonWindowsPath } from '../../../../../../platform/terminal/common/terminalEnvironment.js';
 import type { IChatListItem, IChatToolGroup } from '../../../common/model/chatViewModel.js';
 import type { IChatToolInvocation } from '../../../common/chatService/chatService.js';
 import { isImageGenerationToolInvocation } from './toolInvocationParts/chatToolPartUtilities.js';
@@ -210,7 +211,10 @@ function groupLabel(tool: IChatToolInvocation): NonNullable<IChatToolInvocation[
 		}
 	}
 	switch (activity?.type) {
-		case 'command': return { action: done ? localize('chat.tool.ranCommand', 'Ran a command') : localize('chat.tool.runningCommand', 'Running a command') };
+		case 'command': return {
+			action: done ? localize('chat.tool.ranCommand', 'Ran a command') : localize('chat.tool.runningCommand', 'Running a command'),
+			target: [activity.program, ...activity.arguments].map(value => /^[\w@%+.,:/=-]+$/u.test(value) ? value : escapeNonWindowsPath(value)).join(' '),
+		};
 		case 'fileRead': return { action: done ? localize('chat.tool.readFile', 'Read a file') : localize('chat.tool.readingFile', 'Reading a file'), target: activity.path };
 		case 'fileEdit': return { action: done ? localize('chat.tool.editedFile', 'Edited a file') : localize('chat.tool.editingFile', 'Editing a file'), target: activity.path };
 		case 'search': case 'fileSearch':

@@ -1,3 +1,4 @@
+import { setChatDisclosureExpanded } from '../chatContentParts/chatDisclosure.js';
 import './chatFindWidget.css';
 import { revealMarkdownTableRange } from '../chatContentParts/chatMarkdownTableScrolling.js';
 import '../../../common/widget/chatColors.js';
@@ -86,7 +87,7 @@ export function openAncestorDisclosures(root: HTMLElement, node: Node): boolean 
 	let changed = false;
 	for (let parent = node.parentElement; parent && root.contains(parent); parent = parent.parentElement) {
 		if (parent.tagName === 'DETAILS' && !(parent as HTMLDetailsElement).open) {
-			(parent as HTMLDetailsElement).open = true;
+			setChatDisclosureExpanded(parent as HTMLDetailsElement, true);
 			changed = true;
 		}
 	}

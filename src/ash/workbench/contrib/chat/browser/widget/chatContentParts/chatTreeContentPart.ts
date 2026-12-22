@@ -1,3 +1,4 @@
+import { setChatDisclosureExpanded } from './chatDisclosure.js';
 import './media/chatTreeContentPart.css';
 import { addDisposableListener, getWindow, h } from '../../../../../../base/browser/dom.js';
 import { ObjectTree } from '../../../../../../base/browser/ui/tree/objectTree.js';
@@ -72,7 +73,7 @@ export class ChatTreeContentPart extends Disposable {
 	focus(): void {
 		// Tree navigation is an explicit reveal of the captured result, including its tool disclosure.
 		for (let parent = this.domNode.parentElement; parent; parent = parent.parentElement) {
-			if (parent.tagName === 'DETAILS') (parent as HTMLDetailsElement).open = true;
+			if (parent.tagName === 'DETAILS') setChatDisclosureExpanded(parent as HTMLDetailsElement, true);
 		}
 		this.domNode.scrollIntoView({ block: 'nearest' });
 		this.layout(this.domNode.clientWidth);
