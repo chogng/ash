@@ -1,3 +1,4 @@
+import { isTableRows, isWorkbook, type TableContent } from '../common/worksheet.js';
 import { updateCreatedArtifactTitle } from '../../../common/artifactSessionBinding.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { dirname } from '../../../../base/common/resources.js';
@@ -82,12 +83,14 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 			try {
 				const { content, revision } = await this.files.readFile(entry.resource);
 				const value: unknown = JSON.parse(content);
-				if (!isRecord(value) || (value.kind !== 'sheet' && value.kind !== 'data') || !isTableRows(value.rows)
+				if (!isRecord(value) || (value.kind !== 'sheet' && value.kind !== 'data')
 					|| value.title !== undefined && !isArtifactName(value.title)
 					|| value.createdAt !== undefined && (typeof value.createdAt !== 'number' || !Number.isFinite(value.createdAt) || value.createdAt < 0)) {
 					throw new TypeError('Invalid artifact table draft');
 				}
-				restored.set(id, new ArtifactTableModel(id, value.kind, value.rows, revision, this.queueSave, value.title, value.createdAt as number | undefined));
+				const model = isTableRows(value.rows) ? value.rows : value.kind === 'sheet' && isWorkbook(value.workbook) ? value.workbook : undefined;
+				if (!model) throw new TypeError('Invalid artifact table content');
+				restored.set(id, new ArtifactTableModel(id, value.kind, model, revision, this.queueSave, value.title, value.createdAt));
 			} catch (error) {
 				this.log.warn('artifacts', 'Could not restore table draft', entry.resource.toString(), error);
 			}
@@ -97,9 +100,9 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 
 	public resource(draft: ArtifactTableModel): URI { return this.home.joinPathSegment(`${draft.id}.json`); }
 
-	public async create(kind: ArtifactTableKind, rows: string[][] = [['']], title?: string): Promise<ArtifactTableModel> {
+	public async create(kind: ArtifactTableKind, content: TableContent = [['']], title?: string): Promise<ArtifactTableModel> {
 		await this.ready;
-		const draft = new ArtifactTableModel(generateUuid(), kind, rows, undefined, this.queueSave, title, Date.now());
+		const draft = new ArtifactTableModel(generateUuid(), kind, content, undefined, this.queueSave, title, Date.now());
 		await this.files.createDirectory(this.home);
 		draft.revision = (await this.files.writeFile({ resource: this.resource(draft), content: this.serialize(draft) }, { create: true, overwrite: false })).revision;
 		this.catalog.set(new Map(this.catalog.get()).set(draft.id, draft), undefined);
@@ -112,7 +115,9 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 	}
 
 	private serialize(draft: ArtifactTableModel): string {
-		return JSON.stringify({ kind: draft.kind, rows: draft.rows, title: draft.title.get(), createdAt: draft.createdAt });
+		const content = draft.content;
+		const data = Array.isArray(content) ? { rows: content } : { workbook: content };
+		return JSON.stringify({ kind: draft.kind, ...data, title: draft.title.get(), createdAt: draft.createdAt });
 	}
 
 	public async rename(draft: ArtifactTableModel, title: string): Promise<void> {
@@ -170,10 +175,4 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 			if (failure) { throw failure.reason; }
 		}
 	}
-}
-
-export function isTableRows(value: unknown): value is string[][] {
-	if (!Array.isArray(value) || !Array.isArray(value[0]) || value[0].length === 0) { return false; }
-	const width = value[0].length;
-	return value.every(row => Array.isArray(row) && row.length === width && row.every(cell => typeof cell === 'string'));
 }

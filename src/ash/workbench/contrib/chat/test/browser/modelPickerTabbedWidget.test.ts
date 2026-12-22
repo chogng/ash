@@ -58,7 +58,7 @@ suite('model picker browser component', () => {
 					heights: [] as number[],
 					active: true,
 				};
-				(window as unknown as { __sliderDrift?: typeof state }).__sliderDrift = state;
+				(window as unknown as { __sliderDrift?: typeof state; }).__sliderDrift = state;
 				const sample = () => {
 					if (!state.active || !dialog.isConnected) return;
 					const rect = dialog.getBoundingClientRect();
@@ -71,7 +71,7 @@ suite('model picker browser component', () => {
 			await perform();
 			await expect(picker).not.toHaveClass(/ash-chat-slider-transitioning/);
 			return page.evaluate(() => {
-				const state = (window as unknown as { __sliderDrift: { startBottom: number; bottoms: number[]; heights: number[]; active: boolean } }).__sliderDrift;
+				const state = (window as unknown as { __sliderDrift: { startBottom: number; bottoms: number[]; heights: number[]; active: boolean; }; }).__sliderDrift;
 				state.active = false;
 				const host = document.querySelector<HTMLElement>('.ash-context-view')!;
 				return {

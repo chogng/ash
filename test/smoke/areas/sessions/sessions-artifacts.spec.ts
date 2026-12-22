@@ -270,7 +270,7 @@ test.describe('Artifacts conversation ownership', () => {
 					await addFile(chat, file);
 					chatTokens.push(text);
 					chatFiles.push(file);
-					await page.locator('[data-part="titlebar"]').getByRole('button', { name: '关闭编辑区域', exact: true }).press('Enter');
+					await page.locator('[data-part="titlebar"]').getByRole('button', { name: '切换侧面板', exact: true, pressed: true }).press('Enter');
 					await expect(body).toBeHidden();
 					expect(await chatEditor.input.evaluate((element, before) => element === before, original)).toBe(true);
 					await expect(modelButton(chat)).toHaveText(artifact.model);
@@ -587,7 +587,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(help).toHaveValue(/窗口顶栏显示已打开的作品标签[\s\S]*属性按钮可打开当前作品的属性面板[\s\S]*点击 Artifacts 导航返回首页/u);
 	await page.keyboard.press('Escape');
 	await expect(showProperties).toBeFocused();
-	await page.locator('[data-part="titlebar"]').getByRole('button', { name: '关闭编辑区域', exact: true }).press('Enter');
+	await page.locator('[data-part="titlebar"]').getByRole('button', { name: '切换侧面板', exact: true, pressed: true }).press('Enter');
 	await expect(header).toHaveCount(0);
 });
 
@@ -1373,7 +1373,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		const reopenedPages = page.locator('[data-artifact-mode="slides"]:visible').getByRole('combobox', { name: 'Pages', exact: true }).getByRole('option');
 		await expect(reopenedPages).toHaveCount(3);
 		await expect(page.getByText('The Agents Window already has an unsent draft in this chat.', { exact: false })).toHaveCount(0);
-		await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+		await page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: true }).click();
 		const chatInput = page.locator('[data-part="sessions"] .stanza-editor-input:visible');
 		await chatInput.focus();
 		await page.keyboard.insertText('Keep this unsent draft while opening the artifact.');
@@ -1381,7 +1381,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		const legacyLink = `ash://artifact${parsedLink.pathname}?${legacyQuery.toString().replaceAll('%', '%25')}`;
 		await application.evaluate(({ app }, url) => { app.emit('open-url', { preventDefault() { } }, url); }, legacyLink);
 		await expect(reopenedPages).toHaveCount(3);
-		await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+		await page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: true }).click();
 		await expect(page.locator('[data-part="sessions"] .stanza-editor:visible'))
 			.toContainText('Keep this unsent draft while opening the artifact.');
 		await openArtifacts(page);

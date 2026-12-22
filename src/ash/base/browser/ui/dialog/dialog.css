@@ -118,7 +118,9 @@
 	overscroll-behavior: contain;
 }
 
-:is(.ash-dialog-with-form, .ash-dialog-scroll-body) > .ash-dialog-body > .ash-dialog-footer {
+:is(.ash-dialog-with-form, .ash-dialog-scroll-body)
+	> .ash-dialog-body
+	> .ash-dialog-footer {
 	display: flex;
 	flex-shrink: 0;
 	flex-wrap: wrap;

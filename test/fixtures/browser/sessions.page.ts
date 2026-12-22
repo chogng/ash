@@ -1,3 +1,5 @@
+import { IFileDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
+import { dirname } from '../../../src/ash/base/common/resources.js';
 import { ChannelServiceFixture } from './channelServiceFixture.js';
 import { IDocsService } from '../../../src/ash/sessions/contrib/docs/common/docsService.js';
 import { IAgentHostConnectionsService } from '../../../src/ash/platform/agentHost/common/agentHostConnectionsService.js';
@@ -135,12 +137,26 @@ const generatedChanges = new Emitter<void>();
 window.addEventListener('pagehide', () => generatedChanges.dispose(), { once: true });
 let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
+let chooseSheetCsv: (content: string) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
 	service: createServiceIdentifier<object>('test.artifactCatalog'),
-	dependencies: [IDocsService, IFileService, IArtifactTableService],
+	dependencies: [IDocsService, IFileService, IArtifactTableService, IFileDialogService],
 	install: context => {
 		const files = context.container.get(IDocsService);
+		chooseSheetCsv = async content => {
+			const tables = context.container.get(IArtifactTableService);
+			const sample = [...tables.drafts.get().values()].find(draft => draft.kind === 'sheet')!;
+			const resource = dirname(tables.resource(sample)).joinPathSegment('sample.csv');
+			await context.container.get(IFileService).writeFile({ resource, content });
+			const dialog = context.container.get(IFileDialogService);
+			const original = dialog.showOpenDialog;
+			dialog.showOpenDialog = async options => {
+				dialog.showOpenDialog = original;
+				if (options.filters?.[0]?.extensions.join() !== 'csv') throw new Error('Expected CSV picker');
+				return [resource];
+			};
+		};
 		setArtifactSheetCell = (row, column, value) => {
 			const drafts = context.container.get(IArtifactTableService).drafts.get();
 			const sheet = [...drafts.values()].find(draft => draft.kind === 'sheet');
@@ -1000,6 +1016,7 @@ declare global {
 			removeWorkSubscription?(): void;
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
 			updateArtifactResource(itemId: string, markdown: string): Promise<number>;
+			chooseSheetCsv(content: string): Promise<void>;
 			setArtifactSheetCell(row: number, column: number, value: string): void;
 			recordModelUsage(): void;
 			getUsageReads(): readonly number[];
@@ -1047,6 +1064,7 @@ window.ashSessionsIntegration = {
 	},
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
+	chooseSheetCsv: content => chooseSheetCsv(content),
 	setArtifactSheetCell: (row, column, value) => setArtifactSheetCell(row, column, value),
 	getUsageReads: () => usageReads,
 	recordModelUsage: () => {

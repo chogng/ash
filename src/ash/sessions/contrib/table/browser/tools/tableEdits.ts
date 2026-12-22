@@ -1,12 +1,11 @@
 import { localize } from '../../../../../nls.js';
 import type { ArtifactTableEdit } from '../../../../services/appTools/common/artifactTools.js';
 import { setArtifactTableCells } from '../../common/artifactTableModel.js';
-import { isTableRows } from '../artifactTableService.js';
+import { deleteLines, isTableRows, maxTableCells, type Worksheet } from '../../common/worksheet.js';
 
-const maxCells = 262_144;
-
-export function tableEdits(source: readonly (readonly string[])[], edits: readonly ArtifactTableEdit[]): string[][] {
-	const rows = source.map(row => [...row]);
+export function tableEdits(source: Worksheet, edits: readonly ArtifactTableEdit[], adjustReferences: boolean): Worksheet {
+	const sheet = structuredClone(source);
+	const rows = sheet.rows;
 	for (const edit of edits) {
 		switch (edit.type) {
 			case 'cells': {
@@ -15,25 +14,25 @@ export function tableEdits(source: readonly (readonly string[])[], edits: readon
 				if (!Number.isSafeInteger(row) || row < 0 || !Number.isSafeInteger(column) || column < 0 || !isTableRows(edit.rows)) throw invalidTableEdit();
 				const height = Math.max(rows.length, row + edit.rows.length);
 				const width = Math.max(rows[0].length, column + edit.rows[0].length);
-				if (height * width > maxCells) throw invalidTableEdit();
+				if (height * width > maxTableCells) throw invalidTableEdit();
 				setArtifactTableCells(rows, row, column, edit.rows);
 				break;
 			}
 			case 'deleteRows': {
 				const row = edit.row - 1;
 				if (!isValidDeletion(row, edit.count, rows.length)) throw invalidTableEdit();
-				rows.splice(row, edit.count);
+				deleteLines(sheet, 'row', row, edit.count, adjustReferences);
 				break;
 			}
 			case 'deleteColumns': {
 				const column = edit.column - 1;
 				if (!isValidDeletion(column, edit.count, rows[0].length)) throw invalidTableEdit();
-				for (const row of rows) row.splice(column, edit.count);
+				deleteLines(sheet, 'column', column, edit.count, adjustReferences);
 				break;
 			}
 		}
 	}
-	return rows;
+	return sheet;
 }
 
 function isValidDeletion(index: number, count: number, length: number): boolean {

@@ -4,7 +4,8 @@ import { localize } from '../../../../nls.js';
 import type { IEditorPane } from '../../../../workbench/common/editor.js';
 import { ArtifactPropertiesViewPane } from '../../artifact/browser/artifactPropertiesView.js';
 import { ArtifactTableEditor } from './artifactTableEditor.js';
-import { type ArtifactTableEditorWidget, getColumnName } from './artifactTableEditorWidget.js';
+import type { TableWidget } from './artifactTableEditorWidget.js';
+import { getColumnName } from '../common/worksheet.js';
 
 export abstract class TablePropertiesViewPane extends ArtifactPropertiesViewPane {
 	public static getHelp(): string {
@@ -17,9 +18,9 @@ export abstract class TablePropertiesViewPane extends ArtifactPropertiesViewPane
 		this.renderTableProperties(widget, store);
 	}
 
-	protected abstract renderTableProperties(widget: ArtifactTableEditorWidget, store: DisposableStore): void;
+	protected abstract renderTableProperties(widget: TableWidget, store: DisposableStore): void;
 
-	protected renderDimensions({ source }: ArtifactTableEditorWidget, store: DisposableStore): void {
+	protected renderDimensions({ source }: TableWidget, store: DisposableStore): void {
 		const rows = this.field(localize('sessions.artifacts.table.rows', 'Rows'));
 		const columns = this.field(localize('sessions.artifacts.table.columns', 'Columns'));
 		store.add(autorun(reader => {
@@ -29,7 +30,7 @@ export abstract class TablePropertiesViewPane extends ArtifactPropertiesViewPane
 		}));
 	}
 
-	protected renderActiveCell({ source, activeCell }: ArtifactTableEditorWidget, store: DisposableStore): void {
+	protected renderActiveCell({ source, activeCell }: TableWidget, store: DisposableStore): void {
 		const cell = this.field(localize('sessions.artifacts.table.activeCell', 'Active cell'));
 		const value = this.field(localize('sessions.artifacts.table.value', 'Value'));
 		store.add(autorun(reader => {

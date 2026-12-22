@@ -21,7 +21,7 @@ async function configureFixtureModel(client: Awaited<ReturnType<typeof connectPr
 	await client.request(APP_SERVER_METHODS['config/update'], { commandId: 'generated-files-default', expectedRevision: configured.revision, model });
 }
 
-test('Docs waits through clarification, opens saved content and preserves edits on follow-up', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }) => {
+test('Docs waits through clarification, opens saved content and preserves edits on follow-up', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }, testInfo) => {
 	test.setTimeout(120_000);
 	const original = 'Bound document\n\nOriginal content';
 	const edited = original + '\n\nUser edit';
@@ -199,7 +199,8 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 		await expect(page.locator('.ash-chat-tool-group').last().locator(':scope > details > summary')).toHaveText('Read and updated an artifact');
 		await page.locator('.ash-chat-tool-group').last().locator(':scope > details > summary').click();
 		await expect(page.locator('.ash-chat-tool-group').last().locator('.ash-chat-tool-invocation')).toHaveCount(2);
-		await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+		const sidePanel = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Toggle Side Panel', exact: true });
+		await sidePanel.click();
 		await expect(paragraphs).toHaveCount(0);
 		await group.locator('button.ash-chat-created-artifact').click();
 		await verifyDocument(updated);
@@ -217,7 +218,21 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 		await expect(finished).toBeVisible({ timeout: 20_000 });
 		expect(sourceOutput).toContain('42');
 		await expect(page.locator('.ash-chat-transcript-working:visible')).toHaveCount(0);
-		await page.getByRole('button', { name: 'Close editor', exact: true }).click();
+		const composer = new Editor(chat());
+		const draft = 'Keep this draft while reviewing the document.';
+		await composer.waitForEditorFocus();
+		await composer.waitForTypeInEditor(draft);
+		const bounds = await sidePanel.boundingBox();
+		await sidePanel.click();
+		await expect(paragraphs).toHaveCount(0);
+		await expect(sidePanel).toHaveAttribute('aria-pressed', 'false');
+		await expect.poll(() => sidePanel.boundingBox()).toEqual(bounds);
+		await page.screenshot({ path: testInfo.outputPath('artifact-chat-collapsed.png') });
+		await sidePanel.click();
+		await verifyDocument(updated);
+		await composer.waitForEditorContents(contents => contents.includes(draft));
+		await sidePanel.click();
+		await expect(paragraphs).toHaveCount(0);
 		const mixed = page.locator('.ash-chat-tool-group').last();
 		const summary = mixed.locator(':scope > details > summary');
 		await expect(summary).toHaveText('Read an artifact, ran a command, and read a file');

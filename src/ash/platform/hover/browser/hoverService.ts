@@ -218,6 +218,7 @@ export class HoverService extends Disposable implements IHoverService {
 
 	private createManagedHover(options: HoverSetupOptions, getHoverOptions?: () => IDelayedHoverOptions): IManagedHover {
 		let managed!: ManagedHover;
+		const menuScope = () => options.allowInMenu ? ContextView.getContainingMenu(options.target) : undefined;
 		const viewLifetime = new DisposableStore();
 		const nestedView = viewLifetime.add(new MutableDisposable<ContextView>());
 		const nestedListeners = viewLifetime.add(new MutableDisposable<DisposableStore>());
@@ -225,7 +226,7 @@ export class HoverService extends Disposable implements IHoverService {
 			show: viewOptions => {
 				const parent = this.findContainingHover(options.target, managed);
 				managed.parent = parent;
-				const scope = parent ? undefined : ContextView.getHoverScope(options.target);
+				const scope = parent ? undefined : menuScope() ?? ContextView.getHoverScope(options.target);
 				if (!parent && !scope) { return this.contextViewService.show(viewOptions); }
 				if (scope && !scope.contains(options.target)) { return false; }
 				for (const hover of this.managedHovers) {
@@ -262,7 +263,7 @@ export class HoverService extends Disposable implements IHoverService {
 				getKeybinding: commandId && lookup ? () => lookup(commandId, options.keybindingTarget ?? target) : undefined,
 				delayMs: compact => this.resolveDelay(options.delay, options.groupId, compact),
 				persistence: options.persistence,
-				enabled: () => !this.contextMenuVisible,
+				enabled: () => !this.contextMenuVisible || !!menuScope(),
 				pointerHoverEnabled: () => !this.pointerHoverSuppressed,
 				anchorAlignment: options.anchorAlignment,
 				anchorAxisAlignment: options.anchorAxisAlignment,

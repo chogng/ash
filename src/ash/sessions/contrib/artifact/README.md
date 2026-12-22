@@ -24,12 +24,12 @@ Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来�
 
 作品目录和 Projects 共用产品页面组。七类作品使用 [`EditorParts`](../../browser/parts/editorParts.ts) 中独立的 Artifacts 编辑组。每份作品按资源 URI 打开一个标签，重复打开会选中已有标签。从第一份作品开始，编辑组就和 Code 一样将标准标签栏挂到窗口顶栏。已绑定聊天的作品通过标签栏加号在同一线程中新建作品，允许重复选择同一类型。每个线程保留全部作品的资源 URI，单独记录当前作品。同一线程内切换标签只更新编辑目标，跨线程切换时恢复对应聊天。
 
-| 作品类型                   | `EditorPane`                                          | 正文                                                                                                                                                                                                                                            |
-| -------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Docs                       | [`DocsEditorPane`](../docs/browser/docsEditorPane.ts) | 分页视图直接读写 DOCX 工作副本。                                                                                                                                                                                                                |
-| Slides、Design、Whiteboard | [`ArtifactEditor`](browser/artifactEditor.ts)         | `ArtifactWorkspaceHost` 持有单个工作区，`CanvasEditorWidget` 组织编辑交互，[`CanvasEditorView`](../canvasEditor/browser/view/canvasEditorView.ts) 渲染 SVG 图层。                                                                               |
-| Motion                     | `ArtifactEditor`                                      | 复用共享的 `CanvasEditorView`，以 Motion 模式打开，由 Motion contribution 提供时间线和关键帧编辑。                                                                                                                                              |
-| Sheet、Data                | `ArtifactTableEditor`                                 | [`ArtifactTableEditor`](../table/browser/artifactTableEditor.ts) 按文件 URI 解析 `ArtifactTableModel`，以 `ArtifactTableEditorWidget` 复用基础 `Table` 编辑单元格。Sheets 和 Data 各注册入口和属性视图，共用 `table` 的模型、文件服务和编辑器。 |
+| 作品类型                   | `EditorPane`                                          | 正文                                                                                                                                                                                                                                                                           |
+| -------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Docs                       | [`DocsEditorPane`](../docs/browser/docsEditorPane.ts) | 分页视图直接读写 DOCX 工作副本。                                                                                                                                                                                                                                               |
+| Slides、Design、Whiteboard | [`ArtifactEditor`](browser/artifactEditor.ts)         | `ArtifactWorkspaceHost` 持有单个工作区，`CanvasEditorWidget` 组织编辑交互，[`CanvasEditorView`](../canvasEditor/browser/view/canvasEditorView.ts) 渲染 SVG 图层。                                                                                                              |
+| Motion                     | `ArtifactEditor`                                      | 复用共享的 `CanvasEditorView`，以 Motion 模式打开，由 Motion contribution 提供时间线和关键帧编辑。                                                                                                                                                                             |
+| Sheet、Data                | `ArtifactTableEditor`                                 | [`ArtifactTableEditor`](../table/browser/artifactTableEditor.ts) 按文件 URI 解析 `ArtifactTableModel`，Sheet 由 [`SheetEditorWidget`](../sheets/browser/sheetEditorWidget.ts) 渲染可见单元格、公式栏、选区和工作表标签。Data 由 `ArtifactTableEditorWidget` 复用基础 `Table`。 |
 
 窗口顶栏显示标签、加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactTitleBarWidget`](browser/artifactTitleBarWidget.ts) 交给编辑组，在标签下方显示当前作品的标题和菜单。导出操作位于标题旁的「作品菜单」中。左侧 `SessionsPart` 保留对话，作品属性与 Files、Changes 共用 `DesktopAuxiliaryBarPart`，面板随活动标签切换，支持停靠和浮动。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
 
@@ -43,7 +43,9 @@ Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来�
 
 创建卡片先保存对应类型的空白文件，再创建 Ash Chat Thread。工作区保存文件与 Thread 的关联，重新打开作品时恢复该 Thread。绑定的 Turn 只提供作品读取工具及一种编辑工具，范围由 Session 和 Thread 确定。文档按文本片段编辑，表格按单元格区块和行列编辑，画布按对象 ID 编辑。各模型验证当前版本和整批操作后，通过原有工作副本保存。
 
-[Docs](../docs/README.md) 在 Chat 中复用 Arkdown，默认创建 `.docx` 文件，草稿保存在个人配置目录的 `Artifacts/docs/<document-id>/` 下。聊天工具与手动编辑共享文档工作副本。`IArtifactAutoSaveService` 负责自动保存，关闭前等待最新修改落盘。Code 的 Markdown 文件不进入作品列表。Sheet 和 Data 的草稿默认保存在 `Artifacts/tables/`，重开后可从 Artifacts 继续编辑。导出 CSV 会生成独立文件。
+[Docs](../docs/README.md) 在 Chat 中复用 Arkdown，默认创建 `.docx` 文件，草稿保存在个人配置目录的 `Artifacts/docs/<document-id>/` 下。聊天工具与手动编辑共享文档工作副本。`IArtifactAutoSaveService` 负责自动保存，关闭前等待最新修改落盘。Code 的 Markdown 文件不进入作品列表。
+
+Sheet 和 Data 的草稿保存在 `Artifacts/tables/`。默认单表沿用 `rows`，新增工作表、改名、合并单元格、设置格式、隐藏网格线或调整列宽后，Sheet 以 `workbook` 保存所有工作表和当前标签。单元格默认使用 10 磅字号，文字可溢出到相邻空白单元格。换行会自动调整行高，裁剪只影响显示。每个工作表可单独显示或隐藏网格线。边框颜色和线型按单元格的每条边保存，隐藏网格线会保留边框。条件格式按工作表保存，依次匹配单元格的值或公式计算结果，首条命中的规则决定显示效果。图表按工作表保存类型、数据范围、标题和位置尺寸，显示时重新计算数值。单选有内容的单元格会自动扩展到相邻数据区域，框选时使用指定范围。合并区域只显示左上角的值，取消合并后原有数据重新显示。版本历史保留整本工作簿，聊天工具和 CSV 导出读取当前工作表的原始单元格。导入 CSV 时，空表直接填入数据，已有内容的表保留原样，数据放入新工作表。
 
 ## 画布工作区
 

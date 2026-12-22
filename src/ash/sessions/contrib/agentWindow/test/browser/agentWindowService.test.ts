@@ -119,7 +119,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 	});
 
-	test('the shared side panel command is scoped to conversation pages', async () => {
+	test('the shared side panel command is scoped to pages that support a conversation and editor', async () => {
 		using fixture = new EntryFixture();
 		const commands = fixture.commands;
 		const id = TOGGLE_SIDE_PANEL_COMMAND_ID;
@@ -131,6 +131,19 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.visible.get('editor'), true);
 		await commands.executeCommand(id);
 		assert.equal(fixture.visible.get('editor'), false);
+
+		const sheet = { resource: URI.file('/draft.xlsx') };
+		await fixture.service.openEntry({
+			...chatEntry, id: 'sheet', content: 'editor', editorTool: 'artifacts', editorInput: sheet,
+			sessionsVisibility: 'visible', chatSource: 'desktop-chat',
+		});
+		await fixture.service.setConversationVisible(false);
+		await paletteAction()!.run();
+		assert.equal(fixture.visible.get('editor'), false);
+		assert.equal(fixture.visible.get('sessions'), true);
+		await paletteAction()!.run();
+		assert.equal(fixture.visible.get('editor'), true);
+		assert.equal(fixture.activeInput, sheet);
 
 		await fixture.service.openEntry({ ...chatEntry, id: 'projects', content: 'editor' });
 		assert.equal(fixture.visible.get('editor'), true);

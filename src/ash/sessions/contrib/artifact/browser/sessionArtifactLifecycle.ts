@@ -253,7 +253,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 			if (table.kind !== kind || !extUri.isEqual(tables.resource(table), resource)) return false;
 			const identity = { type: 'table' as const, id };
 			const version = table.version.get();
-			if (!includeContent && (pins.has(identity) || version || table.title.get() || table.rows.length !== 1 || table.columnCount !== 1 || table.rows[0][0] !== '')) return false;
+			if (!includeContent && (pins.has(identity) || version || table.title.get() || !Array.isArray(table.content) || table.rows.length !== 1 || table.columnCount !== 1 || table.rows[0][0] !== '')) return false;
 			if (table.revision) stored = { resource, revision: table.revision };
 			unchanged = () => table.version.get() === version;
 			remove = async () => {

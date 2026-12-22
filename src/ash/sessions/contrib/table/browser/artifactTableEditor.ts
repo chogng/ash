@@ -21,11 +21,17 @@ import { ArtifactTitleActions } from '../../artifact/browser/artifactTitleAction
 import { IArtifactPinService } from '../../artifact/browser/artifactPinService.js';
 import { getArtifactTitle } from '../../artifact/browser/artifactKindPresentation.js';
 import { IArtifactTableService } from '../common/artifactTableService.js';
-import type { ArtifactTableModel } from '../common/artifactTableModel.js';
-import { ArtifactTableEditorWidget } from './artifactTableEditorWidget.js';
+import type { ArtifactTableKind, ArtifactTableModel } from '../common/artifactTableModel.js';
+import { ArtifactTableEditorWidget, type TableWidget } from './artifactTableEditorWidget.js';
 import '../../artifact/browser/widget/artifactSurface.css';
 
 const panes = new WeakMap<Element, ArtifactTableEditor>();
+type TableWidgetFactory = (instantiation: IInstantiationService, document: Document, title: string, source: ArtifactTableModel) => TableWidget;
+const widgets = new Map<ArtifactTableKind, TableWidgetFactory>();
+
+export function registerTableWidget(kind: ArtifactTableKind, create: TableWidgetFactory): void {
+	widgets.set(kind, create);
+}
 
 /** Opens one persisted Sheet or Data file through the normal editor lifecycle. */
 export class ArtifactTableEditor extends EditorPane {
@@ -33,10 +39,10 @@ export class ArtifactTableEditor extends EditorPane {
 	public readonly id = ArtifactTableEditor.ID;
 	private body!: HTMLElement;
 	private titlebar!: ArtifactTitleBarWidget;
-	private readonly widget = this._register(new MutableDisposable<ArtifactTableEditorWidget>());
+	private readonly widget = this._register(new MutableDisposable<TableWidget>());
 	private readonly titleObserver = this._register(new MutableDisposable());
 	private source: ArtifactTableModel | undefined;
-	public get tableWidget(): ArtifactTableEditorWidget | undefined { return this.widget.value; }
+	public get tableWidget(): TableWidget | undefined { return this.widget.value; }
 	public override getTitleControl(): HTMLElement | undefined { return this.titlebar?.domNode; }
 
 	constructor(
@@ -98,7 +104,11 @@ export class ArtifactTableEditor extends EditorPane {
 		const source = [...this.tables.drafts.get().values()].find(draft => extUri.isEqual(this.tables.resource(draft), input.resource));
 		if (!source) throw new Error(localize({ bundle: 'ash.artifacts', key: 'tableMissing' }, 'The table file could not be opened.'));
 		this.source = source;
-		const widget = this.widget.value = new ArtifactTableEditorWidget(this.body.ownerDocument, this.getDocumentTitle(source), source);
+		const create = widgets.get(source.kind);
+		this.body.classList.toggle('ash-fade-vertical', !create);
+		const document = this.body.ownerDocument;
+		const title = this.getDocumentTitle(source);
+		const widget = this.widget.value = create?.(this.instantiation, document, title, source) ?? new ArtifactTableEditorWidget(document, title, source);
 		this.body.append(widget.domNode);
 		widget.layout(this.body.clientWidth - 48);
 		this.titleObserver.value = autorun(reader => {
@@ -130,10 +140,7 @@ export class ArtifactTableEditor extends EditorPane {
 		const root = element.closest('.ash-table-editor-pane, .ash-artifact-editor-header');
 		return root ? panes.get(root) : undefined;
 	}
-	public getAccessibilityHelp(): string {
-		return localize({ bundle: 'ash.artifacts', key: 'tableHelp' }, 'In an editable table, use Tab and Shift+Tab to move between cells. At the first and last cells, Tab leaves the table. Use Up, Down and Enter to move between rows. Left and Right move the text cursor. Paste tab-separated rows to fill a cell range; the table expands as needed. Add row and Add column extend the table. Delete row and Delete column remove the active cell’s row or column; the last row and column are preserved. Open the Artifact menu beside the title, then choose Export and Export CSV. Changes save automatically and you can reopen the table from Artifacts.') + '\n\n';
-	}
-
+	public getAccessibilityHelp(): string { return this.widget.value?.getAccessibilityHelp() ?? ''; }
 	public getAccessibleContent(): string { return this.widget.value?.getAccessibleContent() ?? ''; }
 
 	private getDocumentTitle(source: ArtifactTableModel): string {

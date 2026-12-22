@@ -32,7 +32,7 @@ import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { AGENT_WINDOW_MODE_STORAGE_KEY, agentWindowStateKey, pointerNavigation, IAgentWindowService, type IConversationWorkingSet, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions, type IAgentWindowSidebarFile, type IAgentWindowSidebarFileOpenOptions, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
-import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext, SessionsSidePaneAvailable } from '../../../common/contextkeys.js';
 import { registerSidePaneToggleAction } from './agentWindowActions.js';
 import { ISessionEditorWorkingSetService, isConversationWorkingSet } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { refreshDockedEditors, registerHideEditorToolAction, showDocumentEditor } from '../../../browser/parts/editorPartActions.js';
@@ -403,11 +403,11 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		this._register(registerFilesEditorActions(editorParts, layout, contextKeys, configuration, this.documentContent, runOperation, runCode, showEditor, () => this.openChatFiles()));
 		this._register(registerSidePaneToggleAction(() => {
 			const entry = this.activeEntry.get();
-			if (!this.isDocumentContent && !this.chatConversation.get()) return;
+			if (!contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
 			return this.runOperation(async () => {
-				if (this.activeEntry.get() !== entry || (!this.isDocumentContent && !this.chatConversation.get())) return;
+				if (this.activeEntry.get() !== entry || !contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
 				const visible = await layout.toggleSidePane();
-				if (visible && !(editor as EditorParts).area.hasContent) {
+				if (visible && entry?.content !== 'editor' && !editorParts.area.hasContent) {
 					this.showEmptyEditorGroup();
 					editor.focus();
 				}

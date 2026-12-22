@@ -1,0 +1,942 @@
+import './sheetEditorWidget.css';
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
+import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
+import { Separator, SubmenuAction } from '../../../../base/common/actions.js';
+import type { Icon } from '../../../../base/common/icon.js';
+import { matchesResolvedChord } from '../../../../base/common/keybindings.js';
+import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { autorun, observableValue } from '../../../../base/common/observable.js';
+import { localize } from '../../../../nls.js';
+import type { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IFileService } from '../../../../platform/files/common/files.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { ArtifactToolbar, ArtifactToolbarMenu, type ArtifactToolbarAction } from '../../artifact/browser/widget/artifactToolbar.js';
+import { cellFormatLabels } from '../../table/browser/cellFormats.js';
+import type { TableWidget } from '../../table/browser/artifactTableEditorWidget.js';
+import { setArtifactTableCells, type ArtifactTableModel } from '../../table/common/artifactTableModel.js';
+import type { ConditionalFormat } from '../../table/common/conditionalFormats.js';
+import { sameNumberFormat, type CellNumberFormat } from '../../table/common/numberFormats.js';
+import { decimalFormat } from '../common/sheetNumbers.js';
+import type { ChartType, SheetChart } from '../../table/common/sheetCharts.js';
+import { dropdownAt, type SheetDropdown } from '../../table/common/sheetDropdowns.js';
+import { createDropdown, editDropdown } from '../common/dropdownValues.js';
+import { dropdownErrors, dropdownLabel, dropdownPresets } from './dropdownOptions.js';
+import { editDropdownOptions } from './sheetDropdownDialog.js';
+import { dropdownCommands, showDropdown, type DropdownActions } from './sheetDropdownMenu.js';
+import { chartRange } from '../common/chartData.js';
+import { editChart } from './sheetChartDialog.js';
+import { sheetChartMenu } from './sheetChartMenu.js';
+import { editSheetNumber, type NumberDialog } from './sheetNumberDialog.js';
+import { getNumberMenuItem, sheetNumberMenu } from './sheetNumberMenu.js';
+import type { MergeMode, SheetRange } from '../../table/common/sheetRanges.js';
+import { CellFormat, cellName, maxTableCells, parseAddress, type CellAddress, type CellColors, type Worksheet } from '../../table/common/worksheet.js';
+import { innerBorders, withBorders, type BorderMode } from '../common/sheetBorders.js';
+import { translateFormula } from '../common/sheetFormula.js';
+import { maxImportSize, parseSheetText } from '../common/sheetImport.js';
+import { sheetBorderMenu, type BorderTool } from './sheetBorderMenu.js';
+import { pickSheetColor, SheetColorMenu } from './sheetColorMenu.js';
+import { SheetGrid } from './sheetGrid.js';
+import { editSheetRule } from './sheetRuleDialog.js';
+import { sheetRuleMenu } from './sheetRuleMenu.js';
+import { getSheetMenuItem, sheetTextActions, sheetTextMenus, type SheetTextAction } from './sheetTextMenu.js';
+
+const origin = { row: 0, column: 0 };
+
+export class SheetEditorWidget extends Disposable implements TableWidget {
+	readonly domNode: HTMLElement;
+	readonly activeCell = observableValue<CellAddress>(this, origin);
+	private get active(): CellAddress { return this.activeCell.get(); }
+	private end: CellAddress = origin;
+	private editing = false;
+	private typing = false;
+	private current: Worksheet | undefined;
+	private readonly grid: SheetGrid;
+	private readonly address: HTMLInputElement;
+	private readonly formula: HTMLInputElement;
+	private readonly tabs: TabList<number>;
+	private readonly actions: WorkbenchToolBar;
+	private textActions: readonly SheetTextAction[] = [];
+	private readonly toolbar: ArtifactToolbar;
+	private readonly start: HTMLElement;
+	private readonly undo: string[] = [];
+	private readonly redo: string[] = [];
+	private localEdit = false;
+	private readonly borderTool: BorderTool = { stroke: { line: 'thin' } };
+	private toolbarRules?: readonly ConditionalFormat[];
+	private toolbarState = '';
+	private tabState = '';
+
+	constructor(
+		document: Document, title: string, readonly source: ArtifactTableModel,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IFileDialogService private readonly filesDialog: IFileDialogService,
+		@IFileService private readonly files: IFileService,
+		@IDialogService private readonly dialogs: IDialogService,
+		@INotificationService private readonly notifications: INotificationService,
+		@IContextMenuService private readonly menus: IContextMenuService,
+		@IConfigurationService private readonly config: IConfigurationService,
+		@IAgentWindowService private readonly entries: IAgentWindowService,
+		@IChatSessionNavigationService private readonly chats: IChatSessionNavigationService,
+	) {
+		super();
+		this.domNode = h(document, 'section', { className: 'ash-artifact-table-editor sheet', attributes: { 'data-artifact-mode': 'sheet' } });
+		this._register(toDisposable(() => this.domNode.remove()));
+		const button = (host: HTMLElement, label: string, icon: Icon, run: () => void, iconOnly = true, caption = label) =>
+			this._register(new Button(host, { ...defaultButtonStyles, label: caption, ariaLabel: label, icon, title: label, iconOnly, size: 'small', onClick: run }));
+		const bar = h(document, 'div', { className: 'ash-sheet-bar' });
+		const options = button(bar, localize({ bundle: 'ash.artifacts', key: 'sheetOptions' }, 'Sheet options'), Lxicon.layers, () => this.showMenu(options.element));
+		options.element.setAttribute('aria-haspopup', 'menu');
+		this.address = h(document, 'input', { className: 'ash-sheet-address', attributes: { 'aria-label': localize({ bundle: 'ash.artifacts', key: 'address' }, 'Go to cell'), spellcheck: 'false' } });
+		this.formula = h(document, 'input', {
+			className: 'ash-sheet-formula', attributes: {
+				'aria-label': localize({ bundle: 'ash.artifacts', key: 'formulaBar' }, 'Formula bar'),
+				placeholder: localize({ bundle: 'ash.artifacts', key: 'formulaPlaceholder' }, 'Type a value or start a formula with ='), spellcheck: 'false',
+			}
+		});
+		bar.append(this.address, h(document, 'span', { className: 'ash-sheet-fx', attributes: { 'aria-hidden': 'true' } }, 'ƒx'), this.formula);
+		this.grid = this._register(new SheetGrid(document, source, (column, width) => this.change(() => source.setColumnWidth(column, width)),
+			(chart, action) => {
+				if (action === 'edit') void this.openChart(chart.type, chart);
+				else this.saveChart(chart, action === 'remove' ? undefined : action);
+			}));
+		this.setTitle(title);
+		const footer = h(document, 'div', { className: 'ash-sheet-footer' });
+		button(footer, localize({ bundle: 'ash.artifacts', key: 'addSheet' }, 'Add sheet'), Lxicon.add, () => {
+			this.change(() => source.addSheet());
+			this.focus();
+		});
+		this.tabs = this._register(new TabList<number>(footer, {
+			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'worksheets' }, 'Worksheets'), presentation: 'flush',
+			onActivate: index => {
+				this.localEdit = true;
+				try { source.selectSheet(index); } finally { this.localEdit = false; }
+			},
+		}));
+		this._register(addDisposableListener(this.tabs.element, 'dblclick', event => {
+			if ((event.target as HTMLElement).closest('[role="tab"][aria-selected="true"]')) void this.renameSheet();
+		}));
+		button(footer, localize({ bundle: 'ash.artifacts', key: 'addRow' }, 'Add row'), Lxicon.addSmall, () => {
+			const row = source.rows.length;
+			if (!this.fits(row, this.active.column)) return;
+			this.change(() => source.addRow());
+			this.select({ row, column: this.active.column });
+		}, false, localize({ bundle: 'ash.artifacts', key: 'row' }, 'Row'));
+		button(footer, localize({ bundle: 'ash.artifacts', key: 'addColumn' }, 'Add column'), Lxicon.addSmall, () => {
+			const column = source.columnCount;
+			if (!this.fits(this.active.row, column)) return;
+			this.change(() => source.addColumn());
+			this.select({ row: this.active.row, column });
+		}, false, localize({ bundle: 'ash.artifacts', key: 'column' }, 'Column'));
+
+		const tools = h(document, 'div', { className: 'ash-sheet-tools' });
+		this.start = h(document, 'div', { className: 'ash-sheet-start' });
+		button(this.start, localize({ bundle: 'ash.artifacts', key: 'importCsv' }, 'Import CSV'), Lxicon.upload, () => void this.importCsv(), false);
+		const menuItem: typeof getSheetMenuItem = (action, options) => getNumberMenuItem(action, options) ?? getSheetMenuItem(action, options);
+		this.toolbar = this._register(instantiation.createInstance(ArtifactToolbar, document, {
+			menuClassName: 'ash-sheet-menu',
+			menuIconPlacement: 'leading-with-trailing-check',
+			getMenuActionViewItem: menuItem,
+		}));
+		this.actions = this.toolbar.createActionGroup(localize({ bundle: 'ash.artifacts', key: 'sheetActions' }, 'Sheet actions'), {
+			enabled: true, observedElement: this.grid.element,
+			getAvailableWidth: () => this.grid.element.clientWidth - 64,
+		});
+		tools.append(this.start, this.toolbar.domNode);
+		this.domNode.append(bar, this.grid.element, tools, footer);
+		this.listen();
+		this._register(config.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) this.updateToolbar(); }));
+		this._register(autorun(reader => {
+			source.version.read(reader);
+			const reset = this.current !== source.sheet;
+			if (!this.localEdit) {
+				this.undo.length = this.redo.length = 0;
+				this.editing = this.typing = false;
+			}
+			if (reset) {
+				this.current = source.sheet;
+				this.activeCell.set(origin);
+				this.end = origin;
+				this.editing = this.typing = false;
+			}
+			const anchor = source.merges.anchor(this.active);
+			if (anchor.row !== this.active.row || anchor.column !== this.active.column) this.activeCell.set(anchor);
+			this.grid.refresh(reset);
+			const state = JSON.stringify([source.activeSheet, ...source.sheets.map(sheet => sheet.name)]);
+			if (state !== this.tabState) {
+				this.tabState = state;
+				this.tabs.setTabs(source.sheets.map((sheet, index) => ({
+					id: String(index), label: sheet.name, value: index, tabId: 'sheet-' + source.id + '-' + index,
+				})), String(source.activeSheet));
+			}
+			this.start.hidden = !this.empty || !!source.sheet.dropdowns?.length;
+			this.update();
+		}));
+	}
+
+	get range(): SheetRange {
+		return this.source.merges.expand({
+			top: Math.min(this.active.row, this.end.row), bottom: Math.max(this.active.row, this.end.row),
+			left: Math.min(this.active.column, this.end.column), right: Math.max(this.active.column, this.end.column),
+		});
+	}
+	private get multiple(): boolean { return this.active.row !== this.end.row || this.active.column !== this.end.column; }
+	private get empty(): boolean { return this.source.rows.length === 1 && this.source.columnCount === 1 && !this.source.rows[0][0]; }
+	private get raw(): string { return this.source.rows[this.active.row]?.[this.active.column] ?? ''; }
+	private get selectionName(): string {
+		const { top, bottom, left, right } = this.range;
+		return top !== bottom || left !== right ? cellName({ row: top, column: left }) + ':' + cellName({ row: bottom, column: right }) : cellName(this.active);
+	}
+
+	private update(reveal?: CellAddress): void {
+		this.grid.update(this.active, this.range, this.editing, reveal);
+		if (this.address.ownerDocument.activeElement !== this.address) this.address.value = this.selectionName;
+		if (this.formula.value !== this.raw) this.formula.value = this.raw;
+		this.updateToolbar();
+	}
+
+	private select(next: CellAddress, extend = false): void {
+		if (next.row < 0 || next.column < 0) return;
+		next = this.source.merges.anchor(next);
+		const anchor = extend ? this.active : next;
+		if (!this.fits(Math.max(anchor.row, next.row), Math.max(anchor.column, next.column))) return;
+		this.typing = this.editing = false;
+		if (!extend) this.activeCell.set(next);
+		this.end = next;
+		this.update(next);
+		const input = this.grid.activeInput;
+		if (input && !extend) {
+			input.focus({ preventScroll: true });
+			input.select();
+		}
+	}
+
+	private fits(row: number, column: number): boolean {
+		if (Math.max(row + 1, this.source.rows.length) * Math.max(column + 1, this.source.columnCount) <= maxTableCells) return true;
+		status(localize({ bundle: 'ash.artifacts', key: 'sheetLimit' }, 'This range exceeds the worksheet size limit.'));
+		return false;
+	}
+
+	private change(run: () => void, typing = false): void {
+		if (!typing || !this.typing) {
+			this.undo.push(JSON.stringify(this.source.content));
+			// Bound retained snapshots for larger imported sheets.
+			let retained = 0;
+			for (let i = this.undo.length - 1; i >= 0; i--) {
+				retained += this.undo[i].length;
+				if (i < this.undo.length - 40 || retained > 8_000_000 && i < this.undo.length - 1) {
+					this.undo.splice(0, i + 1);
+					break;
+				}
+			}
+		}
+		this.typing = typing;
+		this.redo.length = 0;
+		this.localEdit = true;
+		try { run(); } finally { this.localEdit = false; }
+		if (!typing && !this.editing && this.grid.activeInput === this.domNode.ownerDocument.activeElement) this.grid.activeInput?.select();
+	}
+
+	private restore(from: string[], to: string[]): void {
+		const previous = from.pop();
+		if (!previous) return;
+		to.push(JSON.stringify(this.source.content));
+		const active = this.active;
+		this.localEdit = true;
+		try { this.source.restore(JSON.parse(previous)); } finally { this.localEdit = false; }
+		this.select(active);
+	}
+
+	private listen(): void {
+		const grid = this.grid.element;
+		const addressOf = (target: EventTarget | null) => {
+			const element = target as HTMLElement;
+			return element.dataset.row === undefined ? undefined : { row: Number(element.dataset.row), column: Number(element.dataset.column) };
+		};
+		this._register(addDisposableListener(this.address, 'focus', () => this.address.select()));
+		this._register(addDisposableListener(this.address, 'blur', () => this.address.value = this.selectionName));
+		this._register(addDisposableListener(this.address, 'keydown', event => {
+			if (event.isComposing) return;
+			if (event.key === 'Escape') this.focus();
+			if (event.key !== 'Enter') return;
+			event.preventDefault();
+			const next = parseAddress(this.address.value);
+			if (next) this.select(next);
+			else {
+				this.address.select();
+				status(localize({ bundle: 'ash.artifacts', key: 'invalidAddress' }, 'Enter a cell address such as A1.'));
+			}
+		}));
+		this._register(addDisposableListener(grid, 'focusin', event => {
+			const address = addressOf(event.target);
+			if (!address) return;
+			if (address.row !== this.active.row || address.column !== this.active.column) this.select(address);
+			else if (!this.editing) this.grid.activeInput?.select();
+		}));
+		let drag: 'select' | 'fill' | undefined;
+		this._register(addDisposableListener(grid, 'pointerdown', event => {
+			if (event.button !== 0) return;
+			if (event.target === this.grid.handle) {
+				event.preventDefault();
+				drag = 'fill';
+				return;
+			}
+			const address = addressOf(event.target);
+			if (!address || this.editing && this.grid.activeInput === event.target) return;
+			event.preventDefault();
+			this.select(address, event.shiftKey);
+			drag = 'select';
+		}));
+		this._register(addDisposableListener(grid, 'pointerover', event => {
+			if (!drag || event.buttons !== 1) return;
+			const address = addressOf(event.target);
+			if (address) this.select(address, true);
+		}));
+		this._register(addDisposableListener(grid.ownerDocument, 'pointerup', () => {
+			if (drag === 'fill' && this.multiple) this.fill('anchor');
+			drag = undefined;
+		}));
+		this._register(addDisposableListener(grid.ownerDocument, 'pointercancel', () => drag = undefined));
+		this._register(addDisposableListener(grid, 'click', event => {
+			if (this.multiple || this.editing || event.shiftKey || event.target !== this.grid.activeInput) return;
+			if (dropdownAt(this.source.sheet.dropdowns, this.active)) this.openDropdown();
+		}));
+		this._register(addDisposableListener(grid, 'dblclick', event => {
+			if (event.target === this.grid.activeInput) this.beginEdit();
+		}));
+		this._register(addDisposableListener(grid, 'focusout', () => {
+			if (this.editing) {
+				this.editing = this.typing = false;
+				this.update();
+			}
+		}));
+		for (const element of [grid, this.formula]) {
+			this._register(addDisposableListener(element, 'input', event => {
+				if (event.target !== this.formula && event.target !== this.grid.activeInput) return;
+				const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
+				this.end = this.active;
+				this.editing = event.target !== this.formula;
+				this.change(() => this.source.setCell(this.active.row, this.active.column, value), true);
+			}));
+			this._register(addDisposableListener(element, 'keydown', event => this.keyDown(event)));
+		}
+		this._register(addDisposableListener(this.formula, 'blur', () => this.typing = false));
+		this._register(addDisposableListener(grid, 'paste', event => {
+			if (this.editing || event.target !== this.grid.activeInput) return;
+			const text = event.clipboardData?.getData('text/plain');
+			if (!text) return;
+			event.preventDefault();
+			const values = /[\t\n\r]/u.test(text) ? parseSheetText(text, '\t') : [[text]];
+			if (!values || text.length > maxImportSize) {
+				status(localize({ bundle: 'ash.artifacts', key: 'invalidPaste' }, 'The pasted range is invalid or too large.'));
+				return;
+			}
+			const { top, left } = this.range;
+			const end = { row: top + values.length - 1, column: left + values[0].length - 1 };
+			if (!this.fits(end.row, end.column)) return;
+			if ((end.row > top || end.column > left) && !this.canFill({ top, left, bottom: end.row, right: end.column })) return;
+			this.select({ row: top, column: left });
+			this.end = end;
+			this.change(() => this.source.setCells(top, left, values));
+		}));
+		for (const type of ['copy', 'cut'] as const) {
+			this._register(addDisposableListener(grid, type, event => {
+				if (this.editing || event.target !== this.grid.activeInput || !event.clipboardData) return;
+				event.preventDefault();
+				event.clipboardData.setData('text/plain', this.selectionText());
+				if (type === 'cut') this.clear();
+			}));
+		}
+	}
+
+	private beginEdit(): void {
+		this.end = this.active;
+		this.editing = true;
+		this.update();
+		const input = this.grid.activeInput;
+		input?.setSelectionRange(input.value.length, input.value.length);
+	}
+
+	private keyDown(event: KeyboardEvent): void {
+		if (event.isComposing) return;
+		if (event.target === this.grid.activeInput && !this.editing && !event.ctrlKey && !event.metaKey
+			&& (event.altKey ? event.key === 'ArrowDown' : event.key === ' ' || event.key === 'Enter' && !event.shiftKey)
+			&& dropdownAt(this.source.sheet.dropdowns, this.active)) {
+			event.preventDefault();
+			event.stopPropagation();
+			this.openDropdown();
+			return;
+		}
+		if (event.altKey) return;
+		const key = event.key;
+		if (event.target !== this.formula && event.target !== this.grid.activeInput
+			&& !((event.metaKey || event.ctrlKey) && /^[zy]$/iu.test(key) && (event.target as Element).closest('.ash-sheet-chart'))) return;
+		if (event.metaKey || event.ctrlKey) {
+			const textAction = this.textActions.find(action => matchesResolvedChord(action.keybinding.chords[0], event));
+			if (textAction) {
+				event.preventDefault();
+				event.stopPropagation();
+				if (!event.repeat) textAction.run();
+				return;
+			}
+			switch (key.toLowerCase()) {
+				case 'z': event.shiftKey ? this.restore(this.redo, this.undo) : this.restore(this.undo, this.redo); break;
+				case 'y': this.restore(this.redo, this.undo); break;
+				case 'd': case 'r':
+					if (!this.multiple || this.editing || event.target === this.formula) return;
+					this.fill(key.toLowerCase() === 'd' ? 'down' : 'right');
+					break;
+				case 'b': this.format(CellFormat.Bold); break;
+				case 'i': this.format(CellFormat.Italic); break;
+				default: return;
+			}
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		if (key === 'Escape') {
+			event.preventDefault();
+			if (this.typing) this.restore(this.undo, this.redo);
+			else this.focus();
+			return;
+		}
+		if (event.target === this.formula && key !== 'Enter') return;
+		if (this.editing && key !== 'Enter' && key !== 'Tab') return;
+		const extend = event.shiftKey && key.startsWith('Arrow');
+		let { row, column } = extend ? this.end : this.active;
+		const merge = this.source.merges.at(row, column);
+		switch (key) {
+			case 'ArrowRight': column = (merge?.right ?? column) + 1; break;
+			case 'ArrowLeft': column--; break;
+			case 'ArrowUp': row--; break;
+			case 'ArrowDown': row = (merge?.bottom ?? row) + 1; break;
+			case 'Enter': row = event.shiftKey ? Math.max(0, row - 1) : (merge?.bottom ?? row) + 1; break;
+			case 'Tab':
+				if (event.shiftKey && column === 0) { event.preventDefault(); this.formula.focus(); return; }
+				if ((merge?.right ?? column) === this.grid.columnCount - 1 && !event.shiftKey) return;
+				column = event.shiftKey ? column - 1 : (merge?.right ?? column) + 1;
+				break;
+			case 'F2': event.preventDefault(); this.beginEdit(); return;
+			case 'Delete': case 'Backspace': event.preventDefault(); this.clear(); return;
+			default: return;
+		}
+		event.preventDefault();
+		this.select({ row, column }, extend);
+	}
+
+	private selectionText(): string {
+		if (!this.multiple && !/[\t\n\r]/u.test(this.raw)) return this.raw;
+		const { top, left, bottom, right } = this.range;
+		const rows: string[] = [];
+		for (let row = top; row <= bottom; row++) {
+			const values: string[] = [];
+			for (let column = left; column <= right; column++) {
+				const value = this.covered(row, column) ? '' : this.source.rows[row]?.[column] ?? '';
+				values.push(/[\t\n"]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value);
+			}
+			rows.push(values.join('\t'));
+		}
+		return rows.join('\n');
+	}
+
+	private clear(): void {
+		if (!this.multiple) {
+			if (this.raw) this.change(() => this.source.setCell(this.active.row, this.active.column, ''));
+			return;
+		}
+		const { top, left, bottom, right } = this.range;
+		const width = Math.min(right + 1, this.source.columnCount) - left;
+		const height = Math.min(bottom + 1, this.source.rows.length) - top;
+		if (width > 0 && height > 0) this.change(() => this.source.setCells(top, left, Array.from({ length: height }, (_, r) =>
+			Array.from({ length: width }, (_, c) => this.covered(top + r, left + c) ? this.source.rows[top + r][left + c] : ''))));
+	}
+
+	private covered(row: number, column: number): boolean {
+		const merge = this.source.merges.at(row, column);
+		return !!merge && (row !== merge.top || column !== merge.left);
+	}
+
+	private canFill(range: SheetRange): boolean {
+		if (!this.source.merges.intersects(range)) return true;
+		this.notifications.warn(localize({ bundle: 'ash.artifacts', key: 'mergedRange' }, 'Unmerge cells before pasting or filling a range.'));
+		return false;
+	}
+
+	private fill(direction: 'anchor' | 'down' | 'right'): void {
+		const { top, bottom, left, right } = this.range;
+		if (!this.fits(bottom, right) || !this.canFill(this.range)) return;
+		const rows: string[][] = [];
+		for (let row = top; row <= bottom; row++) {
+			const values: string[] = [];
+			for (let column = left; column <= right; column++) {
+				const r = direction === 'anchor' ? this.active.row : direction === 'down' ? top : row;
+				const c = direction === 'anchor' ? this.active.column : direction === 'right' ? left : column;
+				values.push(translateFormula(this.source.rows[r]?.[c] ?? '', row - r, column - c));
+			}
+			rows.push(values);
+		}
+		this.change(() => this.source.setCells(top, left, rows));
+		this.grid.activeInput?.focus({ preventScroll: true });
+	}
+
+	private formatSelection(update: (key: string) => boolean, commit: () => void, keepOpen = false): void {
+		const { top, bottom, left, right } = this.range;
+		if (!this.fits(bottom, right)) return;
+		let changed = false;
+		for (let row = top; row <= bottom; row++) {
+			for (let column = left; column <= right; column++) {
+				if (update(cellName({ row, column }))) changed = true;
+			}
+		}
+		if (changed) this.change(commit);
+		if (!keepOpen) this.grid.activeInput?.focus({ preventScroll: true });
+	}
+
+	private format(flag: number, mask?: CellFormat): void {
+		const sheet = this.source.sheet;
+		const formats = { ...sheet.formats };
+		const remove = !!(formats[cellName(this.active)] & flag);
+		const borders = mask === CellFormat.All && sheet.borderStyles ? { ...sheet.borderStyles } : undefined;
+		const colors = mask === CellFormat.All && sheet.colors ? { ...sheet.colors } : undefined;
+		const numbers = mask === CellFormat.All && sheet.numberFormats ? { ...sheet.numberFormats } : undefined;
+		this.formatSelection(key => {
+			const previous = formats[key] ?? 0;
+			const value = mask ? (previous & ~mask) | flag : remove ? previous & ~flag : previous | flag;
+			if (value === previous && !colors?.[key] && !numbers?.[key]) return false;
+			if (numbers) delete numbers[key];
+			if (colors) delete colors[key];
+			if (borders) delete borders[key];
+			if (value) formats[key] = value;
+			else delete formats[key];
+			return true;
+		}, () => this.source.setFormats(formats, colors, borders, numbers));
+	}
+
+	private setNumberFormat(spec?: CellNumberFormat, keepOpen = false): void {
+		const { sheet } = this.source;
+		const formats = { ...sheet.formats };
+		const numbers = { ...sheet.numberFormats };
+		const percent = spec?.kind === 'percent' ? CellFormat.Percent : 0;
+		this.formatSelection(key => {
+			const previous = formats[key] ?? 0;
+			const flags = (previous & ~CellFormat.Percent) | percent;
+			if (flags === previous && sameNumberFormat(numbers[key], spec)) return false;
+			if (flags) formats[key] = flags;
+			else delete formats[key];
+			if (spec) numbers[key] = spec;
+			else delete numbers[key];
+			return true;
+		}, () => this.source.setFormats(formats, sheet.colors, sheet.borderStyles, numbers), keepOpen);
+	}
+
+	private get currentDropdown(): SheetDropdown | undefined {
+		return dropdownAt(this.source.sheet.dropdowns, this.active, true);
+	}
+
+	private dropdownActions(): DropdownActions {
+		return {
+			edit: add => {
+				const list = this.currentDropdown;
+				if (list) return this.editDropdownList(list, add);
+			},
+			remove: () => {
+				const list = this.currentDropdown;
+				if (!list) return;
+				this.change(() => this.source.replaceSheet(editDropdown(this.source.sheet, list)));
+				this.grid.activeInput?.focus({ preventScroll: true });
+			},
+		};
+	}
+
+	private async editDropdownList(list: SheetDropdown, add: boolean): Promise<void> {
+		const version = this.source.version.get();
+		const result = await this.instantiation.invokeFunction(editDropdownOptions, this.domNode, this.source.sheet, this.range, list, add);
+		if (this.isDisposed) return;
+		if (result) {
+			if (this.source.version.get() !== version) {
+				this.notifications.warn(localize({ bundle: 'ash.artifacts', key: 'sheetDropdownChanged' }, 'The sheet changed. Reopen the dropdown to edit it.'));
+				return;
+			}
+			this.change(() => this.source.replaceSheet(editDropdown(this.source.sheet, list, result.list, result.renamed)));
+		}
+		this.grid.activeInput?.focus({ preventScroll: true });
+	}
+
+	private openDropdown(): void {
+		const { sheet } = this.source;
+		let list = this.currentDropdown;
+		if (!list) {
+			const next = createDropdown(sheet, this.range, dropdownPresets.map(preset => preset.options));
+			if (typeof next === 'string') {
+				this.notifications.warn(dropdownErrors[next]);
+				return;
+			}
+			this.change(() => this.source.replaceSheet(editDropdown(sheet, undefined, next)));
+			list = next;
+		}
+		if (list.header && list.range.top === this.active.row) {
+			void this.editDropdownList(list, false);
+			return;
+		}
+		const anchor = this.grid.activeInput;
+		if (!anchor) return;
+		const cell = this.active;
+		const current = list;
+		showDropdown(this.menus, anchor, cellName(cell), current, this.raw, {
+			...this.dropdownActions(),
+			choose: (value, option) => {
+				if (this.currentDropdown !== current || this.active !== cell) return;
+				if (option) {
+					const next = { ...current, options: [...current.options, option] };
+					this.change(() => this.source.replaceSheet(editDropdown(sheet, current, next, undefined, { cell, value })));
+				} else if (value !== this.raw) this.change(() => this.source.setCell(cell.row, cell.column, value));
+				if (!current.multiple || option) anchor.focus({ preventScroll: true });
+			},
+			preset: options => {
+				if (this.currentDropdown !== current) return;
+				this.change(() => this.source.replaceSheet(editDropdown(sheet, current, { ...current, options })));
+				this.openDropdown();
+			},
+		});
+	}
+
+	private async editNumber(type: NumberDialog): Promise<void> {
+		const { sheet } = this.source;
+		const version = this.source.version.get();
+		const key = cellName(this.active);
+		const current = sheet.numberFormats?.[key];
+		const result = await this.instantiation.invokeFunction(editSheetNumber, this.domNode, type, this.source,
+			this.grid.activeValue(), current?.kind === 'custom' ? current.pattern : undefined);
+		if (!result || this.isDisposed) return;
+		if (this.source.version.get() !== version || cellName(this.active) !== key) {
+			this.notifications.warn(localize({ bundle: 'ash.artifacts', key: 'sheetNumberChanged' }, 'The sheet changed. Reopen the format menu.'));
+			return;
+		}
+		if ('pattern' in result) this.setNumberFormat({ kind: 'custom', pattern: result.pattern });
+		else if ('date' in result) {
+			// Picking a date explicitly edits the active cell. Save the value and its style in one undo step.
+			const rows = sheet.rows.map(row => row.slice());
+			setArtifactTableCells(rows, this.active.row, this.active.column, [[result.date]]);
+			const formats = { ...sheet.formats };
+			formats[key] &= ~CellFormat.Percent;
+			if (!formats[key]) delete formats[key];
+			this.change(() => this.source.replaceSheet({ ...sheet, rows, formats, numberFormats: { ...sheet.numberFormats, [key]: { kind: 'date' } } }));
+		} else if (result.locale !== this.source.locale || result.timeZone !== this.source.timeZone) {
+			this.change(() => this.source.setNumberSettings(result));
+		}
+		this.grid.activeInput?.focus({ preventScroll: true });
+	}
+
+	private mixedNumbers(range: SheetRange, active: CellNumberFormat | undefined, percent: boolean): boolean {
+		const { numberFormats, formats } = this.source.sheet;
+		if (!this.multiple || !numberFormats && !Object.keys(formats).length) return false;
+		for (let row = range.top; row <= range.bottom; row++) {
+			for (let column = range.left; column <= range.right; column++) {
+				const key = cellName({ row, column });
+				if (!!(formats[key] & CellFormat.Percent) !== percent || !sameNumberFormat(numberFormats?.[key], active)) return true;
+			}
+		}
+		return false;
+	}
+
+	private async openChart(type?: ChartType, current?: SheetChart): Promise<void> {
+		const range = current?.range ?? chartRange(this.source.rows, this.range);
+		const data = this.grid.readChart(range, type);
+		const chart = current ?? this.grid.newChart(range, typeof data === 'string' ? type ?? 'bar' : data.type);
+		if (!current && typeof data !== 'string') {
+			this.saveChart(undefined, chart);
+			return;
+		}
+		const version = this.source.version.get();
+		const result = await this.instantiation.invokeFunction(editChart, this.domNode, chart, !current,
+			next => this.grid.readChart(next.range, next.type));
+		if (!result || this.isDisposed) return;
+		if (this.source.version.get() !== version) {
+			this.notifications.warn(localize({ bundle: 'ash.artifacts', key: 'chartChanged' }, 'The sheet changed. Reopen the chart to edit it.'));
+			return;
+		}
+		this.saveChart(current, result);
+	}
+
+	private saveChart(current?: SheetChart, next?: SheetChart): void {
+		const charts = [...this.source.sheet.charts ?? []];
+		const index = current ? charts.indexOf(current) : charts.length;
+		if (index < 0) return;
+		if (next) charts[index] = next;
+		else charts.splice(index, 1);
+		this.change(() => this.source.setCharts(charts));
+		if (next) this.grid.focusChart(next, !!current && (current.width !== next.width || current.height !== next.height));
+		else this.grid.activeInput?.focus({ preventScroll: true });
+	}
+
+	private saveRules(rules: readonly ConditionalFormat[]): void {
+		this.change(() => this.source.setConditionalFormats(rules));
+		this.grid.activeInput?.focus({ preventScroll: true });
+	}
+
+	private async editRule(kind: ConditionalFormat['kind'], index?: number): Promise<void> {
+		const version = this.source.version.get();
+		const rules = [...this.source.sheet.conditionalFormats ?? []];
+		const result = await this.instantiation.invokeFunction(editSheetRule, this.domNode, this.range, kind,
+			index === undefined ? undefined : rules[index], range => this.grid.hasNumbers(range));
+		if (!result || this.isDisposed) return;
+		if (this.source.version.get() !== version) {
+			this.notifications.warn(localize({ bundle: 'ash.artifacts', key: 'ruleChanged' }, 'The sheet changed. Reopen the rule to edit it.'));
+			return;
+		}
+		if (index === undefined) rules.unshift(result);
+		else rules[index] = result;
+		this.saveRules(rules);
+	}
+
+	private setBorders(mode: BorderMode): void {
+		const range = this.range;
+		if (!this.fits(range.bottom, range.right)) return;
+		const sheet = this.source.sheet;
+		const next = withBorders(sheet, this.source.merges, range, mode, this.borderTool.stroke);
+		if (next !== sheet) this.change(() => this.source.setFormats(next.formats, sheet.colors, next.borderStyles));
+		this.grid.activeInput?.focus({ preventScroll: true });
+	}
+
+	private async customizeBorderColor(): Promise<void> {
+		const color = await this.instantiation.invokeFunction(pickSheetColor, this.domNode, 'border', this.borderTool.stroke.color);
+		if (!color || this.isDisposed) return;
+		this.borderTool.stroke = { ...this.borderTool.stroke, color };
+		this.updateToolbar();
+	}
+
+	private setColor(channel: keyof CellColors, color?: string): void {
+		const sheet = this.source.sheet;
+		const colors = { ...sheet.colors };
+		this.formatSelection(key => {
+			if (colors[key]?.[channel] === color) return false;
+			const next = { ...colors[key] };
+			if (color) next[channel] = color;
+			else delete next[channel];
+			if (next.text || next.fill) colors[key] = next;
+			else delete colors[key];
+			return true;
+		}, () => this.source.setFormats(sheet.formats, colors));
+	}
+
+	private async customizeColor(channel: keyof CellColors): Promise<void> {
+		const sheet = this.source.sheet;
+		const selection = this.selectionName;
+		const color = await this.instantiation.invokeFunction(pickSheetColor, this.domNode, channel, sheet.colors?.[cellName(this.active)]?.[channel]);
+		if (color && !this.isDisposed && this.source.sheet === sheet && selection === this.selectionName) this.setColor(channel, color);
+	}
+
+	private merge(mode: MergeMode): void {
+		const range = this.range;
+		if (!this.fits(range.bottom, range.right)) return;
+		const start = { row: range.top, column: range.left };
+		this.activeCell.set(start);
+		this.end = mode === 'all' ? start : { row: range.bottom, column: range.right };
+		this.change(() => this.source.merge(range, mode));
+		this.end = this.source.merges.anchor(this.end);
+		this.update(start);
+		this.grid.activeInput?.focus({ preventScroll: true });
+	}
+
+	private updateToolbar(): void {
+		const key = cellName(this.active);
+		const flags = this.source.sheet.formats[key] ?? 0;
+		const colors = this.source.sheet.colors?.[key];
+		const canAsk = this.config.getValue<boolean>(ChatAIDisabledSettingId) !== true;
+		const range = this.range;
+		const across = range.left !== range.right, down = range.top !== range.bottom;
+		const merged = this.source.merges.intersects(range);
+		const inner = innerBorders(this.source.merges, range);
+		const dropdown = this.currentDropdown;
+		const spec = this.source.sheet.numberFormats?.[key];
+		const percent = !!(flags & CellFormat.Percent);
+		const mixed = this.mixedNumbers(range, spec, percent);
+		const sample = mixed || spec && !('decimals' in spec) ? '' : this.grid.numberSample();
+		const precision = mixed ? undefined : decimalFormat(spec, sample, percent);
+		const current = mixed ? undefined : spec ?? (percent ? precision ?? { kind: 'percent' as const, decimals: 0 } : undefined);
+		const { locale, timeZone } = this.source;
+		const state = JSON.stringify([flags, colors, canAsk, this.undo.length > 0, this.redo.length > 0, across, down, merged,
+			inner.horizontal, inner.vertical, this.source.sheet.gridlines, this.borderTool.stroke, current, precision, !!sample, mixed, locale, timeZone, !!dropdown]);
+		const rules = this.source.sheet.conditionalFormats;
+		if (state === this.toolbarState && this.toolbarRules === rules) return;
+		this.toolbarRules = rules;
+		this.toolbarState = state;
+		const action = (id: string, label: string, icon: Icon | undefined, run: () => unknown, enabled = true): ArtifactToolbarAction =>
+			({ id: 'sheet.' + id, label, tooltip: label, icon, enabled, run });
+		const format = (id: string, icon: Icon | undefined, flag: CellFormat): ArtifactToolbarAction =>
+			({ ...action(id, cellFormatLabels.get(flag)!, icon, () => this.format(flag)), checked: !!(flags & flag) });
+		const horizontal = flags & CellFormat.Alignment;
+		const vertical = (flags & CellFormat.VerticalAlignment) || CellFormat.Top;
+		const align = (id: string, icon: Icon, flag: CellFormat): ArtifactToolbarAction => {
+			const isVertical = !!(flag & CellFormat.VerticalAlignment);
+			const axis = isVertical ? CellFormat.VerticalAlignment : CellFormat.Alignment;
+			return { ...action(id, cellFormatLabels.get(flag)!, icon, () => this.format(flag, axis)), checked: (isVertical ? vertical : horizontal) === flag };
+		};
+		const alignment = new ArtifactToolbarMenu('sheet.align', localize({ bundle: 'ash.artifacts', key: 'align' }, 'Align'), [
+			align('left', Lxicon.alignLeft, CellFormat.Left),
+			align('center', Lxicon.alignCenter, CellFormat.Center),
+			align('right', Lxicon.alignRight, CellFormat.Right),
+			align('automatic', Lxicon.alignAutomatic, CellFormat.Automatic),
+			new Separator(),
+			align('top', Lxicon.alignTop, CellFormat.Top),
+			align('middle', Lxicon.alignMiddle, CellFormat.Middle),
+			align('bottom', Lxicon.alignBottom, CellFormat.Bottom),
+			new Separator(),
+			...sheetTextMenus(flags, (value, mask) => this.format(value, mask)),
+			new SubmenuAction('sheet.merge', localize({ bundle: 'ash.artifacts', key: 'merge' }, 'Merge'), [
+				action('mergeAll', localize({ bundle: 'ash.artifacts', key: 'mergeAll' }, 'All'), Lxicon.square, () => this.merge('all'), across || down),
+				action('mergeHorizontal', localize({ bundle: 'ash.artifacts', key: 'mergeHorizontal' }, 'Horizontally'), Lxicon.splitVertical, () => this.merge('horizontal'), across),
+				action('mergeVertical', localize({ bundle: 'ash.artifacts', key: 'mergeVertical' }, 'Vertically'), Lxicon.splitHorizontal, () => this.merge('vertical'), down),
+				action('unmerge', localize({ bundle: 'ash.artifacts', key: 'unmerge' }, 'Unmerge'), Lxicon.unmergeCells, () => this.merge('unmerge'), merged),
+			], Lxicon.mergeCells),
+		], horizontal === CellFormat.Center ? Lxicon.alignCenter : horizontal === CellFormat.Right ? Lxicon.alignRight : Lxicon.alignLeft);
+		this.textActions = sheetTextActions(flags, (value, mask) => this.format(value, mask));
+		const tools = this.toolbar.domNode;
+		tools.style.setProperty('--ash-sheet-current-text', colors?.text ?? '');
+		tools.style.setProperty('--ash-sheet-current-fill', colors?.fill ?? '');
+		tools.classList.toggle('has-fill', !!colors?.fill);
+		const colorMenu = (channel: keyof CellColors) => new SheetColorMenu(channel, colors?.[channel]?.toLowerCase(),
+			color => this.setColor(channel, color), () => this.customizeColor(channel));
+		const actions: ArtifactToolbarAction[] = [
+			action('undo', localize({ bundle: 'ash.artifacts', key: 'undoSheet' }, 'Undo'), Lxicon.redo, () => this.restore(this.undo, this.redo), !!this.undo.length),
+			action('redo', localize({ bundle: 'ash.artifacts', key: 'redoSheet' }, 'Redo'), Lxicon.redo, () => this.restore(this.redo, this.undo), !!this.redo.length),
+			new Separator(),
+			format('bold', Lxicon.bold, CellFormat.Bold),
+			format('italic', Lxicon.italic, CellFormat.Italic),
+			{
+				...this.textActions[0],
+				dropdown: {
+					label: localize({ bundle: 'ash.artifacts', key: 'sheetTextFormatting' }, 'Text formatting'),
+					actions: this.textActions, separateButtons: true,
+				},
+			},
+			new Separator(),
+			alignment,
+			new Separator(),
+			colorMenu('text'),
+			colorMenu('fill'),
+			sheetBorderMenu({
+				...inner, tool: this.borderTool, gridlines: this.source.sheet.gridlines !== false,
+				toggleGridlines: () => {
+					this.change(() => this.source.toggleGridlines());
+					this.grid.activeInput?.focus({ preventScroll: true });
+				},
+				customize: () => this.customizeBorderColor(),
+				apply: mode => this.setBorders(mode),
+			}),
+			sheetRuleMenu(rules ?? [], (kind, index) => this.editRule(kind, index), next => this.saveRules(next)),
+			sheetChartMenu(type => this.openChart(type), canAsk ? request => this.ask(request) : undefined),
+			sheetNumberMenu({
+				current, mixed, precision, hasNumbers: !!sample && !dropdown, locale, timeZone, sample: () => this.grid.numberSample(),
+				dropdown: dropdown ? dropdownCommands(this.dropdownActions()) : undefined,
+				apply: (spec, keepOpen) => this.setNumberFormat(spec, keepOpen), edit: type => this.editNumber(type),
+				ask: canAsk ? request => this.ask(request) : undefined,
+			}),
+			{ ...action('dropdown', dropdownLabel, Lxicon.dropdown, () => this.openDropdown()), checked: !!dropdown },
+		];
+		if (canAsk) {
+			const ask: ArtifactToolbarAction = {
+				...action('ask', localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), Lxicon.chatSession, () => this.ask()),
+				iconOnly: false, presentation: 'secondary',
+			};
+			this.actions.setActions(actions, [], [ask]);
+		} else this.actions.setActions(actions);
+	}
+
+	private async ask(request = ''): Promise<void> {
+		const selection = this.source.sheet.name + '!' + this.selectionName;
+		const text = this.selectionText();
+		await this.entries.setConversationVisible(true);
+		if (!this.isDisposed) await this.chats.appendToActiveDraft(selection + '\n' + (text ? text + '\n' : '') + request);
+	}
+
+	private showMenu(anchor: HTMLElement): void {
+		const { source } = this;
+		const row = this.active.row;
+		const column = this.active.column;
+		this.menus.showContextMenu({
+			getAnchor: () => anchor, dropdownTrigger: anchor, iconPlacement: 'trailing',
+			getActions: () => [
+				{ tooltip: '', id: 'sheet.import', label: localize({ bundle: 'ash.artifacts', key: 'importCsv' }, 'Import CSV'), enabled: true, run: () => this.importCsv() },
+				new Separator(),
+				{
+					tooltip: '', id: 'sheet.deleteRow', label: localize({ bundle: 'ash.artifacts', key: 'deleteRow' }, 'Delete row'), enabled: source.rows.length > 1 && row < source.rows.length, run: () => {
+						this.change(() => source.deleteRow(row)); this.focus();
+					}
+				},
+				{
+					tooltip: '', id: 'sheet.deleteColumn', label: localize({ bundle: 'ash.artifacts', key: 'deleteColumn' }, 'Delete column'), enabled: source.columnCount > 1 && column < source.columnCount, run: () => {
+						this.change(() => source.deleteColumn(column)); this.focus();
+					}
+				},
+				new Separator(),
+				{ tooltip: '', id: 'sheet.rename', label: localize({ bundle: 'ash.artifacts', key: 'renameSheet' }, 'Rename sheet'), enabled: true, run: () => this.renameSheet() },
+				{ tooltip: '', id: 'sheet.delete', label: localize({ bundle: 'ash.artifacts', key: 'deleteSheet' }, 'Delete sheet'), enabled: source.sheets.length > 1, run: () => this.deleteSheet() },
+			],
+		});
+	}
+
+	private async renameSheet(): Promise<void> {
+		const sheet = this.source.sheet;
+		const result = await this.dialogs.input({
+			message: localize({ bundle: 'ash.artifacts', key: 'renameSheet' }, 'Rename sheet'), inputs: [{ value: sheet.name }],
+		});
+		if (!result.confirmed || this.isDisposed || this.source.sheet !== sheet) return;
+		const name = result.values?.[0]?.trim() ?? '';
+		if (name === sheet.name) return;
+		this.change(() => {
+			if (!this.source.renameSheet(name)) this.notifications.warn(localize({ bundle: 'ash.artifacts', key: 'invalidSheetName' }, 'Enter a unique sheet name of up to 100 characters.'));
+		});
+	}
+
+	private async deleteSheet(): Promise<void> {
+		const sheet = this.source.sheet;
+		const result = await this.dialogs.confirm({
+			message: localize({ bundle: 'ash.artifacts', key: 'confirmDeleteSheet' }, 'Delete “{0}” and all its cells?', sheet.name),
+			primaryButton: localize({ bundle: 'ash.artifacts', key: 'deleteSheet' }, 'Delete sheet'), destructive: true,
+		});
+		if (result.confirmed && !this.isDisposed && this.source.sheet === sheet) {
+			this.change(() => this.source.deleteSheet());
+			this.focus();
+		}
+	}
+
+	private async importCsv(): Promise<void> {
+		try {
+			const sheet = this.source.sheet;
+			const resource = (await this.filesDialog.showOpenDialog({
+				title: localize({ bundle: 'ash.artifacts', key: 'importCsv' }, 'Import CSV'),
+				canSelectFiles: true, canSelectFolders: false, canSelectMany: false, filters: [{ name: 'CSV', extensions: ['csv'] }],
+			}))?.[0];
+			if (!resource || this.isDisposed) return;
+			const rows = (await this.files.stat(resource)).sizeBytes > maxImportSize ? undefined : parseSheetText((await this.files.readFile(resource)).content, ',');
+			if (this.isDisposed || this.source.sheet !== sheet) return;
+			if (!rows) throw new Error(localize({ bundle: 'ash.artifacts', key: 'invalidCsv' }, 'The CSV is invalid or too large. Choose a file up to 4 MB and 262,144 cells.'));
+			this.change(() => this.empty ? this.source.setCells(0, 0, rows) : this.source.addSheet(rows));
+			this.select(origin);
+		} catch (error) {
+			if (!this.isDisposed) this.notifications.error(error instanceof Error ? error : String(error));
+		}
+	}
+
+	layout(): void { this.grid.render(); }
+	setTitle(title: string): void {
+		this.domNode.setAttribute('aria-label', title);
+		this.grid.element.setAttribute('aria-label', title);
+	}
+	focus(): void { this.select(this.active); }
+	getAccessibilityHelp(): string {
+		return localize({ bundle: 'ash.artifacts', key: 'sheetHelp' }, 'Use the arrow keys, Enter and Tab to move between cells. Shift with an arrow extends the selection. Shift+Tab in the first column moves to the formula bar. Type to replace a cell or press F2 to edit it. Escape cancels typing. Formulas start with = and support arithmetic, A1 references, SUM, AVERAGE, MIN, MAX and COUNT. Paste tab-separated rows to fill a range. Drag the fill handle or use Ctrl or Command with D to fill down or R to fill right. Use the arrow beside Underline to toggle underline or strikethrough, or to clear formatting without changing cell contents. Text color and Fill color apply to the selection. Choose Automatic or No fill to reset each color. In Borders, choose a color and line style, then select the edges to draw. Show gridlines controls the current sheet without affecting borders. Conditional formatting highlights cells or draws color scales and data bars based on values. Use Show rules to edit, reorder or remove rules. The first matching rule wins. Choose Chart to plot a range. Use the arrow keys on the chart title to move it or on the resize handle to resize it. Press Enter to edit or Delete to remove the chart. Number format changes how selected values are displayed. Search by name, currency code or format pattern. Pick a date replaces the active cell value. Use Dropdown to add a list to the selection. Space or Alt+Down opens the options. In Edit options, Alt+Up or Alt+Down moves an option. Removing a dropdown keeps its values. Use Align to set horizontal and vertical alignment, font size and text wrapping. Its Merge submenu combines cells across a selection, by row, or by column. Unmerge restores the hidden values. Sheet options imports CSV, removes rows and columns, and renames or deletes the current sheet. Use Add sheet and the worksheet tabs to switch sheets. Export CSV in the artifact menu exports the current sheet. Changes save automatically.');
+	}
+	getAccessibleContent(): string { return this.source.sheet.name + '\n' + this.source.rows.map(row => row.join('\t')).join('\n'); }
+}

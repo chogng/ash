@@ -218,8 +218,7 @@ export class EditorParts extends WorkbenchEditorParts {
 				...toolOptions,
 				groupViewOptions: {
 					...desktopEditorGroupOptions,
-					hostLayoutActionsWithTabs: true,
-					menuIds: { tabsBarAddTab: Menus.AddArtifactToChat, editorActions: Menus.SessionsEditorTitle, headerLayout: Menus.EditorPartLayout },
+					menuIds: { tabsBarAddTab: Menus.AddArtifactToChat, editorActions: Menus.SessionsEditorTitle },
 				},
 				titleActions, supportsGroupSplitting: false, canDropEditor: input => this.artifactsPart.activeGroup.inputs.includes(input),
 			});

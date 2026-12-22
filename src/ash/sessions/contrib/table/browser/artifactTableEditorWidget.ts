@@ -1,20 +1,32 @@
 import './artifactTableEditorWidget.css';
+import { getColumnName, type CellAddress } from '../common/worksheet.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Table } from '../../../../base/browser/ui/table/tableWidget.js';
 import type { ITableColumn, ITableRenderer } from '../../../../base/browser/ui/table/table.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ArtifactTableModel } from '../common/artifactTableModel.js';
 
+export interface TableWidget extends IDisposable {
+	readonly domNode: HTMLElement;
+	readonly source: ArtifactTableModel;
+	readonly activeCell: IObservable<CellAddress>;
+	layout(width: number): void;
+	setTitle(title: string): void;
+	focus(): void;
+	getAccessibilityHelp(): string;
+	getAccessibleContent(): string;
+}
+
 interface TableCell { readonly row: number; readonly column: number; readonly value: string; }
 interface CellTemplate { readonly input: HTMLInputElement; cell: TableCell | undefined; readonly listeners: DisposableStore; }
 
 /** Artifact cell editing over the shared Table; the model owns all document content. */
-export class ArtifactTableEditorWidget extends Disposable {
+export class ArtifactTableEditorWidget extends Disposable implements TableWidget {
 	public readonly domNode: HTMLElement;
 	private readonly tableHost: HTMLElement;
 	private readonly table = this._register(new MutableDisposable<Table<number>>());
@@ -178,13 +190,8 @@ export class ArtifactTableEditorWidget extends Disposable {
 		this.table.value?.domNode.setAttribute('aria-label', title);
 	}
 	public focus(): void { this.focusCell(this.active.row, this.active.column); }
-	public getAccessibleContent(): string { return this.source.rows.map(row => row.join('\t')).join('\n'); }
-}
-
-export function getColumnName(column: number): string {
-	let name = '';
-	for (let index = column + 1; index > 0; index = Math.floor((index - 1) / 26)) {
-		name = String.fromCharCode(65 + (index - 1) % 26) + name;
+	public getAccessibilityHelp(): string {
+		return localize({ bundle: 'ash.artifacts', key: 'tableHelp' }, 'In an editable table, use Tab and Shift+Tab to move between cells. At the first and last cells, Tab leaves the table. Use Up, Down and Enter to move between rows. Left and Right move the text cursor. Paste tab-separated rows to fill a cell range; the table expands as needed. Add row and Add column extend the table. Delete row and Delete column remove the active cell’s row or column; the last row and column are preserved. Open the Artifact menu beside the title, then choose Export and Export CSV. Changes save automatically and you can reopen the table from Artifacts.') + '\n\n';
 	}
-	return name;
+	public getAccessibleContent(): string { return this.source.rows.map(row => row.join('\t')).join('\n'); }
 }

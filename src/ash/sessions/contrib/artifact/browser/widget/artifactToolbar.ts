@@ -5,11 +5,12 @@ import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../..
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { AnchorPosition } from '../../../../../base/browser/ui/contextview/contextview.js';
 import type { IContextMenuDelegate, IContextMenuProvider } from '../../../../../base/browser/contextmenu.js';
-import type { IAction } from '../../../../../base/common/actions.js';
+import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
+import type { Icon } from '../../../../../base/common/icon.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
-import { MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
+import { MenuWorkbenchToolBar, WorkbenchToolBar, type IWorkbenchToolBarOptions } from '../../../../../platform/actions/browser/toolbar.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { registerColor } from '../../../../../platform/theme/common/colorUtils.js';
@@ -22,7 +23,16 @@ export interface ArtifactToolbarAction extends IAction {
 	readonly menu?: readonly IAction[];
 	readonly iconOnly?: boolean;
 	readonly presentation?: ActionViewItemOptions['buttonPresentation'];
-	readonly dropdown?: { readonly label: string; readonly actions: readonly IAction[]; };
+	readonly dropdown?: { readonly label: string; readonly actions: readonly IAction[]; readonly separateButtons?: boolean; };
+}
+
+/** A dropdown on the toolbar remains a submenu when moved into More Actions. */
+export class ArtifactToolbarMenu extends SubmenuAction {
+	override readonly tooltip = this.label;
+
+	constructor(id: string, label: string, actions: readonly IAction[], icon: Icon, readonly indicator: 'visible' | 'automatic' = 'visible') {
+		super(id, label, actions, icon);
+	}
 }
 
 class ArtifactActionGroup extends WorkbenchToolBar {
@@ -82,18 +92,24 @@ export class ArtifactToolbar extends Disposable {
 	}
 
 	/** The toolbar owns the group; the contributor supplies its accessible name and actions. */
-	public createActionGroup(ariaLabel: string): WorkbenchToolBar {
+	public createActionGroup(ariaLabel: string, responsiveBehavior?: IWorkbenchToolBarOptions['responsiveBehavior']): WorkbenchToolBar {
 		const container = h(this.domNode.ownerDocument, 'div', { className: 'ash-artifact-toolbar-group' });
 		this.domNode.append(container);
 		return this._register(new ArtifactActionGroup(container, this.menuProvider, {
-			ariaLabel,
+			ariaLabel, responsiveBehavior,
 			highlightToggledItems: true,
 			actionViewItemProvider: (action, options) => {
+				if (action instanceof Separator) return undefined;
+				if (action instanceof ArtifactToolbarMenu) {
+					return new DropdownMenuActionViewItem(action, action.actions, this.menuProvider, { ...options, iconOnly: true, indicator: action.indicator, compactIndicator: true });
+				}
 				const { dropdown, menu, iconOnly = true, presentation } = action as ArtifactToolbarAction;
 				if (menu) return new DropdownMenuActionViewItem(action, menu, this.menuProvider, { ...options, iconOnly });
 				if (!dropdown) return new ButtonActionViewItem(action, { ...options, iconOnly, buttonPresentation: presentation ?? options.buttonPresentation });
 				const trigger: IAction = { id: `${action.id}.menu`, label: dropdown.label, tooltip: dropdown.label, enabled: action.enabled, run: () => undefined };
-				return new DropdownWithPrimaryActionViewItem(action, trigger, () => dropdown.actions, this.menuProvider, { ...options, iconOnly: true });
+				return new DropdownWithPrimaryActionViewItem(action, trigger, () => dropdown.actions, this.menuProvider, {
+					...options, iconOnly: true, separateButtons: dropdown.separateButtons,
+				});
 			},
 		}));
 	}

@@ -4,7 +4,7 @@
 	overflow: hidden;
 }
 
-.ash-artifact-table-editor {
+.ash-artifact-table-editor.data {
 	box-sizing: border-box;
 	width: 100%;
 	height: 100%;
@@ -35,7 +35,7 @@
 	background: var(--ash-editor-widgetBackground);
 }
 
-.ash-artifact-table-editor input {
+.ash-artifact-table-editor.data input {
 	box-sizing: border-box;
 	width: 100%;
 	min-width: 0;
@@ -47,7 +47,7 @@
 	font: inherit;
 }
 
-.ash-artifact-table-editor input:focus-visible {
+.ash-artifact-table-editor.data input:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
 }

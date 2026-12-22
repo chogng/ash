@@ -111,21 +111,24 @@ export class ArtifactTools implements IArtifactTools {
 				const table = [...this.tables.drafts.get().values()].find(table => table.kind === kind && extUri.isEqual(this.tables.resource(table), resource));
 				if (!table) throw artifactUnavailable();
 				const version = table.version.get();
+				const sheetVersion = () => kind === 'sheet' ? JSON.stringify([table.activeSheet, table.sheet.name, table.version.get()]) : undefined;
 				return applyArtifactOperation(binding, operation, {
-					content: JSON.stringify(table.rows), format: 'table-rows-json',
-					instructions: 'Rows and columns are one-based. Write rectangular blocks or delete consecutive rows or columns. Use an empty string for a blank cell. Formulas start with = where supported.',
+					content: JSON.stringify(table.rows), format: 'table-rows-json', version: sheetVersion(),
+					instructions: 'Rows and columns are one-based. Write rectangular blocks or delete consecutive rows or columns. Use an empty string for a blank cell.'
+						+ (kind === 'sheet' ? ' Only the active worksheet is editable. Formulas start with = and support A1 references, arithmetic, SUM, AVERAGE, COUNT, MIN and MAX.' : ''),
 					commit: async edit => {
 						if (edit.type !== 'editBoundTable') throw mismatchedEdit();
 						if (table.version.get() !== version) throw revisionConflict();
-						const rows = tableEdits(table.rows, edit.edits);
-						await history.record(JSON.stringify(table.rows), 'before');
+						const sheet = tableEdits(table.sheet, edit.edits, kind === 'sheet');
+						await history.record(JSON.stringify(table.content), 'before');
 						signal.throwIfAborted();
 						if (this.tables.drafts.get().get(table.id) !== table || table.version.get() !== version) throw revisionConflict();
-						table.replaceRows(rows);
+						table.replaceSheet(sheet);
+						const saved = { content: JSON.stringify(sheet.rows), version: sheetVersion() };
+						const snapshot = JSON.stringify(table.content);
 						await this.tables.save(table);
-						const content = JSON.stringify(rows);
-						await recordSaved(content);
-						return { content };
+						await recordSaved(snapshot);
+						return saved;
 					},
 				}, signal);
 			}

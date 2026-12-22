@@ -360,8 +360,8 @@
 }
 
 .ash-context-view:has(
-		> .ash-chat-model-slider-dialog.ash-chat-slider-transitioning
-	) {
+	> .ash-chat-model-slider-dialog.ash-chat-slider-transitioning
+) {
 	display: flex;
 	flex-direction: column;
 	justify-content: flex-start;

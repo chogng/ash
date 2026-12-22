@@ -3501,6 +3501,63 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	assert.equal((await history.list()).length, restored.length);
 	await history.restore(target.capture(), await restored[1].read());
 	assert.deepEqual(JSON.parse((await fixture.files.readFile(resource)).content).rows, [['Typing'], ['Follow-up']]);
+	// Switching between identical worksheets must invalidate an earlier edit target.
+	draft.addSheet(draft.rows.map(row => [...row]));
+	const { CellFormat, fontSizeFormat } = await import('../../contrib/table/common/worksheet.js');
+	const formats = { A1: CellFormat.Bold | CellFormat.Strikethrough | CellFormat.Wrap | fontSizeFormat(16), C3: CellFormat.BorderBottom };
+	const colors = { A1: { text: '#2563c4', fill: '#fff0b5' }, B2: { fill: '#fbdad7' } };
+	const borders = { C3: { bottom: { line: 'double', color: '#2563c4' } } } as const;
+	const rules = [{ kind: 'highlight', condition: 'contains', value: 'Typing', color: '#fff0b5', range: { top: 0, left: 0, bottom: 1, right: 0 } }] as const;
+	draft.setConditionalFormats(rules);
+	const charts = [{ type: 'bar', title: 'Views', range: rules[0].range, x: 12, y: 80, width: 360, height: 240 }] as const;
+	draft.setCharts(charts);
+	assert.ok(target.lines?.(target.capture().content).includes('Bar chart · Views · A1:A2 · 12, 80 · 360 × 240'));
+	draft.setFormats(formats, colors, borders);
+	draft.toggleGridlines();
+	draft.setColumnWidth(0, 156);
+	assert.ok(target.lines?.(target.capture().content).some(line => line.includes('156 px')));
+	assert.ok(target.lines?.(target.capture().content).includes('A1 · Bold · Strikethrough · 16 pt · Wrap · Text color #2563c4 · Fill color #fff0b5'));
+	assert.ok(target.lines?.(target.capture().content).includes('B2 · Fill color #fbdad7'));
+	assert.ok(target.lines?.(target.capture().content).includes('C3 · Bottom border Double #2563c4'));
+	assert.ok(target.lines?.(target.capture().content).includes('Gridlines hidden'));
+	assert.ok(target.lines?.(target.capture().content).includes('A1:A2 · Text contains Typing · #fff0b5'));
+	const onSecond = await read();
+	draft.selectSheet(0);
+	await assert.rejects(tools.execute(caller, {
+		type: 'editBoundTable', revision: onSecond.revision, edits: [
+			{ type: 'cells', row: 1, column: 1, rows: [['Wrong sheet']] },
+		]
+	}, signal), /changed/u);
+	draft.selectSheet(1);
+	const updated = await tools.execute(caller, {
+		type: 'editBoundTable', revision: (await read()).revision, edits: [
+			{ type: 'cells', row: 1, column: 1, rows: [['New']] },
+		]
+	}, signal) as { revision: string; };
+	assert.equal(updated.revision, (await read()).revision);
+	assert.equal(draft.sheets[0].rows[0][0], 'Typing');
+	using reopened = fixture.child.createInstance(ArtifactTableService);
+	await reopened.ready;
+	assert.deepEqual(reopened.drafts.get().get(draft.id)?.content, draft.content);
+	const savedSheet = await (await history.list())[1].read();
+	const area = { top: 0, left: 0, bottom: 1, right: 0 };
+	draft.merge(area, 'all');
+	assert.ok(target.lines?.(target.capture().content).some(line => line.includes('A1:A2')));
+	await tables.save(draft);
+	using merged = fixture.child.createInstance(ArtifactTableService);
+	await merged.ready;
+	assert.deepEqual(merged.drafts.get().get(draft.id)?.merges.at(1, 0), area);
+	await history.restore(target.capture(), savedSheet);
+	assert.equal(draft.merges.at(1, 0), undefined);
+	assert.equal(draft.activeSheet, 1);
+	assert.equal(draft.rows[0][0], 'Typing');
+	assert.deepEqual(draft.sheet.formats, formats);
+	assert.deepEqual(draft.sheet.colors, colors);
+	assert.deepEqual(draft.sheet.borderStyles, borders);
+	assert.deepEqual(draft.sheet.conditionalFormats, rules);
+	assert.deepEqual(draft.sheet.charts, charts);
+	assert.equal(draft.sheet.gridlines, false);
+	assert.equal(draft.sheet.widths[0], 156);
 	await tables.delete(draft);
 	assert.deepEqual(await history.list(), []);
 });
