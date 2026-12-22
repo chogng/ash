@@ -10,11 +10,11 @@ on:
       linux-pair:
         description: Linux workers for Backend and CLI respectively
         type: choice
-        options: [pool, '1-2', '2-3', '3-1']
+        options: [pool, "1-2", "2-3", "3-1"]
       windows-worker:
         description: Windows Backend worker
         type: choice
-        options: [pool, '1', '2']
+        options: [pool, "1", "2"]
 
 permissions:
   contents: read
