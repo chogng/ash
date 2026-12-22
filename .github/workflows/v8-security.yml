@@ -50,6 +50,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
       - uses: ./.github/actions/setup-just
@@ -79,6 +80,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
       - name: Validate locked consumer versions and checksums

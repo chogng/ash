@@ -550,6 +550,13 @@ class CiWorkflowTests(unittest.TestCase):
     def test_v8_security_checks_consumers_without_rebuilding_the_engine(self):
         workflow = (ROOT / ".github/workflows/v8-security.yml").read_text()
         self.assertIn("runner: [ubuntu-24.04, windows-latest, macos-15]", workflow)
+        self.assertIn("matrix.runner == 'ubuntu-24.04' && 'ash-linux'", workflow)
+        self.assertIn("matrix.runner == 'windows-latest' && 'ash-windows'", workflow)
+        self.assertIn(
+            "github.event_name == 'pull_request' && inputs.owner-pr", workflow
+        )
+        self.assertIn("|| matrix.runner }}", workflow)
+        self.assertIn("task: v8", workflow)
         self.assertIn("just verify ash-v8-runtime", workflow)
         self.assertIn("just verify ash-v8-poc --features sandbox", workflow)
         self.assertNotIn("  sources:", workflow)

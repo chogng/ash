@@ -1,0 +1,29 @@
+name: Ash Node tools
+description: Reuse matching tools on the dedicated guests and install missing versions.
+inputs:
+  pnpm:
+    description: Also prepare the package manager pinned in package.json
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - id: local
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        NEED_PNPM: ${{ inputs.pnpm }}
+      run: |
+        if [[ $(node -v) == "v$(cat .nvmrc)" ]]; then
+          echo "node=true" >> "$GITHUB_OUTPUT"
+          if [[ "$NEED_PNPM" == true && "pnpm@$(pnpm -v)" == "$(node -p 'require("./package.json").packageManager')" ]]; then
+            echo "pnpm=true" >> "$GITHUB_OUTPUT"
+          fi
+        fi
+    - uses: pnpm/setup@fbda4c85fc2e1e08721cd8763afea8f48d60f024
+      if: inputs.pnpm == 'true' && steps.local.outputs.pnpm != 'true'
+      with:
+        install: false
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      if: steps.local.outputs.node != 'true'
+      with:
+        node-version-file: .nvmrc

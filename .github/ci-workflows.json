@@ -176,6 +176,7 @@
     "rust-toolchain.toml",
     "justfile",
     ".github/actions/setup-ubuntu-apt/action.yml",
+    ".github/actions/ash-node/action.yml",
     ".github/workflows/tooling.yml"
   ],
   "component-fixtures": [

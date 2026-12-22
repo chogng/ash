@@ -41,6 +41,7 @@ jobs:
           persist-credentials: false
       - name: Install the pinned dependency security checker
         uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9
+        if: runner.environment == 'github-hosted'
         with:
           tool: cargo-deny@0.20.2
       - name: Check advisories, licenses and sources

@@ -15,6 +15,7 @@ on:
       - "build/lib/targets.py"
       - "build/lib/version.py"
       - "Cargo.toml"
+      - ".github/actions/ash-node/action.yml"
       - ".github/workflows/livekit-server.yml"
   push:
     branches: [main]
@@ -74,9 +75,7 @@ jobs:
         if: runner.environment == 'github-hosted'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .nvmrc
+      - uses: ./.github/actions/ash-node
       - name: Prepare and run the server
         shell: bash
         run: |
