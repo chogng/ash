@@ -17,6 +17,7 @@ from build.lib.ci_targets import (
     prune_tgrep,
     retire_compiler,
     stage_checkout,
+    stage_windows_git,
     stamp_protocol,
     stamp_sources,
 )
@@ -35,6 +36,17 @@ class TaskTargets(unittest.TestCase):
         path = self.root / worker / "_temp"
         shutil.rmtree(path)
         path.mkdir()
+
+    def test_portable_git_is_installed_inside_the_job_root(self):
+        portable = self.root / "PortableGit"
+        (portable / "cmd").mkdir(parents=True)
+        (portable / "cmd/git.exe").write_bytes(b"git")
+        with patch("build.lib.ci_targets.subprocess.run") as run:
+            programs = stage_windows_git(portable, self.root / "1/_temp")
+        git = programs / "Git/cmd/git.exe"
+        self.assertEqual(git.read_bytes(), b"git")
+        self.assertTrue(git.resolve().is_relative_to(self.root / "1/_temp"))
+        run.assert_called_once_with([git, "--version"], check=True)
 
     @unittest.skipIf(os.name == "nt", "Linux checkout staging")
     def test_staged_checkout_moves_between_workers_without_stale_inputs(self):

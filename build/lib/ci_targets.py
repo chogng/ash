@@ -232,6 +232,17 @@ def stage_checkout(source, target):
     return checkout
 
 
+def stage_windows_git(portable, temp):
+    """Expose the runner's portable Git through a job-local installation root."""
+    programs = temp / "ash-programs"
+    programs.mkdir()
+    # The product deliberately ignores PATH and rejects links outside the
+    # installation root. Keep the real Git distribution together for helpers.
+    shutil.copytree(portable, programs / "Git")
+    subprocess.run([programs / "Git/cmd/git.exe", "--version"], check=True)
+    return programs
+
+
 def main(task):
     win = os.name == "nt"
     root = Path("S:/Ash" if win else "/mnt/ash")
@@ -267,6 +278,10 @@ def main(task):
     if task in ("backend", "cli"):
         # Bound simultaneous process trees on the shared guests.
         env["RUST_TEST_THREADS"] = 2 if task == "backend" else 4
+    if win and task in ("backend", "warnings"):
+        env["ProgramFiles(x86)"] = stage_windows_git(
+            Path("C:/ci/PortableGit"), root / worker / "_temp"
+        )
     if not win and task in ("backend", "cli"):
         env["ASH_CI_SOURCE"] = stage_checkout(Path.cwd(), target)
     print(f"Task {task} on {os.environ['RUNNER_NAME']} using {target}, registry {home}")
