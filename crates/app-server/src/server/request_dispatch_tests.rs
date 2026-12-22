@@ -1186,7 +1186,15 @@ fn socket_eof_stops_running_git_network_operations_without_waiting_for_remote_re
         });
         other.initialize();
         other.send(2, "model/list", json!({}));
-        assert!(other.read()["result"].is_object());
+        loop {
+            let message = other.read();
+            if message.get("id").is_some() {
+                assert_eq!(message["id"], 2, "{message}");
+                assert!(message["result"].is_object(), "{message}");
+                break;
+            }
+            assert!(message["method"].is_string(), "{message}");
+        }
         other.close();
         served.join().unwrap().unwrap();
     }
