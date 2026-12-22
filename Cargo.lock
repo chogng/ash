@@ -4019,6 +4019,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "symphonia",
+ "symphonia-common",
  "thiserror 2.0.21",
 ]
 

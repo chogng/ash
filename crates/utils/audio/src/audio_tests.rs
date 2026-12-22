@@ -81,13 +81,6 @@ fn accepts_mime_aliases_and_rejects_non_inline_or_malformed_audio() {
 }
 
 #[test]
-fn duration_estimate_rounds_up_without_overflow() {
-    assert_eq!(approximate_tokens(1000), 10);
-    assert_eq!(approximate_tokens(1001), 11);
-    assert_eq!(approximate_tokens(u64::MAX), u64::MAX / 100 + 1);
-}
-
-#[test]
 fn rejects_a_truncated_payload_and_excessive_playback_duration() {
     let wav = include_bytes!("../tests/fixtures/tone.wav");
     assert!(load_bytes(wav[..wav.len() / 2].into(), AudioFormat::Wav).is_err());
@@ -98,4 +91,69 @@ fn rejects_a_truncated_payload_and_excessive_playback_duration() {
         load_bytes(long.into(), AudioFormat::Wav),
         Err(AudioError::Duration)
     ));
+}
+
+#[test]
+fn counts_all_aac_frames_and_rejects_incomplete_fragments() {
+    // Remuxed tone.m4a with FFmpeg (-c copy -movflags empty_moov+default_base_moof
+    // -frag_duration 400000). The 17 AAC frames each carry 1024 samples at 16 kHz.
+    let file = include_bytes!("../tests/fixtures/fragmented.m4a");
+    let audio = load_bytes(file.as_slice().into(), AudioFormat::M4a).unwrap();
+    assert_eq!(audio.duration_ms(), 1088);
+    for end in [
+        file.len() - 1,
+        file.windows(4).rposition(|w| w == b"mdat").unwrap() - 4,
+    ] {
+        assert!(load_bytes(file[..end].into(), AudioFormat::M4a).is_err());
+    }
+}
+
+#[test]
+fn measures_opus_from_frames_and_checks_packet_limits() {
+    let file = include_bytes!("../tests/fixtures/tone.webm");
+    assert_eq!(
+        load_bytes(file.as_slice().into(), AudioFormat::WebM)
+            .unwrap()
+            .duration_ms(),
+        1020
+    );
+    assert_eq!(duration::opus_packet_samples(&[0x19]).unwrap(), 5760);
+    assert_eq!(duration::opus_packet_samples(&[0x83, 48]).unwrap(), 5760);
+    assert_eq!(duration::opus_packet_samples(&[0x62]).unwrap(), 960);
+    for data in [&[][..], &[3], &[3, 0], &[0x83, 49]] {
+        assert!(duration::opus_packet_samples(data).is_err());
+    }
+}
+
+#[test]
+fn measures_streamed_pcm_without_changing_bytes() {
+    let mut file = include_bytes!("../tests/fixtures/tone.wav").to_vec();
+    file[4..8].fill(255);
+    file[40..44].fill(255);
+    let audio = load_bytes(file.clone().into(), AudioFormat::Wav).unwrap();
+    assert_eq!(audio.duration_ms(), 1000);
+    assert_eq!(audio.bytes().as_ref(), file);
+    file.pop();
+    assert!(load_bytes(file.clone().into(), AudioFormat::Wav).is_err());
+    file.push(0);
+    file[28] ^= 1;
+    assert!(load_bytes(file.into(), AudioFormat::Wav).is_err());
+}
+
+#[test]
+fn accepts_twenty_minutes_but_rejects_one_extra_pcm_frame() {
+    let mut wav = include_bytes!("../tests/fixtures/tone.wav").to_vec();
+    wav[24..28].copy_from_slice(&10u32.to_le_bytes());
+    wav[28..32].copy_from_slice(&20u32.to_le_bytes());
+    for frames in [12001u32, 12000] {
+        wav.truncate(44 + frames as usize * 2);
+        wav[4..8].copy_from_slice(&(36 + frames * 2).to_le_bytes());
+        wav[40..44].copy_from_slice(&(frames * 2).to_le_bytes());
+        let result = load_bytes(wav.clone().into(), AudioFormat::Wav);
+        if frames == 12000 {
+            assert_eq!(result.unwrap().duration_ms(), 1_200_000);
+        } else {
+            assert!(matches!(result, Err(AudioError::Duration)));
+        }
+    }
 }

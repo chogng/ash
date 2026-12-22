@@ -1287,9 +1287,8 @@ fn estimate_content(content: &[ContentPart]) -> ContextTokenCount {
 }
 
 fn estimate_audio(duration_ms: u64) -> ContextTokenCount {
-    ContextTokenCount::new(
-        u32::try_from(audio::approximate_tokens(duration_ms)).unwrap_or(u32::MAX),
-    )
+    // Budget ten tokens per second, rounding partial tokens up.
+    ContextTokenCount::new(u32::try_from(duration_ms.div_ceil(100)).unwrap_or(u32::MAX))
 }
 
 fn estimate_bytes(bytes: usize, overhead: u32) -> ContextTokenCount {

@@ -18,7 +18,6 @@ ash-utils-critical-path.workspace = true
 ash-utils-string = { workspace = true }
 opentelemetry = { workspace = true, features = ["trace"] }
 guardian-context = { workspace = true }
-audio = { workspace = true }
 core-api = { workspace = true }
 agent-graph-store = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
@@ -50,6 +49,7 @@ ash-utils-stream-parser = { workspace = true }
 allocation-counter = { workspace = true }
 ash-rollout-trace = { workspace = true }
 attachment-store = { workspace = true }
+audio = { workspace = true }
 tempfile = { workspace = true }
 image = { workspace = true, features = ["png"] }
 ash-execpolicy = { workspace = true }

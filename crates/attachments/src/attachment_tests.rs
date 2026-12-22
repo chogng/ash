@@ -224,3 +224,24 @@ impl HttpClient for ScriptedHttpClient {
             .ok_or_else(|| HttpClientError::Transport("script exhausted".into()))
     }
 }
+
+#[test]
+fn webm_requires_the_measured_opus_duration() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Attachments::new(Arc::new(FileAttachmentStore::open(root.path()).unwrap()));
+    let bytes = include_bytes!("../../utils/audio/tests/fixtures/tone.webm");
+    let mut reference = store
+        .import_audio_bytes(bytes.to_vec(), ash_protocol::AudioMediaType::WebM)
+        .unwrap();
+    assert_eq!(reference.duration_ms, 1020);
+    reference.duration_ms = 995;
+    assert!(matches!(
+        store.verify_audio(&reference),
+        Err(crate::AttachmentError::Corrupt)
+    ));
+    let reimported = store
+        .import_audio_bytes(bytes.to_vec(), ash_protocol::AudioMediaType::WebM)
+        .unwrap();
+    assert_eq!(reference.content_digest, reimported.content_digest);
+    assert_eq!(store.read_audio(&reimported).unwrap().duration_ms(), 1020);
+}

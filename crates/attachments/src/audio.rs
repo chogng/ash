@@ -4,7 +4,6 @@ use ::audio::AudioFormat;
 use ::audio::EncodedAudio;
 use ash_protocol::AudioAttachmentRef;
 use ash_protocol::AudioMediaType;
-use ash_protocol::ContentDigest;
 
 impl Attachments {
     /// Validates and encodes inline audio for a request without accessing attachment storage.
@@ -44,9 +43,19 @@ impl Attachments {
     }
 
     fn commit_audio(&self, audio: EncodedAudio) -> Result<AudioAttachmentRef, AttachmentError> {
-        let reference = reference_for_audio(&audio);
-        self.store.put(audio.bytes().clone())?;
-        Ok(reference)
+        let content_digest = self.store.put(audio.bytes().clone())?;
+        Ok(AudioAttachmentRef {
+            content_digest,
+            media_type: match audio.format() {
+                AudioFormat::Wav => AudioMediaType::Wav,
+                AudioFormat::Mp3 => AudioMediaType::Mp3,
+                AudioFormat::M4a => AudioMediaType::M4a,
+                AudioFormat::WebM => AudioMediaType::WebM,
+                AudioFormat::Ogg => AudioMediaType::Ogg,
+            },
+            encoded_bytes: audio.bytes().len() as u64,
+            duration_ms: audio.duration_ms(),
+        })
     }
 
     /// Reads stored audio and verifies its format, length, digest and duration.
@@ -62,25 +71,10 @@ impl Attachments {
             .read(&reference.content_digest, reference.encoded_bytes)?;
         let audio = ::audio::load_bytes(bytes, format_for_media_type(reference.media_type))
             .map_err(|_| AttachmentError::Corrupt)?;
-        if reference_for_audio(&audio) != *reference {
+        if audio.duration_ms() != reference.duration_ms {
             return Err(AttachmentError::Corrupt);
         }
         Ok(audio)
-    }
-}
-
-fn reference_for_audio(audio: &EncodedAudio) -> AudioAttachmentRef {
-    AudioAttachmentRef {
-        content_digest: ContentDigest::sha256(audio.bytes()),
-        media_type: match audio.format() {
-            AudioFormat::Wav => AudioMediaType::Wav,
-            AudioFormat::Mp3 => AudioMediaType::Mp3,
-            AudioFormat::M4a => AudioMediaType::M4a,
-            AudioFormat::WebM => AudioMediaType::WebM,
-            AudioFormat::Ogg => AudioMediaType::Ogg,
-        },
-        encoded_bytes: audio.bytes().len() as u64,
-        duration_ms: audio.duration_ms(),
     }
 }
 

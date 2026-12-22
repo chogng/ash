@@ -1,19 +1,16 @@
 //! Bounded audio container validation and duration measurement for model attachments.
 
+mod duration;
+mod mp4;
+mod wav;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use std::io::Cursor;
 use std::sync::Arc;
-use symphonia::core::formats::FormatOptions;
-use symphonia::core::formats::TrackType;
-use symphonia::core::formats::probe::Hint;
-use symphonia::core::io::MediaSourceStream;
-use symphonia::core::meta::MetadataOptions;
 use thiserror::Error;
 
 pub const MAX_AUDIO_BYTES: usize = 16 * 1024 * 1024;
-pub const MAX_AUDIO_DURATION_MS: u64 = 60 * 60 * 1000;
-const MAX_AUDIO_PACKETS: usize = 1_000_000;
+pub const MAX_AUDIO_DURATION_MS: u64 = 20 * 60 * 1000;
 
 /// Container formats accepted at the audio attachment boundary.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,7 +45,7 @@ impl AudioFormat {
     }
 }
 
-/// Validated, unchanged encoded audio with duration measured from its container packets.
+/// Validated, unchanged encoded audio with measured playback duration.
 #[derive(Clone, Debug)]
 pub struct EncodedAudio {
     bytes: Arc<[u8]>,
@@ -90,12 +87,6 @@ pub enum AudioError {
     Container(String),
 }
 
-/// Estimates duration-based prompt cost at ten tokens per second, rounded upward.
-/// This is a planning estimate; provider billing and exact counts have separate owners.
-pub const fn approximate_tokens(duration_ms: u64) -> u64 {
-    duration_ms.div_ceil(100)
-}
-
 pub fn load_data_url(url: &str) -> Result<EncodedAudio, AudioError> {
     let (metadata, payload) = url.split_once(',').ok_or(AudioError::DataUrl)?;
     let metadata = metadata.strip_prefix("data:").ok_or(AudioError::DataUrl)?;
@@ -114,60 +105,8 @@ pub fn load_bytes(bytes: Arc<[u8]>, format: AudioFormat) -> Result<EncodedAudio,
     if bytes.is_empty() || bytes.len() > MAX_AUDIO_BYTES {
         return Err(AudioError::Size);
     }
-    let source = MediaSourceStream::new(Box::new(Cursor::new(bytes.clone())), Default::default());
-    let mut hint = Hint::new();
-    hint.mime_type(format.mime_type());
-    let mut reader = symphonia::default::get_probe()
-        .probe(
-            &hint,
-            source,
-            FormatOptions::default(),
-            MetadataOptions::default(),
-        )
-        .map_err(|error| AudioError::Container(error.to_string()))?;
-    let expected = match format {
-        AudioFormat::Wav => "wave",
-        AudioFormat::Mp3 => "mp3",
-        AudioFormat::M4a => "isomp4",
-        AudioFormat::WebM => "matroska",
-        AudioFormat::Ogg => "ogg",
-    };
-    if reader.format_info().short_name != expected {
-        return Err(AudioError::Format);
-    }
-    if reader.tracks().len() != 1 {
-        return Err(AudioError::Duration);
-    }
-    let track = reader
-        .default_track(TrackType::Audio)
-        .ok_or(AudioError::Duration)?;
-    let track_id = track.id;
-    let time_base = track.time_base.ok_or(AudioError::Duration)?;
-    let start = i128::from(track.start_ts.get());
-    let mut end = start;
-    let mut packets = 0usize;
-    while let Some(packet) = reader
-        .next_packet()
-        .map_err(|error| AudioError::Container(error.to_string()))?
-    {
-        packets += 1;
-        if packets > MAX_AUDIO_PACKETS || packet.track_id != track_id {
-            return Err(AudioError::Duration);
-        }
-        end = end.max(i128::from(packet.pts.get()) + i128::from(packet.dur.get()));
-        let millis = u128::try_from(end - start).map_err(|_| AudioError::Duration)?
-            * u128::from(time_base.numer.get())
-            * 1000;
-        if millis > u128::from(MAX_AUDIO_DURATION_MS) * u128::from(time_base.denom.get()) {
-            return Err(AudioError::Duration);
-        }
-    }
-    let duration_ms = (u128::try_from(end - start).map_err(|_| AudioError::Duration)?
-        * u128::from(time_base.numer.get())
-        * 1000)
-        .div_ceil(u128::from(time_base.denom.get()));
-    let duration_ms = u64::try_from(duration_ms).map_err(|_| AudioError::Duration)?;
-    if packets == 0 || duration_ms == 0 {
+    let duration_ms = duration::measure_duration_ms(&bytes, format)?;
+    if !(1..=MAX_AUDIO_DURATION_MS).contains(&duration_ms) {
         return Err(AudioError::Duration);
     }
     Ok(EncodedAudio {

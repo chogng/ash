@@ -1163,6 +1163,13 @@ fn a_maximum_sized_checkpoint_fits_the_reserved_continuation_space() {
 }
 
 #[test]
+fn audio_budget_rounds_up_and_saturates() {
+    assert_eq!(super::estimate_audio(1000).get(), 10);
+    assert_eq!(super::estimate_audio(1001).get(), 11);
+    assert_eq!(super::estimate_audio(u64::MAX).get(), u32::MAX);
+}
+
+#[test]
 fn audio_budget_uses_duration_instead_of_encoded_byte_size() {
     let current = id::<TurnId>("current");
     let audio = |duration_ms| ThreadItem::UserAudioAttachment {

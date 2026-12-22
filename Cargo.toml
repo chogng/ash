@@ -313,7 +313,8 @@ cpal = "=0.18.2"
 crossbeam-queue = "0.3.12"
 rubato = { version = "=5.0.0", default-features = false }
 sonora = { version = "=0.2.0", default-features = false }
-symphonia = { version = "0.6.0", default-features = false }
+symphonia = { version = "0.6.1", default-features = false }
+symphonia-common = "0.6.1"
 audio = { package = "ash-utils-audio", path = "crates/utils/audio" }
 test-binary-support = { package = "ash-test-binary-support", path = "crates/test-binary-support" }
 libtest-mimic = "0.8.2"

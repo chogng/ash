@@ -2,6 +2,9 @@ load("//:defs.bzl", "ash_rust_crate")
 
 ash_rust_crate(
     name = "attachments",
-    data = ["//crates/utils/audio:tests/fixtures/tone.wav"],
+    data = [
+        "//crates/utils/audio:tests/fixtures/tone.wav",
+        "//crates/utils/audio:tests/fixtures/tone.webm",
+    ],
     crate_name = "ash_attachments",
 )
