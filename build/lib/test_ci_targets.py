@@ -19,7 +19,7 @@ class TaskTargets(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        for worker in "123":
+        for worker in "1234":
             (self.root / worker / "_temp").mkdir(parents=True)
 
     def release(self, worker):
@@ -41,13 +41,13 @@ class TaskTargets(unittest.TestCase):
             claim(self.root, "2", "../backend")
 
     def test_concurrent_claims_and_temporary_target_retirement(self):
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        with ThreadPoolExecutor(max_workers=4) as pool:
             targets = list(
-                pool.map(lambda worker: claim(self.root, worker, "backend"), "123")
+                pool.map(lambda worker: claim(self.root, worker, "backend"), "1234")
             )
-        self.assertEqual(len(set(targets)), 3)
+        self.assertEqual(len(set(targets)), 4)
         self.assertEqual(sum(path.name == "backend" for path in targets), 1)
-        for worker, target in zip("123", targets, strict=True):
+        for worker, target in zip("1234", targets, strict=True):
             self.profile(target.name)
             self.release(worker)
             old = time.time() - 4000

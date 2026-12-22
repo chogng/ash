@@ -16,6 +16,7 @@ from build.lib.cargo_cache import trim_artifact_cache
 from build.lib.file_lock import exclusive_lock
 
 TASKS = ("backend", "cli", "media", "mcp", "tui", "warnings", "smoke")
+WORKERS = ("1", "2", "3", "4")
 GIB = 1024**3
 DAY = 86400
 
@@ -25,7 +26,7 @@ def active(root, target):
     if not owner.exists():
         return False
     worker, token = owner.read_text().split()
-    if worker not in ("1", "2", "3") or not re.fullmatch("[a-f0-9]{32}", token):
+    if worker not in WORKERS or not re.fullmatch("[a-f0-9]{32}", token):
         raise ValueError("Invalid Ash cache owner")
     # The runner removes job temp files at completion and before accepting a
     # new job, including after cancellation. Never expire a running build by age.
@@ -42,7 +43,7 @@ def checked(root, name):
 def prune(root, *, keep=None, available=shutil.disk_usage, reserve=12):
     """Called with the allocation lock held. Retire whole profiles, oldest first."""
     candidates = []
-    for name in [*TASKS, "spill-1", "spill-2", "spill-3"]:
+    for name in [*TASKS, *(f"spill-{worker}" for worker in WORKERS)]:
         target = checked(root, name)
         if target == keep or not target.is_dir() or active(root, target):
             continue
@@ -68,7 +69,7 @@ def prune(root, *, keep=None, available=shutil.disk_usage, reserve=12):
 
 
 def claim(root, worker, task):
-    if task not in TASKS or worker not in ("1", "2", "3"):
+    if task not in TASKS or worker not in WORKERS:
         raise ValueError("Unknown task or worker")
     with exclusive_lock(root / ".task-lock", create=True):
         target = checked(root, task)

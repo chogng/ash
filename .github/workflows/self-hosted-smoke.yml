@@ -3,6 +3,19 @@ name: Self-hosted smoke
 on:
   workflow_dispatch:
     inputs:
+      worker:
+        description: Run twice on a single dedicated worker instead of the matrix
+        type: choice
+        options:
+          - auto
+          - ash-linux-1
+          - ash-linux-2
+          - ash-linux-3
+          - ash-windows-1
+          - ash-windows-2
+          - ash-windows-3
+          - ash-windows-4
+        default: auto
       pool:
         description: Run twice on every dedicated Ash runner
         type: boolean
@@ -22,7 +35,7 @@ permissions:
 jobs:
   smoke:
     if: >-
-      ${{ !inputs.pool && github.repository == 'chogng/ash' &&
+      ${{ !inputs.pool && (!inputs.worker || inputs.worker == 'auto') && github.repository == 'chogng/ash' &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) }}
@@ -82,8 +95,9 @@ jobs:
       fail-fast: false
       matrix:
         runner: >-
-          ${{ fromJSON(inputs.pool &&
-          '["ash-linux-1","ash-linux-2","ash-linux-3","ash-windows-1","ash-windows-2","ash-windows-3"]' ||
+          ${{ fromJSON(inputs.worker && inputs.worker != 'auto' &&
+          format('[{0}]', toJSON(inputs.worker)) || inputs.pool &&
+          '["ash-linux-1","ash-linux-2","ash-linux-3","ash-windows-1","ash-windows-2","ash-windows-3","ash-windows-4"]' ||
           '["ash-linux","ash-windows","ubuntu-24.04","windows-2025"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -106,6 +120,6 @@ jobs:
           rustc -Vv
           time "$python" -B scripts/cargo.py test --locked --profile ci-test -p ash-arg0 --lib --test mcp_child
       - name: Repeat with the same Cargo target
-        if: inputs.pool
+        if: inputs.pool || (inputs.worker && inputs.worker != 'auto')
         shell: bash
         run: *compile
