@@ -1,5 +1,5 @@
-import type { SheetMerges, SheetRange } from '../../table/common/sheetRanges.js';
-import { borderFlags, borderSides, CellFormat, cellName, type BorderSide, type BorderStroke, type Worksheet } from '../../table/common/worksheet.js';
+import type { SheetMerges, SheetRange } from './sheetRanges.js';
+import { borderFlags, borderSides, CellFormat, cellName, type BorderSide, type BorderStroke, type Worksheet } from './worksheet.js';
 
 export type BorderMode = 'all' | 'outer' | 'inner' | 'horizontal' | 'vertical' | BorderSide | 'clear';
 

@@ -1,28 +1,31 @@
-import type { ArtifactTableModel } from '../common/artifactTableModel.js';
-import type { IArtifactTableService } from '../common/artifactTableService.js';
+import type { WorkbookModel } from '../common/workbookModel.js';
+import type { ISheetsService } from '../common/sheetsService.js';
 import { localize } from '../../../../nls.js';
 import { chartLabels } from './chartLabels.js';
 import { describeRule, rangeLabel } from './ruleLabels.js';
 import { describeCellFormat } from './cellFormats.js';
 import { describeNumberFormat } from './numberLabels.js';
-import { CellFormat, getColumnName, isTableRows, isWorkbook, type TableContent } from '../common/worksheet.js';
+import { CellFormat, getColumnName, isSheetRows, isWorkbook, type WorkbookContent } from '../common/worksheet.js';
 import { invalidVersion, versionConflict, type ArtifactVersionTarget } from '../../artifact/browser/artifactVersionHistory.js';
 
-export function tableVersions(tables: IArtifactTableService, table: ArtifactTableModel): ArtifactVersionTarget {
-	function parse(content: string): TableContent {
+export function workbookVersions(sheets: ISheetsService, book: WorkbookModel): ArtifactVersionTarget {
+	function parse(content: string): WorkbookContent {
 		const value: unknown = JSON.parse(content);
-		if (isTableRows(value) || table.kind === 'sheet' && isWorkbook(value)) return value;
+		if (isSheetRows(value) || book.kind === 'sheet' && isWorkbook(value)) return value;
 		throw invalidVersion();
 	}
 	const lines = (rows: string[][]) => rows.map(row => row.map(cell => JSON.stringify(cell)).join('  |  '));
 	return {
-		resource: tables.resource(table),
+		resource: sheets.resource(book),
 		lines(content) {
 			const value = parse(content);
 			if (Array.isArray(value)) return lines(value);
 			const settings = [value.locale, value.timeZone].filter((entry): entry is string => !!entry);
 			return settings.concat(value.sheets.flatMap(sheet => [
 				'[' + sheet.name + ']', ...lines(sheet.rows),
+				...(sheet.tabColor ? [localize({ bundle: 'ash.artifacts', key: 'sheetTabColor' }, 'Tab Color') + ' · ' + sheet.tabColor] : []),
+				...(sheet.protected ? [localize({ bundle: 'ash.artifacts', key: 'sheetProtected' }, 'Protected sheet')] : []),
+				...(sheet.hidden ? [localize({ bundle: 'ash.artifacts', key: 'sheetHidden' }, 'Hidden sheet')] : []),
 				...(sheet.gridlines === false ? [localize({ bundle: 'ash.artifacts', key: 'gridlinesHidden' }, 'Gridlines hidden')] : []),
 				...(sheet.conditionalFormats ?? []).map(describeRule),
 				...(sheet.dropdowns ?? []).map(list => [
@@ -46,17 +49,17 @@ export function tableVersions(tables: IArtifactTableService, table: ArtifactTabl
 			]));
 		},
 		capture() {
-			const version = table.version.get();
+			const version = book.version.get();
 			const check = () => {
-				if (tables.drafts.get().get(table.id) !== table || version !== table.version.get()) throw versionConflict();
+				if (sheets.drafts.get().get(book.id) !== book || version !== book.version.get()) throw versionConflict();
 			};
 			return {
-				content: JSON.stringify(table.content), check, save: () => tables.save(table),
+				content: JSON.stringify(book.content), check, save: () => sheets.save(book),
 				async restore(content) {
 					const value = parse(content);
 					check();
-					table.restore(value);
-					await tables.save(table);
+					book.restore(value);
+					await sheets.save(book);
 				},
 			};
 		},

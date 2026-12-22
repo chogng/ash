@@ -6,9 +6,9 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { chartLabels } from '../../table/browser/chartLabels.js';
-import { rangeLabel } from '../../table/browser/ruleLabels.js';
-import { chartSize, type SheetChart } from '../../table/common/sheetCharts.js';
+import { chartLabels } from './chartLabels.js';
+import { rangeLabel } from './ruleLabels.js';
+import { chartSize, type SheetChart } from '../common/sheetCharts.js';
 import type { ChartData, ChartError } from '../common/chartData.js';
 import { chartErrors } from './sheetChartDialog.js';
 import { plotChart } from './sheetChartPlot.js';
@@ -18,6 +18,7 @@ export type ChartAction = (chart: SheetChart, action: SheetChart | 'edit' | 'rem
 export class SheetChartView extends Disposable {
 	readonly element: HTMLElement;
 	private readonly body: HTMLElement;
+	private readonly header: HTMLElement;
 	private readonly handle: HTMLElement;
 	private readonly grip: HTMLElement;
 	private previous?: ChartData | ChartError;
@@ -31,7 +32,7 @@ export class SheetChartView extends Disposable {
 				tabindex: 0, role: 'group', 'aria-label': name, 'aria-description': localize({ bundle: 'ash.artifacts', key: 'chartMove' }, 'Drag or use the arrow keys to move the chart.'),
 			}
 		}, h(doc, 'strong', name), h(doc, 'span', rangeLabel(chart.range)));
-		const header = h(doc, 'div', { className: 'ash-sheet-chart-header' }, handle);
+		const header = this.header = h(doc, 'div', { className: 'ash-sheet-chart-header' }, handle);
 		const button = (label: string, icon: Icon, action: 'edit' | 'remove') => {
 			this._register(new Button(header, {
 				...defaultButtonStyles, label, ariaLabel: label, title: label,
@@ -114,7 +115,9 @@ export class SheetChartView extends Disposable {
 		style.height = height + 'px';
 	}
 
-	render(data: ChartData | ChartError): void {
+	render(data: ChartData | ChartError, readOnly: boolean): void {
+		this.header.inert = readOnly;
+		this.grip.hidden = readOnly;
 		// Keep the existing SVG and scroll position when unrelated cells change.
 		if (structuralEquals(this.previous, data)) return;
 		this.previous = data;

@@ -12,6 +12,7 @@ import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
+import { artifactFilesRoot } from '../../../../src/ash/platform/artifactCatalog/common/artifactFiles.js';
 import { getSingleFolderWorkspaceIdentifier } from '../../../../src/ash/platform/workspaces/node/workspaces.js';
 import { ArtifactWorkspaceId } from '../../../../src/ash/sessions/contrib/artifact/common/artifactWorkspace.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
@@ -143,7 +144,7 @@ test.describe('Artifacts conversation ownership', () => {
 		const codeModel = 'fixture-code';
 		const modes = [
 			{ name: 'Docs', command: 'workbench.action.document.new', body: '.ash-docs-workspace:visible', model: 'fixture-docs' },
-			{ name: 'Sheets', command: undefined, body: '.ash-artifact-table-workspace.editable.sheet:visible', model: 'fixture-sheet' },
+			{ name: 'Sheets', command: undefined, body: '.ash-sheets-editor:visible', model: 'fixture-sheet' },
 			{ name: 'Design', command: 'sessions.artifacts.open.design', body: '[data-artifact-mode="design"]:visible', model: 'fixture-design' },
 		] as const;
 		const modelIds = [codeModel, ...modes.map(mode => mode.model)];
@@ -161,11 +162,10 @@ test.describe('Artifacts conversation ownership', () => {
 		if (!address || typeof address === 'string') throw new Error('Missing model fixture port');
 		const root = await realpath(testWorkspace.directory);
 		const profile = await application.evaluate(() => process.env.ASH_HOME!);
-		const workspaceId = getSingleFolderWorkspaceIdentifier(URI.file(root)).id;
-		const tables = join(profile, 'creator', workspaceId, 'tables');
+		const drafts = artifactFilesRoot(URI.file(profile)).joinPathSegment('tables').fsPath;
 		const sheetId = randomUUID();
-		await mkdir(tables, { recursive: true });
-		await writeFile(join(tables, `${sheetId}.json`), JSON.stringify({ kind: 'sheet', rows: [['Fixture sheet', '', '']] }));
+		await mkdir(drafts, { recursive: true });
+		await writeFile(join(drafts, `${sheetId}.json`), JSON.stringify({ kind: 'sheet', rows: [['Fixture sheet', '', '']] }));
 		await writeFile(join(root, 'code-only.txt'), 'Code workspace change');
 
 		const connection = await connectProfile(application, undefined, root, workbench.page);

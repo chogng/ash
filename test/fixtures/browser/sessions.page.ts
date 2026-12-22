@@ -11,7 +11,7 @@ import { Keybinding, logicalKey } from '../../../src/ash/base/common/keybindings
 import { DisposableStore } from '../../../src/ash/base/common/lifecycle.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { FileNotFoundError, IFileService } from '../../../src/ash/platform/files/common/files.js';
-import { IArtifactTableService } from '../../../src/ash/sessions/contrib/table/common/artifactTableService.js';
+import { ISheetsService } from '../../../src/ash/sessions/contrib/sheets/common/sheetsService.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { IWorkspacesService } from '../../../src/ash/platform/workspaces/common/workspaces.js';
 import { createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';
@@ -141,13 +141,13 @@ let chooseSheetCsv: (content: string) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
 	service: createServiceIdentifier<object>('test.artifactCatalog'),
-	dependencies: [IDocsService, IFileService, IArtifactTableService, IFileDialogService],
+	dependencies: [IDocsService, IFileService, ISheetsService, IFileDialogService],
 	install: context => {
 		const files = context.container.get(IDocsService);
 		chooseSheetCsv = async content => {
-			const tables = context.container.get(IArtifactTableService);
-			const sample = [...tables.drafts.get().values()].find(draft => draft.kind === 'sheet')!;
-			const resource = dirname(tables.resource(sample)).joinPathSegment('sample.csv');
+			const sheets = context.container.get(ISheetsService);
+			const sample = [...sheets.drafts.get().values()].find(draft => draft.kind === 'sheet')!;
+			const resource = dirname(sheets.resource(sample)).joinPathSegment('sample.csv');
 			await context.container.get(IFileService).writeFile({ resource, content });
 			const dialog = context.container.get(IFileDialogService);
 			const original = dialog.showOpenDialog;
@@ -158,7 +158,7 @@ registerWorkbenchServiceContribution({
 			};
 		};
 		setArtifactSheetCell = (row, column, value) => {
-			const drafts = context.container.get(IArtifactTableService).drafts.get();
+			const drafts = context.container.get(ISheetsService).drafts.get();
 			const sheet = [...drafts.values()].find(draft => draft.kind === 'sheet');
 			if (!sheet) throw new Error('Missing sheet fixture');
 			sheet.setCell(row, column, value);

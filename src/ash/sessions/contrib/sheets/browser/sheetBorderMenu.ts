@@ -7,8 +7,8 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { registerIcon } from '../../../../platform/theme/common/iconRegistry.js';
 import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
-import { cellFormatLabels, lineLabels } from '../../table/browser/cellFormats.js';
-import { borderLines, CellFormat, type BorderStroke } from '../../table/common/worksheet.js';
+import { cellFormatLabels, lineLabels } from './cellFormats.js';
+import { borderLines, CellFormat, type BorderStroke } from '../common/worksheet.js';
 import type { BorderMode } from '../common/sheetBorders.js';
 import { sheetColorActions } from './sheetColorMenu.js';
 

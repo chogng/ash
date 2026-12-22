@@ -15,10 +15,10 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { rangeLabel } from '../../table/browser/ruleLabels.js';
-import { maxDropdownOptions, type SheetDropdown } from '../../table/common/sheetDropdowns.js';
-import type { SheetRange } from '../../table/common/sheetRanges.js';
-import { parseSheetRange, type Worksheet } from '../../table/common/worksheet.js';
+import { rangeLabel } from './ruleLabels.js';
+import { maxDropdownOptions, type SheetDropdown } from '../common/sheetDropdowns.js';
+import type { SheetRange } from '../common/sheetRanges.js';
+import { parseSheetRange, type Worksheet } from '../common/worksheet.js';
 import { dropdownProblem } from '../common/dropdownValues.js';
 import { addOption, dropdownColors, dropdownErrors, dropdownLabel, dropdownPresets, optionName, presetsLabel } from './dropdownOptions.js';
 import { pickSheetColor } from './sheetColorMenu.js';

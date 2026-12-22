@@ -20,9 +20,9 @@ import { isCodeArtifactThread, migrateArtifactSessionBindings, readArtifactSessi
 import { ICanvasEditorService } from '../../canvasEditor/browser/canvasEditorService.js';
 import { DOCX_CONTENT_TYPE, DOCX_MAX_BYTES, isBoundDocsDraft } from '../../docs/common/docs.js';
 import { createDocsPackage } from '../../docs/browser/docsWriter.js';
-import { IArtifactTableService } from '../../table/common/artifactTableService.js';
+import { ISheetsService } from '../../sheets/common/sheetsService.js';
 import { IArtifactPinService } from './artifactPinService.js';
-import { activeCanvasKey, activeDocsKey, activeTableKey, getArtifactDraftHome } from './artifactStorage.js';
+import { activeCanvasKey, activeDocsKey, activeWorkbookKey, getArtifactDraftHome } from './artifactStorage.js';
 import { ArtifactVersionHistory } from './artifactVersionHistory.js';
 
 type Output = {
@@ -187,7 +187,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 				if (await this.remove(id, item, item.code || checked)) {
 					removed.add(item.resource.toString());
 					const key = item.kind === 'docs' || item.kind === 'published' ? activeDocsKey
-						: item.kind === 'sheet' || item.kind === 'data' ? activeTableKey : activeCanvasKey;
+						: item.kind === 'sheet' || item.kind === 'data' ? activeWorkbookKey : activeCanvasKey;
 					const active = key === activeCanvasKey ? item.id : item.resource.toString();
 					if (this.storage.get(key, StorageScope.WORKSPACE) === active) this.storage.remove(key, StorageScope.WORKSPACE);
 				}
@@ -246,18 +246,18 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 				await history.remove();
 			};
 		} else if (kind === 'sheet' || kind === 'data') {
-			const tables = this.services.get(IArtifactTableService);
-			await tables.ready;
-			const table = tables.drafts.get().get(id);
-			if (!table) return missing(files, resource);
-			if (table.kind !== kind || !extUri.isEqual(tables.resource(table), resource)) return false;
+			const sheets = this.services.get(ISheetsService);
+			await sheets.ready;
+			const book = sheets.drafts.get().get(id);
+			if (!book) return missing(files, resource);
+			if (book.kind !== kind || !extUri.isEqual(sheets.resource(book), resource)) return false;
 			const identity = { type: 'table' as const, id };
-			const version = table.version.get();
-			if (!includeContent && (pins.has(identity) || version || table.title.get() || !Array.isArray(table.content) || table.rows.length !== 1 || table.columnCount !== 1 || table.rows[0][0] !== '')) return false;
-			if (table.revision) stored = { resource, revision: table.revision };
-			unchanged = () => table.version.get() === version;
+			const version = book.version.get();
+			if (!includeContent && (pins.has(identity) || version || book.title.get() || !Array.isArray(book.content) || book.rows.length !== 1 || book.columnCount !== 1 || book.rows[0][0] !== '')) return false;
+			if (book.revision) stored = { resource, revision: book.revision };
+			unchanged = () => book.version.get() === version;
 			remove = async () => {
-				await tables.delete(table);
+				await sheets.delete(book);
 				pins.setPinned(identity, false);
 			};
 		} else {

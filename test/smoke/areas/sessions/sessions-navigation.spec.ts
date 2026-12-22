@@ -473,7 +473,7 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 	await conversation.waitForEditorContents(text => text === 'Keep this conversation alongside Artifacts');
 });
 
-test('Artifacts restores editable Sheet and Data drafts after reopening', { tag: ['@electron-ui', '@browser-ui', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
+test('Artifacts restores editable Sheets and Data drafts after reopening', { tag: ['@electron-ui', '@browser-ui', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	const drafts = [['sheet', 'Quarterly budget'], ['data', 'Pilot cohort']] as const;
 	const files = drafts.map(([kind, value]) => ({
@@ -529,15 +529,15 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 		}, value)).toBe(true);
 	};
 	const openArtifacts = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-	const openTable = (kind: string) => page.locator(`.ash-artifacts-card.${kind}[data-artifact-workspace]`).press('Enter');
-	const table = (kind: string) => page.locator(`.ash-artifact-table-editor[data-artifact-mode="${kind}"]:visible`);
+	const openWorkbook = (kind: string) => page.locator(`.ash-artifacts-card.${kind}[data-artifact-workspace]`).press('Enter');
+	const workbook = (kind: string) => page.locator(`[data-artifact-mode="${kind}"]:visible`);
 	const title = () => page.locator('.ash-artifact-editor-header:visible h1');
 	const artifactMenu = () => page.getByRole('button', { name: 'Artifact menu', exact: true });
 	const pin = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Budget sheet', exact: true });
 	for (const [kind, value] of drafts) {
 		await openArtifacts();
-		await openTable(kind);
-		const body = table(kind);
+		await openWorkbook(kind);
+		const body = workbook(kind);
 		await expect(artifactMenu()).toBeVisible();
 		await expect(body.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue(value);
 		await body.getByRole('button', { name: 'Add row', exact: true }).press('Enter');
@@ -576,9 +576,9 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 			await expect(title()).toHaveText('Budget sheet');
 			await expect(pin()).toBeFocused();
 		} else {
-			await openTable(kind);
+			await openWorkbook(kind);
 		}
-		const body = table(kind);
+		const body = workbook(kind);
 		await expect(body.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue(value);
 		await expect(body.getByRole('textbox', { name: 'Cell A2', exact: true })).toHaveValue(`${value} details`);
 		await body.getByRole('textbox', { name: 'Cell A2', exact: true }).fill(`Edited ${value}`);
@@ -586,8 +586,8 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 	await waitForBrowserSave('Edited Pilot cohort');
 	page = await workbench.reopenAgentsWindow(application, page);
 	await openArtifacts();
-	await openTable('data');
-	await expect(table('data').getByRole('textbox', { name: 'Cell A2', exact: true })).toHaveValue('Edited Pilot cohort');
+	await openWorkbook('data');
+	await expect(workbook('data').getByRole('textbox', { name: 'Cell A2', exact: true })).toHaveValue('Edited Pilot cohort');
 });
 
 test('Artifacts home keeps the chat list and offers seven creation types', async ({ target, workbench }, testInfo) => {
@@ -604,16 +604,12 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 	await expect(conversations).toBeVisible();
 	await expect(sidebar.getByRole('navigation', { name: 'Type', exact: true })).toHaveCount(0);
 	const tiles = home.locator('.ash-new-artifact-button');
-	await expect(tiles).toHaveText(['Docs', 'Slides', 'Design', 'Sheet', 'Whiteboard', 'Data', 'Motion']);
-	if (process.env.ASH_PLAYWRIGHT_SERVER === 'development') {
-		await expect(home.locator('[data-artifact-example]')).toHaveCount(7);
-	} else {
-		await expect(home.locator('[data-artifact-example]')).toHaveCount(0);
-		await expect(home.getByText('Your work will appear here.')).toBeVisible();
-		await tiles.first().press('Alt+F1');
-		await expect(page.locator('.ash-accessible-view-content')).not.toHaveValue(/Slides example/);
-		await page.keyboard.press('Escape');
-	}
+	await expect(tiles).toHaveText(['Docs', 'Slides', 'Design', 'Sheets', 'Whiteboard', 'Data', 'Motion']);
+	await expect(home.getByText('Your work will appear here.')).toBeVisible();
+	await expect(home.locator('.ash-artifacts-card')).toHaveCount(0);
+	await tiles.first().press('Alt+F1');
+	await expect(page.locator('.ash-accessible-view-content')).not.toHaveValue(/Slides example|Sheets example/);
+	await page.keyboard.press('Escape');
 	await expect.poll(() => tiles.evaluateAll(elements => new Set(elements.map(element => element.getBoundingClientRect().top)).size)).toBe(1);
 	const docs = home.getByRole('button', { name: 'Docs', exact: true });
 	const preview = docs.locator('.ash-new-artifact-illustration');
@@ -641,7 +637,7 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 	const design = home.getByRole('button', { name: 'Design', exact: true });
 	await design.focus();
 	await page.keyboard.press('Alt+F1');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Press Enter on a creation card[\s\S]*Sheet\s+Whiteboard\s+Data\s+Motion/);
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Press Enter on a creation card[\s\S]*Sheets\s+Whiteboard\s+Data\s+Motion/);
 	await page.keyboard.press('Escape');
 	await expect(design).toBeFocused();
 	await page.screenshot({ path: testInfo.outputPath('artifacts-home.png') });
@@ -667,8 +663,8 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 	await paragraph.click();
 	await page.keyboard.insertText('Retained artifact document');
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
-	await expect(home.locator('.ash-artifacts-card:not([data-artifact-example])')).toHaveCount(2);
-	await home.locator('.ash-artifacts-card.docs:not([data-artifact-example])').click();
+	await expect(home.locator('.ash-artifacts-card')).toHaveCount(2);
+	await home.locator('.ash-artifacts-card.docs').click();
 	await expect(paragraph).toHaveText('Retained artifact document');
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.setViewportSize({ width: 620, height: 860 });

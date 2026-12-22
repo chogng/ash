@@ -199,8 +199,8 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 		const card = page.locator('[data-artifact-id]').filter({ hasText: 'Preserving edits' });
 		await expect(card).toHaveCount(1);
 		const id = await card.getAttribute('data-artifact-id');
-		await page.locator('.ash-new-artifact').getByRole('button', { name: 'Sheet', exact: true }).press('Enter');
-		await expect(page.locator('.ash-artifact-table-editor:visible')).toHaveCount(0);
+		await page.locator('.ash-new-artifact').getByRole('button', { name: 'Sheets', exact: true }).press('Enter');
+		await expect(page.locator('.ash-sheets-editor:visible')).toHaveCount(0);
 		await showArtifacts();
 		await card.press('Enter');
 		await verifyDocument(edited);
@@ -268,7 +268,7 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 		await send('Write a background document.');
 		await expect.poll(() => backgroundRequested).toBe(true);
 		await showArtifacts();
-		await page.locator('.ash-new-artifact').getByRole('button', { name: 'Sheet', exact: true }).press('Enter');
+		await page.locator('.ash-new-artifact').getByRole('button', { name: 'Sheets', exact: true }).press('Enter');
 		releaseBackground.resolve();
 		await expect.poll(() => backgroundSaved, { timeout: 20_000 }).toMatch(/"saved"\s*:\s*true/u);
 		await expect(chat().locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'sheet');

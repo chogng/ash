@@ -4,7 +4,7 @@ Artifacts 是 Sessions 的创作主页。七项新建入口在新聊天中选中
 
 ## Chat 工具
 
-本机 Chat 选中作品类型后可创建作品、读取当前作品并调用对应的编辑工具。Docs 使用文档编辑，Sheet 和 Data 使用表格编辑，其他四类使用画布编辑。创建成功后，同一轮可以用返回的版本继续编辑。后续轮次从当前作品读取最新版本。后台生成的 Docs 仅在创建轮次内允许直接编辑该轮创建的托管草稿，其他 DOCX 需要打开编辑器。
+本机 Chat 选中作品类型后可创建作品、读取当前作品并调用对应的编辑工具。Docs 使用文档编辑，Sheets 和 Data 使用表格编辑，其他四类使用画布编辑。创建成功后，同一轮可以用返回的版本继续编辑。后续轮次从当前作品读取最新版本。后台生成的 Docs 仅在创建轮次内允许直接编辑该轮创建的托管草稿，其他 DOCX 需要打开编辑器。
 
 七类作品共用工作区的文件读取、PDF 读取、文件查找、文本搜索和命令执行工具，沿用现有目录授权、沙箱和审批。Chat 在显示时合并同一轮的连续工具调用，保留原始记录供审批和历史回放使用。等待用户操作的调用单独显示。
 
@@ -20,22 +20,22 @@ Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来�
 
 ## 作品页的承载关系
 
-作品按资源 URI 打开。Docs 和表格各自注册 `EditorPane`，共用作品标题栏和版本对比弹窗。Docs 在分页视图中编辑正文，Sheet 和 Data 在可滚动的表格中编辑单元格，都不创建无限画布。需要平移、缩放和对象定位的编辑器使用 `canvasEditor`。
+作品按资源 URI 打开。Docs 和表格各自注册 `EditorPane`，共用作品标题栏和版本对比弹窗。Docs 在分页视图中编辑正文，Sheets 和 Data 在可滚动的表格中编辑单元格，都不创建无限画布。需要平移、缩放和对象定位的编辑器使用 `canvasEditor`。
 
 作品目录和 Projects 共用产品页面组。七类作品使用 [`EditorParts`](../../browser/parts/editorParts.ts) 中独立的 Artifacts 编辑组。每份作品按资源 URI 打开一个标签，重复打开会选中已有标签。从第一份作品开始，编辑组就和 Code 一样将标准标签栏挂到窗口顶栏。已绑定聊天的作品通过标签栏加号在同一线程中新建作品，允许重复选择同一类型。每个线程保留全部作品的资源 URI，单独记录当前作品。同一线程内切换标签只更新编辑目标，跨线程切换时恢复对应聊天。
 
-| 作品类型                   | `EditorPane`                                          | 正文                                                                                                                                                                                                                                                                           |
-| -------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Docs                       | [`DocsEditorPane`](../docs/browser/docsEditorPane.ts) | 分页视图直接读写 DOCX 工作副本。                                                                                                                                                                                                                                               |
-| Slides、Design、Whiteboard | [`ArtifactEditor`](browser/artifactEditor.ts)         | `ArtifactWorkspaceHost` 持有单个工作区，`CanvasEditorWidget` 组织编辑交互，[`CanvasEditorView`](../canvasEditor/browser/view/canvasEditorView.ts) 渲染 SVG 图层。                                                                                                              |
-| Motion                     | `ArtifactEditor`                                      | 复用共享的 `CanvasEditorView`，以 Motion 模式打开，由 Motion contribution 提供时间线和关键帧编辑。                                                                                                                                                                             |
-| Sheet、Data                | `ArtifactTableEditor`                                 | [`ArtifactTableEditor`](../table/browser/artifactTableEditor.ts) 按文件 URI 解析 `ArtifactTableModel`，Sheet 由 [`SheetEditorWidget`](../sheets/browser/sheetEditorWidget.ts) 渲染可见单元格、公式栏、选区和工作表标签。Data 由 `ArtifactTableEditorWidget` 复用基础 `Table`。 |
+| 作品类型                   | `EditorPane`                                          | 正文                                                                                                                                                                                                                                                                                        |
+| -------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Docs                       | [`DocsEditorPane`](../docs/browser/docsEditorPane.ts) | 分页视图直接读写 DOCX 工作副本。                                                                                                                                                                                                                                                            |
+| Slides、Design、Whiteboard | [`ArtifactEditor`](browser/artifactEditor.ts)         | `ArtifactWorkspaceHost` 持有单个工作区，`CanvasEditorWidget` 组织编辑交互，[`CanvasEditorView`](../canvasEditor/browser/view/canvasEditorView.ts) 渲染 SVG 图层。                                                                                                                           |
+| Motion                     | `ArtifactEditor`                                      | 复用共享的 `CanvasEditorView`，以 Motion 模式打开，由 Motion contribution 提供时间线和关键帧编辑。                                                                                                                                                                                          |
+| Sheets、Data               | `SheetsEditor`                                        | [`SheetsEditor`](../sheets/browser/sheetsEditor.ts) 按文件 URI 解析 `WorkbookModel`，Sheets 由 [`SheetEditorWidget`](../sheets/browser/sheetEditorWidget.ts) 渲染可见单元格、公式栏、选区和工作表标签。Data 由 [`DataEditorWidget`](../data/browser/dataEditorWidget.ts) 复用基础 `Table`。 |
 
 窗口顶栏显示标签、加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactTitleBarWidget`](browser/artifactTitleBarWidget.ts) 交给编辑组，在标签下方显示当前作品的标题和菜单。导出操作位于标题旁的「作品菜单」中。左侧 `SessionsPart` 保留对话，作品属性与 Files、Changes 共用 `DesktopAuxiliaryBarPart`，面板随活动标签切换，支持停靠和浮动。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
 
 每种作品在自己的 `browser/xxxPropertiesView.ts` 中实现 `XxxPropertiesViewPane`，由同目录的 `*.contribution.ts` 注册。静态 `properties` 只声明类型、标题和本地化键。具体视图负责选择和排列属性组件，处理专属交互，并提供对应的键盘帮助。打开或恢复标签时，作品入口用 `detailsContainerId` 指定容器。标题栏的属性按钮控制当前容器。同类型标签共用视图，视图只绑定当前编辑器。
 
-- [Docs](../docs/browser/docsPropertiesView.ts)、[Sheet](../sheets/browser/sheetPropertiesView.ts) 和 [Data](../data/browser/dataPropertiesView.ts) 调用 [`registerArtifactProperties`](browser/artifactProperties.ts) 注册。Docs 复用正文的字体和页面宽度设置。Sheet 和 Data 分别在 `renderTableProperties` 中组合 [`TablePropertiesViewPane`](../table/browser/tablePropertiesView.ts) 的表格尺寸和当前单元格字段。
+- [Docs](../docs/browser/docsPropertiesView.ts)、[Sheets](../sheets/browser/sheetPropertiesView.ts) 和 [Data](../data/browser/dataPropertiesView.ts) 调用 [`registerArtifactProperties`](browser/artifactProperties.ts) 注册。Docs 复用正文的字体和页面宽度设置。Sheets 和 Data 通过 [`WorkbookPropertiesViewPane`](../sheets/browser/workbookPropertiesView.ts) 显示行列数、当前单元格及其值。
 - 画布类作品继承 [`CanvasPropertiesViewPane`](../canvasEditor/browser/canvasPropertiesView.ts)，调用 [`registerCanvasProperties`](../canvasEditor/browser/canvasProperties.ts) 注册。各自的 `renderProperties` 直接组合页面、选区、资源和导出等控件。编辑器保留选区、预览、快捷键及控件状态。组件、资源、布局参考线和导出控件在视图首次使用时创建。[Motion](../motion/browser/motionPropertiesView.ts) 和 [Design](../design/browser/designPropertiesView.ts) 共用画布工作区，各自注册属性视图。Motion 借用时间线的关键帧控件，收起属性栏后控件回到时间线。
 - [Prototype](../prototype/browser/prototypePropertiesView.ts) 将交互面板放在页面属性之前，Design 将它放在导出之后。预览和连线由 Prototype 模块提供，关闭属性栏后仍可用。
 
@@ -45,7 +45,7 @@ Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来�
 
 [Docs](../docs/README.md) 在 Chat 中复用 Arkdown，默认创建 `.docx` 文件，草稿保存在个人配置目录的 `Artifacts/docs/<document-id>/` 下。聊天工具与手动编辑共享文档工作副本。`IArtifactAutoSaveService` 负责自动保存，关闭前等待最新修改落盘。Code 的 Markdown 文件不进入作品列表。
 
-Sheet 和 Data 的草稿保存在 `Artifacts/tables/`。默认单表沿用 `rows`，新增工作表、改名、合并单元格、设置格式、隐藏网格线或调整列宽后，Sheet 以 `workbook` 保存所有工作表和当前标签。单元格默认使用 10 磅字号，文字可溢出到相邻空白单元格。换行会自动调整行高，裁剪只影响显示。每个工作表可单独显示或隐藏网格线。边框颜色和线型按单元格的每条边保存，隐藏网格线会保留边框。条件格式按工作表保存，依次匹配单元格的值或公式计算结果，首条命中的规则决定显示效果。图表按工作表保存类型、数据范围、标题和位置尺寸，显示时重新计算数值。单选有内容的单元格会自动扩展到相邻数据区域，框选时使用指定范围。合并区域只显示左上角的值，取消合并后原有数据重新显示。版本历史保留整本工作簿，聊天工具和 CSV 导出读取当前工作表的原始单元格。导入 CSV 时，空表直接填入数据，已有内容的表保留原样，数据放入新工作表。
+Sheets 和 Data 的草稿保存在 `Artifacts/tables/`。默认单表沿用 `rows`，新增工作表、改名、合并单元格、设置格式、隐藏网格线或调整列宽后，Sheets 以 `workbook` 保存所有工作表和当前标签。单元格默认使用 10 磅字号，文字可溢出到相邻空白单元格。换行会自动调整行高，裁剪只影响显示。每个工作表可单独显示或隐藏网格线。边框颜色和线型按单元格的每条边保存，隐藏网格线会保留边框。条件格式按工作表保存，依次匹配单元格的值或公式计算结果，首条命中的规则决定显示效果。图表按工作表保存类型、数据范围、标题和位置尺寸，显示时重新计算数值。单选有内容的单元格会自动扩展到相邻数据区域，框选时使用指定范围。合并区域只显示左上角的值，取消合并后原有数据重新显示。版本历史保留整本工作簿，聊天工具和 CSV 导出读取当前工作表的原始单元格。工作表标签的菜单可复制、保护、隐藏、重命名或删除工作表，也可更改标签颜色。工作簿至少保留一张可见工作表。受保护的工作表禁止手动和聊天工具编辑，取消保护无需密码。底部加号旁的菜单可恢复隐藏的工作表或导入 CSV。数据直接填入可编辑的空表，其他情况会新建工作表。
 
 ## 画布工作区
 
@@ -84,7 +84,7 @@ Design 的标题和作品操作位于标签下方，编辑工具位于画布工�
 
 - [Artifact Projects](../artifactProjects/electron-browser/artifactProjects.contribution.ts) 负责桌面端项目链接、独立副本、目录卡片和在 Code 中打开项目或运行任务。
 - [Docs](../docs/browser/docs.contribution.ts) 负责文档编辑、[聊天文本替换](../docs/browser/documentEdits.ts)和 [DOCX、Markdown 版本恢复](../docs/browser/docsVersions.ts)。
-- [Table](../table/browser/artifactTable.contribution.ts) 为 Sheet 和 Data 提供表格模型、编辑器、属性控件和版本恢复。两种作品分别注册目录和属性视图。
+- [Sheets](../sheets/browser/sheets.contribution.ts) 注册编辑器和草稿服务，[`WorkbookModel`](../sheets/common/workbookModel.ts) 管理工作表、单元格和版本恢复。[Data](../data/browser/data.contribution.ts) 复用这套存储和编辑器，单独注册目录和属性视图。
 - [Canvas Editor](../canvasEditor/browser/canvasEditor.contribution.ts) 负责画布文档、撤销历史、选区、绘制、文字和渲染。[Canvas](../canvas/README.md) 负责几何计算、视口和指针捕获。各工作区注册自己的操作和属性视图。[Slides](../slides/browser/slides.contribution.ts) 提供标题、文件包限制和导出规则。
 - [Design](../design/browser/design.contribution.ts) 提供代码面板、HTML 预览和代码导出。[Motion](../motion/browser/motion.contribution.ts) 提供动效模式和时间线。[Prototype](../prototype/browser/prototype.contribution.ts) 持有[原型命令](../prototype/common/prototypeCommands.ts)和[预览状态](../prototype/common/prototypePlayback.ts)。画布文档保留原型及动画字段的读写和校验，未加载相关工具时仍能读取已有文件。
 

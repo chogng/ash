@@ -1,7 +1,7 @@
-import { ruleNumber } from '../../table/common/conditionalFormats.js';
-import type { ChartType } from '../../table/common/sheetCharts.js';
-import type { SheetRange } from '../../table/common/sheetRanges.js';
-import { CellFormat, cellName, getColumnName } from '../../table/common/worksheet.js';
+import { ruleNumber } from './conditionalFormats.js';
+import type { ChartType } from './sheetCharts.js';
+import type { SheetRange } from './sheetRanges.js';
+import { CellFormat, cellName, getColumnName } from './worksheet.js';
 import type { SheetCalculation } from './sheetFormula.js';
 
 /** Expand only a single occupied cell. An explicit selection always wins. */

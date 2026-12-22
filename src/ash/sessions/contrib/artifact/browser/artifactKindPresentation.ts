@@ -23,7 +23,7 @@ export function getArtifactTitle(kind: ChatCreationKind | 'project'): string {
 		case 'docs': return localize('sessions.artifacts.docs', 'Docs');
 		case 'slides': return getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides);
 		case 'design': return getArtifactWorkspaceTitle(ArtifactWorkspaceId.Design);
-		case 'sheet': return localize('sessions.artifacts.sheet', 'Sheet');
+		case 'sheet': return localize('sessions.artifacts.sheets', 'Sheets');
 		case 'whiteboard': return getArtifactWorkspaceTitle(ArtifactWorkspaceId.Whiteboard);
 		case 'data': return localize('sessions.artifacts.data', 'Data');
 		case 'motion': return localize('sessions.design.motionMode', 'Motion');

@@ -1,6 +1,6 @@
 import { svg } from '../../../../base/browser/dom.js';
 import { localize } from '../../../../nls.js';
-import { chartLabels } from '../../table/browser/chartLabels.js';
+import { chartLabels } from './chartLabels.js';
 import type { ChartData, ChartSeries } from '../common/chartData.js';
 
 const colors = [

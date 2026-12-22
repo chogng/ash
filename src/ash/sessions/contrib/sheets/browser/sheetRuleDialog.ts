@@ -10,10 +10,10 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { conditionLabels, rangeLabel, ruleKinds } from '../../table/browser/ruleLabels.js';
-import { conditions, ruleNumber, validOperands, type Condition, type ConditionalFormat } from '../../table/common/conditionalFormats.js';
-import type { SheetRange } from '../../table/common/sheetRanges.js';
-import { parseSheetRange } from '../../table/common/worksheet.js';
+import { conditionLabels, rangeLabel, ruleKinds } from './ruleLabels.js';
+import { conditions, ruleNumber, validOperands, type Condition, type ConditionalFormat } from '../common/conditionalFormats.js';
+import type { SheetRange } from '../common/sheetRanges.js';
+import { parseSheetRange } from '../common/worksheet.js';
 import { sheetAccentColors } from './sheetColorMenu.js';
 
 interface Preset {

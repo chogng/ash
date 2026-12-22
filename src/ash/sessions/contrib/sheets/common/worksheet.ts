@@ -5,7 +5,7 @@ import { validChart, type SheetChart } from './sheetCharts.js';
 import { validConditionalFormat, type ConditionalFormat } from './conditionalFormats.js';
 import { deleteMergedLines, deleteRangeLines, validMerges, type SheetRange } from './sheetRanges.js';
 
-export const maxTableCells = 262_144;
+export const maxSheetCells = 262_144;
 export const columnWidth = { min: 48, default: 104, max: 800 };
 
 export interface CellAddress { readonly row: number; readonly column: number; }
@@ -81,7 +81,7 @@ export interface CellColors {
 	readonly fill?: string;
 }
 
-function isColor(hex: unknown): hex is string {
+export function isColor(hex: unknown): hex is string {
 	return typeof hex === 'string' && /^#[\da-f]{6}(?:[\da-f]{2})?$/iu.test(hex);
 }
 
@@ -115,11 +115,14 @@ export function parseSheetRange(input: string): SheetRange | undefined {
 	if (parts.length > 2 || !start || !end) return undefined;
 	const top = Math.min(start.row, end.row), bottom = Math.max(start.row, end.row);
 	const left = Math.min(start.column, end.column), right = Math.max(start.column, end.column);
-	return (bottom + 1) * (right + 1) <= maxTableCells ? { top, bottom, left, right } : undefined;
+	return (bottom + 1) * (right + 1) <= maxSheetCells ? { top, bottom, left, right } : undefined;
 }
 
 export interface Worksheet {
 	name: string;
+	tabColor?: string;
+	protected?: boolean;
+	hidden?: boolean;
 	rows: string[][];
 	formats: Record<string, number>;
 	colors?: Record<string, CellColors>;
@@ -141,9 +144,9 @@ export interface Workbook {
 	timeZone?: string;
 }
 
-export type TableContent = string[][] | Workbook;
+export type WorkbookContent = string[][] | Workbook;
 
-export function isTableRows(value: unknown): value is string[][] {
+export function isSheetRows(value: unknown): value is string[][] {
 	if (!Array.isArray(value) || !Array.isArray(value[0]) || value[0].length === 0) return false;
 	const width = value[0].length;
 	return value.every(row => Array.isArray(row) && row.length === width && row.every(cell => typeof cell === 'string'));
@@ -151,21 +154,24 @@ export function isTableRows(value: unknown): value is string[][] {
 
 export function isWorkbook(value: unknown): value is Workbook {
 	if (!isRecord(value) || !Array.isArray(value.sheets) || typeof value.activeSheet !== 'number'
-		|| !Number.isInteger(value.activeSheet) || !value.sheets[value.activeSheet]) return false;
+		|| !Number.isInteger(value.activeSheet) || !value.sheets[value.activeSheet] || value.sheets[value.activeSheet].hidden) return false;
 	if (!validNumberSettings(value.locale, value.timeZone)) return false;
 	const names = new Set<string>();
 	return value.sheets.every((sheet: unknown) => {
 		if (!isRecord(sheet) || typeof sheet.name !== 'string' || !sheet.name.trim() || names.has(sheet.name.toLowerCase())
-			|| !isTableRows(sheet.rows) || !isRecord(sheet.formats) || Array.isArray(sheet.formats)
+			|| !isSheetRows(sheet.rows) || !isRecord(sheet.formats) || Array.isArray(sheet.formats)
 			|| !isRecord(sheet.widths) || Array.isArray(sheet.widths)) return false;
 		names.add(sheet.name.toLowerCase());
 		const formats = sheet.formats;
-		return (sheet.merges === undefined || (sheet.rows.length * sheet.rows[0].length <= maxTableCells && validMerges(sheet.merges, sheet.rows.length, sheet.rows[0].length)))
+		return (sheet.merges === undefined || (sheet.rows.length * sheet.rows[0].length <= maxSheetCells && validMerges(sheet.merges, sheet.rows.length, sheet.rows[0].length)))
 			&& (sheet.gridlines === undefined || typeof sheet.gridlines === 'boolean')
-			&& (sheet.charts === undefined || Array.isArray(sheet.charts) && sheet.charts.every(chart => validChart(chart, maxTableCells)))
-			&& (sheet.dropdowns === undefined || validDropdowns(sheet.dropdowns, maxTableCells))
+			&& (sheet.tabColor === undefined || isColor(sheet.tabColor))
+			&& (sheet.protected === undefined || typeof sheet.protected === 'boolean')
+			&& (sheet.hidden === undefined || typeof sheet.hidden === 'boolean')
+			&& (sheet.charts === undefined || Array.isArray(sheet.charts) && sheet.charts.every(chart => validChart(chart, maxSheetCells)))
+			&& (sheet.dropdowns === undefined || validDropdowns(sheet.dropdowns, maxSheetCells))
 			&& (sheet.conditionalFormats === undefined || Array.isArray(sheet.conditionalFormats)
-				&& sheet.conditionalFormats.every(rule => validConditionalFormat(rule, maxTableCells)))
+				&& sheet.conditionalFormats.every(rule => validConditionalFormat(rule, maxSheetCells)))
 			&& Object.entries(formats).every(([key, flags]) => parseAddress(key) && isCellFormat(flags))
 			&& (sheet.borderStyles === undefined || isRecord(sheet.borderStyles)
 				&& Object.entries(sheet.borderStyles).every(([key, borders]) => validBorders(borders, formats[key])))
@@ -173,7 +179,7 @@ export function isWorkbook(value: unknown): value is Workbook {
 				&& Object.entries(sheet.numberFormats).every(([key, format]) => parseAddress(key) && validNumberFormat(format)))
 			&& (sheet.colors === undefined || isRecord(sheet.colors)
 				&& Object.entries(sheet.colors).every(([key, colors]) => parseAddress(key) && isCellColors(colors)))
-			&& Object.entries(sheet.widths).every(([key, width]) => /^(0|[1-9]\d*)$/u.test(key) && Number(key) < maxTableCells
+			&& Object.entries(sheet.widths).every(([key, width]) => /^(0|[1-9]\d*)$/u.test(key) && Number(key) < maxSheetCells
 				&& typeof width === 'number' && width >= columnWidth.min && width <= columnWidth.max);
 	});
 }
@@ -182,7 +188,7 @@ export function createWorksheet(rows: string[][] = [['']], name = 'Sheet1'): Wor
 	return { name, rows, formats: {}, widths: {} };
 }
 
-export function asWorkbook(content: TableContent): Workbook {
+export function asWorkbook(content: WorkbookContent): Workbook {
 	return Array.isArray(content) ? { activeSheet: 0, sheets: [createWorksheet(content)] } : content;
 }
 

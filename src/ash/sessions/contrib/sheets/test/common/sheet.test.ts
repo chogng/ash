@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { ArtifactTableModel } from '../../../table/common/artifactTableModel.js';
-import { ruleNumber, validConditionalFormat, type ConditionalFormat } from '../../../table/common/conditionalFormats.js';
-import { CellFormat, cellFontSize, cellFontSizes, cellName, fontSizeFormat, isWorkbook, parseAddress, parseSheetRange } from '../../../table/common/worksheet.js';
+import { WorkbookModel } from '../../common/workbookModel.js';
+import { ruleNumber, validConditionalFormat, type ConditionalFormat } from '../../common/conditionalFormats.js';
+import { CellFormat, cellFontSize, cellFontSizes, cellName, fontSizeFormat, isWorkbook, parseAddress, parseSheetRange } from '../../common/worksheet.js';
 import { chartData, chartRange } from '../../common/chartData.js';
 import { innerBorders, withBorders } from '../../common/sheetBorders.js';
 import { SheetCalculation, translateFormula } from '../../common/sheetFormula.js';
 import { parseSheetText } from '../../common/sheetImport.js';
 import { SheetRules } from '../../common/sheetRules.js';
 import { decimalFormat, SheetNumbers, validPattern } from '../../common/sheetNumbers.js';
-import { dropdownAt, validDropdowns, type SheetDropdown } from '../../../table/common/sheetDropdowns.js';
+import { dropdownAt, validDropdowns, type SheetDropdown } from '../../common/sheetDropdowns.js';
 import { createDropdown, dropdownProblem, dropdownValues, editDropdown, joinDropdownValues } from '../../common/dropdownValues.js';
 
 test('Dropdowns infer unique values without replacing formulas or overlapping another list', () => {
-	const table = new ArtifactTableModel('options', 'sheet', [['One', '=1+1'], ['Two', ''], ['One', '']], undefined, () => { });
+	const table = new WorkbookModel('options', 'sheet', [['One', '=1+1'], ['Two', ''], ['One', '']], undefined, () => { });
 	const presets = [[{ label: 'Ready', color: '#aabbcc' }]];
 	const list = createDropdown(table.sheet, parseSheetRange('A1:A3')!, presets);
 	assert.ok(typeof list !== 'string');
@@ -40,7 +40,7 @@ test('Dropdown multi-selection quotes labels and renames only matching values in
 	const raw = joinDropdownValues(labels);
 	assert.deepEqual(dropdownValues(list, raw), labels);
 	assert.deepEqual(dropdownValues(list, labels[1]), [labels[1]]);
-	const table = new ArtifactTableModel('rename', 'sheet', [['Done'], [raw], ['Done'], ['Done']], undefined, () => { });
+	const table = new WorkbookModel('rename', 'sheet', [['Done'], [raw], ['Done'], ['Done']], undefined, () => { });
 	table.replaceSheet(editDropdown(table.sheet, undefined, list));
 	const next = { ...list, options: [{ label: 'Closed', color: '#56cdef' }, ...list.options.slice(1)] };
 	const update = editDropdown(table.sheet, list, next, new Map([['Done', 'Closed']]));
@@ -54,11 +54,11 @@ test('Dropdown multi-selection quotes labels and renames only matching values in
 });
 
 test('Dropdown ranges survive save, header deletion, column shifts and removal of the last data row', () => {
-	const table = new ArtifactTableModel('lists', 'sheet', [['', 'Stage'], ['', ''], ['', '']], undefined, () => { });
+	const table = new WorkbookModel('lists', 'sheet', [['', 'Stage'], ['', ''], ['', '']], undefined, () => { });
 	const list = { range: parseSheetRange('B1:B3')!, header: true, options: [{ label: 'Ready', color: '#446688' }] };
 	table.replaceSheet(editDropdown(table.sheet, undefined, list));
 	assert.ok(isWorkbook(table.content));
-	const copy = new ArtifactTableModel('restored', 'sheet', structuredClone(table.content), undefined, () => { });
+	const copy = new WorkbookModel('restored', 'sheet', structuredClone(table.content), undefined, () => { });
 	assert.equal(dropdownAt(copy.sheet.dropdowns, { row: 0, column: 1 }), undefined);
 	copy.deleteColumn(0);
 	copy.deleteRow(0);
@@ -105,11 +105,11 @@ test('Sheet number formats support serial dates, zoned instants, elapsed times a
 });
 
 test('Sheet number formats and settings round trip, validate and follow structural edits', () => {
-	const table = new ArtifactTableModel('numbers', 'sheet', [['', ''], ['', '5']], undefined, () => { });
+	const table = new WorkbookModel('numbers', 'sheet', [['', ''], ['', '5']], undefined, () => { });
 	table.setFormats({}, undefined, undefined, { B2: { kind: 'currency', currency: 'EUR', decimals: 2 } });
 	assert.ok(isWorkbook(table.content));
 	table.setNumberSettings({ locale: 'de-DE', timeZone: 'Europe/Berlin' });
-	const copy = new ArtifactTableModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
+	const copy = new WorkbookModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
 	copy.deleteRow(0);
 	copy.deleteColumn(0);
 	assert.deepEqual(copy.sheet.numberFormats, { A1: { kind: 'currency', currency: 'EUR', decimals: 2 } });
@@ -164,7 +164,7 @@ test('Sheet CSV and clipboard input preserve quotes, empty fields and embedded n
 test('Sheet viewport addresses and formats survive structural edits and worksheet switches', () => {
 	assert.equal(cellName(parseAddress(' aa102 ')!), 'AA102');
 	assert.equal(parseAddress('A0'), undefined);
-	const table = new ArtifactTableModel('test', 'sheet', [['']], undefined, () => { });
+	const table = new WorkbookModel('test', 'sheet', [['']], undefined, () => { });
 	assert.deepEqual(table.content, [['']]);
 	table.setCell(2, 2, '4');
 	table.setCell(2, 3, '=C3+B2');
@@ -178,7 +178,7 @@ test('Sheet viewport addresses and formats survive structural edits and workshee
 	assert.equal(table.renameSheet('Budget'), true);
 	table.setCell(0, 0, 'new');
 	assert.equal(isWorkbook(table.content), true);
-	const restored = new ArtifactTableModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
+	const restored = new WorkbookModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
 	assert.equal(restored.sheet.name, 'Budget');
 	assert.equal(restored.rows[0][0], 'new');
 	restored.deleteSheet();
@@ -191,7 +191,7 @@ test('Sheet viewport addresses and formats survive structural edits and workshee
 });
 
 test('Sheet colors on blank cells survive structural edits and validate document colors', () => {
-	const table = new ArtifactTableModel('colors', 'sheet', [['', ''], ['', '']], undefined, () => { });
+	const table = new WorkbookModel('colors', 'sheet', [['', ''], ['', '']], undefined, () => { });
 	const colors = { text: '#2563c4', fill: '#fff0b580' };
 	table.setFormats({}, { B2: colors, A1: { fill: '#ff0000' } });
 	assert.ok(isWorkbook(table.content));
@@ -199,7 +199,7 @@ test('Sheet colors on blank cells survive structural edits and validate document
 	table.deleteColumn(0);
 	assert.deepEqual(table.sheet.colors, { A1: colors });
 	table.setFormats({ A1: CellFormat.Bold });
-	const copy = new ArtifactTableModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
+	const copy = new WorkbookModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
 	assert.deepEqual(copy.sheet.colors, { A1: colors });
 	for (const invalid of [[], { A1: {} }, { B1: { fill: 'red' } }, { A1: { text: '#fff', fill: '#ffffff' } },
 	{ A0: colors }, { A1: { text: '#ffffff', fill: 42 } }, { A1: { fill: 'url(x)' } }]) {
@@ -211,7 +211,7 @@ test('Sheet colors on blank cells survive structural edits and validate document
 });
 
 test('Sheet borders compose without changing unrelated styles or adding redundant edits', () => {
-	const table = new ArtifactTableModel('borders', 'sheet', [['', ''], ['', '']], undefined, () => { });
+	const table = new WorkbookModel('borders', 'sheet', [['', ''], ['', '']], undefined, () => { });
 	const range = { top: 0, left: 0, bottom: 1, right: 1 };
 	const base = { formats: { A1: CellFormat.Bold, C2: CellFormat.Italic | CellFormat.BorderLeft | CellFormat.BorderBottom } };
 	const outer = withBorders(base, table.merges, range, 'outer');
@@ -236,7 +236,7 @@ test('Sheet borders compose without changing unrelated styles or adding redundan
 });
 
 test('Sheet strokes restyle shared edges and leave unrelated sides intact', () => {
-	const table = new ArtifactTableModel('strokes', 'sheet', [['', ''], ['', '']], undefined, () => { });
+	const table = new WorkbookModel('strokes', 'sheet', [['', ''], ['', '']], undefined, () => { });
 	const range = { top: 0, left: 0, bottom: 1, right: 1 };
 	const a1 = { ...range, right: 0, bottom: 0 };
 	const blue = { line: 'double', color: '#2563c4' } as const;
@@ -265,10 +265,10 @@ test('Sheet strokes restyle shared edges and leave unrelated sides intact', () =
 });
 
 test('Sheet gridlines persist independently and invalid border styles are rejected', () => {
-	const table = new ArtifactTableModel('gridlines', 'sheet', [['']], undefined, () => { });
+	const table = new WorkbookModel('gridlines', 'sheet', [['']], undefined, () => { });
 	table.toggleGridlines();
 	assert.ok(isWorkbook(table.content));
-	const copy = new ArtifactTableModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
+	const copy = new WorkbookModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
 	copy.addSheet();
 	assert.equal(copy.sheet.gridlines, undefined);
 	copy.deleteSheet();
@@ -285,7 +285,7 @@ test('Sheet gridlines persist independently and invalid border styles are reject
 });
 
 test('Sheet inner borders follow visible boundaries and skip the interior of merged cells', () => {
-	const table = new ArtifactTableModel('merge', 'sheet', [['', ''], ['', '']], undefined, () => { });
+	const table = new WorkbookModel('merge', 'sheet', [['', ''], ['', '']], undefined, () => { });
 	const range = { top: 0, left: 0, bottom: 1, right: 1 };
 	table.merge(range, 'horizontal');
 	assert.deepEqual(innerBorders(table.merges, range), { horizontal: true, vertical: false });
@@ -303,7 +303,7 @@ test('Sheet inner borders follow visible boundaries and skip the interior of mer
 });
 
 test('Sheet size and wrapping preserve other formats and validate stored values', () => {
-	const table = new ArtifactTableModel('format', 'sheet', [['heading']], undefined, () => { });
+	const table = new WorkbookModel('format', 'sheet', [['heading']], undefined, () => { });
 	const base = CellFormat.Bold | CellFormat.Center | CellFormat.Bottom | CellFormat.Underline | CellFormat.Strikethrough;
 	assert.equal(cellFontSize(base), 10);
 	assert.equal(fontSizeFormat(10), 0);
@@ -330,7 +330,7 @@ test('Sheet fill translates relative references and protects out-of-bounds refer
 });
 
 test('Sheet deletion contracts ranges in either direction and moves saved column widths', () => {
-	const table = new ArtifactTableModel('test', 'sheet', [
+	const table = new WorkbookModel('test', 'sheet', [
 		['', '', '=SUM(A2:A4)', '=SUM(B4:B2)', '=SUM(A2:B2)'],
 		['1', '5', '', '', ''], ['2', '6', '', '', ''], ['3', '7', '', '', ''],
 	], undefined, () => { });
@@ -348,12 +348,12 @@ test('Sheet deletion contracts ranges in either direction and moves saved column
 
 test('Sheet merges keep hidden formulas and values, and round-trip alongside both alignment axes', () => {
 	const rows = [['Header', '=A2*2'], ['12', '13']];
-	const table = new ArtifactTableModel('merge', 'sheet', structuredClone(rows), undefined, () => { });
+	const table = new WorkbookModel('merge', 'sheet', structuredClone(rows), undefined, () => { });
 	const block = { top: 0, left: 0, bottom: 1, right: 1 };
 	table.merge(block, 'all');
 	table.setFormats({ A1: CellFormat.Center | CellFormat.Bottom });
 	assert.equal(isWorkbook(table.content), true);
-	const copy = new ArtifactTableModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
+	const copy = new WorkbookModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
 	assert.deepEqual(copy.merges.at(1, 1), block);
 	assert.equal(copy.sheet.formats.A1, CellFormat.Center | CellFormat.Bottom);
 	copy.merge(block, 'horizontal');
@@ -368,7 +368,7 @@ test('Sheet merges keep hidden formulas and values, and round-trip alongside bot
 });
 
 test('Sheet merge selections expand across adjacent merges and shrink after deleting rows or columns', () => {
-	const table = new ArtifactTableModel('merge', 'sheet', [['']], undefined, () => { });
+	const table = new WorkbookModel('merge', 'sheet', [['']], undefined, () => { });
 	table.merge({ top: 1, left: 1, bottom: 3, right: 2 }, 'all');
 	table.merge({ top: 2, left: 3, bottom: 4, right: 3 }, 'all');
 	const expanded = table.merges.expand({ top: 1, left: 2, bottom: 1, right: 3 });
@@ -387,7 +387,7 @@ test('Sheet merge selections expand across adjacent merges and shrink after dele
 });
 
 test('Sheet restore rejects overlapping, malformed and oversized merged ranges', () => {
-	const table = new ArtifactTableModel('merge', 'sheet', [['a', 'b'], ['c', 'd']], undefined, () => { });
+	const table = new WorkbookModel('merge', 'sheet', [['a', 'b'], ['c', 'd']], undefined, () => { });
 	const area = { top: 0, left: 0, bottom: 1, right: 1 };
 	const valid = (merges: unknown) => isWorkbook({ activeSheet: 0, sheets: [{ ...table.sheet, merges }] });
 	assert.equal(valid(undefined), true);
@@ -440,7 +440,7 @@ test('Sheet scales interpolate and bars use a shared zero including negative val
 });
 
 test('Sheet rule ranges survive persistence and shrink or disappear with their rows and columns', () => {
-	const table = new ArtifactTableModel('rules', 'sheet', [['1', '2'], ['3', '4']], undefined, () => { });
+	const table = new WorkbookModel('rules', 'sheet', [['1', '2'], ['3', '4']], undefined, () => { });
 	assert.equal(parseSheetRange('A1:Z999999'), undefined);
 	assert.equal(parseSheetRange('C3:'), undefined);
 	const range = parseSheetRange(' b2 : b1 ')!;
@@ -451,7 +451,7 @@ test('Sheet rule ranges survive persistence and shrink or disappear with their r
 	}
 	table.setConditionalFormats([rule]);
 	assert.ok(isWorkbook(table.content));
-	const copy = new ArtifactTableModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
+	const copy = new WorkbookModel('copy', 'sheet', structuredClone(table.content), undefined, () => { });
 	copy.addSheet();
 	assert.equal(copy.sheet.conditionalFormats, undefined);
 	copy.deleteSheet();
@@ -499,7 +499,7 @@ test('Quick charts recognize time axes and status boards and reject inverted int
 });
 
 test('Charts round-trip in a worksheet, follow deleted lines, and keep invalid frames out of a workbook', () => {
-	const model = new ArtifactTableModel('chart', 'sheet', [['A', '2'], ['B', '3'], ['C', '4']], undefined, () => { });
+	const model = new WorkbookModel('chart', 'sheet', [['A', '2'], ['B', '3'], ['C', '4']], undefined, () => { });
 	const chart = { type: 'bar', title: 'Views', range: parseSheetRange('B2:B3')!, x: 100, y: 150, width: 400, height: 250 } as const;
 	model.setCharts([chart]);
 	assert.ok(isWorkbook(model.content));
@@ -507,7 +507,7 @@ test('Charts round-trip in a worksheet, follow deleted lines, and keep invalid f
 		const sheet = { ...model.sheet, charts: [{ ...chart, ...invalid }] };
 		assert.equal(isWorkbook({ sheets: [sheet], activeSheet: 0 }), false);
 	}
-	const copy = new ArtifactTableModel('copy', 'sheet', structuredClone(model.content), undefined, () => { });
+	const copy = new WorkbookModel('copy', 'sheet', structuredClone(model.content), undefined, () => { });
 	assert.deepEqual(copy.sheet.charts, [chart]);
 	copy.addSheet();
 	assert.equal(copy.sheets[1].charts, undefined);

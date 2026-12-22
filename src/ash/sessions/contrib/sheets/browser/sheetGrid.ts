@@ -2,21 +2,21 @@ import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import { Orientation, Sash } from '../../../../base/browser/ui/sash/sash.js';
+import { Orientation, Sash, SashState } from '../../../../base/browser/ui/sash/sash.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { findFirstIdxMonotonousOrArrLen } from '../../../../base/common/arraysFind.js';
 import { Color } from '../../../../base/common/color.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import type { ArtifactTableModel } from '../../table/common/artifactTableModel.js';
-import { ruleNumber } from '../../table/common/conditionalFormats.js';
-import { chartSize, type ChartType, type SheetChart } from '../../table/common/sheetCharts.js';
+import type { WorkbookModel } from '../common/workbookModel.js';
+import { ruleNumber } from '../common/conditionalFormats.js';
+import { chartSize, type ChartType, type SheetChart } from '../common/sheetCharts.js';
 import { chartData } from '../common/chartData.js';
 import { SheetChartView, type ChartAction } from './sheetChartView.js';
-import type { SheetRange } from '../../table/common/sheetRanges.js';
-import type { SheetDropdown } from '../../table/common/sheetDropdowns.js';
+import type { SheetRange } from '../common/sheetRanges.js';
+import type { SheetDropdown } from '../common/sheetDropdowns.js';
 import { dropdownValues } from '../common/dropdownValues.js';
-import { borderFlags, borderSides, CellFormat, cellFontSize, cellName, columnWidth, defaultFontSize, getColumnName, type CellAddress, type CellBorders } from '../../table/common/worksheet.js';
+import { borderFlags, borderSides, CellFormat, cellFontSize, cellName, columnWidth, defaultFontSize, getColumnName, type CellAddress, type CellBorders } from '../common/worksheet.js';
 import { isNumeric, SheetCalculation } from '../common/sheetFormula.js';
 import { SheetNumbers } from '../common/sheetNumbers.js';
 import { SheetRules } from '../common/sheetRules.js';
@@ -138,7 +138,7 @@ export class SheetGrid extends Disposable {
 
 	constructor(
 		private readonly document: Document,
-		private readonly source: ArtifactTableModel,
+		private readonly source: WorkbookModel,
 		private readonly resize: (column: number, width: number) => void,
 		private readonly changeChart: ChartAction,
 	) {
@@ -202,7 +202,7 @@ export class SheetGrid extends Disposable {
 				view = new SheetChartView(this.chartLayer, chart, this.changeChart, () => this.activeInput?.focus({ preventScroll: true }));
 				this.charts.set(chart, view);
 			}
-			view.render(this.readChart(chart.range, chart.type));
+			view.render(this.readChart(chart.range, chart.type), !!this.source.sheet.protected);
 			width = Math.max(width, gutter + chart.x + chart.width + 12);
 			height = Math.max(height, rowHeight + chart.y + chart.height + 76);
 		}
@@ -225,6 +225,7 @@ export class SheetGrid extends Disposable {
 			this.element.scrollTop = this.element.scrollLeft = 0;
 		}
 		const { sheet, rows, columnCount } = this.source;
+		this.element.setAttribute('aria-readonly', String(!!sheet.protected));
 		this.element.classList.toggle('hide-gridlines', sheet.gridlines === false);
 		if (reset || sheet.merges !== this.previousMerges || rows.length < this.previousRows || columnCount < this.previousColumns) {
 			this.layout.reset();
@@ -332,6 +333,7 @@ export class SheetGrid extends Disposable {
 
 	render(): void {
 		this.size();
+		const readOnly = !!this.source.sheet.protected;
 		const { scrollLeft, scrollTop, clientWidth, clientHeight } = this.element;
 		let first = 0, last = this.columnCount;
 		while (first + 1 < last) {
@@ -357,6 +359,7 @@ export class SheetGrid extends Disposable {
 			label.style.left = (gutter + this.offset(index)) + 'px';
 			label.style.width = this.width(index) + 'px';
 			label.classList.toggle('selected', index >= left && index <= right);
+			sash.state = readOnly ? SashState.Disabled : SashState.Enabled;
 			sash.layout();
 		}
 		// A merged cell owns one input. Keep its anchor while any covered cell is visible.
@@ -424,6 +427,7 @@ export class SheetGrid extends Disposable {
 				const formatted = !editing && !dropdown && spec ? this.numbers.display(base, spec) : undefined;
 				const value = formatted ?? base;
 				if (input.value !== value) input.value = value;
+				if (input.readOnly !== readOnly) input.readOnly = readOnly;
 				input.tabIndex = active ? 0 : -1;
 				const merge = merges.at(r, c);
 				cell.classList.toggle('merged', !!merge);
@@ -451,7 +455,7 @@ export class SheetGrid extends Disposable {
 				cell.setAttribute('aria-selected', String(selected));
 				cell.classList.toggle('in-range', selected && !active);
 				cell.classList.toggle('active', active);
-				if (active && !editing && top === bottom && left === right) {
+				if (!readOnly && active && !editing && top === bottom && left === right) {
 					if (this.handle.parentElement !== cell) cell.append(this.handle);
 				} else if (this.handle.parentElement === cell) this.handle.remove();
 				cell.classList.toggle('editing', editing);

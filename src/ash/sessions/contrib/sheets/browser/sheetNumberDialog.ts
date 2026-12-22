@@ -9,8 +9,8 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { numberLabels } from '../../table/browser/numberLabels.js';
-import { maxPatternLength, type NumberSettings } from '../../table/common/numberFormats.js';
+import { numberLabels } from './numberLabels.js';
+import { maxPatternLength, type NumberSettings } from '../common/numberFormats.js';
 import { isNumeric } from '../common/sheetFormula.js';
 import { SheetNumbers, validPattern } from '../common/sheetNumbers.js';
 

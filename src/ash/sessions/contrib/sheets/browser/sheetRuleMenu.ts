@@ -2,8 +2,8 @@ import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
-import { rangeLabel, ruleKinds, ruleLabel } from '../../table/browser/ruleLabels.js';
-import type { ConditionalFormat } from '../../table/common/conditionalFormats.js';
+import { rangeLabel, ruleKinds, ruleLabel } from './ruleLabels.js';
+import type { ConditionalFormat } from '../common/conditionalFormats.js';
 import { SheetValueMenu } from './sheetTextMenu.js';
 
 const icons = { highlight: Lxicon.highlightCells, colorScale: Lxicon.colorScale, dataBar: Lxicon.dataBar };

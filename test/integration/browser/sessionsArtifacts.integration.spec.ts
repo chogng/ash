@@ -235,7 +235,7 @@ test('Fixture artifacts share one catalog and opening or reloading preserves the
 
 for (const kind of ['sheet', 'data'] as const) {
 	for (const chinese of [false, true]) {
-		test(`${kind} files open in the table editor and retain cell edits in ${chinese ? 'Chinese' : 'English'}`, { tag: chinese ? ['@artifact-examples', '@zh-CN'] : '@artifact-examples' }, async ({ page }) => {
+		test(`${kind} files open and retain cell edits in ${chinese ? 'Chinese' : 'English'}`, { tag: chinese ? ['@artifact-examples', '@zh-CN'] : '@artifact-examples' }, async ({ page }) => {
 			const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
 			await home.click();
 			const card = page.locator(`.ash-artifacts-card.${kind}`);
@@ -244,7 +244,7 @@ for (const kind of ['sheet', 'data'] as const) {
 			expect(resource).toMatch(/\.json$/u);
 			await expect(card).toHaveAttribute('data-artifact-workspace', /^table:[a-f0-9-]+$/u);
 			await card.click();
-			const editor = page.locator('.ash-table-editor-pane:visible');
+			const editor = page.locator('.ash-sheets-editor-pane:visible');
 			const cell = editor.getByRole('textbox', { name: chinese ? '单元格 A1' : 'Cell A1', exact: true });
 			await expect(editor).toBeVisible();
 			await expect(editor.locator('.ash-canvas-viewport')).toHaveCount(0);
@@ -275,12 +275,12 @@ test('Sheet grid edits formulas, selects ranges and restores formatted worksheet
 	const card = page.locator('.ash-artifacts-card.sheet');
 	await home.click();
 	await card.click();
-	const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+	const sheet = page.locator('.ash-sheets-editor:visible');
 	const grid = sheet.getByRole('grid');
 	const cell = (name: string) => grid.getByRole('textbox', { name: 'Cell ' + name, exact: true });
 	const formula = sheet.getByRole('textbox', { name: 'Formula bar' });
 	const address = sheet.getByRole('textbox', { name: 'Go to cell' });
-	const options = sheet.getByRole('button', { name: 'Sheet options' });
+	const options = sheet.getByRole('button', { name: 'Sheet options', exact: true });
 	await expect(grid).toHaveAttribute('aria-rowcount', '1001');
 	expect(await grid.getByRole('row').count()).toBeLessThan(50);
 	await cell('A1').press('Shift+Tab');
@@ -334,7 +334,8 @@ test('Sheet grid edits formulas, selects ranges and restores formatted worksheet
 	await page.screenshot({ path: testInfo.outputPath('sheet-formulas.png') });
 	await sheet.getByRole('button', { name: 'Add sheet', exact: true }).click();
 	await expect(cell('A1')).toHaveValue('');
-	await expect(sheet.getByRole('button', { name: 'Import CSV' })).toBeVisible();
+	await expect(sheet.getByRole('button', { name: 'Add sheet options' })).toBeVisible();
+	await expect(sheet.getByRole('button', { name: 'Import CSV' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Restore split view', exact: true })).toBeVisible();
 	await page.mouse.move(0, 0);
@@ -389,7 +390,7 @@ for (const chinese of [false, true]) {
 		const card = page.locator('.ash-artifacts-card.sheet');
 		await home.click();
 		await card.click();
-		const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+		const sheet = page.locator('.ash-sheets-editor:visible');
 		const cell = (name: string) => sheet.getByRole('textbox', { name: (chinese ? '单元格 ' : 'Cell ') + name, exact: true });
 		const button = (name: string) => sheet.getByRole('button', { name, exact: true });
 		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
@@ -506,7 +507,7 @@ for (const chinese of [false, true]) {
 		const card = page.locator('.ash-artifacts-card.sheet');
 		await home.click();
 		await card.click();
-		const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+		const sheet = page.locator('.ash-sheets-editor:visible');
 		const cell = (name: string) => sheet.getByRole('textbox', { name: (chinese ? '单元格 ' : 'Cell ') + name, exact: true });
 		const button = (name: string) => sheet.getByRole('button', { name, exact: true });
 		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
@@ -626,7 +627,7 @@ for (const chinese of [false, true]) {
 		const card = page.locator('.ash-artifacts-card.sheet');
 		await home.click();
 		await card.click();
-		const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+		const sheet = page.locator('.ash-sheets-editor:visible');
 		const cell = (name: string) => sheet.getByRole('textbox', { name: (chinese ? '单元格 ' : 'Cell ') + name, exact: true });
 		const button = (name: string) => sheet.getByRole('button', { name, exact: true });
 		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
@@ -720,7 +721,7 @@ for (const chinese of [false, true]) {
 		const card = page.locator('.ash-artifacts-card.sheet');
 		await home.click();
 		await card.click();
-		const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+		const sheet = page.locator('.ash-sheets-editor:visible');
 		const cell = (name: string) => sheet.getByRole('textbox', { name: (chinese ? '单元格 ' : 'Cell ') + name, exact: true });
 		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 		const button = (name: string) => sheet.getByRole('button', { name, exact: true });
@@ -827,7 +828,7 @@ for (const chinese of [false, true]) {
 		const card = page.locator('.ash-artifacts-card.sheet');
 		await home.click();
 		await card.click();
-		const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+		const sheet = page.locator('.ash-sheets-editor:visible');
 		const cell = (name: string) => sheet.getByRole('textbox', { name: (chinese ? '单元格 ' : 'Cell ') + name, exact: true });
 		const button = (name: string) => sheet.getByRole('button', { name, exact: true });
 		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
@@ -927,7 +928,7 @@ for (const chinese of [false, true]) {
 		const card = page.locator('.ash-artifacts-card.sheet');
 		await home.click();
 		await card.click();
-		const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+		const sheet = page.locator('.ash-sheets-editor:visible');
 		const cell = (name: string) => sheet.getByRole('textbox', { name: (chinese ? '单元格 ' : 'Cell ') + name, exact: true });
 		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 		const choice = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
@@ -1019,7 +1020,7 @@ for (const chinese of [false, true]) {
 		const card = page.locator('.ash-artifacts-card.sheet');
 		await home.click();
 		await card.click();
-		const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+		const sheet = page.locator('.ash-sheets-editor:visible');
 		const cell = (name: string) => sheet.getByRole('textbox', { name: (chinese ? '单元格 ' : 'Cell ') + name, exact: true });
 		const button = (name: string) => sheet.getByRole('button', { name, exact: true });
 		const choice = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
@@ -1114,7 +1115,7 @@ for (const chinese of [false, true]) {
 		const card = page.locator('.ash-artifacts-card.sheet');
 		await home.click();
 		await card.click();
-		const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+		const sheet = page.locator('.ash-sheets-editor:visible');
 		const cell = (name: string) => sheet.getByRole('textbox', { name: (chinese ? '单元格 ' : 'Cell ') + name, exact: true });
 		const text = (name: string) => cell(name).locator('..').locator('.ash-sheet-text');
 		const button = (name: string) => sheet.getByRole('button', { name, exact: true });
@@ -1192,7 +1193,7 @@ for (const chinese of [false, true]) {
 		const card = page.locator('.ash-artifacts-card.sheet');
 		await home.click();
 		await card.click();
-		const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+		const sheet = page.locator('.ash-sheets-editor:visible');
 		const cell = (name: string) => sheet.getByRole('textbox', { name: (chinese ? '单元格 ' : 'Cell ') + name, exact: true });
 		const align = sheet.getByRole('button', { name: chinese ? '对齐' : 'Align', exact: true });
 		const choice = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
@@ -1282,7 +1283,7 @@ for (const chinese of [false, true]) {
 		const card = page.locator('.ash-artifacts-card.sheet');
 		await home.click();
 		await card.click();
-		const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+		const sheet = page.locator('.ash-sheets-editor:visible');
 		const cell = (name: string) => sheet.getByRole('textbox', { name: (chinese ? '单元格 ' : 'Cell ') + name, exact: true });
 		const label = (name: string) => cell(name).locator('..').locator('.ash-sheet-text');
 		const align = sheet.getByRole('button', { name: chinese ? '对齐' : 'Align', exact: true });
@@ -1356,7 +1357,7 @@ for (const chinese of [false, true]) {
 test('Sheet text reflows when resizing, editing, merging and undoing a range', { tag: '@artifact-examples' }, async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
-	const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+	const sheet = page.locator('.ash-sheets-editor:visible');
 	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
 	const format = async (menu: string, name: string) => {
 		await sheet.getByRole('button', { name: 'Align', exact: true }).click();
@@ -1426,7 +1427,7 @@ test('Sheet text reflows when resizing, editing, merging and undoing a range', {
 test('Sheet alignment keeps one hit area for both icons when toolbar styles load last', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
-	const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+	const sheet = page.locator('.ash-sheets-editor:visible');
 	const align = sheet.getByRole('button', { name: 'Align', exact: true });
 	await expect(align).toBeVisible();
 	// The desktop and browser bundles can load the default square toolbar slots in different orders.
@@ -1456,7 +1457,7 @@ test('Sheet alignment keeps one hit area for both icons when toolbar styles load
 test('Sheet clearing a formatted range preserves formulas, merges, widths and undo history', { tag: '@artifact-examples' }, async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
-	const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+	const sheet = page.locator('.ash-sheets-editor:visible');
 	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
 	const button = (name: string) => sheet.getByRole('button', { name, exact: true });
 	const format = async (menu: string, name: string) => {
@@ -1521,7 +1522,7 @@ test('Sheet alignment stays available in the narrow toolbar overflow', { tag: '@
 	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
 	await page.setViewportSize({ width: 600, height: 700 });
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
-	const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+	const sheet = page.locator('.ash-sheets-editor:visible');
 	const cell = sheet.getByRole('textbox', { name: 'Cell A1', exact: true });
 	await cell.press('Shift+ArrowRight');
 	await sheet.getByRole('button', { name: 'More Actions', exact: true }).click();
@@ -1601,7 +1602,7 @@ test('Sheet alignment stays available in the narrow toolbar overflow', { tag: '@
 test('Sheet charts render every menu type and use the selected range', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
-	const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+	const sheet = page.locator('.ash-sheets-editor:visible');
 	const button = (name: string) => sheet.getByRole('button', { name, exact: true });
 	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
@@ -1657,13 +1658,107 @@ test('Sheet charts render every menu type and use the selected range', { tag: '@
 	await expect(frame.getByRole('img')).toBeVisible();
 });
 
+test('Sheets tab menus target the clicked worksheet and preserve hidden, protected and colored tabs', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
+	const card = page.locator('.ash-artifacts-card.sheet');
+	await home.click();
+	await expect(page.locator('.ash-new-artifact').getByRole('button', { name: 'Sheets', exact: true })).toBeVisible();
+	await card.click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const tab = (name: string) => sheet.getByRole('tab', { name, exact: true });
+	const button = (name: string) => sheet.getByRole('button', { name, exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const cell = sheet.getByRole('textbox', { name: 'Cell A1', exact: true });
+	const formula = sheet.getByRole('textbox', { name: 'Formula bar' });
+	await tab('Sheet1').press('Shift+F10');
+	await expect(item('Hide Sheet')).toBeDisabled();
+	await expect(item('Delete Sheet…')).toBeDisabled();
+	await page.keyboard.press('Escape');
+	await expect(tab('Sheet1')).toBeFocused();
+	await button('Add sheet').click();
+	await tab('Sheet1').click({ button: 'right' });
+	await expect(tab('Sheet2')).toHaveAttribute('aria-selected', 'true');
+	await item('Tab Color').hover();
+	const blue = page.getByRole('menuitemradio', { name: 'Blue', exact: true });
+	await expect(blue).toBeInViewport({ ratio: 1 });
+	await page.screenshot({ path: testInfo.outputPath('sheet-tab-menu.png') });
+	await blue.click();
+	await expect(tab('Sheet1').locator('..')).toHaveCSS('box-shadow', /rgb\(37, 99, 196\)/u);
+	await expect(cell).toHaveValue('');
+	await tab('Sheet1').click({ button: 'right' });
+	await item('Duplicate').click();
+	const copy = tab('Sheet1 (2)');
+	await expect(copy).toHaveAttribute('aria-selected', 'true');
+	await expect(cell).toHaveValue('Item');
+	await cell.fill('Copy');
+	await button('Sheet actions for Sheet1 (2)').click();
+	await item('Rename Sheet…').click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('textbox').fill('Budget');
+	await dialog.getByRole('textbox').press('Enter');
+	await tab('Budget').click({ button: 'right' });
+	await item('Protect Sheet').click();
+	await expect(cell).not.toBeEditable();
+	await expect(formula).not.toBeEditable();
+	await expect(button('Add row')).toBeDisabled();
+	await cell.press('Delete');
+	await expect(cell).toHaveValue('Copy');
+	await tab('Budget').press('Shift+F10');
+	await expect(item('Delete Sheet…')).toBeDisabled();
+	await item('Hide Sheet').click();
+	await expect(tab('Budget')).toHaveCount(0);
+	await expect(tab('Sheet2')).toHaveAttribute('aria-selected', 'true');
+	await home.click();
+	await card.click();
+	await button('Add sheet').press('ArrowDown');
+	await item('Unhide Sheet').hover();
+	await item('Budget').click();
+	await expect(cell).not.toBeEditable();
+	await expect(tab('Budget').locator('..')).toHaveCSS('box-shadow', /rgb\(37, 99, 196\)/u);
+	await tab('Budget').click({ button: 'right' });
+	await item('Unprotect Sheet').click();
+	await expect(cell).toBeEditable();
+	await tab('Sheet1').click();
+	await expect(cell).toHaveValue('Item');
+	await tab('Budget').click({ button: 'right' });
+	await item('Delete Sheet…').click();
+	await dialog.getByRole('button', { name: 'Delete sheet', exact: true }).click();
+	await expect(tab('Budget')).toHaveCount(0);
+	await expect(tab('Sheet1')).toHaveAttribute('aria-selected', 'true');
+	await button('Undo').click();
+	await expect(tab('Budget')).toBeVisible();
+});
+
+test('Sheets imports CSV beside a protected blank sheet in Chinese', { tag: ['@artifact-examples', '@zh-CN'] }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const add = sheet.getByRole('button', { name: '添加工作表', exact: true });
+	const cell = sheet.getByRole('textbox', { name: '单元格 A1', exact: true });
+	await add.click();
+	await sheet.getByRole('tab', { name: 'Sheet2' }).click({ button: 'right' });
+	await page.getByRole('menuitem', { name: '保护工作表', exact: true }).click();
+	await expect(cell).not.toBeEditable();
+	await page.evaluate(() => window.ashSessionsIntegration.chooseSheetCsv('城市,销售额\n杭州,32'));
+	await sheet.getByRole('button', { name: '添加工作表选项' }).click();
+	const csv = page.getByRole('menuitem', { name: '导入 CSV…' });
+	await expect(csv).toBeVisible();
+	await page.screenshot({ path: testInfo.outputPath('sheets-import-zh.png') });
+	await csv.click();
+	await expect(sheet.getByRole('tab', { name: 'Sheet3' })).toHaveAttribute('aria-selected', 'true');
+	await expect(cell).toHaveValue('城市');
+	await sheet.getByRole('tab', { name: 'Sheet2' }).click();
+	await expect(cell).toHaveValue('');
+	await expect(cell).not.toBeEditable();
+});
+
 test('Sheet CSV import preserves existing cells and Ask Ash drafts only the selection', { tag: '@artifact-examples' }, async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
-	const sheet = page.locator('.ash-artifact-table-editor.sheet:visible');
+	const sheet = page.locator('.ash-sheets-editor:visible');
 	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
 	await page.evaluate(() => window.ashSessionsIntegration.chooseSheetCsv('Label,Value\r\n"West, north",120\r\nEast,300'));
-	await sheet.getByRole('button', { name: 'Sheet options' }).click();
+	await sheet.getByRole('button', { name: 'Add sheet options' }).click();
 	await page.getByRole('menuitem', { name: 'Import CSV' }).click();
 	await expect(cell('A2')).toHaveValue('West, north');
 	await sheet.getByRole('tab', { name: 'Sheet1' }).click();
@@ -1681,7 +1776,7 @@ test('Sheet CSV import preserves existing cells and Ask Ash drafts only the sele
 test('Data shares Table resizing, navigation, rectangular paste and row and column edits', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.locator('.ash-artifacts-card.data').click();
-	const editor = page.locator('.ash-table-editor-pane:visible');
+	const editor = page.locator('.ash-sheets-editor-pane:visible');
 	const grid = editor.getByRole('grid');
 	await expect(grid).toHaveCount(1);
 	const cell = (address: string) => editor.getByRole('textbox', { name: `Cell ${address}`, exact: true });

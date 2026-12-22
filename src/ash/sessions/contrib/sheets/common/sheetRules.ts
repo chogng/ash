@@ -1,5 +1,5 @@
-import { ruleNumber, type ConditionalFormat } from '../../table/common/conditionalFormats.js';
-import type { SheetRange } from '../../table/common/sheetRanges.js';
+import { ruleNumber, type ConditionalFormat } from './conditionalFormats.js';
+import type { SheetRange } from './sheetRanges.js';
 import type { SheetCalculation } from './sheetFormula.js';
 
 interface RuleStats {

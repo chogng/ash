@@ -17,7 +17,6 @@ import { SlidesPropertiesViewPane } from '../../contrib/slides/browser/slidesPro
 import { WhiteboardPropertiesViewPane } from '../../contrib/whiteboard/browser/whiteboardPropertiesView.js';
 import '../../contrib/artifact/browser/artifact.contribution.js';
 import '../../contrib/canvasEditor/browser/canvasEditor.contribution.js';
-import '../../contrib/table/browser/artifactTable.contribution.js';
 
 test('Each artifact contribution registers its own properties container and pane when loaded', async () => {
 	const contributions: Record<ArtifactPropertiesKind, { pane: PropertiesViewPaneConstructor; load: () => Promise<unknown>; }> = {

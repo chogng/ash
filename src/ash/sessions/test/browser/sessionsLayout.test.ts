@@ -605,9 +605,9 @@ suite('sessions browser component', () => {
 		const sidebar = page.locator('.ash-sessions-navigation');
 		await sidebar.getByRole('button', { name: 'Artifacts', exact: true }).click();
 		const home = page.locator('.ash-artifacts');
-		const sheet = home.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheet example' });
-		const toolbar = home.getByRole('toolbar', { name: 'Sheet example', exact: true });
-		const more = toolbar.getByRole('button', { name: 'More actions for Sheet example', exact: true });
+		const sheet = home.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' });
+		const toolbar = home.getByRole('toolbar', { name: 'Sheets example', exact: true });
+		const more = toolbar.getByRole('button', { name: 'More actions for Sheets example', exact: true });
 		await expect(sheet).toContainText('Mina');
 		await page.mouse.move(0, 0);
 		await expect(toolbar).toHaveCSS('opacity', '0');
@@ -639,7 +639,7 @@ suite('sessions browser component', () => {
 		await sheet.press('Shift+F10');
 		await expect(menu.getByRole('menuitem', { name: 'Pin to sidebar' })).toBeFocused();
 		await page.keyboard.press('p');
-		await expect(sidebar.getByRole('button', { name: 'Sheet example', exact: true })).toBeVisible();
+		await expect(sidebar.getByRole('button', { name: 'Sheets example', exact: true })).toBeVisible();
 		await sheet.click({ button: 'right' });
 		await expect(menu.getByRole('menuitem', { name: 'Unpin from sidebar' })).toBeVisible();
 		await page.keyboard.press('Escape');
@@ -659,7 +659,7 @@ suite('sessions browser component', () => {
 		await expect(sheet.locator('time')).not.toContainText('Launch');
 		await sheet.press('Shift+F10');
 		await menu.getByRole('menuitem', { name: 'Duplicate' }).click();
-		const copy = home.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Copy of Sheet example' });
+		const copy = home.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Copy of Sheets example' });
 		await expect(copy).toBeVisible();
 		await home.getByRole('button', { name: 'Grid view', exact: true }).click();
 		await expect(copy).toContainText('Mina');

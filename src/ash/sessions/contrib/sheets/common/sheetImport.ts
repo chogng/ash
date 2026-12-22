@@ -1,4 +1,4 @@
-import { maxTableCells } from '../../table/common/worksheet.js';
+import { maxSheetCells } from './worksheet.js';
 
 export const maxImportSize = 4_000_000;
 
@@ -30,7 +30,7 @@ export function parseSheetText(text: string, separator: ',' | '\t'): string[][] 
 		}
 		row.push(value);
 		width = Math.max(width, row.length);
-		if (width * (rows.length + 1) > maxTableCells) return undefined;
+		if (width * (rows.length + 1) > maxSheetCells) return undefined;
 		if (source[i++] !== separator) {
 			rows.push(row);
 			row = [];

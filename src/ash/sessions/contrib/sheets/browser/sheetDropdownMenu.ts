@@ -5,7 +5,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import type { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { maxDropdownOptions, validOptionName, type DropdownOption, type SheetDropdown } from '../../table/common/sheetDropdowns.js';
+import { maxDropdownOptions, validOptionName, type DropdownOption, type SheetDropdown } from '../common/sheetDropdowns.js';
 import { dropdownValues, joinDropdownValues } from '../common/dropdownValues.js';
 import { addOption, dropdownColors, dropdownPresets, editOptions, presetsLabel, removeDropdown } from './dropdownOptions.js';
 import { SheetMenuSearch, SheetMenuSearchItem } from './sheetMenuSearch.js';

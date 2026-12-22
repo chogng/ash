@@ -1,32 +1,22 @@
-import './artifactTableEditorWidget.css';
-import { getColumnName, type CellAddress } from '../common/worksheet.js';
+import './dataEditorWidget.css';
+import { getColumnName, type CellAddress } from '../../sheets/common/worksheet.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Table } from '../../../../base/browser/ui/table/tableWidget.js';
 import type { ITableColumn, ITableRenderer } from '../../../../base/browser/ui/table/table.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import type { ArtifactTableModel } from '../common/artifactTableModel.js';
-
-export interface TableWidget extends IDisposable {
-	readonly domNode: HTMLElement;
-	readonly source: ArtifactTableModel;
-	readonly activeCell: IObservable<CellAddress>;
-	layout(width: number): void;
-	setTitle(title: string): void;
-	focus(): void;
-	getAccessibilityHelp(): string;
-	getAccessibleContent(): string;
-}
+import type { WorkbookWidget } from '../../sheets/browser/sheetsEditor.js';
+import type { WorkbookModel } from '../../sheets/common/workbookModel.js';
 
 interface TableCell { readonly row: number; readonly column: number; readonly value: string; }
 interface CellTemplate { readonly input: HTMLInputElement; cell: TableCell | undefined; readonly listeners: DisposableStore; }
 
 /** Artifact cell editing over the shared Table; the model owns all document content. */
-export class ArtifactTableEditorWidget extends Disposable implements TableWidget {
+export class DataEditorWidget extends Disposable implements WorkbookWidget {
 	public readonly domNode: HTMLElement;
 	private readonly tableHost: HTMLElement;
 	private readonly table = this._register(new MutableDisposable<Table<number>>());
@@ -39,14 +29,14 @@ export class ArtifactTableEditorWidget extends Disposable implements TableWidget
 	private readonly deleteRow: Button;
 	private readonly deleteColumn: Button;
 
-	constructor(ownerDocument: Document, title: string, public readonly source: ArtifactTableModel) {
+	constructor(ownerDocument: Document, title: string, public readonly source: WorkbookModel) {
 		super();
 		this.domNode = h(ownerDocument, 'section', {
-			className: `ash-artifact-table-editor ${source.kind}`,
+			className: 'ash-data-editor',
 			attributes: { 'aria-label': title, 'data-artifact-mode': source.kind },
 		});
 		this._register(toDisposable(() => this.domNode.remove()));
-		const controls = h(ownerDocument, 'div', { className: 'ash-artifact-table-controls', attributes: { role: 'group', 'aria-label': title } });
+		const controls = h(ownerDocument, 'div', { className: 'ash-data-controls', attributes: { role: 'group', 'aria-label': title } });
 		const addButton = (label: string, run: () => void) => this._register(new Button(controls, { ...defaultButtonStyles, label, title: label, presentation: 'secondary', size: 'small', onClick: run }));
 		addButton(localize({ bundle: 'ash.artifacts', key: 'addRow' }, 'Add row'), () => {
 			source.addRow(); this.focusCell(source.rows.length - 1, this.active.column);
@@ -60,7 +50,7 @@ export class ArtifactTableEditorWidget extends Disposable implements TableWidget
 		this.deleteColumn = addButton(localize({ bundle: 'ash.artifacts', key: 'deleteColumn' }, 'Delete column'), () => {
 			source.deleteColumn(this.active.column); this.focusCell(this.active.row, this.active.column);
 		});
-		this.tableHost = h(ownerDocument, 'div', { className: 'ash-artifact-table-content' });
+		this.tableHost = h(ownerDocument, 'div', { className: 'ash-data-content' });
 		this.domNode.append(controls, this.tableHost);
 		this._register(autorun(reader => {
 			source.version.read(reader);
@@ -117,7 +107,7 @@ export class ArtifactTableEditorWidget extends Disposable implements TableWidget
 				templateId: 'rowNumber', renderTemplate: container => container,
 				renderElement: (value, _index, container) => { container.textContent = String(value); }, disposeTemplate: () => { },
 			};
-			this.table.value = new Table('ArtifactTableEditor', this.tableHost, { headerRowHeight: 32, getHeight: () => 36 }, columns,
+			this.table.value = new Table('DataEditor', this.tableHost, { headerRowHeight: 32, getHeight: () => 36 }, columns,
 				[renderer as ITableRenderer<unknown, unknown>, rowNumbers as ITableRenderer<unknown, unknown>], { ariaLabel: title, identityProvider: { getId: row => String(row) } });
 			// A column edit replaces the table between editor layout passes.
 			if (this.width !== undefined) this.table.value.layout(undefined, this.width);

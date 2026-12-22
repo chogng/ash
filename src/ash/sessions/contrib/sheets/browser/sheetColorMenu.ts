@@ -11,8 +11,8 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
-import { colorLabels } from '../../table/browser/cellFormats.js';
-import type { CellColors } from '../../table/common/worksheet.js';
+import { colorLabels } from './cellFormats.js';
+import type { CellColors } from '../common/worksheet.js';
 
 // Store the chosen color itself so document colors survive theme and palette changes.
 export const sheetAccentColors = [
@@ -48,13 +48,13 @@ export class SheetColorChoice implements IAction {
 	run(): void { this.apply(this.iconColor); }
 }
 
-type ColorChannel = keyof CellColors | 'border' | 'dropdown';
+type ColorChannel = keyof CellColors | 'border' | 'dropdown' | 'tab';
 
 export function sheetColorActions(channel: ColorChannel, current: () => string | undefined, apply: (color?: string) => void, customize: () => void): IAction[] {
 	const id = 'sheet.' + channel + 'Color';
 	const reset = channel === 'fill' ? localize({ bundle: 'ash.artifacts', key: 'sheetNoFill' }, 'No fill')
 		: localize({ bundle: 'ash.artifacts', key: 'sheetAutomaticColor' }, 'Automatic');
-	const icon = channel === 'fill' ? Lxicon.fillColor : channel === 'border' ? Lxicon.alignAutomatic : Lxicon.textColor;
+	const icon = channel === 'fill' ? Lxicon.fillColor : channel === 'border' || channel === 'tab' ? Lxicon.alignAutomatic : Lxicon.textColor;
 	const swatch = (label: string, hex: string) => new SheetColorChoice(id, label, Lxicon.primitiveSquareFilled, hex, current, apply);
 	const colors = sheetPalette.map(color => swatch(color.label, channel === 'fill' ? color.fill : color.text));
 	const selected = current();
@@ -82,7 +82,8 @@ export async function pickSheetColor(accessor: ServicesAccessor, owner: HTMLElem
 	picker.setColor(current ? Color.Format.CSS.parseHex(current)! : channel === 'fill' ? Color.white : Color.black);
 	const form = h(owner.ownerDocument, 'form', { className: 'ash-sheet-color-form' }, picker.domNode);
 	const title = channel === 'border' ? localize({ bundle: 'ash.artifacts', key: 'borderColorTitle' }, 'Border color')
-		: channel === 'dropdown' ? localize({ bundle: 'ash.artifacts', key: 'sheetDropdownColor' }, 'Option color') : colorLabels[channel];
+		: channel === 'tab' ? localize({ bundle: 'ash.artifacts', key: 'sheetTabColor' }, 'Tab Color')
+			: channel === 'dropdown' ? localize({ bundle: 'ash.artifacts', key: 'sheetDropdownColor' }, 'Option color') : colorLabels[channel];
 	const dialog = store.add(createWorkbenchFormDialog(container, title, form, {
 		primaryButton: localize({ bundle: 'ash.artifacts', key: 'sheetApplyColor' }, 'Apply'),
 	}, accessor.get(IHostService)));

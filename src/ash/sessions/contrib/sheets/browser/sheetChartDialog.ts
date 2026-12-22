@@ -9,10 +9,10 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { chartLabels } from '../../table/browser/chartLabels.js';
-import { rangeLabel } from '../../table/browser/ruleLabels.js';
-import { chartTypes, type ChartType, type SheetChart } from '../../table/common/sheetCharts.js';
-import { parseSheetRange } from '../../table/common/worksheet.js';
+import { chartLabels } from './chartLabels.js';
+import { rangeLabel } from './ruleLabels.js';
+import { chartTypes, type ChartType, type SheetChart } from '../common/sheetCharts.js';
+import { parseSheetRange } from '../common/worksheet.js';
 import type { ChartData, ChartError } from '../common/chartData.js';
 import { plotChart } from './sheetChartPlot.js';
 

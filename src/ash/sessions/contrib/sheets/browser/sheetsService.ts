@@ -1,11 +1,11 @@
-import { isTableRows, isWorkbook, type TableContent } from '../common/worksheet.js';
+import { isSheetRows, isWorkbook, type WorkbookContent } from '../common/worksheet.js';
 import { updateCreatedArtifactTitle } from '../../../common/artifactSessionBinding.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { dirname } from '../../../../base/common/resources.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
-import { ArtifactTableModel, type ArtifactTableKind } from '../common/artifactTableModel.js';
-import { IArtifactTableService } from '../common/artifactTableService.js';
+import { WorkbookModel, type WorkbookKind } from '../common/workbookModel.js';
+import { ISheetsService } from '../common/sheetsService.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -22,21 +22,21 @@ import { ILifecycleService } from '../../../../workbench/services/lifecycle/comm
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { isArtifactName } from '../../artifact/common/artifactWorkspace.js';
 
-/** Owns editable tables and their profile-wide copies. The gallery lists these same drafts. */
-export class ArtifactTableService extends Disposable implements IArtifactTableService {
+/** Owns editable workbooks and their profile-wide copies. The gallery lists these same drafts. */
+export class SheetsService extends Disposable implements ISheetsService {
 	private readonly home: URI;
-	private readonly catalog = observableValue<ReadonlyMap<string, ArtifactTableModel>>(this, new Map());
-	public readonly drafts: IObservable<ReadonlyMap<string, ArtifactTableModel>> = this.catalog;
+	private readonly catalog = observableValue<ReadonlyMap<string, WorkbookModel>>(this, new Map());
+	public readonly drafts: IObservable<ReadonlyMap<string, WorkbookModel>> = this.catalog;
 	public readonly ready: Promise<void>;
 	private readonly restoring = observableValue(this, true);
 	public readonly isRestoring: IObservable<boolean> = this.restoring;
-	private readonly pending = new Set<ArtifactTableModel>();
-	private readonly deleting = new Set<ArtifactTableModel>();
+	private readonly pending = new Set<WorkbookModel>();
+	private readonly deleting = new Set<WorkbookModel>();
 	private saving: Promise<void> | undefined;
 	private readonly saveSoon = this._register(new RunOnceScheduler(() => {
 		void this.flush().catch(error => {
-			this.log.error('artifacts', 'Failed to save table drafts', error);
-			if (!this.isDisposed) this.notifications.error(localize({ bundle: 'ash.artifacts', key: 'tableSaveFailed' }, 'Could not save table changes. Your edits are still open in Artifacts.'));
+			this.log.error('artifacts', 'Failed to save workbook drafts', error);
+			if (!this.isDisposed) this.notifications.error(localize({ bundle: 'ash.artifacts', key: 'workbookSaveFailed' }, 'Could not save workbook changes. Your edits are still open in Artifacts.'));
 		});
 	}, 150));
 
@@ -50,10 +50,10 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 	) {
 		super();
 		this.home = getArtifactDraftHome(profiles.currentProfile.location).joinPathSegment('tables');
-		this.ready = this.restore().catch(error => this.log.error('artifacts', 'Failed to load table drafts', error))
+		this.ready = this.restore().catch(error => this.log.error('artifacts', 'Failed to load workbook drafts', error))
 			.finally(() => { if (!this.isDisposed) this.restoring.set(false); });
 		this._register(lifecycle.onWillShutdown(event => {
-			event.join(() => this.flush(), 'Save artifact table drafts', () => !this.saving && this.pending.size === 0);
+			event.join(() => this.flush(), 'Save workbook drafts', () => !this.saving && this.pending.size === 0);
 		}));
 		this._register(addDisposableListener(mainWindow, 'beforeunload', (event: BeforeUnloadEvent) => {
 			if (!lifecycle.willShutdown && (this.saving || this.pending.size > 0)) {
@@ -63,7 +63,7 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 		}));
 	}
 
-	private readonly queueSave = (draft: ArtifactTableModel): void => {
+	private readonly queueSave = (draft: WorkbookModel): void => {
 		if (this.deleting.has(draft)) return;
 		this.pending.add(draft);
 		this.saveSoon.schedule();
@@ -74,7 +74,7 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 			if (error instanceof FileNotFoundError) { return []; }
 			throw error;
 		});
-		const restored = new Map<string, ArtifactTableModel>();
+		const restored = new Map<string, WorkbookModel>();
 		for (const entry of entries) {
 			if (this.isDisposed) { return; }
 			if (entry.kind !== FileKind.File || !entry.name.endsWith('.json')) { continue; }
@@ -86,48 +86,48 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 				if (!isRecord(value) || (value.kind !== 'sheet' && value.kind !== 'data')
 					|| value.title !== undefined && !isArtifactName(value.title)
 					|| value.createdAt !== undefined && (typeof value.createdAt !== 'number' || !Number.isFinite(value.createdAt) || value.createdAt < 0)) {
-					throw new TypeError('Invalid artifact table draft');
+					throw new TypeError('Invalid workbook draft');
 				}
-				const model = isTableRows(value.rows) ? value.rows : value.kind === 'sheet' && isWorkbook(value.workbook) ? value.workbook : undefined;
-				if (!model) throw new TypeError('Invalid artifact table content');
-				restored.set(id, new ArtifactTableModel(id, value.kind, model, revision, this.queueSave, value.title, value.createdAt));
+				const model = isSheetRows(value.rows) ? value.rows : value.kind === 'sheet' && isWorkbook(value.workbook) ? value.workbook : undefined;
+				if (!model) throw new TypeError('Invalid workbook content');
+				restored.set(id, new WorkbookModel(id, value.kind, model, revision, this.queueSave, value.title, value.createdAt));
 			} catch (error) {
-				this.log.warn('artifacts', 'Could not restore table draft', entry.resource.toString(), error);
+				this.log.warn('artifacts', 'Could not restore workbook draft', entry.resource.toString(), error);
 			}
 		}
 		if (!this.isDisposed) this.catalog.set(restored, undefined);
 	}
 
-	public resource(draft: ArtifactTableModel): URI { return this.home.joinPathSegment(`${draft.id}.json`); }
+	public resource(draft: WorkbookModel): URI { return this.home.joinPathSegment(`${draft.id}.json`); }
 
-	public async create(kind: ArtifactTableKind, content: TableContent = [['']], title?: string): Promise<ArtifactTableModel> {
+	public async create(kind: WorkbookKind, content: WorkbookContent = [['']], title?: string): Promise<WorkbookModel> {
 		await this.ready;
-		const draft = new ArtifactTableModel(generateUuid(), kind, content, undefined, this.queueSave, title, Date.now());
+		const draft = new WorkbookModel(generateUuid(), kind, content, undefined, this.queueSave, title, Date.now());
 		await this.files.createDirectory(this.home);
 		draft.revision = (await this.files.writeFile({ resource: this.resource(draft), content: this.serialize(draft) }, { create: true, overwrite: false })).revision;
 		this.catalog.set(new Map(this.catalog.get()).set(draft.id, draft), undefined);
 		return draft;
 	}
 
-	public save(draft: ArtifactTableModel): Promise<void> {
-		if (this.catalog.get().get(draft.id) !== draft || this.deleting.has(draft)) throw new Error('The bound table is unavailable.');
+	public save(draft: WorkbookModel): Promise<void> {
+		if (this.catalog.get().get(draft.id) !== draft || this.deleting.has(draft)) throw new Error('The bound workbook is unavailable.');
 		return this.flush();
 	}
 
-	private serialize(draft: ArtifactTableModel): string {
+	private serialize(draft: WorkbookModel): string {
 		const content = draft.content;
 		const data = Array.isArray(content) ? { rows: content } : { workbook: content };
 		return JSON.stringify({ kind: draft.kind, ...data, title: draft.title.get(), createdAt: draft.createdAt });
 	}
 
-	public async rename(draft: ArtifactTableModel, title: string): Promise<void> {
+	public async rename(draft: WorkbookModel, title: string): Promise<void> {
 		if (this.catalog.get().get(draft.id) !== draft || this.deleting.has(draft)) return;
 		draft.rename(title);
 		await this.flush();
 		updateCreatedArtifactTitle(this.storage, this.resource(draft), draft.title.get() ?? title);
 	}
 
-	public async delete(draft: ArtifactTableModel): Promise<void> {
+	public async delete(draft: WorkbookModel): Promise<void> {
 		if (this.catalog.get().get(draft.id) !== draft || this.deleting.has(draft)) return;
 		this.deleting.add(draft);
 		try {

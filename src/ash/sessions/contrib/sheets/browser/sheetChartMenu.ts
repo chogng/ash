@@ -7,8 +7,8 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
-import { chartLabels } from '../../table/browser/chartLabels.js';
-import { chartTypes, type ChartType } from '../../table/common/sheetCharts.js';
+import { chartLabels } from './chartLabels.js';
+import { chartTypes, type ChartType } from '../common/sheetCharts.js';
 import { chartColor } from './sheetChartPlot.js';
 
 // Miniature chart previews use the same series colors as the sheet.

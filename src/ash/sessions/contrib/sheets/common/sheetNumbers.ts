@@ -1,5 +1,5 @@
 import { dateFromSerial, dateToSerial, format, isDateFormat, isValidFormat, parseDate, parseTime, tokenize } from 'numfmt';
-import { maxDecimals, maxPatternLength, type CellNumberFormat, type DateFormat, type DecimalFormat, type NumberSettings } from '../../table/common/numberFormats.js';
+import { maxDecimals, maxPatternLength, type CellNumberFormat, type DateFormat, type DecimalFormat, type NumberSettings } from './numberFormats.js';
 import { isNumeric } from './sheetFormula.js';
 
 const dates: Record<Exclude<DateFormat, 'duration'>, Intl.DateTimeFormatOptions> = {

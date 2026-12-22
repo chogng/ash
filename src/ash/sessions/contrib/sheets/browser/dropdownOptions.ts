@@ -1,5 +1,5 @@
 import { localize } from '../../../../nls.js';
-import type { DropdownOption } from '../../table/common/sheetDropdowns.js';
+import type { DropdownOption } from '../common/sheetDropdowns.js';
 import type { DropdownError } from '../common/dropdownValues.js';
 import { sheetAccentColors } from './sheetColorMenu.js';
 

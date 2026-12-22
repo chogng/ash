@@ -1,4 +1,4 @@
-import { cellName, maxTableCells, parseAddress, type CellAddress, type Worksheet } from '../../table/common/worksheet.js';
+import { cellName, maxSheetCells, parseAddress, type CellAddress, type Worksheet } from './worksheet.js';
 
 const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
 export function isNumeric(text: string): boolean {
@@ -16,7 +16,7 @@ export class SheetCalculation {
 	public display(row: number, column: number, percent = false): string {
 		const raw = this.rows[row]?.[column] ?? '';
 		if (!raw.startsWith('=') && !percent) return raw;
-		this.budget = maxTableCells * 2;
+		this.budget = maxSheetCells * 2;
 		const result = this.value({ row, column });
 		if (typeof result === 'string') return result;
 		return String(Number((result * (percent ? 100 : 1)).toPrecision(15))) + (percent ? '%' : '');
@@ -166,7 +166,7 @@ export function translateFormula(value: string, rows: number, columns: number): 
 	return value.replace(/\b[A-Za-z]{1,4}[1-9]\d{0,5}\b/gu, reference => {
 		const address = parseAddress(reference)!;
 		const row = address.row + rows, column = address.column + columns;
-		if (row < 0 || column < 0 || (row + 1) * (column + 1) > maxTableCells) return '#REF!';
+		if (row < 0 || column < 0 || (row + 1) * (column + 1) > maxSheetCells) return '#REF!';
 		return cellName({ row, column });
 	});
 }

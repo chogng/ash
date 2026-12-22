@@ -6,7 +6,7 @@ import type { IAgentWindowEntry } from '../../../services/agentWindow/common/age
 
 export const handoffArtifactToCodeCommand = 'sessions.artifacts.handoffToCode';
 export const openLinkedArtifactCommand = 'sessions.artifacts.openLinked';
-export const openArtifactCommands = { canvas: 'sessions.artifacts.openCanvasArtifact', table: 'sessions.artifacts.openTable', docs: 'sessions.artifacts.openDocument' } as const;
+export const openArtifactCommands = { canvas: 'sessions.artifacts.openCanvasArtifact', table: 'sessions.artifacts.openSheets', docs: 'sessions.artifacts.openDocument' } as const;
 export const artifactNameMaxLength = 200;
 
 export function isArtifactName(value: unknown): value is string {
