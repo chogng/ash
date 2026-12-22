@@ -196,7 +196,18 @@ fn trusted_fixture() -> tempfile::TempDir {
         } else {
             "ash-app-server.exe"
         };
-        std::fs::copy(&executable, root.join("bin").join(name)).unwrap();
+        let image = root.join("bin").join(name);
+        std::fs::copy(&executable, &image).unwrap();
+        if package == "selected" {
+            // Complete first-run image registration before recording the installed
+            // file stamp. The authenticated launch still verifies every field.
+            let status = Command::new(&image)
+                .arg("--list")
+                .stdout(Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
         std::fs::write(
             root.join("ash-package.json"),
             serde_json::to_vec(&serde_json::json!({

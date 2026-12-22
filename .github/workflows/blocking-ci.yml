@@ -6,6 +6,11 @@ on:
     branches: [main]
   merge_group:
   workflow_dispatch:
+    inputs:
+      alternate-workers:
+        description: Verify warm targets on Linux workers 2 and 3 and Windows worker 1
+        type: boolean
+        default: false
 
 permissions:
   contents: read
