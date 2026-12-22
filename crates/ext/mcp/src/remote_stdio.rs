@@ -127,8 +127,8 @@ impl StdioServerLauncher for RemoteLauncher {
         Box::pin(async move {
             let environment =
                 environment.ok_or_else(|| io::Error::other("MCP executor unavailable"))?;
-            let (read, output) = tokio::io::simplex(65536);
-            let (input, write) = tokio::io::simplex(65536);
+            let (output, read) = tokio_util::io::simplex::new(65536);
+            let (write, input) = tokio_util::io::simplex::new(65536);
             let input = SyncIoBridge::new(input);
             let output = SyncIoBridge::new(output);
             let cancellation = ash_async_utils::CancellationSource::new();

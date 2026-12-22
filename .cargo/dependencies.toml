@@ -218,6 +218,11 @@ versions = ["0.26.11", "1.0.10"]
 reason = "0.26.11 remains locked for tokio-tungstenite 0.29's inactive optional bundled-roots feature; it is absent from the all-target workspace feature graph. Active TLS consumers use patched 1.0.10. ash-http-client disables ureq's builtin TLS and uses its own shared certificate policy."
 
 [[multiple_versions]]
+name = "windows-link"
+versions = ["0.2.1", "0.101.0"]
+reason = "Tokio 1.55 uses 0.101 for its generated Windows bindings. windows-sys 0.61, windows-core 0.62 and chrono still use 0.2."
+
+[[multiple_versions]]
 name = "windows-sys"
 versions = ["0.45.0", "0.52.0", "0.59.0", "0.60.2", "0.61.2"]
 reason = "0.45 via LiveKit jni 0.21. ring and zbus retain 0.52. Platform dependencies still use 0.59 and 0.60. ash-uds and ash-utils-process share the 0.61 handle ABI."
@@ -335,7 +340,7 @@ reason = "Derive implementations matching the separate LiveKit prost 0.12 and Op
 
 [[multiple_versions]]
 name = "reqwest"
-versions = ["0.12.28", "0.13.4"]
+versions = ["0.12.28", "0.13.5"]
 reason = "0.12 via LiveKit administration; 0.13 via Ash HTTP client, rmcp and tough. These are upstream-owned HTTP clients."
 
 [[multiple_versions]]
