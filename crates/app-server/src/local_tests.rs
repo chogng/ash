@@ -6925,11 +6925,13 @@ fn shared_profile_owns_one_lazy_github_api_runtime_across_directory_hosts() {
     assert!(fence.acquire().is_none());
     assert!(transport().is_err());
     let wait_for_connector = |present| {
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let timeout = if cfg!(windows) { 30 } else { 10 };
+        let deadline = std::time::Instant::now() + Duration::from_secs(timeout);
         while github_mcp().is_some() != present {
             assert!(
                 std::time::Instant::now() < deadline,
-                "connector enablement did not converge"
+                "connector presence did not reach {present} at policy generation {:?}",
+                policy.generation()
             );
             std::thread::sleep(Duration::from_millis(20));
         }

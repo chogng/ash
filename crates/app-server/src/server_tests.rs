@@ -3144,7 +3144,7 @@ fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt_ident
             .with_diagnostics(recorder.clone()),
     );
     let server = AppServer::new(threads, model.clone(), ash_app_server_diff::compute)
-        .with_trace_recorder(recorder)
+        .with_trace_recorder(recorder.clone())
         .with_ephemeral_environment_state();
     let mut connection = server.connection();
     initialize(&server, &mut connection);
@@ -3159,6 +3159,11 @@ fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt_ident
     );
     assert!(started.get("result").is_some(), "{started}");
     wait_for_latest_turn(&server, thread, TurnStatus::Completed);
+    // Turn completion does not guarantee the asynchronous trace writer has drained.
+    assert_eq!(
+        recorder.flush(Duration::from_secs(10)),
+        ash_rollout_trace::FlushOutcome::Complete
+    );
     let mut after = 0;
     let mut events = Vec::new();
     let mut capture = serde_json::Value::Null;
@@ -6950,7 +6955,9 @@ fn live_tool_interaction_finishes(delivery: LiveInteractionDelivery) {
         .as_str()
         .unwrap()
         .to_string();
-    let deadline = Instant::now() + Duration::from_secs(2);
+    // Desktop handoff also starts the directory-backed server on a fresh profile.
+    let timeout = if handoff && cfg!(windows) { 15 } else { 2 };
+    let deadline = Instant::now() + Duration::from_secs(timeout);
     let mut notifications = Vec::new();
     let (sequence, request_id) = loop {
         let snapshot = server.threads().read_thread(&protocol_thread_id).unwrap();

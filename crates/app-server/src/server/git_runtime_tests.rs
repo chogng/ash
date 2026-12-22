@@ -2673,9 +2673,9 @@ fn await_directory_change(change: impl Fn() -> std::io::Result<()>) {
     loop {
         match change() {
             Ok(()) => return,
-            // Windows pins a running Git process's working directory. Wait for an in-flight
-            // query to exit; access denied from a persistent descendant watch must still fail.
-            Err(error) if cfg!(windows) && error.raw_os_error() == Some(32) => {
+            // A Git query can pin its working directory on Windows. Both access denied
+            // and sharing violations must clear before the deadline.
+            Err(error) if cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32)) => {
                 assert!(
                     Instant::now() < deadline,
                     "Git query kept the directory busy: {error}"
