@@ -230,9 +230,10 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
     );
     fn generate_activity_title(
         &self,
-        request: ash_core::ActivityTitleRequest,
+        thread: &ThreadView,
+        params: &ActivityTitleParams,
         cancellation: &ash_async_utils::CancellationToken,
-    ) -> Option<(String, String)>;
+    ) -> Option<ActivityTitleResult>;
 
     fn generate_recap(
         &self,
@@ -1620,15 +1621,11 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
     ) -> Result<Value, RpcError> {
         let params: ActivityTitleParams = decode(params)?;
         let thread = self.read_session_thread_snapshot(&params.session_id, &params.thread_id)?;
-        let (active, completed) = ash_core::ActivityTitleRequest::prepare(
-            &thread,
-            &params.turn_id,
-            &params.tool_item_ids,
-            &params.locale,
-        )
-        .and_then(|request| self.context.generate_activity_title(request, cancellation))
-        .ok_or_else(|| RpcError::new(-32010, AppServerErrorName::CoreOperationFailed))?;
-        result(&ActivityTitleResult { active, completed })
+        let title = self
+            .context
+            .generate_activity_title(&thread, &params, cancellation)
+            .ok_or_else(|| RpcError::new(-32010, AppServerErrorName::CoreOperationFailed))?;
+        result(&title)
     }
 
     pub(super) fn message_checkpoints(&self, params: &Value) -> Result<Value, RpcError> {

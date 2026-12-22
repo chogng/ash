@@ -34,7 +34,8 @@ mod tool_profile;
 mod turn;
 mod turn_execution_observer;
 
-pub use activity_title::ActivityTitleRequest;
+pub use activity_title::ActivityTitle;
+pub use activity_title::PreparedActivityTitle;
 pub use advisor_model_invoker::AdvisorModelInvoker;
 pub use advisor_model_invoker::AdvisorModelRequest;
 pub use advisor_model_invoker::AdvisorModelResponse;

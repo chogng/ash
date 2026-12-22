@@ -3,6 +3,8 @@ use super::RpcError;
 use super::environment_runtime::FileSystemRoute;
 use super::environment_runtime::FileSystemTarget;
 use crate::lightweight_model::LightweightTask;
+use ash_app_server_protocol::protocol::session::ActivityTitleParams;
+use ash_app_server_protocol::protocol::session::ActivityTitleResult;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Permission;
 use ash_file_system::FileMetadata;
@@ -889,11 +891,19 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
                 .set_recap_presence(worker, connection, thread, surface, focused);
         }
     }
+
     fn generate_activity_title(
         &self,
-        request: ash_core::ActivityTitleRequest,
+        thread: &core_api::ThreadView,
+        params: &ActivityTitleParams,
         cancellation: &CancellationToken,
-    ) -> Option<(String, String)> {
+    ) -> Option<ActivityTitleResult> {
+        let request = ash_core::PreparedActivityTitle::prepare(
+            thread,
+            &params.turn_id,
+            &params.tool_item_ids,
+            &params.locale,
+        )?;
         // Cosmetic requests must not queue behind other title generations.
         static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
         let _slot = SLOTS.try_acquire().ok()?;
@@ -914,7 +924,11 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         });
         let result = request.generate(&selected, &source.token());
         timeout.abort();
-        result.ok().flatten()
+        let title = result.ok().flatten()?;
+        Some(ActivityTitleResult {
+            active: title.active,
+            completed: title.completed,
+        })
     }
 
     fn generate_recap(

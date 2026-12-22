@@ -7,7 +7,10 @@ use core_api::ModelService;
 fn titles_are_two_bounded_plain_lines() {
     assert_eq!(
         parse_title(" 检查构建配置\n已检查构建配置 "),
-        Some(("检查构建配置".into(), "已检查构建配置".into()))
+        Some(ActivityTitle {
+            active: "检查构建配置".into(),
+            completed: "已检查构建配置".into()
+        })
     );
     for invalid in [
         "",
@@ -87,7 +90,7 @@ fn activity_inference_is_tool_free_and_discards_cancelled_replies() {
     );
     let source = ash_async_utils::CancellationSource::new();
     let generate = || {
-        ActivityTitleRequest {
+        PreparedActivityTitle {
             conversation_model: model.clone(),
             input: "{}".into(),
         }
@@ -99,7 +102,10 @@ fn activity_inference_is_tool_free_and_discards_cancelled_replies() {
     };
     assert_eq!(
         generate(),
-        Some(("Checking files".into(), "Checked files".into()))
+        Some(ActivityTitle {
+            active: "Checking files".into(),
+            completed: "Checked files".into()
+        })
     );
     source.cancel();
     assert_eq!(generate(), None);
