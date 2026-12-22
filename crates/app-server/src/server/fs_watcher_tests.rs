@@ -345,3 +345,201 @@ fn explicit_watch_failure_is_reported_to_the_caller() {
         matches!(result, Err(error) if error.to_string().contains("injected watcher registration failure"))
     );
 }
+
+#[test]
+#[ignore = "measures live multi-workspace watchers with an external resource sampler"]
+fn multi_workspace_watch_benchmark() {
+    use std::time::Instant;
+
+    struct Sink(std::sync::mpsc::Sender<(SessionId, PathBuf, PathBuf)>);
+    impl SessionDirFileChangeSink for Sink {
+        fn session_files_changed(&self, id: &SessionId, root: &std::path::Path, event: &FsChanged) {
+            if let FsChanged::PathsChanged { paths, .. } = event {
+                for path in paths {
+                    self.0
+                        .send((id.clone(), root.to_owned(), path.clone()))
+                        .unwrap();
+                }
+            }
+        }
+    }
+
+    let count = std::env::var("ASH_BENCH_SESSIONS")
+        .unwrap_or_else(|_| "3".into())
+        .parse::<usize>()
+        .unwrap();
+    let roots = (0..4)
+        .map(|_| tempfile::tempdir().unwrap())
+        .collect::<Vec<_>>();
+    let updates = Arc::new(UpdateBroker::default());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let sink = Arc::new(Sink(tx));
+    let mut watches = Vec::new();
+    let mut expected = BTreeSet::new();
+    let start = Instant::now();
+    for (i, root) in roots.iter().enumerate() {
+        let dir = Dir::open_local(root.path().canonicalize().unwrap()).unwrap();
+        if std::env::var_os("ASH_TEST_NATIVE_FS_WATCHER").is_some() {
+            assert_eq!(watcher_backend(&dir), FileWatcherBackend::Recommended);
+        }
+        watches.push(
+            FileSystemWatcher::start_for_workspace(
+                dir.clone(),
+                updates.clone(),
+                Some(i.to_string()),
+            )
+            .unwrap(),
+        );
+        for j in 0..count {
+            let id = SessionId::new(format!("session-{i}-{j}")).unwrap();
+            expected.insert((id.clone(), dir.canonical_path().to_owned()));
+            watches.push(
+                FileSystemWatcher::start_for_session_directory(
+                    dir.clone(),
+                    updates.clone(),
+                    id,
+                    sink.clone(),
+                )
+                .unwrap(),
+            );
+        }
+    }
+    println!("ready {}", start.elapsed().as_micros());
+    std::thread::sleep(Duration::from_secs(1));
+    for round in 0..6 {
+        let path = PathBuf::from(format!("change-{round}.rs"));
+        let mut remaining = expected.clone();
+        let start = Instant::now();
+        for root in &roots {
+            std::fs::write(root.path().join(&path), "changed").unwrap();
+        }
+        while !remaining.is_empty() {
+            let (id, root, changed) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(expected.contains(&(id.clone(), root.clone())));
+            if changed == path {
+                if std::env::var_os("ASH_BENCH_TRACE").is_some() {
+                    println!("arrival {round} {} {id:?}", start.elapsed().as_micros());
+                }
+                remaining.remove(&(id, root));
+            }
+        }
+        println!("delivery {}", start.elapsed().as_micros());
+    }
+    let start = Instant::now();
+    drop(watches);
+    println!("shutdown {}", start.elapsed().as_micros());
+}
+
+#[test]
+fn identical_scopes_share_only_the_backend_until_the_last_subscription_drops() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = [WatchPath {
+        path: root.path().to_owned(),
+        recursive: true,
+    }];
+    let backend = FileWatcherBackend::Polling {
+        interval: ALIASED_PATH_POLL_INTERVAL,
+    };
+    let _entered = watch_runtime().unwrap().enter();
+    let first = register(backend, &paths).unwrap();
+    let second = register(backend, &paths).unwrap();
+    let group = Arc::downgrade(&first._group);
+    assert!(Arc::ptr_eq(&first._group, &second._group));
+    let shallow = [WatchPath {
+        path: root.path().to_owned(),
+        recursive: false,
+    }];
+    assert!(!Arc::ptr_eq(
+        &first._group,
+        &WatchGroup::acquire(backend, &shallow)
+    ));
+    assert!(!Arc::ptr_eq(
+        &first._group,
+        &WatchGroup::acquire(FileWatcherBackend::Recommended, &paths)
+    ));
+    drop(first);
+    assert!(group.upgrade().is_some());
+    drop(second);
+    assert!(group.upgrade().is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires the native watch_probe host and live FSEvents"]
+fn native_roots_isolate_siblings_and_route_nested_changes_after_parent_release() {
+    let scratch = tempfile::tempdir().unwrap();
+    let base = scratch.path().canonicalize().unwrap();
+    let parent = base.join("root");
+    let child = parent.join("nested");
+    let other = base.join("root-other");
+    std::fs::create_dir_all(&child).unwrap();
+    std::fs::create_dir(&other).unwrap();
+    let runtime = watch_runtime().unwrap();
+    let _entered = runtime.enter();
+    let watch = |path: &std::path::Path| {
+        register(
+            FileWatcherBackend::Recommended,
+            &[WatchPath {
+                path: path.to_owned(),
+                recursive: true,
+            }],
+        )
+        .unwrap()
+    };
+    let mut nested = watch(&child);
+    let mut sibling = watch(&other);
+    let mut outer = watch(&parent);
+    assert!(Arc::ptr_eq(&outer._group.watcher, &nested._group.watcher));
+    assert!(!Arc::ptr_eq(&outer._group.watcher, &sibling._group.watcher));
+    let receive = |watch: &mut ActiveWatch, scope: &std::path::Path, expected: &std::path::Path| {
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    match watch.receiver.recv().await.unwrap() {
+                        FileWatcherEvent::PathsChanged { paths } => {
+                            assert!(paths.iter().all(|p| p.starts_with(scope)));
+                            if paths.iter().any(|p| p == expected) {
+                                break;
+                            }
+                        }
+                        FileWatcherEvent::RescanRequired { .. } => panic!("unexpected rescan"),
+                    }
+                }
+            })
+            .await
+            .unwrap();
+        });
+    };
+    let file = child.join("before");
+    std::fs::write(&file, "one").unwrap();
+    receive(&mut nested, &child, &file);
+    receive(&mut outer, &parent, &file);
+    drop(outer);
+    let next = child.join("after");
+    let unrelated = other.join("separate");
+    std::fs::write(&next, "two").unwrap();
+    std::fs::write(&unrelated, "three").unwrap();
+    receive(&mut nested, &child, &next);
+    receive(&mut sibling, &other, &unrelated);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn released_ancestors_do_not_join_independent_native_scopes() {
+    let base = tempfile::tempdir().unwrap();
+    let acquire = |path: &str| {
+        WatchGroup::acquire(
+            FileWatcherBackend::Recommended,
+            &[WatchPath {
+                path: base.path().join(path),
+                recursive: true,
+            }],
+        )
+    };
+    let outer = acquire("root");
+    let nested = acquire("root/a");
+    assert!(Arc::ptr_eq(&outer.watcher, &nested.watcher));
+    drop(outer);
+    assert!(!Arc::ptr_eq(&nested.watcher, &acquire("root/b").watcher));
+    assert!(Arc::ptr_eq(&nested, &acquire("root/a")));
+}

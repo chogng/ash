@@ -285,7 +285,6 @@ impl NativeWatcher {
                         let _ = sender.send(Err(message.clone()));
                     }
                     if live.swap(false, Ordering::AcqRel) {
-                        backend_failed();
                         send(Err(notify::Error::generic(&message)));
                     }
                 })
@@ -409,14 +408,11 @@ impl NativeWatcher {
         };
         let (sender, receiver) = mpsc::channel();
         self.pending.lock().unwrap().insert(id, sender);
-        let result = write_frame(&mut self.socket, &request)
-            .inspect_err(|_| backend_failed())
-            .and_then(|()| {
-                receiver.recv_timeout(timeout).map_err(|_| {
-                    backend_failed();
-                    "native watcher registration deadline elapsed".to_string()
-                })?
-            });
+        let result = write_frame(&mut self.socket, &request).and_then(|()| {
+            receiver
+                .recv_timeout(timeout)
+                .map_err(|_| "native watcher registration deadline elapsed".to_string())?
+        });
         if result.is_err() {
             self.paths = previous;
             self.stop();
@@ -466,11 +462,9 @@ fn read_replies(
             Reply::Applied { id, error } => {
                 let result = match error {
                     None => Ok(()),
-                    Some(ApplyFailure::Backend(message)) => {
-                        backend_failed();
+                    Some(ApplyFailure::Backend(message) | ApplyFailure::Path(message)) => {
                         Err(message)
                     }
-                    Some(ApplyFailure::Path(message)) => Err(message),
                 };
                 acknowledge(pending, id, result)?;
             }
@@ -553,6 +547,119 @@ fn decode_path(bytes: Vec<u8>) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+// Keep every logical lease in the parent. Only omit a physical watch when
+// a recursive ancestor covers the same namespace, including its parent hints.
+// Symlinks can point outside that tree and must keep their own registrations.
+fn physical_roots(paths: &mut BTreeMap<PathBuf, RecursiveMode>) {
+    let mut recursive = BTreeSet::new();
+    paths.retain(|path, mode| {
+        // Path ordering visits an ancestor before any of its descendants.
+        if path
+            .ancestors()
+            .skip(1)
+            .any(|parent| recursive.contains(parent))
+            && path.canonicalize().is_ok_and(|actual| actual == *path)
+        {
+            return false;
+        }
+        if *mode == RecursiveMode::Recursive {
+            recursive.insert(path.clone());
+        }
+        true
+    });
+}
+
+// notify stops a stream before changing its paths. Keep unaffected streams
+// running and verify replacements before retiring their predecessors.
+struct NativeStream {
+    paths: BTreeMap<PathBuf, RecursiveMode>,
+    _watcher: notify::RecommendedWatcher,
+}
+
+struct ReadinessProbe {
+    file: PathBuf,
+    receiver: mpsc::Receiver<()>,
+    deadline: Instant,
+}
+
+impl ReadinessProbe {
+    fn verify(self) -> Result<(), ApplyFailure> {
+        let ready = self
+            .receiver
+            .recv_timeout(self.deadline.saturating_duration_since(Instant::now()))
+            .is_ok();
+        let _ = std::fs::remove_file(self.file);
+        if !ready {
+            return Err(ApplyFailure::Backend(
+                "native watcher did not deliver its readiness event".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn start_stream(
+    paths: BTreeMap<PathBuf, RecursiveMode>,
+    probe_root: PathBuf,
+    id: u64,
+    registration: Registration,
+    output: Arc<transport::Outbox>,
+) -> Result<(NativeStream, ReadinessProbe), ApplyFailure> {
+    // Start the whole transaction on one run loop, including parent leases.
+    let probe = probe_root.join(format!("event-{id}"));
+    let observed = probe.clone();
+    let (sender, receiver) = mpsc::channel();
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
+        if let Ok(event) = &result
+            && !event.paths.is_empty()
+            && event
+                .paths
+                .iter()
+                .all(|path| path.starts_with(observed.parent().unwrap()))
+        {
+            if event.paths.contains(&observed) && is_mutation(event.kind) && !event.need_rescan() {
+                let _ = sender.send(());
+            }
+            return;
+        }
+        output.push(result);
+    })
+    .map_err(|error| ApplyFailure::Backend(error.to_string()))?;
+    let mut batch = watcher.paths_mut();
+    for (path, mode) in &paths {
+        batch
+            .add(path, *mode)
+            .map_err(|error| ApplyFailure::Path(error.to_string()))?;
+    }
+    batch
+        .add(&probe_root, RecursiveMode::NonRecursive)
+        .map_err(|error| ApplyFailure::Backend(error.to_string()))?;
+    batch
+        .commit()
+        .map_err(|error| ApplyFailure::Backend(error.to_string()))?;
+
+    let timeout = match registration {
+        Registration::Update => EVENT_TIMEOUT,
+        Registration::Recover => RECOVERY_PROBE_TIMEOUT,
+    };
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .map_err(|error| ApplyFailure::Backend(error.to_string()))?;
+    Ok((
+        NativeStream {
+            paths,
+            _watcher: watcher,
+        },
+        ReadinessProbe {
+            file: probe,
+            receiver,
+            deadline: Instant::now() + timeout,
+        },
+    ))
+}
+
 /// Runs only the internal arg0 watcher role over an inherited private duplex stdin socket.
 /// No workspace, installation state, credentials or product RPC is loaded in this process.
 pub fn run_native_watcher() -> Result<(), String> {
@@ -569,26 +676,6 @@ pub fn run_native_watcher() -> Result<(), String> {
         socket.try_clone().map_err(|error| error.to_string())?,
     ));
     let output = transport::Outbox::start(Arc::clone(&writer))?;
-    type Probe = Arc<Mutex<Option<(PathBuf, mpsc::Sender<()>)>>>;
-    let probe: Probe = Arc::default();
-    let observed_probe = Arc::clone(&probe);
-    let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
-        if let Ok(event) = &result
-            && let Some((path, sender)) = &*observed_probe.lock().unwrap()
-            && event
-                .paths
-                .iter()
-                .all(|event_path| event_path.starts_with(path.parent().unwrap()))
-            && !event.paths.is_empty()
-        {
-            if event.paths.contains(path) && is_mutation(event.kind) && !event.need_rescan() {
-                let _ = sender.send(());
-            }
-            return;
-        }
-        output.push(result);
-    })
-    .map_err(|error| error.to_string())?;
     write_frame(
         &mut *writer.lock().unwrap(),
         &Reply::Ready { version: VERSION },
@@ -613,7 +700,7 @@ pub fn run_native_watcher() -> Result<(), String> {
             }
         })
         .map_err(|error| error.to_string())?;
-    let mut active = BTreeMap::<PathBuf, RecursiveMode>::new();
+    let mut streams = Vec::<NativeStream>::new();
     let mut last_id = 0;
     while let Ok(request) = incoming.recv() {
         if request.polling_interval_millis.is_some()
@@ -624,7 +711,6 @@ pub fn run_native_watcher() -> Result<(), String> {
             return Err("invalid native watcher request".into());
         }
         last_id = request.id;
-        let has_roots = !request.paths.is_empty();
         let mut next = BTreeMap::new();
         for path in request.paths {
             if next
@@ -647,80 +733,71 @@ pub fn run_native_watcher() -> Result<(), String> {
             .map(decode_path)
             .collect::<Result<BTreeSet<_>, _>>()?;
         let probe_root = decode_path(request.probe)?;
-        let readiness = if has_roots {
-            next.insert(probe_root.clone(), RecursiveMode::NonRecursive);
-            let path = probe_root.join(format!("event-{}", request.id));
-            let (sender, receiver) = mpsc::channel();
-            *probe.lock().unwrap() = Some((path.clone(), sender));
-            Some((path, receiver))
-        } else {
-            None
+        physical_roots(&mut next);
+        // Bound run-loop threads even when workspaces arrive one at a time.
+        const MAX_STREAMS: usize = 8;
+        let unchanged = |stream: &NativeStream| {
+            stream
+                .paths
+                .iter()
+                .all(|(path, mode)| next.get(path) == Some(mode) && !replace.contains(path))
         };
-        let mut batch = watcher.paths_mut();
-        let mut failure = None;
-        let mut backend_failure = false;
-        for (path, mode) in &active {
-            if next.get(path) != Some(mode) || replace.contains(path) {
-                if let Err(error) = batch.remove(path)
-                    && !matches!(error.kind, notify::ErrorKind::WatchNotFound)
-                {
-                    failure.get_or_insert(error.to_string());
+        let mut missing = next.clone();
+        let mut retained = 0;
+        for stream in streams.iter().filter(|stream| unchanged(stream)) {
+            retained += 1;
+            for path in stream.paths.keys() {
+                missing.remove(path);
+            }
+        }
+        let compact = retained >= MAX_STREAMS && !missing.is_empty();
+        if compact {
+            missing = next.clone();
+        }
+        let mut initial_probe = None;
+        let replacement = if missing.is_empty() {
+            Ok(None)
+        } else {
+            start_stream(
+                missing,
+                probe_root,
+                request.id,
+                request.registration,
+                output.clone(),
+            )
+            .and_then(|(stream, probe)| {
+                // notify's commit waits for FSEventStreamStart. Only the first
+                // install has no old stream or polling lease to hand off.
+                if streams.is_empty() && request.registration == Registration::Update {
+                    initial_probe = Some(probe);
+                } else {
+                    probe.verify()?;
                 }
+                Ok(Some(stream))
+            })
+        };
+        let error = match replacement {
+            Ok(new_stream) => {
+                streams.retain(|old| !compact && unchanged(old));
+                streams.extend(new_stream);
+                None
             }
-        }
-        for (path, mode) in &next {
-            if active.get(path) != Some(mode) || replace.contains(path) {
-                if let Err(error) = batch.add(path, *mode) {
-                    failure.get_or_insert(error.to_string());
-                }
-            }
-        }
-        if let Err(error) = batch.commit() {
-            failure.get_or_insert(error.to_string());
-        }
-        if failure.is_none()
-            && let Some((path, receiver)) = readiness
-        {
-            // FSEventStreamStart succeeding does not prove events are being delivered.
-            // Check the newly committed stream with a unique file outside all product roots.
-            let timeout = match request.registration {
-                Registration::Update => EVENT_TIMEOUT,
-                Registration::Recover => RECOVERY_PROBE_TIMEOUT,
-            };
-            let result = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-                .map_err(|error| error.to_string())
-                .and_then(|_| {
-                    receiver.recv_timeout(timeout).map_err(|_| {
-                        "native watcher did not deliver its readiness event".to_string()
-                    })
-                });
-            if let Err(error) = result {
-                backend_failure = true;
-                failure.get_or_insert(error);
-            }
-            // Leave the probe identity installed until the next transaction, so delayed
-            // create/remove events cannot appear as product filesystem changes.
-            let _ = std::fs::remove_file(path);
-        }
-        if failure.is_none() {
-            active = next;
-        }
+            Err(error) => Some(error),
+        };
         write_frame(
             &mut *writer.lock().unwrap(),
             &Reply::Applied {
                 id: request.id,
-                error: failure.map(|error| {
-                    if backend_failure {
-                        ApplyFailure::Backend(error)
-                    } else {
-                        ApplyFailure::Path(error)
-                    }
-                }),
+                error,
             },
         )?;
+        // Let the caller open the next workspace while this helper checks
+        // delivery. EOF triggers scoped polling and a baseline rescan.
+        if let Some(probe) = initial_probe
+            && probe.verify().is_err()
+        {
+            std::process::exit(1);
+        }
     }
     Ok(())
 }

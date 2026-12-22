@@ -256,11 +256,32 @@ impl ThrottledWatchReceiver {
     }
 }
 
-/// Coalesces watcher hints during a fixed window after the first hint.
+/// Coalesces watcher hints in the subscriber’s bounded pending set.
 pub struct DebouncedWatchReceiver {
     rx: Receiver,
     interval: Duration,
     deadline: Option<Instant>,
+    burst: Option<BurstWindow>,
+}
+
+struct BurstWindow {
+    maximum: Duration,
+    delay: Duration,
+    last_delivery: Option<Instant>,
+}
+
+impl BurstWindow {
+    fn next(&mut self, now: Instant, initial: Duration) -> Duration {
+        self.delay = if self
+            .last_delivery
+            .is_some_and(|last| now.duration_since(last) < self.maximum)
+        {
+            self.delay.saturating_mul(2).min(self.maximum)
+        } else {
+            initial
+        };
+        self.delay
+    }
 }
 
 impl DebouncedWatchReceiver {
@@ -270,6 +291,21 @@ impl DebouncedWatchReceiver {
             rx,
             interval,
             deadline: None,
+            burst: None,
+        }
+    }
+
+    /// Starts with a short window for isolated saves. Consecutive multi-path batches
+    /// double the window until the cap, then reset after a quiet interval.
+    pub fn adaptive(rx: Receiver, initial: Duration, maximum: Duration) -> Self {
+        assert!(!initial.is_zero() && initial <= maximum);
+        Self {
+            burst: Some(BurstWindow {
+                maximum,
+                delay: initial,
+                last_delivery: None,
+            }),
+            ..Self::new(rx, initial)
         }
     }
 
@@ -280,11 +316,23 @@ impl DebouncedWatchReceiver {
             if !self.rx.wait_pending().await {
                 return None;
             }
-            self.deadline = Some(Instant::now() + self.interval);
+            let now = Instant::now();
+            let delay = self
+                .burst
+                .as_mut()
+                .map_or(self.interval, |burst| burst.next(now, self.interval));
+            self.deadline = Some(now + delay);
         }
         sleep_until(self.deadline.unwrap()).await;
         let event = self.rx.recv().await;
         self.deadline = None;
+        if let Some(burst) = &mut self.burst {
+            // A single saved path is not evidence of queue pressure.
+            burst.last_delivery = match &event {
+                Some(FileWatcherEvent::PathsChanged { paths }) if paths.len() <= 1 => None,
+                _ => Some(Instant::now()),
+            };
+        }
         event
     }
 }

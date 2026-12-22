@@ -131,3 +131,57 @@ async fn rescan_cooldown_retains_new_writes_then_becomes_quiet() {
         "an expired cooldown must not generate a rescan without another change"
     );
 }
+
+#[test]
+fn adaptive_batches_back_off_during_churn_and_reset_after_quiet() {
+    let initial = Duration::from_millis(8);
+    let maximum = Duration::from_millis(75);
+    let mut window = BurstWindow {
+        maximum,
+        delay: initial,
+        last_delivery: None,
+    };
+    let mut now = Instant::now();
+    for ms in [8, 16, 32, 64, 75, 75] {
+        let delay = window.next(now, initial);
+        assert_eq!(delay, Duration::from_millis(ms));
+        now += delay;
+        window.last_delivery = Some(now);
+        now += Duration::from_millis(2);
+    }
+    assert_eq!(window.next(now + maximum, initial), initial);
+}
+
+#[tokio::test]
+async fn adaptive_batches_keep_deadlines_and_deduplicate_until_delivery() {
+    let (tx, rx) = watch_channel();
+    let mut rx =
+        DebouncedWatchReceiver::adaptive(rx, Duration::from_millis(40), Duration::from_millis(80));
+    tx.add_changed_paths(roots(), roots).await;
+    assert!(timeout(Duration::from_millis(2), rx.recv()).await.is_err());
+    let deadline = rx.deadline;
+    tx.add_changed_paths(roots(), roots).await;
+    assert!(timeout(Duration::from_millis(2), rx.recv()).await.is_err());
+    assert_eq!(rx.deadline, deadline);
+    assert_eq!(
+        rx.recv().await,
+        Some(FileWatcherEvent::PathsChanged { paths: roots() })
+    );
+}
+
+#[tokio::test]
+async fn single_path_saves_do_not_extend_the_next_batch() {
+    let (tx, rx) = watch_channel();
+    let mut rx =
+        DebouncedWatchReceiver::adaptive(rx, Duration::from_millis(2), Duration::from_millis(75));
+    for paths in [vec!["a", "b"], vec!["a"], vec!["c"]] {
+        let paths = paths.into_iter().map(PathBuf::from).collect::<Vec<_>>();
+        tx.add_changed_paths(paths.clone(), roots).await;
+        rx.recv().await.unwrap();
+        assert_eq!(
+            rx.burst.as_ref().unwrap().last_delivery.is_some(),
+            paths.len() > 1
+        );
+    }
+    assert_eq!(rx.burst.unwrap().delay, Duration::from_millis(2));
+}

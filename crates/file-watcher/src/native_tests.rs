@@ -79,7 +79,7 @@ fn process_helper() {
     let mut input = BufReader::new(socket);
     let request = read_frame::<WatchRequest>(&mut input).unwrap().unwrap();
     match mode.as_str() {
-        "recover" => {
+        "recover" | "exit-after-apply" => {
             assert!(!request.paths.is_empty());
             assert!(!request.probe.is_empty());
             write_frame(
@@ -90,6 +90,9 @@ fn process_helper() {
                 },
             )
             .unwrap();
+            if mode == "exit-after-apply" {
+                return;
+            }
             let _ = read_frame::<WatchRequest>(&mut input);
         }
         "hang-on-second" => {
@@ -575,4 +578,65 @@ fn native_outbox_overflow_requests_rescan_and_accepts_later_writes() {
         transport::read_event(&mut input).unwrap().unwrap().paths,
         vec![PathBuf::from("/later")]
     );
+}
+
+#[test]
+fn physical_roots_preserve_aliases_and_restore_uncovered_descendants() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().canonicalize().unwrap();
+    let parent = root.join("workspace");
+    let child = parent.join("nested");
+    let sibling = root.join("workspace-other");
+    let alias = parent.join("alias");
+    std::fs::create_dir_all(&child).unwrap();
+    std::fs::create_dir(&sibling).unwrap();
+    std::os::unix::fs::symlink(&sibling, &alias).unwrap();
+    let mut leases = BTreeMap::from([
+        (parent.clone(), RecursiveMode::Recursive),
+        (child.clone(), RecursiveMode::Recursive),
+        (sibling.clone(), RecursiveMode::Recursive),
+        (alias.clone(), RecursiveMode::NonRecursive),
+    ]);
+    let mut physical = leases.clone();
+    physical_roots(&mut physical);
+    assert!(!physical.contains_key(&child));
+    assert!(physical.contains_key(&alias));
+    assert!(physical.contains_key(&sibling));
+    leases.insert(parent, RecursiveMode::NonRecursive);
+    physical_roots(&mut leases);
+    assert!(leases.contains_key(&child));
+}
+
+#[test]
+#[ignore = "requires live macOS FSEvents"]
+fn initial_registration_delivers_an_immediate_write_without_a_second_edit() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().canonicalize().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut watcher = NativeWatcher::spawn_with_sink(
+        helper_command(HelperMode::Native).unwrap(),
+        move |event| {
+            let _ = tx.send(event);
+        },
+        REGISTER_TIMEOUT,
+    )
+    .unwrap();
+    let file = root.join("first");
+    watcher
+        .apply(
+            &BTreeMap::from([(root, RecursiveMode::Recursive)]),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+    std::fs::write(&file, "first").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let event = rx
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap()
+            .unwrap();
+        if event.paths.contains(&file) {
+            break;
+        }
+    }
 }

@@ -156,6 +156,13 @@ impl Drop for EventSender {
 }
 
 impl EventReceiver {
+    // A fresh polling baseline supersedes the failed native helper's error.
+    // Its first snapshot must not sit behind the old recovery cooldown.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn expect_polling_baseline(&mut self) {
+        self.next_recovery = None;
+    }
+
     pub(crate) async fn recv(&mut self) -> Option<notify::Result<Event>> {
         // Unlike Tokio mpsc, this synchronous buffer does not spend the runtime's
         // cooperative budget itself. Keep a continuously ready queue from starving

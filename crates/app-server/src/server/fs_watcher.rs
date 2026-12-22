@@ -20,11 +20,14 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::Weak;
 use std::sync::mpsc::SyncSender;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-const FILE_SYSTEM_WATCH_DEBOUNCE: Duration = Duration::from_millis(75);
+const FILE_SYSTEM_WATCH_INITIAL: Duration = Duration::from_millis(8);
+const FILE_SYSTEM_WATCH_MAXIMUM: Duration = Duration::from_millis(75);
 const FILE_SYSTEM_WATCH_STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 // A slow index scan must not turn an otherwise bounded watcher into an
 // unbounded backlog. Overflow retains one request to rebuild the owned root.
@@ -35,7 +38,7 @@ const ALIASED_PATH_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Receives projected Directory filesystem invalidations before client publication.
 ///
-/// Implementations must keep the callback bounded because it runs on the watcher thread.
+/// Implementations must keep the callback bounded because each subscriber processes one event at a time.
 pub(crate) trait DirFileChangeSink: Send + Sync {
     fn files_changed(&self, changed: &FsChanged);
 }
@@ -261,10 +264,28 @@ impl Drop for CodebaseRefreshWorker {
     }
 }
 
+// Registration and teardown can wait on OS helpers. Keep them off the
+// application runtime and let Tokio replace a blocked watcher worker.
+fn watch_runtime() -> Result<&'static tokio::runtime::Runtime, FileSystemWatcherError> {
+    static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_name("ash-file-system-watcher")
+                .thread_keep_alive(Duration::from_millis(250))
+                .enable_time()
+                .build()
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(|error| FileSystemWatcherError(error.clone()))
+}
+
 #[derive(Default)]
 pub(super) struct FileSystemWatcher {
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
+    stopped: Option<Mutex<std::sync::mpsc::Receiver<()>>>,
 }
 
 impl FileSystemWatcher {
@@ -377,29 +398,23 @@ impl FileSystemWatcher {
     ) -> Result<Self, FileSystemWatcherError> {
         let (shutdown, shutdown_rx) = tokio::sync::oneshot::channel();
         let (startup, startup_rx) = std::sync::mpsc::sync_channel(1);
-        let thread = std::thread::Builder::new()
-            .name("ash-file-system-watcher".into())
-            .spawn(move || watch_dir(dir, updates, dir_id, observers, shutdown_rx, startup))
-            .map_err(|error| FileSystemWatcherError(error.to_string()))?;
-        match startup_rx.recv_timeout(FILE_SYSTEM_WATCH_STARTUP_TIMEOUT) {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => {
-                let _ = shutdown.send(());
-                let _ = thread.join();
-                return Err(FileSystemWatcherError(error));
-            }
-            Err(error) => {
-                let _ = shutdown.send(());
-                let _ = thread.join();
-                return Err(FileSystemWatcherError(format!(
-                    "filesystem watcher did not become ready: {error}"
-                )));
-            }
-        }
-        Ok(Self {
+        let (done, stopped) = std::sync::mpsc::channel();
+        watch_runtime()?.spawn(async move {
+            watch_dir(dir, updates, dir_id, observers, shutdown_rx, startup).await;
+            // Disconnect on both normal completion and unwind.
+            drop(done);
+        });
+        let watcher = Self {
             shutdown: Some(shutdown),
-            thread: Some(thread),
-        })
+            stopped: Some(Mutex::new(stopped)),
+        };
+        startup_rx
+            .recv_timeout(FILE_SYSTEM_WATCH_STARTUP_TIMEOUT)
+            .map_err(|error| {
+                FileSystemWatcherError(format!("filesystem watcher did not become ready: {error}"))
+            })?
+            .map_err(FileSystemWatcherError)?;
+        Ok(watcher)
     }
 }
 
@@ -419,13 +434,65 @@ impl Drop for FileSystemWatcher {
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+        // Callers may release grants immediately after drop. Wait for any
+        // in-flight callback and unsubscribe before returning.
+        if let Some(stopped) = self.stopped.take() {
+            let _ = stopped.into_inner().unwrap().recv();
         }
     }
 }
 
+// Track live scopes separately from the helper. A released ancestor
+// must not attract unrelated sibling roots to the same failure domain.
+struct WatchGroup {
+    backend: FileWatcherBackend,
+    paths: Vec<WatchPath>,
+    watcher: Arc<OnceLock<Result<Arc<FileWatcher>, String>>>,
+}
+
+impl WatchGroup {
+    fn overlaps(&self, paths: &[WatchPath]) -> bool {
+        self.paths.iter().any(|a| {
+            paths.iter().any(|b| {
+                (a.recursive && b.path.starts_with(&a.path))
+                    || (b.recursive && a.path.starts_with(&b.path))
+            })
+        })
+    }
+
+    fn acquire(backend: FileWatcherBackend, paths: &[WatchPath]) -> Arc<Self> {
+        static GROUPS: Mutex<Vec<Weak<WatchGroup>>> = Mutex::new(Vec::new());
+        let mut groups = GROUPS.lock().unwrap();
+        groups.retain(|group| group.strong_count() > 0);
+        if let Some(group) = groups
+            .iter()
+            .filter_map(Weak::upgrade)
+            .find(|group| group.backend == backend && group.paths == paths)
+        {
+            return group;
+        }
+        let watcher = if cfg!(target_os = "macos") && backend == FileWatcherBackend::Recommended {
+            groups
+                .iter()
+                .filter_map(Weak::upgrade)
+                .find(|group| group.backend == backend && group.overlaps(paths))
+                .map(|group| group.watcher.clone())
+                .unwrap_or_default()
+        } else {
+            Arc::default()
+        };
+        let group = Arc::new(Self {
+            backend,
+            paths: paths.to_vec(),
+            watcher,
+        });
+        groups.push(Arc::downgrade(&group));
+        group
+    }
+}
+
 struct ActiveWatch {
+    _group: Arc<WatchGroup>,
     _registration: WatchRegistration,
     _subscriber: FileWatcherSubscriber,
     receiver: Receiver,
@@ -442,15 +509,22 @@ fn register(backend: FileWatcherBackend, paths: &[WatchPath]) -> Result<ActiveWa
     {
         return Err("injected watcher registration failure".into());
     }
-    let watcher = Arc::new(
-        FileWatcher::new_with_backend(backend)
-            .map_err(|error| format!("failed to initialize {backend:?} watcher: {error}"))?,
-    );
+    let group = WatchGroup::acquire(backend, paths);
+    let watcher = group
+        .watcher
+        .get_or_init(|| {
+            FileWatcher::new_with_backend(backend)
+                .map(Arc::new)
+                .map_err(|error| format!("failed to initialize {backend:?} watcher: {error}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
     let (subscriber, receiver) = watcher.add_subscriber();
     let registration = subscriber
         .register_paths(paths.to_vec())
         .map_err(|error| format!("failed to register {backend:?} watcher: {error}"))?;
     Ok(ActiveWatch {
+        _group: group,
         _registration: registration,
         _subscriber: subscriber,
         receiver,
@@ -494,7 +568,7 @@ async fn recover_watch<T>(
     }
 }
 
-fn watch_dir(
+async fn watch_dir(
     dir: Dir,
     updates: Arc<UpdateBroker>,
     dir_id: Option<String>,
@@ -536,17 +610,18 @@ fn watch_dir(
             changes,
         } => (None, None, None, None, Some((session_id, root, changes))),
     };
-    let Ok(tokio_runtime) = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-    else {
-        let _ = startup.send(Err("failed to initialize filesystem watcher runtime".into()));
-        return;
-    };
-    tokio_runtime.block_on(async move {
-        let paths = if let Some((relative, _, _)) = &exact_file {
-            vec![WatchPath { path: dir.canonical_path().join(relative).parent().expect("relative file has a parent").to_path_buf(), recursive: false }]
-        } else { vec![
+    let paths = if let Some((relative, _, _)) = &exact_file {
+        vec![WatchPath {
+            path: dir
+                .canonical_path()
+                .join(relative)
+                .parent()
+                .expect("relative file has a parent")
+                .to_path_buf(),
+            recursive: false,
+        }]
+    } else {
+        vec![
             WatchPath {
                 path: dir.requested_path().to_path_buf(),
                 recursive: true,
@@ -555,30 +630,33 @@ fn watch_dir(
                 path: dir.canonical_path().to_path_buf(),
                 recursive: true,
             },
-        ] };
-        let backend = watcher_backend(&dir);
-        let watch = match register(backend, &paths) {
-            Err(error) if !optional => {
-                let _ = startup.send(Err(error));
-                return;
-            }
-            result => result,
-        };
-        let codebase_worker = match (codebase, symbol_index) {
-            (Some(codebase), Some(symbol_index)) => {
-                CodebaseRefreshWorker::start(codebase, symbol_index, codebase_semantic)
-                    .inspect_err(|error| log::warn!("{error}"))
-                    .ok()
-            }
-            (None, None) => None,
-            _ => unreachable!("codebase and symbol-index observers are installed together"),
-        };
-        // A directory can be used without auto-refresh. Release the binding
-        // before fallback polling or retries, and initialize indexes even offline.
-        if startup.send(Ok(())).is_err() {
+        ]
+    };
+    let backend = watcher_backend(&dir);
+    let register_backend = |backend| tokio::task::block_in_place(|| register(backend, &paths));
+    let watch = match register_backend(backend) {
+        Err(error) if !optional => {
+            let _ = startup.send(Err(error));
             return;
         }
-        let rescan = || {
+        result => result,
+    };
+    let codebase_worker = match (codebase, symbol_index) {
+        (Some(codebase), Some(symbol_index)) => {
+            CodebaseRefreshWorker::start(codebase, symbol_index, codebase_semantic)
+                .inspect_err(|error| log::warn!("{error}"))
+                .ok()
+        }
+        (None, None) => None,
+        _ => unreachable!("codebase and symbol-index observers are installed together"),
+    };
+    // A directory can be used without auto-refresh. Release the binding
+    // before fallback polling or retries, and initialize indexes even offline.
+    if startup.send(Ok(())).is_err() {
+        return;
+    }
+    let rescan = || {
+        tokio::task::block_in_place(|| {
             if let Some(changes) = &changes {
                 changes.files_changed(&FsChanged::RescanRequired {
                     dir_id: dir_id.clone(),
@@ -596,70 +674,103 @@ fn watch_dir(
                     watched_paths: vec![dir.canonical_path().to_path_buf()],
                 });
             }
-        };
-        rescan();
-        let watch = match watch {
-            Ok(watch) => watch,
-            Err(error) => {
-                eprintln!("App Server directory auto-refresh interrupted: {error}");
-                let delays = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4)];
-                let Some(watch) = recover_watch(
-                    backend,
-                    error,
-                    |backend| register(backend, &paths),
-                    &mut shutdown,
-                    &delays,
-                ).await else {
-                    return;
-                };
-                if !matches!(shutdown.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)) {
-                    return;
-                }
-                eprintln!("App Server directory auto-refresh restored");
-                rescan();
-                // Session directories have a private sink, not a workspace route.
-                if session_changes.is_none() {
-                    updates.publish_fs_changed(FsChanged::RescanRequired { dir_id: dir_id.clone() });
-                }
-                watch
+        })
+    };
+    rescan();
+    let watch = match watch {
+        Ok(watch) => watch,
+        Err(error) => {
+            eprintln!("App Server directory auto-refresh interrupted: {error}");
+            let delays = [
+                Duration::from_secs(1),
+                Duration::from_secs(2),
+                Duration::from_secs(4),
+            ];
+            let Some(watch) =
+                recover_watch(backend, error, register_backend, &mut shutdown, &delays).await
+            else {
+                return;
+            };
+            if !matches!(
+                shutdown.try_recv(),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+            ) {
+                return;
             }
-        };
-        let ActiveWatch { _registration, _subscriber, receiver } = watch;
-        let mut receiver = DebouncedWatchReceiver::new(receiver, FILE_SYSTEM_WATCH_DEBOUNCE);
-        loop {
-            tokio::select! {
-                _ = &mut shutdown => break,
-                event = receiver.recv() => {
-                    let Some(event) = event else {
-                        break;
-                    };
-                    if let Some(codebase_worker) = &codebase_worker {
-                        codebase_worker.schedule(event.clone());
-                    }
-                    if let Some(mut changed) = project_event(&dir, dir_id.as_deref(), event) {
-                        if let Some((relative, grant, authority)) = &exact_file {
-                            let allowed = match grant.source() {
-                                ash_file_access::GrantSource::OrganizationPolicy => true,
-                                ash_file_access::GrantSource::ExplicitUser | ash_file_access::GrantSource::HostConfiguration => authority.as_ref().is_none_or(|store| store.read_snapshot().is_ok_and(|snapshot| snapshot.values.directory_grants.restrict_issued_grant(grant).allows(ash_file_access::Permission::WatchFiles))),
-                            };
-                            if !allowed { grant.revoke(); }
-                            if !grant.is_active() { continue; }
-                            let Some(filtered) = project_exact_file_event(relative, changed) else { continue; };
-                            changed = filtered;
-                        }
-                        if let Some(changes) = &changes {
-                            changes.files_changed(&changed);
-                        }
-                        if let Some((session_id, root, changes)) = &session_changes {
-                            changes.session_files_changed(session_id, root, &changed);
-                        } else {
-                            updates.publish_fs_changed(changed);
-                        }
-                    }
-                }
+            eprintln!("App Server directory auto-refresh restored");
+            rescan();
+            // Session directories have a private sink, not a workspace route.
+            if session_changes.is_none() {
+                updates.publish_fs_changed(FsChanged::RescanRequired {
+                    dir_id: dir_id.clone(),
+                });
             }
+            watch
         }
-    });
+    };
+    let ActiveWatch {
+        _group,
+        _registration,
+        _subscriber,
+        receiver,
+    } = watch;
+    let mut receiver = DebouncedWatchReceiver::adaptive(
+        receiver,
+        FILE_SYSTEM_WATCH_INITIAL,
+        FILE_SYSTEM_WATCH_MAXIMUM,
+    );
+    loop {
+        let event = tokio::select! {
+            biased;
+            _ = &mut shutdown => break,
+            event = receiver.recv() => event,
+        };
+        let Some(event) = event else { break };
+        // Grant checks and session sinks may synchronously read configuration.
+        tokio::task::block_in_place(|| {
+            if let Some(codebase_worker) = &codebase_worker {
+                codebase_worker.schedule(event.clone());
+            }
+            if let Some(mut changed) = project_event(&dir, dir_id.as_deref(), event) {
+                if let Some((relative, grant, authority)) = &exact_file {
+                    let allowed = match grant.source() {
+                        ash_file_access::GrantSource::OrganizationPolicy => true,
+                        ash_file_access::GrantSource::ExplicitUser
+                        | ash_file_access::GrantSource::HostConfiguration => {
+                            authority.as_ref().is_none_or(|store| {
+                                store.read_snapshot().is_ok_and(|snapshot| {
+                                    snapshot
+                                        .values
+                                        .directory_grants
+                                        .restrict_issued_grant(grant)
+                                        .allows(ash_file_access::Permission::WatchFiles)
+                                })
+                            })
+                        }
+                    };
+                    if !allowed {
+                        grant.revoke();
+                    }
+                    if !grant.is_active() {
+                        return;
+                    }
+                    let Some(filtered) = project_exact_file_event(relative, changed) else {
+                        return;
+                    };
+                    changed = filtered;
+                }
+                if let Some(changes) = &changes {
+                    changes.files_changed(&changed);
+                }
+                if let Some((session_id, root, changes)) = &session_changes {
+                    changes.session_files_changed(session_id, root, &changed);
+                } else {
+                    updates.publish_fs_changed(changed);
+                }
+            }
+        });
+    }
+    tokio::task::block_in_place(|| drop((_registration, _subscriber, _group, codebase_worker)));
 }
 
 fn project_exact_file_event(relative: &std::path::Path, changed: FsChanged) -> Option<FsChanged> {
@@ -680,15 +791,13 @@ fn project_exact_file_event(relative: &std::path::Path, changed: FsChanged) -> O
 
 fn watcher_backend(dir: &Dir) -> FileWatcherBackend {
     #[cfg(test)]
-    {
+    if std::env::var_os("ASH_TEST_NATIVE_FS_WATCHER").is_none() {
         // The App Server suite opens many independent environment runtimes concurrently. Polling
         // preserves real invalidation behavior without exhausting platform watcher handles.
-        let _ = dir;
-        FileWatcherBackend::Polling {
+        return FileWatcherBackend::Polling {
             interval: ALIASED_PATH_POLL_INTERVAL,
-        }
+        };
     }
-    #[cfg(not(test))]
     if dir.requested_path() == dir.canonical_path() {
         FileWatcherBackend::Recommended
     } else {

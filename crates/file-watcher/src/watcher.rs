@@ -954,8 +954,17 @@ impl FileWatcher {
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                             let inner = &mut *inner;
-                            if let Err(error) = inner.watcher.flush(&inner.watched_paths) {
-                                warn!("failed to recover file watcher backend: {error}");
+                            #[cfg(target_os = "macos")]
+                            let native = matches!(inner.watcher, BackendWatcher::Isolated { .. });
+                            match inner.watcher.flush(&inner.watched_paths) {
+                                Err(error) => warn!("failed to recover file watcher backend: {error}"),
+                                #[cfg(target_os = "macos")]
+                                Ok(()) if native && matches!(inner.watcher, BackendWatcher::Polling { watcher: Some(_), .. }) => {
+                                    // Publish once, after the initial scan closes the gap.
+                                    raw_rx.expect_polling_baseline();
+                                    continue;
+                                }
+                                Ok(()) => {}
                             }
                         }
                         Self::require_rescan(&state).await;

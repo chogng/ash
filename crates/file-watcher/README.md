@@ -30,12 +30,31 @@ macOS 在私有 `--ash-polling-file-watcher` 子进程内扫描。同一进程�
 自动回退默认间隔为 200 ms。条目达到 1024 个后，间隔随扫描耗时和连续无变化次数增加，
 默认最长等待 5 秒，另计扫描耗时。变化批次过大时发送 `RescanRequired`。
 
-每批根目录增删只提交一次原生 stream 变更。内容／metadata 修改直接投递 hint，不销毁监听；
-只有 create、remove、rename 等可能替换 inode 的事件触发重绑。每次原生提交还在父进程拥有的
-临时目录创建独立探针文件。前台注册等待探针事件最多 750 ms，后台恢复最多等待 8 秒。
+App Server 为互不覆盖的工作区分别启动原生辅助进程。同一根目录和递归覆盖的子目录复用进程，
+每个订阅保留独立的路径范围、事件队列和授权检查。新注册的父目录若覆盖多个已有进程，
+只复用其中一个，其他订阅维持原有进程。进程退出、注册失败和探针超时只触发本组回退。
+只有辅助程序启动失败会触发全局 30 秒冷却。
+递归根已覆盖的规范子路径省去重复注册。移除父订阅后，仍有订阅的子目录恢复独立监听。
+符号链接和非递归父目录不能替代子目录的递归监听。
+
+同一批注册的路径共用一条 FSEvents 流。辅助进程保留未受影响的流，同时最多保留 8 条稳定流。新增路径超过上限时合并现有流。
+只有涉及路径增删、模式变化或根目录替换的流需要重建。新流收到独立探针文件的变更后才释放旧流。
+首次安装在系统确认启动且探针文件写入成功后返回，辅助进程随后验证事件。验证失败时进程退出，
+父进程切到轮询并通知重扫。普通注册的探针期限为 750 ms，后台恢复为 8 秒。
 后台探测期间轮询继续投递事件。探针不会投影为产品事件，helper 终止后由父进程清理。
 macOS 上可执行 `just test ash-file-watcher --profile ci-test --lib live_fsevents_recovers -- --ignored`
 验证实际回切及下一次写入通知。
+要在 macOS 测量 4 个独立工作区和每个工作区 3 个会话，可运行以下命令。
+测试程序将临时目录规范化，输出注册、六批变更和释放耗时，单位为微秒。
+需要同时核对辅助进程的启动参数，排除回退至轮询的样本。
+
+```sh
+just verify ash-file-watcher
+ASH_FILE_WATCHER_TEST_HOST="$PWD/.build/cargo/ci-test/examples/watch_probe" \
+ASH_TEST_NATIVE_FS_WATCHER=1 ASH_BENCH_SESSIONS=3 \
+just test ash-app-server-runtime --profile ci-test --lib multi_workspace_watch_benchmark -- --ignored --nocapture
+```
+
 hermetic Bazel toolchain 必须提供 FSEvents 所需的 `CoreServices` framework 链接边界；
 Linux/Windows 继续使用 `notify` 的推荐平台 backend。
 
@@ -103,7 +122,8 @@ notify callback
 产生多个 backend event。`RescanRequired` 会覆盖同一 receiver 中尚未消费的 path-level hints。
 
 `ThrottledWatchReceiver` 在第一次事件后限制最小发送间隔，适合需要持续刷新但限制频率的 manager。
-`DebouncedWatchReceiver` 从第一条事件起收集固定窗口，适合一次 burst 后重建 snapshot。两者都保留
+`DebouncedWatchReceiver::new` 使用固定窗口。`adaptive` 在连续变更时逐批加倍窗口，达到上限后保持该间隔。
+静默时间达到上限后，下一批恢复初始窗口。两种接收器都保留
 shutdown 前已 pending 的事件。去抖窗口复用 receiver 的有界 accumulator，不另建路径历史；
 取消一次 `recv()` 不会重置已经开始的窗口或重扫期限。
 

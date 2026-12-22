@@ -16,18 +16,9 @@ fn helper(mode: &str) -> Command {
     child
 }
 
-#[tokio::test]
-async fn stalled_native_update_restores_old_and_new_scopes_and_future_edits() {
-    let scratch = tempfile::tempdir().unwrap();
-    let root = scratch.path().canonicalize().unwrap();
-    let first = root.join("first");
-    let second = root.join("second");
-    std::fs::create_dir(&first).unwrap();
-    std::fs::create_dir(&second).unwrap();
-    let file = first.join("tracked.txt");
-    std::fs::write(&file, "before").unwrap();
+fn isolated_watcher(mode: &str) -> Arc<FileWatcher> {
     let (events, raw_rx) = crate::ingress::event_channel();
-    let child = helper("hang-on-second");
+    let child = helper(mode);
     let native =
         crate::native::NativeWatcher::spawn(child, events.clone(), Duration::from_millis(100))
             .unwrap();
@@ -45,6 +36,46 @@ async fn stalled_native_update_restores_old_and_new_scopes_and_future_edits() {
         watch_parents: true,
     });
     watcher.spawn_event_loop(raw_rx, Vec::new());
+    watcher
+}
+
+#[tokio::test]
+async fn exited_helper_publishes_one_polling_baseline_then_precise_changes() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().canonicalize().unwrap();
+    let watcher = isolated_watcher("exit-after-apply");
+    let (subscriber, mut receiver) = watcher.add_subscriber();
+    let _lease = subscriber
+        .register_paths(vec![WatchPath {
+            path: root.clone(),
+            recursive: true,
+        }])
+        .unwrap();
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(3), receiver.recv())
+            .await
+            .unwrap(),
+        Some(FileWatcherEvent::RescanRequired { .. })
+    ));
+    let file = root.join("first.txt");
+    std::fs::write(&file, "after baseline").unwrap();
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(3), receiver.recv()).await.unwrap(),
+        Some(FileWatcherEvent::PathsChanged { paths }) if paths.contains(&file)
+    ));
+}
+
+#[tokio::test]
+async fn stalled_native_update_restores_old_and_new_scopes_and_future_edits() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().canonicalize().unwrap();
+    let first = root.join("first");
+    let second = root.join("second");
+    std::fs::create_dir(&first).unwrap();
+    std::fs::create_dir(&second).unwrap();
+    let file = first.join("tracked.txt");
+    std::fs::write(&file, "before").unwrap();
+    let watcher = isolated_watcher("hang-on-second");
     let (subscriber, mut receiver) = watcher.add_subscriber();
     let _first = subscriber
         .register_paths(vec![WatchPath {

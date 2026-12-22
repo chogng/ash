@@ -611,7 +611,7 @@ IPC 层会先做同形状校验以便快速失败，但不承担最终授权。
 用于单根 Folder 的 Explorer、文本文件打开和后端保存。读写均限制为不超过 10 MiB 的 UTF-8；
 写入在目标同目录完成有界临时写、flush 和原子替换，保留现有文件权限，不隐式创建父目录。
 
-App Server 对整个 `Dir` 建立递归 watcher。普通变化经 75ms debounce 后发布
+App Server 递归监听整个 `Dir`。首批变化合并 8 ms。连续多路径变更或重扫逐批延长至最多 75 ms，单路径变更后或空闲 75 ms 后恢复到 8 ms。每批发布
 `fs/changed { type: "pathsChanged", paths }`，其中 path 全部是 directory-relative；backend
 可能丢失事件时发布 `fs/changed { type: "rescanRequired" }`。两种通知都是失效 hint，不是
 durable event 或文件内容事实，客户端收到后必须重新读取自己拥有的视图。
