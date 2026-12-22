@@ -125,6 +125,16 @@ fn scoped_files_metadata_and_exit_code_survive_wsl_mounts() {
 #[test]
 #[ignore = "requires WSL2 and Bubblewrap"]
 fn normal_exit_timeout_and_cancellation_reap_wsl_descendants() {
+    check_descendant_cleanup(NetworkAccess::Denied);
+}
+
+#[test]
+#[ignore = "requires WSL2, Bubblewrap and managed networking tools"]
+fn managed_network_cleanup_cannot_leave_wsl_descendants_running() {
+    check_descendant_cleanup(NetworkAccess::Managed);
+}
+
+fn check_descendant_cleanup(network: NetworkAccess) {
     for mode in ["exit", "timeout", "cancel"] {
         let temp = tempfile::tempdir().unwrap();
         let scope = SandboxScope::single(Dir::open_local(temp.path()).unwrap());
@@ -143,13 +153,20 @@ fn normal_exit_timeout_and_cancellation_reap_wsl_descendants() {
         // PID values inside the sandbox belong to its private namespace. A
         // delayed write checks that descendants cannot keep acting after close.
         let task = std::thread::spawn(move || {
-            executor.execute(
+            let policy = (network == NetworkAccess::Managed).then(|| {
+                NetworkPolicyHandle::new(|_, _| async {
+                    NetworkDecision::Deny("cleanup test denies external traffic".into())
+                })
+            });
+            executor.execute_scoped_with_network(
                 shell(script),
                 CommandExecutionAuthority::Sandboxed(SandboxPolicy::new(
                     FileSystemAccess::DirectoryWrite,
-                    NetworkAccess::Denied,
+                    network,
                 )),
                 &token,
+                None,
+                policy.as_ref(),
             )
         });
         if mode == "cancel" {

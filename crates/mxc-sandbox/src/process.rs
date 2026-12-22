@@ -7,6 +7,7 @@ use ash_sandboxing::SandboxScope;
 use std::io;
 use std::io::Read;
 use std::io::Write;
+#[cfg(windows)]
 use std::path::PathBuf;
 
 pub(super) struct Launch {
@@ -14,7 +15,6 @@ pub(super) struct Launch {
     pub cgroup: Option<crate::service_cgroup::Group>,
     pub request: crate::request::Request,
     pub scope: SandboxScope,
-    pub cwd: PathBuf,
     pub io: ash_sandboxing::ProcessIo,
     #[cfg(windows)]
     pub psec_pty_executor: Option<PathBuf>,
@@ -25,7 +25,7 @@ impl SandboxLaunch for Launch {
         mut self: Box<Self>,
         environment: &[(String, String)],
     ) -> Result<ProcessHandle, SandboxError> {
-        crate::policy::validate_paths(&self.cwd, &self.scope)?;
+        crate::policy::validate_paths(self.request.cwd(), &self.scope)?;
         self.request.set_env(environment)?;
         let prepared = self.request.prepare()?;
         let (inner, stdin, stdout, stderr) = match self.io {

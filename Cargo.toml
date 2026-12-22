@@ -287,7 +287,7 @@ pdfium-render = { version = "=0.9.5", default-features = false, features = ["pdf
 katex-rs = "=0.3.0"
 ash-utils-markdown-math = { path = "crates/utils/markdown-math" }
 trash = { version = "5.2.9", default-features = false, features = ["coinit_multithreaded", "chrono"] }
-mxc-sdk = "=1.1.0"
+mxc-sdk = "=1.3.0"
 testing = { package = "ash-testing", path = "crates/testing" }
 cli = { package = "ash-utils-cli", path = "crates/utils/cli" }
 cargo-bin = { package = "ash-utils-cargo-bin", path = "crates/utils/cargo-bin" }
@@ -816,7 +816,7 @@ debug = "limited"
 sherpa-onnx-sys = { git = "https://github.com/chogng/ash-sherpa-onnx", rev = "3ec6c278a136f0d42235db5e72863774543c291b" }
 # Preserve the sandbox boundaries absent from the published SDK. The compatibility
 # fork keeps upstream layout; remove this override after equivalent upstream support.
-mxc-sdk = { git = "https://github.com/chogng/mxc", rev = "b156913d776b326bf3b57ff5475929cb0a67a4c9" }
+mxc-sdk = { git = "https://github.com/chogng/mxc", rev = "81482d8ff953091ae7f5c563e3bf6e13c21b5248" }
 # Upstream PR #637 removes anymap2 while preserving Liquid's typed registers.
 # Pin core and its derive crate together so the optional derive feature has one source.
 # This PR is not yet merged; remove these pins after an upstream release includes it.

@@ -46,6 +46,8 @@ Windows 账户候选的 ACL 日志和恢复归 [账户后端](../windows-sandbox
 启动失败保留 SDK 错误类别、说明与扩展系统错误。所有启动失败均关闭本次执行，不重新选择后端。
 Linux 网络提供进程退出时，SDK 监控终止工作负载并报告网络丢失；监控与退出观察均不提前回收进程，进程树关闭后才释放 PID。Bubblewrap 在命令启动前安装禁止 `AF_VSOCK` 的 seccomp 过滤器，防止 WSL 可执行文件互操作绕过 Linux 文件与网络限制；这一约束由工作负载后代继承，适用于禁止和受管网络。
 
+Linux 托管网络仅在命令正常结束、沙箱 PID 命名空间的初始进程已退出且单线程 slirp 已进入内核退出流程后，才将监督进程的最终等待和临时目录清理交给后台。每个 `MxcSandbox` 按需创建最多 4 个回收线程，不排队。线程忙、无法核实退出状态、超时、取消或网络故障时同步回收。后端释放时等待所有回收线程结束。各命令独立创建网络命名空间。
+
 Unix 受限进程的 Docker、SSH agent 和 GPG agent IPC 拒绝路径同时取自宿主环境与执行 owner 在 spawn 时提供的最终环境，后者不能移除前者的保护。GPG 覆盖 `GNUPGHOME`、默认 `HOME/.gnupg` 中的 agent socket，以及当前有效 UID 的标准 runtime `gnupg` IPC 目录；相对 home 按工作负载 cwd 解析，空值不代表 cwd，`XDG_RUNTIME_DIR` 只接受绝对路径，拒绝范围不扩展到整个用户 runtime 目录。新增路径追加身份检查，保留原有授权目录的准备时身份。[GnuPG 2.1 起已忽略 `GPG_AGENT_INFO`](https://gnupg.org/faq/whats-new-in-2.1.html)，不能仅靠该旧变量识别 agent。
 
 ### macOS 文件边界与 glob
@@ -77,7 +79,7 @@ PSEC 终端与 RPC 回归已接入 `scripts/test-psec.ps1`，必须在支持完�
 
 ## SDK 依赖
 
-根清单声明 `mxc-sdk = "=1.1.0"` 并固定兼容 fork 的 Git 修订。Cargo 与 Bazel 从 lockfile 解析同一份 SDK 源码。
+预检和启动共用一份 `ContainerRequest`。启动前补入最终环境变量与 Unix IPC 拒绝路径，再次校验文件身份并执行 SDK 严格准备。
 
 适配器通过 `v1::prepare_restricted` 固定平台后端、禁止宿主 ACL 改动，并提供受信 Bubblewrap 路径。
 持续路径限制使用 typed `FilesystemRestriction`，规则编译、祖先移动保护和匹配对象的链接检查由 SDK 负责。

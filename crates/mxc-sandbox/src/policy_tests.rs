@@ -102,8 +102,8 @@ fn windows_command_path_preserves_cmd_syntax_and_argument_slashes() {
     // cannot create a PSEC environment. Keep its /c payload unchanged.
     let output = std::process::Command::new(cmd)
         .args(["/d", "/s", "/c"])
-        .raw_arg(format!("\"{}\"", request.command_line))
-        .current_dir(&request.cwd)
+        .raw_arg(format!("\"{}\"", request.sdk.command))
+        .current_dir(request.cwd())
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(125), "{output:?}");
@@ -130,7 +130,7 @@ fn windows_policy_allows_required_desktop_resources_but_keeps_sensitive_ui_block
         &SandboxScope::single(dir),
     )
     .unwrap();
-    let sdk = super::sdk_request(&request);
+    let sdk = request.sdk;
     let ui = sdk.ui.unwrap();
     assert!(!ui.disable);
     assert_eq!(ui.clipboard, mxc_sdk::v1::ClipboardPolicy::None);

@@ -56,16 +56,16 @@ pub(super) fn request(
         proxy_port,
     )?;
     if resolved_filesystem.host_read() == HostReadScope::Host {
+        let files = request.files_mut();
         #[cfg(windows)]
         let roots = crate::windows::host_paths(
             command.working_directory(),
             policy.file_system(),
-            &request.readwrite_paths,
+            &files.readwrite_paths,
         )?;
         #[cfg(not(windows))]
         let roots = vec!["/".to_owned()];
         for root in roots {
-            let files = &mut request;
             if !files.readwrite_paths.contains(&root)
                 && !files.readonly_paths.contains(&root)
                 && !files.denied_paths.contains(&root)
@@ -82,24 +82,20 @@ pub(super) fn request(
     {
         // The host-read root adds a later read-only Seatbelt rule. Preserve the
         // baseline's exact character-device grants beneath that broad rule.
+        let files = request.files_mut();
         for device in ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"] {
-            if !request.readwrite_paths.iter().any(|path| path == device) {
-                request.readwrite_paths.push(device.to_owned());
+            if !files.readwrite_paths.iter().any(|path| path == device) {
+                files.readwrite_paths.push(device.to_owned());
             }
         }
-        request.set_filesystem_restrictions(crate::seatbelt::restrictions(
-            scope,
-            &resolved_filesystem,
-        )?);
-    }
-    #[cfg(target_os = "macos")]
-    request.set_private_ipc(
-        scope
+        request.options.filesystem_restrictions =
+            crate::seatbelt::restrictions(scope, &resolved_filesystem)?;
+        request.options.unix_socket_paths = scope
             .private_ipc_dirs()
             .iter()
             .map(|dir| text(dir.canonical_path()))
-            .collect::<Result<Vec<_>, _>>()?,
-    );
+            .collect::<Result<Vec<_>, _>>()?;
+    }
     Ok(request)
 }
 
@@ -237,61 +233,6 @@ fn with_sensitive_ipc_paths(filesystem: FilesystemPolicy, _: &Path) -> Filesyste
 #[cfg(test)]
 #[path = "policy_tests.rs"]
 mod tests;
-
-pub(super) fn sdk_request(request: &crate::request::Request) -> mxc_sdk::v1::ContainerRequest {
-    use mxc_sdk::v1::ContainerRequest;
-    use mxc_sdk::v1::NetworkAction;
-    use mxc_sdk::v1::NetworkEgressPolicy;
-    use mxc_sdk::v1::NetworkIngressPolicy;
-    use mxc_sdk::v1::NetworkPolicy;
-    use mxc_sdk::v1::NetworkRuntimeConfig;
-    let (action, proxy_port): (NetworkAction, Option<u16>) = match request.network {
-        crate::request::Network::Allowed => (NetworkAction::Allow, None),
-        crate::request::Network::Denied => (NetworkAction::Deny, None),
-        #[cfg(not(windows))]
-        crate::request::Network::Managed(port) => (NetworkAction::Deny, Some(port.get())),
-    };
-    let mut sdk = ContainerRequest::new(request.command_line.clone());
-    sdk.working_directory = Some(request.cwd.clone());
-    sdk.environment = request.environment.clone();
-    sdk.inherit_default_environment = Some(false);
-    sdk.timeout_ms = Some(0);
-    sdk.filesystem = Some(FilesystemPolicy {
-        readwrite_paths: request.readwrite_paths.clone(),
-        readonly_paths: request.readonly_paths.clone(),
-        denied_paths: request.denied_paths.clone(),
-        clear_policy_on_exit: Some(true),
-    });
-    sdk.network = Some(NetworkPolicy {
-        egress: Some(NetworkEgressPolicy {
-            default: Some(action),
-            ..Default::default()
-        }),
-        ingress: Some(NetworkIngressPolicy {
-            default: Some(action),
-            host_loopback: Some(action),
-        }),
-        runtime_config: proxy_port.map(|port| NetworkRuntimeConfig {
-            network_proxy: Some(format!("http://127.0.0.1:{port}")),
-        }),
-    });
-    #[cfg(windows)]
-    {
-        use mxc_sdk::v1::configs::ProcessContainerConfig;
-        use mxc_sdk::v1::configs::ProcessContainerUi;
-        use mxc_sdk::v1::configs::ProcessContainerUiIsolation;
-        let mut process_container = ProcessContainerConfig::default();
-        process_container.capabilities = vec!["registryRead".into()];
-        let mut ui = ProcessContainerUi::default();
-        ui.isolation = ProcessContainerUiIsolation::Desktop;
-        process_container.ui = Some(ui);
-        sdk.containment = mxc_sdk::v1::Containment::ProcessContainer(process_container);
-        let mut ui = mxc_sdk::v1::UiPolicy::default();
-        ui.disable = false;
-        sdk.ui = Some(ui);
-    }
-    sdk
-}
 
 #[cfg(windows)]
 pub(super) fn unsupported_managed_network() -> SandboxError {

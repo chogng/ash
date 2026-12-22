@@ -61,13 +61,19 @@ fn workload_environment_adds_socket_denials_without_refreshing_prepared_authorit
         .set_env(&[("GNUPGHOME".into(), "keys".into())])
         .unwrap();
     assert!(
-        prepared.denied_paths.contains(
-            &std::fs::canonicalize(socket)
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .to_owned()
-        )
+        prepared
+            .sdk
+            .filesystem
+            .as_ref()
+            .unwrap()
+            .denied_paths
+            .contains(
+                &std::fs::canonicalize(socket)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
+            )
     );
     std::fs::rename(&work, temp.path().join("old")).unwrap();
     std::fs::create_dir(&work).unwrap();
@@ -84,7 +90,7 @@ fn backend_launch_failure_reaches_the_caller_with_the_sdk_diagnosis() {
     let dir = Dir::open_local(temp.path()).unwrap();
     let mut prepared = request(&dir);
     let executable = temp.path().join("missing-bwrap");
-    prepared.set_bubblewrap_executable(&executable);
+    prepared.options.bubblewrap_executable = Some(executable.clone());
     let error = match prepared
         .prepare()
         .unwrap()
@@ -121,11 +127,7 @@ fn managed_proxy_projection_keeps_both_network_directions_restricted() {
         &SandboxScope::single(dir).with_host_read(HostReadScope::Minimal),
     )
     .unwrap();
-    assert_eq!(
-        prepared.network,
-        super::Network::Managed(3128.try_into().unwrap())
-    );
-    let sdk = crate::policy::sdk_request(&prepared);
+    let sdk = prepared.sdk;
     let network = sdk.network.unwrap();
     assert_eq!(
         network.runtime_config.unwrap().network_proxy.as_deref(),
@@ -144,6 +146,27 @@ fn managed_proxy_projection_keeps_both_network_directions_restricted() {
 }
 
 #[test]
+fn launch_uses_only_the_supplied_environment_and_rechecks_directory_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let work = temp.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let dir = Dir::open_local(&work).unwrap();
+    let mut request = crate::policy::request(
+        &SandboxCommand::new("program", ["argument"], dir.canonical_path()),
+        SandboxPolicy::new(FileSystemAccess::ReadOnly, NetworkAccess::Denied),
+        &SandboxScope::single(dir).with_host_read(HostReadScope::Minimal),
+    )
+    .unwrap();
+    assert_eq!(request.sdk.inherit_default_environment, Some(false));
+    assert!(request.sdk.environment.is_none());
+    request.set_env(&[]).unwrap();
+    assert_eq!(request.sdk.environment.as_deref(), Some([].as_slice()));
+    std::fs::rename(&work, temp.path().join("old")).unwrap();
+    std::fs::create_dir(&work).unwrap();
+    assert!(request.snapshot.validate().is_err());
+}
+
+#[test]
 fn approved_request_retains_both_network_directions() {
     let temp = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(temp.path()).unwrap();
@@ -154,7 +177,7 @@ fn approved_request_retains_both_network_directions() {
             &SandboxScope::single(dir.clone()).with_host_read(HostReadScope::Minimal),
         )
         .unwrap();
-        let sdk = crate::policy::sdk_request(&prepared).network.unwrap();
+        let sdk = prepared.sdk.network.unwrap();
         let action = match network {
             NetworkAccess::Allowed => mxc_sdk::v1::NetworkAction::Allow,
             NetworkAccess::Denied => mxc_sdk::v1::NetworkAction::Deny,
@@ -189,6 +212,10 @@ fn socket_path_denials_snapshot_the_containing_directory() {
     .unwrap();
     assert!(
         request
+            .sdk
+            .filesystem
+            .as_ref()
+            .unwrap()
             .denied_paths
             .contains(&path.to_str().unwrap().to_owned())
     );

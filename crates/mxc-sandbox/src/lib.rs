@@ -1,5 +1,7 @@
 //! Converts Ash authority into Microsoft MXC SDK requests and adapts its process handles.
 #![forbid(unsafe_code)]
+#[cfg(target_os = "linux")]
+mod network_reaper;
 mod policy;
 mod process;
 mod request;
@@ -26,6 +28,8 @@ use std::path::PathBuf;
 /// MXC-backed execution. Ash selects the backend; MXC creates processes and cleans up OS resources.
 pub struct MxcSandbox {
     runtime: InstallContext,
+    #[cfg(target_os = "linux")]
+    network_reaper: std::sync::Arc<network_reaper::Reaper>,
     #[cfg(windows)]
     psec_pty_executor: Option<PathBuf>,
 }
@@ -35,6 +39,8 @@ impl MxcSandbox {
     pub fn new(context: InstallContext) -> Self {
         Self {
             runtime: context,
+            #[cfg(target_os = "linux")]
+            network_reaper: Default::default(),
             #[cfg(windows)]
             psec_pty_executor: None,
         }
@@ -113,8 +119,10 @@ impl SandboxBackend for MxcSandbox {
             .as_ref()
             .map(|group| group.executable())
             .or(executable);
-        if let Some(path) = executable {
-            request.set_bubblewrap_executable(&path);
+        request.options.bubblewrap_executable = executable;
+        #[cfg(target_os = "linux")]
+        if policy.network() == ash_sandboxing::NetworkAccess::Managed {
+            request.options.network_reaper = Some(self.network_reaper.clone());
         }
         request.prepare()?;
         Ok(PreparedCommand::sandboxed(
@@ -124,7 +132,6 @@ impl SandboxBackend for MxcSandbox {
                 cgroup,
                 request,
                 scope: scope.clone(),
-                cwd: command.working_directory().to_owned(),
                 io: command.io(),
                 #[cfg(windows)]
                 psec_pty_executor: self.psec_pty_executor.clone(),

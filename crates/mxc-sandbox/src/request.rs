@@ -1,53 +1,41 @@
-//! Ash's approved launch specification; SDK requests exist only at the launch boundary.
+//! The SDK request and the filesystem identities approved for this launch.
 use crate::unavailable;
 use ash_sandboxing::FilesystemSnapshot;
 use ash_sandboxing::NetworkAccess;
 use ash_sandboxing::SandboxError;
+use mxc_sdk::v1::ContainerRequest;
 use mxc_sdk::v1::FilesystemPolicy;
+use mxc_sdk::v1::NetworkAction;
+use mxc_sdk::v1::NetworkEgressPolicy;
+use mxc_sdk::v1::NetworkIngressPolicy;
+use mxc_sdk::v1::NetworkPolicy;
+use mxc_sdk::v1::NetworkRuntimeConfig;
+use mxc_sdk::v1::RestrictedLaunchOptions;
 use std::path::Path;
 use std::path::PathBuf;
 
-// SDK requests are created only at the launch boundary. Filesystem identity remains
-// attached to the authorization captured during preparation.
 #[derive(Debug)]
 pub(super) struct Request {
-    pub command_line: String,
-    pub cwd: String,
-    pub environment: Option<Vec<(String, String)>>,
-    pub readwrite_paths: Vec<String>,
-    pub readonly_paths: Vec<String>,
-    pub denied_paths: Vec<String>,
-    pub network: Network,
+    pub sdk: ContainerRequest,
+    pub options: RestrictedLaunchOptions,
     snapshot: FilesystemSnapshot,
-    bubblewrap: Option<PathBuf>,
-    private_ipc: Vec<String>,
-    #[cfg(target_os = "macos")]
-    filesystem_restrictions: Vec<mxc_sdk::v1::FilesystemRestriction>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Network {
-    Allowed,
-    Denied,
-    #[cfg(not(windows))]
-    Managed(std::num::NonZeroU16),
 }
 
 impl Request {
     pub fn new(
         command_line: String,
         cwd: String,
-        files: FilesystemPolicy,
+        mut files: FilesystemPolicy,
         network: NetworkAccess,
         proxy_port: Option<std::num::NonZeroU16>,
     ) -> Result<Self, SandboxError> {
-        let network = match (network, proxy_port) {
-            (NetworkAccess::Allowed, None) => Network::Allowed,
-            (NetworkAccess::Denied, None) => Network::Denied,
+        let (action, proxy_port): (_, Option<u16>) = match (network, proxy_port) {
+            (NetworkAccess::Allowed, None) => (NetworkAction::Allow, None),
+            (NetworkAccess::Denied, None) => (NetworkAction::Deny, None),
             #[cfg(windows)]
             (NetworkAccess::Managed, _) => return Err(crate::policy::unsupported_managed_network()),
             #[cfg(not(windows))]
-            (NetworkAccess::Managed, Some(port)) => Network::Managed(port),
+            (NetworkAccess::Managed, Some(port)) => (NetworkAction::Deny, Some(port.get())),
             _ => {
                 return Err(unavailable(
                     "managed networking requires one execution-owned HTTP/SOCKS endpoint",
@@ -66,20 +54,61 @@ impl Request {
             .map_err(|error| unavailable(error.to_string()))?;
         let snapshot =
             FilesystemSnapshot::capture(paths).map_err(|error| unavailable(error.to_string()))?;
+        let mut sdk = ContainerRequest::new(command_line);
+        sdk.working_directory = Some(cwd);
+        sdk.inherit_default_environment = Some(false);
+        sdk.timeout_ms = Some(0);
+        files.clear_policy_on_exit = Some(true);
+        sdk.filesystem = Some(files);
+        sdk.network = Some(NetworkPolicy {
+            egress: Some(NetworkEgressPolicy {
+                default: Some(action),
+                ..Default::default()
+            }),
+            ingress: Some(NetworkIngressPolicy {
+                default: Some(action),
+                host_loopback: Some(action),
+            }),
+            runtime_config: proxy_port.map(|port| NetworkRuntimeConfig {
+                network_proxy: Some(format!("http://127.0.0.1:{port}")),
+            }),
+        });
+        #[cfg(windows)]
+        {
+            use mxc_sdk::v1::configs::ProcessContainerConfig;
+            use mxc_sdk::v1::configs::ProcessContainerUi;
+            use mxc_sdk::v1::configs::ProcessContainerUiIsolation;
+            let mut process_container = ProcessContainerConfig::default();
+            process_container.capabilities = vec!["registryRead".into()];
+            let mut ui = ProcessContainerUi::default();
+            ui.isolation = ProcessContainerUiIsolation::Desktop;
+            process_container.ui = Some(ui);
+            sdk.containment = mxc_sdk::v1::Containment::ProcessContainer(process_container);
+            let mut ui = mxc_sdk::v1::UiPolicy::default();
+            ui.disable = false;
+            sdk.ui = Some(ui);
+        }
         Ok(Self {
-            command_line,
-            cwd,
-            environment: None,
-            readwrite_paths: files.readwrite_paths,
-            readonly_paths: files.readonly_paths,
-            denied_paths: files.denied_paths,
-            network,
+            sdk,
             snapshot,
-            bubblewrap: None,
-            private_ipc: Vec::new(),
-            #[cfg(target_os = "macos")]
-            filesystem_restrictions: Vec::new(),
+            options: RestrictedLaunchOptions::default(),
         })
+    }
+
+    pub fn files_mut(&mut self) -> &mut FilesystemPolicy {
+        self.sdk
+            .filesystem
+            .as_mut()
+            .expect("MXC request always includes a filesystem policy")
+    }
+
+    pub fn cwd(&self) -> &Path {
+        Path::new(
+            self.sdk
+                .working_directory
+                .as_deref()
+                .expect("MXC request always includes a working directory"),
+        )
     }
 
     pub fn set_env(&mut self, environment: &[(String, String)]) -> Result<(), SandboxError> {
@@ -88,7 +117,7 @@ impl Request {
             // The execution owner supplies the final environment at spawn.
             // Keep prepare-time host denials and append this workload's IPC
             // locations without refreshing previously authorized identities.
-            let paths = crate::policy::sensitive_ipc_paths(Path::new(&self.cwd), |key| {
+            let paths = crate::policy::sensitive_ipc_paths(self.cwd(), |key| {
                 environment
                     .iter()
                     .rev()
@@ -105,51 +134,26 @@ impl Request {
                         .map_err(|error| unavailable(error.to_string()))?,
                 )
                 .map_err(|error| unavailable(error.to_string()))?;
-            self.denied_paths.extend(paths);
-            self.denied_paths.sort();
-            self.denied_paths.dedup();
+            let denied = &mut self.files_mut().denied_paths;
+            denied.extend(paths);
+            denied.sort();
+            denied.dedup();
         }
-        self.environment = Some(environment.to_vec());
+        self.sdk.environment = Some(environment.to_vec());
         Ok(())
-    }
-
-    pub fn set_bubblewrap_executable(&mut self, path: &Path) {
-        self.bubblewrap = Some(path.to_owned());
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn set_private_ipc(&mut self, paths: Vec<String>) {
-        self.private_ipc = paths;
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn set_filesystem_restrictions(
-        &mut self,
-        restrictions: Vec<mxc_sdk::v1::FilesystemRestriction>,
-    ) {
-        self.filesystem_restrictions = restrictions;
     }
 
     pub fn prepare(&self) -> Result<mxc_sdk::v1::RestrictedLaunch, SandboxError> {
         self.snapshot
             .validate()
             .map_err(|error| unavailable(error.to_string()))?;
-        let mut options = mxc_sdk::v1::RestrictedLaunchOptions::default();
-        options.bubblewrap_executable = self.bubblewrap.clone();
-        options.unix_socket_paths = self.private_ipc.clone();
-        #[cfg(target_os = "macos")]
-        {
-            options.filesystem_restrictions = self.filesystem_restrictions.clone();
-        }
-        mxc_sdk::v1::prepare_restricted(crate::policy::sdk_request(self), options).map_err(
-            |error| {
-                if error.code == mxc_sdk::v1::ErrorCode::UnsupportedContainment {
-                    SandboxError::UnsupportedPolicy(error.to_string())
-                } else {
-                    unavailable(error.to_string())
-                }
-            },
-        )
+        mxc_sdk::v1::prepare_restricted(&self.sdk, &self.options).map_err(|error| {
+            if error.code == mxc_sdk::v1::ErrorCode::UnsupportedContainment {
+                SandboxError::UnsupportedPolicy(error.to_string())
+            } else {
+                unavailable(error.to_string())
+            }
+        })
     }
 }
 
