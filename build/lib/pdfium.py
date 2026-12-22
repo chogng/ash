@@ -6,7 +6,6 @@ import tarfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from build.lib.prebuilt import prebuilt
 from build.download.artifacts import archive_is_valid, download_and_verify
 from build.lib.file_lock import exclusive_lock
 
@@ -26,9 +25,6 @@ def prepare_pdfium(root: Path, target: str) -> Path | None:
     # musl Remote/TUI distributions have no PDFium build. They must not load a glibc library.
     if entry is None:
         return None
-    shared = prebuilt("pdfium", target, root / "third_party/pdfium/runtime-lock.json")
-    if shared and (shared / Path(entry["library"]).name).is_file():
-        return shared / Path(entry["library"]).name
     cache = root / "third_party/.cache/pdfium" / document["release"] / target
     # Create the lock's parent before opening it, including on cold CI hosts.
     cache.mkdir(parents=True, exist_ok=True)

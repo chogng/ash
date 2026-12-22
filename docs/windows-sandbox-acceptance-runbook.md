@@ -31,7 +31,7 @@ PSEC 入口不安装账户或修改宿主 ACL。它先准备实际策略，再�
 | Windows Server 2022 x64、Server 2025 x64 | 在执行前明确报告能力不支持 |
 | Windows 11 ARM64                         | 策略准备及实际执行成功     |
 
-手动 `self-hosted` 仅运行 PSEC，需要 `self-hosted`、`Windows`、`psec` 标签及 PowerShell 7、Python 3.11+、Rustup、MSVC。`probe-psec-network.py` 只查询 PSEC 版本与 `NetworkIngress`，不能单独证明 Managed 策略可实施。
+`probe-psec-network.py` 只查询 PSEC 版本与 `NetworkIngress`，不能单独证明 Managed 策略可实施。
 
 ## 账户沙箱
 

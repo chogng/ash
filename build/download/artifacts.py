@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import http.client
 import os
-import re
 import shutil
 import ssl
 import stat
@@ -13,7 +12,7 @@ import tarfile
 import tempfile
 import time
 import zipfile
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Protocol
 from urllib.error import URLError
@@ -72,28 +71,6 @@ def publish(temporary: Path, destination: Path, digest: str) -> None:
             raise
 
 
-def _restore_archive(
-    cached: Path, destination: Path, artifact: LockedArchive, limit: int
-) -> bool:
-    try:
-        if cached.is_symlink() or not cached.is_file() or cached.stat().st_size > limit:
-            return False
-        with temporary_file(destination) as temporary:
-            shutil.copyfile(cached, temporary)
-            size = temporary.stat().st_size
-            if size > limit or (artifact.size is not None and size != artifact.size):
-                return False
-            if sha256(temporary) != artifact.sha256:
-                return False
-            publish(temporary, destination, artifact.sha256)
-        with suppress(OSError):
-            os.utime(cached)
-        return True
-    except OSError:
-        # An unavailable cache or concurrent eviction must allow a normal download.
-        return False
-
-
 def download_and_verify(
     artifact: LockedArchive,
     destination: Path,
@@ -104,18 +81,6 @@ def download_and_verify(
     limit = artifact.size if artifact.size is not None else max_bytes
     if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
         raise ValueError("Downloads require a positive byte limit")
-    # Persistent runners share only immutable archive bytes. Extracted files
-    # remain private to the checkout, and every read checks the current lock.
-    directory = os.environ.get("ASH_ARCHIVE_CACHE")
-    cached = None
-    if (
-        directory
-        and artifact.url.startswith("https://")
-        and re.fullmatch(r"[a-f0-9]{64}", artifact.sha256)
-    ):
-        cached = Path(directory) / artifact.sha256
-        if _restore_archive(cached, destination, artifact, limit):
-            return
     request = Request(artifact.url, headers={"User-Agent": "ash-package-builder"})
     for attempt in range(3):
         try:
@@ -142,10 +107,6 @@ def download_and_verify(
                         f"Archive failed locked size or SHA-256 validation: {destination.name}"
                     )
                 publish(temporary, destination, actual_digest)
-            if cached is not None:
-                with suppress(OSError), temporary_file(cached) as staging:
-                    shutil.copyfile(destination, staging)
-                    publish(staging, cached, actual_digest)
             return
         except (
             ConnectionError,

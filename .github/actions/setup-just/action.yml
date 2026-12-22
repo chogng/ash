@@ -5,26 +5,10 @@ runs:
   steps:
     - id: version
       shell: bash
-      env:
-        RUNNER_KIND: ${{ runner.environment }}
       run: |
         version="$(cat .just-version)"
         [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-        if [[ "$RUNNER_KIND" == self-hosted ]]; then
-          case "$RUNNER_OS" in
-            Linux) binary=/usr/local/bin/just ;;
-            Windows) binary='C:/Program Files/AshTools/just.exe' ;;
-            *) binary='' ;;
-          esac
-          if [[ -x "$binary" ]] && installed="$("$binary" --version)" && [[ "$installed" == "just $version" ]]; then
-            echo "Using $installed from $binary"
-            printf '%s\n' "${binary%/*}" >> "$GITHUB_PATH"
-            echo 'installed=true' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-        fi
         printf 'tool=just@%s\n' "$version" >> "$GITHUB_OUTPUT"
     - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-      if: steps.version.outputs.installed != 'true'
       with:
         tool: ${{ steps.version.outputs.tool }}

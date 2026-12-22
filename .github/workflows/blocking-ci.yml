@@ -6,15 +6,6 @@ on:
     branches: [main]
   merge_group:
   workflow_dispatch:
-    inputs:
-      linux-pair:
-        description: Linux workers for Backend and CLI respectively
-        type: choice
-        options: [pool, "1-2", "2-3", "3-1"]
-      windows-worker:
-        description: Windows Backend worker
-        type: choice
-        options: [pool, "1", "2"]
 
 permissions:
   contents: read
@@ -61,13 +52,6 @@ jobs:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
     if: fromJSON(needs.select.outputs.selection).app-server
     uses: ./.github/workflows/app-server.yml
-    with: &ash-routing
-      owner-pr: >-
-        ${{ github.event_name == 'pull_request' && github.base_ref == 'main' &&
-        github.actor == 'chogng' && github.triggering_actor == 'chogng' &&
-        github.event.sender.id == 56059950 && github.event.pull_request.user.id == 56059950 &&
-        github.event.pull_request.head.repo.id == 1311735110 &&
-        github.event.pull_request.base.repo.id == 1311735110 }}
 
   bazel:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
@@ -110,7 +94,6 @@ jobs:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
     if: fromJSON(needs.select.outputs.selection).media
     uses: ./.github/workflows/media.yml
-    with: *ash-routing
 
   rust-build-health:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
@@ -121,7 +104,6 @@ jobs:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
     if: fromJSON(needs.select.outputs.selection).rust-warnings
     uses: ./.github/workflows/rust-warnings.yml
-    with: *ash-routing
 
   tooling:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]

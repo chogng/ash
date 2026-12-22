@@ -84,17 +84,18 @@ class CodeModeHostTests(unittest.TestCase):
         target.start()
         self.addCleanup(target.stop)
 
-    @patch.dict(
-        "scripts.cargo.os.environ", {"ASH_TGREP_CACHE_ROOT": "/pool/tgrep"}, clear=True
-    )
+    @patch.dict("scripts.cargo.os.environ", {}, clear=True)
     @patch("scripts.cargo.cargo_command_packages", return_value={"ash-tgrep"})
     @patch("build.lib.tgrep.resolve_tgrep")
     @patch("scripts.cargo.subprocess.run")
-    def test_runner_cache_still_resolves_the_locked_tgrep(self, run, resolve, packages):
+    def test_resolves_the_locked_tgrep(self, run, resolve, packages):
         run.return_value = subprocess.CompletedProcess([], 0)
-        resolve.return_value.executable = Path("/pool/tgrep/verified/tgrep")
+        resolve.return_value.executable = Path("/runtime/verified/tgrep")
         self.assertEqual(main(["test", "-p", "ash-tgrep", "--lib"]), 0)
-        self.assertEqual(resolve.call_args.args[2], "/pool/tgrep")
+        self.assertEqual(
+            resolve.call_args.args[2],
+            Path(__file__).resolve().parents[1] / "third_party/.cache/tgrep",
+        )
         self.assertEqual(
             run.call_args.kwargs["env"]["ASH_TGREP_PATH"],
             str(resolve.return_value.executable),

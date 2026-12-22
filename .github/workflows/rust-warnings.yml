@@ -2,10 +2,6 @@ name: Rust warnings
 
 on:
   workflow_call:
-    inputs:
-      owner-pr:
-        type: boolean
-        default: false
   workflow_dispatch:
 
 concurrency:
@@ -46,14 +42,7 @@ jobs:
 
   warnings:
     name: ${{ matrix.runner }}
-    runs-on: >-
-      ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
-      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
-       matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -67,29 +56,11 @@ jobs:
             python: python
 
     steps:
-      - &ash-source
-        name: Get the verified Ash source archive
-        id: source
-        if: runner.environment == 'self-hosted'
-        continue-on-error: true
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            python -I C:/ci/ash-source.py
-          else
-            python3 -I /usr/local/bin/ash-source.py
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.source.outcome != 'success'
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/ash-cargo-cache
-        with:
-          task: warnings
-        if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
-        if: runner.environment == 'github-hosted'
         with:
           workspaces: ". -> .build/cargo"
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -100,12 +71,8 @@ jobs:
         shell: bash
         run: |
           # rust-cache prunes gn_out but retains V8's build-script fingerprint.
-          if [[ "${{ runner.environment }}" == github-hosted ]]; then
-            cargo clean --package v8 --profile ci-test
-            cargo fetch --locked
-          else
-            cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
-          fi
+          cargo clean --package v8 --profile ci-test
+          cargo fetch --locked
 
       - uses: ./.github/actions/setup-ubuntu-apt
         if: runner.os == 'Linux'
@@ -174,27 +141,14 @@ jobs:
     name: TUI tests
     needs: changes
     if: needs.changes.outputs.tui == 'true'
-    runs-on: >-
-      ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
-      'ash-linux' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - *ash-source
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.source.outcome != 'success'
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/ash-cargo-cache
-        with:
-          task: tui
-        if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
-        if: runner.environment == 'github-hosted'
         with:
           workspaces: ". -> .build/cargo"
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -205,12 +159,8 @@ jobs:
         shell: bash
         run: |
           # rust-cache prunes gn_out but retains V8's build-script fingerprint.
-          if [[ "${{ runner.environment }}" == github-hosted ]]; then
-            cargo clean --package v8 --profile ci-test
-            cargo fetch --locked
-          else
-            cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
-          fi
+          cargo clean --package v8 --profile ci-test
+          cargo fetch --locked
 
       - uses: ./.github/actions/setup-ubuntu-apt
         if: runner.os == 'Linux'

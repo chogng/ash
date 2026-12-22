@@ -9,7 +9,6 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from build.lib.prebuilt import prebuilt
 from build.download.artifacts import (
     archive_is_valid,
     download_and_verify,
@@ -62,9 +61,6 @@ def resolve_livekit(target: str, *, root: Path = ROOT) -> Path:
         raise RuntimeError("LiveKit Server archives require credential-free HTTPS URLs")
     cache = root / "third_party/.cache/livekit" / lock["version"]
     name = "livekit-server.exe" if TARGETS[target].is_windows else "livekit-server"
-    shared = prebuilt("livekit", target, root / "third_party/livekit/runtime-lock.json")
-    if shared and (shared / name).is_file():
-        return shared / name
     executable = cache / target / name
     archive = cache / artifact["archive"]
     locked = SimpleNamespace(

@@ -10,7 +10,6 @@ runs:
     - shell: bash
       env:
         GROUP: ${{ inputs.dependencies }}
-        RUNNER_KIND: ${{ runner.environment }}
       run: |
         set -euo pipefail
         packages=()
@@ -25,20 +24,6 @@ runs:
           "") ;;
           *) echo "Unknown package group $GROUP" >&2; exit 1 ;;
         esac
-        if [[ "$RUNNER_KIND" == self-hosted && ${#packages[@]} -gt 0 ]]; then
-          missing=()
-          for package in "${packages[@]}"; do
-            if [[ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" != installed ]]; then
-              missing+=("$package")
-            fi
-          done
-          if [[ ${#missing[@]} == 0 ]]; then
-            echo "All $GROUP packages already installed"
-            exit 0
-          fi
-          packages=("${missing[@]}")
-        fi
-
         # The hosted runner's mirror list also contains the public Ubuntu archive and security mirrors.
         if [[ -f /etc/apt/apt-mirrors.txt ]]; then
           sudo sed -i -E '\#^https?://azure\.archive\.ubuntu\.com/ubuntu/?([[:space:]]|$)#d' /etc/apt/apt-mirrors.txt

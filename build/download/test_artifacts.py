@@ -1,7 +1,6 @@
 import hashlib
 import http.client
 import io
-import os
 import ssl
 import tempfile
 import unittest
@@ -15,58 +14,7 @@ from unittest.mock import patch
 from build.download.artifacts import download_and_verify, extract_member
 
 
-@patch.dict(os.environ, ASH_ARCHIVE_CACHE="")
 class ArtifactTests(unittest.TestCase):
-    def test_reuse_locked_download_across_clean_checkouts(self):
-        body = b"runtime"
-        artifact = SimpleNamespace(
-            url="https://example.invalid/runtime",
-            size=None,
-            sha256=hashlib.sha256(body).hexdigest(),
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            cache = root / "archives"
-            with (
-                patch.dict(os.environ, ASH_ARCHIVE_CACHE=str(cache)),
-                patch(
-                    "build.download.artifacts.urlopen",
-                    side_effect=[io.BytesIO(body), io.BytesIO(body)],
-                ) as download,
-            ):
-                for runner in ("first", "second"):
-                    output = root / runner / "runtime"
-                    download_and_verify(artifact, output, max_bytes=len(body))
-                    self.assertEqual(output.read_bytes(), body)
-                    output.write_bytes(b"changed")
-                self.assertEqual(download.call_count, 1)
-                cached = cache / artifact.sha256
-                cached.write_bytes(b"corrupt")
-                artifact.size = len(body)
-                download_and_verify(artifact, root / "third")
-                self.assertEqual(download.call_count, 2)
-                self.assertEqual(cached.read_bytes(), body)
-
-    def test_cached_archive_cannot_bypass_current_byte_limit(self):
-        body = b"runtime"
-        artifact = SimpleNamespace(
-            url="https://example.invalid/runtime",
-            size=None,
-            sha256=hashlib.sha256(body).hexdigest(),
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / artifact.sha256).write_bytes(body)
-            with (
-                patch.dict(os.environ, ASH_ARCHIVE_CACHE=directory),
-                patch(
-                    "build.download.artifacts.urlopen", return_value=io.BytesIO(body)
-                ),
-                self.assertRaisesRegex(RuntimeError, "exceeds locked size"),
-            ):
-                download_and_verify(artifact, root / "output", max_bytes=1)
-            self.assertFalse((root / "output").exists())
-
     def test_interrupted_download_retries_with_a_fresh_file(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "runtime"

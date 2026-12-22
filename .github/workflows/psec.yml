@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: "hosted runs Server 2022/2025 x64 and Windows 11 ARM64; self-hosted tests PSEC only"
+        description: "hosted runs Server 2022/2025 x64 and Windows 11 ARM64"
         type: choice
         default: hosted
         options:
@@ -31,7 +31,6 @@ on:
           - windows-2022
           - windows-2025
           - windows-11-arm
-          - self-hosted
 
 permissions:
   contents: read
@@ -47,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: ${{ (!inputs.runner || inputs.runner == 'hosted') && fromJSON('["windows-2022", "windows-2025", "windows-11-arm"]') || fromJSON(format('["{0}"]', inputs.runner)) }}
-    runs-on: ${{ matrix.runner == 'self-hosted' && fromJSON('["self-hosted", "Windows", "psec"]') || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,7 +84,6 @@ jobs:
 
   account:
     name: Account (${{ matrix.runner }})
-    if: inputs.runner != 'self-hosted'
     strategy:
       fail-fast: false
       matrix:

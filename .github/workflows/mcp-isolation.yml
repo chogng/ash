@@ -3,8 +3,6 @@ name: MCP isolation
 on:
   pull_request:
     paths:
-      - ".github/actions/ash-cargo-cache/action.yml"
-      - "build/lib/ci_targets.py"
       - ".github/workflows/mcp-isolation.yml"
       - ".github/actions/setup-ubuntu-apt/action.yml"
       - "crates/arg0/**"
@@ -25,45 +23,17 @@ permissions:
 
 jobs:
   isolation:
-    runs-on: >-
-      ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
-      github.actor == 'chogng' && github.triggering_actor == 'chogng' &&
-      github.event.sender.id == 56059950 && github.event.pull_request.user.id == 56059950 &&
-      github.event.pull_request.head.repo.id == 1311735110 &&
-      github.event.pull_request.base.repo.id == 1311735110) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
-      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
-       matrix.runner == 'windows-2025' && 'ash-windows') || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, macos-15, windows-2025]
     steps:
-      - name: Get the verified Ash source archive
-        id: source
-        if: runner.environment == 'self-hosted'
-        continue-on-error: true
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            python -I C:/ci/ash-source.py
-          else
-            python3 -I /usr/local/bin/ash-source.py
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.source.outcome != 'success'
         with:
           persist-credentials: false
-      - uses: ./.github/actions/ash-cargo-cache
-        with:
-          task: mcp
-        if: runner.environment == 'self-hosted'
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
-        if: runner.environment == 'github-hosted'
         with:
           override: false
           rustflags: ""

@@ -2,20 +2,7 @@ name: App Server
 
 on:
   workflow_call:
-    inputs:
-      owner-pr:
-        type: boolean
-        default: false
   workflow_dispatch:
-    inputs:
-      linux-pair:
-        description: Linux workers for Backend and CLI respectively
-        type: choice
-        options: [pool, "1-2", "2-3", "3-1"]
-      windows-worker:
-        description: Windows Backend worker
-        type: choice
-        options: [pool, "1", "2"]
 
 permissions:
   contents: read
@@ -27,17 +14,7 @@ concurrency:
 jobs:
   tests:
     name: Backend tests (${{ matrix.runner }})
-    runs-on: >-
-      ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
-      (matrix.runner == 'ubuntu-24.04' && (github.event.inputs.linux-pair == '1-2' && 'ash-linux-1' ||
-        github.event.inputs.linux-pair == '3-1' && 'ash-linux-3' ||
-        github.event.inputs.linux-pair == '2-3' && 'ash-linux-2' || 'ash-linux') ||
-       matrix.runner == 'windows-latest' && (github.event.inputs.windows-worker == '2' && 'ash-windows-2' ||
-        github.event.inputs.windows-worker == '1' && 'ash-windows-1' || 'ash-windows')) || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -55,29 +32,11 @@ jobs:
       run:
         shell: bash
     steps:
-      - &ash-source
-        name: Get the verified Ash source archive
-        id: source
-        if: runner.environment == 'self-hosted'
-        continue-on-error: true
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            python -I C:/ci/ash-source.py
-          else
-            python3 -I /usr/local/bin/ash-source.py
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: steps.source.outcome != 'success'
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-just
-      - uses: ./.github/actions/ash-cargo-cache
-        with:
-          task: backend
-        if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
-        if: runner.environment == 'github-hosted'
         with:
           workspaces: ". -> .build/cargo"
           shared-key: app-server-tests-${{ matrix.runner }}
@@ -91,22 +50,15 @@ jobs:
       - uses: ./.github/actions/setup-linux-sandbox
         if: runner.os == 'Linux'
       - name: Restore complete V8 inputs and fetch the locked backend graph
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         # rust-cache retains build-script fingerprints but prunes V8's gn_out.
         run: |
-          if [[ "${{ runner.environment }}" == github-hosted ]]; then
-            cargo clean --package v8 --profile ci-test
-            cargo fetch --locked
-          else
-            cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
-          fi
+          cargo clean --package v8 --profile ci-test
+          cargo fetch --locked
       - name: Test backend domain and host libraries
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         run: >-
           just test ash-app-server-runtime -p ash-app-server -p ash-app-server-daemon
           --lib --profile ci-test --locked --timings ${{ env.RUNTIME_PROFILE }}
       - name: Test real App Server transports and restart boundaries
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         run: >-
           just test-processes ash-app-server --test stdio --test websocket --test managed_initialize
           --test managed_lifecycle --test mcp_restart --test protocol_schema --test session_worktree
@@ -116,33 +68,18 @@ jobs:
     env:
       ASH_REUSE_CLI_TESTS: "1"
     name: stdio and SSH lifecycle (${{ matrix.runner }})
-    runs-on: >-
-      ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
-      (matrix.runner == 'ubuntu-24.04' && (github.event.inputs.linux-pair == '1-2' && 'ash-linux-2' ||
-        github.event.inputs.linux-pair == '3-1' && 'ash-linux-1' ||
-        github.event.inputs.linux-pair == '2-3' && 'ash-linux-3' || 'ash-linux')) || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, macos-15]
     steps:
-      - *ash-source
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.source.outcome != 'success'
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/ash-cargo-cache
-        with:
-          task: cli
-        if: runner.environment == 'self-hosted'
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
-        if: runner.environment == 'github-hosted'
         with:
           workspaces: ". -> .build/cargo"
           shared-key: stdio-lifecycle-${{ matrix.runner }}
@@ -151,16 +88,11 @@ jobs:
           cache-directories: third_party/.cache/v8
 
       - name: Restore complete V8 build inputs
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         shell: bash
         run: |
           # rust-cache prunes gn_out but retains V8's build-script fingerprint.
-          if [[ "${{ runner.environment }}" == github-hosted ]]; then
-            cargo clean --package v8 --profile ci-test
-            cargo fetch --locked
-          else
-            cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
-          fi
+          cargo clean --package v8 --profile ci-test
+          cargo fetch --locked
 
       - uses: ./.github/actions/setup-ubuntu-apt
         if: runner.os == 'Linux'
@@ -178,7 +110,6 @@ jobs:
           command -v lsof
 
       - name: Prepare locked ripgrep for lifecycle tests
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         run: |
           python3 -B - <<'PY'
           import os
@@ -199,7 +130,6 @@ jobs:
           PY
 
       - name: Build matching CLI, server and remote runtime
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         run: >-
           python3 -B scripts/cargo.py --deny-warnings build
           -p ash-cli --bin ash
@@ -209,7 +139,6 @@ jobs:
           --profile ci-test --locked
 
       - name: Compile CLI and connection library tests
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         run: |
           python3 -B scripts/cargo.py --deny-warnings --process-tests test \
             -p ash-cli --test stdio --test commands --profile ci-test --locked -- --list
@@ -218,21 +147,18 @@ jobs:
             --lib --profile ci-test --locked --no-run
 
       - name: Test real stdio, reconnect and OpenSSH process cleanup
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         timeout-minutes: 10
         run: >-
           python3 -B scripts/cargo.py --deny-warnings --process-tests test
           -p ash-cli --test stdio --profile ci-test --locked
 
       - name: Test CLI daemon composition and backend selection
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         timeout-minutes: 10
         run: >-
           python3 -B scripts/cargo.py --deny-warnings --process-tests test
           -p ash-cli --test commands daemon --profile ci-test --locked
 
       - name: Test client EOF cleanup and SSH compatibility rejection
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         timeout-minutes: 15
         run: >-
           python3 -B scripts/cargo.py --deny-warnings test
@@ -240,7 +166,6 @@ jobs:
           --lib --profile ci-test --locked
 
       - name: Test embedded App Server client contracts
-        working-directory: ${{ env.ASH_CI_SOURCE || '.' }}
         timeout-minutes: 15
         run: >-
           python3 -B scripts/cargo.py --deny-warnings test

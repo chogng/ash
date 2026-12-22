@@ -14,7 +14,6 @@ import zlib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from build.lib.prebuilt import prebuilt
 from build.download.artifacts import archive_is_valid, download_and_verify, sha256
 from build.lib.file_lock import exclusive_lock
 from build.lib.targets import TARGETS
@@ -192,11 +191,6 @@ def _validate(directory: Path, lock: dict, target: str, archive: Path) -> dict |
 def _prepare_grammars(target: str, *, verify_only: bool = False) -> Path:
     lock = _grammar_lock()
     artifact = _archive(lock, target)
-    if target != "wasm" and not verify_only:
-        shared = prebuilt("ash-grammars", target, LOCK)
-        if shared and archive_is_valid(shared / artifact.name, artifact):
-            _validate(shared, lock, target, shared / artifact.name)
-            return shared
     parent = CACHE / lock["version"]
     parent.mkdir(parents=True, exist_ok=True)
     directory = parent / f"{target}-{artifact.sha256}"

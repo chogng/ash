@@ -11,7 +11,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from build.lib.prebuilt import prebuilt
 from build.download.artifacts import (
     download_and_verify,
     publish,
@@ -113,10 +112,6 @@ def resolve_sherpa_cargo_env(
     if local := environment.get("SHERPA_ONNX_ARCHIVE_DIR"):
         archive = replace(archive, url=(Path(local) / archive.name).resolve().as_uri())
     names = {f"{name}.lib" if spec.is_windows else f"lib{name}.a" for name in LIBRARIES}
-    if not environment.get("SHERPA_ONNX_ARCHIVE_DIR"):
-        shared = prebuilt("sherpa-onnx", spec.target, lock_path)
-        if shared and all((shared / name).is_file() for name in names):
-            return {"SHERPA_ONNX_LIB_DIR": str(shared)}
     directory = cache_root / f"v{version}"
     directory.mkdir(parents=True, exist_ok=True)
     with exclusive_lock(directory / f".{spec.target}.lock", create=True):

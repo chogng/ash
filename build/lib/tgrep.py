@@ -78,8 +78,6 @@ def resolve_tgrep(
             and manifest.is_file()
             and json.loads(manifest.read_text())["sha256"] == sha256(executable)
         ):
-            if os.environ.get("ASH_CI_TASK_TARGET"):
-                manifest.touch()
             return ExecutableResolution(
                 executable,
                 version,

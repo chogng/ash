@@ -232,9 +232,6 @@ class V8ArtifactTests(unittest.TestCase):
                 },
                 environment,
             )
-            with patch("build.lib.v8.prebuilt", return_value=mirror):
-                shared = resolve_v8_cargo_env(spec, environ={}, lock_path=lock_path)
-            self.assertEqual(shared["RUSTY_V8_MIRROR"], str(mirror.parent))
             explicit_lock = resolve_v8_cargo_env(
                 spec, environ={}, lock_path=lock_path, cache_root=cache
             )

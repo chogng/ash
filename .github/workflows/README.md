@@ -5,20 +5,6 @@ App Server library and real-process tests run in `app-server.yml`, independently
 of frontend success. Existing stdio/SSH lifecycle coverage lives with those tests.
 `rust-warnings.yml` retains compilation checks and the TUI suites.
 
-Dedicated Linux and Windows jobs use the platform pool. The local Cargo action
-chooses an SSD target by task. The registry, Git dependencies, verified build
-inputs and sccache are shared within each guest. Concurrent copies of a task
-wait for the runner to release its job temporary files before reusing the same
-target. Only small pool smoke probes use separate overflow directories.
-Linux Backend and CLI jobs copy each fresh checkout under the leased target
-after restoring unchanged input timestamps. This keeps Cargo's absolute paths
-stable across workers without carrying deleted sources into the next run.
-Linux CI test builds omit debug information on these targets to limit SSD use.
-The guest maintenance job uses the same allocator lock and Cargo leases.
-It retires unused task profiles after seven days and overflow profiles after
-one hour. Disk pressure reclaims idle overflow profiles first, then older task profiles.
-A compiler change retires incompatible outputs on the next use.
-
 On main, selection compares with the most recent completed main push and also
 retries domains selected there that failed, were cancelled, or never ran. This
 covers changes from replaced pending runs without rerunning successful unrelated

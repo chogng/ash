@@ -610,9 +610,3 @@ digest, and exercises indexing, result paging, current-disk search and Codebase 
 stdio RPC. It also requires normal App Server exit and tgrep cleanup. A forced shutdown fails
 the run; cleanup diagnostics preserve the original failure. The release workflow runs this
 check for packages that its runner can execute before signing and uploading them.
-
-## Dedicated runner inputs
-
-A trusted administrator can set `ASH_PREBUILT_ROOT` to a read-only directory outside the checkout. Each runtime and Rust target has a `current` file containing the SHA-256 of its `third_party/<runtime>/runtime-lock.json`. Publish the verified files under `<runtime>/<target>/<lock-sha256>/data/` and a sibling `files.json` mapping every relative POSIX file name to its SHA-256. Prepare these files from locked archives in a clean staging directory with the variable unset. Keep both the manifest and the payload outside job write access.
-
-V8 uses its archive and binding, native grammars use their archive, libraries and licenses, PDFium uses its library and notices, Sherpa uses static libraries, and LiveKit and ripgrep use their executables. Publish the complete directory before switching `current`. A cache miss uses the normal local resolver. Keep Cargo output directories private to each runner.

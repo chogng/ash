@@ -13,7 +13,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .targets import TARGETS, TargetSpec
-from build.lib.prebuilt import prebuilt
 from build.download.artifacts import download_and_verify, sha256
 
 
@@ -127,27 +126,18 @@ def resolve_v8_cargo_env(
 
     pair = load_v8_lock(lock_path)[spec.target]
     cache_directory = cache_root / f"v{pair.version}"
-    shared = prebuilt("v8", spec.target, lock_path)
-
-    def resolve(item: LockedFile) -> Path:
-        if shared and has_checksum(shared / item.name, item.sha256):
-            return shared / item.name
-        return materialize(item, cache_directory).resolve()
-
     # Bindgen's cached output can outlive Cargo's restored build outputs. Select
     # the verified pair explicitly rather than letting a stale binding win.
     result = {
-        "RUSTY_V8_SRC_BINDING_PATH": str(resolve(pair.binding)),
+        "RUSTY_V8_SRC_BINDING_PATH": str(
+            materialize(pair.binding, cache_directory).resolve()
+        ),
     }
-    # Cargo tracks the mirror even with explicit files. Avoid a checkout-specific
-    # path in the fingerprint when using the shared, verified binding.
-    if shared and Path(result["RUSTY_V8_SRC_BINDING_PATH"]).parent == shared:
-        result["RUSTY_V8_MIRROR"] = str(shared.parent)
     # Match upstream's opt-in check mode: no static library is needed until
     # linking. Do not enable it automatically for tests or executable builds.
     if environment.get("RUSTY_V8_SKIP_DOWNLOAD") not in {"1", "true", "yes"}:
         result.update(
-            RUSTY_V8_ARCHIVE=str(resolve(pair.archive)),
+            RUSTY_V8_ARCHIVE=str(materialize(pair.archive, cache_directory).resolve()),
             RUSTY_V8_ARCHIVE_SHA256=pair.archive.sha256,
         )
         if (

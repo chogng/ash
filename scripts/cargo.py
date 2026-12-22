@@ -423,10 +423,6 @@ def main(arguments: list[str] | None = None) -> int:
     if "ash-app-server-protocol" in packages:
         # Prepare outside Cargo's build lock; the exporter bootstraps without metadata.
         generate_protocol(root=REPOSITORY_ROOT, cargo=args.cargo)
-        if target_root := environment.get("ASH_CI_TASK_TARGET"):
-            from build.lib.ci_targets import stamp_protocol
-
-            stamp_protocol(REPOSITORY_ROOT, Path(target_root))
     if args.deny_warnings:
         # Cargo replays cached diagnostics for this gate without changing rustc's
         # artifact identity, unlike appending -D warnings to RUSTFLAGS.
@@ -476,9 +472,7 @@ def main(arguments: list[str] | None = None) -> int:
         executable = resolve_tgrep(
             TARGETS[target],
             REPOSITORY_ROOT / "third_party/tgrep/runtime-lock.json",
-            environment.get(
-                "ASH_TGREP_CACHE_ROOT", REPOSITORY_ROOT / "third_party/.cache/tgrep"
-            ),
+            REPOSITORY_ROOT / "third_party/.cache/tgrep",
         )
         environment["ASH_TGREP_PATH"] = str(executable.executable)
     with leased_cache(
