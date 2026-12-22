@@ -37,6 +37,21 @@ class PlacementTests(unittest.TestCase):
                 worker = runner / "bin" / ("Runner.Worker" + suffix)
                 paths.add(worker)
                 self.assertEqual(probe(), "")
+                platform = b"windows" if windows else b"linux"
+                log.write_bytes(
+                    b"INFO Terminal] Running job: rust-warnings / placement / "
+                    + platform
+                )
+                os.utime(log, (0, 0))
+                self.assertEqual(probe(), "")
+                log.touch()
+                self.assertEqual(probe(), "1")
+                next(base.glob("ash-*-1")).unlink()
+                log.write_bytes(
+                    b"INFO Terminal] Running job: app-server / Backend tests"
+                )
+                self.assertEqual(probe(), "")
+                log.write_bytes(b"INFO Terminal] Listening for Jobs")
                 paths.remove(worker)
                 self.assertEqual(probe(), "1")
                 self.assertEqual(probe(), "")

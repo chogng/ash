@@ -35,17 +35,25 @@ def idle(directory, paths, windows):
     suffix = ".exe" if windows else ""
     if directory / "bin" / ("Runner.Listener" + suffix) not in paths:
         return False
-    if directory / "bin" / ("Runner.Worker" + suffix) in paths:
-        return False
+    worker = directory / "bin" / ("Runner.Worker" + suffix) in paths
     # A listener can be reconnecting. Do not infer readiness from its PID alone.
     try:
         log = max((directory / "_diag").glob("Runner_*.log"))
         with log.open("rb") as stream:
             stream.seek(max(0, log.stat().st_size - 131072))
             for line in reversed(stream.readlines()):
+                # Concurrent placement jobs release their workers before the builds
+                # start. Never treat a real build or a stalled probe as available.
+                if worker and b"INFO Terminal]" in line:
+                    platform = b"windows" if windows else b"linux"
+                    return (
+                        b"Running job: " in line
+                        and line.rstrip().endswith(b"placement / " + platform)
+                        and time.time() - log.stat().st_mtime < 20
+                    )
                 # Finishing a job cancels the old long poll before taking more work.
                 if b"Get messages has been cancelled using local token source" in line:
-                    return True
+                    return not worker
                 if b"ERR  Broker" in line or b"connect error" in line:
                     return False
                 if b"INFO Terminal]" in line:
