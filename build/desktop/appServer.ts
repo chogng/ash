@@ -2,7 +2,7 @@ import { type FSWatcher, readFileSync, statSync, watch } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { generateProtocol, protocolSourceDirectories } from '../protocol/generate.ts';
 import { runPython } from '../python.ts';
@@ -49,6 +49,7 @@ export function shouldRebuildWorkspaceManifest(file: string | null): boolean {
 }
 
 export async function watchAppServer(options: {
+	protocolOnly?: boolean;
 	skipInitial?: boolean;
 	javascriptRuntime?: 'host-provided-node' | 'packaged-node';
 	onDidBuild?: () => Promise<void>;
@@ -80,7 +81,7 @@ export async function watchAppServer(options: {
 		if (error === undefined) console.info(message);
 		else console.error(`${message}: ${error instanceof Error ? error.message : String(error)}`, error);
 	});
-	const liveDirectory = options.javascriptRuntime !== 'packaged-node' && environment.ASH_RUST_LIVE_DIRECTORY?.trim();
+	const liveDirectory = !options.protocolOnly && options.javascriptRuntime !== 'packaged-node' && environment.ASH_RUST_LIVE_DIRECTORY?.trim();
 	const liveBuilder = liveDirectory ? new LiveBuilder(repositoryRoot, environment) : undefined;
 	options.signal?.throwIfAborted();
 	options.signal?.addEventListener('abort', stop, { once: true });
@@ -139,8 +140,13 @@ export async function watchAppServer(options: {
 		} else {
 			observedFiles.delete(source);
 		}
+		const manifest = shouldRebuildWorkspaceManifest(basename(source));
+		// Keep manifest changes and retries even when the last Cargo graph is stale.
+		if (options.protocolOnly && !protocolRequested && protocolDirectories && protocolManifestRevision === manifestRevision
+			&& !manifest
+			&& !protocolDirectories.some(directory => relativeWatchedDirectory(directory, source) !== undefined)) return;
 		changedSources.add(source);
-		if (source.endsWith(`${sep}Cargo.toml`) || source.endsWith(`${sep}Cargo.lock`)) manifestRevision++;
+		if (manifest) manifestRevision++;
 		clearTimeout(debounce);
 		debounce = setTimeout(() => {
 			buildRequested = true;
@@ -169,7 +175,7 @@ export async function watchAppServer(options: {
 				};
 				const started = performance.now();
 				let contextDirectory: string | undefined;
-				if (!fullBuildRequired && !protocolRequested && options.javascriptRuntime !== 'packaged-node'
+				if (!options.protocolOnly && !fullBuildRequired && !protocolRequested && options.javascriptRuntime !== 'packaged-node'
 					&& files.length > 0 && files.every(file => file.startsWith('crates/pdf-worker/src/') && file.endsWith('.rs'))) {
 					log('Build started', { ...context, mode: 'pdf-worker' });
 					try {
@@ -204,9 +210,9 @@ export async function watchAppServer(options: {
 				fullBuildRequired ||= sources.length === 0 || !liveDirectory || sources.some(source => {
 					return !['app-server-diff/src', 'diff/src'].some(directory => relativeWatchedDirectory(resolve(sharedRustSource, directory), source)?.endsWith('.rs'));
 				});
-				let needsProtocol = protocolRequested || sources.some(source => source.endsWith(`${sep}Cargo.toml`) || source.endsWith(`${sep}Cargo.lock`));
+				let needsProtocol = protocolRequested || sources.some(source => shouldRebuildWorkspaceManifest(basename(source)));
 				protocolRequested = false;
-				log('Build started', { ...context, mode: fullBuildRequired ? 'runtime' : 'live', protocolRequested: needsProtocol });
+				log('Build started', { ...context, mode: options.protocolOnly ? 'protocol' : fullBuildRequired ? 'runtime' : 'live', protocolRequested: needsProtocol });
 				try {
 					// Dependency/protocol builds retire the old semantic database before
 					// refreshing Cargo inputs. Adapter-only saves reuse it across edits.
@@ -224,8 +230,12 @@ export async function watchAppServer(options: {
 						needsProtocol = false;
 					}
 					cancellation.signal.throwIfAborted();
-					const dependency = files.some(file => file.startsWith('crates/diff/src/'));
+					if (options.protocolOnly) {
+						log('Build completed', { ...context, mode: 'protocol', durationMillis: Math.round(performance.now() - started) });
+						continue;
+					}
 					if (!fullBuildRequired && liveBuilder) {
+						const dependency = files.some(file => file.startsWith('crates/diff/src/'));
 						const kind = await liveBuilder.build(dependency ? 'dependency' : 'functions');
 						cancellation.signal.throwIfAborted();
 						if (kind !== 'runtime') {

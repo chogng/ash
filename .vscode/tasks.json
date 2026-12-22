@@ -2,6 +2,17 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
+			"label": "Watch Ash Protocol",
+			"type": "process",
+			"command": "node",
+			"args": ["build/protocol/watch.ts"],
+			"options": { "cwd": "${workspaceFolder}" },
+			"isBackground": true,
+			"problemMatcher": [],
+			"presentation": { "reveal": "silent", "panel": "dedicated" },
+			"runOptions": { "runOn": "folderOpen", "instanceLimit": 1 }
+		},
+		{
 			"label": "Prepare Ash Code Debug",
 			"type": "process",
 			"command": "node",

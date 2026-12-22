@@ -530,6 +530,39 @@ test('watcher stops before the backend build when protocol generation fails', as
 	assert.deepEqual(commands, [pythonCommand(['-B', 'build/protocol/generate.py'])]);
 });
 
+test('workspace protocol watcher prepares on open and follows Cargo inputs without building the backend', async t => {
+	const commands: string[] = [];
+	const discover = mockProtocolDirectories(t);
+	const save = mockSourceChanges(t);
+	t.mock.method(childProcess, 'spawn', (_command: string, args: readonly string[]) => {
+		commands.push(args[1] ?? '');
+		const child = new ChildProcess();
+		setImmediate(() => child.emit('close', 0, null));
+		return child;
+	});
+	syncBuiltinESMExports();
+	let completed = Promise.withResolvers<string[]>();
+	const stop = await watchAppServer({
+		protocolOnly: true,
+		log(event, detail, error) {
+			if (error) completed.reject(error);
+			if (event === 'Build completed') completed.resolve((detail as { files: string[]; }).files);
+		},
+	});
+	t.after(stop);
+	assert.deepEqual(await completed.promise, []);
+	completed = Promise.withResolvers<string[]>();
+	save('pdf-worker/src/lib.rs');
+	save('app-server/src/startup.rs');
+	save('app-server-protocol/src/protocol/registry.rs');
+	assert.deepEqual(await completed.promise, ['crates/app-server-protocol/src/protocol/registry.rs']);
+	completed = Promise.withResolvers<string[]>();
+	save('other/Cargo.toml');
+	assert.deepEqual(await completed.promise, ['crates/other/Cargo.toml']);
+	assert.equal(discover.mock.callCount(), 2);
+	assert.deepEqual(commands, Array(3).fill('build/protocol/generate.py'));
+});
+
 test('watcher invokes the Python backend builder after protocol generation', async (t) => {
 	const commands: string[] = [];
 	const failure = Promise.withResolvers<string>();
