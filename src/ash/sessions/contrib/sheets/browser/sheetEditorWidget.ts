@@ -1,29 +1,33 @@
 import './sheetEditorWidget.css';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
-import { Separator, SubmenuAction } from '../../../../base/common/actions.js';
+import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { matchesResolvedChord } from '../../../../base/common/keybindings.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
+import { isMacintosh } from '../../../../base/common/platform.js';
 import { localize } from '../../../../nls.js';
 import type { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
+import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { ArtifactKindContext } from '../../../common/contextkeys.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { ArtifactContextMenu } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { ArtifactToolbar, ArtifactToolbarMenu, type ArtifactToolbarAction } from '../../artifact/browser/widget/artifactToolbar.js';
 import { cellFormatLabels } from './cellFormats.js';
-import type { WorkbookWidget } from './sheetsEditor.js';
-import { setWorksheetCells, type WorkbookModel } from '../common/workbookModel.js';
+import type { ArtifactDraftWidget } from '../../artifact/browser/artifactDraftEditor.js';
+import type { WorkbookModel } from '../common/workbookModel.js';
 import type { ConditionalFormat } from '../common/conditionalFormats.js';
 import { sameNumberFormat, type CellNumberFormat } from '../common/numberFormats.js';
 import { decimalFormat } from '../common/sheetNumbers.js';
@@ -39,25 +43,37 @@ import { sheetChartMenu } from './sheetChartMenu.js';
 import { editSheetNumber, type NumberDialog } from './sheetNumberDialog.js';
 import { getNumberMenuItem, sheetNumberMenu } from './sheetNumberMenu.js';
 import type { MergeMode, SheetRange } from '../common/sheetRanges.js';
-import { CellFormat, cellName, maxSheetCells, parseAddress, type CellAddress, type CellColors, type Worksheet } from '../common/worksheet.js';
+import { CellFormat, cellName, getColumnName, maxSheetCells, parseAddress, type CellAddress, type CellColors, type Worksheet } from '../common/worksheet.js';
 import { innerBorders, withBorders, type BorderMode } from '../common/sheetBorders.js';
 import { translateFormula } from '../common/sheetFormula.js';
-import { maxImportSize, parseSheetText } from '../common/sheetImport.js';
+import { maxImportSize, parseTableText } from '../../../common/delimitedText.js';
+import { setTableCells } from '../common/sheetCells.js';
 import { sheetBorderMenu, type BorderTool } from './sheetBorderMenu.js';
 import { pickSheetColor, SheetColorMenu } from './sheetColorMenu.js';
 import { SheetTabs } from './sheetTabs.js';
+import { tableInsertActions, tableShortcut, type TableClipboardAction } from './sheetActions.js';
+import { getSheetContextMenuItem, sheetContextActions, type SheetContextActions, type SheetLineActions } from './sheetContextMenu.js';
 import { SheetGrid } from './sheetGrid.js';
 import { editSheetRule } from './sheetRuleDialog.js';
 import { sheetRuleMenu } from './sheetRuleMenu.js';
 import { getSheetMenuItem, sheetTextActions, sheetTextMenus, type SheetTextAction } from './sheetTextMenu.js';
 
 const origin = { row: 0, column: 0 };
+const boldKey = tableShortcut('b');
+const italicKey = tableShortcut('i');
 
-export class SheetEditorWidget extends Disposable implements WorkbookWidget {
+function headerAxis(target: HTMLElement): keyof CellAddress | undefined {
+	if (target.dataset.sheetRow !== undefined) return 'row';
+	if (target.dataset.sheetColumn !== undefined) return 'column';
+	return undefined;
+}
+
+export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget {
 	readonly domNode: HTMLElement;
 	readonly activeCell = observableValue<CellAddress>(this, origin);
 	private get active(): CellAddress { return this.activeCell.get(); }
 	private end: CellAddress = origin;
+	private selectedLine?: keyof CellAddress;
 	private editing = false;
 	private typing = false;
 	private current: Worksheet | undefined;
@@ -65,8 +81,12 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 	private readonly address: HTMLInputElement;
 	private readonly formula: HTMLInputElement;
 	private readonly actions: WorkbenchToolBar;
+	private readonly lines: SheetLineActions;
+	private readonly lineActions: readonly IAction[];
+	private contextActions: SheetContextActions = {};
 	private textActions: readonly SheetTextAction[] = [];
 	private readonly toolbar: ArtifactToolbar;
+	private readonly contextMenu: ArtifactContextMenu;
 	private readonly undo: string[] = [];
 	private readonly redo: string[] = [];
 	private localEdit = false;
@@ -80,6 +100,8 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 		@IFileDialogService private readonly filesDialog: IFileDialogService,
 		@IFileService private readonly files: IFileService,
 		@INotificationService private readonly notifications: INotificationService,
+		@IClipboardService private readonly clipboard: IClipboardService,
+		@IContextKeyService contextKeys: IContextKeyService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IConfigurationService private readonly config: IConfigurationService,
 		@IAgentWindowService private readonly entries: IAgentWindowService,
@@ -88,11 +110,7 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 		super();
 		this.domNode = h(document, 'section', { className: 'ash-sheets-editor', attributes: { 'data-artifact-mode': 'sheet' } });
 		this._register(toDisposable(() => this.domNode.remove()));
-		const button = (host: HTMLElement, label: string, icon: Icon, run: () => void, iconOnly = true, caption = label) =>
-			this._register(new Button(host, { ...defaultButtonStyles, label: caption, ariaLabel: label, icon, title: label, iconOnly, size: 'small', onClick: run }));
 		const bar = h(document, 'div', { className: 'ash-sheet-bar' });
-		const options = button(bar, localize({ bundle: 'ash.artifacts', key: 'sheetOptions' }, 'Sheet options'), Lxicon.layers, () => this.showMenu(options.element));
-		options.element.setAttribute('aria-haspopup', 'menu');
 		this.address = h(document, 'input', { className: 'ash-sheet-address', attributes: { 'aria-label': localize({ bundle: 'ash.artifacts', key: 'address' }, 'Go to cell'), spellcheck: 'false' } });
 		this.formula = h(document, 'input', {
 			className: 'ash-sheet-formula', attributes: {
@@ -117,25 +135,26 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 			focusGrid: () => this.focus(),
 			importCsv: () => this.importCsv(),
 		}));
-		const addRow = button(footer, localize({ bundle: 'ash.artifacts', key: 'addRow' }, 'Add row'), Lxicon.addSmall, () => {
-			const row = source.rows.length;
-			if (!this.fits(row, this.active.column)) return;
-			this.change(() => source.addRow());
-			this.select({ row, column: this.active.column });
-		}, false, localize({ bundle: 'ash.artifacts', key: 'row' }, 'Row'));
-		const addColumn = button(footer, localize({ bundle: 'ash.artifacts', key: 'addColumn' }, 'Add column'), Lxicon.addSmall, () => {
-			const column = source.columnCount;
-			if (!this.fits(this.active.row, column)) return;
-			this.change(() => source.addColumn());
-			this.select({ row: this.active.row, column });
-		}, false, localize({ bundle: 'ash.artifacts', key: 'column' }, 'Column'));
-
 		const tools = h(document, 'div', { className: 'ash-sheet-tools' });
-		const menuItem: typeof getSheetMenuItem = (action, options) => getNumberMenuItem(action, options) ?? getSheetMenuItem(action, options);
-		this.toolbar = this._register(instantiation.createInstance(ArtifactToolbar, document, {
-			menuClassName: 'ash-sheet-menu',
-			menuIconPlacement: 'leading-with-trailing-check',
+		this.lines = this.createLineActions();
+		this.lineActions = [this.lines.rows, this.lines.columns, new Separator(), this.lines.deleteRow, this.lines.deleteColumn];
+		// Use the default first-row alignment for the short insertion submenus.
+		const menuItem: typeof getSheetMenuItem = (action, options) => this.lineActions.includes(action) ? undefined
+			: getNumberMenuItem(action, options) ?? getSheetMenuItem(action, options);
+		const scope = this._register(contextKeys.createScoped(this.domNode));
+		ArtifactKindContext.bindTo(scope).set('sheet');
+		const scoped = this._register(instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
+		const menuClassName = 'ash-sheet-menu';
+		this.toolbar = this._register(scoped.createInstance(ArtifactToolbar, document, {
+			menuClassName,
+			compact: true,
 			getMenuActionViewItem: menuItem,
+		}));
+		this.toolbar.setWorkspaceContext(this);
+		this.contextMenu = this._register(scoped.createInstance(ArtifactContextMenu, {
+			getActionsContext: () => this,
+			menuClassName, submenuClassName: menuClassName,
+			getMenuActionViewItem: getSheetContextMenuItem,
 		}));
 		this.actions = this.toolbar.createActionGroup(localize({ bundle: 'ash.artifacts', key: 'sheetActions' }, 'Sheet actions'), {
 			enabled: true, observedElement: this.grid.element,
@@ -153,56 +172,71 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 				this.editing = this.typing = false;
 			}
 			if (reset) {
+				this.hideMenus();
 				this.current = source.sheet;
 				this.activeCell.set(origin);
 				this.end = origin;
+				this.selectedLine = undefined;
 				this.editing = this.typing = false;
 			}
 			const anchor = source.merges.anchor(this.active);
-			if (anchor.row !== this.active.row || anchor.column !== this.active.column) this.activeCell.set(anchor);
+			if (!this.selectedLine && (anchor.row !== this.active.row || anchor.column !== this.active.column)) this.activeCell.set(anchor);
 			this.grid.refresh(reset);
 			tabs.update();
 			this.formula.readOnly = !!source.sheet.protected;
-			options.enabled = addRow.enabled = addColumn.enabled = !source.sheet.protected;
 			this.update();
 		}));
 	}
 
+	hideMenus(): void {
+		this.contextMenu.hide();
+		this.toolbar.hideMenu();
+	}
+
 	get range(): SheetRange {
+		// A header selects the whole line visually. Data operations use only its stored extent.
+		if (this.selectedLine === 'row') return { top: this.active.row, bottom: this.active.row, left: 0, right: this.source.columnCount - 1 };
+		if (this.selectedLine === 'column') return { top: 0, bottom: this.source.rows.length - 1, left: this.active.column, right: this.active.column };
 		return this.source.merges.expand({
 			top: Math.min(this.active.row, this.end.row), bottom: Math.max(this.active.row, this.end.row),
 			left: Math.min(this.active.column, this.end.column), right: Math.max(this.active.column, this.end.column),
 		});
 	}
-	private get multiple(): boolean { return this.active.row !== this.end.row || this.active.column !== this.end.column; }
+	private get multiple(): boolean { return !!this.selectedLine || this.active.row !== this.end.row || this.active.column !== this.end.column; }
 	private get empty(): boolean { return this.source.rows.length === 1 && this.source.columnCount === 1 && !this.source.rows[0][0]; }
 	private get raw(): string { return this.source.rows[this.active.row]?.[this.active.column] ?? ''; }
 	private get selectionName(): string {
+		if (this.selectedLine) {
+			const name = this.selectedLine === 'row' ? String(this.active.row + 1) : getColumnName(this.active.column);
+			return name + ':' + name;
+		}
 		const { top, bottom, left, right } = this.range;
 		return top !== bottom || left !== right ? cellName({ row: top, column: left }) + ':' + cellName({ row: bottom, column: right }) : cellName(this.active);
 	}
 
 	private update(reveal?: CellAddress): void {
-		this.grid.update(this.active, this.range, this.editing, reveal);
+		this.grid.update(this.active, this.range, this.editing, reveal, this.selectedLine);
 		if (this.address.ownerDocument.activeElement !== this.address) this.address.value = this.selectionName;
 		if (this.formula.value !== this.raw) this.formula.value = this.raw;
 		this.updateToolbar();
 	}
 
-	private select(next: CellAddress, extend = false): void {
-		if (next.row < 0 || next.column < 0) return;
+	private select(next: CellAddress, extend = false, reveal = true): boolean {
+		if (next.row < 0 || next.column < 0) return false;
 		next = this.source.merges.anchor(next);
 		const anchor = extend ? this.active : next;
-		if (!this.fits(Math.max(anchor.row, next.row), Math.max(anchor.column, next.column))) return;
+		if (!this.fits(Math.max(anchor.row, next.row), Math.max(anchor.column, next.column))) return false;
 		this.typing = this.editing = false;
+		this.selectedLine = undefined;
 		if (!extend) this.activeCell.set(next);
 		this.end = next;
-		this.update(next);
+		this.update(reveal ? next : undefined);
 		const input = this.grid.activeInput;
 		if (input && !extend) {
 			input.focus({ preventScroll: true });
 			input.select();
 		}
+		return true;
 	}
 
 	private fits(row: number, column: number): boolean {
@@ -251,6 +285,33 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 			const element = target as HTMLElement;
 			return element.dataset.row === undefined ? undefined : { row: Number(element.dataset.row), column: Number(element.dataset.column) };
 		};
+		const isClipboardTarget = (target: EventTarget | null) => !this.editing && (target === this.grid.activeInput || !!headerAxis(target as HTMLElement));
+		const openMenu = (event: MouseEvent | KeyboardEvent) => {
+			const target = event.target as HTMLElement;
+			const axis = headerAxis(target);
+			const input = target.closest('.ash-sheet-cell')?.querySelector('textarea');
+			if (!axis && (!input || this.editing && input === this.grid.activeInput)) return;
+			stopEvent(event);
+			if (axis) {
+				if (!this.selectHeader(target, axis)) return;
+			} else if (input) {
+				const address = addressOf(input)!;
+				if (input.parentElement?.getAttribute('aria-selected') === 'true') {
+					this.grid.activeInput?.focus({ preventScroll: true });
+				} else if (!this.select(address, false, false)) return;
+			}
+			const focusTarget = axis ? target : this.grid.activeInput;
+			this.contextMenu.show({
+				anchor: 'clientX' in event ? { x: event.clientX, y: event.clientY, targetWindow: grid.ownerDocument.defaultView! } : target,
+				autoSelectFirstItem: event.type === 'keydown',
+				actions: sheetContextActions({
+					target: axis ?? 'cell', actions: this.contextActions, lines: this.lines,
+					clipboard: operation => this.useClipboard(operation), clear: () => this.clear(),
+				}),
+				restoreFocus: () => focusTarget?.focus({ preventScroll: true }),
+			});
+		};
+		this._register(addDisposableListener(grid, 'contextmenu', openMenu));
 		this._register(addDisposableListener(this.address, 'focus', () => this.address.select()));
 		this._register(addDisposableListener(this.address, 'blur', () => this.address.value = this.selectionName));
 		this._register(addDisposableListener(this.address, 'keydown', event => {
@@ -273,7 +334,19 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 		}));
 		let drag: 'select' | 'fill' | undefined;
 		this._register(addDisposableListener(grid, 'pointerdown', event => {
+			const target = event.target as HTMLElement;
+			const axis = headerAxis(target);
+			// A secondary click must not focus a different textarea and collapse a range.
+			if (event.button === 2 || isMacintosh && event.ctrlKey && event.button === 0) {
+				if (axis || target.closest('.ash-sheet-cell:not(.editing)')) event.preventDefault();
+				return;
+			}
 			if (event.button !== 0) return;
+			if (axis) {
+				event.preventDefault();
+				this.selectHeader(target, axis);
+				return;
+			}
 			if (event.target === this.grid.handle) {
 				event.preventDefault();
 				drag = 'fill';
@@ -312,34 +385,30 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 			this._register(addDisposableListener(element, 'input', event => {
 				if (this.source.sheet.protected || event.target !== this.formula && event.target !== this.grid.activeInput) return;
 				const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
+				this.selectedLine = undefined;
 				this.end = this.active;
 				this.editing = event.target !== this.formula;
 				this.change(() => this.source.setCell(this.active.row, this.active.column, value), true);
 			}));
-			this._register(addDisposableListener(element, 'keydown', event => this.keyDown(event)));
+			this._register(addDisposableListener(element, 'keydown', event => {
+				if (element === grid && !event.isComposing && (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) {
+					openMenu(event);
+					return;
+				}
+				this.keyDown(event);
+			}));
 		}
 		this._register(addDisposableListener(this.formula, 'blur', () => this.typing = false));
 		this._register(addDisposableListener(grid, 'paste', event => {
-			if (this.source.sheet.protected || this.editing || event.target !== this.grid.activeInput) return;
+			if (this.source.sheet.protected || !isClipboardTarget(event.target)) return;
 			const text = event.clipboardData?.getData('text/plain');
 			if (!text) return;
 			event.preventDefault();
-			const values = /[\t\n\r]/u.test(text) ? parseSheetText(text, '\t') : [[text]];
-			if (!values || text.length > maxImportSize) {
-				status(localize({ bundle: 'ash.artifacts', key: 'invalidPaste' }, 'The pasted range is invalid or too large.'));
-				return;
-			}
-			const { top, left } = this.range;
-			const end = { row: top + values.length - 1, column: left + values[0].length - 1 };
-			if (!this.fits(end.row, end.column)) return;
-			if ((end.row > top || end.column > left) && !this.canFill({ top, left, bottom: end.row, right: end.column })) return;
-			this.select({ row: top, column: left });
-			this.end = end;
-			this.change(() => this.source.setCells(top, left, values));
+			this.pasteText(text);
 		}));
 		for (const type of ['copy', 'cut'] as const) {
 			this._register(addDisposableListener(grid, type, event => {
-				if (this.editing || event.target !== this.grid.activeInput || !event.clipboardData) return;
+				if (!event.clipboardData || !isClipboardTarget(event.target)) return;
 				event.preventDefault();
 				event.clipboardData.setData('text/plain', this.selectionText());
 				if (type === 'cut' && !this.source.sheet.protected) this.clear();
@@ -347,8 +416,50 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 		}
 	}
 
+	private selectHeader(target: HTMLElement, axis: keyof CellAddress): boolean {
+		const next = axis === 'row' ? { row: Number(target.dataset.sheetRow), column: 0 } : { row: 0, column: Number(target.dataset.sheetColumn) };
+		if (!this.fits(next.row, next.column)) return false;
+		this.editing = this.typing = false;
+		this.selectedLine = axis;
+		this.activeCell.set(next);
+		this.end = next;
+		this.update();
+		target.focus({ preventScroll: true });
+		return true;
+	}
+
+	private async useClipboard(operation: TableClipboardAction): Promise<void> {
+		if (operation !== 'copy' && this.source.sheet.protected) return;
+		const version = this.source.version.get();
+		const selection = this.selectionName;
+		const valid = () => !this.isDisposed && !this.editing && this.source.version.get() === version && this.selectionName === selection;
+		if (operation === 'paste') {
+			const text = await this.clipboard.readText();
+			if (text && valid()) this.pasteText(text);
+		} else {
+			await this.clipboard.writeText(this.selectionText());
+			if (operation === 'cut' && valid()) this.clear();
+		}
+	}
+
+	private pasteText(text: string): void {
+		const values = /[\t\n\r]/u.test(text) ? parseTableText(text, '\t') : [[text]];
+		if (!values || text.length > maxImportSize) {
+			status(localize({ bundle: 'ash.artifacts', key: 'invalidPaste' }, 'The pasted range is invalid or too large.'));
+			return;
+		}
+		const { top, left } = this.range;
+		const end = { row: top + values.length - 1, column: left + values[0].length - 1 };
+		if (!this.fits(end.row, end.column)) return;
+		if ((end.row > top || end.column > left || this.covered(top, left)) && !this.canFill({ top, left, bottom: end.row, right: end.column })) return;
+		this.select({ row: top, column: left });
+		this.end = end;
+		this.change(() => this.source.setCells(top, left, values));
+	}
+
 	private beginEdit(): void {
 		if (this.source.sheet.protected) return;
+		this.selectedLine = undefined;
 		this.end = this.active;
 		this.editing = true;
 		this.update();
@@ -369,6 +480,7 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 		if (event.altKey) return;
 		const key = event.key;
 		if (event.target !== this.formula && event.target !== this.grid.activeInput
+			&& !(this.selectedLine && headerAxis(event.target as HTMLElement))
 			&& !((event.metaKey || event.ctrlKey) && /^[zy]$/iu.test(key) && (event.target as Element).closest('.ash-sheet-chart'))) return;
 		if (event.metaKey || event.ctrlKey) {
 			if (this.source.sheet.protected && !/^[zy]$/iu.test(key)) return;
@@ -617,7 +729,7 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 		else if ('date' in result) {
 			// Picking a date explicitly edits the active cell. Save the value and its style in one undo step.
 			const rows = sheet.rows.map(row => row.slice());
-			setWorksheetCells(rows, this.active.row, this.active.column, [[result.date]]);
+			setTableCells(rows, this.active.row, this.active.column, [[result.date]]);
 			const formats = { ...sheet.formats };
 			formats[key] &= ~CellFormat.Percent;
 			if (!formats[key]) delete formats[key];
@@ -731,6 +843,7 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 		const range = this.range;
 		if (!this.fits(range.bottom, range.right)) return;
 		const start = { row: range.top, column: range.left };
+		this.selectedLine = undefined;
 		this.activeCell.set(start);
 		this.end = mode === 'all' ? start : { row: range.bottom, column: range.right };
 		this.change(() => this.source.merge(range, mode));
@@ -774,6 +887,7 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 		}] : [];
 		if (this.source.sheet.protected) {
 			this.textActions = [];
+			this.contextActions = { ask: trailing[0] };
 			this.actions.setActions(actions, [], trailing);
 			return;
 		}
@@ -805,18 +919,24 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 			], Lxicon.mergeCells),
 		], horizontal === CellFormat.Center ? Lxicon.alignCenter : horizontal === CellFormat.Right ? Lxicon.alignRight : Lxicon.alignLeft);
 		this.textActions = sheetTextActions(flags, (value, mask) => this.format(value, mask));
+		const [underline, strikethrough, clearFormatting] = this.textActions;
 		const tools = this.toolbar.domNode;
 		tools.style.setProperty('--ash-sheet-current-text', colors?.text ?? '');
 		tools.style.setProperty('--ash-sheet-current-fill', colors?.fill ?? '');
 		tools.classList.toggle('has-fill', !!colors?.fill);
 		const colorMenu = (channel: keyof CellColors) => new SheetColorMenu(channel, colors?.[channel]?.toLowerCase(),
 			color => this.setColor(channel, color), () => this.customizeColor(channel));
+		const bold = { ...format('bold', Lxicon.bold, CellFormat.Bold), keybinding: boldKey };
+		const italic = { ...format('italic', Lxicon.italic, CellFormat.Italic), keybinding: italicKey };
+		const conditional = sheetRuleMenu(rules ?? [], (kind, index) => this.editRule(kind, index), next => this.saveRules(next));
+		this.contextActions = {
+			ask: trailing[0],
+			editing: { conditional, formatting: [bold, italic, underline, strikethrough], clearFormatting },
+		};
 		actions.push(
-			new Separator(),
-			format('bold', Lxicon.bold, CellFormat.Bold),
-			format('italic', Lxicon.italic, CellFormat.Italic),
+			new Separator(), bold, italic,
 			{
-				...this.textActions[0],
+				...underline,
 				dropdown: {
 					label: localize({ bundle: 'ash.artifacts', key: 'sheetTextFormatting' }, 'Text formatting'),
 					actions: this.textActions, separateButtons: true,
@@ -836,7 +956,7 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 				customize: () => this.customizeBorderColor(),
 				apply: mode => this.setBorders(mode),
 			}),
-			sheetRuleMenu(rules ?? [], (kind, index) => this.editRule(kind, index), next => this.saveRules(next)),
+			conditional,
 			sheetChartMenu(type => this.openChart(type), canAsk ? request => this.ask(request) : undefined),
 			sheetNumberMenu({
 				current, mixed, precision, hasNumbers: !!sample && !dropdown, locale, timeZone, sample: () => this.grid.numberSample(),
@@ -846,7 +966,7 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 			}),
 			{ ...action('dropdown', dropdownLabel, Lxicon.dropdown, () => this.openDropdown()), checked: !!dropdown },
 		);
-		this.actions.setActions(actions, [], trailing);
+		this.actions.setActions(actions, this.lineActions, trailing);
 	}
 
 	private async ask(request = ''): Promise<void> {
@@ -856,25 +976,33 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 		if (!this.isDisposed) await this.chats.appendToActiveDraft(selection + '\n' + (text ? text + '\n' : '') + request);
 	}
 
-	private showMenu(anchor: HTMLElement): void {
+	private createLineActions(): SheetLineActions {
 		const { source } = this;
-		const row = this.active.row;
-		const column = this.active.column;
-		this.menus.showContextMenu({
-			getAnchor: () => anchor, dropdownTrigger: anchor, iconPlacement: 'trailing',
-			getActions: () => [
-				{
-					tooltip: '', id: 'sheet.deleteRow', label: localize({ bundle: 'ash.artifacts', key: 'deleteRow' }, 'Delete row'), enabled: source.rows.length > 1 && row < source.rows.length, run: () => {
-						this.change(() => source.deleteRow(row)); this.focus();
-					}
+		const insert = tableInsertActions(source, () => this.active, (axis, index) => {
+			const next = { ...this.active, [axis]: index };
+			this.change(() => source.insertLine(axis, index));
+			this.select(next);
+		}, () => this.range);
+		const remove = (axis: keyof CellAddress, label: string, icon: Icon): IAction => {
+			const enabled = () => {
+				const length = axis === 'row' ? source.rows.length : source.columnCount;
+				return !source.sheet.protected && length > 1 && this.active[axis] < length;
+			};
+			return {
+				id: axis === 'row' ? 'sheet.deleteRow' : 'sheet.deleteColumn', label, icon, tooltip: '', destructive: true,
+				get enabled() { return enabled(); },
+				run: () => {
+					if (!enabled()) return;
+					this.change(() => axis === 'row' ? source.deleteRow(this.active.row) : source.deleteColumn(this.active.column));
+					this.focus();
 				},
-				{
-					tooltip: '', id: 'sheet.deleteColumn', label: localize({ bundle: 'ash.artifacts', key: 'deleteColumn' }, 'Delete column'), enabled: source.columnCount > 1 && column < source.columnCount, run: () => {
-						this.change(() => source.deleteColumn(column)); this.focus();
-					}
-				},
-			],
-		});
+			};
+		};
+		return {
+			...insert,
+			deleteRow: remove('row', localize({ bundle: 'ash.artifacts', key: 'deleteRow' }, 'Delete row'), Lxicon.deleteRow),
+			deleteColumn: remove('column', localize({ bundle: 'ash.artifacts', key: 'deleteColumn' }, 'Delete column'), Lxicon.deleteColumn),
+		};
 	}
 
 	private async importCsv(): Promise<void> {
@@ -885,7 +1013,7 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 				canSelectFiles: true, canSelectFolders: false, canSelectMany: false, filters: [{ name: 'CSV', extensions: ['csv'] }],
 			}))?.[0];
 			if (!resource || this.isDisposed) return;
-			const rows = (await this.files.stat(resource)).sizeBytes > maxImportSize ? undefined : parseSheetText((await this.files.readFile(resource)).content, ',');
+			const rows = (await this.files.stat(resource)).sizeBytes > maxImportSize ? undefined : parseTableText((await this.files.readFile(resource)).content, ',');
 			if (this.isDisposed || this.source.sheet !== sheet) return;
 			if (!rows) throw new Error(localize({ bundle: 'ash.artifacts', key: 'invalidCsv' }, 'The CSV is invalid or too large. Choose a file up to 4 MB and 262,144 cells.'));
 			this.changeWorkbook(() => this.empty && !sheet.protected ? this.source.setCells(0, 0, rows) : this.source.addSheet(rows));
@@ -902,7 +1030,7 @@ export class SheetEditorWidget extends Disposable implements WorkbookWidget {
 	}
 	focus(): void { this.select(this.active); }
 	getAccessibilityHelp(): string {
-		return localize({ bundle: 'ash.artifacts', key: 'sheetHelp' }, 'Use the arrow keys, Enter and Tab to move between cells. Shift with an arrow extends the selection. Shift+Tab in the first column moves to the formula bar. Type to replace a cell or press F2 to edit it. Escape cancels typing. Formulas start with = and support arithmetic, A1 references, SUM, AVERAGE, MIN, MAX and COUNT. Paste tab-separated rows to fill a range. Drag the fill handle or use Ctrl or Command with D to fill down or R to fill right. Use the arrow beside Underline to toggle underline or strikethrough, or to clear formatting without changing cell contents. Text color and Fill color apply to the selection. Choose Automatic or No fill to reset each color. In Borders, choose a color and line style, then select the edges to draw. Show gridlines controls the current sheet without affecting borders. Conditional formatting highlights cells or draws color scales and data bars based on values. Use Show rules to edit, reorder or remove rules. The first matching rule wins. Choose Chart to plot a range. Use the arrow keys on the chart title to move it or on the resize handle to resize it. Press Enter to edit or Delete to remove the chart. Number format changes how selected values are displayed. Search by name, currency code or format pattern. Pick a date replaces the active cell value. Use Dropdown to add a list to the selection. Space or Alt+Down opens the options. In Edit options, Alt+Up or Alt+Down moves an option. Removing a dropdown keeps its values. Use Align to set horizontal and vertical alignment, font size and text wrapping. Its Merge submenu combines cells across a selection, by row, or by column. Unmerge restores the hidden values. Sheet options removes rows and columns. Add sheet creates a blank sheet. Its arrow opens Import CSV and lists hidden sheets to restore. Select a worksheet tab to switch sheets. Right-click a tab or press Shift+F10 to duplicate, protect, hide, rename, color or delete the sheet. Protected sheets are read-only until unprotected. Export CSV in the artifact menu exports the current sheet. Changes save automatically.');
+		return localize({ bundle: 'ash.artifacts', key: 'sheetHelp' }, 'Use the arrow keys, Enter and Tab to move between cells. Shift with an arrow extends the selection. Shift+Tab in the first column moves to the formula bar. Type to replace a cell or press F2 to edit it. Escape cancels typing. Formulas start with = and support arithmetic, A1 references, SUM, AVERAGE, MIN, MAX and COUNT. Paste tab-separated rows to fill a range. Drag the fill handle or use Ctrl or Command with D to fill down or R to fill right. Use the arrow beside Underline to toggle underline or strikethrough, or to clear formatting without changing cell contents. Text color and Fill color apply to the selection. Choose Automatic or No fill to reset each color. In Borders, choose a color and line style, then select the edges to draw. Show gridlines controls the current sheet without affecting borders. Conditional formatting highlights cells or draws color scales and data bars based on values. Use Show rules to edit, reorder or remove rules. The first matching rule wins. Choose Chart to plot a range. Use the arrow keys on the chart title to move it or on the resize handle to resize it. Press Enter to edit or Delete to remove the chart. Number format changes how selected values are displayed. Search by name, currency code or format pattern. Pick a date replaces the active cell value. Use Dropdown to add a list to the selection. Space or Alt+Down opens the options. In Edit options, Alt+Up or Alt+Down moves an option. Removing a dropdown keeps its values. Use Align to set horizontal and vertical alignment, font size and text wrapping. Its Merge submenu combines cells across a selection, by row, or by column. Unmerge restores the hidden values. Right-click a cell, row number or column heading, or press Shift+F10 for selection actions. In More Actions, insert a row above or below the selection, insert a column to the left or right, or delete the active row or column. Add sheet creates a blank sheet. Its arrow opens Import CSV and lists hidden sheets to restore. Select a worksheet tab to switch sheets. Double-click the tab or choose Rename Sheet from its menu to edit the name in place. Press Enter to save or Escape to cancel. Right-click a tab or press Shift+F10 to duplicate, protect, hide, rename, color or delete the sheet. Protected sheets are read-only until unprotected. Export CSV in the artifact menu exports the current sheet. Changes save automatically.');
 	}
 	getAccessibleContent(): string { return this.source.sheet.name + '\n' + this.source.rows.map(row => row.join('\t')).join('\n'); }
 }

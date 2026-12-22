@@ -57,7 +57,7 @@ pub(super) fn validate_creation(
     let valid = match (kind, content) {
         (_, Content::Blank {}) => true,
         (Kind::Docs, Content::Document { text }) => !text.trim().is_empty(),
-        (Kind::Sheet | Kind::Data, Content::Table { rows }) => {
+        (Kind::Sheet, Content::Sheet { rows }) | (Kind::Data, Content::Data { rows, .. }) => {
             rows.first()
                 .is_some_and(|first| rows.iter().all(|row| row.len() == first.len()))
                 && rows.iter().flatten().any(|cell| !cell.trim().is_empty())

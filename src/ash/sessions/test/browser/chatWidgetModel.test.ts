@@ -53,14 +53,14 @@ ensureNoDisposablesAreLeakedInTestSuite();
 
 const unboundArtifactToolSelection = {
 	type: 'toolSelection',
-	disabled: ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'],
+	disabled: ['create_artifact', 'read_bound_artifact', 'read_bound_data', 'edit_bound_document', 'edit_bound_sheet', 'edit_bound_data', 'edit_bound_canvas'],
 };
 
 test('All creation kinds share source tools and expose only their own editor in local Chat', () => {
 	const sources = ['read_file', 'pdf_read', 'glob', 'grep', 'shell-command'];
 	for (const kind of chatCreationKinds) {
-		const editor = kind === 'docs' ? 'edit_bound_document' : kind === 'sheet' || kind === 'data' ? 'edit_bound_table' : 'edit_bound_canvas';
-		const scoped = ['read_bound_artifact', editor];
+		const editor = kind === 'docs' ? 'edit_bound_document' : kind === 'data' ? 'edit_bound_data' : kind === 'sheet' ? 'edit_bound_sheet' : 'edit_bound_canvas';
+		const scoped = [kind === 'data' ? 'read_bound_data' : 'read_bound_artifact', editor];
 		assert.deepEqual(artifactToolScope(undefined, kind, true), { allowed: ['create_artifact', ...scoped, ...sources], disabled: ['tool_search'] });
 		assert.deepEqual(artifactToolScope(kind, undefined, true), { allowed: [...scoped, ...sources], disabled: ['tool_search'] });
 		assert.deepEqual(artifactToolScope(kind, undefined, false), { allowed: scoped, disabled: ['tool_search'] });
@@ -700,7 +700,21 @@ test('external documents scope the submitted tools without sharing a local bindi
 	assert.match(input, /confirmed external document/);
 	assert.match(input, /mcp_ash_word_read_document/);
 	assert.match(input, /mcp_ash_word_add_comment/);
-	assert.doesNotMatch(input, /read_bound_artifact|edit_bound_document|private-binding|Microsoft Word|edit_bound_table|edit_bound_canvas/);
+	assert.doesNotMatch(input, /read_bound_artifact|edit_bound_document|private-binding|Microsoft Word|edit_bound_sheet|edit_bound_canvas/);
+});
+
+test('Data creation loads the enabled built-in dashboard skill and restricts access to Data tools', async () => {
+	const f = creationDraftFixture('data'); using resources = f.resources;
+	const id = { name: 'ash-data-dashboard', source: 'builtin:skill-source:ash-release' };
+	const digest = 'a'.repeat(64);
+	f.prompts.findAgentSkills = async () => [
+		{ id: { ...id, source: 'user' }, enabled: true, compatible: true, contentDigest: 'b'.repeat(64) },
+		{ id, enabled: true, compatible: true, contentDigest: digest },
+	] as IAgentSkill[];
+	await f.model.initialize();
+	await f.model.send('分析每月收入');
+	assert.deepEqual(f.starts[0].input[0], { type: 'skill', skill: { id, version: { type: 'pinnedDigest', digest } } });
+	assert.deepEqual(f.starts[0].input[1], { type: 'toolSelection', allowed: ['create_artifact', 'read_bound_data', 'edit_bound_data', 'read_file', 'pdf_read', 'glob', 'grep', 'shell-command'], disabled: ['tool_search'] });
 });
 
 for (const background of [false, true]) {
@@ -1284,13 +1298,13 @@ test('An artifact Tool scope narrows start and queued Turns while preserving use
 	const options = {
 		sessionId: 'session', threadId: 'A', expectedSequence: 1, text: 'Extend the sheet',
 		contexts: [{ name: 'Tools', kind: 'toolSelection' as const, content: '["canvas_list"]' }],
-		toolScope: { allowed: ['read_bound_artifact', 'edit_bound_table'] },
+		toolScope: { allowed: ['read_bound_artifact', 'edit_bound_sheet'] },
 	};
 	await f.chat.startTurn(options);
 	await f.chat.queueTurn(options);
 	for (const turn of [f.starts[0], f.queues[0]]) {
 		assert.deepEqual(turn.input, [
-			{ type: 'toolSelection', disabled: ['canvas_list'], allowed: ['read_bound_artifact', 'edit_bound_table'] },
+			{ type: 'toolSelection', disabled: ['canvas_list'], allowed: ['read_bound_artifact', 'edit_bound_sheet'] },
 			{ type: 'text', text: options.text },
 		]);
 	}

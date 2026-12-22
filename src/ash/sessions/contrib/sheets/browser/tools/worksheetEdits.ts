@@ -1,9 +1,9 @@
 import { localize } from '../../../../../nls.js';
-import type { ArtifactTableEdit } from '../../../../services/appTools/common/artifactTools.js';
-import { setWorksheetCells } from '../../common/workbookModel.js';
+import type { ArtifactSheetEdit } from '../../../../services/appTools/common/artifactTools.js';
+import { setTableCells } from '../../common/sheetCells.js';
 import { deleteLines, isSheetRows, maxSheetCells, type Worksheet } from '../../common/worksheet.js';
 
-export function worksheetEdits(source: Worksheet, edits: readonly ArtifactTableEdit[], adjustReferences: boolean): Worksheet {
+export function worksheetEdits(source: Worksheet, edits: readonly ArtifactSheetEdit[], adjustReferences: boolean): Worksheet {
 	const sheet = structuredClone(source);
 	const rows = sheet.rows;
 	for (const edit of edits) {
@@ -15,7 +15,7 @@ export function worksheetEdits(source: Worksheet, edits: readonly ArtifactTableE
 				const height = Math.max(rows.length, row + edit.rows.length);
 				const width = Math.max(rows[0].length, column + edit.rows[0].length);
 				if (height * width > maxSheetCells) throw invalidWorksheetEdit();
-				setWorksheetCells(rows, row, column, edit.rows);
+				setTableCells(rows, row, column, edit.rows);
 				break;
 			}
 			case 'deleteRows': {

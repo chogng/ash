@@ -96,10 +96,11 @@ suite('Canvas editor toolbar reuses shared action views', () => {
 		await surface.focus();
 		await surface.press('Shift+F10');
 		const item = page.getByRole('menuitem', { name: 'Inspect artifact', exact: true });
-		await expect(item).toBeVisible();
+		await expect(item).toBeFocused();
 		await page.keyboard.press('Escape');
 		await expect(surface).toBeFocused();
 		await surface.click({ button: 'right' });
+		await expect(item).not.toBeFocused();
 		await item.click();
 		await expect(page.locator('output')).toHaveText('originating-artifact');
 		await page.evaluate(() => window.ashArtifactEditorToolbarFixture.setKind('docs'));

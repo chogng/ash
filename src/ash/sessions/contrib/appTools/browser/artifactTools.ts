@@ -13,12 +13,15 @@ import { DocsWorkingCopy } from '../../docs/browser/docsWorkingCopy.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { getActiveArtifactBinding, getThreadArtifactBindings, type ArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import type { ArtifactToolOperation, IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
-import { ISheetsService } from '../../sheets/common/sheetsService.js';
+import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
 import { serializeCanvasDocument } from '../../canvasEditor/common/model/canvasDocument.js';
 import { ICanvasEditorService } from '../../canvasEditor/browser/canvasEditorService.js';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 import { canvasEdits } from '../../canvasEditor/browser/tools/canvasEdits.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { refreshData } from '../../data/browser/dataRefresh.js';
+import { dataEdits, dataPage } from '../../data/browser/dataEdits.js';
 import { worksheetEdits } from '../../sheets/browser/tools/worksheetEdits.js';
 
 const maxContentBytes = 512 * 1024;
@@ -28,7 +31,8 @@ interface ArtifactContent {
 	readonly format: string;
 	readonly instructions: string;
 	readonly version?: string;
-	commit(operation: Exclude<ArtifactToolOperation, { type: 'readBoundArtifact' | 'createArtifact'; }>): Promise<{ content: string; version?: string; }>;
+	page?(offset: number): ReturnType<typeof dataPage>;
+	commit(operation: Exclude<ArtifactToolOperation, { type: 'readBoundArtifact' | 'readBoundData' | 'createArtifact'; }>): Promise<{ content: string; version?: string; }>;
 }
 
 /** Agent operations use the same model and save path as manual editing. */
@@ -42,7 +46,7 @@ export class ArtifactTools implements IArtifactTools {
 		@IFileService private readonly files: IFileService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IStorageService private readonly storage: IStorageService,
-		@ISheetsService private readonly sheets: ISheetsService,
+		@IArtifactDraftService private readonly store: IArtifactDraftService,
 		@ICanvasEditorService private readonly canvases: ICanvasEditorService,
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
 		@IWorkingCopyService private readonly copies: IWorkingCopyService,
@@ -64,6 +68,7 @@ export class ArtifactTools implements IArtifactTools {
 		if (!binding) throw new Error(localize('sessions.artifacts.noBoundArtifact', 'This Session has no bound artifact.'));
 		const { resource, kind } = binding;
 		if (key && !pinned) this.turnResources.set(key, resource.toString());
+		if (operation.type === 'readBoundData' && kind !== 'data' || operation.type === 'readBoundArtifact' && kind === 'data') throw mismatchedEdit();
 		const history = new ArtifactVersionHistory(this.files, getArtifactDraftHome(this.profiles.currentProfile.location), resource);
 		const recordSaved = async (content: string) => {
 			// A history failure after saving must not cause the caller to retry an applied edit.
@@ -82,10 +87,10 @@ export class ArtifactTools implements IArtifactTools {
 					&& isBoundDocsDraft(this.profiles.currentProfile.location, resource);
 				const editor = connected();
 				using background = !editor && owned ? await DocsWorkingCopy.open(resource, this.files,
-					this.instantiation.get(IEditorPart).domNode.ownerDocument, signal, true) : undefined;
+					this.instantiation.get(IEditorPart).domNode.ownerDocument, signal, true, this.storage) : undefined;
 				const copy = editor ?? background;
 				if (!(copy instanceof DocsWorkingCopy) || copy.hasExternalChange || background && connected()) {
-					if (operation.type === 'createArtifact') return creationResult(binding);
+					if (operation.type === 'createArtifact') return operation.content.type === 'blank' ? creationResult(binding, undefined, 'Edit this draft to save it.', false) : creationResult(binding);
 					throw artifactUnavailable();
 				}
 				const currentVersion = () => owned && !copy.isDirty ? copy.savedRevision : copy.editVersion;
@@ -107,29 +112,53 @@ export class ArtifactTools implements IArtifactTools {
 			}
 			case 'sheet':
 			case 'data': {
-				await this.sheets.ready;
-				const book = [...this.sheets.drafts.get().values()].find(book => book.kind === kind && extUri.isEqual(this.sheets.resource(book), resource));
+				const catalog = this.store.forKind(kind);
+				await catalog.ready;
+				const book = [...catalog.drafts.get().values()].find(book => book.kind === kind && extUri.isEqual(this.store.resource(book), resource));
 				if (!book) throw artifactUnavailable();
 				const version = book.version.get();
-				const sheetVersion = () => kind === 'sheet' ? JSON.stringify([book.activeSheet, book.sheet.name, book.version.get()]) : undefined;
+				const snapshot = () => book.kind === 'data'
+					? { content: JSON.stringify(book.content), version: String(book.version.get()) }
+					: { content: JSON.stringify(book.rows), version: JSON.stringify([book.activeSheet, book.sheet.name, book.version.get()]) };
+				const check = () => {
+					signal.throwIfAborted();
+					if (catalog.drafts.get().get(book.id) !== book || book.version.get() !== version) throw revisionConflict();
+				};
 				return applyArtifactOperation(binding, operation, {
-					content: JSON.stringify(book.rows), format: 'table-rows-json', version: sheetVersion(),
-					instructions: book.sheet.protected ? 'The active worksheet is protected and read-only.'
-						: 'Rows and columns are one-based. Write rectangular blocks or delete consecutive rows or columns. Use an empty string for a blank cell.'
-						+ (kind === 'sheet' ? ' Only the active worksheet is editable. Formulas start with = and support A1 references, arithmetic, SUM, AVERAGE, COUNT, MIN and MAX.' : ''),
+					...snapshot(),
+					format: book.kind === 'data' ? 'data-dashboard-json' : 'sheet-rows-json',
+					page: book.kind === 'data' ? offset => { check(); return dataPage(book, offset); } : undefined,
+					instructions: book.kind === 'data'
+						? 'Source rows are read-only, unfiltered literals. Use stable IDs and one-based columns. Dashboard controls and query filters intersect. Preserve other queries and widgets in setDashboard. Comparisons return percentages.'
+						: book.sheet.protected ? 'The active worksheet is protected and read-only.'
+							: 'Write rectangular blocks or delete consecutive rows or columns in the active worksheet. Use one-based positions and empty strings for blanks. Formulas support A1 references, arithmetic, SUM, AVERAGE, COUNT, MIN and MAX.',
 					commit: async edit => {
-						if (edit.type !== 'editBoundTable') throw mismatchedEdit();
-						if (book.version.get() !== version) throw revisionConflict();
-						if (book.sheet.protected) throw new Error(localize({ bundle: 'ash.artifacts', key: 'sheetReadOnly' }, 'This sheet is protected. Unprotect it to edit cells.'));
-						const sheet = worksheetEdits(book.sheet, edit.edits, kind === 'sheet');
+						check();
+						let apply: () => void;
+						if (book.kind === 'data') {
+							if (edit.type !== 'editBoundData') throw mismatchedEdit();
+							if (edit.edits.length === 1 && edit.edits[0].type === 'refresh') {
+								const next = await refreshData(book, this.files, this.instantiation.get(IDialogService), true, signal);
+								if (!next) throw new Error('Data refresh cancelled.');
+								apply = () => book.restore(next);
+							} else {
+								const next = dataEdits(book, edit.edits);
+								apply = () => book.restore(next);
+							}
+						} else {
+							if (edit.type !== 'editBoundSheet') throw mismatchedEdit();
+							if (book.sheet.protected) throw new Error(localize({ bundle: 'ash.artifacts', key: 'sheetReadOnly' }, 'This sheet is protected. Unprotect it to edit cells.'));
+							const sheet = worksheetEdits(book.sheet, edit.edits, true);
+							apply = () => book.replaceSheet(sheet);
+						}
+						check();
 						await history.record(JSON.stringify(book.content), 'before');
-						signal.throwIfAborted();
-						if (this.sheets.drafts.get().get(book.id) !== book || book.version.get() !== version) throw revisionConflict();
-						book.replaceSheet(sheet);
-						const saved = { content: JSON.stringify(sheet.rows), version: sheetVersion() };
-						const snapshot = JSON.stringify(book.content);
-						await this.sheets.save(book);
-						await recordSaved(snapshot);
+						check();
+						apply();
+						const saved = snapshot();
+						const archived = JSON.stringify(book.content);
+						await this.store.save(book);
+						await recordSaved(archived);
 						return saved;
 					},
 				}, signal);
@@ -164,21 +193,27 @@ export class ArtifactTools implements IArtifactTools {
 	}
 }
 
-function creationResult(binding: ArtifactSessionBinding, revision?: string, instructions = 'Saved. Open and read this artifact before editing.') {
-	return { saved: true, artifactId: binding.creation?.id, title: binding.creation?.title, kind: binding.kind, revision, instructions };
+function creationResult(binding: ArtifactSessionBinding, revision?: string, instructions = 'Saved. Open and read this artifact before editing.', saved = true) {
+	return { saved, artifactId: binding.creation?.id, title: binding.creation?.title, kind: binding.kind, revision, instructions };
 }
 
 async function applyArtifactOperation(binding: ArtifactSessionBinding, operation: ArtifactToolOperation, target: ArtifactContent, signal: AbortSignal): Promise<unknown> {
 	const resource = binding.resource.toString();
 	const kind = binding.kind;
 	const title = binding.creation?.title;
-	if (new TextEncoder().encode(target.content).length > maxContentBytes) {
+	if (!target.page && new TextEncoder().encode(target.content).length > maxContentBytes) {
 		if (operation.type === 'createArtifact') return creationResult(binding, undefined, 'Saved. The artifact exceeds the tool size limit.');
 		throw contentTooLarge();
 	}
 	const revision = await artifactRevision(resource, target);
 	signal.throwIfAborted();
-	if (operation.type === 'createArtifact') return creationResult(binding, revision, target.instructions);
+	if (operation.type === 'createArtifact') return creationResult(binding, revision, target.instructions, operation.content.type !== 'blank');
+	if (operation.type === 'readBoundData') {
+		if (!target.page) throw mismatchedEdit();
+		const page = target.page(operation.offset);
+		if (new TextEncoder().encode(JSON.stringify(page)).length > maxContentBytes) throw contentTooLarge();
+		return { kind, title, revision, format: target.format, instructions: target.instructions, ...page };
+	}
 	if (operation.type === 'readBoundArtifact') return {
 		kind, title, revision, format: target.format, instructions: target.instructions, content: target.content,
 	};

@@ -3,7 +3,7 @@ import { h } from '../../../../base/browser/dom.js';
 import { MenuActionViewItem, SubmenuMenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { Keybinding, logicalKey, resolveKeybinding, type ResolvedKeybinding } from '../../../../base/common/keybindings.js';
+import type { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
@@ -13,11 +13,11 @@ import { CellFormat, cellFontSize, cellFontSizes, fontSizeFormat } from '../comm
 import { getBorderMenuItem } from './sheetBorderMenu.js';
 import { getChartMenuItem } from './sheetChartMenu.js';
 import { SheetColorChoice } from './sheetColorMenu.js';
+import { tableShortcut } from './sheetActions.js';
 
-const shortcut = (key: string, shiftKey = false) => resolveKeybinding(Keybinding.single(logicalKey(key, { primaryKey: true, shiftKey })));
-const underlineKey = shortcut('u');
-const strikeKey = shortcut('x', true);
-const clearKey = shortcut('\\');
+const underlineKey = tableShortcut('u');
+const strikeKey = tableShortcut('x', true);
+const clearKey = tableShortcut('\\');
 
 export interface SheetTextAction extends ArtifactToolbarAction {
 	readonly keybinding: ResolvedKeybinding;
@@ -64,7 +64,7 @@ class SheetSubmenuItem extends SubmenuMenuActionViewItem {
 	}
 }
 
-export function getSheetMenuItem(action: ArtifactToolbarAction & { readonly keybinding?: ResolvedKeybinding; readonly inlineActions?: readonly IAction[]; }, options: MenuActionViewItemOptions): ActionViewItem | undefined {
+export function getSheetMenuItem(action: ArtifactToolbarAction & { readonly inlineActions?: readonly IAction[]; }, options: MenuActionViewItemOptions): ActionViewItem | undefined {
 	if (action.inlineActions) return new MenuActionViewItem(action, { ...options, inlineActions: action.inlineActions });
 	const chart = getChartMenuItem(action, options);
 	if (chart) return chart;
@@ -73,7 +73,6 @@ export function getSheetMenuItem(action: ArtifactToolbarAction & { readonly keyb
 	// The overflow submenu needs its own ID or Menu filters out its primary action as a cycle.
 	if (action.dropdown) action = new SubmenuAction(action.id + '.menu', action.dropdown.label, action.dropdown.actions, action.icon);
 	if (action instanceof SheetColorChoice) return new MenuActionViewItem(action, { ...options, checkedActionRepresentation: 'radio' });
-	if (action.keybinding) return new MenuActionViewItem(action, { ...options, getKeyBinding: () => action.keybinding });
 	if (!(action instanceof SubmenuAction)) return undefined;
 	const choices = action instanceof SheetValueMenu;
 	return new SheetSubmenuItem(action, {

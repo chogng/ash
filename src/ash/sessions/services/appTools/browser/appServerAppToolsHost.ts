@@ -36,8 +36,10 @@ export class AppServerAppToolsHost extends Disposable {
 				throw new Error('Extension development requires a local IDE');
 			case 'createArtifact':
 			case 'readBoundArtifact':
+			case 'readBoundData':
+			case 'editBoundData':
 			case 'editBoundDocument':
-			case 'editBoundTable':
+			case 'editBoundSheet':
 			case 'editBoundCanvas':
 				return this.host.artifacts.execute(caller, operation, signal);
 			case 'getComparisonModels':

@@ -8,10 +8,11 @@ use ash_action_policy::GrantId;
 use ash_action_policy::ResolvedAction;
 use ash_action_policy::SandboxCompatibility;
 use ash_app_server_protocol::protocol::app_tools::ArtifactCanvasEdit;
+use ash_app_server_protocol::protocol::app_tools::ArtifactDataEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactDocumentEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactInitialContent;
 use ash_app_server_protocol::protocol::app_tools::ArtifactKind;
-use ash_app_server_protocol::protocol::app_tools::ArtifactTableEdit;
+use ash_app_server_protocol::protocol::app_tools::ArtifactSheetEdit;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTarget;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTemplate;
 use ash_async_utils::CancellationToken;
@@ -119,13 +120,20 @@ pub enum AppToolOperation {
         content: ArtifactInitialContent,
     },
     ReadBoundArtifact {},
+    ReadBoundData {
+        offset: u32,
+    },
+    EditBoundData {
+        revision: String,
+        edits: Vec<ArtifactDataEdit>,
+    },
     EditBoundDocument {
         revision: String,
         edits: Vec<ArtifactDocumentEdit>,
     },
-    EditBoundTable {
+    EditBoundSheet {
         revision: String,
-        edits: Vec<ArtifactTableEdit>,
+        edits: Vec<ArtifactSheetEdit>,
     },
     EditBoundCanvas {
         revision: String,
@@ -348,11 +356,14 @@ impl AppToolService {
                 bounded(title, 200)?;
                 artifacts::validate_creation(*kind, content)?;
             }
-            AppToolOperation::ReadBoundArtifact {} => {}
+            AppToolOperation::ReadBoundArtifact {} | AppToolOperation::ReadBoundData { .. } => {}
+            AppToolOperation::EditBoundData { revision, edits } => {
+                artifacts::validate(revision, edits)?
+            }
             AppToolOperation::EditBoundDocument { revision, edits } => {
                 artifacts::validate(revision, edits)?
             }
-            AppToolOperation::EditBoundTable { revision, edits } => {
+            AppToolOperation::EditBoundSheet { revision, edits } => {
                 artifacts::validate(revision, edits)?
             }
             AppToolOperation::EditBoundCanvas { revision, edits } => {

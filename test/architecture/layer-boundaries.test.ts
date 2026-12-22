@@ -353,11 +353,11 @@ test('Shared canvas does not depend on Artifacts modes or Sessions composition',
 });
 
 
-test('The Artifacts catalog, documents and workbooks are independent of the canvas', () => {
+test('The Artifacts catalog, documents, spreadsheets and dashboards are independent of the canvas', () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
 	const canvas = ['canvas', 'canvasEditor'].map(name => join(contributions, name) + sep);
 	const violations: string[] = [];
-	for (const name of ['artifact', 'artifactProjects', 'docs', 'sheets']) {
+	for (const name of ['artifact', 'artifactProjects', 'docs', 'sheets', 'data']) {
 		for (const file of productionTypeScriptFiles(join(contributions, name))) {
 			for (const target of localImports(file)) {
 				if (canvas.some(root => target.startsWith(root))) violations.push(sourceName(file) + ' -> ' + sourceName(target));
@@ -370,7 +370,7 @@ test('The Artifacts catalog, documents and workbooks are independent of the canv
 test("Artifacts host consumes mode contracts and modes do not import each other's implementations", () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
 	const shared = ['artifact', 'canvasEditor'].map(name => join(contributions, name));
-	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'motion', 'brand', 'sites', 'prototype', 'artifactProjects'];
+	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'brand', 'sites', 'prototype', 'artifactProjects'];
 	const roots = modes.map(mode => join(contributions, mode));
 	const violations: string[] = [];
 	for (const root of shared) {

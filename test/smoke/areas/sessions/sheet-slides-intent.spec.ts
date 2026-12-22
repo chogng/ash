@@ -21,7 +21,7 @@ async function configureFixtureModel(client: Awaited<ReturnType<typeof connectPr
 	await client.request(APP_SERVER_METHODS['config/update'], { commandId: 'sheet-slides-default', expectedRevision: configured.revision, model });
 }
 
-test('Sheet and Slides wait for content, preserve background focus and respect removal', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }, testInfo) => {
+test('Sheet and Slides preserve creation intent and Data uses its own dashboard skill and tools', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }, testInfo) => {
 	test.setTimeout(120_000);
 	const model = { provider: 'custom-creation-intent-fixture', model: 'creation-intent-model' };
 	const posts: string[] = [];
@@ -35,27 +35,40 @@ test('Sheet and Slides wait for content, preserve background focus and respect r
 		const chunks: Buffer[] = [];
 		for await (const chunk of request) chunks.push(Buffer.from(chunk));
 		const body = Buffer.concat(chunks).toString('utf8');
-		const { messages } = JSON.parse(body) as { messages: { role: string; tool_call_id?: string; }[]; };
-		const result = messages.some(message => message.role === 'tool');
+		const { messages } = JSON.parse(body) as { messages: { role: string; content: string; tool_call_id?: string; }[]; };
+		const results = messages.filter(message => message.role === 'tool');
+		const result = results.length > 0;
 		if (!result) posts.push(body);
 		const slides = body.includes('Create a plan for the launch');
 		const sheet = body.includes('Create a budget for the launch');
+		const data = body.includes('Analyze the launch spend');
 		if (slides) await releaseSlides.promise;
-		const create = !result && (slides || sheet);
-		const seed = slides ? {
+		const create = !result && (slides || sheet || data);
+		const seed = data ? {
+			kind: 'data', title: 'Launch spend', content: {
+				type: 'data', rows: [['Category', 'Cost'], ['Marketing', '500'], ['Events', '650']], header: true,
+				queries: [{ id: 'total', sourceId: 'source', field: 2, aggregate: 'sum', group: null, filters: [] }],
+				widgets: [{ id: 'spend', type: 'metric', queryId: 'total', title: 'Total launch spend' }],
+			},
+		} : slides ? {
 			kind: 'slides', title: 'Launch plan', content: {
 				type: 'canvas', edits: [{
 					type: 'add', parent: null, id: '5d9c5d33-740e-4e6b-9dd6-e65fb997c713',
 					shape: { kind: 'frame', bounds: { x: 0, y: 0, width: 1920, height: 1080 }, fill: '#112233', clip: true },
 				}]
 			},
-		} : { kind: 'sheet', title: 'Launch budget', content: { type: 'table', rows: [['Category', 'Cost'], ['Marketing', '500']] } };
-		const delta = create ? { tool_calls: [{ index: 0, id: 'create', type: 'function', function: { name: 'create_artifact', arguments: JSON.stringify(seed) } }] } : { content: 'Fixture response' };
+		} : { kind: 'sheet', title: 'Launch budget', content: { type: 'sheet', rows: [['Category', 'Cost'], ['Marketing', '500']] } };
+		const revision = data && results.length === 2 && /"revision"\s*:\s*"([^"]+)"/u.exec(results[1].content)?.[1];
+		const call = create ? { name: 'create_artifact', args: seed }
+			: data && results.length === 1 ? { name: 'read_bound_data', args: { offset: 0 } }
+				: revision ? { name: 'edit_bound_data', args: { revision, edits: [{ type: 'setFilters', filters: [{ type: 'in', column: 1, values: ['Events'] }] }] } }
+					: undefined;
+		const delta = call ? { tool_calls: [{ index: 0, id: call.name, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] } : { content: 'Fixture response' };
 		response.writeHead(200, { 'content-type': 'text/event-stream' });
 		const chunk = (delta: object, finish: string | null) => JSON.stringify({
 			id: 'creation-intent', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }],
 		});
-		response.end(`data: ${chunk(delta, null)}\n\ndata: ${chunk({}, create ? 'tool_calls' : 'stop')}\n\ndata: [DONE]\n\n`);
+		response.end(`data: ${chunk(delta, null)}\n\ndata: ${chunk({}, call ? 'tool_calls' : 'stop')}\n\ndata: [DONE]\n\n`);
 	});
 	await new Promise<void>(resolve => modelServer.listen(0, '127.0.0.1', resolve));
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
@@ -76,7 +89,7 @@ test('Sheet and Slides wait for content, preserve background focus and respect r
 		const chat = page.locator('[data-part="sessions"] :is(.chat-composer, .native-chat-composer):visible');
 		const pill = chat.locator('.ash-chat-input-artifact-pill:visible');
 		const editor = new Editor(chat);
-		const select = async (kind: 'sheet' | 'slides') => {
+		const select = async (kind: 'sheet' | 'slides' | 'data') => {
 			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 			await page.locator(`.ash-new-artifact-button[data-creation-kind="${kind}"]`).press('Enter');
 			await expect(pill).toHaveAttribute('data-artifact-kind', kind);
@@ -102,7 +115,7 @@ test('Sheet and Slides wait for content, preserve background focus and respect r
 		expect(posts[0]).toContain('create_artifact');
 		expect(posts[0]).toContain('edit_bound_canvas');
 		expect(posts[0]).toContain('Create a plan for the launch');
-		expect(posts[0]).not.toMatch(/ash\.creation\.|edit_bound_table/u);
+		expect(posts[0]).not.toMatch(/ash\.creation\.|edit_bound_sheet/u);
 
 		// Open another composer while the first provider request is still streaming.
 		await select('sheet');
@@ -117,7 +130,7 @@ test('Sheet and Slides wait for content, preserve background focus and respect r
 		await expect(page.locator('.ash-chat-created-artifact:visible')).toContainText('Launch budget');
 		await expect(page.locator('.ash-sessions-design-stage:visible')).toHaveCount(0);
 		expect(posts[1]).toContain('create_artifact');
-		expect(posts[1]).toContain('edit_bound_table');
+		expect(posts[1]).toContain('edit_bound_sheet');
 		expect(posts[1]).toContain('Create a budget for the launch');
 		expect(posts[1]).not.toMatch(/ash\.creation\.|edit_bound_canvas/u);
 		expect(posts[1]).not.toContain('Create a plan for the launch');
@@ -130,8 +143,19 @@ test('Sheet and Slides wait for content, preserve background focus and respect r
 		await send('Discuss the launch');
 		await expect.poll(() => posts[2]).toContain('Discuss the launch');
 		expect(posts[2]).not.toContain('ash.boundArtifact');
-		expect(posts[2]).not.toMatch(/ash\.artifactRequest|create_artifact|edit_bound_table/u);
+		expect(posts[2]).not.toMatch(/ash\.artifactRequest|create_artifact|edit_bound_sheet/u);
 		await expect(page.getByText('Fixture response', { exact: true }).first()).toBeVisible();
+		await select('data');
+		await replacePrompt('Analyze the launch spend');
+		await chooseFixtureModel(page, chat, model.model);
+		await send('Analyze the launch spend');
+		await expect.poll(() => posts[3]).toContain('ash.artifactRequest.data');
+		const names = JSON.parse(posts[3]).tools.map((tool: { function: { name: string; }; }) => tool.function.name);
+		expect(names).toEqual(expect.arrayContaining(['create_artifact', 'read_bound_data', 'edit_bound_data']));
+		expect(names).not.toContain('edit_bound_sheet');
+		expect(names).not.toContain('read_bound_artifact');
+		expect(posts[3]).toContain('# Ash Data dashboards');
+		await expect(page.locator('.ash-data-editor-pane:visible .ash-data-value')).toHaveText('650');
 		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 		await expect(page.locator('[data-artifact-id]').filter({ hasText: 'Launch plan' })).toHaveCount(1);
 	} catch (error) {

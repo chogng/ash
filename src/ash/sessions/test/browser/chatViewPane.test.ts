@@ -4714,7 +4714,7 @@ test('ChatWidgetModel dispatches compact as a standalone server command', async 
 	}]);
 });
 
-const unboundToolSelection = { type: 'toolSelection', disabled: ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'] };
+const unboundToolSelection = { type: 'toolSelection', disabled: ['create_artifact', 'read_bound_artifact', 'read_bound_data', 'edit_bound_document', 'edit_bound_sheet', 'edit_bound_data', 'edit_bound_canvas'] };
 
 test('History and workflow commands keep an unsent Code draft', async () => {
 	const fake = fakeApi();

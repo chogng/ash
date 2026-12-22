@@ -3,7 +3,7 @@
 
 import { registerLxicon } from './lxiconsUtil.js';
 
-export const singleFaceCodepoints: ReadonlyMap<number, 16 | 20> = new Map<number, 16 | 20>([[0xe13d, 16], [0xe04e, 16], [0xe050, 16], [0xe073, 16], [0xe08e, 16], [0xe151, 16], [0xe1c1, 20], [0xe1c6, 20], [0xe1c7, 20], [0xe1c8, 20], [0xe1c9, 20], [0xe00d, 20], [0xe19b, 20], [0xe1ca, 20], [0xe1cb, 20], [0xe1cc, 20], [0xe1cd, 20], [0xe1ce, 20], [0xe1cf, 20], [0xe1d0, 20], [0xe1d1, 20], [0xe1d2, 20], [0xe16c, 20], [0xe01d, 20], [0xe01c, 20], [0xe021, 20], [0xe022, 20], [0xe1d3, 20], [0xe146, 20], [0xe19c, 20], [0xe032, 20], [0xe1c4, 20], [0xe1d4, 20], [0xe17e, 20], [0xe1d5, 20], [0xe1d6, 20], [0xe049, 20], [0xe17f, 20], [0xe1d7, 20], [0xe04d, 20], [0xe1d8, 20], [0xe1d9, 20], [0xe193, 20], [0xe053, 20], [0xe180, 20], [0xe185, 20], [0xe062, 20], [0xe066, 20], [0xe069, 20], [0xe06d, 20], [0xe06c, 20], [0xe1da, 20], [0xe136, 20], [0xe186, 20], [0xe1db, 20], [0xe165, 20], [0xe189, 20], [0xe18a, 20], [0xe18b, 20], [0xe1dc, 20], [0xe195, 20], [0xe1a6, 20], [0xe1c2, 20], [0xe18c, 20], [0xe1a4, 20], [0xe1a5, 20], [0xe16a, 20], [0xe14f, 20], [0xe198, 20], [0xe197, 20], [0xe1ba, 20], [0xe1a3, 20], [0xe13e, 20], [0xe0a9, 20], [0xe0af, 20], [0xe18e, 20], [0xe162, 20], [0xe191, 20], [0xe17c, 20], [0xe1dd, 20], [0xe17b, 20], [0xe1bf, 20], [0xe0bc, 20], [0xe192, 20], [0xe1de, 20], [0xe0c6, 20], [0xe1df, 20], [0xe16b, 20], [0xe132, 20], [0xe1bd, 20], [0xe0d3, 20], [0xe164, 20], [0xe1e0, 20], [0xe1bc, 20], [0xe1c5, 20], [0xe168, 20], [0xe182, 20], [0xe0ea, 20], [0xe18f, 20], [0xe1c0, 20], [0xe1a0, 20], [0xe135, 20], [0xe1e1, 20], [0xe1e2, 20], [0xe105, 20], [0xe10b, 20], [0xe1e3, 20], [0xe1be, 20], [0xe183, 20], [0xe117, 20]]);
+export const singleFaceCodepoints: ReadonlyMap<number, 16 | 20> = new Map<number, 16 | 20>([[0xe13d, 16], [0xe04e, 16], [0xe050, 16], [0xe073, 16], [0xe08e, 16], [0xe151, 16], [0xe1c1, 20], [0xe1c6, 20], [0xe1c7, 20], [0xe1c8, 20], [0xe1c9, 20], [0xe00d, 20], [0xe19b, 20], [0xe1ca, 20], [0xe1cb, 20], [0xe1cc, 20], [0xe1cd, 20], [0xe1ce, 20], [0xe1cf, 20], [0xe1d0, 20], [0xe1d1, 20], [0xe1d2, 20], [0xe16c, 20], [0xe01d, 20], [0xe01c, 20], [0xe021, 20], [0xe022, 20], [0xe1d3, 20], [0xe146, 20], [0xe19c, 20], [0xe032, 20], [0xe1c4, 20], [0xe1d4, 20], [0xe17e, 20], [0xe1d5, 20], [0xe1d6, 20], [0xe049, 20], [0xe1ea, 20], [0xe17f, 20], [0xe1d7, 20], [0xe04d, 20], [0xe1d8, 20], [0xe1d9, 20], [0xe1e4, 20], [0xe1e5, 20], [0xe193, 20], [0xe053, 20], [0xe180, 20], [0xe185, 20], [0xe062, 20], [0xe066, 20], [0xe069, 20], [0xe06d, 20], [0xe06c, 20], [0xe1da, 20], [0xe136, 20], [0xe186, 20], [0xe1db, 20], [0xe165, 20], [0xe189, 20], [0xe18a, 20], [0xe18b, 20], [0xe1dc, 20], [0xe195, 20], [0xe1a6, 20], [0xe1c2, 20], [0xe18c, 20], [0xe1a4, 20], [0xe1a5, 20], [0xe16a, 20], [0xe1e6, 20], [0xe1e7, 20], [0xe1e8, 20], [0xe1e9, 20], [0xe14f, 20], [0xe198, 20], [0xe197, 20], [0xe1ba, 20], [0xe1a3, 20], [0xe13e, 20], [0xe0a9, 20], [0xe0af, 20], [0xe18e, 20], [0xe162, 20], [0xe191, 20], [0xe17c, 20], [0xe1dd, 20], [0xe17b, 20], [0xe1bf, 20], [0xe0bc, 20], [0xe192, 20], [0xe1de, 20], [0xe0c6, 20], [0xe196, 20], [0xe1df, 20], [0xe16b, 20], [0xe132, 20], [0xe1bd, 20], [0xe0d3, 20], [0xe164, 20], [0xe1e0, 20], [0xe1bc, 20], [0xe1c5, 20], [0xe168, 20], [0xe182, 20], [0xe0ea, 20], [0xe18f, 20], [0xe1c0, 20], [0xe1a0, 20], [0xe135, 20], [0xe1e1, 20], [0xe1e2, 20], [0xe105, 20], [0xe10b, 20], [0xe1e3, 20], [0xe1be, 20], [0xe183, 20], [0xe117, 20]]);
 
 export const lxiconsLibrary = {
 	account: registerLxicon("account", 0xe005),
@@ -252,11 +252,14 @@ export const lxiconsLibrary = {
 	conditionalFormat: registerLxicon("conditional-format", 0xe1d5),
 	currencyDollar: registerLxicon("currency-dollar", 0xe1d6),
 	cursor2: registerLxicon("cursor-2", 0xe049),
+	cut: registerLxicon("cut", 0xe1ea),
 	data: registerLxicon("data", 0xe17f),
 	dataBar: registerLxicon("data-bar", 0xe1d7),
 	database: registerLxicon("database", 0xe04d),
 	decimalDecrease: registerLxicon("decimal-decrease", 0xe1d8),
 	decimalIncrease: registerLxicon("decimal-increase", 0xe1d9),
+	deleteColumn: registerLxicon("delete-column", 0xe1e4),
+	deleteRow: registerLxicon("delete-row", 0xe1e5),
 	desktop: registerLxicon("desktop", 0xe193),
 	deviceMobile: registerLxicon("device-mobile", 0xe053),
 	docs: registerLxicon("docs", 0xe180),
@@ -282,6 +285,10 @@ export const lxiconsLibrary = {
 	inProgress: registerLxicon("in-progress", 0xe1a4),
 	inReview: registerLxicon("in-review", 0xe1a5),
 	inbox: registerLxicon("inbox", 0xe16a),
+	insertColumnLeft: registerLxicon("insert-column-left", 0xe1e6),
+	insertColumnRight: registerLxicon("insert-column-right", 0xe1e7),
+	insertRowAbove: registerLxicon("insert-row-above", 0xe1e8),
+	insertRowBelow: registerLxicon("insert-row-below", 0xe1e9),
 	issueDraft: registerLxicon("issue-draft", 0xe14f),
 	kanban: registerLxicon("kanban", 0xe198),
 	kanbanFilled: registerLxicon("kanban-filled", 0xe197),
@@ -301,6 +308,7 @@ export const lxiconsLibrary = {
 	note: registerLxicon("note", 0xe192),
 	numberFormat: registerLxicon("number-format", 0xe1de),
 	passFilled: registerLxicon("pass-filled", 0xe0c6),
+	paste: registerLxicon("paste", 0xe196),
 	percent: registerLxicon("percent", 0xe1df),
 	personalization: registerLxicon("personalization", 0xe16b),
 	pinFilled: registerLxicon("pin-filled", 0xe132),

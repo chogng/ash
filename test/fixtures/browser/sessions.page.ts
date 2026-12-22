@@ -1,5 +1,6 @@
 import { IFileDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
-import { dirname } from '../../../src/ash/base/common/resources.js';
+import { HTMLFileSystemProvider } from '../../../src/ash/platform/files/browser/htmlFileSystemProvider.js';
+import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
 import { ChannelServiceFixture } from './channelServiceFixture.js';
 import { IDocsService } from '../../../src/ash/sessions/contrib/docs/common/docsService.js';
 import { IAgentHostConnectionsService } from '../../../src/ash/platform/agentHost/common/agentHostConnectionsService.js';
@@ -11,7 +12,7 @@ import { Keybinding, logicalKey } from '../../../src/ash/base/common/keybindings
 import { DisposableStore } from '../../../src/ash/base/common/lifecycle.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { FileNotFoundError, IFileService } from '../../../src/ash/platform/files/common/files.js';
-import { ISheetsService } from '../../../src/ash/sessions/contrib/sheets/common/sheetsService.js';
+import { IArtifactDraftService } from '../../../src/ash/sessions/contrib/artifact/common/artifactDraftService.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { IWorkspacesService } from '../../../src/ash/platform/workspaces/common/workspaces.js';
 import { createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';
@@ -62,6 +63,23 @@ if (new URL(location.href).searchParams.has('customizeSection')) {
 }
 if (new URL(location.href).searchParams.has('artifactExamples')) {
 	await import('../../../src/ash/sessions/test/browser/fixtures/artifactExamples.contribution.js');
+}
+if (new URL(location.href).searchParams.has('sheetActions')) {
+	const { MenusRegistry } = await import('../../../src/ash/platform/actions/common/actions.js');
+	const { Menus } = await import('../../../src/ash/sessions/browser/menus.js');
+	const { ArtifactKindContext } = await import('../../../src/ash/sessions/common/contextkeys.js');
+	const { SheetEditorWidget } = await import('../../../src/ash/sessions/contrib/sheets/browser/sheetEditorWidget.js');
+	const registrations = new DisposableStore();
+	const command = { id: 'fixture.sheet.inspect', title: 'Inspect selection' };
+	registrations.add(CommandsRegistry.register(command.id, (_accessor, editor) => {
+		if (!(editor instanceof SheetEditorWidget)) throw new Error('Missing originating sheet editor');
+		const { top, left, bottom, right } = editor.range;
+		editor.domNode.dataset.fixtureSelection = [top, left, bottom, right].join(',');
+	}));
+	registrations.add(MenusRegistry.appendMenuItems([Menus.ArtifactToolbar, Menus.ArtifactContext].map(id => ({
+		id, item: { command, group: 'navigation', when: ArtifactKindContext.isEqualTo('sheet') },
+	}))));
+	window.addEventListener('pagehide', () => registrations.dispose(), { once: true });
 }
 let showEmptyEditorArea: ((conversationVisible?: boolean) => void) | undefined;
 let openTerminalTab: ((title?: string) => Promise<void>) | undefined;
@@ -137,28 +155,38 @@ const generatedChanges = new Emitter<void>();
 window.addEventListener('pagehide', () => generatedChanges.dispose(), { once: true });
 let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
 let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
+let readSavedData: () => Promise<string>;
 let chooseSheetCsv: (content: string) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
 	service: createServiceIdentifier<object>('test.artifactCatalog'),
-	dependencies: [IDocsService, IFileService, ISheetsService, IFileDialogService],
+	dependencies: [IDocsService, IFileService, IArtifactDraftService, IFileDialogService],
 	install: context => {
 		const files = context.container.get(IDocsService);
+		readSavedData = async () => {
+			const service = context.container.get(IArtifactDraftService);
+			const data = [...service.forKind('data').drafts.get().values()].find(draft => draft.kind === 'data')!;
+			return (await context.container.get(IFileService).readFile(service.resource(data))).content;
+		};
+		let csvFolder: URI | undefined;
 		chooseSheetCsv = async content => {
-			const sheets = context.container.get(ISheetsService);
-			const sample = [...sheets.drafts.get().values()].find(draft => draft.kind === 'sheet')!;
-			const resource = dirname(sheets.resource(sample)).joinPathSegment('sample.csv');
+			if (!csvFolder) {
+				const provider = context.register(new HTMLFileSystemProvider(indexedDB, window));
+				const root = await navigator.storage.getDirectory();
+				csvFolder = await provider.registerDirectoryHandle(await root.getDirectoryHandle('inputs', { create: true }));
+			}
+			const resource = csvFolder.joinPathSegment('sample.csv');
 			await context.container.get(IFileService).writeFile({ resource, content });
 			const dialog = context.container.get(IFileDialogService);
 			const original = dialog.showOpenDialog;
 			dialog.showOpenDialog = async options => {
 				dialog.showOpenDialog = original;
-				if (options.filters?.[0]?.extensions.join() !== 'csv') throw new Error('Expected CSV picker');
+				if (!options.filters?.[0]?.extensions.includes('csv')) throw new Error('Expected CSV picker');
 				return [resource];
 			};
 		};
 		setArtifactSheetCell = (row, column, value) => {
-			const drafts = context.container.get(ISheetsService).drafts.get();
+			const drafts = context.container.get(IArtifactDraftService).forKind('sheet').drafts.get();
 			const sheet = [...drafts.values()].find(draft => draft.kind === 'sheet');
 			if (!sheet) throw new Error('Missing sheet fixture');
 			sheet.setCell(row, column, value);
@@ -451,7 +479,6 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		window.addEventListener('pagehide', () => registrations.dispose(), { once: true });
 	}
 	if (projectPdfPreview) {
-		const { InMemoryFileSystemProvider } = await import('../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js');
 		const { projectMaterialFilesScheme } = await import('../../../src/ash/platform/projects/common/projectMaterialFiles.js');
 		const resource = URI.parse('fixture-project:/report.pdf');
 		const content = new TextEncoder().encode('Fixture PDF');
@@ -1016,6 +1043,7 @@ declare global {
 			removeWorkSubscription?(): void;
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
 			updateArtifactResource(itemId: string, markdown: string): Promise<number>;
+			readSavedData(): Promise<string>;
 			chooseSheetCsv(content: string): Promise<void>;
 			setArtifactSheetCell(row: number, column: number, value: string): void;
 			recordModelUsage(): void;
@@ -1064,6 +1092,7 @@ window.ashSessionsIntegration = {
 	},
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
 	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
+	readSavedData: () => readSavedData(),
 	chooseSheetCsv: content => chooseSheetCsv(content),
 	setArtifactSheetCell: (row, column, value) => setArtifactSheetCell(row, column, value),
 	getUsageReads: () => usageReads,

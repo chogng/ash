@@ -278,33 +278,6 @@
 	font-weight: var(--ash-fontWeight-semiBold);
 	line-height: 1.3;
 }
-.ash-artifacts-table {
-	display: block;
-	color: var(--ash-foreground);
-	font-size: 2.6cqw;
-	line-height: 2.5;
-}
-.ash-artifacts-table > span {
-	display: flex;
-	min-height: 2.5em;
-	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
-}
-.ash-artifacts-table > span:first-child {
-	background: color-mix(in srgb, var(--ash-charts-green) 14%, transparent);
-	font-weight: var(--ash-fontWeight-semiBold);
-}
-.ash-artifacts-card.data .ash-artifacts-table > span:first-child {
-	background: color-mix(in srgb, var(--ash-charts-red) 12%, transparent);
-}
-.ash-artifacts-table > span > span {
-	flex: 1;
-	min-width: 0;
-	padding-inline: var(--ash-spacing-size40);
-	border-inline-end: var(--ash-strokeThickness) solid var(--ash-border);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
 @media (prefers-reduced-motion: no-preference) {
 	.ash-artifacts-cover:not(.ash-reduce-motion *) {
 		transition: transform var(--ash-animation-durationFast) ease-out;

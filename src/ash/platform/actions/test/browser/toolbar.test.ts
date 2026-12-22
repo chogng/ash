@@ -14,6 +14,30 @@ import { DropdownWithPrimaryActionViewItem } from '../../browser/dropdownWithPri
 suite('Toolbar open menu refreshes', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('vertical arrows open a split menu from the primary button only when requested', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		try {
+			for (const openMenuOnVerticalArrows of [undefined, true]) {
+				let menu: import('../../../../base/browser/contextmenu.js').IContextMenuDelegate | undefined;
+				using item = new DropdownWithPrimaryActionViewItem(testAction('new'), testAction('options'), [testAction('import')],
+					{ showContextMenu: delegate => { menu = delegate; } }, { openMenuOnVerticalArrows });
+				const container = h(dom.window.document, 'div');
+				item.render(container);
+				const primary = container.querySelector('button')!;
+				for (const key of ['ArrowUp', 'ArrowDown']) {
+					const event = new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+					primary.dispatchEvent(event);
+					assert.equal(event.defaultPrevented, !!openMenuOnVerticalArrows);
+					assert.equal(menu?.autoSelectFirstItem, openMenuOnVerticalArrows);
+					menu?.onHide?.(true);
+					menu = undefined;
+				}
+			}
+		} finally {
+			dom.window.close();
+		}
+	});
+
 	test('split dropdowns retain their menu and keyboard focus through a toolbar refresh', async () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {

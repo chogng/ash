@@ -228,7 +228,7 @@ function summarizeCalls(calls: IChatToolGroup['calls']): string {
 	if (active && !calls.some(tool => tool.result?.isError || tool.stopped && !tool.result)) return getToolActivityPresentation(active).label;
 	if (calls.every(tool => tool.result && !tool.result.isError && isArtifactTool(tool))) {
 		const names = new Set(calls.map(tool => tool.call.name));
-		if (names.has('read_bound_artifact') && names.size > 1 && !names.has('create_artifact')) {
+		if ((names.has('read_bound_artifact') || names.has('read_bound_data')) && [...names].some(name => name.startsWith('edit_bound_')) && !names.has('create_artifact')) {
 			return localize('chat.tool.readAndEdited', 'Read and updated an artifact');
 		}
 		if (names.has('create_artifact')) return localize('chat.tool.created', 'Created an artifact');
@@ -267,7 +267,7 @@ function summarizeCalls(calls: IChatToolGroup['calls']): string {
 }
 
 export function isArtifactTool({ call }: IChatToolInvocation): boolean {
-	return ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_table', 'edit_bound_canvas'].includes(call.name)
+	return ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'edit_bound_sheet', 'read_bound_data', 'edit_bound_data', 'edit_bound_canvas'].includes(call.name)
 		&& !!call.binding?.sourceChain.some(source => source.type === 'product' && source.component === 'ash-app-tools');
 }
 
@@ -285,9 +285,11 @@ function groupLabel(tool: IChatToolInvocation): NonNullable<IChatToolInvocation[
 		}
 		switch (call.name) {
 			case 'create_artifact': return { action: done ? localize('chat.tool.created', 'Created an artifact') : localize('chat.tool.creating', 'Creating an artifact'), target: title };
+			case 'read_bound_data':
 			case 'read_bound_artifact': return { action: done ? localize('chat.tool.readArtifact', 'Read an artifact') : localize('chat.tool.readingArtifact', 'Reading an artifact'), target: title };
 			case 'edit_bound_document':
-			case 'edit_bound_table':
+			case 'edit_bound_data':
+			case 'edit_bound_sheet':
 			case 'edit_bound_canvas': return { action: done ? localize('chat.tool.editedArtifact', 'Updated an artifact') : localize('chat.tool.editingArtifact', 'Updating an artifact'), target: title };
 		}
 	}

@@ -1,5 +1,6 @@
 import './tablist.css';
 import { addDisposableListener, getActiveElement } from '../../dom.js';
+import { observeResize } from '../../observer.js';
 import { AnimationFrameScheduler } from '../../scheduler.js';
 import type { Icon } from '../../../common/icon.js';
 import type { IAction } from '../../../common/actions.js';
@@ -63,6 +64,8 @@ export interface TabListDragAndDrop<T> {
 export interface TabListOptions<T> {
 	readonly ariaLabel: string;
 	readonly presentation?: TabListPresentation;
+	/** Keep the focused or selected tab in view when the strip changes size. */
+	readonly revealOnResize?: boolean;
 	readonly orientation?: ActionBarOrientation;
 	readonly onActivate: (value: T) => void;
 	/** Returns true when a modifier selection consumed the activation. */
@@ -161,6 +164,9 @@ export class TabList<T> extends Disposable {
 				this.scrollable.layout();
 			}
 		}));
+		if (options.revealOnResize) {
+			this._register(observeResize(this.scrollableElement, () => this.layoutScheduler.schedule()));
+		}
 		if (this.select) this.actionBar.domNode.setAttribute('aria-multiselectable', 'true');
 		// Keyboard focus may move without changing the selected tab. Reveal the
 		// focused item through the shared scrollbar so both states stay accessible.

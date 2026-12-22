@@ -1,5 +1,5 @@
 import type { WorkbookModel } from '../common/workbookModel.js';
-import type { ISheetsService } from '../common/sheetsService.js';
+import type { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
 import { localize } from '../../../../nls.js';
 import { chartLabels } from './chartLabels.js';
 import { describeRule, rangeLabel } from './ruleLabels.js';
@@ -8,10 +8,10 @@ import { describeNumberFormat } from './numberLabels.js';
 import { CellFormat, getColumnName, isSheetRows, isWorkbook, type WorkbookContent } from '../common/worksheet.js';
 import { invalidVersion, versionConflict, type ArtifactVersionTarget } from '../../artifact/browser/artifactVersionHistory.js';
 
-export function workbookVersions(sheets: ISheetsService, book: WorkbookModel): ArtifactVersionTarget {
+export function workbookVersions(sheets: IArtifactDraftService, book: WorkbookModel): ArtifactVersionTarget {
 	function parse(content: string): WorkbookContent {
 		const value: unknown = JSON.parse(content);
-		if (isSheetRows(value) || book.kind === 'sheet' && isWorkbook(value)) return value;
+		if (isSheetRows(value) || isWorkbook(value)) return value;
 		throw invalidVersion();
 	}
 	const lines = (rows: string[][]) => rows.map(row => row.map(cell => JSON.stringify(cell)).join('  |  '));
@@ -51,7 +51,7 @@ export function workbookVersions(sheets: ISheetsService, book: WorkbookModel): A
 		capture() {
 			const version = book.version.get();
 			const check = () => {
-				if (sheets.drafts.get().get(book.id) !== book || version !== book.version.get()) throw versionConflict();
+				if (sheets.forKind('sheet').drafts.get().get(book.id) !== book || version !== book.version.get()) throw versionConflict();
 			};
 			return {
 				content: JSON.stringify(book.content), check, save: () => sheets.save(book),

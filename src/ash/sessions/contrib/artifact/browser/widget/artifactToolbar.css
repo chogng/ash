@@ -34,6 +34,25 @@
 	font-size: var(--ash-fontSize-label1);
 }
 
+.ash-artifact-toolbar.compact {
+	--ash-toolbar-actionSize: 28px;
+	gap: var(--ash-spacing-size40);
+	padding: var(--ash-spacing-size40);
+	border-color: var(
+		--ash-contrastBorder,
+		color-mix(
+			in srgb,
+			var(--ash-foreground) 11%,
+			var(--ash-editor-background)
+		)
+	);
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+}
+
+.ash-artifact-toolbar.compact .ash-action-view-item-separator {
+	margin-inline: var(--ash-spacing-size40);
+}
+
 .ash-artifact-toolbar.canvas {
 	--ash-artifact-toolbar-background: var(
 		--ash-sessions-design-chromeBackground

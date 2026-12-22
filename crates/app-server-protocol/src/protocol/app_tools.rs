@@ -10,13 +10,24 @@ use serde::Serialize;
 
 mod artifact_edits;
 
+pub use artifact_edits::ArtifactAggregation;
+pub use artifact_edits::ArtifactArithmetic;
+pub use artifact_edits::ArtifactCalculation;
 pub use artifact_edits::ArtifactCanvasBounds;
 pub use artifact_edits::ArtifactCanvasEdit;
 pub use artifact_edits::ArtifactCanvasFields;
 pub use artifact_edits::ArtifactCanvasKeyframe;
 pub use artifact_edits::ArtifactCanvasShape;
+pub use artifact_edits::ArtifactComparison;
+pub use artifact_edits::ArtifactDataEdit;
+pub use artifact_edits::ArtifactDataFilter;
+pub use artifact_edits::ArtifactDataQuery;
+pub use artifact_edits::ArtifactDataWidget;
 pub use artifact_edits::ArtifactDocumentEdit;
-pub use artifact_edits::ArtifactTableEdit;
+pub use artifact_edits::ArtifactSheetEdit;
+pub use artifact_edits::ArtifactSort;
+pub use artifact_edits::ArtifactTimeGrain;
+pub use artifact_edits::ArtifactVisualType;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -35,8 +46,15 @@ pub enum ArtifactKind {
 pub enum ArtifactInitialContent {
     /// Initial Markdown for Docs.
     Document { text: String },
-    /// A rectangular block of string cells for Sheet or Data.
-    Table { rows: Vec<Vec<String>> },
+    /// A rectangular block of string cells for Sheets.
+    Sheet { rows: Vec<Vec<String>> },
+    /// The initial source has id "source". Null queries and widgets select automatic layout.
+    Data {
+        rows: Vec<Vec<String>>,
+        header: Option<bool>,
+        queries: Option<Vec<ArtifactDataQuery>>,
+        widgets: Option<Vec<ArtifactDataWidget>>,
+    },
     /// Apply these edits to a new empty canvas.
     Canvas { edits: Vec<ArtifactCanvasEdit> },
     /// Only when the user explicitly requests a blank artifact.
@@ -124,13 +142,20 @@ pub enum AppHostOperation {
         content: ArtifactInitialContent,
     },
     ReadBoundArtifact {},
+    ReadBoundData {
+        offset: u32,
+    },
+    EditBoundData {
+        revision: String,
+        edits: Vec<ArtifactDataEdit>,
+    },
     EditBoundDocument {
         revision: String,
         edits: Vec<ArtifactDocumentEdit>,
     },
-    EditBoundTable {
+    EditBoundSheet {
         revision: String,
-        edits: Vec<ArtifactTableEdit>,
+        edits: Vec<ArtifactSheetEdit>,
     },
     EditBoundCanvas {
         revision: String,

@@ -4,19 +4,11 @@ import { validNumberFormat, validNumberSettings, type CellNumberFormat } from '.
 import { validChart, type SheetChart } from './sheetCharts.js';
 import { validConditionalFormat, type ConditionalFormat } from './conditionalFormats.js';
 import { deleteMergedLines, deleteRangeLines, validMerges, type SheetRange } from './sheetRanges.js';
+import { getColumnName, isTableRows as isSheetRows, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
+import { type CellAddress } from './sheetCells.js';
+export { getColumnName, isSheetRows, maxSheetCells, type CellAddress };
 
-export const maxSheetCells = 262_144;
 export const columnWidth = { min: 48, default: 104, max: 800 };
-
-export interface CellAddress { readonly row: number; readonly column: number; }
-
-export function getColumnName(column: number): string {
-	let name = '';
-	for (let index = column + 1; index > 0; index = Math.floor((index - 1) / 26)) {
-		name = String.fromCharCode(65 + (index - 1) % 26) + name;
-	}
-	return name;
-}
 
 export function cellName({ row, column }: CellAddress): string {
 	return getColumnName(column) + (row + 1);
@@ -146,12 +138,6 @@ export interface Workbook {
 
 export type WorkbookContent = string[][] | Workbook;
 
-export function isSheetRows(value: unknown): value is string[][] {
-	if (!Array.isArray(value) || !Array.isArray(value[0]) || value[0].length === 0) return false;
-	const width = value[0].length;
-	return value.every(row => Array.isArray(row) && row.length === width && row.every(cell => typeof cell === 'string'));
-}
-
 export function isWorkbook(value: unknown): value is Workbook {
 	if (!isRecord(value) || !Array.isArray(value.sheets) || typeof value.activeSheet !== 'number'
 		|| !Number.isInteger(value.activeSheet) || !value.sheets[value.activeSheet] || value.sheets[value.activeSheet].hidden) return false;
@@ -192,6 +178,50 @@ export function asWorkbook(content: WorkbookContent): Workbook {
 	return Array.isArray(content) ? { activeSheet: 0, sheets: [createWorksheet(content)] } : content;
 }
 
+/** Both ends move before a range. Inside it only the far edge moves. */
+function insertRangeLine(range: SheetRange, axis: keyof CellAddress, index: number): SheetRange {
+	const start = axis === 'row' ? 'top' : 'left';
+	const end = axis === 'row' ? 'bottom' : 'right';
+	if (index > range[end]) return range;
+	return { ...range, [start]: range[start] + (index <= range[start] ? 1 : 0), [end]: range[end] + 1 };
+}
+
+export function canInsertLine(sheet: Worksheet, axis: keyof CellAddress, index: number, active?: CellAddress): boolean {
+	if (sheet.protected || !Number.isInteger(index) || index < 0) return false;
+	const height = sheet.rows.length, width = sheet.rows[0].length;
+	const size = axis === 'row'
+		? (Math.max(height, index) + 1) * Math.max(width, (active?.column ?? 0) + 1)
+		: (Math.max(width, index) + 1) * Math.max(height, (active?.row ?? 0) + 1);
+	if (size > maxSheetCells || axis === 'column' && sheet.widths[maxSheetCells - 1] !== undefined) return false;
+	// Rules and chart sources can extend beyond the stored cells.
+	const fits = ({ range }: { range: SheetRange; }) => {
+		const next = insertRangeLine(range, axis, index);
+		return (next.bottom + 1) * (next.right + 1) <= maxSheetCells;
+	};
+	return (sheet.charts ?? []).every(fits) && (sheet.dropdowns ?? []).every(fits) && (sheet.conditionalFormats ?? []).every(fits);
+}
+
+export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: number, adjustReferences: boolean): void {
+	// Empty grid cells are virtual until an edit reaches them.
+	if (axis === 'row') {
+		const width = sheet.rows[0].length;
+		while (sheet.rows.length < index) sheet.rows.push(Array<string>(width).fill(''));
+		sheet.rows.splice(index, 0, Array<string>(width).fill(''));
+	} else {
+		for (const row of sheet.rows) {
+			while (row.length < index) row.push('');
+			row.splice(index, 0, '');
+		}
+	}
+	if (!adjustReferences) return;
+	const expand = (range: SheetRange) => insertRangeLine(range, axis, index);
+	if (sheet.merges) sheet.merges = sheet.merges.map(expand);
+	if (sheet.dropdowns) sheet.dropdowns = sheet.dropdowns.map(list => ({ ...list, range: expand(list.range) }));
+	if (sheet.charts) sheet.charts = sheet.charts.map(chart => ({ ...chart, range: expand(chart.range) }));
+	if (sheet.conditionalFormats) sheet.conditionalFormats = sheet.conditionalFormats.map(rule => ({ ...rule, range: expand(rule.range) }));
+	shiftCellReferences(sheet, axis, index, 0, 1);
+}
+
 /** Structural edits from the grid and the bound tool use the same coordinates. */
 export function deleteLines(sheet: Worksheet, axis: keyof CellAddress, index: number, count: number, adjustReferences: boolean): void {
 	if (axis === 'row') sheet.rows.splice(index, count);
@@ -216,20 +246,23 @@ export function deleteLines(sheet: Worksheet, axis: keyof CellAddress, index: nu
 		});
 		if (!sheet.conditionalFormats.length) delete sheet.conditionalFormats;
 	}
+	shiftCellReferences(sheet, axis, index, count, 0);
+}
+
+function shiftCellReferences(sheet: Worksheet, axis: keyof CellAddress, index: number, removed: number, inserted: number): void {
+	const shiftPosition = (position: number) => position < index ? position
+		: position < index + removed ? undefined : position + inserted - removed;
 	if (axis === 'column') {
 		const widths: Record<number, number> = {};
 		for (const [key, width] of Object.entries(sheet.widths)) {
-			const column = Number(key);
-			if (column < index) widths[column] = width;
-			else if (column >= index + count) widths[column - count] = width;
+			const column = shiftPosition(Number(key));
+			if (column !== undefined) widths[column] = width;
 		}
 		sheet.widths = widths;
 	}
 	const shift = (address: CellAddress) => {
-		const position = address[axis];
-		if (position < index) return cellName(address);
-		if (position < index + count) return undefined;
-		return cellName({ ...address, [axis]: position - count });
+		const position = shiftPosition(address[axis]);
+		return position === undefined ? undefined : cellName({ ...address, [axis]: position });
 	};
 	const shiftCells = <T>(cells: Record<string, T>): Record<string, T> => {
 		const result: Record<string, T> = {};
@@ -243,16 +276,16 @@ export function deleteLines(sheet: Worksheet, axis: keyof CellAddress, index: nu
 	if (sheet.colors) sheet.colors = shiftCells(sheet.colors);
 	if (sheet.numberFormats) sheet.numberFormats = shiftCells(sheet.numberFormats);
 	if (sheet.borderStyles) sheet.borderStyles = shiftCells(sheet.borderStyles);
-	for (const row of sheet.rows) {
+	for (const [rowIndex, row] of sheet.rows.entries()) {
 		for (const [column, value] of row.entries()) {
-			if (!value.startsWith('=')) continue;
+			if (!value.startsWith('=') || sheet.numberFormats?.[cellName({ row: rowIndex, column })]?.kind === 'text') continue;
 			row[column] = value.replace(/\b([A-Za-z]{1,4}[1-9]\d{0,5})\b(?:\s*:\s*([A-Za-z]{1,4}[1-9]\d{0,5})\b)?/gu, (_, first: string, last?: string) => {
 				const start = parseAddress(first)!;
 				if (!last) return shift(start) ?? '#REF!';
 				const end = parseAddress(last)!;
 				const low = Math.min(start[axis], end[axis]);
 				const high = Math.max(start[axis], end[axis]);
-				if (low >= index && high < index + count) return '#REF!';
+				if (low >= index && high < index + removed) return '#REF!';
 				// A deleted range endpoint contracts to the nearest surviving line.
 				const endpoint = (address: CellAddress) => shift(address)
 					?? cellName({ ...address, [axis]: address[axis] === low ? index : index - 1 });

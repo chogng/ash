@@ -1,3 +1,5 @@
+import { registerUntitledArtifact, isUntitledArtifact } from '../../../src/ash/sessions/common/untitledArtifact.js';
+import { IStorageService } from '../../../src/ash/platform/storage/common/storage.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import { FileService } from '../../../src/ash/platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
@@ -56,6 +58,33 @@ let comments: DocsCommentsWidget | undefined;
 const errors: string[] = [];
 let docx: DocsWorkingCopy | undefined;
 const fixture = {
+	async saveUntitledDraft() {
+		using files = new FileService();
+		using provider = new InMemoryFileSystemProvider();
+		using registration = files.registerProvider('ash-userdata', provider);
+		const resource = URI.parse('ash-userdata:/user/Artifacts/docs/example/document.docx');
+		const storage = services.get(IStorageService);
+		const signal = new AbortController().signal;
+		registerUntitledArtifact(storage, resource, () => true);
+		const copy = await DocsWorkingCopy.open(resource, files, document, signal, true, storage);
+		await copy.save(signal);
+		const blank = await files.stat(resource).then(() => false, () => true);
+		copy.model.setValue('Draft');
+		const recovery = copy.backup();
+		copy.dispose();
+		using windowServices = createTestEditorServices();
+		const restored = windowServices.get(IStorageService);
+		using working = await DocsWorkingCopy.open(resource, files, document, signal, true, restored, recovery);
+		working.restoreBackup(recovery);
+		await working.save(signal);
+		const saved = !isUntitledArtifact(restored, resource);
+		using reopened = await DocsWorkingCopy.open(resource, files, document, signal);
+		const text = reopened.model.getValue();
+		reopened.model.setValue('');
+		await reopened.save(signal);
+		using cleared = await DocsWorkingCopy.open(resource, files, document, signal);
+		return { blank, saved, text, cleared: cleared.model.getValue() };
+	},
 	async roundTripDraft(bytes: number[]) {
 		using files = new FileService();
 		using provider = new InMemoryFileSystemProvider();

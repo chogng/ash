@@ -81,7 +81,6 @@ kind.set('design');
 const origin = { name: 'originating-artifact' };
 widget.setWorkspaceContext(origin);
 const contextMenu = resources.add(services.createInstance(ArtifactContextMenu, {
-	getActions: () => [],
 	getActionsContext: () => origin,
 }));
 if (query.has('contributions')) {
@@ -99,12 +98,12 @@ if (query.has('contributions')) {
 	document.querySelector('main')!.append(surface);
 	resources.add(addDisposableListener(surface, 'contextmenu', event => {
 		event.preventDefault();
-		contextMenu.show({ x: event.clientX, y: event.clientY, targetWindow: window }, () => surface.focus());
+		contextMenu.show({ anchor: { x: event.clientX, y: event.clientY, targetWindow: window }, actions: [], restoreFocus: () => surface.focus() });
 	}));
 	resources.add(addDisposableListener(surface, 'keydown', event => {
 		if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
 			event.preventDefault();
-			contextMenu.show(surface, () => surface.focus());
+			contextMenu.show({ anchor: surface, actions: [], autoSelectFirstItem: true, restoreFocus: () => surface.focus() });
 		}
 	}));
 }

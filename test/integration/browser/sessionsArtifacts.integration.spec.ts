@@ -11,7 +11,8 @@ const test = base.extend({
 		page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
 		const examples = testInfo.tags.includes('@artifact-examples') ? '&artifactExamples' : '';
 		const locale = testInfo.tags.includes('@zh-CN') ? '&locale=zh-CN' : '';
-		await page.goto('/sessions.html?artifacts' + examples + locale);
+		const actions = testInfo.tags.includes('@sheet-actions') ? '&sheetActions' : '';
+		await page.goto('/sessions.html?artifacts' + examples + locale + actions);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await use(page);
 		expect(errors).toEqual([]);
@@ -235,17 +236,19 @@ test('Fixture artifacts share one catalog and opening or reloading preserves the
 
 for (const kind of ['sheet', 'data'] as const) {
 	for (const chinese of [false, true]) {
-		test(`${kind} files open and retain cell edits in ${chinese ? 'Chinese' : 'English'}`, { tag: chinese ? ['@artifact-examples', '@zh-CN'] : '@artifact-examples' }, async ({ page }) => {
+		test(`${kind} files open and retain their content in ${chinese ? 'Chinese' : 'English'}`, { tag: chinese ? ['@artifact-examples', '@zh-CN'] : '@artifact-examples' }, async ({ page }) => {
 			const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
 			await home.click();
 			const card = page.locator(`.ash-artifacts-card.${kind}`);
 			await expect(card).toHaveCount(1);
 			const resource = await card.getAttribute('data-artifact-id');
 			expect(resource).toMatch(/\.json$/u);
-			await expect(card).toHaveAttribute('data-artifact-workspace', /^table:[a-f0-9-]+$/u);
+			await expect(card).toHaveAttribute('data-artifact-workspace', new RegExp('^' + kind + ':[a-f0-9-]+$', 'u'));
 			await card.click();
-			const editor = page.locator('.ash-sheets-editor-pane:visible');
-			const cell = editor.getByRole('textbox', { name: chinese ? '单元格 A1' : 'Cell A1', exact: true });
+			const editor = page.locator('.ash-artifact-draft-pane:visible');
+			const source = editor.getByRole('button', { name: chinese ? '源数据' : 'Source data', exact: true });
+			if (kind === 'data') await source.click();
+			const cell = kind === 'data' ? editor.locator('.ash-data-source-preview') : editor.getByRole('textbox', { name: chinese ? '单元格 A1' : 'Cell A1', exact: true });
 			await expect(editor).toBeVisible();
 			await expect(editor.locator('.ash-canvas-viewport')).toHaveCount(0);
 			await cell.focus();
@@ -253,22 +256,293 @@ for (const kind of ['sheet', 'data'] as const) {
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /修改会自动保存/u : /Changes save automatically/u);
 			await page.keyboard.press('Escape');
 			await expect(cell).toBeFocused();
-			await cell.fill('Edited table file');
-			await editor.getByRole('button', { name: chinese ? '添加行' : 'Add row', exact: true }).click();
-			await expect(editor.getByRole('textbox', { name: chinese ? '单元格 A5' : 'Cell A5', exact: true })).toBeFocused();
+			if (kind === 'data') {
+				await expect(cell.getByRole('cell', { name: '142' })).toBeVisible();
+				await expect(cell.getByRole('textbox')).toHaveCount(0);
+			} else {
+				await cell.fill('Edited table file');
+				await editor.getByRole('textbox', { name: chinese ? '单元格 A4' : 'Cell A4', exact: true }).click();
+				const insertRows = { name: chinese ? '插入行' : 'Insert rows', exact: true };
+				await editor.getByRole('button', { name: chinese ? '更多操作' : 'More Actions', exact: true }).click();
+				await page.getByRole('menuitem', insertRows).press('ArrowRight');
+				await page.getByRole('menuitem', { name: chinese ? '在下方插入行' : 'Row below', exact: true }).click();
+				await expect(editor.getByRole('textbox', { name: chinese ? '单元格 A5' : 'Cell A5', exact: true })).toBeFocused();
+			}
 			await home.click();
 			await expect(card).toHaveAttribute('data-artifact-id', resource!);
 			await page.locator(`.ash-artifacts-card.${kind === 'sheet' ? 'data' : 'sheet'}`).click();
 			await expect(editor.locator(`[data-artifact-mode="${kind === 'sheet' ? 'data' : 'sheet'}"]`)).toBeVisible();
 			await home.click();
 			await card.click();
-			await expect(cell).toHaveValue('Edited table file');
+			if (kind === 'data') {
+				await source.click();
+				await expect(cell.getByRole('cell', { name: '142' })).toBeVisible();
+			} else await expect(cell).toHaveValue('Edited table file');
 			const box = await editor.boundingBox();
 			expect(box!.width).toBeGreaterThan(300);
 			expect(box!.height).toBeGreaterThan(200);
 		});
 	}
 }
+
+test('Sheet menu contributions use the originating selection and close when switching editors', { tag: ['@artifact-examples', '@sheet-actions'] }, async ({ page }) => {
+	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
+	await home.click();
+	await page.locator('.ash-artifacts-card.docs').click();
+	const docs = page.locator('.ash-docs-workspace:visible');
+	const body = docs.locator('.stanza-arkdown-prose');
+	const inspect = { name: 'Inspect selection', exact: true };
+	await expect(body).toBeVisible();
+	await expect(docs.getByRole('button', inspect)).toHaveCount(0);
+	await body.press('Shift+F10');
+	await expect(page.getByRole('menuitem', { name: 'Discuss document', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', inspect)).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await home.click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	await cell('B2').click();
+	await sheet.getByRole('button', inspect).click();
+	await expect(sheet).toHaveAttribute('data-fixture-selection', '1,1,1,1');
+	await cell('C3').click({ modifiers: ['Shift'] });
+	await cell('B3').click({ button: 'right' });
+	await page.getByRole('menuitem', inspect).click();
+	await expect(sheet).toHaveAttribute('data-fixture-selection', '1,1,2,2');
+	await sheet.getByRole('columnheader', { name: 'A', exact: true }).click({ button: 'right' });
+	await expect(page.getByRole('menuitem', inspect)).toBeVisible();
+	// Switch without a pointer down so the editor must dismiss its own menu.
+	await page.locator('[data-part="titlebar"] .ash-editor-tab-strip-hosted').getByRole('tab').first().dispatchEvent('click');
+	await expect(docs).toBeVisible();
+	await expect(page.getByRole('menu')).toHaveCount(0);
+	await expect(docs.getByRole('button', inspect)).toHaveCount(0);
+});
+
+test('Sheet cell context menu keeps ranges, edits through the toolbar actions and respects text editing', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const address = sheet.getByRole('textbox', { name: 'Go to cell' });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const rightClick = { button: 'right' } as const;
+	await cell('A1').click();
+	await cell('B2').click({ modifiers: ['Shift'] });
+	await cell('B1').click(rightClick);
+	await expect(address).toHaveValue('A1:B2');
+	await expect(item('Ask Ash')).toBeVisible();
+	await expect(page.locator('.ash-sheet-menu .ash-menu-keybinding')).toHaveCount(3);
+	await expect(item('Cut').locator('.ash-icon-cut')).toHaveCSS('font-size', '20px');
+	await expect(item('Paste').locator('.ash-icon-paste')).toHaveCSS('font-size', '20px');
+	await item('Insert rows or columns').hover();
+	await expect(item('Row above')).toBeVisible();
+	await expect(item('Column right')).toBeVisible();
+	await expect(page.locator('.ash-sheet-menu:visible')).toHaveCount(2);
+	expect((await item('Row above').boundingBox())!.y).toBeCloseTo((await item('Insert rows or columns').boundingBox())!.y, 0);
+	await page.screenshot({ path: testInfo.outputPath('cells-insert.png') });
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await expect(cell('A1')).toBeFocused();
+	await expect(address).toHaveValue('A1:B2');
+	await cell('A1').press('Shift+F10');
+	await expect(item('Ask Ash')).toBeFocused();
+	await item('Cell formatting').press('ArrowRight');
+	await expect(page.getByRole('menuitemcheckbox', { name: 'Bold', exact: true }).locator('.ash-menu-keybinding')).toBeVisible();
+	await page.getByRole('menuitemcheckbox', { name: 'Bold', exact: true }).click();
+	await expect(cell('B2')).toHaveCSS('font-weight', /^(600|700)$/u);
+	await cell('B2').click(rightClick);
+	await item('Clear').press('ArrowRight');
+	await item('Clear formatting').click();
+	await expect(cell('B2')).toHaveCSS('font-weight', '400');
+	await expect(cell('A1')).toHaveValue('Item');
+	await cell('C3').click(rightClick);
+	await expect(address).toHaveValue('C3');
+	await item('Insert rows or columns').press('ArrowRight');
+	await item('Column left').click();
+	await expect(cell('C3')).toBeFocused();
+	await expect(cell('C3')).toHaveValue('');
+	await cell('C3').click(rightClick);
+	await item('Delete rows or columns').press('ArrowRight');
+	await item('Delete column').click();
+	await expect(cell('C3')).not.toHaveValue('');
+	await cell('C3').click(rightClick);
+	await item('Conditional formatting').press('ArrowRight');
+	await expect(item('Show rules')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await cell('C3').press('F2');
+	await cell('C3').click(rightClick);
+	await expect(page.locator('.ash-sheet-menu:visible')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await cell('A1').click();
+	await cell('B1').click({ modifiers: ['Shift'] });
+	await cell('B1').click(rightClick);
+	await item('Ask Ash').click();
+	await expect(page.locator('.ash-chat-input-editor:visible')).toContainText('Sheet1!A1:B1');
+});
+
+test('Sheet header context menus act on the clicked axis, including blank lines and protected sheets', { tag: ['@artifact-examples', '@zh-CN'] }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const cell = (name: string) => sheet.getByRole('textbox', { name: '单元格 ' + name, exact: true });
+	const row = (name: string) => sheet.getByRole('rowheader', { name, exact: true });
+	const column = (name: string) => sheet.getByRole('columnheader', { name, exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const rightClick = { button: 'right' } as const;
+	await cell('A2').fill('Budget');
+	await row('2').click(rightClick);
+	await expect(row('2')).toHaveAttribute('aria-selected', 'true');
+	await expect(cell('D2').locator('..')).toHaveAttribute('aria-selected', 'true');
+	await expect(cell('A1').locator('..')).toHaveAttribute('aria-selected', 'false');
+	await expect(item('在左侧插入列')).toHaveCount(0);
+	await expect(item('删除列')).toHaveCount(0);
+	await page.screenshot({ path: testInfo.outputPath('row-menu.png') });
+	await item('在上方插入行').click();
+	await expect(cell('A3')).toHaveValue('Budget');
+	await row('2').click();
+	await row('2').press('Shift+F10');
+	await expect(item('询问 Ash')).toBeFocused();
+	await item('删除行').press('Enter');
+	await expect(cell('A2')).toHaveValue('Budget');
+	await column('A').click(rightClick);
+	await expect(column('A')).toHaveAttribute('aria-selected', 'true');
+	await expect(cell('A4').locator('..')).toHaveAttribute('aria-selected', 'true');
+	await expect(item('删除行')).toHaveCount(0);
+	await expect(item('在上方插入行')).toHaveCount(0);
+	await item('在左侧插入列').click();
+	await expect(cell('B2')).toHaveValue('Budget');
+	await column('A').click(rightClick);
+	await item('删除列').click();
+	await expect(cell('A2')).toHaveValue('Budget');
+	await row('10').click(rightClick);
+	await expect(item('删除行')).toBeDisabled();
+	await page.keyboard.press('Escape');
+	await expect(row('10')).toBeFocused();
+	await sheet.getByRole('tab', { name: 'Sheet1' }).click(rightClick);
+	await item('保护工作表').click();
+	for (const target of [cell('A2'), column('A'), row('2')]) {
+		await target.click(rightClick);
+		await expect(item('复制')).toBeEnabled();
+		await expect(item('剪切')).toBeDisabled();
+		await expect(item('粘贴')).toBeDisabled();
+		await expect(page.locator('.ash-sheet-menu:visible [role="menuitem"]')).toHaveCount(4);
+		await page.keyboard.press('Escape');
+	}
+});
+
+test('Sheet context clipboard works on ranges and headers without changing a later selection', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const action = async (target: Locator, name: string) => {
+		await target.click({ button: 'right' });
+		await page.getByRole('menuitem', { name, exact: true }).click();
+	};
+	await page.evaluate(() => {
+		let contents = '';
+		navigator.clipboard.writeText = async text => { contents = text; };
+		navigator.clipboard.readText = async () => contents;
+	});
+	await cell('A1').click();
+	await cell('B2').click({ modifiers: ['Shift'] });
+	await action(cell('B2'), 'Copy');
+	const copied = await page.evaluate(() => navigator.clipboard.readText());
+	expect(copied.split('\n')).toHaveLength(2);
+	expect(copied.split('\n')[0].split('\t')).toHaveLength(2);
+	await action(cell('B5'), 'Paste');
+	await expect(cell('B5')).toHaveValue('Item');
+	await expect(cell('C6')).toHaveValue(await cell('B2').inputValue());
+	await action(cell('C6'), 'Cut');
+	await expect(cell('B5')).toHaveValue('');
+	await expect(cell('C6')).toHaveValue('');
+	await action(sheet.getByRole('rowheader', { name: '1', exact: true }), 'Copy');
+	expect((await page.evaluate(() => navigator.clipboard.readText())).split('\t')).toHaveLength(4);
+	await action(sheet.getByRole('columnheader', { name: 'B', exact: true }), 'Copy');
+	expect((await page.evaluate(() => navigator.clipboard.readText())).split('\n')).toHaveLength(6);
+	await page.evaluate(() => {
+		navigator.clipboard.writeText = () => new Promise<void>(resolve => window.addEventListener('finish-copy', () => resolve(), { once: true }));
+	});
+	await action(cell('A1'), 'Cut');
+	await cell('A2').click();
+	await page.evaluate(() => window.dispatchEvent(new Event('finish-copy')));
+	await expect(cell('A1')).toHaveValue('Item');
+	await expect(cell('A2')).not.toHaveValue('');
+	await cell('A2').click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Clear', exact: true }).press('ArrowRight');
+	await page.getByRole('menuitem', { name: 'Clear contents', exact: true }).click();
+	await expect(cell('A2')).toHaveValue('');
+});
+
+test('Sheet inserts beside the selection and deletes the active line from More Actions', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const button = (name: string) => sheet.getByRole('button', { name, exact: true });
+	const cell = (name: string) => sheet.getByRole('textbox', { name: 'Cell ' + name, exact: true });
+	const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const more = button('More Actions');
+	await expect(sheet.getByRole('button', { name: /^(Add row|Add column|Sheet options)$/u })).toHaveCount(0);
+	await button('Add sheet').click();
+	await more.press('Enter');
+	await expect(item('Insert rows')).toBeFocused();
+	await expect(item('Delete row')).toBeDisabled();
+	await expect(item('Delete column')).toBeDisabled();
+	await page.keyboard.press('Escape');
+	await expect(more).toBeFocused();
+
+	await cell('B2').fill('42');
+	await cell('C3').fill('=B2*2');
+	await cell('B2').click();
+	await more.click();
+	await item('Insert rows').hover();
+	await expect(item('Row above').locator('.ash-icon-insert-row-above')).toHaveCSS('font-size', '20px');
+	await expect(item('Row below').locator('.ash-icon-insert-row-below')).toBeVisible();
+	expect((await item('Row above').boundingBox())!.y).toBeCloseTo((await item('Insert rows').boundingBox())!.y, 0);
+	await page.screenshot({ path: testInfo.outputPath('sheet-insert-row.png') });
+	await item('Row above').click();
+	await expect(cell('B2')).toBeFocused();
+	await expect(cell('B2')).toHaveValue('');
+	await expect(cell('B3')).toHaveValue('42');
+	await expect(cell('C4')).toHaveValue('84');
+	await more.press('Enter');
+	await item('Insert columns').press('ArrowRight');
+	await item('Column left').press('Enter');
+	await expect(cell('B2')).toBeFocused();
+	await expect(cell('C3')).toHaveValue('42');
+	await expect(cell('D4')).toHaveValue('84');
+	await button('Undo').click();
+	await expect(cell('B3')).toHaveValue('42');
+	await button('Redo').click();
+	await expect(cell('C3')).toHaveValue('42');
+
+	await cell('C3').click();
+	await cell('B2').click({ modifiers: ['Shift'] });
+	await more.click();
+	await item('Insert rows').press('ArrowRight');
+	await item('Row below').click();
+	await expect(cell('C4')).toBeFocused();
+	await expect(cell('D5')).toHaveValue('84');
+	await page.setViewportSize({ width: 600, height: 700 });
+	await cell('B2').click();
+	await cell('C3').click({ modifiers: ['Shift'] });
+	await more.click();
+	await item('Insert columns').press('ArrowRight');
+	await expect(item('Column right').locator('.ash-icon-insert-column-right')).toBeInViewport({ ratio: 1 });
+	await item('Column right').press('Enter');
+	await expect(cell('D2')).toBeFocused();
+	await expect(cell('E5')).toHaveValue('84');
+	await more.click();
+	await item('Delete column').click();
+	await expect(cell('D5')).toHaveValue('84');
+	await cell('D4').click();
+	await more.click();
+	await item('Delete row').click();
+	await expect(cell('D4')).toBeFocused();
+	await expect(cell('D4')).toHaveValue('84');
+});
 
 test('Sheet grid edits formulas, selects ranges and restores formatted worksheets', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
@@ -280,7 +554,7 @@ test('Sheet grid edits formulas, selects ranges and restores formatted worksheet
 	const cell = (name: string) => grid.getByRole('textbox', { name: 'Cell ' + name, exact: true });
 	const formula = sheet.getByRole('textbox', { name: 'Formula bar' });
 	const address = sheet.getByRole('textbox', { name: 'Go to cell' });
-	const options = sheet.getByRole('button', { name: 'Sheet options', exact: true });
+	const options = sheet.getByRole('button', { name: 'More Actions', exact: true });
 	await expect(grid).toHaveAttribute('aria-rowcount', '1001');
 	expect(await grid.getByRole('row').count()).toBeLessThan(50);
 	await cell('A1').press('Shift+Tab');
@@ -370,10 +644,10 @@ test('Sheet grid edits formulas, selects ranges and restores formatted worksheet
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
 	await page.screenshot({ path: testInfo.outputPath('sheet-dark.png') });
 	await page.setViewportSize({ width: 600, height: 700 });
-	await expect(sheet.getByRole('button', { name: 'Add row', exact: true })).toBeInViewport();
+	await expect(options).toBeInViewport({ ratio: 1 });
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 	await expect(sheet.locator('.ash-artifact-toolbar')).toHaveCSS('box-shadow', 'none');
-	await expect(sheet.getByRole('button', { name: 'Add column', exact: true })).toBeInViewport({ ratio: 1 });
+	await expect(sheet.getByRole('tab', { name: 'Sheet1', exact: true })).toBeInViewport({ ratio: 1 });
 	await expect(sheet.getByRole('button', { name: 'Ask Ash', exact: true })).toBeInViewport({ ratio: 1 });
 	await expect(grid.getByRole('columnheader', { name: 'A', exact: true })).toHaveCSS('color', 'rgb(0, 0, 0)');
 	await page.screenshot({ path: testInfo.outputPath('sheet-narrow.png') });
@@ -1658,6 +1932,109 @@ test('Sheet charts render every menu type and use the selected range', { tag: '@
 	await expect(frame.getByRole('img')).toBeVisible();
 });
 
+test('Sheets footer separates the add and tab menu triggers and keeps keyboard navigation', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const footer = page.locator('.ash-sheet-footer:visible');
+	const add = footer.getByRole('button', { name: 'Add sheet', exact: true });
+	const options = footer.getByRole('button', { name: 'Add sheet options' });
+	const tab = footer.getByRole('tab', { name: 'Sheet1' });
+	const actions = footer.getByRole('button', { name: 'Sheet actions for Sheet1' });
+	await expect(tab).toHaveAttribute('aria-selected', 'true');
+	const selectedBackground = await tab.evaluate(element => getComputedStyle(element).backgroundColor);
+	const transparent = 'rgba(0, 0, 0, 0)';
+	for (const [main, arrow] of [[add, options], [tab, actions]]) {
+		await main.hover();
+		const primary = (await main.boundingBox())!;
+		const menu = (await arrow.boundingBox())!;
+		expect([primary.height, menu.width, menu.height, menu.x - primary.x - primary.width]).toEqual([28, 16, 28, 2]);
+		await expect(arrow.locator('.ash-icon')).toHaveCSS('font-size', '12px');
+		await arrow.hover();
+		await expect(arrow).not.toHaveCSS('background-color', transparent);
+	}
+	await expect(tab).not.toHaveCSS('background-color', selectedBackground);
+	await expect(footer.locator('.ash-split-action-dropdown')).toHaveCSS('background-color', transparent);
+	await footer.screenshot({ path: testInfo.outputPath('sheet-footer.png') });
+	await add.hover();
+	await expect(footer.locator('.ash-split-action-dropdown')).not.toHaveCSS('background-color', transparent);
+	await expect(tab).toHaveCSS('background-color', selectedBackground);
+	await add.press('ArrowRight');
+	await expect(options).toBeFocused();
+	await options.press('ArrowLeft');
+	await expect(add).toBeFocused();
+	await add.press('ArrowUp');
+	await expect(options).toHaveAttribute('aria-expanded', 'true');
+	await expect(page.getByRole('menuitem', { name: 'Add sheet', exact: true })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(options).toBeFocused();
+	await expect(footer.getByRole('tab')).toHaveCount(1);
+	await add.click();
+	await expect(footer.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+	await expect(actions).toHaveCount(0);
+	await tab.click();
+	await expect(tab).toHaveAttribute('aria-selected', 'true');
+	await actions.press('Enter');
+	await expect(actions).toHaveAttribute('aria-expanded', 'true');
+	await expect(page.getByRole('menuitem', { name: 'Rename Sheet…' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(actions).toBeFocused();
+	await tab.press('ArrowRight');
+	const second = footer.getByRole('tab', { name: 'Sheet2' });
+	await expect(second).toBeFocused();
+	await expect(tab).toHaveAttribute('aria-selected', 'true');
+	await second.press('Enter');
+	await expect(second).toHaveAttribute('aria-selected', 'true');
+	await page.setViewportSize({ width: 880, height: 720 });
+	await expect(second).toBeInViewport({ ratio: 1 });
+	await expect(footer.getByRole('button', { name: 'Sheet actions for Sheet2' })).toBeInViewport({ ratio: 1 });
+});
+
+test('Sheets rename in place on double-click and keep the clicked sheet as the menu target', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.sheet').click();
+	const footer = page.locator('.ash-sheet-footer:visible');
+	const tab = (name: string) => footer.getByRole('tab', { name, exact: true });
+	const rename = footer.getByRole('textbox', { name: 'Rename sheet' });
+	const actions = footer.getByRole('button', { name: 'Sheet actions for Sheet1' });
+	await footer.getByRole('button', { name: 'Add sheet', exact: true }).click();
+	await tab('Sheet1').dblclick();
+	await expect(rename).toBeFocused();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(actions).toBeHidden();
+	await expect(rename).toHaveValue('Sheet1');
+	expect(await rename.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([0, 6]);
+	await footer.screenshot({ path: testInfo.outputPath('sheet-rename.png') });
+	const neighbor = await tab('Sheet2').boundingBox();
+	await rename.fill('Operations and facilities budget');
+	expect(await tab('Sheet2').boundingBox()).toEqual(neighbor);
+	await rename.press('ArrowLeft');
+	await expect(rename).toBeFocused();
+	await rename.press('Escape');
+	await expect(tab('Sheet1')).toBeFocused();
+	await expect(actions).toBeVisible();
+	await tab('Sheet1').dblclick();
+	await rename.fill('Discard');
+	await tab('Sheet2').click();
+	await expect(rename).toHaveCount(0);
+	await expect(tab('Sheet2')).toHaveAttribute('aria-selected', 'true');
+	await tab('Sheet1').click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Rename Sheet…' }).click();
+	await expect(rename).toBeFocused();
+	await expect(rename).toHaveValue('Sheet1');
+	for (const invalid of ['   ', 'sheet2', 'x'.repeat(101)]) {
+		await rename.fill(invalid);
+		await rename.press('Enter');
+		await expect(rename).toHaveAttribute('aria-invalid', 'true');
+		await expect(rename).toBeFocused();
+	}
+	await rename.fill('  预算  ');
+	await rename.press('Enter');
+	await expect(tab('预算')).toBeFocused();
+	await expect(tab('Sheet2')).toHaveAttribute('aria-selected', 'true');
+	await page.locator('.ash-sheets-editor:visible').getByRole('button', { name: 'Undo', exact: true }).click();
+	await expect(tab('Sheet1')).toBeVisible();
+});
+
 test('Sheets tab menus target the clicked worksheet and preserve hidden, protected and colored tabs', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
 	const card = page.locator('.ash-artifacts-card.sheet');
@@ -1693,17 +2070,21 @@ test('Sheets tab menus target the clicked worksheet and preserve hidden, protect
 	await cell.fill('Copy');
 	await button('Sheet actions for Sheet1 (2)').click();
 	await item('Rename Sheet…').click();
-	const dialog = page.getByRole('dialog');
-	await dialog.getByRole('textbox').fill('Budget');
-	await dialog.getByRole('textbox').press('Enter');
+	const rename = sheet.getByRole('textbox', { name: 'Rename sheet' });
+	await rename.fill('Budget');
+	await rename.press('Enter');
+	await expect(tab('Budget')).toBeFocused();
 	await tab('Budget').click({ button: 'right' });
 	await item('Protect Sheet').click();
+	await tab('Budget').dblclick();
+	await expect(rename).toHaveCount(0);
 	await expect(cell).not.toBeEditable();
 	await expect(formula).not.toBeEditable();
-	await expect(button('Add row')).toBeDisabled();
+	await expect(button('More Actions')).toHaveCount(0);
 	await cell.press('Delete');
 	await expect(cell).toHaveValue('Copy');
 	await tab('Budget').press('Shift+F10');
+	await expect(item('Rename Sheet…')).toBeDisabled();
 	await expect(item('Delete Sheet…')).toBeDisabled();
 	await item('Hide Sheet').click();
 	await expect(tab('Budget')).toHaveCount(0);
@@ -1722,7 +2103,7 @@ test('Sheets tab menus target the clicked worksheet and preserve hidden, protect
 	await expect(cell).toHaveValue('Item');
 	await tab('Budget').click({ button: 'right' });
 	await item('Delete Sheet…').click();
-	await dialog.getByRole('button', { name: 'Delete sheet', exact: true }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete sheet', exact: true }).click();
 	await expect(tab('Budget')).toHaveCount(0);
 	await expect(tab('Sheet1')).toHaveAttribute('aria-selected', 'true');
 	await button('Undo').click();
@@ -1773,54 +2154,268 @@ test('Sheet CSV import preserves existing cells and Ask Ash drafts only the sele
 	await expect(draft).not.toContainText('East');
 });
 
-test('Data shares Table resizing, navigation, rectangular paste and row and column edits', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+test('Data dashboard filters all visuals, edits fields and persists the layout with the source', { tag: '@artifact-examples' }, async ({ page }) => {
+	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
+	const open = async () => {
+		await home.click();
+		const card = page.locator('.ash-artifacts-card.data');
+		await expect(card.locator('.ash-data-preview-metrics strong')).toHaveCount(3);
+		await card.click();
+	};
+	await open();
+	const editor = page.locator('.ash-data-editor-pane:visible');
+	const button = (name: string) => editor.getByRole('button', { name, exact: true });
+	const menu = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const choose = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
+	const metrics = editor.locator('.ash-data-value');
+	await expect(metrics).toHaveText(['3', '540', '87']);
+	await expect(editor.getByRole('grid')).toHaveCount(0);
+	await expect(editor.locator('.ash-data-line')).toBeVisible();
+	await button('Filter').click();
+	await menu('Day').press('ArrowRight');
+	await choose('2026-01-06').click();
+	await expect(metrics).toHaveText(['1', '185', '28']);
+	await expect(editor.locator('tbody tr')).toHaveCount(1);
+	await button('Day · 2026-01-06').click();
+	await menu('Clear filter').click();
+	await editor.locator('[data-visual="line"]').press('Shift+F10');
+	await menu('Display as').press('ArrowRight');
+	await choose('Bar chart').click();
+	await expect(editor.locator('.ash-data-bar')).toHaveCount(3);
+	await button('Measure').click();
+	await choose('Sign-ups').click();
+	await expect(editor.locator('.ash-data-bar').first()).toContainText('21');
+	await button('Add to dashboard').click();
+	await menu('Metric').click();
+	await expect(metrics).toHaveCount(4);
+	await button('Calculation').click();
+	await choose('Average').click();
+	await expect(metrics.last()).toHaveText('180');
+	await button('Source data').click();
+	await expect(editor.getByRole('cell', { name: '142' })).toBeVisible();
+	await button('Dashboard').click();
+	await expect(metrics).toHaveText(['3', '540', '87', '180']);
+	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.readSavedData())).toContain('"average"');
+	await page.reload();
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	await open();
+	await expect(metrics).toHaveText(['3', '540', '87', '180']);
+	await expect(editor.locator('.ash-data-bar').first()).toContainText('21');
+	await page.setViewportSize({ width: 600, height: 700 });
+	await expect(button('Add to dashboard')).toBeInViewport();
+	expect(await editor.locator('.ash-data-dashboard').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('Data pastes a replacement table, toggles headers and restores automatic layout', { tag: '@artifact-examples' }, async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await page.locator('.ash-artifacts-card.data').click();
-	const editor = page.locator('.ash-sheets-editor-pane:visible');
-	const grid = editor.getByRole('grid');
-	await expect(grid).toHaveCount(1);
-	const cell = (address: string) => editor.getByRole('textbox', { name: `Cell ${address}`, exact: true });
-	await cell('A1').focus();
-	await cell('A1').press('Shift+Tab');
-	await expect(editor.getByRole('button', { name: 'Delete column', exact: true })).toBeFocused();
-	await cell('A1').focus();
-	await cell('A1').press('Tab'); await expect(cell('B1')).toBeFocused();
-	await cell('B1').press('Enter'); await expect(cell('B2')).toBeFocused();
-	await cell('B2').press('ArrowUp'); await expect(cell('B1')).toBeFocused();
-	await cell('B1').press('Shift+Tab'); await expect(cell('A1')).toBeFocused();
-	const rowCount = Number(await grid.getAttribute('aria-rowcount')) - 1;
-	const columnCount = Number(await grid.getAttribute('aria-colcount')) - 1;
-	const last = editor.getByRole('textbox').last();
-	await last.evaluate(input => {
-		input.dispatchEvent(new ClipboardEvent('paste', {
-			bubbles: true, cancelable: true,
-			clipboardData: (() => { const data = new DataTransfer(); data.setData('text/plain', 'alpha\tbeta\ngamma\tdelta\n'); return data; })()
-		}));
+	const editor = page.locator('.ash-data-editor-pane:visible');
+	const metrics = editor.locator('.ash-data-value');
+	await expect(metrics).toHaveCount(3);
+	await editor.locator('.ash-data-dashboard').evaluate(element => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData('text/plain', 'Category\tAmount\nTravel\t-12\nTravel\t20\nBooks\t18');
+		element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
 	});
-	await expect(grid).toHaveAttribute('aria-rowcount', String(rowCount + 2));
-	await expect(grid).toHaveAttribute('aria-colcount', String(columnCount + 2));
-	await expect(editor.getByRole('textbox').last()).toHaveValue('delta');
-	await editor.getByRole('textbox').last().focus();
-	await editor.getByRole('button', { name: 'Delete row', exact: true }).click();
-	await expect(grid).toHaveAttribute('aria-rowcount', String(rowCount + 1));
-	await editor.getByRole('button', { name: 'Delete column', exact: true }).click();
-	await expect(editor.getByRole('grid')).toHaveAttribute('aria-colcount', String(columnCount + 1));
-	const header = editor.getByRole('columnheader').nth(1);
-	const bodyCell = editor.locator('.ash-table-row').first().getByRole('gridcell').nth(1);
-	expect((await header.boundingBox())!.width).toBeCloseTo((await bodyCell.boundingBox())!.width, 0);
-	const before = (await header.boundingBox())!.width;
-	const sash = editor.locator('.ash-table-header .ash-sash-vertical').nth(1);
-	const sashBox = (await sash.boundingBox())!;
-	await page.mouse.move(sashBox.x + sashBox.width / 2, sashBox.y + sashBox.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(sashBox.x + sashBox.width / 2 + 30, sashBox.y + sashBox.height / 2);
-	await page.mouse.up();
-	await expect.poll(async () => (await header.boundingBox())!.width).toBeGreaterThan(before + 20);
-	expect((await header.boundingBox())!.width).toBeCloseTo((await bodyCell.boundingBox())!.width, 0);
-	await page.screenshot({ path: testInfo.outputPath('artifact-table-desktop.png') });
-	await page.setViewportSize({ width: 600, height: 700 });
-	await expect(editor.getByRole('button', { name: 'Add row', exact: true })).toBeInViewport();
-	await page.screenshot({ path: testInfo.outputPath('artifact-table-narrow.png') });
+	await page.getByRole('button', { name: 'Replace data', exact: true }).click();
+	await expect(metrics).toHaveText(['3', '26']);
+	await expect(editor.locator('.ash-data-bar')).toHaveText(['Travel8', 'Books18']);
+	await editor.getByRole('button', { name: 'Source options' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'First row as headers' }).click();
+	await expect(metrics.first()).toHaveText('4');
+	await editor.getByRole('button', { name: 'Source options' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'First row as headers' }).click();
+	await editor.locator('[data-visual="table"]').press('Enter');
+	await page.getByRole('menuitem', { name: 'Remove from dashboard' }).click();
+	await expect(editor.locator('table')).toHaveCount(0);
+	await editor.locator('[data-visual="bar"]').press('Enter');
+	await page.getByRole('menuitem', { name: 'Automatic layout' }).click();
+	await expect(editor.locator('tbody tr')).toHaveCount(2);
+});
+
+test('Data intersects controls and calculates multiple series without changing the summary', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.data').click();
+	const editor = page.locator('.ash-data-editor-pane:visible');
+	const menu = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const choose = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
+	const metrics = editor.locator('.ash-data-value');
+	await editor.locator('.ash-data-dashboard').evaluate(element => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData('text/plain', 'Date\tRegion\tAmount\tCost\n2026-04-01\tEast\t60\t10\n2026-04-02\tWest\t30\t10\n2026-04-02\tEast\t15\t5\n2026-05-01\tWest\t50\t20\n2026-05-02\tEast\t40\t8');
+		element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+	});
+	await page.getByRole('button', { name: 'Replace data', exact: true }).click();
+	await editor.getByRole('button', { name: 'Filter', exact: true }).click();
+	await menu('Region').press('ArrowRight');
+	await choose('East').click();
+	await editor.getByRole('button', { name: 'Region · East' }).click();
+	await menu('Date').press('ArrowRight');
+	await choose('2026-04-02').click();
+	await expect(metrics).toHaveText(['1', '15', '5']);
+	await editor.getByRole('button', { name: /Region · East.*Date/ }).click();
+	await menu('Clear filter').click();
+	const chart = editor.locator('[data-visual="line"]');
+	await chart.press('Enter');
+	await menu('Time interval').press('ArrowRight');
+	await choose('Month').click();
+	await chart.press('Enter');
+	await menu('Split series by').press('ArrowRight');
+	await choose('Region').click();
+	await chart.press('Enter');
+	await menu('Calculated field').press('ArrowRight');
+	await menu('Subtract').press('ArrowRight');
+	await choose('Cost').click();
+	await expect(chart.locator('.ash-data-legend span')).toHaveText(['East', 'West']);
+	await expect(chart.locator('svg path')).toHaveCount(2);
+	await expect(chart.locator('.ash-data-dot').first()).toHaveAttribute('title', '2026-04 · East · 60');
+	await expect(editor.locator('tbody tr')).toHaveCount(4);
+	await expect(metrics).toHaveText(['5', '195', '53']);
+	await page.screenshot({ path: testInfo.outputPath('data-query.png') });
+	await chart.press('Enter');
+	await menu('Filter this item').press('ArrowRight');
+	await menu('Region').press('ArrowRight');
+	await choose('West').click();
+	await expect(chart.locator('.ash-data-legend span')).toHaveText(['West']);
+	await expect(metrics).toHaveText(['5', '195', '53']);
+});
+
+test('Data date ranges, Top N and dashboard notes persist across reopening', { tag: '@artifact-examples' }, async ({ page }) => {
+	const open = async () => {
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-artifacts-card.data').click();
+	};
+	await open();
+	const editor = page.locator('.ash-data-editor-pane:visible');
+	const menu = (name: string) => page.getByRole('menuitem', { name, exact: true });
+	const input = page.locator('.ash-quick-input-host input:visible');
+	const enter = async (value: string) => {
+		await input.fill(value);
+		await input.press('Enter');
+	};
+	await editor.getByRole('button', { name: 'Filter', exact: true }).click();
+	await menu('Day').press('ArrowRight');
+	await menu('Date range…').click();
+	await enter('2026-01-05 – 2026-01-06');
+	await expect(editor.locator('.ash-data-value')).toHaveText(['2', '327', '49']);
+	const chart = editor.locator('[data-visual="line"]');
+	await chart.press('Enter');
+	await menu('Top N…').click();
+	await enter('1');
+	await expect(chart.locator('.ash-data-tick')).toHaveText(['2026-01-06']);
+	await editor.getByRole('button', { name: 'Add to dashboard' }).click();
+	await menu('Text').click();
+	await enter('Peak traffic in the first two days');
+	await expect(editor.locator('.ash-data-text')).toHaveText('Peak traffic in the first two days');
+	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.readSavedData())).toContain('Peak traffic');
+	await page.reload();
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	await open();
+	await expect(editor.locator('.ash-data-text')).toHaveText('Peak traffic in the first two days');
+	await expect(chart.locator('.ash-data-dot')).toHaveText(['185']);
+	await expect(editor.locator('tbody tr')).toHaveCount(2);
+});
+
+test('Data imports quoted CSV and confirms before replacing the existing dashboard', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.data').click();
+	const editor = page.locator('.ash-data-editor-pane:visible');
+	await page.evaluate(() => window.ashSessionsIntegration.chooseSheetCsv('Team,Cost\n"West, north",41\nEast,32\nEast,18'));
+	await editor.getByRole('button', { name: 'Source options' }).click();
+	await page.getByRole('menuitem', { name: 'Import CSV or TSV' }).click();
+	await page.getByRole('button', { name: 'Replace data', exact: true }).click();
+	await expect(editor.locator('.ash-data-value')).toHaveText(['3', '91']);
+	await expect(editor.locator('tbody tr')).toHaveText(['West, north41', 'East50']);
+});
+
+test('Data combines sources on one dashboard and refreshes a linked CSV with reordered columns', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.data').click();
+	const editor = page.locator('.ash-data-editor-pane:visible');
+	const button = (name: string) => editor.getByRole('button', { name, exact: true });
+	const values = editor.locator('.ash-data-value');
+	const csv = (content: string) => page.evaluate(value => window.ashSessionsIntegration.chooseSheetCsv(value), content);
+	await csv('Team,Cost\nEast,50\nWest,14');
+	await button('Source options').click();
+	await page.getByRole('menuitem', { name: 'Add file as new source' }).click();
+	await expect(values).toHaveText(['3', '540', '87', '2', '64']);
+	await button('Filter').click();
+	await page.getByRole('menuitem', { name: 'Team', exact: true }).hover();
+	await page.getByRole('menuitemcheckbox', { name: 'East', exact: true }).click();
+	await expect(values).toHaveText(['3', '540', '87', '1', '50']);
+	await csv('Cost,Team\n80,East\n31,West');
+	await button('Refresh data').click();
+	await expect(values).toHaveText(['3', '540', '87', '1', '80']);
+	await editor.screenshot({ path: testInfo.outputPath('data-linked-source.png') });
+	await button('sample.csv').click();
+	await page.getByRole('menuitemcheckbox', { name: 'Manual entry', exact: true }).click();
+	await expect(values).toHaveText(['3', '540', '87', '1', '80']);
+	await expect(button('Refresh data')).toHaveCount(0);
+	await button('Manual entry').click();
+	await page.getByRole('menuitemcheckbox', { name: 'sample.csv', exact: true }).click();
+	await expect(values).toHaveText(['3', '540', '87', '1', '80']);
+	await csv('Team,Other\nWest,120');
+	await button('Refresh data').click();
+	await expect(page.getByText(/Source columns changed/).first()).toBeVisible();
+	await expect(values).toHaveText(['3', '540', '87', '1', '80']);
+	await button('Source options').click();
+	await page.getByRole('menuitem', { name: 'Unlink file', exact: true }).click();
+	await expect(button('Refresh data')).toHaveCount(0);
+	await expect(values).toHaveText(['3', '540', '87', '1', '80']);
+	await button('Source options').click();
+	await page.getByRole('menuitem', { name: 'Remove source', exact: true }).click();
+	await page.getByRole('button', { name: 'Remove source', exact: true }).click();
+	await expect(values).toHaveText(['3', '540', '87']);
+	await expect(button('sample.csv')).toHaveCount(0);
+});
+
+test('Data previews paged source rows without cell editing or paste mutations', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.data').click();
+	const editor = page.locator('.ash-data-editor-pane:visible');
+	await editor.getByRole('button', { name: 'Source data', exact: true }).click();
+	const preview = editor.locator('.ash-data-source-preview');
+	await expect(preview.getByRole('columnheader', { name: 'Visits' })).toBeVisible();
+	await expect(preview.locator('textarea, input, [contenteditable]')).toHaveCount(0);
+	await preview.evaluate(element => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData('text/plain', 'changed');
+		element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+	});
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(preview.getByRole('cell', { name: '142' })).toBeVisible();
+	await editor.getByRole('button', { name: 'Dashboard', exact: true }).click();
+	await expect(editor.locator('.ash-data-value')).toHaveText(['3', '540', '87']);
+});
+
+test('Data charts keep a common scale across pages and support keyboard paging', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.data').click();
+	const editor = page.locator('.ash-data-editor-pane:visible');
+	await page.evaluate(() => window.ashSessionsIntegration.chooseSheetCsv('Category,Total,Team\n' + [50, 100, 10, 4, 3, 2, 1, 5, 2, 3, 50, 0].map((value, i) => 'Group ' + i + ',' + value + ',Team ' + i).join('\n')));
+	await editor.getByRole('button', { name: 'Source options' }).click();
+	await page.getByRole('menuitem', { name: 'Import CSV or TSV' }).click();
+	await page.getByRole('button', { name: 'Replace data', exact: true }).click();
+	const chart = editor.locator('[data-visual="bar"]');
+	const first = chart.locator('.ash-data-track > div').first();
+	await expect(first).toBeVisible();
+	const width = (await first.boundingBox())!.width;
+	await chart.getByRole('button', { name: 'Next page' }).press('Enter');
+	await expect(chart.locator('.ash-data-bar').first()).toContainText('Group 10');
+	expect((await first.boundingBox())!.width).toBeCloseTo(width, 0);
+	await expect(chart.getByRole('button', { name: 'Previous page' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(chart.locator('.ash-data-bar').first()).toContainText('Group 0');
+	await expect(chart.getByRole('button', { name: 'Next page' })).toBeFocused();
+	await chart.press('Enter');
+	await page.getByRole('menuitem', { name: 'Split series by', exact: true }).press('ArrowRight');
+	await page.getByRole('menuitemcheckbox', { name: 'Team', exact: true }).click();
+	await expect(chart.locator('.ash-data-bar')).toHaveCount(6);
+	await chart.locator('[data-axis="series"]').getByRole('button', { name: /Next page/ }).press('Enter');
+	await expect(chart.locator('.ash-data-bar')).toHaveCount(4);
+	await expect(chart.locator('.ash-data-bar').first()).toContainText('Team 6');
+	await chart.getByRole('button', { name: 'Next page', exact: true }).press('Enter');
+	await expect(chart.locator('.ash-data-bar').first()).toContainText('Team 10');
 });
 
 for (const chinese of [false, true]) {
@@ -1838,7 +2433,12 @@ for (const chinese of [false, true]) {
 		await page.getByRole('menuitem', { name: chinese ? '类型' : 'Type', exact: true }).press('ArrowRight');
 		await page.getByRole('menuitemradio', { name: chinese ? '幻灯片' : 'Slides', exact: true }).click();
 		await expect(cards).toHaveCount(1);
-		await expect(sort).toHaveClass(/filtered/u);
+		await expect(sort).toHaveAccessibleName(chinese ? '排序和筛选，已应用筛选' : 'Sort and filter, filters active');
+		await sort.click();
+		await page.getByRole('menuitem', { name: chinese ? '类型' : 'Type', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitemradio', { name: chinese ? '数据可视化' : 'Data', exact: true }).click();
+		await expect(cards).toHaveCount(1);
+		await expect(cards).toHaveClass(/\bdata\b/u);
 		await expect(page.getByRole('tab', { name: chinese ? '全部' : 'All', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await sort.click();
 		await page.getByRole('menuitem', { name: chinese ? '所有者' : 'Owner', exact: true }).press('ArrowRight');
@@ -1852,7 +2452,7 @@ for (const chinese of [false, true]) {
 		await sort.click();
 		await page.getByRole('menuitem', { name: chinese ? '重置筛选' : 'Reset filters', exact: true }).click();
 		await expect(cards).toHaveCount(7);
-		await expect(sort).not.toHaveClass(/filtered/u);
+		await expect(sort).toHaveAccessibleName(chinese ? '排序和筛选' : 'Sort and filter');
 		await sort.press('ArrowDown');
 		await page.getByRole('menuitem', { name: chinese ? '排序方式' : 'Sort by', exact: true }).press('ArrowRight');
 		await page.getByRole('menuitemradio', { name: chinese ? '名称' : 'Name', exact: true }).click();
@@ -1990,16 +2590,18 @@ test('Artifact details share the conversation and dock their views in the editor
 			await expect(prose).toHaveClass(/ash-docs-headings-serif/u);
 			await pane.getByRole('button', { name: 'Make page wide' }).click();
 			await expect(pane.getByRole('button', { name: 'Make page narrow' })).toBeVisible();
-		} else if (kind === 'sheet' || kind === 'data') {
-			const cell = editor.getByRole('textbox', { name: 'Cell B1', exact: true });
-			await cell.fill(kind);
-			const grid = editor.getByRole('grid');
-			const rows = kind === 'sheet' ? 4 : Number(await grid.getAttribute('aria-rowcount')) - 1;
-			const columns = kind === 'sheet' ? 4 : Number(await grid.getAttribute('aria-colcount')) - 1;
+		} else if (kind === 'data') {
+			await editor.getByRole('button', { name: 'Source data', exact: true }).click();
+			await expect(pane.locator('dt')).toHaveText(['Data sources', 'Last loaded', 'Rows', 'Columns', 'Matching records', 'Dashboard items', 'Field types']);
+			await expect(pane.locator('dd')).toHaveText(['Manual entry', '—', '4', '3', '3', '5', 'Day · Date\nVisits · Number\nSign-ups · Number']);
+		} else if (kind === 'sheet') {
+			await editor.getByRole('textbox', { name: 'Cell B1', exact: true }).fill(kind);
 			await expect(pane.locator('dt')).toHaveText(['Rows', 'Columns', 'Active cell', 'Value']);
-			await expect(pane.locator('dd')).toHaveText([String(rows), String(columns), 'B1', kind]);
-			await editor.getByRole('button', { name: 'Add row', exact: true }).click();
-			await expect(pane.locator('dd').first()).toHaveText(String(rows + 1));
+			await expect(pane.locator('dd')).toHaveText(['4', '4', 'B1', kind]);
+			await editor.getByRole('button', { name: 'More Actions', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'Insert rows', exact: true }).hover();
+			await page.getByRole('menuitem', { name: 'Row below', exact: true }).click();
+			await expect(pane.locator('dd').first()).toHaveText('5');
 		} else if (kind === 'motion') {
 			await expect(pane.getByRole('spinbutton', { name: 'Keyframe X' })).toBeVisible();
 			await toggle.click();

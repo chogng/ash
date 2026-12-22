@@ -1117,6 +1117,14 @@ export class ChatWidgetModel extends Disposable {
 				const preparation = this.prepareLocalChat?.(active.session.sessionId, active.threadId);
 				if (preparation) await this.awaitOperationPreparation(preparation, operation);
 			}
+			// Resolve the installed revision in this session. Custom skills with the same name never substitute for the bundled guide.
+			if ((boundArtifact?.kind ?? pending) === 'data' && thread.origin.type === 'root' && !skills?.length
+				&& (!turn || options?.queue === ChatRequestQueueKind.Queued)) {
+				const catalog = await this.awaitOperationPreparation(this.skills.findAgentSkills(CancellationToken.None, active.session.sessionId).catch(() => []), operation);
+				const guide = catalog.find(skill => skill.id.source === 'builtin:skill-source:ash-release'
+					&& skill.id.name === 'ash-data-dashboard' && skill.enabled && skill.compatible);
+				if (guide) skills = [{ id: guide.id, version: { type: 'pinnedDigest', digest: guide.contentDigest } }];
+			}
 			const artifactContext = boundArtifact ? {
 				name: boundArtifactContextName,
 				content: boundArtifact.resource.scheme === EXTERNAL_DOCUMENT_SCHEME

@@ -71,7 +71,7 @@ export class DocsEditorPane extends EditorPane {
 	constructor(onSave: (() => Promise<void | boolean>) | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IThemeService theme: IThemeService,
-		@IStorageService storage: IStorageService,
+		@IStorageService private readonly draftStorage: IStorageService,
 		@IArtifactAutoSaveService private readonly autoSave: IArtifactAutoSaveService,
 		@IFileTextModelService private readonly models: IFileTextModelService,
 		@IWorkingCopyBackupService private readonly backups: IWorkingCopyBackupService,
@@ -80,7 +80,7 @@ export class DocsEditorPane extends EditorPane {
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 	) {
-		super(DOCS_EDITOR_ID, theme, storage);
+		super(DOCS_EDITOR_ID, theme, draftStorage);
 		this.editor = this._register(instantiation.createInstance(ArkdownEditorPane, { id: DOCS_EDITOR_ID, onSave }));
 		this._register(this.editor.onTitleAreaUpdate(() => this.refreshActions()));
 	}
@@ -109,7 +109,7 @@ export class DocsEditorPane extends EditorPane {
 		ArtifactKindContext.bindTo(context).set('docs');
 		const scopedInstantiation = this._register(this.instantiation.createChild(new ServiceCollection([IContextKeyService, context])));
 		this.toolbar = this._register(scopedInstantiation.createInstance(ArtifactToolbar, document, {
-			menuClassName: 'ash-docs-format-menu ash-docs-insert-menu', menuIconPlacement: 'leading-with-trailing-check',
+			menuClassName: 'ash-docs-format-menu ash-docs-insert-menu',
 			getMenuActionViewItem: getDocsMenuActionViewItem,
 		}));
 		const main = h(document, 'div', { className: 'ash-docs-workspace-main' }, this.body);
@@ -121,7 +121,6 @@ export class DocsEditorPane extends EditorPane {
 		this.docsToolbar = this._register(scopedInstantiation.createInstance(DocsToolbar, this.editor, this.toolbar, () => this.documentInput?.label ?? (this.documentInput ? basename(this.documentInput.resource) : ''), () => this.comments.show()));
 		this.toolbar.setWorkspaceContext(this);
 		this.contextMenu = this._register(scopedInstantiation.createInstance(ArtifactContextMenu, {
-			getActions: () => this.docsToolbar.getContextActions(),
 			getActionsContext: () => this,
 			menuClassName: 'ash-docs-format-menu ash-docs-insert-menu',
 			getMenuActionViewItem: getDocsMenuActionViewItem,
@@ -146,14 +145,20 @@ export class DocsEditorPane extends EditorPane {
 			event.preventDefault();
 			event.stopPropagation();
 			if (this.selectionToolbar.show()) return;
-			this.contextMenu.show({ x: event.clientX, y: event.clientY, targetWindow: document.defaultView! }, () => this.editor.focus());
+			this.contextMenu.show({
+				anchor: { x: event.clientX, y: event.clientY, targetWindow: document.defaultView! },
+				actions: this.docsToolbar.getContextActions(), restoreFocus: () => this.editor.focus(),
+			});
 		}));
 		this._register(addDisposableListener(this.body, 'keydown', event => {
 			if (event.defaultPrevented || !isDocumentTarget(event.target) || !(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
 			event.preventDefault();
 			event.stopPropagation();
 			if (this.selectionToolbar.show(true)) return;
-			this.contextMenu.show(this.editor.getControl()!.domNode, () => this.editor.focus());
+			this.contextMenu.show({
+				anchor: this.editor.getControl()!.domNode, autoSelectFirstItem: true,
+				actions: this.docsToolbar.getContextActions(), restoreFocus: () => this.editor.focus(),
+			});
 		}));
 		super.create(this.root);
 		this.createEditorToolbar(this.titlebar.domNode, parent, this.root);
@@ -176,7 +181,8 @@ export class DocsEditorPane extends EditorPane {
 		signal.throwIfAborted();
 		if (word) {
 			const managed = extUri.isEqualOrParent(input.resource, this.profiles.currentProfile.location);
-			const copy = await DocsWorkingCopy.open(input.resource, this.files, this.root.ownerDocument, signal, managed);
+			const copy = await DocsWorkingCopy.open(input.resource, this.files, this.root.ownerDocument, signal, managed, this.draftStorage,
+				extUri.isEqualOrParent(input.resource, getArtifactDraftHome(this.profiles.currentProfile.location).joinPathSegment('docs')) ? backup?.content : undefined);
 			try {
 				if (backup && matchesWorkingCopyBackup(backup, copy)) copy.restoreBackup(backup.content);
 			} catch (error) { copy.dispose(); throw error; }
@@ -270,7 +276,7 @@ export class DocsEditorPane extends EditorPane {
 	}
 	private updateStatus(): void {
 		const copy = this.workingCopy;
-		this.status.hidden = !(copy instanceof DocsWorkingCopy);
+		this.status.hidden = !(copy instanceof DocsWorkingCopy) || !copy.savedRevision && !copy.isDirty;
 		if (!(copy instanceof DocsWorkingCopy)) return;
 		this.status.classList.toggle('conflict', copy.hasExternalChange);
 		this.status.textContent = copy.hasExternalChange ? localize({ bundle: 'ash.docs', key: 'docxChanged' }, 'The file changed outside Ash. Reload it or save a separate copy.')

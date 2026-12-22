@@ -106,6 +106,7 @@ export class SheetGrid extends Disposable {
 	private readonly occupied = new Map<number, number[]>();
 	private readonly dropdowns = new Map<number, Map<number, SheetDropdown>>();
 	private readonly pills = new WeakMap<HTMLElement, { list: SheetDropdown; value: string; }>();
+	private selectedLine?: keyof CellAddress;
 	private previousMerges: readonly SheetRange[] | undefined;
 	private previousColumns = 0;
 	private previousRows = 0;
@@ -227,7 +228,7 @@ export class SheetGrid extends Disposable {
 		const { sheet, rows, columnCount } = this.source;
 		this.element.setAttribute('aria-readonly', String(!!sheet.protected));
 		this.element.classList.toggle('hide-gridlines', sheet.gridlines === false);
-		if (reset || sheet.merges !== this.previousMerges || rows.length < this.previousRows || columnCount < this.previousColumns) {
+		if (reset || sheet.merges !== this.previousMerges || rows.length !== this.previousRows || columnCount !== this.previousColumns) {
 			this.layout.reset();
 		}
 		this.previousRows = rows.length;
@@ -243,7 +244,8 @@ export class SheetGrid extends Disposable {
 		this.rules = sheet.conditionalFormats?.length ? new SheetRules(sheet.conditionalFormats, this.calculation, rows.length, columnCount) : undefined;
 	}
 
-	update(active: CellAddress, range: SheetRange, editing: boolean, reveal?: CellAddress): void {
+	update(active: CellAddress, range: SheetRange, editing: boolean, reveal?: CellAddress, selectedLine?: keyof CellAddress): void {
+		this.selectedLine = selectedLine;
 		this.active = active;
 		this.range = range;
 		this.editing = editing;
@@ -286,7 +288,10 @@ export class SheetGrid extends Disposable {
 
 	private addColumn(index: number): void {
 		const store = new DisposableStore();
-		const label = h(this.document, 'div', { className: 'ash-sheet-column', attributes: { role: 'columnheader', 'aria-colindex': index + 2 } }, getColumnName(index));
+		const label = h(this.document, 'div', {
+			className: 'ash-sheet-column', dataset: { sheetColumn: String(index) },
+			attributes: { role: 'columnheader', tabindex: -1, 'aria-haspopup': 'menu', 'aria-colindex': index + 2 },
+		}, getColumnName(index));
 		this.header.append(label);
 		const sash = store.add(new Sash(this.header, {
 			getVerticalSashLeft: () => gutter + this.offset(index + 1),
@@ -309,7 +314,10 @@ export class SheetGrid extends Disposable {
 	}
 
 	private makeRow(index: number): GridRow {
-		const label = h(this.document, 'div', { className: 'ash-sheet-number', attributes: { role: 'rowheader', 'aria-colindex': 1 } }, String(index + 1));
+		const label = h(this.document, 'div', {
+			className: 'ash-sheet-number', dataset: { sheetRow: String(index) },
+			attributes: { role: 'rowheader', tabindex: -1, 'aria-haspopup': 'menu', 'aria-colindex': 1 },
+		}, String(index + 1));
 		const element = h(this.document, 'div', {
 			className: 'ash-sheet-row',
 			attributes: { role: 'row', 'aria-rowindex': index + 2 },
@@ -358,7 +366,8 @@ export class SheetGrid extends Disposable {
 			const { label, sash } = this.columns.get(index)!;
 			label.style.left = (gutter + this.offset(index)) + 'px';
 			label.style.width = this.width(index) + 'px';
-			label.classList.toggle('selected', index >= left && index <= right);
+			label.classList.toggle('selected', this.selectedLine !== 'row' && index >= left && index <= right);
+			label.setAttribute('aria-selected', String(this.selectedLine === 'column' && index === this.active.column));
 			sash.state = readOnly ? SashState.Disabled : SashState.Enabled;
 			sash.layout();
 		}
@@ -397,7 +406,8 @@ export class SheetGrid extends Disposable {
 			const row = this.rows.get(r) ?? this.makeRow(r);
 			const selectedRow = r >= top && r <= bottom;
 			const lists = this.dropdowns.get(r);
-			row.label.classList.toggle('selected', selectedRow);
+			row.label.classList.toggle('selected', this.selectedLine !== 'column' && selectedRow);
+			row.label.setAttribute('aria-selected', String(this.selectedLine === 'row' && r === this.active.row));
 			for (const [index, input] of row.inputs) {
 				if (!cells.has(index) && (input !== this.document.activeElement || merges.at(r, index))) {
 					input.parentElement!.remove();
@@ -451,11 +461,11 @@ export class SheetGrid extends Disposable {
 				}
 				const styles = this.source.sheet.borderStyles;
 				renderBorders(cell, borders, styles?.[key], styles?.[farKey]);
-				const selected = selectedRow && c >= left && c <= right;
+				const selected = (selectedRow || this.selectedLine === 'column') && (this.selectedLine === 'row' || c >= left && c <= right);
 				cell.setAttribute('aria-selected', String(selected));
 				cell.classList.toggle('in-range', selected && !active);
 				cell.classList.toggle('active', active);
-				if (!readOnly && active && !editing && top === bottom && left === right) {
+				if (!readOnly && active && !editing && !this.selectedLine && top === bottom && left === right) {
 					if (this.handle.parentElement !== cell) cell.append(this.handle);
 				} else if (this.handle.parentElement === cell) this.handle.remove();
 				cell.classList.toggle('editing', editing);

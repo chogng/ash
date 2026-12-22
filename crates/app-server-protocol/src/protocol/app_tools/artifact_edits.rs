@@ -14,8 +14,8 @@ pub enum ArtifactDocumentEdit {
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
-pub enum ArtifactTableEdit {
-    /// Set a rectangular block of string values at a one-based row and column. Grows the table as needed.
+pub enum ArtifactSheetEdit {
+    /// Set a rectangular block of string values at a one-based row and column. Grows the sheet as needed.
     Cells {
         row: u32,
         column: u32,
@@ -108,4 +108,137 @@ pub struct ArtifactCanvasKeyframe {
     pub y: f64,
     pub rotation: f64,
     pub opacity: f64,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactVisualType {
+    Metric,
+    Bar,
+    Line,
+    Table,
+    Text,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactAggregation {
+    Sum,
+    Average,
+    Min,
+    Max,
+    Count,
+    Distinct,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactTimeGrain {
+    Day,
+    Week,
+    Month,
+    Quarter,
+    Year,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactComparison {
+    Share,
+    Previous,
+    YearAgo,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactSort {
+    Ascending,
+    Descending,
+    Label,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactArithmetic {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ArtifactDataFilter {
+    /// Match any of these literal values. Separate filters are combined with AND.
+    In { column: u32, values: Vec<String> },
+    /// Inclusive ISO calendar dates.
+    DateRange {
+        column: u32,
+        from: String,
+        to: String,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactCalculation {
+    pub operator: ArtifactArithmetic,
+    pub operand: u32,
+}
+
+/// One-based columns. A null group produces one scalar. Series splits groups by a second dimension.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactDataQuery {
+    pub id: String,
+    pub source_id: String,
+    pub field: u32,
+    pub aggregate: ArtifactAggregation,
+    pub group: Option<u32>,
+    pub series: Option<u32>,
+    pub grain: Option<ArtifactTimeGrain>,
+    pub filters: Vec<ArtifactDataFilter>,
+    pub calculation: Option<ArtifactCalculation>,
+    pub comparison: Option<ArtifactComparison>,
+    pub sort: Option<ArtifactSort>,
+    pub limit: Option<u32>,
+}
+
+/// Chart and table widgets reference a grouped query, metrics a scalar. Text has no query.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactDataWidget {
+    pub id: String,
+    pub r#type: ArtifactVisualType,
+    pub query_id: Option<String>,
+    pub title: Option<String>,
+}
+
+/// Ordered changes to the bound Data artifact. Only the host can attach a file.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ArtifactDataEdit {
+    /// Complete ordered widget list and all queries. Preserve unrelated items.
+    SetDashboard {
+        queries: Vec<ArtifactDataQuery>,
+        widgets: Vec<ArtifactDataWidget>,
+    },
+    /// Replace dashboard controls for the active source. An empty list clears them.
+    SetFilters {
+        filters: Vec<ArtifactDataFilter>,
+    },
+    SetHeader {
+        header: bool,
+    },
+    SelectSource {
+        id: String,
+    },
+    /// Add a named snapshot and activate it.
+    AddSource {
+        id: String,
+        name: String,
+        rows: Vec<Vec<String>>,
+    },
+    /// Re-read the active linked file after user confirmation. Submit alone.
+    Refresh {},
 }

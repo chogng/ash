@@ -1,3 +1,5 @@
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../common/untitledArtifact.js';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';
@@ -50,6 +52,7 @@ export class CanvasEditorService extends Disposable implements ICanvasEditorServ
 		@ILifecycleService private readonly lifecycle: ILifecycleService,
 		@IFileService private readonly files: IFileService,
 		@ILogService private readonly log: ILogService,
+		@IStorageService private readonly storage: IStorageService,
 		@IUserDataProfileService profiles: IUserDataProfileService,
 	) {
 		super();
@@ -106,14 +109,22 @@ export class CanvasEditorService extends Disposable implements ICanvasEditorServ
 		const resource = this.draftHome.joinPathSegment(kind).joinPathSegment(`${id}.ash-design`);
 		const document = this.instantiation.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes, title });
 		this.addArtifactDocument(id, document);
+		if (!shapes.length) registerUntitledArtifact(this.storage, document.resource, () => {
+			if (document.isDirty || document.isBusy || document.needsSaveRetry || document.savedRevision) return false;
+			this.forget(id);
+			return true;
+		});
 		return document;
 	}
 
 	private addArtifactDocument(id: string, document: CanvasWorkingCopy): void {
 		const lifetime = this.artifactLifetimes.set(id, new DisposableStore());
 		let title = document.name;
+		let saved = !!document.savedRevision;
 		const updateTitle = () => {
-			if (document.name === title) { return; }
+			if (document.name === title && saved === !!document.savedRevision) { return; }
+			saved = !!document.savedRevision;
+			if (saved) resolveUntitledArtifact(this.storage, document.resource, true);
 			title = document.name;
 			this.artifacts.set(new Map(this.artifacts.get()), undefined);
 		};
@@ -125,14 +136,19 @@ export class CanvasEditorService extends Disposable implements ICanvasEditorServ
 		this.artifacts.set(new Map(this.artifacts.get()).set(id, document));
 	}
 
+	private forget(id: string): void {
+		const remaining = new Map(this.artifacts.get());
+		remaining.delete(id);
+		this.artifacts.set(remaining, undefined);
+		this.artifactLifetimes.deleteAndDispose(id);
+	}
+
 	public async deleteArtifactDocument(document: CanvasWorkingCopy): Promise<void> {
 		const id = document.model.value.documentId;
 		if (this.artifacts.get().get(id) !== document) return;
 		await document.deleteManagedArtifact(() => {
-			const remaining = new Map(this.artifacts.get());
-			remaining.delete(id);
-			this.artifacts.set(remaining, undefined);
-			this.artifactLifetimes.deleteAndDispose(id);
+			this.forget(id);
+			resolveUntitledArtifact(this.storage, document.resource, false);
 		});
 	}
 	public getDocument(mode: ArtifactWorkspaceId): CanvasWorkingCopy {

@@ -1,12 +1,12 @@
+import { toCsv } from '../../../common/delimitedText.js';
 import { findFirst, findLast } from '../../../../base/common/arraysFind.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import type { ConditionalFormat } from './conditionalFormats.js';
 import type { SheetChart } from './sheetCharts.js';
 import type { NumberSettings } from './numberFormats.js';
 import { SheetMerges, type MergeMode, type SheetRange } from './sheetRanges.js';
-import { asWorkbook, columnWidth, createWorksheet, deleteLines, isColor, maxSheetCells, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
-
-export type WorkbookKind = 'sheet' | 'data';
+import { asWorkbook, canInsertLine, columnWidth, createWorksheet, deleteLines, insertLine, isColor, maxSheetCells, type CellAddress, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
+import { setTableCells } from './sheetCells.js';
 
 const defaults = Intl.DateTimeFormat().resolvedOptions();
 
@@ -18,7 +18,7 @@ export class WorkbookModel {
 
 	constructor(
 		public readonly id: string,
-		public readonly kind: WorkbookKind,
+		public readonly kind: 'sheet',
 		content: WorkbookContent,
 		public revision: string | undefined,
 		private readonly onChange: (draft: WorkbookModel) => void,
@@ -52,12 +52,25 @@ export class WorkbookModel {
 	}
 
 	/** Keep the original file and history format for plain single worksheets. */
-	public get content(): WorkbookContent {
+	public exportText(): string { return toCsv(this.rows); }
+	public serializeContent() {
+		const content = this.content;
+		return Array.isArray(content) ? { rows: content } : { workbook: content };
+	}
+	public get isBlank(): boolean {
+		return this.isPlainSheet && this.rows.length === 1 && this.columnCount === 1 && this.rows[0][0] === '';
+	}
+
+	private get isPlainSheet(): boolean {
 		return this.sheets.length === 1 && this.sheet.name === 'Sheet1' && !this.sheet.tabColor && !this.sheet.protected
-			&& !this.sheet.merges?.length && this.sheet.gridlines !== false && !this.sheet.conditionalFormats?.length && !this.sheet.charts?.length
+			&& !this.sheet.merges?.length && !this.sheet.conditionalFormats?.length && !this.sheet.charts?.length
 			&& !this.sheet.dropdowns?.length && !this.book.locale && !this.book.timeZone && !Object.keys(this.sheet.numberFormats ?? {}).length
 			&& !Object.keys(this.sheet.formats).length && !Object.keys(this.sheet.colors ?? {}).length
-			&& !Object.keys(this.sheet.widths).length ? this.cells : this.book;
+			&& !Object.keys(this.sheet.widths).length;
+	}
+
+	public get content(): WorkbookContent {
+		return this.isPlainSheet && this.sheet.gridlines !== false ? this.cells : this.book;
 	}
 
 	public restore(content: WorkbookContent): void {
@@ -90,10 +103,10 @@ export class WorkbookModel {
 	}
 
 	public merge(range: SheetRange, mode: MergeMode): void {
-		if (this.kind !== 'sheet' || this.sheet.protected || Math.max(this.cells.length, range.bottom + 1) * Math.max(this.columnCount, range.right + 1) > maxSheetCells) return;
+		if (this.sheet.protected || Math.max(this.cells.length, range.bottom + 1) * Math.max(this.columnCount, range.right + 1) > maxSheetCells) return;
 		const merges = this.merges.withMerge(range, mode);
 		if (mode !== 'unmerge' && this.cells[range.bottom]?.[range.right] === undefined) {
-			setWorksheetCells(this.cells, range.bottom, range.right, [['']]);
+			setTableCells(this.cells, range.bottom, range.right, [['']]);
 		}
 		if (merges.length) this.sheet.merges = merges;
 		else delete this.sheet.merges;
@@ -243,45 +256,34 @@ export class WorkbookModel {
 	/** Applies a rectangular clipboard block as one model change and save request. */
 	public setCells(row: number, column: number, values: readonly (readonly string[])[]): void {
 		if (this.sheet.protected) return;
-		setWorksheetCells(this.cells, row, column, values);
+		setTableCells(this.cells, row, column, values);
+		this.changed();
+	}
+
+	public canInsertLine(axis: keyof CellAddress, index: number, active?: CellAddress): boolean {
+		return canInsertLine(this.sheet, axis, index, active);
+	}
+
+	public insertLine(axis: keyof CellAddress, index: number): void {
+		if (!this.canInsertLine(axis, index)) return;
+		insertLine(this.sheet, axis, index, true);
 		this.changed();
 	}
 
 	public deleteRow(row: number): void {
 		if (this.sheet.protected || this.cells.length === 1) return;
-		deleteLines(this.sheet, 'row', row, 1, this.kind === 'sheet');
+		deleteLines(this.sheet, 'row', row, 1, true);
 		this.changed();
 	}
 
 	public deleteColumn(column: number): void {
 		if (this.sheet.protected || this.columnCount === 1) return;
-		deleteLines(this.sheet, 'column', column, 1, this.kind === 'sheet');
+		deleteLines(this.sheet, 'column', column, 1, true);
 		this.changed();
 	}
 
 	private changed(): void {
 		this.versionValue.set(this.versionValue.get() + 1, undefined);
 		this.onChange(this);
-	}
-
-	public addRow(): void {
-		if (this.sheet.protected) return;
-		this.cells.push(Array<string>(this.columnCount).fill(''));
-		this.changed();
-	}
-
-	public addColumn(): void {
-		if (this.sheet.protected) return;
-		for (const row of this.cells) { row.push(''); }
-		this.changed();
-	}
-}
-
-export function setWorksheetCells(cells: string[][], row: number, column: number, values: readonly (readonly string[])[]): void {
-	const width = Math.max(cells[0].length, column + values.reduce((width, line) => Math.max(width, line.length), 0));
-	while (cells.length < row + values.length) cells.push(Array<string>(cells[0].length).fill(''));
-	for (const line of cells) while (line.length < width) line.push('');
-	for (const [offset, line] of values.entries()) {
-		for (const [cell, value] of line.entries()) cells[row + offset][column + cell] = value;
 	}
 }

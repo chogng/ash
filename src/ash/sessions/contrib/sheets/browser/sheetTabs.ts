@@ -1,16 +1,17 @@
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
-import { ButtonWithDropdown } from '../../../../base/browser/ui/button/button.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
+import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
+import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { startRowRename } from '../../../browser/parts/titlebar/inlineRenameInput.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import type { Worksheet } from '../common/worksheet.js';
 import { pickSheetColor, sheetColorActions } from './sheetColorMenu.js';
@@ -24,6 +25,7 @@ interface SheetTabHost {
 
 export class SheetTabs extends Disposable {
 	private readonly tabs: TabList<number>;
+	private readonly renameSession = this._register(new MutableDisposable<DisposableStore>());
 	private state = '';
 
 	constructor(
@@ -37,23 +39,29 @@ export class SheetTabs extends Disposable {
 	) {
 		super();
 		const label = localize({ bundle: 'ash.artifacts', key: 'addSheet' }, 'Add sheet');
-		const add = this._register(new ButtonWithDropdown(footer, {
-			...defaultButtonStyles, label, title: label, icon: Lxicon.add, iconOnly: true, size: 'small',
-			contextMenuProvider: menus, actions: { getActions: () => this.addActions() },
-			onClick: () => {
+		const add: IAction = {
+			id: 'sheet.add', label, tooltip: label, enabled: true,
+			run: () => {
 				host.change(() => source.addSheet());
 				host.focusGrid();
 			},
-		}));
+		};
 		const options = localize({ bundle: 'ash.artifacts', key: 'addSheetOptions' }, 'Add sheet options');
-		add.dropdownButton.setTitle(options);
-		add.dropdownButton.element.setAttribute('aria-label', options);
+		const dropdown: IAction = { id: 'sheet.addOptions', label: options, tooltip: options, enabled: true, run() { } };
+		const toolbar = this._register(new WorkbenchToolBar(footer, menus, {
+			ariaLabel: label,
+			actionViewItemProvider: (action, viewOptions) => new DropdownWithPrimaryActionViewItem(
+				action, dropdown, () => [add, new Separator(), ...this.addActions()], menus,
+				{ ...viewOptions, iconOnly: true, separateButtons: true, openMenuOnVerticalArrows: true },
+			),
+		}));
+		toolbar.setActions([{ ...add, icon: Lxicon.add }]);
 		this.tabs = this._register(new TabList<number>(footer, {
-			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'worksheets' }, 'Worksheets'), presentation: 'flush',
+			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'worksheets' }, 'Worksheets'), revealOnResize: true,
 			onActivate: index => host.activate(index),
 		}));
 		const menu = (event: MouseEvent | KeyboardEvent) => {
-			const tab = (event.target as HTMLElement).closest<HTMLElement>('.ash-tab');
+			const tab = (event.target as HTMLElement).closest<HTMLElement>('.ash-tab:not(.renaming)');
 			if (!tab) return;
 			stopEvent(event);
 			this.showMenu(tab, event.type !== 'contextmenu');
@@ -63,7 +71,8 @@ export class SheetTabs extends Disposable {
 			if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) menu(event);
 		}));
 		this._register(addDisposableListener(this.tabs.element, 'dblclick', event => {
-			if ((event.target as HTMLElement).closest('[role="tab"][aria-selected="true"]')) void this.rename(source.sheet);
+			const tab = (event.target as HTMLElement).closest('[role="tab"]')?.closest<HTMLElement>('.ash-tab.checked');
+			if (tab) this.rename(tab, source.sheet);
 		}));
 	}
 
@@ -74,7 +83,7 @@ export class SheetTabs extends Disposable {
 		this.state = state;
 		const label = localize({ bundle: 'ash.artifacts', key: 'sheetTabMenu' }, 'Sheet actions for {0}', sheets[activeSheet].name);
 		const menu: IAction = {
-			id: 'sheet.tabMenu', label, tooltip: label, icon: Lxicon.chevronDownCompact, enabled: true,
+			id: 'sheet.tabMenu', label, tooltip: label, icon: Lxicon.chevronDown, enabled: true,
 			run: () => {
 				const tab = this.tabs.element.querySelector<HTMLElement>('.ash-tab.checked');
 				if (tab) this.showMenu(tab, true);
@@ -136,7 +145,7 @@ export class SheetTabs extends Disposable {
 				{ id: 'sheet.protect', label: protection, icon: Lxicon.lock, tooltip: '', enabled: true, run: () => change(() => this.source.toggleProtection(sheet)) },
 				{ id: 'sheet.hide', label: localize({ bundle: 'ash.artifacts', key: 'hideSheet' }, 'Hide Sheet'), icon: Lxicon.eye, tooltip: '', enabled: canHide, run: () => change(() => this.source.hideSheet(sheet)) },
 			], [
-				{ id: 'sheet.rename', label: localize({ bundle: 'ash.artifacts', key: 'renameSheetAction' }, 'Rename Sheet…'), icon: Lxicon.edit, tooltip: '', enabled: !sheet.protected, run: () => this.rename(sheet) },
+				{ id: 'sheet.rename', label: localize({ bundle: 'ash.artifacts', key: 'renameSheetAction' }, 'Rename Sheet…'), icon: Lxicon.edit, tooltip: '', enabled: !sheet.protected, run: () => this.rename(tab, sheet) },
 				new SubmenuAction('sheet.tabColor', localize({ bundle: 'ash.artifacts', key: 'sheetTabColor' }, 'Tab Color'),
 					sheetColorActions('tab', () => sheet.tabColor?.toLowerCase(), apply, customize), Lxicon.symbolColor),
 				{ id: 'sheet.delete', label: localize({ bundle: 'ash.artifacts', key: 'deleteSheetAction' }, 'Delete Sheet…'), icon: Lxicon.trash, tooltip: '', destructive: true, enabled: canHide && !sheet.protected, run: () => this.deleteSheet(sheet) },
@@ -144,19 +153,23 @@ export class SheetTabs extends Disposable {
 		});
 	}
 
-	private async rename(sheet: Worksheet): Promise<void> {
-		if (sheet.protected) return;
-		const result = await this.dialogs.input({
-			message: localize({ bundle: 'ash.artifacts', key: 'renameSheet' }, 'Rename sheet'), inputs: [{ value: sheet.name }],
+	private rename(tab: HTMLElement, sheet: Worksheet): void {
+		if (this.isDisposed || this.renameSession.value || !tab.isConnected || sheet.protected || this.source.sheets[Number(tab.dataset.actionId)] !== sheet) return;
+		const session = this.renameSession.value = new DisposableStore();
+		tab.classList.add('renaming');
+		session.add(toDisposable(() => tab.classList.remove('renaming')));
+		startRowRename(tab, session, this.notifications, {
+			name: sheet.name,
+			label: localize({ bundle: 'ash.artifacts', key: 'renameSheet' }, 'Rename sheet'),
+			validate: name => this.source.canRenameSheet(name, sheet) ? undefined
+				: localize({ bundle: 'ash.artifacts', key: 'invalidSheetName' }, 'Enter a unique sheet name of up to 100 characters.'),
+			rename: async name => this.host.change(() => this.source.renameSheet(name, sheet)),
+			finish: restoreFocus => {
+				if (this.renameSession.value !== session) return;
+				this.renameSession.clear();
+				if (restoreFocus) tab.querySelector<HTMLElement>('[role="tab"]')?.focus();
+			},
 		});
-		if (!result.confirmed || this.isDisposed || !this.source.sheets.includes(sheet) || sheet.protected) return;
-		const name = result.values?.[0]?.trim() ?? '';
-		if (name === sheet.name) return;
-		if (!this.source.canRenameSheet(name, sheet)) {
-			this.notifications.warn(localize({ bundle: 'ash.artifacts', key: 'invalidSheetName' }, 'Enter a unique sheet name of up to 100 characters.'));
-			return;
-		}
-		this.host.change(() => this.source.renameSheet(name, sheet));
 	}
 
 	private async deleteSheet(sheet: Worksheet): Promise<void> {

@@ -1,8 +1,9 @@
+import { rememberArtifact } from '../../../common/untitledArtifact.js';
 import { Event } from '../../../../base/common/event.js';
 import { derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { artifactDetailEntry, artifactPropertiesContainerId, registerArtifactEditorRestorer, type ArtifactWorkspaceId } from '../../artifact/common/artifactWorkspace.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
@@ -50,6 +51,6 @@ function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy): I
 			getIcon: () => document.artifactKind ? creationIcons[document.artifactKind] : getArtifactWorkspace(document.mode)?.icon,
 			onDidChangeLabel: Event.map(title.onDidChange, () => undefined),
 		},
-		onDidActivateEditor: () => storage.store(id ? activeCanvasKey : activeModeKey, id ?? document.mode, StorageScope.WORKSPACE, StorageTarget.MACHINE),
+		onDidActivateEditor: () => rememberArtifact(storage, id ? activeCanvasKey : activeModeKey, document.resource, id ?? document.mode),
 	};
 }

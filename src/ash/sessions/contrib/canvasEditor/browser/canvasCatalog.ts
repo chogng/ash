@@ -75,7 +75,7 @@ registerArtifactCatalogSource(accessor => {
 		activeWorkspaceKey: canvases.activeEditor.map(editor => editor?.workingCopy.workspaceKey),
 		cards: canvases.artifactDocuments.map(artifacts => [...artifacts].flatMap(([id, document]) => {
 			const kind = document.artifactKind;
-			return kind === undefined ? [] : [{
+			return kind === undefined || !document.savedRevision ? [] : [{
 				title: document.name, kind, detail: getArtifactTitle(kind), owner: 'you' as const, resource: document.savedResource, createdAt: document.model.value.createdAt,
 				workspaceKey: document.workspaceKey,
 				editorResource: document.resource,

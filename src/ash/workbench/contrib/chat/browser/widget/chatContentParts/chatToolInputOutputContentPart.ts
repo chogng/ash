@@ -20,7 +20,7 @@ function requestFields(document: Document, text: string, invocation: IChatToolIn
 		if (!value || typeof value !== 'object') return undefined;
 		const entries = Object.entries(value);
 		if (isArtifactTool(invocation)) {
-			const action = invocation.call.name === 'create_artifact' ? 'create' : invocation.call.name === 'read_bound_artifact' ? 'read' : 'edit';
+			const action = invocation.call.name === 'create_artifact' ? 'create' : invocation.call.name === 'read_bound_artifact' || invocation.call.name === 'read_bound_data' ? 'read' : 'edit';
 			entries.unshift([localize('chat.tool.action', 'Action'), action]);
 		}
 		if (!entries.length || entries.length > 32) return undefined;

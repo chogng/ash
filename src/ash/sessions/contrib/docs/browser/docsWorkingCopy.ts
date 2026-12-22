@@ -1,11 +1,13 @@
+import { isUntitledArtifact, registerUntitledArtifact, resolveUntitledArtifact } from '../../../common/untitledArtifact.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { extUri } from '../../../../base/common/resources.js';
+import type { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { dirname, extUri } from '../../../../base/common/resources.js';
 import { isRecord } from '../../../../base/common/types.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import type { IFileService } from '../../../../platform/files/common/files.js';
+import { FileNotFoundError, type IFileService } from '../../../../platform/files/common/files.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import type { ArtifactDocumentEdit } from '../../../services/appTools/common/artifactTools.js';
 import { DOCX_CONTENT_TYPE, DOCX_MAX_BYTES as limit, DOCS_EDITOR_ID, isDocsResource, isLocalDocx } from '../common/docs.js';
@@ -86,8 +88,24 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		}));
 	}
 
-	static async open(resource: URI, files: IFileService, owner: Document, signal: AbortSignal, managed = !isLocalDocx(resource)): Promise<DocsWorkingCopy> {
+	static async open(resource: URI, files: IFileService, owner: Document, signal: AbortSignal, managed = !isLocalDocx(resource), storage?: IStorageService, recovery?: string): Promise<DocsWorkingCopy> {
 		if (!isDocsResource(resource)) throw new TypeError(localize('document.output.unsupportedInput', 'The selected file format is not supported by this document provider.'));
+		if (managed && storage && recovery && !isUntitledArtifact(storage, resource)) {
+			const backup: unknown = JSON.parse(recovery);
+			if (isRecord(backup) && backup.revision === '' && typeof backup.source === 'string' && backup.source.length <= limit) {
+				try { await files.stat(resource); }
+				catch (error) {
+					if (!(error instanceof FileNotFoundError)) throw error;
+					registerUntitledArtifact(storage, resource, () => true);
+				}
+			}
+		}
+		if (managed && storage && isUntitledArtifact(storage, resource)) {
+			signal.throwIfAborted();
+			const copy = new DocsWorkingCopy(resource, files, owner, '', { source: '', protectedDocument: false }, true, false);
+			copy.draftStorage = storage;
+			return copy;
+		}
 		const [stat, data] = await Promise.all([files.stat(resource), files.readFileBytes(resource, { size: limit })]);
 		signal.throwIfAborted();
 		const input = await decode(data.bytes, managed, owner, signal);
@@ -109,7 +127,8 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		await this.save(this.lifetime.signal);
 	}
 
-	get isDirty(): boolean { return this.model.getAlternativeVersionId() !== this.baseline; }
+	private draftStorage?: IStorageService;
+	get isDirty(): boolean { return this.model.getAlternativeVersionId() !== this.baseline && (!!this.revision || !!this.model.getValue().trim()); }
 	get hasExternalChange(): boolean { return this.changed; }
 	get isReadonly(): boolean { return this.fileReadonly || this.input.protectedDocument; }
 	// A clean managed draft can be reopened by its creating turn without changing the saved revision.
@@ -140,6 +159,7 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 
 	/** A slow read must never replace input typed while the changed package was being parsed. */
 	private async checkDisk(): Promise<void> {
+		if (!this.revision) return;
 		const id = ++this.checkId;
 		try {
 			await this.pendingSave?.catch(() => undefined);
@@ -228,17 +248,22 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		if (this.isDisposed || this.changed || this.isReadonly) throw fileChanged();
 		const version = this.model.getAlternativeVersionId();
 		const revision = this.revision;
-		const write = this.serialize(signal, true).then(bytes => {
+		const write = this.serialize(signal, true).then(async bytes => {
+			if (!revision) await this.files.createDirectory(dirname(this.resource));
 			signal.throwIfAborted();
 			if (this.isDisposed || this.changed || revision !== this.revision) throw fileChanged();
 			if (bytes.length > limit) throw new RangeError(localize('document.output.tooLarge', 'Document output exceeds 64 MiB.'));
-			return this.files.writeFileBytes(this.resource, bytes, {
+			return this.files.writeFileBytes(this.resource, bytes, !revision ? { create: true, overwrite: false } : {
 				create: false, overwrite: true, expectedRevision: revision,
 			}, signal);
 		}).then(result => {
 			if (this.isDisposed) return;
 			this.checkId++;
 			this.revision = result.revision;
+			if (this.draftStorage) {
+				resolveUntitledArtifact(this.draftStorage, this.resource, true);
+				this.draftStorage = undefined;
+			}
 			this.baseline = version;
 			this.setExternal(false);
 			this.updateDirty();
@@ -258,6 +283,7 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 
 	async revert(signal: AbortSignal): Promise<void> {
 		await this.pendingSave;
+		if (!this.revision) return this.reset({ source: '', protectedDocument: false }, '');
 		const version = this.editVersion;
 		const data = await this.files.readFileBytes(this.resource, { size: limit });
 		const model = await decode(data.bytes, this.managed, this.owner, signal);

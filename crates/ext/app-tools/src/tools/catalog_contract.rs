@@ -118,6 +118,8 @@ declare_tools! {
     CreateArtifact => ("create_artifact", Artifacts, "artifact_create"),
     ReadBoundArtifact => ("read_bound_artifact", Artifacts, "empty"),
     EditBoundDocument => ("edit_bound_document", Artifacts, "document_edit"),
-    EditBoundTable => ("edit_bound_table", Artifacts, "table_edit"),
+    ReadBoundData => ("read_bound_data", Artifacts, "data_read"),
+    EditBoundData => ("edit_bound_data", Artifacts, "data_edit"),
+    EditBoundSheet => ("edit_bound_sheet", Artifacts, "sheet_edit"),
     EditBoundCanvas => ("edit_bound_canvas", Artifacts, "canvas_edit"),
 }

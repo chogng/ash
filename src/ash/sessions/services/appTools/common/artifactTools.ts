@@ -1,12 +1,14 @@
-import type { ArtifactInitialContent } from '../../../../../../.build/protocol/typescript/index.js';
+import type { ArtifactDataEdit, ArtifactInitialContent } from '../../../../../../.build/protocol/typescript/index.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+
+export type { ArtifactDataEdit, ArtifactDataQuery, ArtifactDataWidget, ArtifactDataFilter, ArtifactInitialContent } from '../../../../../../.build/protocol/typescript/index.js';
 
 export type ArtifactDocumentEdit =
 	| { readonly type: 'append'; readonly text: string; }
 	| { readonly type: 'replace'; readonly old: string; readonly text: string; };
 
-export type ArtifactTableEdit =
+export type ArtifactSheetEdit =
 	| { readonly type: 'cells'; readonly row: number; readonly column: number; readonly rows: readonly (readonly string[])[]; }
 	| { readonly type: 'deleteRows'; readonly row: number; readonly count: number; }
 	| { readonly type: 'deleteColumns'; readonly column: number; readonly count: number; };
@@ -45,8 +47,10 @@ export type CreateArtifactOperation = { readonly type: 'createArtifact'; readonl
 export type ArtifactToolOperation =
 	| CreateArtifactOperation
 	| { readonly type: 'readBoundArtifact'; }
+	| { readonly type: 'readBoundData'; readonly offset: number; }
+	| { readonly type: 'editBoundData'; readonly revision: string; readonly edits: readonly ArtifactDataEdit[]; }
 	| { readonly type: 'editBoundDocument'; readonly revision: string; readonly edits: readonly ArtifactDocumentEdit[]; }
-	| { readonly type: 'editBoundTable'; readonly revision: string; readonly edits: readonly ArtifactTableEdit[]; }
+	| { readonly type: 'editBoundSheet'; readonly revision: string; readonly edits: readonly ArtifactSheetEdit[]; }
 	| { readonly type: 'editBoundCanvas'; readonly revision: string; readonly edits: readonly ArtifactCanvasEdit[]; };
 
 export interface IArtifactTools {
@@ -58,8 +62,8 @@ export const IArtifactTools = createServiceIdentifier<IArtifactTools>('artifactT
 const readArtifact = 'read_bound_artifact';
 const editArtifact = {
 	docs: 'edit_bound_document',
-	sheet: 'edit_bound_table',
-	data: 'edit_bound_table',
+	sheet: 'edit_bound_sheet',
+	data: 'edit_bound_data',
 	slides: 'edit_bound_canvas',
 	design: 'edit_bound_canvas',
 	whiteboard: 'edit_bound_canvas',
@@ -67,7 +71,8 @@ const editArtifact = {
 } satisfies Record<ChatCreationKind, string>;
 
 const createArtifact = 'create_artifact';
-const artifactTools = [createArtifact, readArtifact, ...new Set(Object.values(editArtifact))];
+const readData = 'read_bound_data';
+const artifactTools = [createArtifact, readArtifact, readData, ...new Set(Object.values(editArtifact))];
 
 // Native workspace tools retain the host's directory checks, command policy, sandbox and approvals.
 const sourceTools = ['read_file', 'pdf_read', 'glob', 'grep', 'shell-command'];
@@ -76,7 +81,7 @@ const sourceTools = ['read_file', 'pdf_read', 'glob', 'grep', 'shell-command'];
 export function artifactToolScope(kind: ChatCreationKind | undefined, pending: ChatCreationKind | undefined, includeSources: boolean): { readonly allowed?: readonly string[]; readonly disabled?: readonly string[]; } {
 	const target = kind ?? pending;
 	if (!target) return { disabled: artifactTools };
-	const allowed = [readArtifact, editArtifact[target]];
+	const allowed = [target === 'data' ? readData : readArtifact, editArtifact[target]];
 	if (!kind) allowed.unshift(createArtifact);
 	if (includeSources) allowed.push(...sourceTools);
 	return { allowed, disabled: ['tool_search'] };

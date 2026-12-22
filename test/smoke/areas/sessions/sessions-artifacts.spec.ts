@@ -162,7 +162,7 @@ test.describe('Artifacts conversation ownership', () => {
 		if (!address || typeof address === 'string') throw new Error('Missing model fixture port');
 		const root = await realpath(testWorkspace.directory);
 		const profile = await application.evaluate(() => process.env.ASH_HOME!);
-		const drafts = artifactFilesRoot(URI.file(profile)).joinPathSegment('tables').fsPath;
+		const drafts = artifactFilesRoot(URI.file(profile)).joinPathSegment('sheets').fsPath;
 		const sheetId = randomUUID();
 		await mkdir(drafts, { recursive: true });
 		await writeFile(join(drafts, `${sheetId}.json`), JSON.stringify({ kind: 'sheet', rows: [['Fixture sheet', '', '']] }));
@@ -255,7 +255,7 @@ test.describe('Artifacts conversation ownership', () => {
 					} else {
 						await modeButton('聊天 / Agents').click();
 						await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-						await page.locator(`.ash-artifacts-card.sheet[data-artifact-workspace="table:${sheetId}"]`).press('Enter');
+						await page.locator(`.ash-artifacts-card.sheet[data-artifact-workspace="sheet:${sheetId}"]`).press('Enter');
 					}
 					const body = page.locator(artifact.body);
 					await expect(body).toBeVisible();

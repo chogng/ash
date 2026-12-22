@@ -1,3 +1,4 @@
+import { registerUntitledArtifact, rememberArtifact } from '../../../common/untitledArtifact.js';
 import { activeDocsKey, getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
@@ -10,7 +11,7 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { localize } from '../../../../nls.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
 import { artifactDetailEntry, artifactPropertiesContainerId } from '../../artifact/common/artifactWorkspace.js';
 import { createDocsInput } from './docsEditorInput.js';
@@ -43,9 +44,13 @@ export async function createDocsDraftFile(accessor: ServicesAccessor, filename: 
 	const files = accessor.get(IFileService);
 	const profiles = accessor.get(IUserDataProfileService);
 	const home = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location), 'docs', generateUuid());
+	const resource = URI.joinPath(home, filename);
+	if (typeof content === 'string' && !content.trim() && /\.docx$/iu.test(filename)) {
+		registerUntitledArtifact(accessor.get(IStorageService), resource, () => true);
+		return resource;
+	}
 	const bytes = typeof content === 'string' ? createDocsPackage(content, accessor.get(IEditorPart).domNode.ownerDocument) : content;
 	await files.createDirectory(home);
-	const resource = URI.joinPath(home, filename);
 	await files.writeFileBytes(resource, bytes, { create: true, overwrite: false });
 	return resource;
 }
@@ -85,7 +90,7 @@ export function docsEntry(accessor: ServicesAccessor, source: IResourceEditorInp
 	const onDidChangeLabel: Event<void> = listener => storage.onDidChangeValue(event => {
 		if (event.scope === StorageScope.WORKSPACE && event.key === key) listener();
 	});
-	const remember = (resource: URI) => storage.store(activeDocsKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	const remember = (resource: URI) => rememberArtifact(storage, activeDocsKey, resource);
 	return {
 		...artifactDetailEntry, ...boundArtifactSessionEntry(accessor, source.resource), id: 'docs',
 		detailsContainerId: artifactPropertiesContainerId('docs'),

@@ -1,14 +1,21 @@
+import { draftCodec, type DraftKind } from '../common/artifactDraftService.js';
 import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 
 export const activeCanvasKey = 'sessions.artifacts.activeCanvas';
-export const activeWorkbookKey = 'sessions.artifacts.activeTable';
+export function activeDraftKey(kind: DraftKind): string {
+	return 'sessions.artifacts.active.' + kind;
+}
 export const activeDocsKey = 'sessions.docs.activeDocument';
 
 /** Persistent identities are profile-relative, even when the desktop storage directory moves. */
 export function getArtifactDraftHome(profileLocation: URI): URI {
 	return artifactFilesRoot(profileLocation);
+}
+
+export function getRegisteredDraftHome(profileLocation: URI, kind: DraftKind): URI {
+	return getArtifactDraftHome(profileLocation).joinPathSegment(draftCodec(kind).directory);
 }
 
 /** Migrate state keys on read; all current writers use the Artifacts namespace. */

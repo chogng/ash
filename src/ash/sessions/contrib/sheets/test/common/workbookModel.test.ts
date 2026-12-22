@@ -85,7 +85,7 @@ test('Protection and tab colors survive single-sheet saves and reset to plain ro
 	restored.setColumnWidth(0, 400);
 	restored.setFormats({ A1: CellFormat.Bold });
 	restored.toggleGridlines();
-	restored.addColumn();
+	restored.insertLine('column', restored.columnCount);
 	restored.deleteRow(0);
 	assert.equal(restored.renameSheet('Changed'), false);
 	assert.equal(restored.version.get(), version);

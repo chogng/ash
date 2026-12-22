@@ -1,15 +1,15 @@
-import { setWorksheetCells } from './workbookModel.js';
 import { maxDropdownOptions, validDropdowns, validOptionName, type DropdownOption, type SheetDropdown } from './sheetDropdowns.js';
 import type { SheetRange } from './sheetRanges.js';
 import { cellName, maxSheetCells, type CellAddress, type Worksheet } from './worksheet.js';
-import { parseSheetText } from './sheetImport.js';
+import { parseTableText } from '../../../common/delimitedText.js';
+import { setTableCells } from './sheetCells.js';
 
 export type DropdownError = 'conflict' | 'formula' | 'invalid' | 'limit' | 'name' | 'duplicate';
 
 export function dropdownValues(list: SheetDropdown, raw: string): string[] {
 	if (!raw) return [];
 	if (!list.multiple || list.options.some(option => option.label === raw)) return [raw];
-	const values = parseSheetText(raw, ',');
+	const values = parseTableText(raw, ',');
 	return values?.length === 1 ? values[0].map(value => value.trim()) : [raw];
 }
 
@@ -72,7 +72,7 @@ export function editDropdown(sheet: Worksheet, current?: SheetDropdown, next?: S
 		if (rows[row]?.[column] !== undefined) rows[row][column] = value;
 		else {
 			if (column >= rows[0].length) rows = rows.map(line => line.slice());
-			setWorksheetCells(rows, row, column, [[value]]);
+			setTableCells(rows, row, column, [[value]]);
 		}
 	};
 	if (current && next && renamed?.size) {

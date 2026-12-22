@@ -1,3 +1,4 @@
+import { newData } from '../../../contrib/data/common/dataDocument.js';
 import { createDocsPackage } from '../../../contrib/docs/browser/docsWriter.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -39,7 +40,7 @@ registerWorkbenchServiceContribution({
 /** Seed once, including a completion marker so deleted fixtures stay deleted and edits survive reload. */
 export async function prepareArtifactFixtures(files: IFileService, profile: URI): Promise<URI> {
 	const home = getArtifactDraftHome(profile);
-	const marker = home.joinPathSegment('test-data-v3');
+	const marker = home.joinPathSegment('test-data-v4');
 	const docs = home.joinPathSegment('studio-launch.docx');
 	try { await files.stat(marker); return docs; } catch (error) { if (!(error instanceof FileNotFoundError)) throw error; }
 	await files.createDirectory(home);
@@ -51,14 +52,14 @@ export async function prepareArtifactFixtures(files: IFileService, profile: URI)
 			documentId: id, artifactId: generateUuid(), mode: canvasModes[kind], title: shapes[0].name, createdAt: Date.now(),
 		})));
 	}
-	const tables = home.joinPathSegment('tables');
-	await files.createDirectory(tables);
 	for (const [kind, rows] of [
 		['sheet', [[exampleText('exampleItem', 'Item'), exampleText('exampleOwner', 'Owner'), exampleText('exampleBudget', 'Budget'), exampleText('exampleSpent', 'Spent')],
 			[exampleText('exampleVisuals', 'Visuals'), 'Mina', '2400', '1800'], [exampleText('exampleCopy', 'Copy'), 'Leo', '1200', '950'], [exampleText('examplePilot', 'Pilot'), 'Sam', '800', '640']]],
 		['data', [[exampleText('exampleDay', 'Day'), exampleText('exampleVisits', 'Visits'), exampleText('exampleSignups', 'Sign-ups')], ['2026-01-05', '142', '21'], ['2026-01-06', '185', '28'], ['2026-01-07', '213', '38']]],
 	] as const) {
-		await writeMissing(files, tables.joinPathSegment(`${fixtureTableIds[kind]}.json`), JSON.stringify({ kind, rows, createdAt: Date.now(), title: exampleText('exampleTitle', '{0} example', getArtifactTitle(kind)) }));
+		const directory = home.joinPathSegment(kind === 'sheet' ? 'sheets' : 'data');
+		await files.createDirectory(directory);
+		await writeMissing(files, directory.joinPathSegment(`${fixtureDraftIds[kind]}.json`), JSON.stringify({ kind, ...(kind === 'data' ? { data: newData({ rows: rows.map(row => [...row]) }) } : { rows }), createdAt: Date.now(), title: exampleText('exampleTitle', '{0} example', getArtifactTitle(kind)) }));
 	}
 	const markdown = exampleText('exampleDocsContent', '# Studio launch brief\n\nLaunch a shared home for the studio’s work. Start with a small pilot and use feedback to guide the public release.\n\n## Readiness checklist\n\n- [x] Review the visual direction\n- [ ] Invite the pilot group\n- [ ] Publish the launch notes\n\n## Schedule\n\n| Milestone | Target |\n| --- | --- |\n| Pilot | Tuesday |\n| Feedback review | Thursday |\n| Public launch | Next Monday |');
 	await writeMissing(files, docs, createDocsPackage(markdown, document));
@@ -79,7 +80,7 @@ const fixtureCanvasIds = {
 	slides: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc01', design: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc02',
 	whiteboard: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc03', motion: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc04',
 };
-const fixtureTableIds = { sheet: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc05', data: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc06' };
+const fixtureDraftIds = { sheet: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc05', data: 'b0b272fa-4d83-4ae6-b20d-438e8b2ebc06' };
 
 function createDesign(): readonly CanvasShape[] {
 	return [frame(0, 960, 560, '#f3efe7', exampleText('exampleLandingPage', 'Landing page'), [

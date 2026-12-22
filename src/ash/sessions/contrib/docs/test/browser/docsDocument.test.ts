@@ -137,6 +137,13 @@ test('a broad unique anchor preserves unchanged run formatting and emoji pairs',
 
 suite('Connected DOCX page layout', () => {
 	const browser = useBrowserTests();
+	test('Untitled Docs recovers before first save and keeps a cleared document on disk', async () => {
+		await browser.page.goto('/arkdown.html');
+		await expect(browser.page.locator('body')).toHaveAttribute('data-ready', 'true');
+		assert.deepEqual(await browser.page.evaluate(() => window.arkdownFixture.saveUntitledDraft()), {
+			blank: true, saved: true, text: 'Draft', cleared: '',
+		});
+	});
 	test('Chat round trips the Arkdown model through DOCX and exports standard Word content', async () => {
 		const page = browser.page;
 		await page.goto('/arkdown.html');

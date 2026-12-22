@@ -59,7 +59,9 @@ export function chatToolDescription(tool: IToolData): string {
 		case 'update_plan': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.update_plan' }, 'Update the steps and progress of a task plan.');
 		case 'edit_bound_canvas': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.edit_bound_canvas' }, 'Edit objects on the current canvas.');
 		case 'edit_bound_document': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.edit_bound_document' }, 'Edit the open Markdown document.');
-		case 'edit_bound_table': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.edit_bound_table' }, 'Edit cells in the open table or spreadsheet.');
+		case 'read_bound_data': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.read_bound_data' }, 'Read the dashboard, its sources and a page of data.');
+		case 'edit_bound_data': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.edit_bound_data' }, 'Edit dashboard items, filters and source data.');
+		case 'edit_bound_sheet': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.edit_bound_sheet' }, 'Edit cells in the active worksheet.');
 		case 'open_in_ash': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.open_in_ash' }, 'Show a file, terminal, browser or diff in Ash.');
 		case 'ash_extension_create': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.ash_extension_create' }, 'Create an Ash extension project in a local IDE folder.');
 		case 'ash_extension_check': return localize({ bundle: 'ash.settings', key: 'toolCatalog.tool.ash_extension_check' }, 'Check the saved manifest, entry files and window targets without running the extension.');

@@ -1,3 +1,4 @@
+import { isUntitledArtifact, onDidResolveUntitledArtifact, rememberArtifact, selectedArtifact } from './untitledArtifact.js';
 import { extUri } from '../../base/common/resources.js';
 import { URI } from '../../base/common/uri.js';
 import { isRecord } from '../../base/common/types.js';
@@ -23,9 +24,20 @@ export function isDocumentToolList(value: unknown): value is string[] {
 		&& new Set(value).size === value.length;
 }
 
+const temporary = new WeakMap<IStorageService, Map<string, ArtifactSessionBinding[]>>();
+
+onDidResolveUntitledArtifact(({ storage, resource, saved }) => {
+	for (const [key, pending] of temporary.get(storage) ?? []) {
+		const binding = pending.find(item => extUri.isEqual(item.resource, resource));
+		if (!binding) continue;
+		if (saved) storeBindings(storage, key, readThreadBindings(storage, key));
+		else removeArtifactSessionBindings(storage, binding.sessionId, new Set([resource.toString()]));
+	}
+});
+
 /** Workspace-local associations. The editor owners retain all content and history. */
 export function readArtifactSessionBindings(storage: IStorageService): readonly ArtifactSessionBinding[] {
-	return storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)
+	return [...new Set([...storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE), ...temporary.get(storage)?.keys() ?? []])]
 		.filter(key => key.startsWith(artifactSessionBindingKeyPrefix))
 		.flatMap(key => readThreadBindings(storage, key));
 }
@@ -57,15 +69,19 @@ export function getThreadArtifactBindings(storage: IStorageService, sessionId: s
 
 export function getActiveArtifactBinding(storage: IStorageService, sessionId: string, threadId: string): ArtifactSessionBinding | undefined {
 	const bindings = getThreadArtifactBindings(storage, sessionId, threadId);
-	const selected = storage.get(selectionKey(sessionId, threadId), StorageScope.WORKSPACE);
+	const selected = selectedArtifact(storage, selectionKey(sessionId, threadId));
 	return bindings.find(binding => binding.resource.toString() === selected) ?? bindings.at(-1);
 }
 
 export function selectArtifactBinding(storage: IStorageService, binding: ArtifactSessionBinding): void {
-	storage.store(selectionKey(binding.sessionId, binding.threadId), binding.resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	rememberArtifact(storage, selectionKey(binding.sessionId, binding.threadId), binding.resource);
 }
 
 function readThreadBindings(storage: IStorageService, key: string): ArtifactSessionBinding[] {
+	return [...readSavedBindings(storage, key), ...temporary.get(storage)?.get(key) ?? []];
+}
+
+function readSavedBindings(storage: IStorageService, key: string): ArtifactSessionBinding[] {
 	const serialized = storage.get(key, StorageScope.WORKSPACE);
 	if (!serialized) return [];
 	try {
@@ -101,7 +117,15 @@ export async function saveArtifactSessionBinding(storage: IStorageService, bindi
 }
 
 function storeBindings(storage: IStorageService, key: string, bindings: readonly ArtifactSessionBinding[]): void {
-	storage.store(key, JSON.stringify(bindings.map(item => ({
+	const pending = bindings.filter(item => isUntitledArtifact(storage, item.resource));
+	if (pending.length) {
+		let entries = temporary.get(storage);
+		if (!entries) temporary.set(storage, entries = new Map());
+		entries.set(key, pending);
+	} else temporary.get(storage)?.delete(key);
+	const saved = bindings.filter(item => !pending.includes(item));
+	if (!saved.length) return storage.remove(key, StorageScope.WORKSPACE);
+	storage.store(key, JSON.stringify(saved.map(item => ({
 		...item, resource: item.resource.toString(),
 	}))), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }
@@ -147,8 +171,7 @@ export function removeArtifactSessionBindings(storage: IStorageService, sessionI
 		const current = readThreadBindings(storage, key);
 		const keep = removed ? current.filter(item => !removed.has(item.resource.toString())) : [];
 		if (keep.length === current.length) continue;
-		if (keep.length) storeBindings(storage, key, keep);
-		else storage.remove(key, StorageScope.WORKSPACE);
+		storeBindings(storage, key, keep);
 		const active = selectionKey(sessionId, threadId);
 		if (!keep.some(item => item.resource.toString() === storage.get(active, StorageScope.WORKSPACE))) storage.remove(active, StorageScope.WORKSPACE);
 	}

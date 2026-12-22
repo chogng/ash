@@ -3,10 +3,11 @@ use std::collections::BTreeMap;
 
 use ash_app_server_protocol::protocol::app_tools::AppToolsCapability;
 use ash_app_server_protocol::protocol::app_tools::ArtifactCanvasEdit;
+use ash_app_server_protocol::protocol::app_tools::ArtifactDataEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactDocumentEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactInitialContent;
 use ash_app_server_protocol::protocol::app_tools::ArtifactKind;
-use ash_app_server_protocol::protocol::app_tools::ArtifactTableEdit;
+use ash_app_server_protocol::protocol::app_tools::ArtifactSheetEdit;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTarget;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTemplate;
 use ash_protocol::ToolCategory;
@@ -75,7 +76,9 @@ pub fn supports_window(name: &str, host: Option<&AppToolsCapability>) -> bool {
         | AppTool::CreateArtifact
         | AppTool::ReadBoundArtifact
         | AppTool::EditBoundDocument
-        | AppTool::EditBoundTable
+        | AppTool::ReadBoundData
+        | AppTool::EditBoundData
+        | AppTool::EditBoundSheet
         | AppTool::EditBoundCanvas => agents,
     }
 }
@@ -259,7 +262,11 @@ fn tool_parameters(tool: AppTool) -> Value {
             "content": inline_schema::<ArtifactInitialContent>()
         }),
         AppTool::EditBoundDocument => return artifacts::edit_parameters::<ArtifactDocumentEdit>(),
-        AppTool::EditBoundTable => return artifacts::edit_parameters::<ArtifactTableEdit>(),
+        AppTool::ReadBoundData => {
+            json!({"offset":{"type":"integer","minimum":0,"description":"Start at zero, then pass nextOffset from the preceding Data page."}})
+        }
+        AppTool::EditBoundData => return artifacts::edit_parameters::<ArtifactDataEdit>(),
+        AppTool::EditBoundSheet => return artifacts::edit_parameters::<ArtifactSheetEdit>(),
         AppTool::EditBoundCanvas => return artifacts::edit_parameters::<ArtifactCanvasEdit>(),
     };
     object_parameters(properties)

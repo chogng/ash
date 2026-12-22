@@ -1,10 +1,11 @@
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import './artifactToolbar.css';
+import { artifactMenuPresentation, type ArtifactMenuAction, type ArtifactMenuOptions } from './artifactContextMenu.js';
 import { h } from '../../../../../base/browser/dom.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { AnchorPosition } from '../../../../../base/browser/ui/contextview/contextview.js';
-import type { IContextMenuDelegate, IContextMenuProvider } from '../../../../../base/browser/contextmenu.js';
+import type { IContextMenuProvider } from '../../../../../base/browser/contextmenu.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -19,7 +20,7 @@ import { Menus } from '../../../../browser/menus.js';
 registerColor('sessions.design.chromeBackground', { light: '#181818', dark: '#181818', hcDark: '#000000', hcLight: '#ffffff' }, { owner: 'sessions.design', description: localize('color.sessions.design.chromeBackground', 'Background of the canvas editor toolbar and menus.') });
 registerColor('sessions.design.chromeForeground', { light: '#f0f0f0', dark: '#f0f0f0', hcDark: '#ffffff', hcLight: '#000000' }, { owner: 'sessions.design', description: localize('color.sessions.design.chromeForeground', 'Foreground of the canvas editor toolbar and menus.') });
 
-export interface ArtifactToolbarAction extends IAction {
+export interface ArtifactToolbarAction extends ArtifactMenuAction {
 	readonly menu?: readonly IAction[];
 	readonly iconOnly?: boolean;
 	readonly presentation?: ActionViewItemOptions['buttonPresentation'];
@@ -51,7 +52,7 @@ export class ArtifactToolbar extends Disposable {
 
 	constructor(
 		ownerDocument: Document,
-		options: { readonly appearance?: 'canvas'; readonly menuClassName?: string; readonly menuIconPlacement?: IContextMenuDelegate['iconPlacement']; readonly getMenuActionViewItem?: IContextMenuDelegate['getActionViewItem']; },
+		options: ArtifactMenuOptions & { readonly compact?: boolean; },
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IContextKeyService contextKeys: IContextKeyService,
@@ -59,15 +60,14 @@ export class ArtifactToolbar extends Disposable {
 		super();
 		this.domNode = h(ownerDocument, 'div', { className: 'ash-artifact-toolbar' });
 		this.domNode.classList.toggle('canvas', options.appearance === 'canvas');
+		this.domNode.classList.toggle('compact', !!options.compact);
 		this.menuProvider = {
 			showContextMenu: delegate => {
 				contextMenus.showContextMenu({
 					...delegate,
 					anchorPosition: AnchorPosition.Above,
 					gap: delegate.gap ?? 8,
-					getMenuClassName: () => options.menuClassName ?? (options.appearance === 'canvas' ? 'ash-canvas-editor-menu' : ''),
-					iconPlacement: options.menuIconPlacement ?? (options.appearance === 'canvas' ? 'leading-with-trailing-check' : 'trailing'),
-					getActionViewItem: (action, viewOptions) => options.getMenuActionViewItem?.(action, viewOptions) ?? delegate.getActionViewItem?.(action, viewOptions),
+					...artifactMenuPresentation(options, delegate),
 					getCheckedActionsRepresentation: options.appearance === 'canvas' ? () => 'radio' : delegate.getCheckedActionsRepresentation,
 					onHide: cancelled => {
 						this.menuVisible = false;

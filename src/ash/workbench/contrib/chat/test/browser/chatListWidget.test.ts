@@ -515,7 +515,7 @@ test('Chat groups adjacent artifact calls, retains nested focus and leaves appro
 	row.open = true;
 	row.querySelector('summary')!.focus();
 	assert.deepEqual([...row.querySelectorAll('.ash-chat-tool-io-section[open]:not([hidden]) > summary')].map(element => element.textContent), ['Request', 'Response']);
-	entries.push(call('edit', 'edit_bound_table'));
+	entries.push(call('edit', 'edit_bound_sheet'));
 	render();
 	assert.equal(widget.element.querySelector('.ash-chat-tool-group > details'), group);
 	assert.equal(document.activeElement, row.querySelector('summary'));

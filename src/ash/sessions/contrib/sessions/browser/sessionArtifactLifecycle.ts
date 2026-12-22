@@ -1,3 +1,4 @@
+import { isUntitledArtifact, resolveUntitledArtifact } from '../../../common/untitledArtifact.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { basename, dirname, extUri } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -18,11 +19,10 @@ import { IWorkingCopyBackupService } from '../../../../workbench/services/workin
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { isCodeArtifactThread, migrateArtifactSessionBindings, readArtifactSessionBindings, removeArtifactSessionBindings, type ArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import { ICanvasEditorService } from '../../canvasEditor/browser/canvasEditorService.js';
-import { DOCX_CONTENT_TYPE, DOCX_MAX_BYTES, isBoundDocsDraft } from '../../docs/common/docs.js';
-import { createDocsPackage } from '../../docs/browser/docsWriter.js';
-import { ISheetsService } from '../../sheets/common/sheetsService.js';
+import { DOCX_CONTENT_TYPE, isBoundDocsDraft } from '../../docs/common/docs.js';
+import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
 import { IArtifactPinService } from '../../artifact/browser/artifactPinService.js';
-import { activeCanvasKey, activeDocsKey, activeWorkbookKey, getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
+import { activeCanvasKey, activeDocsKey, activeDraftKey, getArtifactDraftHome, getRegisteredDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 
 type Output = {
@@ -46,7 +46,7 @@ function managedDraft(profile: URI, binding: ArtifactSessionBinding): boolean {
 	if (kind === 'sheet' || kind === 'data') {
 		const file = basename(resource);
 		return file.endsWith('.json') && isUuid(file.slice(0, -5))
-			&& extUri.isEqual(resource, URI.joinPath(getArtifactDraftHome(profile), 'tables', file));
+			&& extUri.isEqual(resource, URI.joinPath(getRegisteredDraftHome(profile, kind), file));
 	}
 	const id = basename(resource);
 	return isUuid(id) && extUri.isEqual(resource, URI.from({ scheme: 'ash-artifacts', path: `/${kind}/${id}` }));
@@ -187,7 +187,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 				if (await this.remove(id, item, item.code || checked)) {
 					removed.add(item.resource.toString());
 					const key = item.kind === 'docs' || item.kind === 'published' ? activeDocsKey
-						: item.kind === 'sheet' || item.kind === 'data' ? activeWorkbookKey : activeCanvasKey;
+						: item.kind === 'sheet' || item.kind === 'data' ? activeDraftKey(item.kind) : activeCanvasKey;
 					const active = key === activeCanvasKey ? item.id : item.resource.toString();
 					if (this.storage.get(key, StorageScope.WORKSPACE) === active) this.storage.remove(key, StorageScope.WORKSPACE);
 				}
@@ -208,7 +208,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 
 	private async remove(sessionId: string, output: Output, includeContent: boolean): Promise<boolean> {
 		const { resource, kind, id } = output;
-		if (kind === 'published' && !includeContent) return false;
+		if (!includeContent && !isUntitledArtifact(this.storage, resource)) return false;
 		const files = this.services.get(IFileService);
 		const history = new ArtifactVersionHistory(files, this.home, resource);
 		const copies = this.services.get(IWorkingCopyService);
@@ -225,20 +225,12 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 		let unchanged: () => boolean;
 		let stored: { resource: URI; revision: string; } | undefined;
 		if (kind === 'docs' || kind === 'published') {
-			if (kind === 'docs' && !includeContent) {
-				const blank = createDocsPackage('', editors.domNode.ownerDocument);
-				const content = await files.readFileBytes(resource, { size: DOCX_MAX_BYTES }).catch(error => {
-					if (error instanceof FileNotFoundError) return undefined;
-					throw error;
-				});
-				if (!content) return true;
-				if (content.bytes.length !== blank.length || !content.bytes.every((byte, i) => byte === blank[i])) return false;
-				stored = content;
-			}
 			unchanged = () => true;
 			remove = async () => {
 				if (kind === 'published') {
 					if (!await this.services.get(IArtifactCatalogService).removeDocument(sessionId, id)) throw new Error('Document unavailable or shared');
+				} else if (isUntitledArtifact(this.storage, resource)) {
+					resolveUntitledArtifact(this.storage, resource, false);
 				} else {
 					await files.delete(resource, 'ignore', 'fileOrEmptyDirectory');
 					if (!(await files.readDirectory(dirname(resource))).length) await files.delete(dirname(resource), 'ignore', 'fileOrEmptyDirectory');
@@ -246,18 +238,19 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 				await history.remove();
 			};
 		} else if (kind === 'sheet' || kind === 'data') {
-			const sheets = this.services.get(ISheetsService);
-			await sheets.ready;
-			const book = sheets.drafts.get().get(id);
+			const store = this.services.get(IArtifactDraftService);
+			const catalog = store.forKind(kind);
+			await catalog.ready;
+			const book = catalog.drafts.get().get(id);
 			if (!book) return missing(files, resource);
-			if (book.kind !== kind || !extUri.isEqual(sheets.resource(book), resource)) return false;
-			const identity = { type: 'table' as const, id };
+			if (book.kind !== kind || !extUri.isEqual(store.resource(book), resource)) return false;
+			const identity = { type: kind, id };
 			const version = book.version.get();
-			if (!includeContent && (pins.has(identity) || version || book.title.get() || !Array.isArray(book.content) || book.rows.length !== 1 || book.columnCount !== 1 || book.rows[0][0] !== '')) return false;
+			if (!includeContent && (pins.has(identity) || version || book.title.get() || !book.isBlank)) return false;
 			if (book.revision) stored = { resource, revision: book.revision };
 			unchanged = () => book.version.get() === version;
 			remove = async () => {
-				await sheets.delete(book);
+				await store.delete(book);
 				pins.setPinned(identity, false);
 			};
 		} else {
@@ -286,6 +279,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 		}
 		if (stored && (await files.readFileBytes(stored.resource)).revision !== stored.revision) throw new Error('Artifact changed on disk');
 		if (this.isDisposed || shared() || !unchanged() || changed()) return false;
+		if (!includeContent && !isUntitledArtifact(this.storage, resource)) return false;
 		await remove();
 		return true;
 	}

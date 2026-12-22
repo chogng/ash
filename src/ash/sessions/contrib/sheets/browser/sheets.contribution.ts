@@ -1,41 +1,29 @@
-import './sheetsDrafts.js';
+import './sheetPreview.css';
+import { h } from '../../../../base/browser/dom.js';
+import '../../artifact/browser/artifactDrafts.contribution.js';
 import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
 import { SheetPropertiesViewPane } from './sheetPropertiesView.js';
-import { registerSheetsCatalog } from './sheetsCatalog.js';
-import { getActiveElement } from '../../../../base/browser/dom.js';
-import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
-import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
+import { registerArtifactDraftCatalog } from '../../artifact/browser/artifactDraftCatalog.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.js';
 import { getArtifactTitle } from '../../artifact/browser/artifactKindPresentation.js';
 import { SheetsEditor } from './sheetsEditor.js';
-import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { SheetsService } from './sheetsService.js';
-import { ISheetsService } from '../common/sheetsService.js';
 
-registerSingleton(ISheetsService, SheetsService, InstantiationType.Delayed);
 registerArtifactProperties(SheetPropertiesViewPane);
-registerSheetsCatalog('sheet');
+registerArtifactDraftCatalog('sheet', (owner, draft) => {
+	const table = h(owner, 'span', { className: 'ash-artifacts-table' });
+	const columns = Math.min(5, draft.columnCount);
+	for (let row = 0; row < 8; row++) {
+		const cells = Array.from({ length: columns }, (_, column) => h(owner, 'span', {}, draft.rows[row]?.[column]?.slice(0, 64) ?? ''));
+		table.append(h(owner, 'span', {}, ...cells));
+	}
+	return table;
+});
 
 registerEditorPane({
 	id: SheetsEditor.ID,
 	get name() { return getArtifactTitle('sheet'); },
 	canOpen: input => input.editorId === SheetsEditor.ID && !isResourceDiffEditorInput(input) ? EditorPaneMatch.Default : EditorPaneMatch.None,
-	create(options) { return options.instantiationService!.createInstance(SheetsEditor); },
+	create(options) { return options.instantiationService!.createInstance(SheetsEditor, SheetsEditor.ID); },
 });
-
-for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
-	AccessibleViewRegistry.register({
-		type, priority: 95, name: `sessionsSheets${type}`,
-		getProvider: accessor => {
-			const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement | null;
-			const pane = focused && SheetsEditor.getFocused(focused);
-			if (!pane) return undefined;
-			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type },
-				() => type === AccessibleViewType.Help ? pane.getAccessibilityHelp() : pane.getAccessibleContent(),
-				() => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
-		},
-	});
-}

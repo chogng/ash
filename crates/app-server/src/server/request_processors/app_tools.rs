@@ -399,11 +399,17 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 content,
             },
             AppToolOperation::ReadBoundArtifact {} => AppHostOperation::ReadBoundArtifact {},
+            AppToolOperation::ReadBoundData { offset } => {
+                AppHostOperation::ReadBoundData { offset }
+            }
+            AppToolOperation::EditBoundData { revision, edits } => {
+                AppHostOperation::EditBoundData { revision, edits }
+            }
             AppToolOperation::EditBoundDocument { revision, edits } => {
                 AppHostOperation::EditBoundDocument { revision, edits }
             }
-            AppToolOperation::EditBoundTable { revision, edits } => {
-                AppHostOperation::EditBoundTable { revision, edits }
+            AppToolOperation::EditBoundSheet { revision, edits } => {
+                AppHostOperation::EditBoundSheet { revision, edits }
             }
             AppToolOperation::EditBoundCanvas { revision, edits } => {
                 AppHostOperation::EditBoundCanvas { revision, edits }

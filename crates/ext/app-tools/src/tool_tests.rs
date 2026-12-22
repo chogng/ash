@@ -418,7 +418,8 @@ fn application_tools_declare_capability_categories_and_workflow_sets() {
 #[test]
 fn artifact_creation_requires_matching_content_or_explicit_blank() {
     for (kind, content) in [
-        ("sheet", json!({"type":"table","rows":[["Cost"],["12"]]})),
+        ("data", json!({"type":"data","rows":[["Cost"],["12"]]})),
+        ("sheet", json!({"type":"sheet","rows":[["Cost"],["12"]]})),
         ("docs", json!({"type":"document","text":"# Notes"})),
         ("motion", json!({"type":"blank"})),
     ] {
@@ -431,9 +432,11 @@ fn artifact_creation_requires_matching_content_or_explicit_blank() {
         );
     }
     for content in [
+        json!({"type":"data","rows":[["12"]]}),
+        json!({"type":"table","rows":[["12"]]}),
         json!({"type":"document","text":"# Notes"}),
-        json!({"type":"table","rows":[[" "]]}),
-        json!({"type":"table","rows":[["a"],["b","c"]]}),
+        json!({"type":"sheet","rows":[[" "]]}),
+        json!({"type":"sheet","rows":[["a"],["b","c"]]}),
         json!({"type":"blank","path":"/tmp/other"}),
     ] {
         assert!(
@@ -511,4 +514,34 @@ fn app_tool_catalog_exports_every_registered_definition_once() {
         exported["domains"]["artifacts"]
     );
     assert!(app_tool_catalog(Some("missing")).is_none());
+}
+
+#[test]
+fn data_and_sheet_tools_have_separate_schemas_and_never_take_file_paths() {
+    let revision = "d".repeat(64);
+    let edit = json!({"revision":revision,"edits":[
+        {"type":"setFilters","filters":[{"type":"in","column":1,"values":["North"]}]},
+        {"type":"setDashboard","queries":[{"id":"q","sourceId":"source","filters":[],"field":2,"aggregate":"distinct","group":1,"grain":"month","comparison":"previous","limit":5}],
+         "widgets":[{"id":"w","type":"bar","queryId":"q","title":null}]}
+    ]});
+    assert!(AppToolService::operation(&call("read_bound_data", json!({"offset":0}))).is_ok());
+    assert!(AppToolService::operation(&call("edit_bound_data", edit.clone())).is_ok());
+    assert!(AppToolService::operation(&call("edit_bound_sheet", edit)).is_err());
+    assert!(AppToolService::operation(&call("edit_bound_sheet", json!({"revision":revision,"edits":[{"type":"cells","row":1,"column":1,"rows":[["=B1"]]}]}))).is_ok());
+    for edit in [
+        json!({"type":"cells","row":1,"column":1,"rows":[["x"]]}),
+        json!({"type":"deleteRows","row":1,"count":1}),
+        json!({"type":"deleteColumns","column":1,"count":1}),
+        json!({"type":"refresh","path":"/other"}),
+        json!({"type":"setDashboard","queries":[],"widgets":[{"id":"card","type":"unknown","queryId":"query"}]}),
+        json!({"type":"setVisuals","visuals":[{"type":"unknown","group":1,"field":2,"aggregate":"sum"}]}),
+    ] {
+        assert!(
+            AppToolService::operation(&call(
+                "edit_bound_data",
+                json!({"revision":revision,"edits":[edit]})
+            ))
+            .is_err()
+        );
+    }
 }

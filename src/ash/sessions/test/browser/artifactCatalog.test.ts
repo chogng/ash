@@ -22,7 +22,15 @@ test('Artifact links accept draft and published document IDs but never document 
 		const link = buildArtifactLink(identity, { id: 'work', folders: [] });
 		assert.deepEqual(parseArtifactLink(URI.parse(link.toString())), { identity, workspace: { id: 'work' } });
 	}
-	assert.equal(parseArtifactKey('table:' + 'a'.repeat(64)), undefined);
+	const id = '78a69096-9427-4e7d-b968-bcf3a3cec3ff';
+	for (const type of ['sheet', 'data'] as const) {
+		const identity = { type, id };
+		assert.deepEqual(parseArtifactKey(`${type}:${id}`), identity);
+		assert.deepEqual(parseArtifactLink(buildArtifactLink(identity, { id: 'work', folders: [] }))?.identity, identity);
+		assert.equal(parseArtifactKey(type + ':' + 'a'.repeat(64)), undefined);
+	}
+	assert.equal(parseArtifactKey('table:' + id), undefined);
+	assert.equal(parseArtifactLink(URI.parse('ash://artifact/open/table/' + id + '?workspace=work')), undefined);
 	for (const value of ['file:///notes.docx', '../notes.docx', 'notes.docx', 'a'.repeat(63)]) {
 		assert.equal(parseArtifactLink(URI.parse('ash://artifact/open/docs/' + value + '?workspace=work')), undefined);
 	}
@@ -141,7 +149,7 @@ test('Artifact previews discard canceled work and retry failures without reusing
 		let attempts = 0;
 		const previewVersion = observableValue('sheet', 1);
 		const draft = card('Sheet', {
-			kind: 'sheet', workspaceKey: 'table:1', previewVersion,
+			kind: 'sheet', workspaceKey: 'sheet:1', previewVersion,
 			async createPreview(owner) {
 				attempts++;
 				if (attempts === 1) {

@@ -1,3 +1,4 @@
+import { discardUntitledArtifact } from '../../../common/untitledArtifact.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -107,6 +108,11 @@ export async function addArtifactToChat(accessor: ServicesAccessor, kind: ChatCr
 	const title = localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle(kind));
 	const provider = providerFor(kind);
 	const draft = await provider.create(accessor, { type: 'blank' });
-	await saveArtifactSessionBinding(storage, { resource: draft.resource, kind, sessionId: active.sessionId, threadId: active.threadId, owner: 'chat' });
-	await provider.open(commands, draft.resource, title);
+	try {
+		await saveArtifactSessionBinding(storage, { resource: draft.resource, kind, sessionId: active.sessionId, threadId: active.threadId, owner: 'chat' });
+		await provider.open(commands, draft.resource, title);
+	} catch (error) {
+		discardUntitledArtifact(storage, draft.resource);
+		throw error;
+	}
 }

@@ -1,5 +1,7 @@
 import type { ContextMenuAnchor, IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
+import { MenuActionViewItem } from '../../../../../base/browser/ui/menu/menu.js';
+import type { ResolvedKeybinding } from '../../../../../base/common/keybindings.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
@@ -7,11 +9,43 @@ import { IContextKeyService } from '../../../../../platform/contextkey/browser/c
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { Menus } from '../../../../browser/menus.js';
 
-interface ArtifactContextMenuOptions {
-	getActions(): readonly IAction[];
-	getActionsContext(): unknown;
+export interface ArtifactMenuAction extends IAction {
+	readonly keybinding?: ResolvedKeybinding;
+}
+
+export interface ArtifactMenuOptions {
+	readonly appearance?: 'canvas';
 	readonly menuClassName?: string;
+	readonly submenuClassName?: string;
 	readonly getMenuActionViewItem?: IContextMenuDelegate['getActionViewItem'];
+}
+
+// Use the Agent Window menu surface for every editor, including nested menus.
+export function artifactMenuPresentation(options: ArtifactMenuOptions, delegate?: Pick<IContextMenuDelegate, 'getActionViewItem' | 'submenuClassName'>) {
+	const getActionViewItem: IContextMenuDelegate['getActionViewItem'] = (action: ArtifactMenuAction, view) => {
+		const custom = options.getMenuActionViewItem?.(action, view) ?? delegate?.getActionViewItem?.(action, view);
+		if (custom || !action.keybinding) return custom;
+		return new MenuActionViewItem(action, { ...view, getKeyBinding: () => action.keybinding });
+	};
+	const surface = options.appearance === 'canvas' ? 'ash-canvas-editor-menu' : 'ash-artifact-menu';
+	return {
+		getMenuClassName: () => options.menuClassName ? surface + ' ' + options.menuClassName : surface,
+		submenuClassName: delegate?.submenuClassName ?? (options.submenuClassName ? surface + ' ' + options.submenuClassName : surface),
+		getActionViewItem,
+		iconPlacement: 'leading-with-trailing-check' as const,
+	};
+}
+
+interface ArtifactContextMenuOptions extends ArtifactMenuOptions {
+	getActionsContext(): unknown;
+}
+
+interface ArtifactContextMenuRequest {
+	readonly menuTarget?: IContextMenuDelegate['menuTarget'];
+	readonly anchor: ContextMenuAnchor;
+	readonly actions: readonly IAction[];
+	readonly autoSelectFirstItem?: boolean;
+	restoreFocus(): void;
 }
 
 /** Shares menu contributions and presentation lifetime, leaving selection and commands with the editor. */
@@ -26,7 +60,7 @@ export class ArtifactContextMenu extends Disposable {
 		super();
 	}
 
-	public show(anchor: ContextMenuAnchor, restoreFocus: () => void): void {
+	public show(request: ArtifactContextMenuRequest): void {
 		this.hide();
 		const source = new CancellationTokenSource();
 		this.presentation.value = source;
@@ -35,18 +69,18 @@ export class ArtifactContextMenu extends Disposable {
 			menuId: Menus.ArtifactContext,
 			contextKeyService: this.contextKeys,
 			menuActionOptions: { shouldForwardArgs: true },
-			getAnchor: () => anchor,
-			getActions: () => this.options.getActions(),
+			getAnchor: () => request.anchor,
+			getActions: () => request.actions,
+			autoSelectFirstItem: request.autoSelectFirstItem,
+			menuTarget: request.menuTarget,
 			getActionsContext: () => context,
-			getMenuClassName: () => this.options.menuClassName ?? '',
-			getActionViewItem: this.options.getMenuActionViewItem,
-			iconPlacement: this.options.menuClassName ? 'leading-with-trailing-check' : 'trailing',
+			...artifactMenuPresentation(this.options),
 			cancellationToken: source.token,
 			onHide: (_didCancel, reason) => {
 				const cancelled = source.token.isCancellationRequested;
 				if (this.presentation.value === source) this.presentation.clear();
 				// Hiding a workspace or disposing it must not take focus back from the next editor.
-				if (!cancelled && !this.isDisposed && (reason === undefined || reason === ContextViewHideReason.Escape || reason === ContextViewHideReason.Programmatic)) restoreFocus();
+				if (!cancelled && !this.isDisposed && (reason === undefined || reason === ContextViewHideReason.Escape || reason === ContextViewHideReason.Programmatic)) request.restoreFocus();
 			},
 		});
 	}

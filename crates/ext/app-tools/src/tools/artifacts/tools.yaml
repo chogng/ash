@@ -5,7 +5,8 @@ tools:
     description: >-
       Create, save and open the requested artifact once its first useful content is ready. Do not read first.
       Ask for clarification if the task is unclear. Use blank only for an explicit request for a blank artifact.
-      Use document for docs, table for sheet or data, and canvas for slides, design, whiteboard or motion.
+      Use document for docs, sheet for Sheets, data for Data dashboards, and canvas for slides, design, whiteboard or motion.
+      For Data use sourceId "source" and null queries and widgets for automatic layout.
       Canvas additions need fresh UUIDs, a null parent for roots and a root frame for each slide.
       Continue with the matching edit tool and returned revision. Do not create again.
   read_bound_artifact:
@@ -20,12 +21,23 @@ tools:
       Use Markdown in a Markdown draft.
       Append to a blank document or replace a unique exact passage. To delete a passage, use an empty replacement.
       Edits address the same read snapshot. Re-read if the revision changed.
-  edit_bound_table:
-    input_schema: table_edit
+  edit_bound_sheet:
+    input_schema: sheet_edit
     description: >-
-      Edit one or more regions of the open Sheet or Data table at its current revision.
+      Edit one or more regions of the active worksheet at its current revision.
       Use one-based row and column numbers, string cell values, and rectangular blocks.
       Cells outside the submitted regions retain their values. Re-read if the revision changed.
+  read_bound_data:
+    input_schema: data_read
+    description: >-
+      Read the bound Data dashboard, active source, fields, controls, queries, ordered widgets, aggregates and a page of original rows.
+      Start at offset 0 and follow nextOffset while the revision stays the same.
+  edit_bound_data:
+    input_schema: data_edit
+    description: >-
+      Edit the bound Data dashboard and its sources at the returned revision. Use stable source, query and widget IDs and one-based columns. Source rows are read-only.
+      Use setDashboard for all queries and widgets, preserving unchanged items. Use setFilters for the active source.
+      Filters combine with AND, values within one filter with OR. Use refresh alone to reload the linked file with confirmation. Re-read on conflicts.
   edit_bound_canvas:
     input_schema: canvas_edit
     description: >-

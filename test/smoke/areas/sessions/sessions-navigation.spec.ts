@@ -473,20 +473,29 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 	await conversation.waitForEditorContents(text => text === 'Keep this conversation alongside Artifacts');
 });
 
-test('Artifacts restores editable Sheets and Data drafts after reopening', { tag: ['@electron-ui', '@browser-ui', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
+test('Artifacts restores Sheet edits and Data dashboard notes after reopening', { tag: ['@electron-ui', '@browser-ui', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	const drafts = [['sheet', 'Quarterly budget'], ['data', 'Pilot cohort']] as const;
 	const files = drafts.map(([kind, value]) => ({
-		name: `${randomUUID()}.json`, content: JSON.stringify({ kind, rows: [[value, '', '']] }),
+		directory: kind === 'sheet' ? 'sheets' : 'data', name: `${randomUUID()}.json`, content: JSON.stringify(kind === 'sheet' ? { kind, rows: [[value, '', '']] } : {
+			kind, data: {
+				schema: 'data-v1', activeSourceId: 'source', sources: [
+					{ id: 'source', header: null, automatic: false, rows: [[value, '', '']] },
+				], queries: [], dashboard: { widgets: [], controls: [] }
+			},
+		}),
 	}));
 	if ('windows' in application) {
 		const profile = await application.evaluate(() => process.env.ASH_HOME!);
-		const directory = artifactFilesRoot(URI.file(profile)).joinPathSegment('tables').fsPath;
-		await mkdir(directory, { recursive: true });
-		await Promise.all(files.map(file => writeFile(join(directory, file.name), file.content)));
+		const home = artifactFilesRoot(URI.file(profile)).fsPath;
+		for (const file of files) {
+			const directory = join(home, file.directory);
+			await mkdir(directory, { recursive: true });
+			await writeFile(join(directory, file.name), file.content);
+		}
 	} else {
-		const directory = artifactFilesRoot(URI.from({ scheme: 'ash-userdata', path: '/user' })).joinPathSegment('tables');
-		await page.evaluate(async ({ directory, files, directoryKind, fileKind }) => {
+		const home = artifactFilesRoot(URI.from({ scheme: 'ash-userdata', path: '/user' }));
+		await page.evaluate(async ({ files, directoryKind, fileKind }) => {
 			const database = await new Promise<IDBDatabase>((resolve, reject) => {
 				const request = indexedDB.open('ash-user-data-files', 1);
 				request.onsuccess = () => resolve(request.result);
@@ -498,15 +507,20 @@ test('Artifacts restores editable Sheets and Data drafts after reopening', { tag
 					const store = transaction.objectStore('files');
 					const put = (key: string, kind: FileKind, bytes: Uint8Array) =>
 						store.put({ kind, bytes, revision: crypto.randomUUID(), modifiedAtMillis: Date.now() }, key);
-					put(directory, directoryKind, new Uint8Array());
-					for (const { resource, content } of files) put(resource, fileKind, new TextEncoder().encode(content));
+					for (const { directory, resource, content } of files) {
+						put(directory, directoryKind, new Uint8Array());
+						put(resource, fileKind, new TextEncoder().encode(content));
+					}
 					transaction.oncomplete = () => resolve();
 					transaction.onabort = () => reject(transaction.error);
 				});
 			} finally { database.close(); }
 		}, {
-			directory: directory.toString(), directoryKind: FileKind.Directory, fileKind: FileKind.File,
-			files: files.map(file => ({ ...file, resource: directory.joinPathSegment(file.name).toString() })),
+			directoryKind: FileKind.Directory, fileKind: FileKind.File,
+			files: files.map(file => {
+				const directory = home.joinPathSegment(file.directory);
+				return { directory: directory.toString(), resource: directory.joinPathSegment(file.name).toString(), content: file.content };
+			}),
 		});
 	}
 
@@ -529,22 +543,46 @@ test('Artifacts restores editable Sheets and Data drafts after reopening', { tag
 		}, value)).toBe(true);
 	};
 	const openArtifacts = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-	const openWorkbook = (kind: string) => page.locator(`.ash-artifacts-card.${kind}[data-artifact-workspace]`).press('Enter');
-	const workbook = (kind: string) => page.locator(`[data-artifact-mode="${kind}"]:visible`);
+	const openDraft = async (kind: string) => {
+		await page.locator(`.ash-artifacts-card.${kind}[data-artifact-workspace]`).press('Enter');
+	};
+	const addNote = async (text: string) => {
+		await page.getByRole('button', { name: 'Add to dashboard', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Text', exact: true }).click();
+		const input = page.locator('.ash-quick-input-host input:visible');
+		await input.fill(text);
+		await input.press('Enter');
+		await expect(page.locator('.ash-data-text:visible').filter({ hasText: text })).toBeVisible();
+	};
+	const draftBody = (kind: string) => page.locator(`[data-artifact-mode="${kind}"]:visible`);
 	const title = () => page.locator('.ash-artifact-editor-header:visible h1');
 	const artifactMenu = () => page.getByRole('button', { name: 'Artifact menu', exact: true });
 	const pin = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Budget sheet', exact: true });
 	for (const [kind, value] of drafts) {
 		await openArtifacts();
-		await openWorkbook(kind);
-		const body = workbook(kind);
+		await openDraft(kind);
+		const body = draftBody(kind);
 		await expect(artifactMenu()).toBeVisible();
+		if (kind === 'data') {
+			await body.getByRole('button', { name: 'Source data', exact: true }).click();
+			await expect(body.getByRole('cell', { name: value })).toBeVisible();
+			await expect(body.locator('.ash-data-source-preview textarea')).toHaveCount(0);
+			await body.getByRole('button', { name: 'Dashboard', exact: true }).click();
+			await addNote(`${value} details`);
+			continue;
+		}
 		await expect(body.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue(value);
-		await body.getByRole('button', { name: 'Add row', exact: true }).press('Enter');
+		const insert = async (group: string, name: string) => {
+			await body.getByRole('button', { name: 'More Actions', exact: true }).press('Enter');
+			await page.getByRole('menuitem', { name: group, exact: true }).press('ArrowRight');
+			await page.getByRole('menuitem', { name, exact: true }).press('Enter');
+		};
+		await insert('Insert rows', 'Row below');
 		const cell = body.getByRole('textbox', { name: 'Cell A2', exact: true });
 		await expect(cell).toBeFocused();
 		await cell.fill(`${value} details`);
-		await body.getByRole('button', { name: 'Add column', exact: true }).press('Enter');
+		await body.getByRole('textbox', { name: 'Cell C2', exact: true }).click();
+		await insert('Insert columns', 'Column right');
 		await expect(body.getByRole('textbox', { name: 'Cell D2', exact: true })).toBeFocused();
 		if (kind === 'sheet' && target.appServerMode === 'required' && 'windows' in application) {
 			await artifactMenu().click();
@@ -576,9 +614,14 @@ test('Artifacts restores editable Sheets and Data drafts after reopening', { tag
 			await expect(title()).toHaveText('Budget sheet');
 			await expect(pin()).toBeFocused();
 		} else {
-			await openWorkbook(kind);
+			await openDraft(kind);
 		}
-		const body = workbook(kind);
+		const body = draftBody(kind);
+		if (kind === 'data') {
+			await expect(body.locator('.ash-data-text')).toHaveText(`${value} details`);
+			await addNote(`Edited ${value}`);
+			continue;
+		}
 		await expect(body.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue(value);
 		await expect(body.getByRole('textbox', { name: 'Cell A2', exact: true })).toHaveValue(`${value} details`);
 		await body.getByRole('textbox', { name: 'Cell A2', exact: true }).fill(`Edited ${value}`);
@@ -586,8 +629,10 @@ test('Artifacts restores editable Sheets and Data drafts after reopening', { tag
 	await waitForBrowserSave('Edited Pilot cohort');
 	page = await workbench.reopenAgentsWindow(application, page);
 	await openArtifacts();
-	await openWorkbook('data');
-	await expect(workbook('data').getByRole('textbox', { name: 'Cell A2', exact: true })).toHaveValue('Edited Pilot cohort');
+	await openDraft('data');
+	await expect(draftBody('data').locator('.ash-data-text')).toHaveText(['Pilot cohort details', 'Edited Pilot cohort']);
+	await draftBody('data').getByRole('button', { name: 'Source data', exact: true }).click();
+	await expect(draftBody('data').getByRole('cell', { name: 'Pilot cohort' })).toBeVisible();
 });
 
 test('Artifacts home keeps the chat list and offers seven creation types', async ({ target, workbench }, testInfo) => {

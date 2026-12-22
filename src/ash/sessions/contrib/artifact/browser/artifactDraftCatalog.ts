@@ -1,0 +1,94 @@
+import { rememberArtifact } from '../../../common/untitledArtifact.js';
+import { Event } from '../../../../base/common/event.js';
+import { activeDraftKey } from './artifactStorage.js';
+import { isUuid } from '../../../../base/common/uuid.js';
+import { localize } from '../../../../nls.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { creationIcons, getArtifactTitle } from './artifactKindPresentation.js';
+import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
+import { URI } from '../../../../base/common/uri.js';
+import { extUri } from '../../../../base/common/resources.js';
+import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
+import { registerArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
+import { artifactDetailEntry, artifactPropertiesContainerId, openArtifactCommands, registerArtifactEditorRestorer } from '../common/artifactWorkspace.js';
+import { IArtifactDraftService, draftCodec, type ArtifactDraft } from '../common/artifactDraftService.js';
+import { boundArtifactSessionEntry } from './artifactSessionEntry.js';
+
+export function registerArtifactDraftCatalog<K extends ArtifactDraft['kind']>(kind: K,
+	preview: (owner: Document, source: Extract<ArtifactDraft, { kind: K; }>) => HTMLElement): void {
+	const openDraftCommand = openArtifactCommands[kind];
+	const codec = draftCodec(kind);
+	CommandsRegistry.register(openDraftCommand, async (accessor, value, source) => {
+		if (typeof value !== 'string') return false;
+		const draft = await resolveDraft(accessor.get(IArtifactDraftService), kind, value);
+		if (!draft) return false;
+		await openDraft(accessor, draft, entryOpenOptions(source));
+		return true;
+	});
+	CommandsRegistry.register(codec.restoreCommand, async accessor => {
+		const stored = accessor.get(IStorageService).get(activeDraftKey(kind), StorageScope.WORKSPACE);
+		if (!stored) return;
+		const draft = await resolveDraft(accessor.get(IArtifactDraftService), kind, stored);
+		if (draft) await openDraft(accessor, draft, { source: 'restore' });
+	});
+	registerArtifactEditorRestorer(codec.editorId, async (services, input) => {
+		const draft = await resolveDraft(services.get(IArtifactDraftService), kind, input.resource.toString());
+		return draft && services.invokeFunction(draftEntry, draft);
+	});
+	registerArtifactCatalogSource(accessor => {
+		const store = accessor.get(IArtifactDraftService);
+		const catalog = store.forKind(kind);
+		return {
+			cards: catalog.drafts.map((drafts, reader) => [...drafts.values()].filter((draft): draft is Extract<ArtifactDraft, { kind: K; }> => draft.kind === kind && draft.revision !== undefined).map(draft => {
+				const resource = store.resource(draft);
+				return {
+					kind, title: draft.title.read(reader) ?? getDraftTitle(kind), detail: getArtifactTitle(kind), owner: 'you' as const, resource, createdAt: draft.createdAt,
+					workspaceKey: `${kind}:${draft.id}`,
+					rename: (title: string) => store.rename(draft, title),
+					duplicate: async (title: string) => { await store.create(kind, structuredClone(draft.content), title); },
+					delete: () => store.delete(draft),
+					previewVersion: draft.version,
+					createPreview: (owner: Document) => preview(owner, draft),
+					command: { id: openDraftCommand, args: [resource.toString()] },
+				};
+			})),
+			isRestoring: catalog.isRestoring,
+		};
+	});
+}
+
+function openDraft(accessor: ServicesAccessor, source: ArtifactDraft, options?: IAgentWindowEntryOpenOptions): Promise<void> {
+	return accessor.get(IAgentWindowService).openEntry(draftEntry(accessor, source), undefined, options);
+}
+
+function draftEntry(accessor: ServicesAccessor, source: ArtifactDraft): IAgentWindowEntry {
+	const resource = accessor.get(IArtifactDraftService).resource(source);
+	const storage = accessor.get(IStorageService);
+	const sessionEntry = boundArtifactSessionEntry(accessor, resource);
+	return {
+		...artifactDetailEntry, ...sessionEntry, id: draftCodec(source.kind).entryId, restoreCommand: draftCodec(source.kind).restoreCommand,
+		detailsContainerId: artifactPropertiesContainerId(source.kind),
+		editorInput: {
+			resource, editorId: draftCodec(source.kind).editorId, showBreadcrumbs: false, getIcon: () => creationIcons[source.kind],
+			get label() { return source.title.get() ?? getDraftTitle(source.kind); },
+			onDidChangeLabel: Event.map(source.title.onDidChange, () => undefined),
+		},
+		onDidActivateEditor: () => rememberArtifact(storage, activeDraftKey(source.kind), resource),
+	};
+}
+
+async function resolveDraft(store: IArtifactDraftService, kind: ArtifactDraft['kind'], value: string): Promise<ArtifactDraft | undefined> {
+	const catalog = store.forKind(kind);
+	await catalog.ready;
+	const drafts = catalog.drafts.get();
+	const id = value.startsWith(kind + ':') ? value.slice(kind.length + 1) : value;
+	if (isUuid(id)) return drafts.get(id);
+	let resource: URI;
+	try { resource = URI.parse(value); } catch { return undefined; }
+	return [...drafts.values()].find(draft => extUri.isEqual(store.resource(draft), resource));
+}
+
+function getDraftTitle(kind: ArtifactDraft['kind']): string {
+	return localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle(kind));
+}

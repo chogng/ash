@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { WorkbookModel } from '../../common/workbookModel.js';
 import { ruleNumber, validConditionalFormat, type ConditionalFormat } from '../../common/conditionalFormats.js';
-import { CellFormat, cellFontSize, cellFontSizes, cellName, fontSizeFormat, isWorkbook, parseAddress, parseSheetRange } from '../../common/worksheet.js';
+import { CellFormat, cellFontSize, cellFontSizes, cellName, fontSizeFormat, isWorkbook, maxSheetCells, parseAddress, parseSheetRange } from '../../common/worksheet.js';
 import { chartData, chartRange } from '../../common/chartData.js';
 import { innerBorders, withBorders } from '../../common/sheetBorders.js';
 import { SheetCalculation, translateFormula } from '../../common/sheetFormula.js';
-import { parseSheetText } from '../../common/sheetImport.js';
+import { parseTableText } from '../../../../common/delimitedText.js';
 import { SheetRules } from '../../common/sheetRules.js';
 import { decimalFormat, SheetNumbers, validPattern } from '../../common/sheetNumbers.js';
 import { dropdownAt, validDropdowns, type SheetDropdown } from '../../common/sheetDropdowns.js';
@@ -153,12 +153,12 @@ test('Sheet aggregates ignore text and empty references in single cells and rang
 });
 
 test('Sheet CSV and clipboard input preserve quotes, empty fields and embedded newlines with bounded rectangular padding', () => {
-	assert.deepEqual(parseSheetText('\uFEFF"地区","a,b",c\r\n"line\n2","a""b",\r\nlast', ','), [
+	assert.deepEqual(parseTableText('\uFEFF"地区","a,b",c\r\n"line\n2","a""b",\r\nlast', ','), [
 		['地区', 'a,b', 'c'], ['line\n2', 'a"b', ''], ['last', '', ''],
 	]);
-	assert.deepEqual(parseSheetText('A\tB\r\n"c\td"\t\r\n', '\t'), [['A', 'B'], ['c\td', '']]);
-	assert.equal(parseSheetText('a,"unclosed', ','), undefined);
-	assert.equal(parseSheetText(','.repeat(1024) + '\n'.repeat(256), ','), undefined);
+	assert.deepEqual(parseTableText('A\tB\r\n"c\td"\t\r\n', '\t'), [['A', 'B'], ['c\td', '']]);
+	assert.equal(parseTableText('a,"unclosed', ','), undefined);
+	assert.equal(parseTableText(','.repeat(1024) + '\n'.repeat(256), ','), undefined);
 });
 
 test('Sheet viewport addresses and formats survive structural edits and worksheet switches', () => {
@@ -327,6 +327,63 @@ test('Sheet fill translates relative references and protects out-of-bounds refer
 	assert.equal(translateFormula('=SUM(A1:B2)*AA7', 2, 1), '=SUM(B3:C4)*AB9');
 	assert.equal(translateFormula('=A1', -1, 0), '=#REF!');
 	assert.equal(translateFormula('A1', 2, 3), 'A1');
+});
+
+test('Inserting a row and column moves formulas, formats, widths and ranges together', () => {
+	let saves = 0;
+	const table = new WorkbookModel('insert', 'sheet', [
+		['=B2', '=SUM(B2:A1)', '=B2'],
+		['1', '2', '3'],
+	], undefined, () => saves++);
+	const range = parseSheetRange('A1:B2')!;
+	table.setFormats({ B2: CellFormat.Bold | CellFormat.BorderLeft }, { B2: { fill: '#ff00aa' } },
+		{ B2: { left: { line: 'thick' } } }, { B2: { kind: 'percent', decimals: 0 }, C1: { kind: 'text' } });
+	table.setColumnWidth(1, 180);
+	table.merge(parseSheetRange('A2:B2')!, 'all');
+	table.setConditionalFormats([{ kind: 'highlight', range, condition: 'blank', color: '#cccccc' }]);
+	table.setCharts([{ type: 'line', title: '', range, x: 0, y: 0, width: 320, height: 220 }]);
+	table.replaceSheet({ ...table.sheet, dropdowns: [{ range: parseSheetRange('C1:C2')!, header: true, options: [{ label: '3', color: '#cccccc' }] }] });
+	const before = structuredClone(table.content);
+	saves = 0;
+	table.insertLine('row', 1);
+	table.insertLine('column', 1);
+	assert.equal(saves, 2);
+	assert.deepEqual(table.rows, [['=C3', '', '=SUM(C3:A1)', '=B2'], ['', '', '', ''], ['1', '', '2', '3']]);
+	assert.deepEqual(table.sheet.widths, { 2: 180 });
+	assert.deepEqual(table.sheet.formats, { C3: CellFormat.Bold | CellFormat.BorderLeft });
+	assert.deepEqual(table.sheet.colors, { C3: { fill: '#ff00aa' } });
+	assert.deepEqual(table.sheet.borderStyles, { C3: { left: { line: 'thick' } } });
+	assert.deepEqual(table.sheet.numberFormats, { C3: { kind: 'percent', decimals: 0 }, D1: { kind: 'text' } });
+	assert.deepEqual(table.merges.at(2, 1), parseSheetRange('A3:C3'));
+	assert.deepEqual(table.sheet.conditionalFormats?.[0].range, parseSheetRange('A1:C3'));
+	assert.deepEqual(table.sheet.charts?.[0].range, parseSheetRange('A1:C3'));
+	assert.deepEqual(table.sheet.dropdowns?.[0].range, parseSheetRange('D1:D3'));
+	assert.ok(isWorkbook(table.content));
+	table.deleteRow(1);
+	table.deleteColumn(1);
+	assert.deepEqual(table.content, before);
+});
+
+test('Insertions reach virtual cells and respect size limits, distant rules and sheet protection', () => {
+	const table = new WorkbookModel('insert', 'sheet', [['=B7']], undefined, () => { });
+	table.insertLine('row', 6);
+	table.insertLine('column', 1);
+	assert.equal(table.rows.length, 7);
+	assert.deepEqual(table.rows[0], ['=C8', '']);
+	assert.deepEqual(table.rows[6], ['', '']);
+	table.setConditionalFormats([{ kind: 'highlight', range: parseSheetRange('A1:B131072')!, condition: 'blank', color: '#cccccc' }]);
+	const version = table.version.get();
+	table.insertLine('row', 0);
+	table.insertLine('column', 1);
+	table.insertLine('row', maxSheetCells);
+	table.insertLine('column', -1);
+	assert.equal(table.version.get(), version);
+	table.setConditionalFormats([]);
+	table.toggleProtection(table.sheet);
+	const before = structuredClone(table.content);
+	table.insertLine('column', 0);
+	table.insertLine('row', 3);
+	assert.deepEqual(table.content, before);
 });
 
 test('Sheet deletion contracts ranges in either direction and moves saved column widths', () => {

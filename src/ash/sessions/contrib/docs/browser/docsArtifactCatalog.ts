@@ -1,3 +1,4 @@
+import { isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../common/untitledArtifact.js';
 import { isUuid } from '../../../../base/common/uuid.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
@@ -135,7 +136,7 @@ registerArtifactCatalogSource(accessor => {
 	return {
 		isRestoring: observableFromEvent(generated, generated.onDidChange, () => generated.loading),
 		error: observableFromEvent(docs, Event.any(generated.onDidChange, docs.onDidChange), () => generated.error ?? docs.error),
-		cards: observableFromEvent(editors, Event.any(editors.onDidChangeEditors, generated.onDidChange, docs.onDidChange, bindingsChanged), () => {
+		cards: observableFromEvent(editors, Event.any(editors.onDidChangeEditors, generated.onDidChange, docs.onDidChange, bindingsChanged, onDidResolveUntitledArtifact), () => {
 			const cards: ArtifactCard[] = generated.files.filter(file => file.contentType === DOCX_CONTENT_TYPE && isDocsResource(file.resource)).map(file => ({
 				title: file.title, owner: 'you', resource: file.resource, createdAt: file.createdAt,
 				kind: 'docs',
@@ -147,7 +148,7 @@ registerArtifactCatalogSource(accessor => {
 			}));
 			const documents = new Set<string>();
 			for (const binding of readArtifactSessionBindings(storage)) {
-				if (binding.kind !== 'docs' || !isDocsResource(binding.resource) || generated.hasResource(binding.resource)) continue;
+				if (binding.kind !== 'docs' || isUntitledArtifact(storage, binding.resource) || !isDocsResource(binding.resource) || generated.hasResource(binding.resource)) continue;
 				const identity = binding.resource.toString();
 				if (documents.has(identity)) continue;
 				documents.add(identity);
@@ -160,6 +161,7 @@ registerArtifactCatalogSource(accessor => {
 			for (const input of editors.groups.flatMap(group => group.editors.map(editor => editor.input))) {
 				if (!isRetainedDocsInput(input, generated, docs)) continue;
 				// Code and Artifacts can display the same working copy in separate editor groups.
+				if (isUntitledArtifact(storage, input.resource)) continue;
 				const identity = input.resource.toString();
 				if (documents.has(identity)) continue;
 				documents.add(identity);
@@ -172,7 +174,7 @@ registerArtifactCatalogSource(accessor => {
 			}
 			for (const resource of docs.drafts) {
 				const identity = resource.toString();
-				if (documents.has(identity) || generated.hasResource(resource)) continue;
+				if (isUntitledArtifact(storage, resource) || documents.has(identity) || generated.hasResource(resource)) continue;
 				cards.push({
 					title: basename(resource) === 'document.docx' ? localize('sessions.artifacts.untitledDocument', 'Untitled document') : basename(resource).replace(/\.docx$/iu, ''),
 					kind: 'docs', owner: 'you', resource, detail: getArtifactTitle('docs'),

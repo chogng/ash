@@ -111,6 +111,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (this.restoreFailed) { return localize('sessions.design.restoreFailed', 'Could not restore the design. Retry to reopen your saved work.'); }
 		if (this.restoring) { return localize('sessions.design.restoring', 'Restoring design…'); }
 		if (this.autoSaveError) { return localize('sessions.design.autoSaveFailed', 'Could not save changes. Your changes are still in the canvas.'); }
+		if (this.artifact && !this.file && !this.isDirty && !this.autoSaveRunning) return localize('document.untitled', 'Untitled');
 		return this.isDirty || this.autoSaveRunning ? localize('sessions.design.saving', 'Saving…') : localize('sessions.design.allSaved', 'All changes saved');
 	}
 	private publication: { readonly documentId: string; readonly resource: URI; } | undefined;
@@ -142,7 +143,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			path: this.artifact ? `/${this.artifact.kind}/${this.artifact.id}` : `/${this.mode}`,
 		});
 		if (mainWindow.document.fonts) { this._register(addDisposableListener(mainWindow.document.fonts, 'loadingdone', () => { clearCanvasTextMeasurements(); this.model.refreshTextLayout(); })); }
-		this.savedContent = this.artifact?.shapes ? '' : serializeCanvasDocument(this.model.value);
+		this.savedContent = this.artifact?.shapes?.length ? '' : serializeCanvasDocument(this.model.value);
 		this.draftHome = getArtifactDraftHome(profiles.currentProfile.location);
 		this._register(this.model.onDidChange(kind => { if (kind === 'replace') { this.libraryUpdates.clear(); } if (!isCanvasVectorGeometryReady() && flattenCanvasShapes(this.model.value.shapes).some(shape => shape.kind === 'group' && shape.booleanOperation)) { void loadCanvasVectorGeometry().then(() => { if (!this.isDisposed) { this.changeEmitter.fire({}); } }, error => { if (!this.isDisposed) { this.changeEmitter.fire({ message: String(error) }); } }); } this.contentChange.fire(); this.dirtyChange.fire(); }));
 		this._register(this.onDidChange(() => this.dirtyChange.fire()));
@@ -153,7 +154,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			? (this.artifact.shapes ? undefined : this.artifact.resource.toString())
 			: this.automaticallySaves ? readArtifactState(storage, this.activeDocumentKey) : undefined;
 		this.ready = active ? this.restoreAutoSavedDocument(active) : Promise.resolve();
-		if (this.artifact?.shapes) { this.scheduleAutoSave(); }
+		if (this.artifact?.shapes?.length) { this.scheduleAutoSave(); }
 	}
 
 	private get workspaceOptions() { return getCanvasDocumentOptions(this.mode); }
@@ -170,7 +171,11 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			?? localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactWorkspaceTitle(this.mode));
 	}
 	public get isBusy(): boolean { return this.restoring || this.restoreFailed || (this.isFileOperationRunning && !this.autoSaveRunning); }
-	public get isDirty(): boolean { return serializeCanvasDocument(this.model.value) !== this.savedContent; }
+	public get isDirty(): boolean {
+		const value = this.model.value;
+		if (this.artifact && !this.file && !value.shapes.length && !value.assets.length && !value.background && !value.resources) return false;
+		return serializeCanvasDocument(value) !== this.savedContent;
+	}
 
 	/** Copy the current composition, including embedded media, without adopting the source's identity or history. */
 	public async copyFrom(source: CanvasWorkingCopy): Promise<void> {
@@ -199,7 +204,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (this.isDisposed || this.isBusy) throw new Error(this.saveStatus);
 		this.isFileOperationRunning = true;
 		try {
-			await this.files.delete(this.artifact.resource, 'ignore', 'recursive');
+			if (this.file) await this.files.delete(this.artifact.resource, 'ignore', 'recursive');
 			// Unpublish and dispose the copy while writes are locked, before history cleanup yields.
 			retire();
 			try { await new ArtifactVersionHistory(this.files, this.draftHome, this.resource).remove(); }
@@ -521,11 +526,14 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			}
 			const manifest = resource.joinPathSegment('manifest.json');
 			let expectedRevision = this.file && extUri.isEqual(this.file.resource, resource) ? this.file.revision : undefined;
-			if (expectedRevision === undefined) {
+			const first = this.artifact && !this.file && !copyOnly;
+			if (!first && expectedRevision === undefined) {
 				try { expectedRevision = (await this.files.readFile(manifest)).revision; }
 				catch (error) { if (!(error instanceof FileNotFoundError)) { throw error; } }
 			}
-			const result = await this.files.writeFile({ resource: manifest, content, expectedRevision });
+			const result = first
+				? await this.files.writeFile({ resource: manifest, content }, { create: true, overwrite: false })
+				: await this.files.writeFile({ resource: manifest, content, expectedRevision });
 			if (this.isDisposed) { return false; }
 			if (copyOnly) {
 				const name = basename(resource);

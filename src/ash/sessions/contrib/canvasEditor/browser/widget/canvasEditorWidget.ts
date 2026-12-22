@@ -9,7 +9,7 @@ import { canvasPathEditingContours, moveCanvasPathNode } from '../../common/mode
 import type { AssetVersion } from '../../../../../platform/assets/common/assetService.js';
 import './canvasEditorWidget.css';
 import '../../../artifact/browser/widget/artifactSurface.css';
-import { addDisposableListener, h, type IDimension } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, h, isElement, type IDimension } from '../../../../../base/browser/dom.js';
 import { Separator, type IAction } from '../../../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
@@ -87,12 +87,12 @@ export class CanvasEditorWidget extends Disposable {
 		this.canvas = this._register(contributionsFactory.createCanvasView(ownerDocument));
 		this.canvas.setTool(this.tool);
 		const stage = h(ownerDocument, 'div', { className: 'ash-sessions-design-stage ash-artifact-surface ash-fade-vertical' });
-		const menuClassName = getCanvasDocumentOptions(workingCopy.mode)?.menuClassName ?? 'ash-canvas-editor-menu';
+		const menuClassName = getCanvasDocumentOptions(workingCopy.mode)?.menuClassName;
 		this.toolbar = this._register(instantiationService.createInstance(ArtifactToolbar, ownerDocument, { appearance: 'canvas', menuClassName }));
 		this.contextMenu = this._register(instantiationService.createInstance(ArtifactContextMenu, {
-			getActions: () => this.getContextMenuActions(),
 			getActionsContext: () => this,
 			menuClassName,
+			appearance: 'canvas',
 		}));
 		this.toolActions = this.toolbar.createActionGroup(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
 		this.modeActions = this.toolbar.createActionGroup(localize('sessions.artifacts.canvasEditorModes', 'Editor modes'));
@@ -508,7 +508,7 @@ export class CanvasEditorWidget extends Disposable {
 	public showContextMenu(anchor: ContextMenuAnchor, restoreFocus: () => void = () => this.focus()): void {
 		this.cancelGesture();
 		this.focus();
-		this.contextMenu.show(anchor, restoreFocus);
+		this.contextMenu.show({ anchor, actions: this.getContextMenuActions(), restoreFocus, autoSelectFirstItem: isElement(anchor) });
 	}
 
 	private getContextMenuActions(): readonly IAction[] {

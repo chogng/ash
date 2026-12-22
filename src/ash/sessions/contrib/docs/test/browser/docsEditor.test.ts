@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { DeferredPromise } from '../../../../../base/common/async.js';
+import { DocsWorkingCopy } from '../../browser/docsWorkingCopy.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -68,7 +69,7 @@ function draftPersistence(services: InstantiationService, previous: Partial<IFil
 	services.registerInstance(IUserDataProfileService, { currentProfile: { location: URI.file('/profile') } } as IUserDataProfileService);
 	services.registerInstance(IWorkspaceContextService, { getWorkspace: () => ({ id: 'docs-test' }) } as IWorkspaceContextService);
 	services.registerInstance(IWorkingCopyBackupService, backups ?? { resolve: async () => undefined, delete: async () => { } } as unknown as IWorkingCopyBackupService);
-	services.registerInstance(IFileService, { ...previous, createDirectory: async () => { }, writeFileBytes: async (resource: URI, content: Uint8Array) => { contents.set(resource.toString(), content); return { revision: '1' }; } } as unknown as IFileService);
+	services.registerInstance(IFileService, { watch: () => Disposable.None, onDidChangeFiles: Event.None, ...previous, createDirectory: async () => { }, writeFileBytes: async (resource: URI, content: Uint8Array) => { contents.set(resource.toString(), content); return { revision: '1' }; } } as unknown as IFileService);
 	return contents;
 }
 
@@ -221,7 +222,18 @@ test('Chat creates DOCX directly without a Markdown mode picker', async () => {
 	assert.ok(input.resource.path.endsWith('.docx'));
 	assert.equal(input.resource.scheme, 'file');
 	assert.ok(input.resource.path.startsWith('/profile/Artifacts/docs/'));
-	assert.equal(await documentText(persisted.get(input.resource.toString())!), '');
+	assert.equal(persisted.size, 0);
+	const signal = new AbortController().signal;
+	using copy = await DocsWorkingCopy.open(input.resource, services.get(IFileService), browser.window.document, signal, true, storage);
+	assert.equal(copy.isDirty, false);
+	copy.model.setValue('  ');
+	await copy.save(signal);
+	assert.equal(persisted.size, 0);
+	copy.model.setValue('Hello');
+	assert.equal(copy.isDirty, true);
+	await copy.revert(signal);
+	assert.equal(copy.model.getValue(), '');
+	assert.equal(persisted.size, 0);
 	assert.equal(input.contentType, DOCX_CONTENT_TYPE);
 	assert.equal(EditorPanes.getEditorPane(input)?.id, DOCS_EDITOR_ID);
 	assert.equal(entries[0].activityContext, 'sessions.activity.artifactsSelected');
@@ -249,7 +261,7 @@ test('Chat creation binds a real DOCX draft and opens that same document', async
 	} as unknown as ISessionsService);
 	const resource = await services.invokeFunction(accessor => CommandsRegistry.getCommand('sessions.docs.createArtifactDraft')!(accessor)) as URI;
 	assert.ok(resource.path.endsWith('/document.docx'));
-	assert.equal(await documentText(persisted.get(resource.toString())!), '');
+	assert.equal(persisted.size, 0);
 	await saveArtifactSessionBinding(storage, { kind: 'docs', resource, sessionId: 'session', threadId: 'thread' });
 	await services.invokeFunction(accessor => CommandsRegistry.getCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID)!(accessor, resource.toString(), 'Draft'));
 	assert.equal(entries[0].editorInput?.resource.toString(), resource.toString());
@@ -262,7 +274,7 @@ test('Chat creation binds a real DOCX draft and opens that same document', async
 	assert.deepEqual(getActiveArtifactBinding(storage, 'session', 'thread')?.resource, resource);
 	assert.equal(readArtifactSessionBindings(storage).length, 2);
 	assert.deepEqual(selected, [['session', 'thread']]);
-	assert.equal(persisted.size, 1);
+	assert.equal(persisted.size, 0);
 });
 
 test('Connect Local Word Document reuses one Chat, restores the original path and never takes over Code', async () => {

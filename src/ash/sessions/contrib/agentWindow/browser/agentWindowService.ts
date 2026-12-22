@@ -1,3 +1,4 @@
+import { discardUntitledArtifact, isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../common/untitledArtifact.js';
 import { OpenChatDebugCommandId } from '../../../../workbench/contrib/chat/common/chatDebug.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
@@ -468,6 +469,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			}
 		};
 		this._register((editor as EditorParts).onDidRevealActiveEditor(() => revealActiveEditor(true)));
+		this._register(onDidResolveUntitledArtifact(event => {
+			if (event.storage === this.storage && event.saved) this.saveArtifactEditors(editorParts);
+		}));
 		this._register(editor.onDidChangeEditors(event => {
 			if (event.kind === 'groupChanged' && event.groupId === editorParts.artifactsGroup.id && this.artifactsRestored
 				&& (event.event.kind === 'editorClosed' || event.event.kind === 'editorMoved')) {
@@ -475,6 +479,11 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			}
 			if (event.kind === 'groupChanged' && event.event.kind === 'editorClosed') {
 				const { input, isActive } = event.event.editor;
+				if (event.event.reason !== 'move' && isUntitledArtifact(this.storage, input.resource)) queueMicrotask(() => {
+					if (!editor.groups.some(group => group.inputs.some(item => extUri.isEqual(item.resource, input.resource)))) {
+						discardUntitledArtifact(this.storage, input.resource);
+					}
+				});
 				const movedArtifact = event.groupId === editorParts.artifactsGroup.id && event.event.reason === 'move';
 				if (editorParts.isProductGroup(event.groupId) && (event.event.reason === 'close' || movedArtifact)
 					&& !editor.groups.find(group => group.id === event.groupId)?.inputs.some(candidate => extUri.isEqual(candidate.resource, input.resource))) {
@@ -944,8 +953,12 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 
 	private saveArtifactEditors(parts: EditorParts): void {
 		if (!this.artifactsRestored || this.isDisposed || this.lifecycle.willShutdown) return;
-		const state = parts.artifactsGroup.inputs.length ? parts.artifactsPart.saveWorkingSet('artifacts') : undefined;
-		this.storage.store(artifactEditorsKey, state && JSON.stringify(state), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		const state = parts.artifactsPart.saveWorkingSet('artifacts');
+		const groups = state.groups.map(group => {
+			const editors = group.editors.filter(tab => !isUntitledArtifact(this.storage, EditorInputSerializers.deserialize(tab.input).resource));
+			return { ...group, editors, activeEditorIndex: editors.length ? Math.max(0, editors.indexOf(group.editors[group.activeEditorIndex])) : -1 };
+		});
+		this.storage.store(artifactEditorsKey, groups.some(group => group.editors.length) ? JSON.stringify({ ...state, groups }) : undefined, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
 	/** Defer opening retained artifacts until Chat first needs them. Only the selected tab prepares a conversation. */

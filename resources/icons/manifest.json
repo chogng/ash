@@ -1933,6 +1933,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "cut",
+      "files": {
+        "20": "20/cut.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "data",
       "files": {
         "20": "20/data.svg"
@@ -1964,6 +1971,20 @@
       "id": "decimal-increase",
       "files": {
         "20": "20/decimal-increase.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "delete-column",
+      "files": {
+        "20": "20/delete-column.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "delete-row",
+      "files": {
+        "20": "20/delete-row.svg"
       },
       "rendering": "symbolic"
     },
@@ -2143,6 +2164,34 @@
       "rendering": "symbolic"
     },
     {
+      "id": "insert-column-left",
+      "files": {
+        "20": "20/insert-column-left.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "insert-column-right",
+      "files": {
+        "20": "20/insert-column-right.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "insert-row-above",
+      "files": {
+        "20": "20/insert-row-above.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "insert-row-below",
+      "files": {
+        "20": "20/insert-row-below.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "issue-draft",
       "files": {
         "20": "20/issue-draft.svg"
@@ -2272,6 +2321,13 @@
       "id": "pass-filled",
       "files": {
         "20": "20/pass-filled.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "paste",
+      "files": {
+        "20": "20/paste.svg"
       },
       "rendering": "symbolic"
     },

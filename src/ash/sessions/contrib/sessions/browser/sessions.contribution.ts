@@ -1,3 +1,5 @@
+import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
+import { SessionArtifactLifecycle } from './sessionArtifactLifecycle.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../../services/sessions/browser/sessionGitActionsService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -13,8 +15,6 @@ import { AutomationSessionsListingContribution } from './automationSessionsListi
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { SessionArtifactLifecycle } from './sessionArtifactLifecycle.js';
 import { combinedDisposable, Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
@@ -127,6 +127,12 @@ CommandsRegistry.register('sessions.copyWorkingDirectory', async (accessor, targ
 	accessor.get(IAccessibilityService).status(localize('sessions.copy.directoryCopied', 'Working directory copied.'));
 });
 
+registerSingleton(ISessionArtifactLifecycle, SessionArtifactLifecycle, InstantiationType.Eager);
+registerWorkbenchContribution('sessions.artifactLifecycle', WorkbenchPhase.AfterRestored, accessor => {
+	accessor.get(ISessionArtifactLifecycle);
+	return Disposable.None;
+});
+
 registerSingleton(IBlockedSessionsIndicatorService, BlockedSessions, InstantiationType.Delayed);
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
@@ -164,9 +170,4 @@ registerWorkbenchContribution(SessionsMouseNavigationContribution.ID, WorkbenchP
 registerWorkbenchContribution(AutomationSessionsListingContribution.ID, WorkbenchPhase.BlockRestore,
 	accessor => accessor.get(IInstantiationService).createInstance(AutomationSessionsListingContribution));
 
-registerSingleton(ISessionArtifactLifecycle, SessionArtifactLifecycle, InstantiationType.Eager);
-registerWorkbenchContribution('sessions.artifactLifecycle', WorkbenchPhase.AfterRestored, accessor => {
-	accessor.get(ISessionArtifactLifecycle);
-	return Disposable.None;
-});
 registerSingleton(ISessionGitActionsService, SessionGitActionsService, InstantiationType.Delayed);

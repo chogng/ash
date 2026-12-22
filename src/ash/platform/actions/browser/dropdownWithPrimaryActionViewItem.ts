@@ -15,6 +15,8 @@ import { MenuEntryActionViewItem } from './menuEntryActionViewItem.js';
 export interface IDropdownWithPrimaryActionViewItemOptions extends ActionViewItemOptions {
 	/** Draw the shared hover background on two separate rounded surfaces. */
 	readonly separateButtons?: boolean;
+	/** Allow Up and Down on the primary button to open the menu in a horizontal toolbar. */
+	readonly openMenuOnVerticalArrows?: boolean;
 }
 
 /**
@@ -103,7 +105,13 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 
 		this._register(addDisposableListener(primaryButton, 'keydown', (event) => {
 			const dropdownButton = this.dropdownButton;
-			if (event.key !== 'ArrowRight' || !dropdownButton || dropdownButton.disabled) return;
+			if (!dropdownButton || dropdownButton.disabled) return;
+			if (this.viewItemOptions.openMenuOnVerticalArrows && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+				stopEvent(event);
+				this.dropdownItem.value?.show(true);
+				return;
+			}
+			if (event.key !== 'ArrowRight') return;
 			stopEvent(event);
 			primaryButton.tabIndex = -1;
 			dropdownButton.tabIndex = 0;

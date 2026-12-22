@@ -35,7 +35,7 @@
 | `projects`       |    1 | `list_projects`                                                                                                                                                                                                                                                                             |
 | `automations`    |    7 | `automation_list`、`automation_view`、`automation_runs`、`automation_save`、`automation_delete`、`automation_run`、`automation_stop`                                                                                                                                                        |
 | `workbench`      |    1 | `open_in_ash`                                                                                                                                                                                                                                                                               |
-| `artifacts`      |    5 | `create_artifact`、`read_bound_artifact`、`edit_bound_document`、`edit_bound_table`、`edit_bound_canvas`                                                                                                                                                                                    |
+| `artifacts`      |    7 | `create_artifact`、`read_bound_artifact`、`edit_bound_document`、`edit_bound_sheet`、`read_bound_data`、`edit_bound_data`、`edit_bound_canvas`                                                                                                                                              |
 | `application`    |    2 | `check_app_update`、`fire_confetti`                                                                                                                                                                                                                                                         |
 | `remote_tasks`   |    4 | `remote_task_targets`、`remote_task_list`、`remote_task_send`、`remote_task_read`                                                                                                                                                                                                           |
 | `tool_discovery` |    3 | `tool_search`、`search_tools`、`call_mcp_tool`                                                                                                                                                                                                                                              |
@@ -332,14 +332,16 @@ ToolSet：`workbench`（目标）。
 定义：[App Tools](../../crates/ext/app-tools/src/tool.rs)；执行分发：[共享服务与窗口路由](../../crates/app-server/src/server/request_processors/app_tools.rs)。
 展示操作绑定本轮选定 IDE 或发起窗口，不取得被展示资源的读取或执行权限。
 
-| 工具                  | 用途／主要操作                         | ToolSet（目标） | 执行归属与条件                                                  |
-| --------------------- | -------------------------------------- | --------------- | --------------------------------------------------------------- |
-| `open_in_ash`         | 打开 file、browser、terminal 或 review | `workbench`     | file／review 优先使用本轮选定 IDE；其余使用发起窗口；只打开界面 |
-| `create_artifact`     | 按所选类型创建作品，写入标题和首批内容 | `artifacts`     | 限当前会话待创建的类型，保存后绑定并返回标识和版本              |
-| `read_bound_artifact` | 读取关联作品的内容与版本               | `artifacts`     | 使用发起 Turn 的 Session 与 Thread                              |
-| `edit_bound_document` | 追加 Markdown 或替换唯一匹配的文本     | `artifacts`     | 批量检查定位和版本，借用文档工作副本保存                        |
-| `edit_bound_table`    | 按单元格区块更新，或删除行、列         | `artifacts`     | 带版本提交到关联的 Sheet 或 Data                                |
-| `edit_bound_canvas`   | 添加、修改或删除对象，调整动效         | `artifacts`     | 按对象 ID 编辑关联画布，带版本校验                              |
+| 工具                  | 用途／主要操作                             | ToolSet（目标） | 执行归属与条件                                                  |
+| --------------------- | ------------------------------------------ | --------------- | --------------------------------------------------------------- |
+| `open_in_ash`         | 打开 file、browser、terminal 或 review     | `workbench`     | file／review 优先使用本轮选定 IDE；其余使用发起窗口；只打开界面 |
+| `create_artifact`     | 按所选类型创建作品，写入标题和首批内容     | `artifacts`     | 限当前会话待创建的类型，保存后绑定并返回标识和版本              |
+| `read_bound_artifact` | 读取文档、工作表或画布的内容与版本         | `artifacts`     | 使用发起 Turn 的 Session 与 Thread                              |
+| `edit_bound_document` | 追加 Markdown 或替换唯一匹配的文本         | `artifacts`     | 批量检查定位和版本，借用文档工作副本保存                        |
+| `edit_bound_sheet`    | 按单元格区块更新，或删除行、列             | `artifacts`     | 带版本提交到 Sheets 的当前工作表                                |
+| `read_bound_data`     | 读取数据源、查询、组件、筛选、结果和原始行 | `artifacts`     | 从偏移量 0 开始分页，后续分页核对版本                           |
+| `edit_bound_data`     | 编辑可视化看板、筛选和查询，刷新只读数据源 | `artifacts`     | 带版本提交到 Data，刷新须单独调用并经用户确认                   |
+| `edit_bound_canvas`   | 添加、修改或删除对象，调整动效             | `artifacts`     | 按对象 ID 编辑关联画布，带版本校验                              |
 
 ### 22. 应用操作（2）
 
