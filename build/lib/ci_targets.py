@@ -228,7 +228,7 @@ def stage_checkout(source, target):
     if checkout.exists():
         shutil.rmtree(checkout)
     # Preserve stamped mtimes and executable bits. Never overlay a previous SHA.
-    subprocess.run(["cp", "-a", "--reflink=auto", source, checkout], check=True)
+    subprocess.run(["cp", "-a", source, checkout], check=True)
     return checkout
 
 

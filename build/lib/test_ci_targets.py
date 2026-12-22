@@ -16,6 +16,7 @@ from build.lib.ci_targets import (
     prune,
     prune_tgrep,
     retire_compiler,
+    stage_checkout,
     stamp_protocol,
     stamp_sources,
 )
@@ -34,6 +35,31 @@ class TaskTargets(unittest.TestCase):
         path = self.root / worker / "_temp"
         shutil.rmtree(path)
         path.mkdir()
+
+    @unittest.skipIf(os.name == "nt", "Linux checkout staging")
+    def test_staged_checkout_moves_between_workers_without_stale_inputs(self):
+        for worker in ("1", "2"):
+            source = self.root / worker / "ash"
+            source.mkdir()
+            (source / "lib.rs").write_text("same bytes")
+        first = self.root / "1/ash"
+        (first / "old.rs").touch()
+        target = claim(self.root, "1", "cli")
+        stamp_sources(first, target)
+        checkout = stage_checkout(first, target)
+        stamp = (checkout / "lib.rs").stat().st_mtime_ns
+        self.release("1")
+        second = self.root / "2/ash"
+        target = claim(self.root, "2", "cli")
+        stamp_sources(second, target)
+        self.assertEqual(stage_checkout(second, target), checkout)
+        self.assertEqual((checkout / "lib.rs").stat().st_mtime_ns, stamp)
+        self.assertFalse((checkout / "old.rs").exists())
+        shutil.rmtree(checkout)
+        checkout.symlink_to(first)
+        with self.assertRaises(ValueError):
+            stage_checkout(second, target)
+        self.assertTrue((first / "old.rs").exists())
 
     def test_same_task_moves_between_workers_but_not_during_a_job(self):
         first = claim(self.root, "1", "backend")
