@@ -86,6 +86,7 @@ import './contrib/codeReview/browser/reviewComparison.contribution.js';
 import './contrib/chatDebug/browser/chatDebug.contribution.js';
 import './contrib/canvasEditor/browser/canvasEditor.contribution.js';
 import './contrib/artifact/browser/artifact.contribution.js';
+import './contrib/documentControl/browser/documentControl.contribution.js';
 import './contrib/docs/browser/docs.contribution.js';
 import './contrib/design/browser/design.contribution.js';
 import './contrib/whiteboard/browser/whiteboard.contribution.js';

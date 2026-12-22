@@ -20,7 +20,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/comm
 import { ChatWidgetModel, type ChatWidgetSelection } from '../../browser/chatWidgetModel.js';
 import { AshChatModel } from '../../contrib/chat/browser/ashChatModel.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
-import { IDocumentConnection, type DocumentConnection } from '../../contrib/docs/browser/documentConnection.js';
+import { IDocumentControlService, type DocumentControlService } from '../../contrib/documentControl/browser/documentControlService.js';
 import { codeConversationWorkspaceKey } from '../../common/codeConversationDefaults.js';
 import { SessionsChatService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';
 import type { ISessionProviderScope, ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -555,12 +555,12 @@ test('ordinary Chat prepares connected applications on the existing thread witho
 	const f = fixture('Cowork'); using resources = f.resources;
 	using services = new InstantiationService();
 	const prepared: string[][] = [];
-	services.registerInstance(IDocumentConnection, {
+	services.registerInstance(IDocumentControlService, {
 		prepareChat: async (sessionId: string, threadId: string) => {
 			assert.equal(f.starts.length, 0);
 			prepared.push([sessionId, threadId]);
 		},
-	} as DocumentConnection);
+	} as DocumentControlService);
 	using model = new AshChatModel({ kind: 'session', active: { session: f.session, threadId: 'A' } }, 'compact',
 		f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
 	await model.initialize();

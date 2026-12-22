@@ -54,7 +54,7 @@ Open VSX 来源与 VSIX 运行实现不再存在，旧 `openVsx` 产品配置明
 
 - 根目录含 `plugin.json` 的包按本地插件处理。清单无效时终止安装。启用和权限批准需要单独操作。
 - 清单随产品分发的离线包（例如 Docs 0.6.0 离线预览包）由扩展管理器安装。App Server 按解压后的文件路径与内容计算包摘要，匹配编译进宿主的 [离线发布清单](../resources/product-services/offline-plugins.json)。只有完全匹配才能使用其中的身份和能力。改名或重新压缩不会改变包身份。未知或修改过的内容不会获得授权。
-- Docs 离线预览包自带 Python 依赖。宿主仍需提供受管 Node.js 和 Python 3.13。连接 Word 时需要单独确认目标文档。
+- Docs 离线预览包自带 Python 依赖。宿主仍需提供受管 Node.js 和 Python 3.13。实时访问需要在当前窗口单独授权。
 
 文件夹可直接拖入，也可点击拖放区选择。Ash 根据根目录中的 `plugin.json` 或 `SKILL.md` 识别插件或个人技能。
 插件内的子目录可以包含技能。根目录同时有两种清单或缺少清单时，导入停止。
@@ -326,6 +326,49 @@ Ash 在启动第三方 stdio 进程前检查安装或激活授权，并在服务
 默认禁止联网。包内脚本需要访问外部 API 时，在 Ash 扩展中显式申请精确主机名。获批后，脚本通过 `HTTPS_PROXY` 使用 HTTP CONNECT 访问这些主机的 443 端口。远程 MCP 地址生成的请求只供对应的远程连接使用。代理禁止 IP 字面量、私有地址和未授权目标。沙箱不支持所需策略时，该服务启动失败。代理地址由宿主分配。Linux 网络命名空间内的代理可能使用网关地址，客户端应读取完整的 `HTTPS_PROXY`。
 
 安装授权只允许启动服务。每次工具调用还要检查当前工具权限。停用插件或撤销启动授权后，宿主会清理进程树和代理。用户直接配置的 MCP 命令及宿主验证并明确授权的产品服务保留原启动方式。远程 HTTP 服务的进程由远端管理。
+
+Windows 离线 MCP 选用 AppContainer 时，所有受管 Node 服务共用[两阶段启动流程](sandboxing.md#windows-候选评估)。这项支持不授予插件访问桌面应用的权限。
+
+#### Windows 桌面应用权限
+
+本地文档连接器可为单个离线受管 Node 服务申请桌面访问。插件在该服务的 `mcp.json` 条目中声明 `extensions["io.github.chogng.ash"].desktopAccess`。同一包内的其他服务不会继承权限。
+
+```json
+{
+  "application": "Example.Application",
+  "modules": ["operations.cjs"]
+}
+```
+
+`application` 是宿主核定的应用标识，`modules` 是同目录的 CommonJS 依赖。宿主只将入口、这些模块和 `./ash-desktop.cjs` 放进启动目录。服务不能附加脚本、启动参数、环境变量、工作目录或网络权限。缺少新协议声明的旧版不能连接桌面。
+
+[应用策略](../crates/core-plugins/src/desktop-grants.json)将带来源的包名和服务绑定到一个应用和一套原生接口。策略不包含版本、包摘要或适配器代码摘要。普通版本和沙箱内适配器可独立更新。市场仍然验证每个版本的签名和整包摘要。安装替换后旧连接失效。新增受信任应用或扩大原生接口需要修改并审核宿主。
+
+在 Windows 客户端的「设置 → 电脑操控 → 文档访问」或插件页授权。每个应用默认关闭，仅对当前窗口的本地聊天生效。设置页读取安装记录，并向宿主核对已有授权。打开开关时显示目标应用和可访问的数据，确认后才建立授权。实时文档权限和通用电脑操控、磁盘文件权限分别管理。
+
+[文档控制服务](../src/ash/sessions/contrib/documentControl/browser/documentControlService.ts)为每次授权生成独立的随机标识。[宿主](../crates/ext/mcp/src/document_control.rs)将它与应用、已安装软件包和服务实例关联。插件只能获得自己的文档句柄。宿主在调用插件绑定前和返回后都检查授权。关闭开关时先一次性撤销本窗口在该应用上的所有聊天绑定，再清理文档进程。运行时替换后旧绑定失效。已执行的编辑由用户在应用中撤销。
+
+同一聊天可以并行绑定多个已授权应用。各插件遵循[文档提供程序协议](../sdk/typescript/README.md#local-document-providers)，共用[原生文档会话](../crates/windows-desktop/src/document.rs)。`document_status` 只查询指定名称或完整路径。首次读取固定唯一匹配的文档，切换窗口不改变目标。每次写入前重新核对快照，写入后需要重新读取。保存由 Office 管理。
+
+| 应用                                                      | 实时服务          | 读取和编辑范围                                                                                                                                                    |
+| --------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Word](../crates/windows-desktop/src/word.rs)             | `word-live`       | `read_document` 读取正文和审阅信息。                                                                                                                              |
+| [Excel](../crates/windows-desktop/src/excel.rs)           | `excel-live`      | `read_range` 读取可见工作表中最多 1,024 个单元格，默认读取首张可见表的 `A1:H16`。写入区域必须在快照内。自动化可能清空撤销记录。                                   |
+| [PowerPoint](../crates/windows-desktop/src/powerpoint.rs) | `powerpoint-live` | `read_presentation` 读取最多 300 页、512 个顶层对象，包含隐藏页。对象编辑使用页码和 `shapeId`。`add_image` 在指定区域内等比居中嵌入 PNG，回读包含图片编号和位置。 |
+
+Windows 的[真实读写测试](../scripts/test-office-live.ps1)使用未保存的临时工作簿和演示文稿。测试宿主由 `just test ash-arg0 --test mcp_child` 构建。Windows PowerShell 5.1 在仓库根目录运行脚本，传入 `-Application Excel` 或 `-Application PowerPoint`、`-Server`（对应插件的 `server` 目录）、`-Node` 和 `-McpHost`（上一步输出的测试程序路径）。Excel 测试只使用新建的独立实例，PowerPoint 已运行时测试停止。
+
+每个聊天单独绑定会话，工具审批仍然生效。[调用记录](../crates/ext/mcp/src/desktop_calls.rs)只认宿主发出的工具请求。查询安装状态不能打开窗口。调用结束或取消后，请求号失效。停用或卸载后不能继续调用。
+
+插件适配器始终运行在无网络、禁止创建子进程的 AppContainer 和独立桌面中。适配器从 `input` 接收 MCP 消息，用 `probe()` 检查应用注册状态，用 `open()` 申请文档连接。[宿主](../crates/ext/mcp/src/desktop.rs)仅转发已批准调用的工具名和原始参数，并从适配器接收快照标识。插件无法选择可执行文件、窗口句柄、COM 成员或脚本。
+
+宿主在交互桌面上做[应用身份检查](../crates/windows-desktop/src/identity.rs)，核对当前会话、机器注册路径、签名、签名证书的完整 X.500 发布者名称、产品和原始文件名。进程不唯一、身份不符或没有可验证的原生视图时拒绝访问。宿主只从已核验的视图取得原生对象，通过[本地 COM 封送](../crates/windows-desktop/src/automation.rs)将引用写入新进程的私有管道。桥接程序确认接收后，宿主释放封送数据，再开放工具请求。每次操作前宿主重新检查进程和窗口归属。插件收不到对象引用，也不能提供封送数据。
+
+[原生桥接程序](../crates/windows-desktop/src/process.rs)使用宿主的可执行文件。Windows 在创建进程时施加低完整性受限令牌、独立的零附加能力 AppContainer、私有桌面和[单进程 Job](../crates/windows-desktop/src/window.rs)。桥接程序只继承两条通信管道和空设备，无权使用交互桌面窗口、剪贴板或全局原子表。启动检查或握手失败时终止连接，不降级到普通用户进程。宿主不授予工作区、插件目录或用户临时目录的文件权限。
+
+PowerPoint 实时插图只接收 Base64 编码的 PNG，解码后最多 90 KiB，每边最多 4096 像素。[宿主](../crates/windows-desktop/src/picture.rs)校验图片后生成临时文件，锁定内容，将路径通过私有管道发给桥接程序。PowerPoint 读取文件并嵌入图片。原生调用返回或连接关闭时，宿主释放文件锁并删除文件。插件不能指定或获取临时路径。
+
+[Windows 容器](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer)仍可访问系统向容器开放的资源和部分 COM 服务。[COM 访问检查](https://learn.microsoft.com/en-us/windows/win32/com/com-security-defaults)也取决于服务端策略。单应用授权依赖宿主验证和固定操作接口。桥接程序不按名称激活应用，不接受任意 COM 调用，也不加载插件代码。目标应用本身保留原有权限。
 
 #### 宿主配置
 

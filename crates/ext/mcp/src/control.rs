@@ -89,6 +89,9 @@ impl McpRuntimeControl {
     ) {
         let mut state = self.state();
         state.active = status;
+        state
+            .chat_providers
+            .retire_replaced_documents(&chat_providers);
         state.chat_providers = chat_providers;
         self.installed.notify_all();
     }

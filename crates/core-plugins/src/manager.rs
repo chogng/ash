@@ -620,6 +620,14 @@ impl ExtensionPackageManager {
                         Err(_) => keys = None,
                     }
                 }
+                // Refresh product review metadata for existing installations, including
+                // releases which predate the desktop channel or lost their grant.
+                crate::desktop_access::add_review_permission(
+                    &installation.package,
+                    capability.descriptor.kind,
+                    &capability.descriptor.id,
+                    &mut capability.descriptor.permissions,
+                );
                 capability.descriptor.reference = capability_reference(
                     &installation.installation_id,
                     capability.descriptor.kind,
@@ -1044,7 +1052,7 @@ impl ExtensionPackageManager {
         };
         let mut locks = Vec::new();
         for capability in &mut installation.capabilities {
-            let (descriptor, lock) =
+            let (mut descriptor, lock) =
                 activation::descriptor(&self.store, &installation.package, capability)?;
             if descriptor.kind == CapabilityKind::Mcp
                 && downloaded
@@ -1053,6 +1061,13 @@ impl ExtensionPackageManager {
             {
                 return Err(ExtensionsClientError::package_untrusted());
             }
+            // Product grants are independent of the registry's signed requests.
+            crate::desktop_access::add_review_permission(
+                &installation.package,
+                descriptor.kind,
+                &descriptor.id,
+                &mut descriptor.permissions,
+            );
             // Recheck the actual package before preparing or running any dependencies.
             if let InstallationOperation::Update(previous, UpdateMode::Automatic) = &operation
                 && previous.needs_review(descriptor.kind, &descriptor.id, &descriptor.permissions)

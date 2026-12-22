@@ -31,6 +31,7 @@ pub use manifest::validate_release_metadata;
 pub use manifest::AGENT_MCP_PATH;
 pub use manifest::AgentMcpServer;
 pub use manifest::AgentStdioOptions;
+pub use manifest::DesktopAccess;
 pub use manifest::InlineMcp;
 pub use manifest::MAX_MANIFEST_BYTES;
 pub use manifest::MAX_MCP_DEFINITION_BYTES;

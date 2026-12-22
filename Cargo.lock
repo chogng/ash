@@ -886,6 +886,7 @@ dependencies = [
  "ash-file-watcher",
  "ash-hook-actions",
  "ash-utils-process",
+ "ash-windows-desktop",
  "mxc-sdk",
 ]
 
@@ -2694,6 +2695,7 @@ dependencies = [
  "ash-secrets",
  "ash-tools",
  "ash-utils-plugins",
+ "ash-windows-desktop",
  "base64 0.22.1",
  "fs2",
  "getrandom 0.2.17",
@@ -4296,6 +4298,22 @@ dependencies = [
  "tokio-tungstenite 0.28.0",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "ash-windows-desktop"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ash-utils-process",
+ "base64 0.22.1",
+ "image",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "windows",
 ]
 
 [[package]]

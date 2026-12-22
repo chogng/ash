@@ -228,13 +228,19 @@ fn debugger_attachment_follows_build_policy() {
 fn windows_excludes_current_directory_from_dll_search() {
     use windows_sys::Win32::Foundation::FreeLibrary;
     use windows_sys::Win32::System::Diagnostics::Debug::GetErrorMode;
+    use windows_sys::Win32::System::Diagnostics::Debug::SEM_FAILCRITICALERRORS;
     use windows_sys::Win32::System::Diagnostics::Debug::SEM_NOGPFAULTERRORBOX;
+    use windows_sys::Win32::System::Diagnostics::Debug::SEM_NOOPENFILEERRORBOX;
+    use windows_sys::Win32::System::Diagnostics::Debug::SetErrorMode;
     use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
     const CHILD: &str = "ASH_HARDENING_DLL_CHILD";
     if std::env::var_os(CHILD).is_some() {
+        // SAFETY: only this isolated test process changes its error mode.
+        unsafe { SetErrorMode(SEM_NOOPENFILEERRORBOX) };
         initialize().unwrap();
+        let required = SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX;
         // SAFETY: GetErrorMode has no arguments.
-        assert_ne!(unsafe { GetErrorMode() } & SEM_NOGPFAULTERRORBOX, 0);
+        assert_eq!(unsafe { GetErrorMode() } & required, required);
         let name: Vec<_> = "ash-hardening-fixture.dll\0".encode_utf16().collect();
         // SAFETY: name is a terminated UTF-16 string.
         assert!(unsafe { LoadLibraryW(name.as_ptr()) }.is_null());

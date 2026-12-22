@@ -31,6 +31,15 @@ test('marketplace updates only prompt for new or undisclosed permissions', async
 	assert.equal(prompts.length, 2);
 });
 
+test('new desktop access requires review and names the application', async () => {
+	let detail = '';
+	const dialogs: Pick<IDialogService, 'confirm'> = {
+		confirm: async options => { detail = options.detail ?? ''; return { confirmed: false }; },
+	};
+	assert.equal(await confirmExtensionUpdate(dialogs, release(['desktop:Example.App']), installed), false);
+	assert.match(detail, /desktop application Example\.App/);
+});
+
 test('declining new MCP permissions cancels both agent installs and updates', async () => {
 	let reviews = 0;
 	const dialogs: Pick<IDialogService, 'confirm'> = { confirm: async () => { reviews++; return { confirmed: false }; } };

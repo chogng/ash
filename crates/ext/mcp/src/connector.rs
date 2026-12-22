@@ -86,6 +86,11 @@ pub trait RuntimeInvocationFence: Send + Sync {
         None
     }
 
+    /// Only a host-reviewed desktop launch may require application grants.
+    fn desktop_application(&self) -> Option<&str> {
+        None
+    }
+
     fn authorizes(&self) -> bool;
 
     fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>>;

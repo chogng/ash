@@ -75,6 +75,7 @@ async fn real_stdio_receives_only_public_configuration_and_host_paths() {
         &AgentStdioOptions {
             env: [("CONFIG".into(), "${PLUGIN_DATA}/config".into())].into(),
             cwd: Some("${PLUGIN_DATA}".into()),
+            ..Default::default()
         },
     )
     .unwrap();

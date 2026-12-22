@@ -1,3 +1,5 @@
+import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
+import { Emitter, type Event } from '../../../../base/common/event.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -20,7 +22,19 @@ import { saveArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME, isDocumentToolLis
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
-export const IDocumentConnection = createServiceIdentifier<DocumentConnection>('documentConnection');
+export interface IDocumentControlService {
+	readonly onDidChange: Event<void>;
+	listApplications(): Promise<readonly DocumentApplication[]>;
+	prepareChat(sessionId: string, threadId: string): Promise<void>;
+	application(provider: Provider): Provider | undefined;
+	document(provider: Provider): Provider | undefined;
+	describe(provider: Provider): Promise<{ name: string; available: boolean; targeted: boolean; }>;
+	disconnect(provider: Provider): Promise<void>;
+	connectApplication(provider: Provider, isCurrent: () => boolean): Promise<void>;
+	useDocument(provider: Provider, application: string, isCurrent: () => boolean): Promise<void>;
+}
+
+export const IDocumentControlService = createServiceIdentifier<IDocumentControlService>('documentControlService');
 
 interface Provider {
 	readonly installation: ExtensionsInstalledPackage;
@@ -34,9 +48,26 @@ interface Binding {
 	readonly id: string;
 }
 
+export interface DocumentApplication {
+	readonly id: string;
+	readonly name: string;
+	readonly enabled: boolean;
+	readonly busy: boolean;
+	readonly revokeFailed: boolean;
+	setEnabled(enabled: boolean, isCurrent: () => boolean): Promise<void>;
+}
+
 interface Application extends Provider {
+	readonly grant: string;
+	state: 'active' | 'revoking' | 'failed';
 	readonly threads: Map<string, Promise<string | undefined>>;
-	readonly targeted: boolean;
+}
+
+// Only the host projects a reviewed desktop permission onto an installed MCP.
+// A provider's self-reported scope alone cannot authorize ordinary chats.
+function desktopApplication(provider: Provider): string | undefined {
+	return provider.installation.capabilities.find(item => item.kind === 'mcp' && item.reference.id === provider.mcp)
+		?.permissions.find(value => value.startsWith('desktop:'))?.slice('desktop:'.length);
 }
 
 function sameProvider(current: Provider | undefined, provider: Provider): boolean {
@@ -66,10 +97,14 @@ function providerError(reply: Record<string, unknown>): Error {
 }
 
 /** Live handles never enter the workspace store, chat context or model input. */
-export class DocumentConnection extends Disposable {
+export class DocumentControlService extends Disposable implements IDocumentControlService {
 	private readonly applications = new Map<string, Application>();
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	private revision = 0;
 	private binding?: Binding;
-	private connecting = false;
+	private readonly connectingApplications = new Set<string>();
+	private connectingDocument = false;
 	private readonly lifetime = new AbortController();
 
 	constructor(
@@ -80,10 +115,12 @@ export class DocumentConnection extends Disposable {
 		super();
 		this._register(toDisposable(() => {
 			this.lifetime.abort();
-			for (const app of this.applications.values()) void this.disconnect(app);
+			for (const app of this.applications.values()) void this.disconnect(app, true);
 			void this.releaseBinding();
 		}));
 		this._register(extensions.onDidChangeInstalled(() => {
+			this.revision++;
+			this.changed.fire();
 			const current = new Set<Provider>(this.applications.values());
 			if (this.binding) current.add(this.binding.provider);
 			if (!current.size) return;
@@ -94,13 +131,13 @@ export class DocumentConnection extends Disposable {
 					const present = installed.some(item => item.state === 'installed'
 						&& item.installationId === installationId && item.package.digest === pkg.digest
 						&& item.capabilities.some(cap => cap.reference.id === provider.connector));
-					if (!present || !enabled) void this.disconnect(provider);
+					if (!present || !enabled) void this.disconnect(provider, true);
 				}
-			}, () => { for (const provider of current) void this.disconnect(provider); });
+			}, () => { for (const provider of current) void this.disconnect(provider, true); });
 		}));
 	}
 
-	public application(provider: Provider): Provider | undefined {
+	public application(provider: Provider): Application | undefined {
 		const current = this.applications.get(provider.serverId);
 		return sameProvider(current, provider) ? current : undefined;
 	}
@@ -109,39 +146,115 @@ export class DocumentConnection extends Disposable {
 		return sameProvider(this.binding?.provider, provider) ? this.binding?.provider : undefined;
 	}
 
+	// A rebuilt backend may have the same installed packages but no longer own
+	// this window's grant. This request is consumed entirely by the host.
+	private async refreshAccess(app: Application): Promise<void> {
+		if (app.state !== 'active') return;
+		const result = await this.invoke(app, { action: 'checkAccess', id: app.grant }, AbortSignal.timeout(1500));
+		if (result.kind !== 'access' || typeof result.enabled !== 'boolean') throw unavailable();
+		if (!result.enabled && this.application(app) === app) {
+			this.applications.delete(app.serverId);
+			this.changed.fire();
+		}
+	}
+
+	/** Read reviewed installation metadata only. Opening Settings never starts a plugin or probes the desktop. */
+	public async listApplications(): Promise<readonly DocumentApplication[]> {
+		if (!this.services.getOptional(INativeHostService)) return [];
+		const revision = this.revision;
+		const [installed, policy] = await Promise.all([
+			this.extensions.listInstalled(), this.extensions.listEditorExtensions(),
+			...Array.from(this.applications.values(), app => this.refreshAccess(app).catch(() => undefined)),
+		]);
+		const rows: DocumentApplication[] = [];
+		for (const installation of installed) {
+			if (installation.state !== 'installed' || policy.extensions.some(item => item.installationId === installation.installationId && !item.enabled)) continue;
+			const connector = installation.capabilities.find(item => item.kind === 'connector' && item.id === 'document-provider');
+			if (!connector || connector.contractVersion !== '1' || connector.authenticationProvider !== null) continue;
+			for (const mcp of installation.capabilities) {
+				if (mcp.kind !== 'mcp' || mcp.contractVersion !== '1') continue;
+				const serverId = getMarketplaceMcpServerId(installation.package.id, mcp.id);
+				const provider = { installation, connector: connector.reference.id, mcp: mcp.reference.id, serverId };
+				const id = desktopApplication(provider);
+				if (!id) continue;
+				const current = this.application(provider);
+				const title = installation.summary?.displayName;
+				rows.push({
+					id, name: label(title) ? title : id, enabled: !!current,
+					busy: current?.state === 'revoking', revokeFailed: current?.state === 'failed',
+					setEnabled: async (enabled, isCurrent) => {
+						const valid = () => isCurrent() && revision === this.revision && current === this.application(provider);
+						if (!valid()) return;
+						if (enabled && !current) await this.connectApplication(provider, valid);
+						if (!enabled && current) await this.disconnect(current);
+					},
+				});
+			}
+		}
+		return rows;
+	}
+
 	public async connectApplication(provider: Provider, isCurrent: () => boolean): Promise<void> {
-		// The v1 connect request pins a document. Only probe the application here.
-		const info = await this.describe(provider);
-		if (!isCurrent() || this.lifetime.signal.aborted) return;
-		if (!info.available) throw new Error(localize({ bundle: 'ash.docs', key: 'appUnavailable' }, '{0} is unavailable.', info.name));
-		this.applications.set(provider.serverId, { ...provider, targeted: info.targeted, threads: new Map() });
+		if (this.connectingApplications.has(provider.serverId) || !isCurrent() || this.application(provider)) return;
+		this.connectingApplications.add(provider.serverId);
+		const revision = this.revision;
+		const valid = () => isCurrent() && !this.lifetime.signal.aborted && this.revision === revision;
+		try {
+			const info = await this.describe(provider);
+			const application = desktopApplication(provider);
+			if (!valid()) return;
+			if (!info.available || !info.targeted || !application) {
+				throw new Error(localize({ bundle: 'ash.docs', key: 'appUnavailable' }, '{0} is unavailable.', info.name));
+			}
+			const { confirmed } = await this.services.get(IDialogService).confirm({
+				custom: true,
+				message: localize({ bundle: 'ash.docs', key: 'applicationConsent' }, 'Allow local chats to access {0}?', application),
+				detail: localize({ bundle: 'ash.docs', key: 'applicationConsentDetail' }, 'Until disconnected, local chats in this window can read and edit named documents in {0}, including unsaved changes. Document content may be sent to the selected model.', application),
+				primaryButton: localize({ bundle: 'ash.docs', key: 'providerConfirm' }, 'Connect'),
+			});
+			if (!confirmed || !valid()) return;
+			await this.leased(provider, async () => {
+				if (!valid()) return;
+				const grant = encodeHex(VSBuffer.wrap(crypto.getRandomValues(new Uint8Array(32))));
+				const reply = await this.invoke(provider, { action: 'authorize', application, id: grant });
+				if (reply.kind !== 'authorized') throw unavailable();
+				const app: Application = { ...provider, grant, state: 'active', threads: new Map() };
+				const accepted = valid();
+				this.applications.set(provider.serverId, app);
+				if (!accepted) await this.disconnect(app, true);
+				else this.changed.fire();
+			});
+		} finally { this.connectingApplications.delete(provider.serverId); }
 	}
 
 	/** Authorize the ordinary local chat, without selecting a file or narrowing its tool catalog. */
 	public async prepareChat(sessionId: string, threadId: string): Promise<void> {
 		const key = JSON.stringify([sessionId, threadId]);
-		for (const app of this.applications.values()) {
-			if (!app.targeted) continue;
+		await Promise.all(Array.from(this.applications.values(), async app => {
+			if (app.state !== 'active') return;
 			let pending = app.threads.get(key);
 			if (!pending) {
 				// An unavailable optional plugin must not prevent sending an unrelated message.
-				pending = this.bindApplication(app, sessionId, threadId).catch(() => undefined);
+				pending = this.bindApplication(app, sessionId, threadId).catch(async () => {
+					await this.refreshAccess(app).catch(() => undefined);
+					return undefined;
+				});
 				app.threads.set(key, pending);
 			}
 			if (!await pending && app.threads.get(key) === pending) app.threads.delete(key);
-		}
+		}));
 	}
 
 	private async bindApplication(app: Application, sessionId: string, threadId: string): Promise<string | undefined> {
 		return this.leased(app, async () => {
-			if (this.application(app) !== app) return;
+			if (app.state !== 'active' || this.application(app) !== app) return;
 			const grant = await this.invoke(app, { action: 'connect' });
 			if (!token(grant.id)) return;
 			let bound = false;
 			try {
-				if (grant.kind !== 'application' || this.application(app) !== app) return;
-				const reply = await this.invoke(app, { action: 'bind', id: grant.id, sessionId, threadId });
-				if (reply.kind !== 'bound' || !isDocumentToolList(reply.tools)) return;
+				if (grant.kind !== 'application' || app.state !== 'active' || this.application(app) !== app) return;
+				const reply = await this.invoke(app, { action: 'bind', id: grant.id, grant: app.grant, sessionId, threadId });
+				if (reply.kind !== 'bound' || !isDocumentToolList(reply.tools) || app.state !== 'active' || this.application(app) !== app) return;
 				bound = true;
 				return grant.id;
 			} finally {
@@ -169,6 +282,8 @@ export class DocumentConnection extends Disposable {
 	}
 
 	public async describe(provider: Provider) {
+		const active = this.application(provider);
+		if (active) await this.refreshAccess(active);
 		return this.leased(provider, async () => {
 			const reply = await this.invoke(provider, { action: 'describe' });
 			if (reply.kind !== 'provider' || reply.version !== 1 || !label(reply.name) || typeof reply.available !== 'boolean') throw unavailable();
@@ -180,10 +295,24 @@ export class DocumentConnection extends Disposable {
 		await this.invoke(provider, { action: 'disconnect', id }, AbortSignal.timeout(5000)).catch(() => undefined);
 	}
 
-	public async disconnect(provider: Provider): Promise<void> {
+	public async disconnect(provider: Provider, retired = false): Promise<void> {
 		const app = this.applications.get(provider.serverId);
-		if (app === provider) {
-			this.applications.delete(app.serverId);
+		if (app === provider && app.state !== 'revoking') {
+			app.state = 'revoking';
+			this.changed.fire();
+			try {
+				const result = await this.invoke(app, { action: 'revoke', id: app.grant }, AbortSignal.timeout(5000));
+				if (result.kind !== 'revoked') throw unavailable();
+			} catch {
+				// Never show a successful revocation without the host's acknowledgment.
+				if (!retired) {
+					app.state = 'failed';
+					this.changed.fire();
+					throw unavailable();
+				}
+			}
+			if (this.applications.get(app.serverId) === app) this.applications.delete(app.serverId);
+			this.changed.fire();
 			await Promise.all([...app.threads.values()].map(async pending => {
 				const id = await pending;
 				if (id) await this.release(app, id);
@@ -199,11 +328,12 @@ export class DocumentConnection extends Disposable {
 	}
 
 	public async useDocument(provider: Provider, application: string, isCurrent: () => boolean): Promise<void> {
-		if (this.connecting || !isCurrent()) return;
-		this.connecting = true;
+		if (this.connectingDocument || !isCurrent()) return;
+		this.connectingDocument = true;
 		try {
 			await this.leased(provider, async () => {
 				if (!isCurrent()) return;
+				if (desktopApplication(provider)) throw unavailable();
 				const document = await this.invoke(provider, { action: 'connect' });
 				if (document.kind !== 'document' || !token(document.id)) throw providerError(document);
 				const { id, name } = document;
@@ -243,42 +373,45 @@ export class DocumentConnection extends Disposable {
 					if (this.binding?.id !== id) await this.release(provider, id);
 				}
 			});
-		} finally { this.connecting = false; }
+		} finally { this.connectingDocument = false; }
 	}
 }
 
 export async function documentConnectorAction(accessor: ServicesAccessor, installation: ExtensionsInstalledPackage, connectorId: string) {
-	if (installation.state !== 'installed') return undefined;
+	if (installation.state !== 'installed' || connectorId !== 'document-provider') return undefined;
 	const connector = installation.capabilities.find(item => item.kind === 'connector' && item.id === connectorId);
 	if (!connector || connector.contractVersion !== '1' || connector.authenticationProvider !== null) return undefined;
 	const context = accessor.get(IContextKeyService);
 	const inChat = () => context.getValue(AgentWindowModeContext.key) === 'chat';
 	if (!inChat() || !accessor.getOptional(INativeHostService)) return undefined;
-	const connection = accessor.get(IDocumentConnection);
+	const connection = accessor.get(IDocumentControlService);
 	const extensions = accessor.get(IExtensionManagementService);
 	const { lease, spec } = await extensions.acquireCapability(connector.reference.id);
 	let mcp;
 	try {
 		if (lease.installationId !== installation.installationId || lease.capability.id !== connector.reference.id || spec.kind !== 'connector') return undefined;
 		mcp = installation.capabilities.find(item => item.kind === 'mcp' && item.reference.id === spec.mcp?.id);
-		if (!mcp || mcp.contractVersion !== '1' || (connectorId !== 'document-provider' && mcp.id !== connectorId)) return undefined;
+		if (!mcp || mcp.contractVersion !== '1') return undefined;
 	} finally {
 		await extensions.releaseCapability(lease.id);
 	}
 	const provider = { installation, connector: connector.reference.id, mcp: mcp.reference.id, serverId: getMarketplaceMcpServerId(installation.package.id, mcp.id) };
 	const info = await connection.describe(provider).catch(() => undefined);
-	const application = info?.name ?? installation.summary?.displayName ?? installation.package.id;
-	const app = connection.application(provider);
-	const separateSelection = installation.package.id === 'ash.docs@ash' && (mcp.id === 'word-live' || mcp.id === 'word');
-	const connected = separateSelection ? app : connection.document(provider);
+	const desktop = desktopApplication(provider);
+	const application = desktop ?? info?.name ?? installation.summary?.displayName ?? installation.package.id;
+	const connected = connection.application(provider) ?? connection.document(provider);
+	const available = info?.available && info.targeted === !!desktop;
+	const name = desktop && !info?.targeted
+		? localize({ bundle: 'ash.docs', key: 'desktopUpgrade' }, '{0} unavailable. Check for plugin updates.', desktop)
+		: application;
 	return {
-		status: connected ? 'connected' as const : info?.available ? 'disconnected' as const : 'unavailable' as const,
-		name: application, serverId: provider.serverId,
+		status: connected ? 'connected' as const : available ? 'disconnected' as const : 'unavailable' as const,
+		name, serverId: provider.serverId,
 		async run(isCurrent: () => boolean) {
 			if (!isCurrent() || !inChat()) return;
 			if (connected) return connection.disconnect(connected);
-			if (!info?.available) return;
-			if (separateSelection) return connection.connectApplication(provider, () => isCurrent() && inChat());
+			if (!available) return;
+			if (info.targeted) return connection.connectApplication(provider, () => isCurrent() && inChat());
 			await connection.useDocument(provider, application, () => isCurrent() && inChat());
 		},
 	};

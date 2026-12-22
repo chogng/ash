@@ -836,3 +836,28 @@ fn compact_package_matches_transports_and_scopes_oauth_to_remote_only() {
         .is_err()
     );
 }
+
+#[test]
+fn desktop_requests_are_scoped_to_a_single_stdio_service() {
+    let ext = json!({"io.github.chogng.ash":{"desktopAccess":{
+        "application":"Example.App", "modules":[]
+    }}});
+    let config = json!({
+        "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+        "mcpServers":{
+            "live":{"type":"stdio", "command":"./server/live.cjs", "extensions":ext},
+            "files":{"type":"stdio", "command":"./server/files.py"},
+            "remote":{"type":"streamable-http", "url":"https://example.org/mcp", "extensions":ext},
+            "invalid":{"type":"stdio", "command":"./server/other.cjs",
+                "extensions":{"io.github.chogng.ash":{"desktopAccess":{"command":"untrusted"}}}}
+        }
+    });
+    let servers = crate::agent_mcp_servers(config.to_string().as_bytes());
+    assert_eq!(servers.len(), 2);
+    for (id, service) in servers {
+        let crate::AgentMcpServer::Stdio { options, .. } = service else {
+            panic!("expected stdio")
+        };
+        assert_eq!(options.desktop_access.is_some(), id.as_str() == "live");
+    }
+}

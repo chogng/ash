@@ -127,7 +127,11 @@ PSEC 的 `allowedProxyPeer` 可以绑定代理身份，但其私网代理模型�
 
 [`windows-sandbox-service`](../crates/windows-sandbox-service/README.md) 拥有 SCM、管理管道认证和安装操作。安装身份、程序路径和摘要由冻结的 InstallContext 提供，账户与程序状态由管理员持有。安装、更新、修复和卸载需要独立授权；`HostAclChanges::Scoped` 只覆盖 Grant 与隐藏目录，不能批准账户创建、持久网络对象或设备 ACL 修改。
 
-64 位 Windows 的离线 MCP 单进程服务允许 `WindowsAppContainer` 与 `Scoped`。MXC 明确不支持请求时，AppContainer 候选使用无网络能力的独立配置、仅限制写入的随机 SID、私有桌面和单进程 Job，不需要管理员或预装账户。程序从只读授权目录启动，不接收 JS 宿主的启动模拟令牌。服务目录授权按实例添加和撤销，拒绝链接、受保护目录冲突和超出遍历预算的目录。此候选不支持 PTY、子进程、受控代理、资源上限或 Strict。依赖图形界面初始化的程序可能无法启动，启动失败后不重试其他后端。
+64 位 Windows 的离线 MCP 单进程服务允许 `WindowsAppContainer` 与 `Scoped`。MXC 明确不支持请求时，AppContainer 候选使用无网络能力的独立配置、仅限制写入的随机 SID、私有桌面和单进程 Job，不需要管理员或预装账户。程序从只读授权目录启动。服务目录授权按实例添加和撤销，拒绝链接、受保护目录冲突和超出遍历预算的目录。此候选不支持 PTY、子进程、受控代理、资源上限或 Strict。依赖图形界面初始化的程序可能无法启动，启动失败后不重试其他后端。
+
+受管 Node 服务使用两阶段启动。Windows 的 `bcrypt.dll` 加载时需要以写权限打开 `KsecDD`，随机数源初始化还需要查询线程令牌。宿主只为受管解释器的初始线程设置同一 AppContainer 内的临时模拟令牌，在其限制 SID 中加入 Everyone，并只允许容器查询该令牌。主令牌的写入限制始终只包含本次启动的独立 SID。
+
+启动时只授予解释器目录的读取权限。固定的引导代码等待宿主撤销模拟并验证线程没有残留令牌。随后宿主重新检查目录身份，授予插件目录权限，允许引导代码恢复工作目录、环境和入口参数。握手异常、超时或授权失败时，宿主终止进程并回收授权。Node 的 `--permission` 按相同的目录范围提供额外限制。插件名称、文件名和环境变量都不能选择这条路径。
 
 普通 AppContainer／LPAC 令牌存在授权外写入反例；叠加独有写入限制 SID 的候选无法初始化 cmd／PowerShell，因此未作为 Shell 的 Strict 后端接入。
 

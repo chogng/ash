@@ -115,6 +115,8 @@ import { ServiceCollection } from '../../../../platform/instantiation/common/ser
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import '../../symphony/browser/symphonySettingsModel.js';
 import './agentToolsSettingsModel.js';
+import { DocumentControlSettings } from './documentControlSettings.js';
+import { IDocumentControlService } from '../../documentControl/browser/documentControlService.js';
 import { keyboardShortcutsCategory, keyboardShortcutsSettingsTitle } from './keyboardShortcutsSettingsModel.js';
 import { archivedChatsSettingsTitle } from './archivedChatsSettingsModel.js';
 import { chatDebugSettingsId, chatDebugTitle } from '../../../../workbench/contrib/chat/common/chatDebug.js';
@@ -1585,6 +1587,14 @@ registerSettingsSection({
 	isAvailable: services => services.getOptional(IRemoteAgentHostService)?.isAvailable === true,
 	createModel: (instantiation, { openFormDialog }) => instantiation.createInstance(ConnectionsSettings, openFormDialog),
 });
+
+if (isNative && isWindows) {
+	registerSettingsSection({
+		...sessionForm, id: 'computer-use.documents', categoryId: 'computer-use',
+		isAvailable: services => !!services.getOptional(IDocumentControlService),
+		createModel: instantiation => instantiation.createInstance(DocumentControlSettings),
+	});
+}
 
 if (isNative) {
 	const manage = () => localize({ bundle: 'ash', key: 'sessions.browser.manage' }, 'Manage');

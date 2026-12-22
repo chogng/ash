@@ -3,5 +3,8 @@ load("//:defs.bzl", "ash_rust_crate")
 ash_rust_crate(
     name = "core-plugins",
     crate_name = "ash_core_plugins",
-    data = ["testdata/signed_archives.json"],
+    data = [
+        "src/desktop-grants.json",
+        "testdata/signed_archives.json",
+    ],
 )

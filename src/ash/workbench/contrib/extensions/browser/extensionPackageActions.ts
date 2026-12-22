@@ -16,6 +16,7 @@ function needsReview(capability: ExtensionsPackageDetails['capabilities'][number
 export function describePackagePermissions(permissions: readonly string[]): string {
 	return permissions.map(value => {
 		if (value === 'process') return localize({ bundle: 'ash.extensions', key: 'permissionLocalProcess' }, 'Run a packaged program');
+		if (value.startsWith('desktop:')) return localize({ bundle: 'ash.extensions', key: 'permissionDesktopApplication' }, 'Access desktop application {0} through a restricted interface', value.slice('desktop:'.length));
 		if (value.startsWith('process:')) return describePluginPermission({ type: 'process', executable: value.slice('process:'.length) });
 		if (value === 'directory:read' || value === 'directory:write') return describePluginPermission({ type: 'directory', access: value === 'directory:read' ? 'read' : 'write' });
 		return describePluginPermission({ type: 'network', hosts: [value] });

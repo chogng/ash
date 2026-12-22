@@ -1,7 +1,7 @@
 import { DocsDocument } from '../../browser/docsDocument.js';
 import { docx } from './docsFixture.js';
 import { IDocsService } from '../../common/docsService.js';
-import { IDocumentConnection, DocumentConnection, documentConnectorAction } from '../../browser/documentConnection.js';
+import { IDocumentControlService, DocumentControlService, documentConnectorAction } from '../../../documentControl/browser/documentControlService.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { INativeHostService } from '../../../../../workbench/common/services.js';
 import { IExtensionManagementService, type ExtensionsInstalledPackage } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -304,12 +304,14 @@ test('Connect Local Word Document reuses one Chat, restores the original path an
 	assert.notEqual(EditorPanes.getEditorPane({ resource })?.id, DOCS_EDITOR_ID);
 });
 
-test('Word grants regular chats independent access without choosing a document', () => exerciseDocumentProvider('ash.docs@ash', true));
-test('legacy Word does not silently bind the active document', () => exerciseDocumentProvider('ash.docs@ash'));
+test('reviewed applications require consent before binding local chats', () => exerciseDocumentProvider('marketplace.writer@test', true));
+test('a provider cannot self-authorize application scope', () => exerciseDocumentProvider('ash.docs@ash', true, false));
 test('an installed document provider binds unsaved text to one Chat without a native application API', () => exerciseDocumentProvider('marketplace.writer@test'));
 
-async function exerciseDocumentProvider(packageId: string, targeted = false) {
-	const word = packageId === 'ash.docs@ash';
+test('application permission cannot be used as a document preview', () => exerciseDocumentProvider('marketplace.writer@test', false, false, true));
+
+async function exerciseDocumentProvider(packageId: string, targeted = false, granted = true, scope = targeted && granted) {
+	const service = packageId === 'ash.docs@ash' ? 'word-live' : 'writer-live';
 	using lifetime = new DisposableStore();
 	const services = lifetime.add(new InstantiationService());
 	const keys = lifetime.add(new ContextKeyService());
@@ -320,13 +322,13 @@ async function exerciseDocumentProvider(packageId: string, targeted = false) {
 		state: 'installed', installationId: 'docs-install',
 		capabilities: [
 			{ kind: 'connector', id: 'document-provider', contractVersion: '1', reference: { id: 'app' }, authenticationProvider: null, permissions: [] },
-			{ kind: 'mcp', id: 'word-live', contractVersion: '1', reference: { id: 'server' }, authenticationProvider: null, permissions: [] },
+			{ kind: 'mcp', id: service, contractVersion: '1', reference: { id: 'server' }, authenticationProvider: null, permissions: scope ? ['desktop:Example.App'] : [] },
 		],
 	};
 	const caller = { sessionId: 'word-session', threadId: 'word-thread' };
 	let releases = 0, acquisitions = 0, calls = 0, consent = false, server = 'server', disconnected = 0;
-	let documentRequests = 0, prompts = 0;
-	const application = word ? 'Microsoft Word' : 'Example Writer';
+	let documentRequests = 0, prompts = 0, grant = '';
+	const application = 'Example Writer';
 	const changes = lifetime.add(new Emitter<void>());
 	const extensions = {
 		onDidChangeInstalled: changes.event,
@@ -341,7 +343,13 @@ async function exerciseDocumentProvider(packageId: string, targeted = false) {
 	services.registerInstance(IExtensionManagementService, extensions);
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IContextKeyService, keys);
-	services.registerInstance(IDialogService, { confirm: async () => { prompts++; return { confirmed: consent }; } } as unknown as IDialogService);
+	services.registerInstance(IDialogService, {
+		confirm: async (options: { message: string; }) => {
+			if (scope) assert.ok(options.message.includes('Example.App'));
+			prompts++;
+			return { confirmed: consent };
+		}
+	} as unknown as IDialogService);
 	services.registerInstance(ICommandService, { executeCommand: async (id: string) => { assert.equal(id, 'sessions.show.ashChat'); } } as unknown as ICommandService);
 	services.registerInstance(ISessionsService, { selectChatThread: (sessionId: string, threadId: string) => assert.deepEqual({ sessionId, threadId }, caller) } as unknown as ISessionsService);
 	services.registerInstance(ISessionsManagementService, {
@@ -358,9 +366,22 @@ async function exerciseDocumentProvider(packageId: string, targeted = false) {
 	services.registerInstance(INativeHostService, {} as import('../../../../../platform/native/common/nativeHost.js').INativeHostApi);
 	services.registerInstance(IConnectorService, {
 		requestChatSession: async (target: { serverId: string; }, digest: string, request: DocumentProviderRequest) => {
-			assert.equal(target.serverId, `marketplace:${installation.package.id}:mcp:word-live`);
+			assert.equal(target.serverId, `marketplace:${installation.package.id}:mcp:${service}`);
 			assert.equal(digest, installation.package.digest);
 			if (request.action === 'describe') return { kind: 'provider', name: application, available: true, version: 1, scope: targeted ? 'application' : 'document' };
+			if (request.action === 'authorize') {
+				assert.equal(request.application, 'Example.App');
+				assert.ok(consent);
+				assert.match(request.id, /^[a-f0-9]{64}$/);
+				grant = request.id;
+				return { kind: 'authorized' };
+			}
+			if (request.action === 'checkAccess') return { kind: 'access', enabled: request.id === grant };
+			if (request.action === 'revoke') {
+				assert.equal(request.id, grant);
+				grant = '';
+				return { kind: 'revoked' };
+			}
 			if (request.action === 'connect') {
 				documentRequests++;
 				return targeted ? { kind: 'application', id: String(documentRequests).repeat(64) } : { kind: 'document', name: 'Document1', id: handle };
@@ -369,29 +390,43 @@ async function exerciseDocumentProvider(packageId: string, targeted = false) {
 			if (!targeted) assert.equal(request.id, handle);
 			if (request.action === 'disconnect') { disconnected++; return { kind: 'disconnected' }; }
 			calls++;
-			assert.deepEqual(request, { action: 'bind', ...caller, ...(targeted && { threadId: 'thread' + calls }), id: targeted ? String(calls).repeat(64) : handle });
+			assert.deepEqual(request, { action: 'bind', ...caller, ...(targeted && { grant, threadId: 'thread' + calls }), id: targeted ? String(calls).repeat(64) : handle });
 			return { kind: 'bound', tools };
 		},
 	} as unknown as IConnectorService);
-	const connection = lifetime.add(services.createInstance(DocumentConnection));
-	services.registerInstance(IDocumentConnection, connection);
+	const connection = lifetime.add(services.createInstance(DocumentControlService));
+	services.registerInstance(IDocumentControlService, connection);
 	assert.equal(await services.invokeFunction(documentConnectorAction, installation, 'excel'), undefined);
 	const mismatched = { ...installation, capabilities: installation.capabilities.map(item => item.kind === 'connector' ? { ...item, id: 'word' } : item) };
 	assert.equal(await services.invokeFunction(documentConnectorAction, mismatched, 'word'), undefined);
 	const connect = (await action())!;
-	assert.equal(connect.name, application);
-	assert.equal(connect.serverId, `marketplace:${installation.package.id}:mcp:word-live`);
+	if (scope && !targeted) assert.match(connect.name, /Example\.App/);
+	else assert.equal(connect.name, scope ? 'Example.App' : application);
+	assert.equal(connect.serverId, `marketplace:${installation.package.id}:mcp:${service}`);
+	if (!granted) {
+		assert.equal(connect.status, 'unavailable');
+		await connect.run(() => true);
+		await connection.prepareChat(caller.sessionId, 'untrusted');
+		assert.equal(documentRequests, 0);
+		assert.equal(prompts, 0);
+		return;
+	}
 	assert.equal(connect.status, 'disconnected');
 	await connect.run(() => true);
-	if (word) {
+	if (targeted) {
+		assert.equal((await action())!.status, 'disconnected');
+		assert.equal(prompts, 1);
+		await connection.prepareChat(caller.sessionId, 'denied');
+		consent = true;
+		await connect.run(() => true);
 		assert.equal((await action())!.status, 'connected');
 		assert.equal(documentRequests, 0);
 		const prepare = (thread: string) => connection.prepareChat(caller.sessionId, thread);
 		await Promise.all([prepare('thread1'), prepare('thread1')]);
 		await prepare('thread2');
-		assert.equal(calls, targeted ? 2 : 0);
+		assert.equal(calls, 2);
 		assert.equal(documentRequests, calls);
-		assert.equal(prompts, 0);
+		assert.equal(prompts, 2);
 		assert.equal(readArtifactSessionBindings(storage).length, 0);
 		await (await action())!.run(() => true);
 		assert.equal(disconnected, calls);
@@ -399,11 +434,11 @@ async function exerciseDocumentProvider(packageId: string, targeted = false) {
 		assert.equal(documentRequests, calls);
 		assert.equal((await action())!.status, 'disconnected');
 		await connect.run(() => true);
-		if (targeted) await prepare('thread3');
+		await prepare('thread3');
 		changes.fire();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal((await action())!.status, 'disconnected');
-		assert.equal(disconnected, targeted ? 3 : 0);
+		assert.equal(disconnected, 3);
 		assert.equal(releases, acquisitions);
 		return;
 	}

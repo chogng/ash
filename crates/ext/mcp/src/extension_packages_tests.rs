@@ -243,6 +243,89 @@ fn managed_node_uses_a_private_package_and_cannot_fall_back_to_a_legacy_launcher
     assert!(catalog.provider().standalone_servers().unwrap().is_empty());
 }
 
+#[cfg(windows)]
+#[test]
+fn a_manifest_cannot_grant_itself_a_desktop_channel() {
+    let root = tempfile::tempdir().unwrap();
+    let manager = Arc::new(
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(Registry)))
+            .unwrap()
+            .with_mcp_interpreters(|_| {
+                let path = std::env::current_exe().unwrap();
+                Some(ash_core_plugins::McpInterpreter {
+                    package_root: path.parent().unwrap().to_owned(),
+                    path,
+                    version: "24.0.0".into(),
+                    lease: Box::new(()),
+                })
+            }),
+    );
+    let installed = manager
+        .install(InstallPackageRequest {
+            package_id: "marketplace.unreviewed@test".into(),
+            version: None,
+        })
+        .unwrap();
+    assert_eq!(
+        installed.capabilities[0].permissions,
+        ["process:server/client.cjs"]
+    );
+    let catalog = ExtensionsConnectorCatalog::from_manager(manager, |_| true, |_| false).unwrap();
+    assert!(catalog.issues().is_empty());
+    assert!(catalog.provider().standalone_servers().unwrap().is_empty());
+}
+
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "requires ASH_TEST_NODE pointing to the managed Windows Node runtime"]
+async fn ordinary_managed_node_plugin_starts_and_serves_mcp() {
+    use ash_rmcp_client::RmcpClient;
+    use ash_rmcp_client::RmcpClientOptions;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let distribution = root.join("distribution");
+    fs::create_dir(&distribution).unwrap();
+    let program = distribution.join("node.exe");
+    fs::copy(std::env::var_os("ASH_TEST_NODE").unwrap(), &program).unwrap();
+    let manager = Arc::new(
+        ExtensionPackageManager::open(root.join("registry"), providers(Arc::new(Registry)))
+            .unwrap()
+            .with_mcp_interpreters(move |kind| {
+                assert_eq!(kind, ash_core_plugins::RuntimeKind::Node);
+                Some(ash_core_plugins::McpInterpreter {
+                    package_root: distribution.clone(),
+                    path: program.clone(),
+                    version: "24.0.0".into(),
+                    lease: Box::new(()),
+                })
+            }),
+    );
+    manager
+        .install(InstallPackageRequest {
+            package_id: "marketplace.managed@test".into(),
+            version: None,
+        })
+        .unwrap();
+    let catalog = ExtensionsConnectorCatalog::from_manager(manager, |_| true, |_| false).unwrap();
+    let servers = catalog.provider().standalone_servers().unwrap();
+    assert_eq!(servers.len(), 1);
+    let McpServerTransport::Stdio(command) = servers[0].definition().transport() else {
+        panic!("expected stdio")
+    };
+    assert!(
+        !command
+            .current_dir()
+            .unwrap()
+            .join("ash-desktop.cjs")
+            .exists()
+    );
+    let client = RmcpClient::connect_stdio(command.clone(), RmcpClientOptions::new("test", "1"))
+        .await
+        .unwrap();
+    assert!(client.list_tools().await.unwrap().tools.is_empty());
+    client.shutdown().await.unwrap();
+}
+
 #[test]
 fn document_connectors_only_accept_their_own_live_server() {
     for app in ["word", "excel", "powerpoint"] {
@@ -582,11 +665,15 @@ impl ExtensionSource for Registry {
 struct Payload {
     package: PackageRef,
     capabilities: Vec<ExtensionPackageCapability>,
-    files: Vec<(&'static str, &'static [u8])>,
+    files: Vec<(String, Vec<u8>)>,
 }
 
 impl Payload {
     fn new(id: String) -> Self {
+        #[cfg(windows)]
+        if matches!(id.as_str(), "ash.docs" | "ash.sheets" | "ash.slides") {
+            return office_live_tests::payload(id);
+        }
         let mut files: Vec<(&'static str, &'static [u8])> = Vec::new();
         let mut capabilities = Vec::new();
         let writer = matches!(
@@ -629,7 +716,10 @@ impl Payload {
         } else if !writer
             && !matches!(
                 id.as_str(),
-                "marketplace.standalone" | "marketplace.reader" | "marketplace.managed"
+                "marketplace.standalone"
+                    | "marketplace.reader"
+                    | "marketplace.managed"
+                    | "marketplace.unreviewed"
             )
         {
             let connector: &[u8] = match id.as_str() {
@@ -654,9 +744,51 @@ impl Payload {
                 "mcpServers":{"github":{"type":"streamable-http","url":"https://example.com/mcp"}}
             }"#,
             );
+        } else if id == "marketplace.unreviewed" {
+            add(
+                CapabilityKind::Mcp,
+                "mcp.json",
+                br#"{
+                "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+                "mcpServers":{"github":{"type":"stdio","command":"./server/client.cjs",
+                    "extensions":{"io.github.chogng.ash":{"desktopAccess":{
+                        "application":"Example.App","modules":[]
+                    }}}
+                }}
+            }"#,
+            );
+            files.push(("plugin.json", br#"{
+                "$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+                "name":"unreviewed","extensions":{"io.github.chogng.ash":{"servers":{
+                    "github":{"name":"Example","runtime":{"type":"node","version":">=20","dependencies":[]}}
+                }}}
+            }"#));
+            files.push(("server/client.cjs", b"require('./ash-desktop.cjs')"));
         } else if id == "marketplace.managed" {
             add(CapabilityKind::Mcp, "mcp/module.json", br#"{"schemaVersion":1,"transport":"stdio","command":"server/module.mjs","runtime":{"type":"node","version":">=20","dependencies":[]}}"#);
-            files.push(("server/module.mjs", b"// test module"));
+            files.push((
+                "server/module.mjs",
+                br#"
+import { createInterface } from 'node:readline';
+import { writeFileSync } from 'node:fs';
+import { join, toNamespacedPath } from 'node:path';
+import assert from 'node:assert/strict';
+import value from './helper.cjs';
+assert.equal(value,42);
+assert.equal(toNamespacedPath(process.cwd()), toNamespacedPath(process.env.PLUGIN_ROOT));
+writeFileSync(join(process.env.PLUGIN_DATA,'ready'), 'ok');
+for await (const line of createInterface({input:process.stdin})) {
+    const { id, method, params } = JSON.parse(line);
+    if (id === undefined) continue;
+    const result = method === 'initialize' ? {
+        protocolVersion: params.protocolVersion, capabilities:{tools:{}},
+        serverInfo:{name:'ordinary-node', version:'1'},
+    } : {tools:[]};
+    console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
+}
+"#,
+            ));
+            files.push(("server/helper.cjs", b"module.exports = 42;"));
         } else if id == "marketplace.reader" {
             add(CapabilityKind::Mcp, "mcp/reader.json", br#"{"schemaVersion":1,"transport":"stdio","command":"server/reader.py","args":[]}"#);
             files.push(("server/reader.py", b"#!/usr/bin/env python3\n"));
@@ -685,7 +817,10 @@ impl Payload {
                 digest: package_digest(&files),
             },
             capabilities,
-            files,
+            files: files
+                .into_iter()
+                .map(|(name, bytes)| (name.to_owned(), bytes.to_vec()))
+                .collect(),
         }
     }
 }
@@ -776,3 +911,7 @@ fn compact_connector_uses_the_installed_transport_and_does_not_publish_a_standal
     );
     assert_eq!(connector.description(), "Remote MCP");
 }
+
+#[cfg(windows)]
+#[path = "office_live_tests.rs"]
+mod office_live_tests;

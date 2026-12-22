@@ -1,7 +1,8 @@
-//! Unelevated Windows stdio services. No temporary impersonation or network capabilities.
+//! Unelevated Windows stdio services without network capabilities.
 use super::app_container;
 use super::checked;
 use super::grant_internal_objects;
+use super::node;
 use super::owned;
 use super::private_identity;
 use super::raw;
@@ -155,36 +156,89 @@ impl Service {
         ))
         .map_err(io::Error::other)?;
         let capability = win::sid(&private).map_err(io::Error::other)?;
-        let token = service_token(&capability)?;
+        let token = service_token(&capability, None)?;
+        let node = self
+            .command
+            .is_managed_node()
+            .then(|| node::Bootstrap::new(&self.command, &self.files, environment))
+            .transpose()?;
+        let startup = if node.is_some() {
+            // Only the initial thread needs access to KsecDD during DLL loading.
+            let world = win::sid("S-1-1-0").map_err(io::Error::other)?;
+            let initial = service_token(&capability, Some(&world))?;
+            container.grant_internal_objects(&initial)?;
+            Some(node::startup_token(
+                &container, &initial, &owner, &identity,
+            )?)
+        } else {
+            None
+        };
         container.restrict(capability);
         container.grant_internal_objects(&token)?;
+        let (command, environment) = if let Some(node) = &node {
+            // Keep every plugin path outside the container until the temporary
+            // thread token has been removed and checked.
+            container.grant_root(node.interpreter, false)?;
+            (&node.command, node.environment.as_slice())
+        } else {
+            self.grant_roots(&mut container, None)?;
+            (&self.command, environment)
+        };
+        self.snapshot.validate()?;
+        let (mut child, thread) = spawn_child(
+            command,
+            container,
+            token,
+            startup,
+            desktop,
+            objects,
+            environment,
+        )?;
+        if let Some(node) = node {
+            node::lock_down(&mut child, &thread)?;
+            self.snapshot.validate()?;
+            self.grant_roots(&mut child.container, Some(node.interpreter))?;
+            self.snapshot.validate()?;
+            node::release(&mut child)?;
+        }
+        Ok(crate::ProcessHandle::new(child))
+    }
+
+    fn grant_roots(
+        &self,
+        container: &mut app_container::AppContainer,
+        granted: Option<&Path>,
+    ) -> io::Result<()> {
         for root in self
             .files
             .readonly_paths()
             .iter()
             .chain(self.files.readwrite_paths())
         {
-            container.grant_root(root, self.files.allows_write(root))?;
+            if Some(root.as_path()) != granted {
+                container.grant_root(root, self.files.allows_write(root))?;
+            }
         }
-        self.snapshot.validate()?;
-        spawn_child(
-            &self.command,
-            container,
-            token,
-            None,
-            desktop,
-            objects,
-            environment,
-        )
+        Ok(())
     }
 }
 
-fn service_token(capability: &win::Local) -> io::Result<OwnedHandle> {
-    // AppContainer controls reads. Writes must also pass this per-launch SID check.
-    let restricting = SID_AND_ATTRIBUTES {
+fn service_token(
+    capability: &win::Local,
+    startup_world: Option<&win::Local>,
+) -> io::Result<OwnedHandle> {
+    // AppContainer still checks the package SID. Writes must additionally
+    // pass a restricting SID check. The primary token has only the private SID.
+    let mut restricting = vec![SID_AND_ATTRIBUTES {
         Sid: capability.as_ptr(),
         Attributes: 0,
-    };
+    }];
+    if let Some(extra) = startup_world {
+        restricting.push(SID_AND_ATTRIBUTES {
+            Sid: extra.as_ptr(),
+            Attributes: 0,
+        });
+    }
     unsafe {
         let mut current = null_mut();
         checked(OpenProcessToken(
@@ -201,8 +255,8 @@ fn service_token(capability: &win::Local) -> io::Result<OwnedHandle> {
             null(),
             0,
             null(),
-            1,
-            &restricting,
+            restricting.len() as u32,
+            restricting.as_ptr(),
             &mut token,
         ))?;
         let token = owned(token);

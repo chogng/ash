@@ -430,18 +430,50 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                                 .with_env("NODE_OPTIONS", "")
                                 .with_env("NODE_PATH", ""),
                         };
+                        sandbox = sandbox.map(|scope| {
+                            let scope = scope
+                                .with_dependencies(launch.runtime_root(), launch.package_root())
+                                .with_interpreter(launch.interpreter_root());
+                            #[cfg(windows)]
+                            if launch.kind() == RuntimeKind::Node {
+                                return scope.with_managed_node(launch.program());
+                            }
+                            scope
+                        });
+                        let package = launch.package_root();
+                        #[cfg(windows)]
+                        let (package, entry) = match ash_core_plugins::DesktopGrant::find(
+                            source.package(),
+                            source.id(),
+                        ) {
+                            Some(grant) => {
+                                if launch.kind() != RuntimeKind::Node
+                                    || server.session_digest.as_ref()
+                                        != Some(&source.package().digest)
+                                {
+                                    return None;
+                                }
+                                sandbox
+                                    .as_mut()?
+                                    .attach_desktop(grant, &entry, args, options)
+                                    .map_err(|error| {
+                                        log::warn!("MCP {id} desktop access denied: {error}")
+                                    })
+                                    .ok()?
+                            }
+                            None if options.desktop_access.is_some() => {
+                                log::warn!("MCP {id} has no reviewed desktop grant");
+                                return None;
+                            }
+                            None => (package, entry),
+                        };
                         let command = crate::plugin_process::configure(
                             command.with_arg(entry),
-                            launch.package_root(),
+                            package,
                             data_root,
                             args,
                             options,
                         );
-                        sandbox = sandbox.map(|scope| {
-                            scope
-                                .with_dependencies(launch.runtime_root(), launch.package_root())
-                                .with_interpreter(launch.interpreter_root())
-                        });
                         runtime_lease = Some(Box::new(launch));
                         command.map(McpServerTransport::Stdio)
                     }
@@ -550,6 +582,16 @@ impl ExtensionsConnectorMcpRuntimeProvider {
             tool_set: server.tool_set.clone(),
             capability: server.capability.clone(),
             session_digest: server.session_digest.clone(),
+            desktop_application: match &server.transport {
+                ExtensionsMcpTransport::Stdio {
+                    managed: Some(source),
+                    options,
+                    ..
+                } => ash_core_plugins::DesktopGrant::find(source.package(), source.id())
+                    .and_then(|grant| grant.authorize(options.desktop_access.as_ref()))
+                    .map(|access| access.application.clone()),
+                _ => None,
+            },
             installation_id: server.installation_id.clone(),
             owner: self.policy.as_ref().map(|policy| InstalledToolOwner {
                 package_id: server.package_id.clone(),
@@ -571,6 +613,7 @@ struct ExtensionsMcpServer {
 }
 
 struct ExtensionsInvocationFence {
+    desktop_application: Option<String>,
     installation_id: String,
     owner: Option<InstalledToolOwner>,
     _runtime_lease: Option<Box<dyn Send + Sync>>,
@@ -581,6 +624,10 @@ struct ExtensionsInvocationFence {
 }
 
 impl RuntimeInvocationFence for ExtensionsInvocationFence {
+    fn desktop_application(&self) -> Option<&str> {
+        self.desktop_application.as_deref()
+    }
+
     fn chat_session_digest(&self) -> Option<&str> {
         self.session_digest.as_deref()
     }

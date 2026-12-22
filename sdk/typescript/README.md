@@ -392,8 +392,7 @@ enable the plugin under `ash.extensions.manageLocal`.
 A desktop Chat plugin can bind live operations to a thread. Declare a
 `document-provider` connector with `authentication: "none"`. Set `mcpServer` to
 the live stdio MCP capability in that package, for example `word-live`.
-Application-specific connectors (`word`, `excel`, or `powerpoint`) require a
-matching server ID. File servers such as `word-files` run independently.
+File servers such as `word-files` run independently.
 The app calls `document_provider` with `_meta.ui.visibility: ["app"]` for the
 connection lifecycle. Return one text item containing JSON up to 262,144 UTF-8 bytes.
 
@@ -404,11 +403,17 @@ connection lifecycle. Return one text item containing JSON up to 262,144 UTF-8 b
 | `bind` with `id`       | Confirm a pending handle once and return `{kind:"bound"}`. Ash binds it to the requesting session and thread.  |
 | `disconnect` with `id` | Release the handle and its document workers. Return `{kind:"disconnected"}`.                                   |
 
-The Word application provider adds `scope:"application"` to `describe`. After the
-user connects Word, each ordinary local chat obtains its own opaque
-`{kind:"application", id}` from `connect` and binds it before submitting a turn.
-Neither step selects a document. Each live operation requires an explicit
-`document` name or path and each write requires that document's revision.
+A reviewed desktop provider adds `scope:"application"` to `describe`. The host
+matches the installed connector, declared desktop target and native policy before
+accepting a window grant for that application. Authorization and revocation are
+host operations. The plugin never receives a grant ID or implements those operations.
+Before submitting a turn, each ordinary local chat calls `connect` and binds an
+opaque `{kind:"application", id}` once per authorized server. Neither step selects
+a document. Several providers can bind to the same chat concurrently. Revoking
+one application's access leaves the other providers bound.
+
+Each live operation requires an explicit `document` name or path and each write
+requires that document's revision.
 The model can check the requested targets through `document_status`, including
 closed files. Only send user-designated paths. File operations remain independent.
 
@@ -420,11 +425,12 @@ Keep handles out of arguments, results and messages. Session and
 thread identifiers stay in Ash. The active window cannot select a different document.
 
 Start reads without a revision. Return content, revision and editing instructions.
-When more text remains, return `next_offset`. Continue with `offset` and the same
-revision. Count offsets in UTF-16 units, preserve surrogate pairs and keep the
-snapshot within 512 KiB of UTF-8 text. Use 64 lowercase hexadecimal characters
-for random handles and revision tokens. Recheck both text and structure before
-applying a write and invalidate the snapshot afterward. Return
+For paginated text, return `next_offset` when more text remains. Continue with
+`offset` and the same revision. Count offsets in UTF-16 units, preserve surrogate
+pairs and keep the text snapshot within 512 KiB of UTF-8. Use 64 lowercase
+hexadecimal characters for random handles and revision tokens. Recheck the
+document's content and structure before applying a write and invalidate the
+snapshot afterward. Return
 `{kind:"applied", saved:false}` for unsaved edits. Set `isError` for failures
 such as `conflict`, `tooLarge` or `unavailable`.
 

@@ -1,6 +1,6 @@
 #![allow(unsafe_code)]
 //! Windows JS processes start with a locked primary token and a temporary startup
-//! impersonation token. Only the product child may remove the latter, before evaluating JS.
+//! impersonation token. The host must drop it before loading any extension code.
 
 use std::ffi::OsStr;
 use std::fs::File;
@@ -112,6 +112,7 @@ use windows_sys::Win32::System::Threading::WaitForSingleObject;
 use crate::SandboxCommand;
 
 mod app_container;
+mod node;
 pub(crate) mod service;
 
 fn checked(success: i32) -> io::Result<()> {
@@ -460,7 +461,7 @@ pub fn spawn(
     let startup_token = container
         .startup_token(&startup_token)
         .map_err(|error| io::Error::other(format!("AppContainer startup token: {error}")))?;
-    spawn_child(
+    let (child, _thread) = spawn_child(
         launch,
         container,
         lockdown,
@@ -468,7 +469,8 @@ pub fn spawn(
         desktop,
         object_descriptor,
         &[],
-    )
+    )?;
+    Ok(crate::ProcessHandle::new(child))
 }
 
 fn spawn_child(
@@ -479,7 +481,7 @@ fn spawn_child(
     desktop: ash_utils_process::windows_security::Desktop,
     object_descriptor: ash_utils_process::windows_security::Local,
     env: &[(String, String)],
-) -> io::Result<crate::ProcessHandle> {
+) -> io::Result<(WindowsProcess, OwnedHandle)> {
     let capabilities = container.capabilities();
     let child_policy = 1u32;
     let (stdin, child_stdin) = pipe(PipeDirection::Input)?;
@@ -620,7 +622,7 @@ fn spawn_child(
             process: owned(process.hProcess),
             job,
             _desktop: desktop,
-            _app_container: container,
+            container,
             stdin: Some(stdin),
             stdout: Some(stdout),
             stderr: Some(stderr),
@@ -631,7 +633,6 @@ fn spawn_child(
             raw(&child.job),
             raw(&child.process),
         ))?;
-        // Only the trusted JS host receives startup impersonation.
         if let Some(startup_token) = startup_token {
             checked(SetThreadToken(&raw(&thread), raw(&startup_token)))?;
             prepare_loader(raw(&child.process))?;
@@ -639,7 +640,7 @@ fn spawn_child(
         if ResumeThread(raw(&thread)) == u32::MAX {
             return Err(io::Error::last_os_error());
         }
-        Ok(crate::ProcessHandle::new(child))
+        Ok((child, thread))
     }
 }
 
@@ -736,7 +737,7 @@ struct WindowsProcess {
     process: OwnedHandle,
     job: OwnedHandle,
     _desktop: ash_utils_process::windows_security::Desktop,
-    _app_container: app_container::AppContainer,
+    container: app_container::AppContainer,
     stdin: Option<File>,
     stdout: Option<File>,
     stderr: Option<File>,

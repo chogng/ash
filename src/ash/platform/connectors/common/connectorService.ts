@@ -55,9 +55,11 @@ export type ChatArchiveRequest =
 	| { readonly action: 'discard'; readonly transferId: string; };
 
 export type DocumentProviderRequest =
+	| { readonly action: 'authorize'; readonly application: string; readonly id: string; }
+	| { readonly action: 'checkAccess' | 'revoke'; readonly id: string; }
 	| { readonly action: 'describe' | 'connect'; }
 	| { readonly action: 'disconnect'; readonly id: string; }
-	| { readonly action: 'bind'; readonly id: string; readonly sessionId: string; readonly threadId: string; };
+	| { readonly action: 'bind'; readonly id: string; readonly grant?: string; readonly sessionId: string; readonly threadId: string; };
 
 export type ConnectorChatRequest =
 	| { readonly action: 'list'; }
