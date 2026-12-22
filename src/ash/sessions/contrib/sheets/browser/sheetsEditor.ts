@@ -24,7 +24,7 @@ import { ISheetsService } from '../common/sheetsService.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
 import type { CellAddress } from '../common/worksheet.js';
 import { SheetEditorWidget } from './sheetEditorWidget.js';
-import { DataEditorWidget } from '../../data/browser/dataEditorWidget.js';
+import { DataEditorWidget } from './dataEditorWidget.js';
 import '../../artifact/browser/widget/artifactSurface.css';
 
 const panes = new WeakMap<Element, SheetsEditor>();

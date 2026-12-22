@@ -3256,7 +3256,7 @@ test('Stroke and both shadow types share color controls, keep alpha and close pi
 test('Data cell edits persist in the file model after disposing and reopening the editor widget', async () => {
 	using fixture = new AutoSaveFixture();
 	const { prepareArtifactFixtures } = await import('./fixtures/artifactExamples.contribution.js');
-	const { DataEditorWidget } = await import('../../contrib/data/browser/dataEditorWidget.js');
+	const { DataEditorWidget } = await import('../../contrib/sheets/browser/dataEditorWidget.js');
 	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
 	using sheets = fixture.child.createInstance(SheetsService);
 	await sheets.ready;
@@ -3689,7 +3689,7 @@ async function artifactCleanupFixture() {
 	const { ISheetsService } = await import('../../contrib/sheets/common/sheetsService.js');
 	const { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } = await import('../../../workbench/services/workingCopy/common/workingCopyBackupService.js');
 	const { ISessionsManagementService } = await import('../../../workbench/contrib/sessions/common/sessionsManagement.js');
-	const { SessionArtifactLifecycle } = await import('../../contrib/artifact/browser/sessionArtifactLifecycle.js');
+	const { SessionArtifactLifecycle } = await import('../../contrib/sessions/browser/sessionArtifactLifecycle.js');
 	const { saveArtifactSessionBinding, readArtifactSessionBindings } = await import('../../common/artifactSessionBinding.js');
 	const { child, storage } = fixture;
 	const tables = child.createInstance(SheetsService);

@@ -1,4 +1,4 @@
-import { WorkbookPropertiesViewPane } from '../../sheets/browser/workbookPropertiesView.js';
+import { WorkbookPropertiesViewPane } from './workbookPropertiesView.js';
 
 export class DataPropertiesViewPane extends WorkbookPropertiesViewPane {
 	public static readonly properties = {

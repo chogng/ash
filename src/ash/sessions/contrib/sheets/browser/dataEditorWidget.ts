@@ -1,5 +1,5 @@
 import './dataEditorWidget.css';
-import { getColumnName, type CellAddress } from '../../sheets/common/worksheet.js';
+import { getColumnName, type CellAddress } from '../common/worksheet.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -9,8 +9,8 @@ import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '..
 import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import type { WorkbookWidget } from '../../sheets/browser/sheetsEditor.js';
-import type { WorkbookModel } from '../../sheets/common/workbookModel.js';
+import type { WorkbookWidget } from './sheetsEditor.js';
+import type { WorkbookModel } from '../common/workbookModel.js';
 
 interface TableCell { readonly row: number; readonly column: number; readonly value: string; }
 interface CellTemplate { readonly input: HTMLInputElement; cell: TableCell | undefined; readonly listeners: DisposableStore; }

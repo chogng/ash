@@ -1,5 +1,3 @@
-import { Disposable } from '../../../../base/common/lifecycle.js';
-import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { artifactDetailsWhen, toggleArtifactDetails } from './artifactProperties.js';
@@ -34,8 +32,6 @@ import { creationIcons, getArtifactTitle } from './artifactKindPresentation.js';
 import { ActivityBarItemContext, AgentWindowModeContext, SessionsEntryDetailsContext } from '../../../common/contextkeys.js';
 import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { openArtifacts, restoreArtifactMode } from './artifactWorkspaceOpener.js';
-import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { SessionArtifactLifecycle } from './sessionArtifactLifecycle.js';
 import { registerArtifactCatalogActions } from './artifactCatalogToolbar.js';
 import { registerArtifactCardActions } from './artifactCardActions.js';
 import { ArtifactPinService, IArtifactPinService } from './artifactPinService.js';
@@ -44,11 +40,6 @@ import { addArtifactToChat, createArtifactSession, openChatArtifact } from './ne
 registerArtifactCatalogActions();
 registerArtifactCardActions();
 registerSingleton(IArtifactPinService, ArtifactPinService, InstantiationType.Eager);
-registerSingleton(ISessionArtifactLifecycle, SessionArtifactLifecycle, InstantiationType.Eager);
-registerWorkbenchContribution('sessions.artifactLifecycle', WorkbenchPhase.AfterRestored, accessor => {
-	accessor.get(ISessionArtifactLifecycle);
-	return Disposable.None;
-});
 CommandsRegistry.register(CREATE_ARTIFACT_SESSION_COMMAND_ID, createArtifactSession);
 CommandsRegistry.register(OPEN_CREATED_ARTIFACT_COMMAND_ID, (accessor, sessionId, threadId, id) => {
 	if (typeof sessionId === 'string' && typeof threadId === 'string' && typeof id === 'string') return openChatArtifact(accessor, sessionId, threadId, id);

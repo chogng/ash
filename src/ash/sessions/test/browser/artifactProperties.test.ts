@@ -6,7 +6,7 @@ import { SessionsViewRegistry } from '../../common/views.js';
 import { artifactPropertiesContainerId, type ArtifactPropertiesKind } from '../../contrib/artifact/common/artifactWorkspace.js';
 import type { PropertiesViewPaneConstructor } from '../../contrib/artifact/browser/artifactProperties.js';
 import { BrandPropertiesViewPane } from '../../contrib/brand/browser/brandPropertiesView.js';
-import { DataPropertiesViewPane } from '../../contrib/data/browser/dataPropertiesView.js';
+import { DataPropertiesViewPane } from '../../contrib/sheets/browser/dataPropertiesView.js';
 import { DesignPropertiesViewPane } from '../../contrib/design/browser/designPropertiesView.js';
 import { DocsPropertiesViewPane } from '../../contrib/docs/browser/docsPropertiesView.js';
 import { MotionPropertiesViewPane } from '../../contrib/motion/browser/motionPropertiesView.js';
@@ -29,7 +29,7 @@ test('Each artifact contribution registers its own properties container and pane
 		prototype: { pane: PrototypePropertiesViewPane, load: () => import('../../contrib/prototype/browser/prototype.contribution.js') },
 		docs: { pane: DocsPropertiesViewPane, load: () => import('../../contrib/docs/browser/docs.contribution.js') },
 		sheet: { pane: SheetPropertiesViewPane, load: () => import('../../contrib/sheets/browser/sheets.contribution.js') },
-		data: { pane: DataPropertiesViewPane, load: () => import('../../contrib/data/browser/data.contribution.js') },
+		data: { pane: DataPropertiesViewPane, load: () => import('../../contrib/sheets/browser/data.contribution.js') },
 	};
 	for (const kind of Object.keys(contributions) as ArtifactPropertiesKind[]) {
 		const id = artifactPropertiesContainerId(kind);

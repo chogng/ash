@@ -92,7 +92,7 @@ import './contrib/design/browser/design.contribution.js';
 import './contrib/whiteboard/browser/whiteboard.contribution.js';
 import './contrib/slides/browser/slides.contribution.js';
 import './contrib/sheets/browser/sheets.contribution.js';
-import './contrib/data/browser/data.contribution.js';
+import './contrib/sheets/browser/data.contribution.js';
 import './contrib/motion/browser/motion.contribution.js';
 import './contrib/brand/browser/brand.contribution.js';
 import './contrib/sites/browser/sites.contribution.js';

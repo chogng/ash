@@ -21,9 +21,9 @@ import { ICanvasEditorService } from '../../canvasEditor/browser/canvasEditorSer
 import { DOCX_CONTENT_TYPE, DOCX_MAX_BYTES, isBoundDocsDraft } from '../../docs/common/docs.js';
 import { createDocsPackage } from '../../docs/browser/docsWriter.js';
 import { ISheetsService } from '../../sheets/common/sheetsService.js';
-import { IArtifactPinService } from './artifactPinService.js';
-import { activeCanvasKey, activeDocsKey, activeWorkbookKey, getArtifactDraftHome } from './artifactStorage.js';
-import { ArtifactVersionHistory } from './artifactVersionHistory.js';
+import { IArtifactPinService } from '../../artifact/browser/artifactPinService.js';
+import { activeCanvasKey, activeDocsKey, activeWorkbookKey, getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
+import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 
 type Output = {
 	readonly resource: URI;
