@@ -2,6 +2,10 @@ name: Dependency security
 
 on:
   workflow_call:
+    inputs:
+      owner-pr:
+        type: boolean
+        default: false
   workflow_dispatch:
   # Advisory data changes independently of repository commits.
   schedule:
@@ -13,7 +17,13 @@ permissions:
 jobs:
   check:
     name: Cargo dependency security
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        github.ref == 'refs/heads/main')) &&
+      'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

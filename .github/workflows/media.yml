@@ -105,7 +105,14 @@ jobs:
 
   screen-capture-platforms:
     name: Screen capture (${{ matrix.target }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        github.ref == 'refs/heads/main')) &&
+      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
+       matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -123,5 +130,11 @@ jobs:
             target: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ash-cargo-cache
+        if: runner.environment == 'self-hosted'
+        with:
+          task: capture
       - name: Check screen capture platform and test targets
         run: python -B scripts/cargo.py --deny-warnings check --locked -p ash-screen-capture --all-targets

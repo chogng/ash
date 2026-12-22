@@ -2,6 +2,10 @@ name: Spelling
 
 on:
   workflow_call:
+    inputs:
+      owner-pr:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -13,10 +17,18 @@ concurrency:
 
 jobs:
   codespell:
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        github.ref == 'refs/heads/main')) &&
+      'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"

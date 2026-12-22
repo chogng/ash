@@ -2,6 +2,10 @@ name: Bazel
 
 on:
   workflow_call:
+    inputs:
+      owner-pr:
+        type: boolean
+        default: false
   release:
     types: [published]
   workflow_dispatch:
@@ -17,24 +21,22 @@ jobs:
   tui-scenarios:
     if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
     name: Bazel TUI scenarios
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        github.ref == 'refs/heads/main')) &&
+      'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-ubuntu-apt
-      - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            build-essential \
-            libcap-dev \
-            libdbus-1-dev \
-            libgtk-3-dev \
-            libssl-dev \
-            libwayland-dev \
-            libxkbcommon-dev \
-            pkg-config
+        with:
+          dependencies: build
 
       - uses: ./.github/actions/setup-linux-sandbox
 
@@ -79,7 +81,7 @@ jobs:
         # Real-process deadlines require optimized programs. Fastbuild spends
         # the startup budget hashing executables before rendering the first frame.
         run: >-
-          bazel test //cli:tui-real-scenarios --compilation_mode=opt --test_output=streamed
+          bazel --batch --output_user_root="$RUNNER_TEMP/bazel" test //cli:tui-real-scenarios --compilation_mode=opt --test_output=streamed --jobs=8
           --test_env=PATH --test_env=ASH_RG_PATH --test_env=ASH_TGREP_PATH
           --test_arg=--nocapture --test_arg=--test-threads=4
           --test_arg=--skip --test_arg=actual_tui_sandbox_

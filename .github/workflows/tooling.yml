@@ -2,6 +2,10 @@ name: Build tooling
 
 on:
   workflow_call:
+    inputs:
+      owner-pr:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -17,10 +21,19 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, windows-latest, macos-15]
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        github.ref == 'refs/heads/main')) &&
+      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
+       matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: .nvmrc
@@ -35,9 +48,9 @@ jobs:
       - name: Sync locked Python tools
         run: just install-python
       - uses: ./.github/actions/setup-ubuntu-apt
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
       - name: Install Linux symbol tools
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends llvm

@@ -33,7 +33,18 @@ concurrency:
 jobs:
   server-build:
     name: LiveKit ${{ matrix.target }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
+      github.actor == 'chogng' && github.triggering_actor == 'chogng' &&
+      github.event.sender.id == 56059950 && github.event.pull_request.user.id == 56059950 &&
+      github.event.pull_request.head.repo.id == 1311735110 &&
+      github.event.pull_request.base.repo.id == 1311735110) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        github.ref == 'refs/heads/main')) &&
+      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
+       matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -51,6 +62,8 @@ jobs:
             target: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc

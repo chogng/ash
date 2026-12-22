@@ -15,7 +15,20 @@ import uuid
 from build.lib.cargo_cache import trim_artifact_cache
 from build.lib.file_lock import exclusive_lock
 
-TASKS = ("backend", "cli", "media", "mcp", "tui", "warnings", "smoke")
+TASKS = (
+    "backend",
+    "cli",
+    "media",
+    "mcp",
+    "tui",
+    "warnings",
+    "smoke",
+    "capture",
+    "clipboard",
+    "protocol",
+    "trace",
+    "v8",
+)
 WORKERS = ("1", "2", "3", "4")
 GIB = 1024**3
 DAY = 86400

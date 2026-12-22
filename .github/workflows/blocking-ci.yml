@@ -31,7 +31,17 @@ jobs:
     permissions:
       contents: read
       actions: read
-    runs-on: ubuntu-24.04
+    runs-on: &linux >-
+      ${{ github.repository == 'chogng/ash' &&
+      ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
+      github.actor == 'chogng' && github.triggering_actor == 'chogng' &&
+      github.event.sender.id == 56059950 && github.event.pull_request.user.id == 56059950 &&
+      github.event.pull_request.head.repo.id == 1311735110 &&
+      github.event.pull_request.base.repo.id == 1311735110) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
+        github.ref == 'refs/heads/main')) &&
+      'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     outputs:
       selection: ${{ steps.select.outputs.selection }}
@@ -73,26 +83,31 @@ jobs:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
     if: fromJSON(needs.select.outputs.selection).bazel
     uses: ./.github/workflows/bazel.yml
+    with: *ash-routing
 
   blob-size-policy:
     needs: select
     if: fromJSON(needs.select.outputs.selection).blob-size-policy
     uses: ./.github/workflows/blob-size-policy.yml
+    with: *ash-routing
 
   cargo-deny:
     needs: select
     if: fromJSON(needs.select.outputs.selection).cargo-deny
     uses: ./.github/workflows/cargo-deny.yml
+    with: *ash-routing
 
   codespell:
     needs: select
     if: fromJSON(needs.select.outputs.selection).codespell
     uses: ./.github/workflows/codespell.yml
+    with: *ash-routing
 
   format:
     needs: select
     if: fromJSON(needs.select.outputs.selection).format
     uses: ./.github/workflows/format.yml
+    with: *ash-routing
 
   frontend:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
@@ -116,6 +131,7 @@ jobs:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
     if: fromJSON(needs.select.outputs.selection).rust-build-health
     uses: ./.github/workflows/rust-build-health.yml
+    with: *ash-routing
 
   rust-warnings:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
@@ -127,11 +143,13 @@ jobs:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
     if: fromJSON(needs.select.outputs.selection).tooling
     uses: ./.github/workflows/tooling.yml
+    with: *ash-routing
 
   v8-security:
     needs: [select, blob-size-policy, cargo-deny, codespell, format]
     if: fromJSON(needs.select.outputs.selection).v8-security
     uses: ./.github/workflows/v8-security.yml
+    with: *ash-routing
 
   required:
     name: CI required
@@ -151,7 +169,7 @@ jobs:
       - rust-warnings
       - tooling
       - v8-security
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
