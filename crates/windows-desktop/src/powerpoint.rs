@@ -20,6 +20,10 @@ pub(super) struct Deck {
     details: Value,
 }
 
+fn has_table(shape: &Object) -> Result<bool> {
+    Ok(shape.int("HasTable")? == -1) // codespell:ignore hastable
+}
+
 fn text_range(shape: &Object) -> Result<Option<Object>> {
     if shape.int("HasTextFrame")? != -1
         || (shape.int("Type")? == 14
@@ -88,7 +92,7 @@ fn shape_data(shape: &Object) -> Result<Value> {
             item["weight"] = json!(line.number("Weight")?);
         }
     }
-    if shape.int("HasTable")? == -1 {
+    if has_table(shape)? {
         table_data(&mut item, &shape.object("Table")?)?;
     } else if let Some(range) = text_range(shape)? {
         let font = range.object("Font")?;

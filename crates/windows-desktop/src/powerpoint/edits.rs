@@ -1,5 +1,6 @@
 use super::Object;
 use super::Tool;
+use super::has_table;
 use super::text_range;
 use crate::document::color;
 use crate::document::integer;
@@ -341,7 +342,7 @@ pub(super) fn apply(
                         shape.set(member, value)?;
                     }
                 }
-                "set_table_cell" | "set_table_cell_fill" if shape.int("HasTable")? == -1 => {
+                "set_table_cell" | "set_table_cell_fill" if has_table(&shape)? => {
                     let table = shape.object("Table")?;
                     let rows = table.count("Rows")?;
                     let cols = table.count("Columns")?;
