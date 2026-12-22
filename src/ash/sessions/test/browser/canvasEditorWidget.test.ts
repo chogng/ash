@@ -1546,6 +1546,185 @@ test('switching Artifacts content leaves focus with the invoking control until t
 	}
 });
 
+test('Whiteboard shapes round trip as editable labels and export arrows without editing overlays', async () => {
+	const { createWhiteboardShape, shapeNames, whiteboardLabel } = await import('../../contrib/whiteboard/browser/whiteboardShapes.js');
+	const { connectShapes } = await import('../../contrib/whiteboard/browser/whiteboardConnections.js');
+	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	const model = fixture.editors.activeEditor.get()!.workingCopy.model;
+	const kinds = Object.keys(shapeNames) as (keyof typeof shapeNames)[];
+	const shapes = kinds.map((kind, index) => createWhiteboardShape(kind, { x: index * 240, y: 0, width: 1, height: 1 }));
+	model.applyEdit(shapes);
+	const source = shapes[kinds.indexOf('rectangle')], target = shapes[kinds.indexOf('parallelogram')];
+	connectShapes(model, source, target);
+	const arrow = model.value.shapes.at(-1)!;
+	assert.ok(arrow.kind === 'path');
+	assert.ok(Math.abs(arrow.x + arrow.width - (target.x + target.width * .08)) < .01);
+	const doc = parseCanvasDocument(serializeCanvasDocument(model.value));
+	assert.deepEqual(doc.shapes, model.value.shapes);
+	assert.equal(doc.shapes.filter(whiteboardLabel).length, kinds.length - 3);
+	const svg = exportCanvasSvg(doc);
+	assert.match(svg, /data-design-stroke/);
+	assert.doesNotMatch(svg, /ash-whiteboard|NaN|Infinity/);
+});
+
+test('Whiteboard stores video and poster separately, rejects invalid sources and exports the poster alone', async () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	const editor = fixture.editors.activeEditor.get()!;
+	const copy = editor.workingCopy;
+	const poster = Buffer.from('poster');
+	const movie = Buffer.alloc(1024 * 1024, 42);
+	const media = (bytes: Buffer) => {
+		const sha256 = createHash('sha256').update(bytes).digest('hex');
+		return { sha256, path: `assets/${sha256}` };
+	};
+	const video = { ...media(movie), mediaType: 'video/webm' as const };
+	const version = { id: generateUuid(), ...media(poster), mediaType: 'image/png' as const, width: 160, height: 90, video };
+	const asset = { id: generateUuid(), name: 'Demo.webm', versions: [version] };
+	const image: CanvasShape = {
+		id: generateUuid(), kind: 'image', assetId: asset.id, assetVersionId: version.id, x: -80, y: -45, width: 160, height: 90,
+		rotation: 0, fill: '#ffffff', crop: { x: 0, y: 0, width: 1, height: 1 },
+	};
+	const document = documentFromShapes([image], copy.model.value, [asset]);
+	const manifest = serializeCanvasDocument(document);
+	assert.throws(() => parseCanvasDocument(manifest.replace(video.path, '../clip.webm')), /Invalid design asset version/);
+	assert.throws(() => parseCanvasDocument(manifest.replace('video/webm', 'text/html')), /Invalid design asset version/);
+	const files = { [version.sha256]: poster.toString('base64'), [video.sha256]: movie.toString('base64') };
+	copy.restoreBackup(JSON.stringify({ manifest, media: files }));
+	assert.equal(editor.domNode.querySelector('.ash-whiteboard-play')?.getAttribute('aria-label'), 'Play Demo.webm');
+	assert.equal(copy.getEmbeddedImageSources().get(version.id)?.url, `data:image/png;base64,${poster.toString('base64')}`);
+	assert.deepEqual(JSON.parse(copy.backup()).media, files);
+	assert.throws(() => copy.restoreBackup(JSON.stringify({ manifest, media: { [version.sha256]: files[version.sha256] } })), /Missing design backup media/);
+	assert.equal(Buffer.compare(copy.readMedia(video), movie), 0);
+	fileContent = ''; revision = '0'; binaryFiles.clear();
+	assert.equal(await copy.saveDocument(resource), true);
+	assert.equal(Buffer.compare(binaryFiles.get(URI.joinPath(resource, video.path).toString())!, movie), 0);
+	assert.equal(Buffer.compare(binaryFiles.get(URI.joinPath(resource, version.path).toString())!, poster), 0);
+	await copy.openDocument();
+	assert.deepEqual(copy.model.value, document);
+	assert.equal(Buffer.compare(copy.readMedia(video), movie), 0);
+	assert.equal(editor.domNode.querySelectorAll('.ash-whiteboard-play').length, 1);
+});
+
+test('Whiteboard table cells, section children and reverse elbow drags keep independent geometry', async () => {
+	const { createWhiteboardShape } = await import('../../contrib/whiteboard/browser/whiteboardShapes.js');
+	const { connectorRoute } = await import('../../contrib/canvasEditor/common/model/canvasConnectors.js');
+	const { hitTestCanvasShapes } = await import('../../contrib/canvasEditor/common/model/hitTest.js');
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	const model = fixture.editors.activeEditor.get()!.workingCopy.model;
+	const section = createWhiteboardShape('section', { x: -30, y: -50, width: 400, height: 240 });
+	const table = createWhiteboardShape('table', { x: 0, y: 0, width: 300, height: 150 });
+	assert.ok(table.kind === 'group');
+	assert.equal(table.children.filter(child => child.kind === 'text').length, 9);
+	const commands = new DocumentCommands(model);
+	commands.insertShape(section);
+	commands.insertShape(table);
+	assert.equal(model.value.shapes.length, 1);
+	for (let i = 0; i < 9; i++) {
+		const point = { x: 50 + 100 * (i % 3), y: 25 + 50 * Math.floor(i / 3) };
+		assert.equal(hitTestCanvasShapes(model.value.shapes, point, true)?.id, table.children[i + 1].id);
+	}
+	const arrow = createWhiteboardShape('elbow', { x: 30, y: 10, width: 200, height: 100 }, { start: { x: 230, y: 10 }, end: { x: 30, y: 110 } });
+	assert.ok(arrow.kind === 'path');
+	assert.deepEqual(arrow.nodes.map(n => [n.x, n.y]), [[1, 0], [.5, 0], [.5, 1], [0, 1]]);
+	assert.equal(arrow.nodes.at(-1)?.endpoint, 'triangle-arrow');
+	const person = createWhiteboardShape('person', { x: 0, y: 0, width: 100, height: 150 });
+	const cylinder = createWhiteboardShape('cylinder', { x: 300, y: 0, width: 180, height: 150 });
+	const route = connectorRoute(person, cylinder);
+	assert.ok(route[0].x > 80 && route[0].x < 100);
+	assert.ok(Math.abs(route.at(-1)!.x - 300) < .01);
+});
+
+test('Whiteboard draws labeled shapes, previews adjacent nodes and connects existing ones in selection order', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const viewport = editor.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
+	let captured: number | undefined;
+	viewport.setPointerCapture = id => { captured = id; };
+	viewport.hasPointerCapture = id => captured === id;
+	viewport.releasePointerCapture = () => { captured = undefined; };
+	const pointer = (target: Element, type: string, clientX: number, clientY: number) => target.dispatchEvent(new browser.window.PointerEvent(type, { pointerId: 1, button: 0, isPrimary: true, clientX, clientY, bubbles: true, cancelable: true }));
+	fixture.click('Shape tools');
+	const picker = browser.window.document.querySelector('.ash-whiteboard-shapes')!;
+	assert.equal(picker.querySelectorAll('button').length, 15);
+	picker.querySelector<HTMLButtonElement>('[aria-label="Decision"]')!.click();
+	pointer(viewport, 'pointerdown', 100, 100);
+	pointer(viewport, 'pointermove', 280, 200);
+	pointer(viewport, 'pointerup', 280, 200);
+	const decision = model.value.shapes[0];
+	assert.ok(decision.kind === 'group' && decision.children[0].kind === 'path');
+	assert.deepEqual(decision.children[0].nodes.map(node => [node.x, node.y]), [[.5, 0], [1, .5], [.5, 1], [0, .5]]);
+	assert.deepEqual([...editor.selection.ids], [decision.id]);
+	const port = () => viewport.querySelector('[data-direction="ArrowRight"]')!;
+	pointer(port(), 'pointerover', 294, 150);
+	assert.ok(viewport.querySelector('.ash-whiteboard-ghost'));
+	assert.equal(model.value.shapes.length, 1);
+	pointer(port(), 'pointerdown', 294, 150);
+	pointer(viewport, 'pointerup', 294, 150);
+	assert.deepEqual(model.value.shapes.map(shape => shape.kind), ['group', 'group', 'path']);
+	const [, next, arrow] = model.value.shapes;
+	assert.ok(arrow.kind === 'path');
+	assert.deepEqual(arrow.connector, { from: decision.id, to: next.id });
+	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)).shapes, model.value.shapes);
+	model.undo();
+	assert.deepEqual([...model.value.shapes], [decision]);
+	model.redo();
+	editor.selectShapes([next.id, decision.id]);
+	fixture.click('Connect selection');
+	const reverse = model.value.shapes.at(-1)!;
+	assert.ok(reverse.kind === 'path');
+	assert.deepEqual(reverse.connector, { from: next.id, to: decision.id });
+	pressCanvas(editor, 'Enter');
+	const text = viewport.querySelector('[contenteditable]')!;
+	assert.ok(text);
+	text.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+	assert.deepEqual([...editor.selection.ids], [decision.id]);
+	pressCanvas(editor, 'ArrowDown', { altKey: true });
+	assert.equal(model.value.shapes.length, 6);
+});
+
+test('Whiteboard cancels port gestures, connects by drag and reroutes the arrow before commit', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const viewport = editor.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
+	viewport.setPointerCapture = () => { };
+	viewport.hasPointerCapture = () => false;
+	const commands = new DocumentCommands(model);
+	const from = commands.addShape('rectangle', { x: 100, y: 100 });
+	const to = commands.addShape('rectangle', { x: 400, y: 100 });
+	editor.selectShape(from);
+	const pointer = (type: string, clientX: number, clientY: number, target: Element = viewport) => target.dispatchEvent(new browser.window.PointerEvent(type, { pointerId: 1, button: 0, isPrimary: true, clientX, clientY, bubbles: true, cancelable: true }));
+	const start = () => pointer('pointerdown', 174, 100, viewport.querySelector('[data-direction="ArrowRight"]')!);
+	start();
+	pointer('pointermove', 400, 100);
+	assert.ok(viewport.querySelector('.ash-whiteboard-target'));
+	pressCanvas(editor, 'Escape');
+	pointer('pointerup', 400, 100);
+	assert.equal(model.value.shapes.length, 2);
+	start();
+	pointer('pointerup', 400, 100);
+	const arrow = model.value.shapes[2];
+	assert.ok(arrow.kind === 'path');
+	assert.deepEqual(arrow.connector, { from, to });
+	const wire = () => viewport.querySelector(`[data-shape-id="${arrow.id}"]`)!.outerHTML;
+	const before = wire();
+	pointer('pointerdown', 400, 100);
+	pointer('pointermove', 400, 180);
+	assert.notEqual(wire(), before);
+	assert.equal(model.value.shapes[2], arrow);
+	pointer('pointerup', 400, 180);
+	assert.equal(model.value.shapes[2].height, 80);
+	model.undo();
+	assert.deepEqual(model.value.shapes[2], arrow);
+});
+
 test('Artifacts offers Chat creation choices and retains each canvas document, selection and camera', () => {
 	using fixture = new ArtifactFixture();
 	assert.equal(fixture.page.domNode.querySelectorAll('.ash-new-artifact-button').length, 7);

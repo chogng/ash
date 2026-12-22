@@ -1,3 +1,4 @@
+import { resolveCanvasConnectors, type CanvasConnector } from './canvasConnectors.js';
 import type { CanvasEffects } from './canvasEffects.js';
 import { canvasBlendModes, parseCanvasPaints, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
 import { parseCanvasVectorNetwork, freezeCanvasVectorNetwork, canvasNetworkStrokeContours, type CanvasVectorNetwork } from './canvasVectorNetwork.js';
@@ -137,7 +138,7 @@ export interface CanvasWidthPoint {
 export type CanvasShape = CanvasShapeGeometry & (
 	{ readonly kind: 'rectangle' | 'ellipse'; }
 	| ({ readonly kind: 'text'; readonly text: string; readonly fontSize: number; } & CanvasTextProperties)
-	| { readonly kind: 'path'; readonly network?: CanvasVectorNetwork; readonly nodes: readonly CanvasPathNode[]; readonly closed: boolean; readonly strokeWidth: number; readonly subpaths?: readonly CanvasPathContour[]; readonly fillRule?: 'nonzero' | 'evenodd'; readonly strokeCap?: 'butt' | 'round' | 'square'; readonly strokeAlignment?: 'center' | 'inside' | 'outside'; readonly cornerSmoothing?: number; readonly strokeJoin?: 'miter' | 'round' | 'bevel'; readonly stroke?: string; readonly dashArray?: readonly number[]; readonly widthPoints?: readonly CanvasWidthPoint[]; }
+	| { readonly kind: 'path'; readonly connector?: CanvasConnector; readonly network?: CanvasVectorNetwork; readonly nodes: readonly CanvasPathNode[]; readonly closed: boolean; readonly strokeWidth: number; readonly subpaths?: readonly CanvasPathContour[]; readonly fillRule?: 'nonzero' | 'evenodd'; readonly strokeCap?: 'butt' | 'round' | 'square'; readonly strokeAlignment?: 'center' | 'inside' | 'outside'; readonly cornerSmoothing?: number; readonly strokeJoin?: 'miter' | 'round' | 'bevel'; readonly stroke?: string; readonly dashArray?: readonly number[]; readonly widthPoints?: readonly CanvasWidthPoint[]; }
 	| { readonly kind: 'group'; readonly children: readonly CanvasShape[]; readonly contentWidth: number; readonly contentHeight: number; readonly booleanOperation?: CanvasBooleanOperation; }
 	| { readonly kind: 'frame'; readonly children: readonly CanvasShape[]; readonly clip: boolean; readonly autoLayout?: CanvasAutoLayout; readonly component?: CanvasComponent; readonly instance?: { readonly componentId: string; }; }
 	| { readonly kind: 'image'; readonly assetId: string; readonly assetVersionId: string; readonly crop: CanvasImageCrop; }
@@ -150,7 +151,15 @@ export interface CanvasImageCrop {
 	readonly height: number;
 }
 
+export interface CanvasVideoSource {
+	readonly sha256: string;
+	readonly path: string;
+	readonly mediaType: 'video/mp4' | 'video/webm';
+}
+
 export interface CanvasAssetVersion {
+	/** With video the image is the poster used for editing, thumbnails and static exports. */
+	readonly video?: CanvasVideoSource;
 	readonly id: string;
 	readonly sha256: string;
 	readonly path: string;
@@ -211,6 +220,7 @@ function freezeShape(shape: CanvasShape): CanvasShape {
 		return Object.freeze({ ...shape, children: Object.freeze(shape.children.map(freezeShape)) });
 	}
 	if (shape.kind === 'path') {
+		if (shape.connector) { shape = { ...shape, connector: Object.freeze({ ...shape.connector }) }; }
 		const freezeNodes = (nodes: readonly CanvasPathNode[]) => Object.freeze(nodes.map(node => Object.freeze({ ...node, incoming: Object.freeze({ ...node.incoming }), outgoing: Object.freeze({ ...node.outgoing }) })));
 		return Object.freeze({ ...shape, ...(shape.network ? { network: freezeCanvasVectorNetwork(shape.network) } : {}), nodes: freezeNodes(shape.nodes), ...(shape.widthPoints ? { widthPoints: Object.freeze(shape.widthPoints.map(point => Object.freeze({ ...point }))) } : {}), ...(shape.subpaths ? { subpaths: Object.freeze(shape.subpaths.map(contour => Object.freeze({ ...contour, nodes: freezeNodes(contour.nodes) }))) } : {}), ...(shape.dashArray ? { dashArray: Object.freeze([...shape.dashArray]) } : {}) });
 	}
@@ -218,7 +228,7 @@ function freezeShape(shape: CanvasShape): CanvasShape {
 }
 
 export function documentFromShapes(shapes: readonly CanvasShape[], identity: Pick<CanvasDocument, 'documentId' | 'artifactId'> & Partial<Pick<CanvasDocument, 'mode' | 'resources' | 'background' | 'title' | 'createdAt'>> = { documentId: generateUuid(), artifactId: generateUuid() }, assets: readonly CanvasAsset[] = []): CanvasDocument {
-	return Object.freeze({ schemaVersion: 2, ...identity, mode: identity.mode ?? ArtifactWorkspaceId.Design, ...(identity.resources ? { resources: freezeCanvasResources(identity.resources) } : {}), shapes: Object.freeze(shapes.map(freezeShape)), assets: Object.freeze(assets.map(asset => Object.freeze({ ...asset, versions: Object.freeze(asset.versions.map(version => Object.freeze({ ...version }))) }))) });
+	return Object.freeze({ schemaVersion: 2, ...identity, mode: identity.mode ?? ArtifactWorkspaceId.Design, ...(identity.resources ? { resources: freezeCanvasResources(identity.resources) } : {}), shapes: Object.freeze(resolveCanvasConnectors(shapes).map(freezeShape)), assets: Object.freeze(assets.map(asset => Object.freeze({ ...asset, versions: Object.freeze(asset.versions.map(version => Object.freeze({ ...version, ...(version.video && { video: Object.freeze({ ...version.video }) }) }))) }))) });
 }
 
 /** Rejects the complete file before any active document state changes. */
@@ -266,9 +276,19 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 		if (!isUuid(id) || !isRecord(asset) || asset.id !== id || typeof asset.name !== 'string' || !Array.isArray(asset.versions) || asset.versions.length === 0 || Object.keys(asset).some(key => !['id', 'name', 'versions'].includes(key))) { throw new TypeError(localize('sessions.design.invalidAsset', 'Invalid design asset')); }
 		const versions = asset.versions.map((version: unknown): CanvasAssetVersion => {
 			if (!isRecord(version) || !isUuid(version.id) || versionIds.has(version.id) || typeof version.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(version.sha256) || !['image/png', 'image/jpeg', 'image/webp'].includes(String(version.mediaType)) || !Number.isSafeInteger(version.width) || !isPositiveNumber(version.width) || !Number.isSafeInteger(version.height) || !isPositiveNumber(version.height)
-				|| version.path !== `assets/${version.sha256}` || Object.keys(version).some(key => !['id', 'sha256', 'path', 'mediaType', 'width', 'height'].includes(key))) { throw new TypeError(localize('sessions.design.invalidAssetVersion', 'Invalid design asset version')); }
+				|| version.path !== `assets/${version.sha256}` || Object.keys(version).some(key => !['id', 'sha256', 'path', 'mediaType', 'width', 'height', 'video'].includes(key))) { throw new TypeError(localize('sessions.design.invalidAssetVersion', 'Invalid design asset version')); }
+			let video: CanvasVideoSource | undefined;
+			if (version.video !== undefined) {
+				const source = version.video;
+				if (!isRecord(source) || typeof source.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(source.sha256)
+					|| source.path !== `assets/${source.sha256}` || (source.mediaType !== 'video/mp4' && source.mediaType !== 'video/webm')
+					|| Object.keys(source).some(key => !['sha256', 'path', 'mediaType'].includes(key))) {
+					throw new TypeError(localize('sessions.design.invalidAssetVersion', 'Invalid design asset version'));
+				}
+				video = { sha256: source.sha256, path: source.path, mediaType: source.mediaType };
+			}
 			versionIds.add(version.id);
-			return { id: version.id, sha256: version.sha256, path: version.path, mediaType: version.mediaType as CanvasAssetVersion['mediaType'], width: version.width, height: version.height };
+			return { id: version.id, sha256: version.sha256, path: version.path, mediaType: version.mediaType as CanvasAssetVersion['mediaType'], width: version.width, height: version.height, ...(video && { video }) };
 		});
 		return { id, name: asset.name, versions };
 	});
@@ -349,6 +369,14 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 			};
 			keys.push('nodes', 'closed', 'strokeWidth', 'subpaths', 'network', 'fillRule', 'strokeCap', 'strokeAlignment', 'cornerSmoothing', 'strokeJoin', 'stroke', 'dashArray', 'widthPoints');
 			const properties: Record<string, unknown> = {};
+			if (value.connector !== undefined) {
+				const connector = value.connector;
+				if (!isRecord(connector) || !isUuid(connector.from) || !isUuid(connector.to) || connector.from === connector.to || Object.keys(connector).length !== 2 || value.network || value.closed || value.subpaths) {
+					throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path'));
+				}
+				keys.push('connector');
+				properties.connector = { from: connector.from, to: connector.to };
+			}
 			if (value.cornerSmoothing !== undefined) { if (!isFiniteNumber(value.cornerSmoothing) || value.cornerSmoothing < 0 || value.cornerSmoothing > 1) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties.cornerSmoothing = value.cornerSmoothing; }
 			for (const [key, options] of Object.entries({ fillRule: ['nonzero', 'evenodd'], strokeCap: ['butt', 'round', 'square'], strokeAlignment: ['center', 'inside', 'outside'], strokeJoin: ['miter', 'round', 'bevel'] })) {
 				if (value[key] !== undefined) { if (!options.includes(String(value[key]))) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties[key] = value[key]; }

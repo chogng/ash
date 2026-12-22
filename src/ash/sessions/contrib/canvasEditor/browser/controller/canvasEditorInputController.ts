@@ -80,7 +80,7 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 			const rect = host.viewport.getBoundingClientRect();
 			const shape = hitTestCanvasShapes(host.getShapesForHitTesting(), camera.toWorld({ x: event.clientX - rect.left, y: event.clientY - rect.top }), true);
 			if (shape?.kind === 'text') { event.preventDefault(); host.editText(shape.id); }
-			else if (shape?.kind === 'path' && !commands.components.isInstanceChild(shape.id)) { this.select([shape.id]); selection.editingVector = true; host.render(); event.preventDefault(); }
+			else if (shape?.kind === 'path' && !shape.connector && !commands.components.isInstanceChild(shape.id)) { this.select([shape.id]); selection.editingVector = true; host.render(); event.preventDefault(); }
 		}));
 		this._register(addDisposableListener(host.domNode, 'keydown', (event: KeyboardEvent) => {
 			if (event.target === host.domNode && this.penVertex && ['Escape', 'Enter'].includes(event.key)) { this.penVertex = undefined; event.preventDefault(); event.stopImmediatePropagation(); return; }
@@ -274,7 +274,7 @@ export class CanvasEditorInputController extends Disposable implements CanvasInp
 			if (!shape || !this.selection.ids.has(shape.id)) { this.select(shape ? [shape.id] : []); }
 		}
 		if (shape) {
-			const shapes = this.selectedShapes.filter(shape => !this.commands.components.isInstanceChild(shape.id));
+			const shapes = this.selectedShapes.filter(shape => !(shape.kind === 'path' && shape.connector) && !this.commands.components.isInstanceChild(shape.id));
 			if (!shapes.length) { this.host.render(); return CanvasPointerAction.Handled; }
 			this.gesture = { start: point, shapes, preview: shapes };
 		}

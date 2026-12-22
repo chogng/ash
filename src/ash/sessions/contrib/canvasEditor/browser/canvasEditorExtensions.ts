@@ -34,7 +34,6 @@ function createCanvasEditorContributions(context: CanvasEditorContributionContex
 	try {
 		const { ownerDocument, workingCopy, commands, selection } = context;
 		const text = resources.add(instantiationService.createInstance(CanvasTextEditor, context));
-		const drawing = resources.add(new CanvasDrawingController({ ...context, editText: id => text.edit(id) }, commands));
 		const byId = new Map<string, ICanvasEditorContribution>();
 		const byMode = new Map<CanvasEditorMode, ICanvasEditorContribution>();
 		resources.add(toDisposable(() => {
@@ -54,8 +53,10 @@ function createCanvasEditorContributions(context: CanvasEditorContributionContex
 				exportFormats.set(format, run);
 			}
 		}
+		const tools = [...byId.values()].find(feature => feature.toolLayout);
+		const drawing = resources.add(new CanvasDrawingController({ ...context, createShape: tools?.createShape?.bind(tools) }, commands));
 		const properties = resources.add(instantiationService.createInstance(CanvasPropertiesWidget, ownerDocument, workingCopy, commands, selection, () => context.renderCanvas(), exportFormats, text, () => context.focusCanvas()));
-		return Object.assign(resources, { drawing, text, properties, byId, byMode });
+		return Object.assign(resources, { drawing, text, properties, byId, byMode, tools });
 	} catch (error) {
 		resources.dispose();
 		throw error;

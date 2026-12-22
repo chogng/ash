@@ -55,6 +55,8 @@ export const canvasDocumentActions = [
 
 type CanvasDocumentAction = typeof canvasDocumentActions[number][0];
 
+export type CanvasToolLayout = (tools: ReadonlyMap<CanvasTool, IAction>, documents: ReadonlyMap<CanvasDocumentAction, IAction>, modes: readonly IAction[]) => readonly ArtifactToolbarAction[];
+
 /** Projects editor state into actions and remembers the primary choice in each tool group. */
 export class CanvasEditorActions {
 	private pointerTool = CanvasTool.Select;
@@ -69,7 +71,7 @@ export class CanvasEditorActions {
 
 	invalidateLabels(): void { this.renderedState = undefined; }
 
-	update(tool: CanvasTool, mode: CanvasEditorMode, isBusy: boolean): { readonly tools: readonly ArtifactToolbarAction[]; readonly modes: readonly IAction[]; } | undefined {
+	update(tool: CanvasTool, mode: CanvasEditorMode, isBusy: boolean, layout?: CanvasToolLayout): { readonly tools: readonly ArtifactToolbarAction[]; readonly modes: readonly IAction[]; } | undefined {
 		if (this.renderedState?.tool === tool && this.renderedState.mode === mode && this.renderedState.isBusy === isBusy) return undefined;
 		this.renderedState = { tool, mode, isBusy };
 		if (tool === CanvasTool.Select || tool === CanvasTool.Hand) this.pointerTool = tool;
@@ -85,6 +87,15 @@ export class CanvasEditorActions {
 			const label = title.value;
 			return { id: `sessions.design.${id}`, label, tooltip: label, icon, enabled: canEdit && interaction === 'edit', run: () => this.runDocumentAction(id) };
 		});
+		const modeActions = Object.values(CanvasEditorMode).filter(id => modes.has(id)).map(id => {
+			const { title, icon } = modes.get(id)!;
+			const label = title.value;
+			return { id: `sessions.design.mode.${id}`, label, tooltip: label, icon, checked: id === mode, enabled: true, run: () => this.selectMode(id) };
+		});
+		if (layout) {
+			const documents = new Map(canvasDocumentActions.map(([id], index) => [id, documentActions[index]]));
+			return { tools: layout(tools, documents, modeActions), modes: [] };
+		}
 		return {
 			tools: [
 				{
@@ -101,11 +112,7 @@ export class CanvasEditorActions {
 				tools.get(CanvasTool.Text)!,
 				...documentActions,
 			],
-			modes: Object.values(CanvasEditorMode).filter(id => modes.has(id)).map(id => {
-				const { title, icon } = modes.get(id)!;
-				const label = title.value;
-				return { id: `sessions.design.mode.${id}`, label, tooltip: label, icon, checked: id === mode, enabled: true, run: () => this.selectMode(id) };
-			}),
+			modes: modeActions,
 		};
 	}
 }

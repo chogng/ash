@@ -5,6 +5,7 @@ import type { CanvasEditorMode } from '../common/config/canvasEditorConfiguratio
 import type { CanvasDocument } from '../common/model/canvasDocument.js';
 
 interface CanvasDocumentOptions {
+	readonly menuClassName?: string;
 	readonly standaloneFileAction?: 'open' | 'saveCopy';
 	readonly openTitle?: ILocalizedString;
 	readonly saveTitle?: ILocalizedString;

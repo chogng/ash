@@ -48,7 +48,7 @@ function paintShape(element: SVGGraphicsElement, shape: CanvasShape, images: Rea
 
 /** Canvas and export share SVG construction; user text never becomes markup. */
 export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElement, images: ReadonlyMap<string, CanvasImageSource> = new Map(), backdrop: readonly SVGGraphicsElement[] = []): SVGGraphicsElement {
-	const tag = shape.kind === 'path' && (shape.network || shape.strokeAlignment && shape.strokeAlignment !== 'center' || shape.nodes.some(node => node.endpoint) || shape.widthPoints?.length || shape.subpaths?.some(contour => contour.fill || contour.nodes.some(node => node.endpoint))) ? 'g' : ({ rectangle: 'rect', ellipse: 'ellipse', path: 'path', text: 'svg', group: 'svg', frame: 'svg', image: 'svg' } as const)[shape.kind];
+	const tag = shape.kind === 'path' && (shape.network || shape.strokeAlignment && shape.strokeAlignment !== 'center' || shape.nodes.some(node => node.endpoint) || shape.widthPoints?.length || shape.subpaths?.some(contour => contour.closed !== shape.closed || contour.fill || contour.nodes.some(node => node.endpoint))) ? 'g' : ({ rectangle: 'rect', ellipse: 'ellipse', path: 'path', text: 'svg', group: 'svg', frame: 'svg', image: 'svg' } as const)[shape.kind];
 	const element = shape.fills === undefined && !shape.effects && previous?.tagName === tag ? previous : mainWindow.document.createElementNS(SVG_NAMESPACE, tag);
 	element.dataset.shapeId = shape.id;
 	element.removeAttribute('visibility');
@@ -176,11 +176,11 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 	return paintShape(element, shape, images, backdrop);
 }
 
-export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map()): string {
+export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map(), margin = 0): string {
 	const svg = mainWindow.document.createElementNS(SVG_NAMESPACE, 'svg');
 	const bounds = getCanvasRenderBounds(document.shapes);
 
-	const padding = Math.max(0, ...document.shapes.map(shape => renderStrokePadding(shape) + canvasEffectPadding(shape)));
+	const padding = margin + Math.max(0, ...document.shapes.map(shape => renderStrokePadding(shape) + canvasEffectPadding(shape)));
 	svg.setAttribute('viewBox', `${bounds.x - padding} ${bounds.y - padding} ${bounds.width + padding * 2} ${bounds.height + padding * 2}`);
 	svg.setAttribute('width', `${bounds.width + padding * 2}`);
 	svg.setAttribute('height', `${bounds.height + padding * 2}`);

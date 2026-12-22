@@ -6,11 +6,12 @@ import { localize } from '../../../../../nls.js';
 import type { CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import type { CanvasPathNode, CanvasShape } from '../../common/model/canvasDocument.js';
 import type { DocumentCommands } from '../../common/commands/documentCommands.js';
-import type { CanvasDrawingParticipant, CanvasInteraction } from '../canvasEditorBrowser.js';
+import type { CanvasDrawingParticipant, CanvasInteraction, ICanvasEditorContribution } from '../canvasEditorBrowser.js';
 import { CanvasEditorMode, CanvasTool } from '../../common/config/canvasEditorConfiguration.js';
 
-interface DrawingHost {
+interface DrawingHost extends Pick<ICanvasEditorContribution, 'createShape'> {
 	getTool(): CanvasTool;
+	setTool(tool: CanvasTool): void;
 	getMode(): CanvasEditorMode;
 	getInteraction(): CanvasInteraction;
 	selectShape(id: string): void;
@@ -60,7 +61,8 @@ export class CanvasDrawingController extends Disposable implements CanvasDrawing
 			if (!this.freehand) this.nodes.push({ ...point, incoming: point, outgoing: point });
 			this.updatePath();
 		} else {
-			this.draft = { id: generateUuid(), kind: tool === CanvasTool.Rectangle ? 'rectangle' : 'ellipse', ...point, width: 1, height: 1, rotation: 0, fill: '#808080' };
+			this.draft = this.host.createShape?.({ ...point, width: 1, height: 1 }, tool === CanvasTool.Ellipse ? 'ellipse' : undefined)
+				?? { id: generateUuid(), kind: tool === CanvasTool.Rectangle ? 'rectangle' : 'ellipse', ...point, width: 1, height: 1, rotation: 0, fill: '#808080' };
 		}
 		this.changeEmitter.fire();
 		return true;
@@ -78,7 +80,10 @@ export class CanvasDrawingController extends Disposable implements CanvasDrawing
 			node.mirroring = modifiers?.alt ? 'none' : 'angle-length';
 			this.updatePath();
 		} else if (this.draft && this.start) {
-			this.draft = { ...this.draft, x: Math.min(this.start.x, point.x), y: Math.min(this.start.y, point.y), width: Math.max(1, Math.abs(point.x - this.start.x)), height: Math.max(1, Math.abs(point.y - this.start.y)) };
+			const bounds = { x: Math.min(this.start.x, point.x), y: Math.min(this.start.y, point.y), width: Math.max(1, Math.abs(point.x - this.start.x)), height: Math.max(1, Math.abs(point.y - this.start.y)) };
+			this.draft = this.draft.kind !== 'text' && this.host.createShape
+				? this.host.createShape(bounds, this.host.getTool() === CanvasTool.Ellipse ? 'ellipse' : undefined, { start: this.start, end: point })
+				: { ...this.draft, ...bounds };
 		}
 		if (this.draft?.kind === 'text' && this.start && Math.hypot(point.x - this.start.x, point.y - this.start.y) > 3) { this.draft = { ...this.draft, textAutoResize: 'none' }; }
 		this.changeEmitter.fire();
@@ -113,9 +118,15 @@ export class CanvasDrawingController extends Disposable implements CanvasDrawing
 	}
 
 	private finish(): void {
-		const shape = this.draft;
-		const canCommit = shape && (shape.kind !== 'path' || (this.freehand?.points.length ?? this.nodes.length) >= 2);
+		const shape = this.preview;
+		const custom = this.host.createShape && [CanvasTool.Rectangle, CanvasTool.Ellipse].includes(this.host.getTool());
+		const canCommit = shape && (custom || shape.kind !== 'path' || (this.freehand?.points.length ?? this.nodes.length) >= 2);
 		this.cancel();
-		if (canCommit) { this.commands.insertShape(shape); this.host.selectShape(shape.id); if (shape.kind === 'text') { this.host.editText(shape.id); } }
+		if (canCommit) {
+			this.commands.insertShape(shape);
+			if (custom) { this.host.setTool(CanvasTool.Select); }
+			this.host.selectShape(shape.id);
+			if (shape.kind === 'text') { this.host.editText(shape.id); }
+		}
 	}
 }
