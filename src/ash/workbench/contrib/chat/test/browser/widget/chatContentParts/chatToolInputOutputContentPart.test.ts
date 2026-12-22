@@ -390,6 +390,64 @@ suite('Rendered tool input/output', () => {
 		return { ...item, id, transient: false, toolInvocation: { ...invocation, call, result } };
 	}
 
+	test('Agent Window appends tools below the latest heading without losing focus or hiding failures', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&workbench&locale=zh-CN');
+		setNlsMessages('zh-CN', chineseCatalog.bundles);
+		using restore = toDisposable(resetNlsResolver);
+		const thought = (id: string, title: string): IChatListItem => ({
+			id, type: 'reasoning', reasoningTurnId: 'turn', isResponseProgress: true, transient: false, text: '**' + title + '**\n检查记录 ' + id,
+		});
+		const entries = [thought('start', '检查工作区'), completedCommand(0, 'git', ['status'], '/workspace', 'clean')];
+		const fallback = groupChatTools([entries[1], completedCommand(1, 'git', ['diff'], '/workspace', 'diff')], undefined, () => undefined);
+		assert.equal(fallback[0].text, '查看文件改动');
+		const render = () => page.evaluate(items => {
+			document.querySelector('main')!.classList.add('ash-sessions-window');
+			window.ashChatTranscriptIntegration.setTheme('light');
+			window.ashChatTranscriptIntegration.renderItems(items);
+		}, groupChatTools(entries, undefined, () => undefined));
+		await render();
+		const group = page.locator('[data-item-id="start"] .ash-chat-tool-group > details');
+		const title = group.locator(':scope > summary');
+		await expect(title).toHaveText('检查工作区');
+		await title.focus();
+		await page.keyboard.press('Enter');
+		const calls = group.locator('.ash-chat-tool-invocation > summary');
+		await calls.first().focus();
+		entries.push(thought('next', '核对发布脚本'), completedCommand(1, 'git', ['diff', 'release.py'], '/workspace', 'diff'));
+		await render();
+		await expect(title).toHaveText('核对发布脚本');
+		await expect(calls).toHaveCount(2);
+		await expect(calls.first()).toBeFocused();
+		await expect(calls.last()).toBeVisible();
+		entries.push(
+			{ id: 'progress', type: 'agentMessage', isResponseProgress: true, text: '发布脚本已有改动，测试还缺少产物损坏的用例。', transient: false },
+			thought('verify', '验证构建流程'), completedCommand(2, 'python3', ['-m', 'unittest'], '/workspace', 'ok'),
+		);
+		await render();
+		await expect(page.locator('.ash-chat-tool-group')).toHaveCount(2);
+		await expect(calls).toHaveCount(2);
+		await expect(page.locator('[data-item-id="progress"]')).toBeVisible();
+		await title.evaluate(node => (node.ownerDocument.activeElement as HTMLElement)?.blur());
+		await page.locator('main').screenshot({ path: browserTests.info.outputPath('dynamic-activity.png') });
+		await group.locator('.ash-chat-thinking > summary').click();
+		await expect(group.locator('.ash-chat-thinking')).toContainText('检查记录 start');
+		await expect(group.locator('.ash-chat-thinking')).toContainText('检查记录 next');
+		const failed = entries[3].toolInvocation!;
+		entries[3] = { ...entries[3], toolInvocation: { ...failed, result: { ...failed.result!, isError: true } } };
+		await render();
+		await title.click();
+		await expect(title).toContainText('失败');
+		await expect(calls).toHaveCount(0);
+		await page.setViewportSize({ width: 340, height: 480 });
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setTheme('dark'));
+		await expect(title).toBeVisible();
+		assert.ok(await title.evaluate(node => node.scrollWidth <= node.clientWidth));
+		await title.focus();
+		await page.keyboard.press('Space');
+		await expect(calls.last()).toBeVisible();
+	});
+
 	test('Agent Window aligns disclosure titles with the reply and only selects expanded content', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?sessions&workbench&locale=zh-CN');
@@ -501,6 +559,84 @@ suite('Rendered tool input/output', () => {
 			await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.state().copied)).toBe(commandText);
 		});
 	}
+
+	test('wheel input scrolls output, then the command group, then the conversation in both directions', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 960, height: 900 });
+		await page.goto('/chatTranscript.html?sessions&workbench');
+		const items = groupChatTools([
+			completedCommand(0, 'git', ['diff', '--stat'], '/workspace', 'modified: example.ts\n'.repeat(60)),
+			completedCommand(1, 'git', ['status'], '/workspace', 'clean'),
+			{ id: 'answer', type: 'agentMessage', text: 'Following answer.\n\n'.repeat(30), transient: false },
+		]);
+		await page.evaluate(items => {
+			const host = document.querySelector('main')!;
+			host.classList.add('ash-sessions-window');
+			host.style.height = '800px';
+			window.ashChatTranscriptIntegration.renderItems(items);
+		}, items);
+		const viewport = page.locator('.ash-chat-transcript-viewport > .ash-scrollbar-viewport');
+		const rows = viewport.locator('.ash-chat-tool-rows');
+		const output = rows.locator('[data-tool-section="stdout"] pre');
+		await viewport.locator('.ash-chat-tool-group > details > summary').click();
+		await rows.locator('.ash-chat-tool-invocation > summary').first().click();
+		await viewport.evaluate(node => { node.scrollTop = 0; });
+		await expect(output).toBeInViewport({ ratio: 1 });
+		await expect(output).toHaveCSS('scrollbar-width', 'thin');
+		await expect(rows).toHaveCSS('scrollbar-width', 'thin');
+		const positions = () => Promise.all([output, rows, viewport].map(region => region.evaluate(node => {
+			if (node.scrollTop === 0) return 'top';
+			if (node.scrollHeight - node.clientHeight - node.scrollTop <= 1) return 'bottom';
+			return node.scrollTop;
+		})));
+		await output.hover();
+		await page.mouse.wheel(0, 2000);
+		await expect.poll(positions).toEqual(['bottom', 'top', 'top']);
+		await page.mouse.wheel(0, 2000);
+		await expect.poll(positions).toEqual(['bottom', 'bottom', 'top']);
+		await page.mouse.wheel(0, 24);
+		await expect.poll(positions).toEqual(['bottom', 'bottom', 24]);
+
+		await output.hover();
+		await page.mouse.wheel(0, -2000);
+		await expect.poll(positions).toEqual(['top', 'bottom', 24]);
+		await page.mouse.wheel(0, -2000);
+		await expect.poll(positions).toEqual(['top', 'top', 24]);
+		await page.mouse.wheel(0, -48);
+		await expect.poll(positions).toEqual(['top', 'top', 'top']);
+	});
+
+	test('a single command scrolls its script and output independently and lets short streams pass through', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&workbench&locale=zh-CN');
+		const items = groupChatTools([
+			completedCommand(0, 'sh', ['-c', 'echo hello\n'.repeat(40)], '/workspace', 'hello\n'.repeat(40)),
+			{ id: 'answer', type: 'agentMessage', text: 'Following answer.\n\n'.repeat(30), transient: false },
+		]);
+		await page.evaluate(items => {
+			const host = document.querySelector('main')!;
+			host.style.width = '320px';
+			host.style.height = '680px';
+			window.ashChatTranscriptIntegration.setTheme('light');
+			window.ashChatTranscriptIntegration.renderItems(items);
+		}, items);
+		const viewport = page.locator('.ash-chat-transcript-viewport > .ash-scrollbar-viewport');
+		await viewport.locator('.ash-chat-tool-invocation > summary').click();
+		await viewport.evaluate(node => { node.scrollTop = 0; });
+		const script = viewport.locator('.ash-chat-tool-command-line pre');
+		const stdout = viewport.locator('[data-tool-section="stdout"] pre');
+		const stderr = viewport.locator('[data-tool-section="stderr"] pre');
+		const positions = () => Promise.all([script, stdout, stderr, viewport].map(region => region.evaluate(node => node.scrollTop)));
+		await script.hover();
+		await page.mouse.wheel(0, 48);
+		await expect.poll(positions).toEqual([48, 0, 0, 0]);
+		await stdout.hover();
+		await page.mouse.wheel(0, 48);
+		await expect.poll(positions).toEqual([48, 48, 0, 0]);
+		await stderr.hover();
+		await page.mouse.wheel(0, 48);
+		await expect.poll(positions).toEqual([48, 48, 0, 48]);
+	});
 
 	test('grouped commands keep long batches compact and copy the command and output independently', async () => {
 		const { page } = browserTests;

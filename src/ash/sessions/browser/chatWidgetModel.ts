@@ -34,6 +34,8 @@ import {
 import { type ISessionsManagementService, hasSelectedCodeWorkspace } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { chatQueuedMessageListItems, chatStreamingResponseUpdate, chatTranscriptListItems, inlineFollowUpItemId, type ChatStreamingResponseUpdate, type IChatListItem } from '../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { isInlineFollowUp } from '../../workbench/services/sessions/common/session.js';
+import { ChatActivityTitles } from './chatActivityTitles.js';
+import type { IChatToolGroup } from '../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { withSessionSubagentActivities } from './sessionSubagentActivity.js';
 import { ChatHistoryRedoModel } from '../../workbench/contrib/chat/common/model/chatHistoryRedoModel.js';
 import type { ChatInputState } from '../../workbench/contrib/chat/browser/widget/input/chatInput.js';
@@ -584,6 +586,18 @@ export class ChatWidgetModel extends Disposable {
 		return this.supportsCommandTerminals && thread && thread.status !== 'archived'
 			? { sessionId: thread.sessionId, threadId: thread.threadId }
 			: undefined;
+	}
+
+	private readonly activityTitles = new ChatActivityTitles();
+
+	protected createdArtifactCard(_turnId: string): IChatToolGroup['card'] { return undefined; }
+
+	presentTranscript(items: readonly IChatListItem[]): readonly IChatListItem[] {
+		if (!this.groupResponsesByTurn) return items;
+		const thread = this.thread;
+		return this.activityTitles.present(items, thread, this.chatService, () => {
+			if (!this.isDisposed && this.thread?.threadId === thread?.threadId && this.thread?.sessionId === thread?.sessionId) this.notifyPresentationChanged();
+		}, turnId => this.createdArtifactCard(turnId));
 	}
 
 	private get groupResponsesByTurn(): boolean {

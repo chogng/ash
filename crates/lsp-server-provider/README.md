@@ -104,7 +104,7 @@ environment、host override 和 duplicate provider gate。
 
 `ashLanguageServers` v2 的 Node 声明绑定内置包中的相对入口，可附带 `initializationOptions` 与各配置 section 的默认 `settings`。构建时打包服务器依赖，并保留 `runtimePackages` 指定的动态运行资源及许可证；TypeScript 的 `tsserver` 与标准库使用这一机制随包提供。运行期先将入口绑定到已验证的不可变扩展目录，再由 `ManagedNodeRuntime` 和既有 supervisor 启动，不探测全局 npm、不下载服务器。声明或包目录变化会退休旧实例，停用扩展或服务器设置会阻止启动。
 
-`extensions/rust/package.json` 的版本化 `ashLanguageServers` 声明拥有 Rust 的服务器 ID、语言路由、探测参数、环境变量和六个平台的固定发布资产。它与语言和语法贡献一起经过现有不可变扩展目录装载；Rust 配置不编译进核心 crate。核心只接纳 BuiltIn 来源的获取声明，用户/市场包不能通过添加同名字段取得进程或网络授权。
+`extensions/rust/package.json` 的版本化 `ashLanguageServers` 声明拥有 Rust 的服务器 ID、语言路由、探测参数、环境变量和五个平台的固定发布资产。它与语言和语法贡献一起经过现有不可变扩展目录装载；Rust 配置不编译进核心 crate。核心只接纳 BuiltIn 来源的获取声明，用户/市场包不能通过添加同名字段取得进程或网络授权。
 
 语言列表无进程或网络副作用。打开匹配语言的文档、请求语义功能或显式启动服务器时，才执行通用 `LanguageServerAcquisition`；首次提交给 manager 的 definitions 只包含本次需求，后续需求保留已有路由及其运行、空闲或用户停止状态。自动目录诊断只使用 Ready 会话，不安装、启动或恢复服务器。旧 v1 声明中的 `workspaceFiles` 仍可读取和校验，但不影响激活或启动身份，当前内置声明已移除此字段。显式路径不可运行时报错，不回退；自动模式依次探测冻结 PATH，在工作区目录执行声明中的参数，保留工具链代理调用名。未声明 `probeArgs` 时，直接使用显式 executable 或托管发布版本。声明 `fallback` 的单语言服务器让位于启用的其他服务器。所有自动候选失败后，按扩展固定的 URL、大小和 SHA-256，通过 `ash-package-store` 安装。已验证的托管可执行文件直接进入 LSP initialize。安装锁、原子选择、完整文件校验和运行期 lease 沿用包管理机制。
 

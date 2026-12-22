@@ -173,6 +173,11 @@ registerSingleton(IVoiceCodeTranscriptionClient, VoiceCodeTranscriptionClient, I
 registerSingleton(IChatWidgetService, ChatWidgetService, InstantiationType.Delayed);
 registerSingleton(IChatLayoutService, ChatLayoutService, InstantiationType.Delayed);
 registerSettingsSection({
+	id: 'chat.lightweightModel', categoryId: 'agents', model: new SyncDescriptor(AgentTaskModelSettingsModel, ['lightweightModel']),
+	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
+});
+registerSettingsSection({
 	id: 'chat.threadTitle', categoryId: 'agents', model: new SyncDescriptor(AgentTaskModelSettingsModel, ['threadTitleModel']),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,

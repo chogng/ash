@@ -1,8 +1,10 @@
-use crate::session::{RuntimeState, ToolCompletion};
+use crate::session::RuntimeState;
+use crate::session::ToolReply;
 use crate::value::v8_value_to_json;
 use crate::value::{json_to_v8, normalize_image, serialize_output_text, throw_type_error};
 use ash_code_mode_protocol::{NestedToolCall, OutputItem, RuntimeNotification};
 use ash_protocol::ToolName;
+use std::sync::Arc;
 
 pub(super) fn tool_callback(
     scope: &mut v8::PinScope<'_, '_>,
@@ -97,13 +99,7 @@ pub(super) fn tool_callback(
         kind,
         input,
     };
-    std::thread::spawn(move || {
-        let result = invoker.invoke(call);
-        let _ = completion_tx.send(ToolCompletion {
-            runtime_tool_call_id,
-            result,
-        });
-    });
+    invoker.dispatch(call, ToolReply::new(runtime_tool_call_id, completion_tx));
     retval.set(promise.into());
 }
 
@@ -213,11 +209,12 @@ pub(super) fn store_callback(
         if state.exit_requested {
             return;
         }
+        let values = Arc::make_mut(&mut state.stored_values);
         let previous = match &value {
-            Some(value) => state.stored_values.insert(key.clone(), value.clone()),
-            None => state.stored_values.remove(&key),
+            Some(value) => values.insert(key.clone(), value.clone()),
+            None => values.remove(&key),
         };
-        match ash_code_mode_protocol::validate_values(&state.stored_values) {
+        match ash_code_mode_protocol::validate_values(values) {
             Ok(()) => {
                 state.stored_value_writes.insert(key, value);
                 None
@@ -225,10 +222,10 @@ pub(super) fn store_callback(
             Err(error) => {
                 match previous {
                     Some(previous) => {
-                        state.stored_values.insert(key, previous);
+                        values.insert(key, previous);
                     }
                     None => {
-                        state.stored_values.remove(&key);
+                        values.remove(&key);
                     }
                 }
                 Some(error)
@@ -262,15 +259,14 @@ pub(super) fn load_callback(
     if RuntimeState::has_exited(scope) {
         return;
     }
-    let value = scope
+    let values = scope
         .get_slot::<RuntimeState>()
-        .and_then(|state| state.stored_values.get(&key))
-        .cloned();
-    let Some(value) = value else {
+        .map(|state| Arc::clone(&state.stored_values));
+    let Some(value) = values.as_ref().and_then(|values| values.get(&key)) else {
         retval.set_undefined();
         return;
     };
-    match json_to_v8(scope, &value) {
+    match json_to_v8(scope, value) {
         Ok(value) => retval.set(value),
         Err(error) => throw_type_error(scope, &error),
     }

@@ -145,6 +145,7 @@ pub(crate) fn empty_config_snapshot() -> ConfigReadResult {
         model: None,
         model_reasoning_effort: None,
         approval_review_model: ApprovalReviewModelSelectionDto::Automatic,
+        lightweight_model: None,
         thread_title_model: None,
         thread_recap_model: None,
         thread_recap_enabled: false,

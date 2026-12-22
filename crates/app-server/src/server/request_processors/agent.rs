@@ -19,6 +19,8 @@ use ash_app_server_protocol::protocol::goal::ThreadGoalGetResponse;
 use ash_app_server_protocol::protocol::goal::ThreadGoalSetParams;
 use ash_app_server_protocol::protocol::goal::ThreadGoalSetResponse;
 
+use ash_app_server_protocol::protocol::session::ActivityTitleParams;
+use ash_app_server_protocol::protocol::session::ActivityTitleResult;
 use ash_app_server_protocol::protocol::session::InlineQuestionParams;
 use ash_app_server_protocol::protocol::session::MAX_THREAD_SNAPSHOT_TURNS;
 use ash_app_server_protocol::protocol::session::RewriteCommandInterpretation;
@@ -226,6 +228,12 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         surface: String,
         focused: Option<bool>,
     );
+    fn generate_activity_title(
+        &self,
+        request: ash_core::ActivityTitleRequest,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Option<(String, String)>;
+
     fn generate_recap(
         &self,
         thread: &ash_protocol::ThreadId,
@@ -1603,6 +1611,24 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             session: self.session_view(&mutation.session_id)?,
             thread_id: replaced.thread_id,
         })
+    }
+
+    pub(super) fn activity_title(
+        &self,
+        params: &Value,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<Value, RpcError> {
+        let params: ActivityTitleParams = decode(params)?;
+        let thread = self.read_session_thread_snapshot(&params.session_id, &params.thread_id)?;
+        let (active, completed) = ash_core::ActivityTitleRequest::prepare(
+            &thread,
+            &params.turn_id,
+            &params.tool_item_ids,
+            &params.locale,
+        )
+        .and_then(|request| self.context.generate_activity_title(request, cancellation))
+        .ok_or_else(|| RpcError::new(-32010, AppServerErrorName::CoreOperationFailed))?;
+        result(&ActivityTitleResult { active, completed })
     }
 
     pub(super) fn message_checkpoints(&self, params: &Value) -> Result<Value, RpcError> {

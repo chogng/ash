@@ -24,4 +24,5 @@ pub(super) fn definition() -> ProviderDefinition {
         max_output_tokens: Some(1024),
         ..ProviderDefaults::default()
     })
+    .with_lightweight_models(&["claude-haiku-4-5-20251001"])
 }

@@ -3531,6 +3531,27 @@ impl ModelCatalog for ConfigBackedModelService {
         Ok(self.catalog_snapshot()?.models)
     }
 
+    fn lightweight_candidates(
+        &self,
+        provider: &ash_protocol::ProviderId,
+    ) -> Result<Vec<ash_app_server_protocol::protocol::model::ModelCatalogEntry>, CoreError> {
+        let config = self.resolved_config()?;
+        let contexts = self.context_catalog(&config)?;
+        let Some(definition) = contexts.registry().get(provider) else {
+            return Ok(Vec::new());
+        };
+        Ok(definition
+            .defaults
+            .lightweight_models
+            .iter()
+            .filter_map(|id| {
+                let model = ash_protocol::ModelRef::new(provider.clone(), id.clone());
+                let entry = contexts.execution_entry(&model).ok()?;
+                self.routed_catalog_entry(&entry, &config, &contexts).ok()
+            })
+            .collect())
+    }
+
     fn external_scope(
         &self,
         id: &ash_protocol::ModelConnectionId,

@@ -86,7 +86,6 @@ impl RuntimeLock {
                     "any"
                         | "x86_64-pc-windows-msvc"
                         | "aarch64-pc-windows-msvc"
-                        | "x86_64-apple-darwin"
                         | "aarch64-apple-darwin"
                         | "x86_64-unknown-linux-gnu"
                         | "aarch64-unknown-linux-gnu"
@@ -180,10 +179,9 @@ fn matches_platform(tag: &str, target: &str) -> bool {
             ("x86_64", "win_amd64") | ("aarch64", "win_arm64")
         ),
         "apple-darwin" => {
-            tag.starts_with("macosx_")
-                && (tag.ends_with("_universal2")
-                    || (arch == "aarch64" && tag.ends_with("_arm64"))
-                    || (arch == "x86_64" && tag.ends_with("_x86_64")))
+            arch == "aarch64"
+                && tag.starts_with("macosx_")
+                && (tag.ends_with("_universal2") || tag.ends_with("_arm64"))
         }
         "unknown-linux-gnu" => tag.starts_with("manylinux") && tag.ends_with(arch),
         "unknown-linux-musl" => tag.starts_with("musllinux") && tag.ends_with(arch),

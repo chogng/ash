@@ -4,7 +4,7 @@ use crate::PromptArtifact;
 pub const AGENT_INSTRUCTIONS: PromptArtifact = PromptArtifact::new(
     "prompts",
     "agent/common",
-    "agent-common-v2",
+    "agent-common-v3",
     include_str!("../templates/agent/base_prompt.md"),
 );
 
@@ -20,7 +20,7 @@ pub fn window_instructions(window: ash_protocol::WorkbenchWindow) -> ash_protoco
         ash_protocol::WorkbenchWindow::AgentWindow => PromptArtifact::new(
             "prompts",
             "window/agents",
-            "agents-window-v2",
+            "agents-window-v3",
             include_str!("../templates/surfaces/agents-window.md"),
         ),
     };

@@ -16,6 +16,7 @@ from build.download.artifacts import (
     verify_archive,
 )
 from build.lib.file_lock import exclusive_lock
+from build.lib.targets import TARGETS
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "crates/package-store/src/tool-releases.json"
@@ -25,16 +26,6 @@ CACHE = ROOT / ".build/agent-tools/inputs"
 REPO = "chogng/ash-agent-tools"
 RELEASES = f"https://github.com/{REPO}/releases/download"
 TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
-TARGETS = {
-    f"{arch}-{system}"
-    for arch in ("aarch64", "x86_64")
-    for system in (
-        "apple-darwin",
-        "pc-windows-msvc",
-        "unknown-linux-gnu",
-        "unknown-linux-musl",
-    )
-}
 
 
 @dataclass(frozen=True)
@@ -93,7 +84,7 @@ def _refresh(tag: str) -> None:
         if (
             catalog.keys() != {"targets", "tag"}
             or catalog["tag"] != tag
-            or catalog["targets"].keys() != TARGETS
+            or not TARGETS.keys() <= catalog["targets"].keys()
         ):
             raise ValueError("Mismatched agent tools catalog")
         for target in TARGETS:
@@ -105,6 +96,12 @@ def _refresh(tag: str) -> None:
                     or asset["browser_download_url"] != archive.url
                 ):
                     raise ValueError(f"Mismatched release asset for {target}")
+        # A producer may publish additional platforms. Pin only the verified Ash inputs.
+        if catalog["targets"].keys() != TARGETS.keys():
+            catalog["targets"] = {
+                k: v for k, v in catalog["targets"].items() if k in TARGETS
+            }
+            path.write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
         path.chmod(0o644)
         path.replace(CATALOG)
 

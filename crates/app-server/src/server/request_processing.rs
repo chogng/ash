@@ -114,6 +114,7 @@ impl RequestLane {
                 | ClientMethod::ProviderModelsList
                 | ClientMethod::ProviderSubscriptionQuotaRead
                 // Upload and model inference must leave the interactive workers available.
+                | ClientMethod::SessionActivityTitle
                 | ClientMethod::DictationStop
                 | ClientMethod::DictationCleanup
                 // Catalog I/O can outlive navigation and must not occupy the workers used by Settings reads.

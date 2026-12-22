@@ -76,7 +76,7 @@ fn callbacks_admit_no_effects_after_exit_including_during_value_conversion() {
                 kind: CodeModeToolKind::Function,
                 input_schema: serde_json::json!({"type": "object"}),
             }],
-            stored_values: BTreeMap::new(),
+            stored_values: Arc::default(),
             stored_value_writes: BTreeMap::new(),
             output_items: Vec::new(),
             output_bytes: 0,
@@ -115,7 +115,7 @@ fn callbacks_admit_no_effects_after_exit_including_during_value_conversion() {
         let state = tc.get_slot::<RuntimeState>().unwrap();
         assert!(state.exit_requested, "{source}");
         assert_eq!(
-            state.stored_values,
+            *state.stored_values,
             BTreeMap::from([("phase".into(), serde_json::json!("before"))]),
             "{source}"
         );

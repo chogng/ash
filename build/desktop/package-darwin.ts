@@ -15,10 +15,10 @@ const repositoryRoot = resolve(import.meta.dirname, '../..');
 const appRoot = repositoryRoot;
 const buildRoot = join(repositoryRoot, '.build', 'desktop');
 const outputRoot = join(repositoryRoot, 'dist');
-const arch = process.arch === 'arm64' || process.arch === 'x64' ? process.arch : undefined;
-const target = arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin';
+const arch = 'arm64';
+const target = 'aarch64-apple-darwin';
 
-if (process.platform !== 'darwin' || !arch) throw new Error('macOS packaging requires a macOS arm64 or x64 host');
+if (process.platform !== 'darwin' || process.arch !== arch) throw new Error('macOS packaging requires an Apple Silicon Mac');
 const options = parseOptions(process.argv.slice(2));
 const remoteRelease = options.remoteRelease ?? process.env.ASH_REMOTE_RELEASE_BINDING;
 if (!remoteRelease) throw new Error('Remote release binding is required: --remote-release FILE or ASH_REMOTE_RELEASE_BINDING');
@@ -119,7 +119,7 @@ try {
 		ignore: path => ignoreApplicationFile(path),
 		afterExtract: [async extracted => {
 			await pruneElectronLocales(extracted);
-			await disableElectronNodeInspector(extracted, options.unsigned && arch === 'arm64');
+			await disableElectronNodeInspector(extracted, options.unsigned);
 		}],
 	});
 	if (packages.length !== 1 || resolve(packages[0]) !== dirname(bundlePath)) throw new Error('Electron packager returned an unexpected bundle path');

@@ -1,5 +1,4 @@
-import type { IChatListItem } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
-import { groupChatTools } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatToolGroupSummary.js';
+import type { IChatToolGroup } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { OPEN_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { artifactBindingKey, getThreadArtifactBindings } from '../../../common/artifactSessionBinding.js';
 import { getArtifactIcon, getArtifactTitle } from '../../artifact/browser/artifactKindPresentation.js';
@@ -72,18 +71,16 @@ export class AshChatModel extends ChatWidgetModel {
 		void this.initialize();
 	}
 
-	presentTranscript(items: readonly IChatListItem[]) {
+	protected override createdArtifactCard(turnId: string): IChatToolGroup['card'] {
 		const thread = this.thread;
-		return groupChatTools(items, turnId => {
-			if (!thread) return undefined;
-			const { sessionId, threadId } = thread;
-			const binding = getThreadArtifactBindings(this.artifactStorage, sessionId, threadId).find(item => item.creation?.turnId === turnId);
-			if (!binding?.creation) return undefined;
-			return {
-				title: binding.creation.title, detail: getArtifactTitle(binding.kind), icon: getArtifactIcon(binding.kind),
-				command: OPEN_CREATED_ARTIFACT_COMMAND_ID, args: [sessionId, threadId, binding.creation.id],
-			};
-		});
+		if (!thread) return undefined;
+		const { sessionId, threadId } = thread;
+		const binding = getThreadArtifactBindings(this.artifactStorage, sessionId, threadId).find(item => item.creation?.turnId === turnId);
+		if (!binding?.creation) return undefined;
+		return {
+			title: binding.creation.title, detail: getArtifactTitle(binding.kind), icon: getArtifactIcon(binding.kind),
+			command: OPEN_CREATED_ARTIFACT_COMMAND_ID, args: [sessionId, threadId, binding.creation.id],
+		};
 	}
 
 	override get inputState(): ChatInputState {

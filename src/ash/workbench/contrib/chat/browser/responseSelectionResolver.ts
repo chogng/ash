@@ -15,7 +15,7 @@ export function getTranscriptSelection(transcript: Element): Selection | undefin
 export function getSelectedMarkdown(row: ChatListItemRenderer | undefined, ranges: readonly Range[]): HTMLElement | undefined {
 	const markdown = row?.markdownPart?.domNode;
 	const reasoning = row?.thinkingPart?.domNode;
-	if (markdown && (!reasoning || reasoning.open) && ranges.every(range => markdown.contains(range.commonAncestorContainer))
+	if (markdown && (!row?.toolGroupPart || row.toolGroupPart.expanded) && (!reasoning || reasoning.open) && ranges.every(range => markdown.contains(range.commonAncestorContainer))
 		&& !Array.from(markdown.querySelectorAll(chatSelectionInputSelector)).some(input => ranges.some(range => range.intersectsNode(input)))) {
 		return markdown;
 	}
@@ -25,7 +25,7 @@ export function getSelectedMarkdown(row: ChatListItemRenderer | undefined, range
 export function resolveResponseSelection(range: Range, text: string, getRow: (node: Node) => ChatListItemRenderer | undefined) {
 	if (!text.trim()) return undefined;
 	const row = getRow(range.startContainer);
-	if (!row || row.item.type !== 'agentMessage' && row.item.type !== 'reasoning') return undefined;
+	if (!row || row.item.type !== 'agentMessage' && row.item.type !== 'reasoning' && !row.item.toolGroup?.reasoning) return undefined;
 	const body = getSelectedMarkdown(row, [range]);
 	if (!body) return undefined;
 	return { row: row.element, body, turnId: row.item.sideChatTurnId };

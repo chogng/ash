@@ -21,6 +21,7 @@ pub struct ConfigProvenance {
     pub model: Option<ConfigValueSource>,
     pub model_reasoning_effort: Option<ConfigValueSource>,
     pub approval_review_model: ConfigValueSource,
+    pub lightweight_model: Option<ConfigValueSource>,
     pub thread_title_model: Option<ConfigValueSource>,
     pub thread_recap_model: Option<ConfigValueSource>,
     pub code_review_model: Option<ConfigValueSource>,
@@ -56,6 +57,11 @@ impl ConfigProvenance {
                 .as_ref()
                 .map(|_| ConfigValueSource::User),
             approval_review_model: ConfigValueSource::User,
+            lightweight_model: document
+                .agent
+                .lightweight_model
+                .as_ref()
+                .map(|_| ConfigValueSource::User),
             thread_title_model: document
                 .agent
                 .thread_title_model

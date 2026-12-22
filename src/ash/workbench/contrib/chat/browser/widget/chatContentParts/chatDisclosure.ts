@@ -26,8 +26,23 @@ export function bindChatDisclosure(
 	store.add(toDisposable(() => expansions.delete(details)));
 }
 
-/** One pair of listeners per transcript, including nested command panels. */
+/** Share listeners across the transcript, including nested command panels. */
 export function installChatDisclosureListeners(store: DisposableStore, transcript: HTMLElement): void {
+	// The transcript's managed wheel handler runs before native scrolling.
+	// Leave the browser in charge while any inner disclosure can still move.
+	store.add(addDisposableListener(transcript, 'wheel', event => {
+		if (!event.deltaY || !isElement(event.target)) return;
+		const selector = '.ash-chat-disclosure-scroll';
+		let node = event.target.closest(selector);
+		while (node && transcript.contains(node)) {
+			// The rounded heights can differ from the actual scroll range by one pixel.
+			if (event.deltaY < 0 ? node.scrollTop > 0 : node.scrollHeight - node.clientHeight - node.scrollTop > 1) {
+				event.stopPropagation();
+				return;
+			}
+			node = node.parentElement?.closest(selector) ?? null;
+		}
+	}, { passive: true }));
 	// Keyboard activation of a native summary also generates a click. Commit
 	// before paint instead of waiting for the browser's coalesced toggle task.
 	store.add(addDisposableListener(transcript, 'click', event => {

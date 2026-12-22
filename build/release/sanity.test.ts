@@ -22,10 +22,10 @@ function descriptor(changes: Record<string, unknown> = {}): string {
 
 test('every distributed target gets its own OS and CPU runtime check', () => {
 	const matrix = releaseMatrix('all');
-	assert.equal(matrix.length, 15);
-	assert.deepEqual(matrix.filter(row => row.product === 'ash-desktop').map(row => row.target), ['aarch64-apple-darwin', 'x86_64-apple-darwin', 'x86_64-pc-windows-msvc']);
+	assert.equal(matrix.length, 12);
+	assert.deepEqual(matrix.filter(row => row.product === 'ash-desktop').map(row => row.target), ['aarch64-apple-darwin', 'x86_64-pc-windows-msvc']);
 	for (const product of ['ash-code', 'ash-app-server'] as const) {
-		assert.equal(matrix.filter(row => row.product === product).length, 6);
+		assert.equal(matrix.filter(row => row.product === product).length, 5);
 		assert.equal(matrix.find(row => row.product === product && row.target === 'aarch64-pc-windows-msvc')?.runner, 'windows-11-arm');
 	}
 	assert.throws(() => releaseAsset({ ...identity, product: 'ash-desktop', target: 'aarch64-pc-windows-msvc' }), /Unsupported/);

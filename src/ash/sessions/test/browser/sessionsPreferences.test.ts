@@ -1838,6 +1838,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(enableWorktreeLsps.disabled, false);
 	await preferences.open({ section: 'agents' });
 	await Promise.resolve();
+	const lightweightSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.lightweightModel"] button[aria-haspopup="menu"]');
+	assert.equal(lightweightSelector?.textContent?.trim(), 'Automatic');
 	const titleSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.threadTitle"] button[aria-haspopup="menu"]');
 	assert.ok(titleSelector);
 	assert.equal(titleSelector.textContent?.trim(), 'Automatic');

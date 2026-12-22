@@ -4,7 +4,6 @@ use crate::value::value_to_error_text;
 use ash_code_mode_protocol::{
     CellId, CodeModeLimits, CodeModeSessionId, ExecuteRequest, OutputItem, RuntimeResponse,
 };
-use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -80,8 +79,8 @@ pub(super) fn run_cell(
     cell_id: CellId,
     request: ExecuteRequest,
     limits: CodeModeLimits,
-    stored_values: BTreeMap<String, Value>,
-    invoker: Arc<dyn super::ToolInvoker>,
+    stored_values: super::StoreSnapshot,
+    invoker: Arc<dyn super::ToolDispatcher>,
     command_rx: Receiver<CellCommand>,
     command_tx: Sender<CellCommand>,
     timed_out: Arc<AtomicBool>,

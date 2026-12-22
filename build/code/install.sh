@@ -4,7 +4,6 @@ set -eu
 repository="chogng/ash"
 case "$(uname -s):$(uname -m)" in
   Darwin:arm64) target="aarch64-apple-darwin"; format="zip" ;;
-  Darwin:x86_64) target="x86_64-apple-darwin"; format="zip" ;;
   Linux:aarch64|Linux:arm64) target="aarch64-unknown-linux-gnu"; format="tar.gz" ;;
   Linux:x86_64|Linux:amd64) target="x86_64-unknown-linux-gnu"; format="tar.gz" ;;
   *) printf '%s\n' "Ash Code does not publish a managed package for this platform." >&2; exit 1 ;;

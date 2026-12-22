@@ -144,6 +144,15 @@
 	transform: translateY(-1px) rotate(45deg);
 }
 
+.ash-chat-disclosure-scroll {
+	scrollbar-width: thin;
+	scrollbar-color: var(--ash-scrollbarSlider-background) transparent;
+
+	&:is(:hover, :focus-within) {
+		scrollbar-color: var(--ash-scrollbarSlider-hoverBackground) transparent;
+	}
+}
+
 .ash-sessions-window .ash-chat-thinking > .ash-chat-markdown-part {
 	margin-block-start: var(--ash-spacing-size80);
 	padding: 0 var(--ash-spacing-size120);
@@ -153,14 +162,8 @@
 	font-size: 0.9375em;
 	max-block-size: min(10lh, 32vh);
 	overflow: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ash-scrollbarSlider-background) transparent;
 	container-type: scroll-state;
 	scroll-padding-block: 1lh;
-
-	&:is(:hover, :focus-within) {
-		scrollbar-color: var(--ash-scrollbarSlider-hoverBackground) transparent;
-	}
 
 	&:focus-visible {
 		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
@@ -200,14 +203,13 @@
 	border-top: var(--ash-strokeThickness) solid var(--ash-border);
 }
 
-.ash-chat-tool-rows.has-commands {
+.ash-chat-tool-rows.ash-chat-disclosure-scroll {
 	max-block-size: min(22lh, 50vh);
 	overflow: auto;
-	scrollbar-width: thin;
 }
 
 /* Keep output margins inside the measured row. */
-.ash-chat-tool-rows.has-commands > [data-tool-call-id] {
+.ash-chat-tool-rows.ash-chat-disclosure-scroll > [data-tool-call-id] {
 	display: flow-root;
 }
 
@@ -284,7 +286,6 @@
 	overflow: auto;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-	scrollbar-width: thin;
 }
 
 .ash-chat-tool-command-line > button,
@@ -486,4 +487,58 @@
 
 .ash-chat-interruption > button:hover {
 	color: var(--ash-foreground);
+}
+
+/* Keep the activity heading fixed as calls arrive underneath it. */
+.ash-chat-tool-group.activity {
+	> details > summary {
+		width: fit-content;
+		max-width: 100%;
+		box-sizing: border-box;
+	}
+
+	.ash-chat-tool-status-icon {
+		margin-inline-end: 0;
+	}
+
+	.ash-chat-activity-title {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	> details > :is(.ash-chat-tool-rows, .ash-chat-thinking) {
+		margin: 0;
+		margin-inline-start: var(--ash-spacing-size80);
+		padding-inline-start: var(--ash-spacing-size120);
+		border: 0;
+		border-inline-start: var(--ash-strokeThickness) solid
+			var(--ash-contrastBorder, var(--ash-border));
+		border-radius: 0;
+	}
+
+	.ash-chat-tool-rows > div + [data-tool-call-id] {
+		border-top: 0;
+	}
+
+	.ash-chat-tool-rows .ash-chat-tool-invocation > summary,
+	> details > .ash-chat-thinking > summary {
+		padding: var(--ash-spacing-size60) var(--ash-spacing-size40);
+	}
+
+	.ash-chat-tool-rows
+		.ash-chat-tool-invocation[data-state="completed"]
+		.ash-chat-tool-status-icon {
+		display: inline-flex;
+		flex: none;
+	}
+
+	.ash-chat-tool-rows
+		.ash-chat-tool-command[data-state="completed"]:not([open])
+		.ash-chat-tool-action {
+		display: inline;
+	}
+
+	> details > .ash-chat-tool-rows {
+		margin-block-start: var(--ash-spacing-size60);
+	}
 }

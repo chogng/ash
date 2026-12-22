@@ -15,6 +15,7 @@ pub(super) fn definition() -> ProviderDefinition {
         "https://generativelanguage.googleapis.com/v1beta/openai",
     )
     .with_api_key_header(ApiKeyHeader::Bearer)
+    .with_lightweight_models(&["gemini-3.8-flash", "gemini-3.7-flash"])
     .with_native_streaming()
     .with_input_token_count(
         InputTokenCountDefinition::provider_default(

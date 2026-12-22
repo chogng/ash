@@ -48,6 +48,8 @@ interface ChatTurnErrorListItemOptions {
 
 /** One render-ready committed or transient Thread item. */
 export interface IChatToolGroup {
+	readonly reasoning?: IChatListItem;
+	readonly activity?: boolean;
 	readonly calls: readonly (IChatToolInvocation & { readonly attachmentSource?: IChatListItem['attachmentSource']; })[];
 	readonly card?: { readonly title: string; readonly detail: string; readonly icon: Icon; readonly command: string; readonly args: readonly string[]; };
 }
@@ -58,6 +60,7 @@ export interface IChatListItem {
 	readonly feedbackSource?: ChatResponseFeedbackTarget;
 	/** An intermediate part of a turn, with no response actions or time of its own. */
 	readonly isResponseProgress?: boolean;
+	readonly reasoningTurnId?: string;
 	/** Completed turn represented by selectable reasoning or reply text. */
 	readonly sideChatTurnId?: string;
 	/** Client identity of the accepted request represented by this message or reply. */
@@ -332,7 +335,7 @@ export function chatTranscriptListItems(
 		if (fileReferenceDirectory) item = { ...item, fileReferenceDirectory };
 		const isFinalReply = finalReplies.get(entry.turnId ?? '') === entry.entryId;
 		if (source?.groupResponsesByTurn && (item.type === 'reasoning' || (item.type === 'agentMessage' && !isFinalReply))) {
-			item = { ...item, isResponseProgress: true };
+			item = { ...item, isResponseProgress: true, reasoningTurnId: item.type === 'reasoning' ? entry.turnId : undefined };
 		}
 		if (isFinalReply && entry.turnId !== undefined) {
 			const loadedSkills = skillsByTurn.get(entry.turnId);

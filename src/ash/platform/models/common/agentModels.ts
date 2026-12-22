@@ -210,7 +210,9 @@ export interface AgentModelDefaults {
 	readonly commitMessageInstructions?: string;
 	/** Null follows the reviewing Thread's current model. */
 	readonly codeReviewModel: TaskModelSelection | null;
-	/** Null selects an available low-cost model on the conversation provider. */
+	/** Null uses the active provider’s recommended lightweight models. */
+	readonly lightweightModel?: TaskModelSelection | null;
+	/** Session and activity titles share an override. Unset tasks inherit lightweightModel. */
 	readonly threadTitleModel?: TaskModelSelection | null;
 	readonly threadRecapModel?: TaskModelSelection | null;
 	readonly threadRecapEnabled?: boolean;
@@ -224,6 +226,8 @@ export interface AgentModelDefaultsUpdate {
 	readonly commitMessageEnabled?: boolean;
 	readonly commitMessageInstructions?: string;
 	readonly codeReviewModel?: TaskModelSelection | null;
+	readonly lightweightModel?: TaskModelSelection | null;
+	/** Session and activity titles share an override. Unset tasks inherit lightweightModel. */
 	readonly threadTitleModel?: TaskModelSelection | null;
 	readonly threadRecapModel?: TaskModelSelection | null;
 	readonly threadRecapEnabled?: boolean;

@@ -343,6 +343,26 @@ pub struct AgentRequestWithdrawn {
     pub request_id: RequestId,
 }
 
+/// A temporary activity label, independent of the session mutation queue.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ActivityTitleParams {
+    pub session_id: SessionId,
+    pub thread_id: ThreadId,
+    pub turn_id: TurnId,
+    #[schemars(length(min = 1, max = 3))]
+    pub tool_item_ids: Vec<ItemId>,
+    #[schemars(length(min = 1, max = 40))]
+    pub locale: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ActivityTitleResult {
+    pub active: String,
+    pub completed: String,
+}
+
 /// A typed request routed through one `session_id` grouping boundary.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(

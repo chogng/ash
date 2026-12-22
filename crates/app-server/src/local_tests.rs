@@ -3840,6 +3840,20 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
             summary: false,
         })
     );
+    let lightweight = service.lightweight_candidates(&provider).unwrap();
+    assert_eq!(
+        lightweight
+            .iter()
+            .map(|entry| entry.model.model.as_str())
+            .collect::<Vec<_>>(),
+        ["gpt-6-luna", "gpt-5.6-luna"],
+    );
+    assert!(
+        service
+            .lightweight_candidates(&ProviderId::new("kimi-desktop").unwrap())
+            .unwrap()
+            .is_empty()
+    );
     let catalog = service.catalog_snapshot().unwrap();
     let entry = catalog
         .models
@@ -4106,6 +4120,7 @@ fn select_model(
                 model: Patch::Value(model_ref(model)),
                 model_reasoning_effort: Patch::Missing,
                 approval_review_model: Patch::Missing,
+                lightweight_model: Patch::Missing,
                 thread_title_model: Patch::Missing,
                 thread_recap_model: Patch::Missing,
                 thread_recap_enabled: Patch::Missing,

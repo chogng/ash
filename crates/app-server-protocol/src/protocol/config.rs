@@ -854,6 +854,9 @@ pub struct ConfigReadResult {
     pub approval_review_model: ApprovalReviewModelSelectionDto,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
+    pub lightweight_model: Option<TaskModelSelectionDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub thread_title_model: Option<TaskModelSelectionDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
@@ -1043,6 +1046,10 @@ pub struct ConfigUpdateParams {
     #[schemars(with = "Option<ApprovalReviewModelSelectionDto>")]
     #[ts(as = "Option<ApprovalReviewModelSelectionDto>", optional = nullable)]
     pub approval_review_model: Patch<ApprovalReviewModelSelectionDto>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    #[schemars(with = "Option<TaskModelSelectionDto>")]
+    #[ts(as = "Option<TaskModelSelectionDto>", optional = nullable)]
+    pub lightweight_model: Patch<TaskModelSelectionDto>,
     #[serde(default, skip_serializing_if = "Patch::is_missing")]
     #[schemars(with = "Option<TaskModelSelectionDto>")]
     #[ts(as = "Option<TaskModelSelectionDto>", optional = nullable)]

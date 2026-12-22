@@ -101,7 +101,12 @@ class RemotePackageTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "target is not supported"):
                     remote.main(
-                        ["--package-dir", "unused", "--target", "x86_64-apple-darwin"]
+                        [
+                            "--package-dir",
+                            "unused",
+                            "--target",
+                            "x86_64-unknown-linux-gnu",
+                        ]
                     )
                 build.assert_not_called()
 

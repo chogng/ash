@@ -21,7 +21,6 @@ class TargetSpecTests(unittest.TestCase):
                 "aarch64-pc-windows-msvc",
                 "aarch64-unknown-linux-gnu",
                 "aarch64-unknown-linux-musl",
-                "x86_64-apple-darwin",
                 "x86_64-pc-windows-msvc",
                 "x86_64-unknown-linux-gnu",
                 "x86_64-unknown-linux-musl",
@@ -32,7 +31,7 @@ class TargetSpecTests(unittest.TestCase):
     def test_target_properties_come_from_explicit_dimensions(self) -> None:
         windows = target_spec("aarch64-pc-windows-msvc")
         linux = target_spec("x86_64-unknown-linux-musl")
-        macos = target_spec("x86_64-apple-darwin")
+        macos = target_spec("aarch64-apple-darwin")
 
         self.assertEqual(
             (
@@ -59,7 +58,7 @@ class TargetSpecTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Windows targets"):
             TargetSpec(
                 OperatingSystem.MACOS,
-                CpuArchitecture.X86_64,
+                CpuArchitecture.ARM64,
                 windows_abi=WindowsAbi.MSVC,
             )
 

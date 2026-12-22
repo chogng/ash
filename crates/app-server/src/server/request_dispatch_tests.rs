@@ -21,6 +21,23 @@ use std::net::Shutdown;
 use std::time::Duration;
 
 #[test]
+fn activity_titles_leave_the_session_and_control_workers_available() {
+    let method = "session/activityTitle";
+    let params = json!({"sessionId":"s","threadId":"t","turnId":"turn","toolItemIds":["item"],"locale":"en"});
+    assert_eq!(
+        RequestLane::for_message(method, &params),
+        RequestLane::Background
+    );
+    assert!(
+        ash_app_server_protocol::protocol::registry::client_method_definition(method)
+            .unwrap()
+            .serialization_scope(&params)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
 fn runtime_provisioning_uses_bounded_io_and_cancellation_keeps_control_priority() {
     assert_eq!(
         RequestLane::for_message(

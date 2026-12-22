@@ -10,9 +10,6 @@
     "linux-arm64": {
       "sha256": "0887f67d440554617894266f80706b700907c36b95e6e49d23b95a0e05318101"
     },
-    "darwin-x64": {
-      "sha256": "e25cc716b94c62c07fec268ff2785d2b797245b160502baef8b9c970a0c4d8e8"
-    },
     "darwin-arm64": {
       "sha256": "2f114a990e1b368dd1dbd33c80c0e719767af2d228391ec0df0571c957f9ac91"
     }

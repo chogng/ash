@@ -9,6 +9,7 @@ pub(super) fn definition() -> ProviderDefinition {
         ApiProfile::OpenAiChatCompletions,
         "https://api.deepseek.com",
     )
+    .with_lightweight_models(&["deepseek-flash"])
     .with_native_streaming();
     definition.defaults.approval_review_model = crate::ApprovalReviewModelDefault::Model {
         model: crate::ModelId::new("deepseek-v4-pro").expect("built-in model ID"),

@@ -73,6 +73,7 @@ export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart 
 			onError: (error: unknown) => { if (!this.isDisposed) notifications.error(localize('chat.tool.commandCopyFailed', 'Could not copy the command: {0}', String(error))); },
 		};
 		if (technical) {
+			this.command.classList.add('ash-chat-disclosure-scroll');
 			const line = h(document, 'div', { className: 'ash-chat-tool-command-line' }, this.command);
 			this.domNode.append(line);
 			this.renderCopy(line, 'chat.tool.copyCommandLine', localize('chat.tool.copyCommandLine', 'Copy command'), copyCommand);

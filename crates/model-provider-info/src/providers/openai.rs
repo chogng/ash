@@ -6,6 +6,8 @@ use crate::ProviderAdapter;
 use crate::ProviderDefinition;
 use crate::WebSocketApiProfile;
 
+const LIGHTWEIGHT_MODELS: &[&str] = &["gpt-6-luna", "gpt-5.6-luna"];
+
 pub(super) fn definition() -> ProviderDefinition {
     let mut definition = default_provider(
         "openai",
@@ -14,6 +16,7 @@ pub(super) fn definition() -> ProviderDefinition {
         ApiProfile::OpenAiResponses,
         "https://api.openai.com/v1",
     )
+    .with_lightweight_models(LIGHTWEIGHT_MODELS)
     .with_native_streaming()
     .with_websocket_api_profile(WebSocketApiProfile::OpenAiResponses)
     .with_realtime_api_profile(crate::RealtimeApiProfile::OpenAiRealtime)
@@ -52,6 +55,7 @@ pub(super) fn subscription_definition() -> ProviderDefinition {
         ApiProfile::OpenAiResponses,
         "https://chatgpt.com/backend-api/codex",
     )
+    .with_lightweight_models(LIGHTWEIGHT_MODELS)
     .with_native_streaming();
     definition.api_key_policy = crate::ApiKeyPolicy::Unsupported;
     definition.model_catalog_policy = crate::ModelCatalogPolicy::AllowUnlisted;
@@ -70,6 +74,7 @@ pub(super) fn plan_definition() -> ProviderDefinition {
         ApiProfile::OpenAiResponses,
         "https://api.openai.com/v1",
     )
+    .with_lightweight_models(LIGHTWEIGHT_MODELS)
     .with_native_streaming();
     definition.api_key_policy = crate::ApiKeyPolicy::Unsupported;
     definition.defaults.approval_review_model = crate::ApprovalReviewModelDefault::ActiveModel;

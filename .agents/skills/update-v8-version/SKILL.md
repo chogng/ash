@@ -7,7 +7,7 @@ description: Update Ash's pinned V8 inputs, validate independent dependency prod
 
 ## Ownership
 
-`chogng/ash-rusty-v8` owns source production, patches, producer toolchains, native probes and releases. Ash consumes immutable archive/binding pairs and owns product runtime policy. Do not restore a source producer in Ash or check out Ash from the dependency producer.
+`chogng/rusty-v8` owns source production, patches, producer toolchains, native probes and releases. Ash consumes immutable archive/binding pairs and owns product runtime policy. Do not restore a source producer in Ash or check out Ash from the dependency producer.
 
 ## Producer changes
 

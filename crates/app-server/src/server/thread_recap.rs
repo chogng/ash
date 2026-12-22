@@ -1,5 +1,6 @@
 use super::AppServer;
 use super::update_broker::UpdateBroker;
+use crate::lightweight_model::LightweightTask;
 use crate::model_catalog::ModelCatalog;
 use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
@@ -99,19 +100,15 @@ impl ThreadRecaps {
         else {
             return Ok(None);
         };
-        let Some(selected) = self.catalog.short_text_selection(
+        let Some(selected) = LightweightTask::ThreadRecap.resolve(
+            &config.values,
+            self.catalog.as_ref(),
+            self.model.as_ref(),
             &request.conversation_model,
-            config.values.thread_recap_model.as_ref(),
         ) else {
             return Ok(None);
         };
-        if let Some(update) = request.generate(
-            &self.threads,
-            self.model.as_ref(),
-            &selected.model,
-            selected.reasoning_effort,
-            cancellation,
-        )? {
+        if let Some(update) = request.generate(&self.threads, &selected, cancellation)? {
             let ThreadUpdate::Committed {
                 event: ThreadEvent::ThreadRecapUpdated { text, .. },
             } = &update.update

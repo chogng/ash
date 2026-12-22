@@ -224,10 +224,13 @@ pub struct AgentConfig {
     pub other_model_reasoning_efforts: BTreeMap<ProviderId, BTreeMap<ModelId, ReasoningEffort>>,
     #[serde(default)]
     pub approval_review_model: ApprovalReviewModelSelection,
-    /// Optional dedicated model for automatic thread titles. None uses a catalog recommendation.
+    /// Shared override for background text tasks without an explicit task selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lightweight_model: Option<TaskModelSelection>,
+    /// Optional dedicated model for session and activity titles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_title_model: Option<TaskModelSelection>,
-    /// Optional dedicated model for recaps. None uses a catalog recommendation.
+    /// Optional dedicated model for recaps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_recap_model: Option<TaskModelSelection>,
     /// Opts in to automatic conversation recaps.
@@ -484,21 +487,19 @@ impl UserConfigDocument {
                 )));
             }
         }
-        if let Some(selection) = &self.agent.thread_title_model
-            && !self.has_model_provider(&selection.model.provider)
-        {
-            return Err(ConfigError(format!(
-                "thread-title model provider '{}' is not configured",
-                selection.model.provider
-            )));
-        }
-        if let Some(selection) = &self.agent.thread_recap_model
-            && !self.has_model_provider(&selection.model.provider)
-        {
-            return Err(ConfigError(format!(
-                "thread-recap model provider '{}' is not configured",
-                selection.model.provider
-            )));
+        for (task, selection) in [
+            ("lightweight", &self.agent.lightweight_model),
+            ("thread-title", &self.agent.thread_title_model),
+            ("thread-recap", &self.agent.thread_recap_model),
+        ] {
+            if let Some(selection) = selection
+                && !self.has_model_provider(&selection.model.provider)
+            {
+                return Err(ConfigError(format!(
+                    "{task} model provider '{}' is not configured",
+                    selection.model.provider
+                )));
+            }
         }
         if let Some(selection) = &self.agent.code_review_model
             && !self.has_model_provider(&selection.model.provider)
@@ -582,6 +583,7 @@ pub struct ResolvedConfig {
     pub model_reasoning_effort: Option<ReasoningEffort>,
     pub other_model_reasoning_efforts: BTreeMap<ProviderId, BTreeMap<ModelId, ReasoningEffort>>,
     pub approval_review_model: ApprovalReviewModelSelection,
+    pub lightweight_model: Option<TaskModelSelection>,
     pub thread_title_model: Option<TaskModelSelection>,
     pub thread_recap_model: Option<TaskModelSelection>,
     pub thread_recap_enabled: bool,
@@ -852,6 +854,7 @@ impl From<&UserConfigDocument> for ResolvedConfig {
             model_reasoning_effort: document.agent.model_reasoning_effort,
             other_model_reasoning_efforts: document.agent.other_model_reasoning_efforts.clone(),
             approval_review_model: document.agent.approval_review_model.clone(),
+            lightweight_model: document.agent.lightweight_model.clone(),
             thread_title_model: document.agent.thread_title_model.clone(),
             thread_recap_model: document.agent.thread_recap_model.clone(),
             thread_recap_enabled: document.agent.thread_recap_enabled,

@@ -431,6 +431,7 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 		setRecapPresence: async params => {
 			await appServerRequest(connection, 'session/request', sessionRequest(params, { type: 'setRecapPresence', threadId: params.threadId, surface: params.surface, focused: params.focused }));
 		},
+		generateActivityTitle: params => appServerRequest(connection, 'session/activityTitle', { ...params, toolItemIds: [...params.toolItemIds] }),
 		generateRecap: async params => {
 			const result = await appServerRequest(connection, 'session/request', sessionRequest(params, { type: 'generateRecap', threadId: params.threadId }));
 			if (result.type !== 'recap') throw new TypeError('Expected a conversation recap');

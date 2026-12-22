@@ -117,6 +117,17 @@
             "commandNetworkAccess": "denied"
           }
         },
+        "lightweightModel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskModelSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Shared override for background text tasks without an explicit task selection."
+        },
         "model": {
           "anyOf": [
             {
@@ -161,7 +172,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional dedicated model for recaps. None uses a catalog recommendation."
+          "description": "Optional dedicated model for recaps."
         },
         "threadTitleModel": {
           "anyOf": [
@@ -172,7 +183,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional dedicated model for automatic thread titles. None uses a catalog recommendation."
+          "description": "Optional dedicated model for session and activity titles."
         },
         "timeContext": {
           "$ref": "#/$defs/TimeContextConfig",
@@ -1585,7 +1596,9 @@
         "medium",
         "high",
         "extraHigh",
-        "max"
+        "max",
+        "ultra",
+        "persistent"
       ],
       "type": "string"
     },
@@ -1999,7 +2012,7 @@
       }
     },
     "schemaVersion": {
-      "const": 13,
+      "const": 14,
       "type": "integer"
     },
     "skills": {

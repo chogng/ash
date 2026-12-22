@@ -204,6 +204,7 @@ export interface IAgentSessionService {
 
 export interface IAgentThreadService {
 	setRecapPresence?(params: Agent.SessionMutationParams & { readonly threadId: string; readonly surface: string; readonly focused: boolean | null; }): Promise<void>;
+	generateActivityTitle?(params: { readonly sessionId: string; readonly threadId: string; readonly turnId: string; readonly toolItemIds: readonly string[]; readonly locale: string; }): Promise<{ active: string; completed: string; }>;
 	generateRecap?(params: Agent.SessionMutationParams & { readonly threadId: string; }): Promise<string>;
 	canCreateSideChat(sessionId: string, presentation?: 'inline'): boolean;
 	createSideChat(params: Agent.SessionMutationParams & {

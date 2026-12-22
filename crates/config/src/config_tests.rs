@@ -601,6 +601,46 @@ fn custom_provider_survives_restart_and_rejects_stale_update() {
     remove_config_files(&path);
 }
 
+#[test]
+fn lightweight_selection_survives_restart_and_can_be_cleared_independently() {
+    let path = config_path("lightweight");
+    let update = |id, rev, patch| {
+        let mut request = update_preferences(id, rev, Patch::Missing);
+        let UserConfigCommand::UpdatePreferences(prefs) = &mut request.command else {
+            unreachable!()
+        };
+        prefs.lightweight_model = patch;
+        request
+    };
+    let model = TaskModelSelection {
+        model: model_ref("openai", "gpt-6-luna"),
+        reasoning_effort: Some(ash_protocol::ReasoningEffort::Low),
+    };
+    let store = ConfigStore::open(&path).unwrap();
+    let revision = store
+        .apply(update("select", 0, Patch::Value(model.clone())))
+        .unwrap()
+        .revision;
+    drop(store);
+    let store = ConfigStore::open(&path).unwrap();
+    let values = store.read_snapshot().unwrap().values;
+    assert_eq!(values.lightweight_model.as_ref(), Some(&model));
+    assert!(values.thread_recap_model.is_none() && values.thread_title_model.is_none());
+    store
+        .apply(update("clear", revision.get(), Patch::Null))
+        .unwrap();
+    assert!(
+        store
+            .read_snapshot()
+            .unwrap()
+            .values
+            .lightweight_model
+            .is_none()
+    );
+    drop(store);
+    remove_config_files(&path);
+}
+
 fn update_preferences(
     command_id: &str,
     revision: u64,
@@ -619,6 +659,7 @@ fn update_preferences(
             model,
             model_reasoning_effort: Patch::Missing,
             approval_review_model: Patch::Missing,
+            lightweight_model: Patch::Missing,
             thread_title_model: Patch::Missing,
             thread_recap_model: Patch::Missing,
             thread_recap_enabled: Patch::Missing,
@@ -1170,6 +1211,7 @@ fn tool_mode_defaults_to_direct_and_updates_durably() {
                 model: Patch::Missing,
                 model_reasoning_effort: Patch::Missing,
                 approval_review_model: Patch::Missing,
+                lightweight_model: Patch::Missing,
                 thread_title_model: Patch::Missing,
                 thread_recap_model: Patch::Missing,
                 thread_recap_enabled: Patch::Missing,
@@ -1864,6 +1906,7 @@ fn approval_review_model_is_explicit_and_keeps_its_provider_configured() {
                 features: Default::default(),
                 model: Patch::Missing,
                 model_reasoning_effort: Patch::Missing,
+                lightweight_model: Patch::Missing,
                 thread_title_model: Patch::Missing,
                 thread_recap_model: Patch::Missing,
                 thread_recap_enabled: Patch::Missing,

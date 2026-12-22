@@ -1,3 +1,4 @@
+import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { getNLSLanguage, localize } from '../../../../../../nls.js';
 import { escapeNonWindowsPath } from '../../../../../../platform/terminal/common/terminalEnvironment.js';
 import type { IChatListItem, IChatToolGroup } from '../../../common/model/chatViewModel.js';
@@ -112,24 +113,97 @@ function getActivityLabel(call: IChatToolInvocation['call']): string {
 	}
 }
 
-/** Group adjacent, non-interactive calls without changing the stored transcript or hiding approvals. */
-export function groupChatTools(items: readonly IChatListItem[], cardForTurn?: (turnId: string) => IChatToolGroup['card']): readonly IChatListItem[] {
+export function activityIcon(tool: IChatToolInvocation) {
+	switch (tool.call.binding?.activity?.type) {
+		case 'read': case 'fileRead': return Lxicon.book;
+		case 'search': case 'fileSearch': return Lxicon.search;
+		case 'list': case 'fileList': return Lxicon.folder;
+		case 'edit': case 'fileEdit': return Lxicon.edit;
+		case 'command': return Lxicon.terminal;
+		default: return Lxicon.plug;
+	}
+}
+
+/** Only a complete, explicitly titled summary section can supply a heading. */
+export function reasoningHeading(text: string): string | undefined {
+	const matches = text.matchAll(/^(?:\*\*([^*\r\n]{1,96})\*\*|#{1,4} +([^\r\n]{1,96})(?=\r?\n))\s*$/gm);
+	let heading: string | undefined;
+	for (const match of matches) heading = (match[1] ?? match[2]).trim() || heading;
+	return heading;
+}
+
+// Before a title arrives (or without a title model), prefer the current
+// operation. Only use the structured activity, never parse a shell script.
+function localActivityTitle(calls: IChatToolGroup['calls']): string | undefined {
+	const tool = calls.find(call => !call.result && !call.stopped) ?? calls[calls.length - 1];
+	const activity = tool.call.binding?.activity;
+	const basename = (path: string) => path.split(/[\\/]/u).pop()?.slice(0, 64) ?? '';
+	switch (activity?.type) {
+		case 'fileRead': return localize('chat.tool.activity.read', 'Read {0}', basename(activity.path));
+		case 'fileEdit': return localize('chat.tool.activity.edit', 'Edit {0}', basename(activity.path));
+		case 'fileList': case 'list': return localize('chat.activity.list', 'Explore files');
+		case 'fileSearch': case 'search': return localize('chat.activity.search', 'Search files');
+		case 'command': {
+			const program = basename(activity.program);
+			const action = activity.arguments[0];
+			if (program === 'git') {
+				if (action === 'diff') return localize('chat.activity.diff', 'Review file changes');
+				if (action === 'status') return localize('chat.activity.status', 'Check workspace status');
+				if (action === 'log') return localize('chat.activity.log', 'Review commit history');
+			}
+			if (program) return localize('chat.tool.activity.command', 'Run {0}', program);
+			return undefined;
+		}
+		default: return undefined;
+	}
+}
+
+/** Project related work without modifying the stored transcript or hiding interactions. */
+export function groupChatTools(
+	items: readonly IChatListItem[],
+	cardForTurn?: (turnId: string) => IChatToolGroup['card'],
+	activityTitle?: (calls: IChatToolGroup['calls'], latest: boolean, heading: string | undefined) => string | undefined,
+): readonly IChatListItem[] {
 	const grouped: IChatListItem[] = [];
 	let calls: IChatToolGroup['calls'][number][] = [];
+	let thoughts: IChatListItem[] = [];
 	let first: IChatListItem | undefined;
-	const flush = () => {
+	let turnId: string | undefined;
+	const flush = (latest = false) => {
 		if (!first) return;
-		const turnId = calls[0].call.turnId;
-		const card = calls.some(tool => tool.call.name === 'create_artifact' && tool.result && !tool.result.isError && isArtifactTool(tool)) ? cardForTurn?.(turnId) : undefined;
-		const summary = calls.length === 1 ? getToolActivityPresentation(calls[0]).label : summarizeCalls(calls);
-		grouped.push({
-			id: first.id, type: 'toolCall', text: summary, fileReferenceDirectory: first.fileReferenceDirectory, toolGroup: { calls, card },
-			transient: calls.some(call => !call.result && !call.stopped), isError: calls.some(call => call.result?.isError),
-		});
+		if (!calls.length) {
+			grouped.push(...thoughts);
+		} else {
+			const card = calls.some(tool => tool.call.name === 'create_artifact' && tool.result && !tool.result.isError && isArtifactTool(tool)) ? cardForTurn?.(calls[0].call.turnId) : undefined;
+			const reasoning = thoughts.length ? {
+				...thoughts[0], id: first.id, reasoningTurnId: undefined, text: thoughts.map(item => item.text).join('\n\n'), transient: thoughts.some(item => item.transient),
+			} : undefined;
+			const heading = reasoning && reasoningHeading(reasoning.text);
+			const title = activityTitle && (activityTitle(calls, latest, heading) ?? heading ?? localActivityTitle(calls));
+			const failed = calls.some(tool => tool.result?.isError);
+			const interrupted = calls.some(tool => tool.stopped && !tool.result);
+			const text = title
+				? failed || interrupted ? [title, getToolGroupSummary(calls)].join(' · ') : title
+				: calls.length === 1 ? getToolActivityPresentation(calls[0]).label : summarizeCalls(calls);
+			grouped.push({
+				id: first.id, type: 'toolCall', text, fileReferenceDirectory: first.fileReferenceDirectory,
+				sideChatTurnId: reasoning?.sideChatTurnId, toolGroup: { calls, card, reasoning, activity: !!activityTitle },
+				transient: !!reasoning?.transient || calls.some(call => !call.result && !call.stopped), isError: failed,
+			});
+		}
 		first = undefined;
+		turnId = undefined;
 		calls = [];
+		thoughts = [];
 	};
 	for (const item of items) {
+		if (activityTitle && item.type === 'reasoning' && item.reasoningTurnId) {
+			if (turnId && turnId !== item.reasoningTurnId) flush();
+			turnId = item.reasoningTurnId;
+			first ??= item;
+			thoughts.push(item);
+			continue;
+		}
 		const tool = item.toolInvocation;
 		if (!tool || tool.waitingFor || tool.subagentActivity || isImageGenerationToolInvocation(tool)
 			|| tool.result?.content?.some(part => part.type !== 'text')) {
@@ -137,11 +211,13 @@ export function groupChatTools(items: readonly IChatListItem[], cardForTurn?: (t
 			grouped.push(item);
 			continue;
 		}
-		if (calls.length && calls[0].call.turnId !== tool.call.turnId) flush();
+		if (turnId && turnId !== tool.call.turnId) flush();
+		turnId = tool.call.turnId;
 		first ??= item;
+		if (!calls.length && item.fileReferenceDirectory) first = { ...first, fileReferenceDirectory: item.fileReferenceDirectory };
 		calls.push({ ...tool, attachmentSource: item.attachmentSource, groupLabel: groupLabel(tool) });
 	}
-	flush();
+	flush(true);
 	return grouped;
 }
 

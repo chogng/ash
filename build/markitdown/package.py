@@ -29,10 +29,6 @@ PYTHON_ARTIFACTS = {
         25017789,
         "c2edb321cd32ec2b170df208db0446dccc4398db602ca27cf2079098fb1f7d9d",
     ),
-    "x86_64-apple-darwin": (
-        24719239,
-        "7ea9761b9069c10b9a20531d568645849d604c59e9c7f11f6659f1e1790c968e",
-    ),
     "aarch64-unknown-linux-gnu": (
         29199580,
         "c8499b61252c433280f134df954464d19811527b31cb920c35fc6967c1222e35",

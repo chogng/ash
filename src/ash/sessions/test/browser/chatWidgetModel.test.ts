@@ -46,6 +46,8 @@ import { readPendingCreationKind, writePendingCreationKind } from '../../../work
 import { artifactToolScope } from '../../services/appTools/common/artifactTools.js';
 import { getArtifactRequestContext, getChatCreationContext } from '../../common/chatCreation.js';
 import { BotAgentRole, type RoleBot } from '../../../workbench/contrib/sessions/common/agentBot.js';
+import { ChatActivityTitles } from '../../browser/chatActivityTitles.js';
+import { chatTranscriptListItems } from '../../../workbench/contrib/chat/common/model/chatViewModel.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
@@ -70,6 +72,78 @@ function snapshot(threadId: string, sequence = 1, waiting = false): ThreadRead {
 	const usage = { modelInvocations: 0, inputTokens: { reported: 0, complete: true }, outputTokens: { reported: 0, complete: true }, cachedInputTokens: { reported: 0, complete: true }, cacheWriteInputTokens: { reported: 0, complete: true }, reasoningTokens: { reported: 0, complete: true } };
 	return { thread: { advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sessionId: 'session', threadId, title: `Sequence ${sequence}`, status: 'active', sequence, usage, turns: waiting ? [{ turnId: `turn-${threadId}`, status: 'waitingForApproval', execution: 'agent', kind: 'coding', approvalMode: 'manual', usage, items: [] }] : [] }, transcript: { sessionId: 'session', threadId, durableSequence: sequence, revision: sequence, entries: [] } };
 }
+
+test('activity titles follow the active group, deduplicate renders and never infer from history', async () => {
+	const titles = new ChatActivityTitles();
+	const source = snapshot('A', 1, true).thread;
+	const turn = { ...source.turns[0], status: 'running' as const };
+	const thread = { ...source, turns: [turn] };
+	const { turnId } = turn;
+	const history = { ...thread, turns: [{ ...turn, status: 'completed' as const }] };
+	const input: ThreadItem[] = [
+		{ type: 'reasoning', itemId: 'r1', turnId, state: [], text: '**Checking files**\nDetails' },
+		{ type: 'toolCall', itemId: 'read', toolCallId: 'a', turnId, name: 'read_file', argumentsJson: '{}' },
+		{ type: 'toolResult', itemId: 'result', toolCallId: 'a', turnId, text: 'ok', isError: false },
+	];
+	const labels = new DeferredPromise<{ active: string; completed: string; }>();
+	const requests: string[][] = [];
+	let changes = 0;
+	const render = (current: ThreadRead['thread']) => titles.present(chatTranscriptListItems(
+		input.map(item => ({ type: 'item', entryId: item.itemId, item, turnId, transient: false })), turnId, current.turns,
+		{ sessionId: 'session', threadId: 'A', groupResponsesByTurn: true },
+	), current, {
+		generateActivityTitle: async (_session, _thread, _turn, ids) => {
+			requests.push([...ids]);
+			return labels.p;
+		},
+	}, () => changes++);
+	assert.equal(render(history)[0].text, 'Checking files');
+	assert.deepEqual(requests, []);
+	assert.equal(render(thread)[0].text, 'Checking files');
+	render(thread);
+	assert.deepEqual(requests, [['read']]);
+	await labels.complete({ active: 'Reviewing changes', completed: 'Reviewed changes' });
+	await turnTask();
+	assert.equal(changes, 1);
+	assert.equal(render(thread)[0].text, 'Reviewing changes');
+	input.push({ type: 'reasoning', itemId: 'r2', turnId, state: [], text: '**Checking test coverage**' });
+	assert.equal(render(thread)[0].text, 'Checking test coverage');
+	assert.equal(render(history)[0].text, 'Reviewed changes');
+	input.push(
+		{ type: 'agentMessage', itemId: 'progress', turnId, phase: 'commentary', text: 'Found a regression.' },
+		{ type: 'toolCall', itemId: 'test', toolCallId: 'b', turnId, name: 'shell-command', argumentsJson: '{}' },
+	);
+	assert.deepEqual(render(history).map(item => item.id), ['r1', 'progress', 'test']);
+	assert.equal(requests.length, 1);
+});
+
+test('an interrupted activity ignores late labels and never combines tools across an approval or a reply', async () => {
+	const titles = new ChatActivityTitles();
+	const thread = snapshot('A', 1, true).thread;
+	const turn = thread.turns[0];
+	const { turnId } = turn;
+	const items = chatTranscriptListItems(['a', 'b', 'c'].map(id => ({
+		type: 'item', turnId, entryId: id, transient: false,
+		item: { type: 'toolCall', itemId: id, turnId, toolCallId: id, name: 'read_file', argumentsJson: '{}' },
+	})));
+	const labels = new DeferredPromise<{ active: string; completed: string; }>();
+	let updates = 0;
+	const render = (status: Turn['status']) => titles.present(items, { ...thread, turns: [{ ...turn, status }] },
+		{ generateActivityTitle: () => labels.p }, () => updates++);
+	assert.equal(render('running').length, 1);
+	const interrupted = render('interrupted');
+	await labels.complete({ active: 'Late title', completed: 'Late title' });
+	await turnTask();
+	assert.equal(updates, 0);
+	assert.equal(render('interrupted')[0].text, interrupted[0].text);
+	const approval = { ...items[1], toolInvocation: { ...items[1].toolInvocation!, waitingFor: 'approval' as const } };
+	const rows = titles.present([items[0], approval, items[2], {
+		id: 'note', type: 'agentMessage', text: 'Found missing tests.', transient: false,
+	}, { ...items[0], id: 'next' }], thread, {}, () => assert.fail());
+	assert.deepEqual(rows.map(row => row.id), ['a', 'b', 'c', 'note', 'next']);
+	assert.equal(rows[1], approval);
+	assert.equal(rows[3].text, 'Found missing tests.');
+});
 
 function messageHistory(threadId: string, sequence: number, text: string): ThreadRead {
 	const value = snapshot(threadId, sequence, true);

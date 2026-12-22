@@ -137,7 +137,20 @@ directory = "/absolute/path/to/recordings"
 
 桌面端 Code 和 Chat 分别按主机、厂商和型号记住在输入框选择的档位。新建 Code 对话时，显式工作区和个人默认设置仍然优先。输入框的选择随本次请求发送，不修改后端的默认模型配置。
 
-会话标题、会话回顾和代码审查分别使用可选的 `[agent.threadTitleModel]`、`[agent.threadRecapModel]` 和 `[agent.codeReviewModel]`。每项包含 `provider`、`model` 和可选的 `reasoningEffort`。未指定档位时，标题和回顾优先使用低成本档，代码审查按所选模型解析默认档。未指定任务模型时，标题和回顾从对话提供商的低成本型号中选择可用模型，代码审查跟随当前 Thread 的模型。审批审查和提交说明分别使用独立的 `approvalReviewModel`、`commitMessageModel`。
+会话标题和活动标题共用 `[agent.threadTitleModel]`，会话回顾使用 `[agent.threadRecapModel]`。两项都可以单独指定模型。未指定时，先使用全局的 `[agent.lightweightModel]`，再按当前会话连接声明的顺序选择可用的轻量模型。以上配置都包含 `provider`、`model` 和可选的 `reasoningEffort`。未指定推理强度时优先选择模型支持的低成本档位。
+
+例如，以下配置让三个任务默认使用同一个模型。主对话模型保持不变。
+
+```toml
+[agent.lightweightModel]
+provider = "openai"
+model = "gpt-6-luna"
+reasoningEffort = "low"
+```
+
+手动指定其他供应商时，相关任务内容会发送给该供应商。指定的模型调用失败后不会改用其他模型。自动模式没有可用候选时，会话保留首条消息预览，活动标题使用已有摘要或操作描述，自动回顾跳过本次生成。手动执行 `/recap` 会提示需要可用模型。
+
+代码审查使用可选的 `[agent.codeReviewModel]`，未指定时跟随当前会话模型。审批审查和提交说明分别使用独立的 `approvalReviewModel`、`commitMessageModel`。
 
 在 Code 和原生 Chat 的会话视图选择「自动」时，可以在用户配置中按优先顺序填写候选模型。
 

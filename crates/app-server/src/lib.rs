@@ -16,6 +16,7 @@ mod extension_tools;
 mod git_service;
 mod host_resource_host;
 mod ide_registry;
+mod lightweight_model;
 mod local;
 mod local_attachments;
 mod local_tools;

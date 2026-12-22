@@ -342,6 +342,7 @@ export interface IChatService {
 	/** Promote the durable message before interrupting the captured active task. */
 	sendPendingRequestImmediately(target: QueueMessageTarget, text?: string, commandInterpretation?: CommandInterpretation): Promise<void>;
 	setRecapPresence?(sessionId: SessionId, threadId: ThreadId, surface: string, focused: boolean | null): Promise<void>;
+	generateActivityTitle?(sessionId: SessionId, threadId: ThreadId, turnId: string, toolItemIds: readonly string[], locale: string): Promise<{ active: string; completed: string; } | undefined>;
 	generateRecap?(sessionId: SessionId, threadId: ThreadId): Promise<string>;
 	compactContext(options: CompactContextOptions): Promise<void>;
 	configureAdvisor(options: ConfigureAdvisorOptions): Promise<void>;

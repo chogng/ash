@@ -662,6 +662,20 @@ test('Turn interruption keeps the Session, Thread and accepted sequence on the e
 	}]);
 });
 
+test('activity title inference sends only the session scope, tool identities and locale', async () => {
+	const requests: unknown[] = [];
+	const titles = { active: 'Checking files', completed: 'Checked files' };
+	const service = createAppServerAgentThreadService({
+		async request(definition: { method: string; }, params: unknown): Promise<unknown> {
+			requests.push({ method: definition.method, params });
+			return titles;
+		},
+	} as unknown as AppServerProtocolClient);
+	const input = { sessionId: 's', threadId: 'thread', turnId: 'turn', toolItemIds: ['a', 'b'], locale: 'en' };
+	assert.deepEqual(await service.generateActivityTitle!(input), titles);
+	assert.deepEqual(requests, [{ method: 'session/activityTitle', params: input }]);
+});
+
 test('Thread context inspection keeps its scope and converts usage at the Agent boundary', async () => {
 	const requests: unknown[] = [];
 	const context = { estimatedTokens: 123, categories: [{ category: 'conversation', tokens: 123, sources: [] }], model: { provider: 'test', model: 'test' }, allocation: null, latestRequest: null };

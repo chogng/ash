@@ -1,6 +1,6 @@
 # LiveKit Server inputs
 
-`runtime-lock.json` pins six native server archives from the
+`runtime-lock.json` pins five native server archives from the
 [independent LiveKit distribution repository](https://github.com/chogng/ash-livekit-server).
 The current release is `livekit-v1.13.7-ash.1`. Every archive has a fixed URL,
 size and SHA-256. The producer verifies the actual server version on each native

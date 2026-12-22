@@ -63,9 +63,9 @@ Windows x64 本地 `just dependency-security` 退出 0，输出 `advisories ok, 
 
 ## 接手顺序
 
-2026-11-16 CI 分层与依赖迁移：V8 源码验证／发布移至 [ash-rusty-v8](https://github.com/chogng/ash-rusty-v8)，原八组配对按原发布提交的完整 provenance 重新校验后迁入 `rusty-v8-v152.2.0`，archive／binding 摘要不变。LiveKit 的 [独立发布](https://github.com/chogng/ash-livekit-server/actions/runs/43859873497) 六个平台原生版本检查、汇总和发布全部通过，产物为 `livekit-v1.13.7-ash.1`。主仓库锁定上述产物；macOS 默认不再编译 Go Server。旧 release 保留供旧 checkout 使用。
+2026-11-16 CI 分层与依赖迁移：V8 源码验证／发布移至 [ash-rusty-v8](https://github.com/chogng/rusty-v8)，原八组配对按原发布提交的完整 provenance 重新校验后迁入 `rusty-v8-v152.2.0`，archive／binding 摘要不变。LiveKit 的 [独立发布](https://github.com/chogng/ash-livekit-server/actions/runs/43859873497) 六个平台原生版本检查、汇总和发布全部通过，产物为 `livekit-v1.13.7-ash.1`。主仓库锁定上述产物；macOS 默认不再编译 Go Server。旧 release 保留供旧 checkout 使用。
 
-App Server 领域／host 库测试和真实进程测试有独立必需入口，原 stdio／SSH 用例完整迁入。日常媒体集成保留，六平台分发检查独立运行。main 按最近完成的运行累计改动并重试失败领域；证据缺失、过期或不匹配时全量回退，选中的失败／跳过仍阻止通过。实际规则见 [CI 职责](.github/workflows/README.md)。
+App Server 领域／host 库测试和真实进程测试有独立必需入口，原 stdio／SSH 用例完整迁入。日常媒体集成保留，五平台分发检查独立运行。main 按最近完成的运行累计改动并重试失败领域；证据缺失、过期或不匹配时全量回退，选中的失败／跳过仍阻止通过。实际规则见 [CI 职责](.github/workflows/README.md)。
 
 Windows 本地 build 322 项／6 跳过、scripts 239 项／7 跳过通过；CI 选择器专项 34 项通过。V8 runtime 和 sandbox probe 的 `just verify` 均通过，LiveKit 新产物实际执行输出 `livekit-server version 1.13.7`；`just dependencies`、Bazel lockfile 严格检查和全工作流 actionlint 通过。日志位于 `.build/ci-followup-20261116/`。App Server 新矩阵及整窗场景仍须按新提交的远端结果验收。
 
@@ -87,9 +87,9 @@ Windows 本地 build 322 项／6 跳过、scripts 239 项／7 跳过通过；CI 
 - 截图专项 [43898753333](https://github.com/chogng/ash/actions/runs/43898753333) 已通过。已审核的 12 张 CI PNG 与摘要一同提交；跨进程比较只允许最多 32 个像素出现一级 RGB 舍入差异，透明度和尺寸必须一致。同页状态和 PNG 重复采样仍精确比较，较大变化和损坏基线仍失败。
 - Linux 本机 Bazel 实际构建 `//crates/app-server:app-server` 通过；新主 CI 的 [Bazel TUI 场景](https://github.com/chogng/ash/actions/runs/43903186720/job/133427853993)也已通过。Ubuntu 命名空间启动使用针对 unshare 的 AppArmor 配置，保留产品沙盒。
 
-V8 仍精确固定 `152.2.0`，LiveKit 仍固定 `1.13.7-ash.1`，未升级或替换已发布产物。生产工具现已完全迁入独立仓库，不再 checkout Ash：V8 [`e6e32e6`](https://github.com/chogng/ash-rusty-v8/commit/e6e32e6e4374fcc14ed302c306a01c087b132e61) 拥有源码图、补丁、工具链及仅含原生探针的 Cargo workspace，LiveKit [`bf2a11e`](https://github.com/chogng/ash-livekit-server/commit/bf2a11eb726ef27a36ab4978c485c5ce730ac2a7) 拥有下载、macOS Go 生产及归档汇总。Ash 删除 V8 生产实现，仅保留消费锁、摘要校验和产品运行时测试。
+V8 仍精确固定 `152.2.0`，LiveKit 仍固定 `1.13.7-ash.1`，未升级或替换已发布产物。生产工具现已完全迁入独立仓库，不再 checkout Ash：V8 [`e6e32e6`](https://github.com/chogng/rusty-v8/commit/e6e32e6e4374fcc14ed302c306a01c087b132e61) 拥有源码图、补丁、工具链及仅含原生探针的 Cargo workspace，LiveKit [`bf2a11e`](https://github.com/chogng/ash-livekit-server/commit/bf2a11eb726ef27a36ab4978c485c5ce730ac2a7) 拥有下载、macOS Go 生产及归档汇总。Ash 删除 V8 生产实现，仅保留消费锁、摘要校验和产品运行时测试。
 
-LiveKit 的[独立六平台原生验证与汇总](https://github.com/chogng/ash-livekit-server/actions/runs/43909306814)已通过；V8 的[独立工具与版本校验](https://github.com/chogng/ash-rusty-v8/actions/runs/43915314482)已通过。固定依赖没有周期性源码重建，V8 main 推送只运行轻量校验；生产输入 PR 或手动源码验证运行 Linux／Windows，完整八平台生产与发布仅由独立 tag／手动入口负责。旧 release 及原构建证据保留。
+LiveKit 的[独立六平台原生验证与汇总](https://github.com/chogng/ash-livekit-server/actions/runs/43909306814)已通过；V8 的[独立工具与版本校验](https://github.com/chogng/rusty-v8/actions/runs/43915314482)已通过。固定依赖没有周期性源码重建，V8 main 推送只运行轻量校验；生产输入 PR 或手动源码验证运行 Linux／Windows，完整八平台生产与发布仅由独立 tag／手动入口负责。旧 release 及原构建证据保留。
 
 拆分本机验收通过：Linux 在 Ash 目录之外实际生产 V8 配对，Cargo 和 Bazel 原生探针各 8 项通过，生产工具 33 项契约测试通过。Ash 删除源码图后，Bazel 实际构建并执行 `v8-poc` 9 项和 `v8-runtime` 1 项测试，严格 lockfile 检查通过；Windows scripts 241 项（7 跳过）、消费锁／下载 8 项、依赖检查和全仓拼写检查通过。拼写单词表仅补入实际 Rust crate 名 `inout`。日志位于 `.build/dependency-extraction-20261117/`。本轮保留原八平台发布证据，没有重发固定版本。
 

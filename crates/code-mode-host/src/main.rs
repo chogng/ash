@@ -1,132 +1,23 @@
 mod output;
+mod tools;
 
 use ash_code_mode_protocol::CellId;
 use ash_code_mode_protocol::CodeModeLimits;
 use ash_code_mode_protocol::CodeModeSessionId;
 use ash_code_mode_protocol::HostFrame;
-use ash_code_mode_protocol::{
-    CODE_MODE_PROTOCOL_VERSION, ClientToHost, HostToClient, NestedToolCall, RuntimeNotification,
-};
-use ash_code_mode_runtime::{CodeModeRuntime, ToolInvoker};
+use ash_code_mode_protocol::{CODE_MODE_PROTOCOL_VERSION, ClientToHost, HostToClient};
+use ash_code_mode_runtime::CodeModeRuntime;
+use ash_code_mode_runtime::ToolDispatcher;
 use output::send;
 use output::send_wait_result;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::{self, BufReader, BufWriter};
+use std::sync::Weak;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-
-type ToolResult = Result<serde_json::Value, String>;
-
-struct StdioToolInvoker {
-    writer: Arc<Mutex<BufWriter<io::Stdout>>>,
-    pending: Mutex<BTreeMap<String, Sender<ToolResult>>>,
-    active_cells: Mutex<BTreeSet<ash_code_mode_protocol::CellId>>,
-}
-
-impl ToolInvoker for StdioToolInvoker {
-    fn invoke(&self, call: NestedToolCall) -> ToolResult {
-        let key = pending_key(&call.cell_id, &call.runtime_tool_call_id);
-        let (sender, receiver) = mpsc::channel();
-        let _active_cells = self
-            .active_cells
-            .lock()
-            .map_err(|_| "Host cell cancellation registry was poisoned".to_string())?;
-        if !_active_cells.contains(&call.cell_id) {
-            return Err("Code Mode cell has been cancelled".into());
-        }
-        self.pending
-            .lock()
-            .map_err(|_| "Host tool callback registry was poisoned".to_string())?
-            .insert(key, sender);
-        drop(_active_cells);
-        self.send(HostToClient::ToolCall(call))?;
-        receiver
-            .recv()
-            .map_err(|_| "Host tool callback was closed before a result arrived".to_string())?
-    }
-
-    fn notify(&self, notification: RuntimeNotification) -> Result<(), String> {
-        self.send(HostToClient::Notification(notification))
-    }
-
-    fn cancel_cell(&self, cell_id: &ash_code_mode_protocol::CellId) {
-        let Ok(mut active_cells) = self.active_cells.lock() else {
-            return;
-        };
-        if !active_cells.remove(cell_id) {
-            return;
-        }
-        self.close_cell_pending(cell_id);
-        drop(active_cells);
-        let _ = self.send(HostToClient::CancelCellTools {
-            cell_id: cell_id.clone(),
-        });
-    }
-}
-
-impl StdioToolInvoker {
-    fn send(&self, message: HostToClient) -> Result<(), String> {
-        send(&self.writer, None, message).map_err(|error| error.to_string())
-    }
-
-    fn complete(
-        &self,
-        cell_id: &ash_code_mode_protocol::CellId,
-        runtime_call_id: &str,
-        result: ToolResult,
-    ) -> bool {
-        let key = pending_key(cell_id, runtime_call_id);
-        self.pending
-            .lock()
-            .ok()
-            .and_then(|mut pending| pending.remove(&key))
-            .map(|sender| sender.send(result).is_ok())
-            .unwrap_or(false)
-    }
-
-    fn close_pending(&self) {
-        let pending = self
-            .pending
-            .lock()
-            .map(|mut pending| std::mem::take(&mut *pending))
-            .unwrap_or_default();
-        for sender in pending.into_values() {
-            let _ = sender.send(Err(
-                "Code Mode Host closed before the tool callback completed".into(),
-            ));
-        }
-    }
-
-    fn close_cell_pending(&self, cell_id: &ash_code_mode_protocol::CellId) {
-        let pending = self
-            .pending
-            .lock()
-            .map(|mut pending| {
-                let prefix = format!("{cell_id}:");
-                let keys = pending
-                    .iter()
-                    .filter(|(key, _)| key.starts_with(&prefix))
-                    .map(|(key, _)| key.clone())
-                    .collect::<Vec<_>>();
-                keys.into_iter()
-                    .filter_map(|key| pending.remove(&key))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        for sender in pending {
-            let _ = sender.send(Err(
-                "Code Mode cell closed before the tool callback completed".into(),
-            ));
-        }
-    }
-}
-
-fn pending_key(cell_id: &ash_code_mode_protocol::CellId, runtime_call_id: &str) -> String {
-    format!("{}:{}", cell_id, runtime_call_id)
-}
+use tools::StdioToolInvoker;
 
 // Admissions are released when a terminal response is observed or its session is closed.
 struct Allocation {
@@ -135,6 +26,14 @@ struct Allocation {
 }
 
 type Allocations = Arc<Mutex<BTreeMap<CellId, Allocation>>>;
+
+struct HostSession {
+    runtime: CodeModeRuntime,
+    limits: CodeModeLimits,
+    // The client already owns the initial values. Retain only the identity of
+    // the last successfully written snapshot, even when the store is large.
+    published: Mutex<Weak<BTreeMap<String, serde_json::Value>>>,
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments = clap::Command::new("ash-code-mode-host")
@@ -151,15 +50,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(ash_code_mode_runtime::run_ui_sandbox()?);
     }
     let stdout = Arc::new(Mutex::new(BufWriter::new(io::stdout())));
-    let invoker = Arc::new(StdioToolInvoker {
-        writer: Arc::clone(&stdout),
-        pending: Mutex::new(BTreeMap::new()),
-        active_cells: Mutex::new(BTreeSet::new()),
-    });
+    let invoker = Arc::new(StdioToolInvoker::new(Arc::clone(&stdout))?);
     let stdin = io::stdin();
     let mut reader = BufReader::new(stdin.lock());
-    let mut sessions: BTreeMap<CodeModeSessionId, (CodeModeRuntime, CodeModeLimits)> =
-        BTreeMap::new();
+    let mut sessions: BTreeMap<CodeModeSessionId, Arc<HostSession>> = BTreeMap::new();
     let allocations: Allocations = Arc::new(Mutex::new(BTreeMap::new()));
     let waits = Arc::new(AtomicUsize::new(0));
     let mut handshake_complete = false;
@@ -243,7 +137,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     },
                 ) {
                     Ok(runtime) => {
-                        sessions.insert(session_id.clone(), (runtime, limits));
+                        let initial = runtime.store_snapshot()?;
+                        sessions.insert(
+                            session_id.clone(),
+                            Arc::new(HostSession {
+                                runtime,
+                                limits,
+                                published: Mutex::new(Arc::downgrade(&initial)),
+                            }),
+                        );
                         reply(HostToClient::SessionOpened { session_id })?;
                     }
                     Err(cause) => error(cause.to_string())?,
@@ -265,16 +167,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 for cell in cells {
                     invoker.cancel_cell(&cell);
                 }
-                if let Some((runtime, _)) = sessions.remove(&session_id) {
-                    runtime.close();
+                if let Some(session) = sessions.remove(&session_id) {
+                    session.runtime.close();
                 }
                 reply(HostToClient::SessionClosed { session_id })?;
             }
             ClientToHost::Execute(request) => {
-                let Some((runtime, limits)) = sessions.get(&request.session_id) else {
+                let Some(session) = sessions.get(&request.session_id) else {
                     error("Execute request references a closed Code Mode session".into())?;
                     continue;
                 };
+                let limits = session.limits;
                 let full = {
                     let allocations = allocations.lock().unwrap();
                     allocations.len() >= 32
@@ -295,7 +198,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     continue;
                 }
                 let session_id = request.session_id.clone();
-                match runtime.execute(request) {
+                match session.runtime.execute(request) {
                     Ok(started) => {
                         allocations.lock().unwrap().insert(
                             started.cell_id.clone(),
@@ -304,11 +207,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 heap_bytes: limits.max_heap_bytes,
                             },
                         );
-                        invoker
-                            .active_cells
-                            .lock()
-                            .unwrap()
-                            .insert(started.cell_id.clone());
+                        invoker.register(started.cell_id.clone());
                         reply(HostToClient::StartedCell(started))?;
                     }
                     Err(cause) => error(cause.to_string())?,
@@ -320,11 +219,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     ClientToHost::Terminate { cell_id } => cell_id.clone(),
                     _ => unreachable!(),
                 };
-                let runtime = sessions
+                let Some(session) = sessions
                     .values()
-                    .find(|(runtime, _)| runtime.has_cell(&cell_id))
-                    .map(|(runtime, _)| runtime.clone());
-                let Some(runtime) = runtime else {
+                    .find(|session| session.runtime.has_cell(&cell_id))
+                    .cloned()
+                else {
                     reply(HostToClient::MissingCell { cell_id })?;
                     continue;
                 };
@@ -338,6 +237,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let allocations = Arc::clone(&allocations);
                 let invoker = Arc::clone(&invoker);
                 thread::spawn(move || {
+                    let runtime = &session.runtime;
                     let result = match message {
                         ClientToHost::Wait(request) => runtime.wait(request),
                         ClientToHost::Terminate { cell_id } => runtime.terminate(&cell_id),
@@ -347,7 +247,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         allocations.lock().unwrap().remove(&cell_id);
                         invoker.cancel_cell(&cell_id);
                     }
-                    let _ = send_wait_result(&writer, request_id, &runtime, result);
+                    let _ = send_wait_result(&writer, request_id, &session, result);
                     waits.fetch_sub(1, Ordering::AcqRel);
                 });
             }
@@ -357,7 +257,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 result,
                 error_text,
             } => {
-                // Late completion after cancellation is expected and has no authority over another cell.
                 invoker.complete(
                     &cell_id,
                     &runtime_tool_call_id,
@@ -371,8 +270,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     invoker.close_pending();
-    for (runtime, _) in sessions.values() {
-        runtime.close();
+    for session in sessions.values() {
+        session.runtime.close();
     }
     Ok(())
 }

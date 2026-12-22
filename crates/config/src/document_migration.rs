@@ -327,6 +327,7 @@ fn clean_up_shared_glm_provider(root: &mut toml::map::Map<String, toml::Value>) 
         }
         for key in [
             "approvalReviewModel",
+            "lightweightModel",
             "threadTitleModel",
             "threadRecapModel",
             "codeReviewModel",
@@ -478,6 +479,9 @@ fn migrate_subscription_models(document: &mut UserConfigDocument) {
         &mut document.agent.approval_review_model
     {
         migrate(model);
+    }
+    if let Some(model) = &mut document.agent.lightweight_model {
+        migrate(&mut model.model);
     }
     if let Some(model) = &mut document.agent.thread_title_model {
         migrate(&mut model.model);

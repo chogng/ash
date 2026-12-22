@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { decodeAppServerServerRequestResult } from '../../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
 import { expect, test } from '../../../automation/test.js';
 interface BrowserPrompt { options: Electron.MessageBoxOptions; respond: (result: Electron.MessageBoxReturnValue) => void; }
@@ -381,13 +381,7 @@ test('downloads report completion and cancellation and closing a page releases t
 		await expect(downloads).toBeFocused();
 		await start('/pending', join(testWorkspace.directory, 'pending.txt'));
 		await expect(progress).toContainText('downloading');
-		// Browser actions use a dedicated native menu window, even with system menus enabled.
-		const menuReady = electron.waitForEvent('window', {
-			predicate: candidate => candidate.evaluate(() => window.name.startsWith('ash-context-menu-')),
-		});
-		await editor.getByRole('button', { name: 'More Actions', exact: true }).click();
-		const menu = await menuReady;
-		await menu.getByRole('menuitem', { name: 'Cancel downloads', exact: true }).click();
+		await selectBrowserPageAction(electron, editor, 'Cancel downloads');
 		await expect(progress).toContainText('cancelled');
 		await start('/pending', join(testWorkspace.directory, 'closed.txt'));
 		await expect(progress).toContainText('downloading');
@@ -399,7 +393,17 @@ test('downloads report completion and cancellation and closing a page releases t
 	}
 });
 
-test('website permission dialogs allow, remember, reset and deny the requesting site', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, application, workbench }) => {
+async function selectBrowserPageAction(electron: ElectronApplication, editor: Locator, label: string): Promise<void> {
+	// Browser actions use a dedicated native menu window, even with system menus enabled.
+	const menuReady = electron.waitForEvent('window', {
+		predicate: candidate => candidate.evaluate(() => window.name.startsWith('ash-context-menu-')),
+	});
+	await editor.getByRole('button', { name: 'More Actions', exact: true }).click();
+	const menu = await menuReady;
+	await menu.getByRole('menuitem', { name: label, exact: true }).click();
+}
+
+test('website permission dialogs allow, remember, reset and deny the requesting site', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, workbench }) => {
 	const server = createServer((_request, response) => {
 		response.setHeader('Content-Type', 'text/html');
 		response.end('<title>Permission fixture</title>');
@@ -435,7 +439,7 @@ test('website permission dialogs allow, remember, reset and deny the requesting 
 		await expect(editor.getByRole('status')).toHaveText('Permission granted');
 		await ask();
 		expect(await prompt()).toEqual([]);
-		await workbench.menus.select(application, () => editor.getByRole('button', { name: 'More Actions', exact: true }).click(), ['Reset all website permissions']);
+		await selectBrowserPageAction(electron, editor, 'Reset all website permissions');
 		await ask();
 		await expect.poll(prompt).toHaveLength(1);
 		await answer(1);

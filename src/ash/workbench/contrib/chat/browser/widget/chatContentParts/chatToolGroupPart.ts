@@ -1,3 +1,4 @@
+import { activityIcon } from './chatToolGroupSummary.js';
 import { bindChatDisclosure, setChatDisclosureExpanded } from './chatDisclosure.js';
 import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
@@ -29,6 +30,8 @@ export class ChatToolGroupPart extends Disposable {
 	readonly domNode: HTMLElement;
 	private readonly disclosure: HTMLDetailsElement;
 	private readonly summary: HTMLElement;
+	private readonly label: HTMLElement;
+	private readonly icon: HTMLElement;
 	private readonly body: HTMLElement;
 	private readonly card: HTMLButtonElement;
 	private readonly parts = this._register(new DisposableMap<string, ChatToolInvocationPart>());
@@ -36,7 +39,7 @@ export class ChatToolGroupPart extends Disposable {
 	readonly onDidChangeHeight = this.height.event;
 	private visible = true;
 	private single = false;
-	private hasCommands = false;
+	private windowRows = false;
 	private canRestoreCommands = false;
 	private scrollTop = 0;
 	private panelHeight = 0;
@@ -52,7 +55,9 @@ export class ChatToolGroupPart extends Disposable {
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 	) {
 		super();
-		this.summary = h(document, 'summary', { attributes: { 'aria-live': 'polite' } });
+		this.icon = h(document, 'span', { className: 'ash-chat-tool-status-icon', attributes: { 'aria-hidden': 'true' } });
+		this.label = h(document, 'span', { className: 'ash-chat-activity-title' });
+		this.summary = h(document, 'summary', { attributes: { 'aria-live': 'polite' } }, this.label);
 		this.body = h(document, 'div', { className: 'ash-chat-tool-rows' });
 		this.disclosure = h(document, 'details', {}, this.summary, this.body);
 		this.card = h(document, 'button', { className: 'ash-chat-created-artifact', attributes: { type: 'button' } });
@@ -85,6 +90,16 @@ export class ChatToolGroupPart extends Disposable {
 		this._register(toDisposable(() => this.domNode.remove()));
 		this.render(item);
 	}
+
+	attachReasoning(node: HTMLElement): void {
+		this.body.after(node);
+	}
+
+	reveal(): void {
+		setChatDisclosureExpanded(this.disclosure, true);
+	}
+
+	get expanded(): boolean { return this.disclosure.open; }
 
 	get keepMounted(): boolean {
 		if (this.item.transient) return true;
@@ -123,14 +138,15 @@ export class ChatToolGroupPart extends Disposable {
 	render(item: IChatListItem): void {
 		this.item = item;
 		const { calls } = item.toolGroup!;
-		const single = calls.length === 1;
-		this.hasCommands = !single && calls.some(tool => tool.call.binding?.activity?.type === 'command');
+		const single = calls.length === 1 && !item.toolGroup?.activity;
+		this.domNode.classList.toggle('activity', !!item.toolGroup?.activity);
+		this.windowRows = !single && (!!item.toolGroup?.activity || calls.some(tool => tool.call.binding?.activity?.type === 'command'));
 		// The transcript already pins focus and selections. Completed command groups
 		// can restore their disclosures and scroll offsets, but not a live output pager.
-		this.canRestoreCommands = this.hasCommands && !item.transient && calls.every(tool =>
+		this.canRestoreCommands = this.windowRows && !item.transient && calls.every(tool =>
 			tool.call.binding?.activity?.type === 'command' && tool.result && !tool.result.outputPreview);
-		this.body.classList.toggle('has-commands', this.hasCommands);
-		if (this.hasCommands && calls.length >= virtualizeCommandsFrom && this.body.ownerDocument.defaultView?.ResizeObserver) {
+		this.body.classList.toggle('ash-chat-disclosure-scroll', this.windowRows);
+		if (this.windowRows && calls.length >= virtualizeCommandsFrom && this.body.ownerDocument.defaultView?.ResizeObserver) {
 			// One summary line with padding and separator until measured.
 			this.virtualRows ??= new ChatVirtualRows<GroupCall>(item => item.call.toolCallId, () => 38);
 		} else {
@@ -156,7 +172,15 @@ export class ChatToolGroupPart extends Disposable {
 			this.domNode.classList.toggle('single', single);
 			open = single || inspecting;
 		}
-		if (this.summary.textContent !== item.text) this.summary.textContent = item.text;
+		if (this.label.textContent !== item.text) this.label.textContent = item.text;
+		if (item.toolGroup?.activity && !this.icon.parentNode) this.summary.prepend(this.icon);
+		if (!item.toolGroup?.activity) this.icon.remove();
+		const icon = activityIcon(calls.find(call => !call.result && !call.stopped) ?? calls[calls.length - 1]);
+		if (item.toolGroup?.activity && this.icon.dataset.icon !== icon.id) {
+			this.icon.dataset.icon = icon.id;
+			this.icon.replaceChildren();
+			appendIcon(icon, this.icon);
+		}
 		const card = item.toolGroup?.card;
 		this.card.hidden = !card;
 		if (card) {
@@ -241,7 +265,7 @@ export class ChatToolGroupPart extends Disposable {
 	}
 
 	private renderCalls(viewportOnly = false): void {
-		if (!this.disclosure.open && this.hasCommands) {
+		if (!this.disclosure.open && this.windowRows) {
 			if (this.parts.size || this.body.firstChild) {
 				this.scrollTop = this.body.scrollTop;
 				this.releaseRows();

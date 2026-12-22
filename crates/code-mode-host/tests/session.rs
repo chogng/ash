@@ -2,6 +2,8 @@ use ash_code_mode_protocol::CODE_MODE_PROTOCOL_VERSION;
 use ash_code_mode_protocol::ClientToHost;
 use ash_code_mode_protocol::CodeModeLimits;
 use ash_code_mode_protocol::CodeModeSessionId;
+use ash_code_mode_protocol::CodeModeToolKind;
+use ash_code_mode_protocol::EnabledTool;
 use ash_code_mode_protocol::ExecuteRequest;
 use ash_code_mode_protocol::HostFrame;
 use ash_code_mode_protocol::HostToClient;
@@ -88,6 +90,93 @@ impl Host {
 }
 
 #[test]
+fn outstanding_calls_match_their_own_reply_once_in_any_order() {
+    let mut host = Host::new();
+    let session_id = host.open_session("parallel-tools");
+    write_frame(
+        &mut host.writer,
+        &ClientToHost::Execute(ExecuteRequest {
+            session_id,
+            tool_call_id: ToolCallId::new("exec-parallel").unwrap(),
+            source: "const results = await Promise.all([1, 2, 3].map(i => tools.echo({i}))); text(results.join(','));".into(),
+            enabled_tools: vec![EnabledTool {
+                global_name: "echo".into(),
+                tool_name: "echo".into(),
+                description: "Echo an index".into(),
+                kind: CodeModeToolKind::Function,
+                input_schema: serde_json::json!({"type": "object"}),
+            }],
+            yield_time_ms: 1000,
+            max_output_tokens: None,
+        }),
+    )
+    .unwrap();
+    let HostToClient::StartedCell(started) = host.receive() else {
+        panic!("expected started cell");
+    };
+    write_frame(
+        &mut host.writer,
+        &ClientToHost::Wait(WaitRequest {
+            cell_id: started.cell_id.clone(),
+            yield_time_ms: 1000,
+            max_output_tokens: None,
+            terminate: false,
+        }),
+    )
+    .unwrap();
+    let mut calls = Vec::new();
+    for _ in 0..3 {
+        let HostToClient::ToolCall(call) = host.receive() else {
+            panic!("calls must all be dispatched before any reply");
+        };
+        assert_eq!(call.cell_id, started.cell_id);
+        calls.push(call);
+    }
+    for call in calls.into_iter().rev() {
+        for result in [call.input["i"].clone(), serde_json::json!("duplicate")] {
+            write_frame(
+                &mut host.writer,
+                &ClientToHost::CompleteToolCall {
+                    cell_id: call.cell_id.clone(),
+                    runtime_tool_call_id: call.runtime_tool_call_id.clone(),
+                    result,
+                    error_text: None,
+                },
+            )
+            .unwrap();
+        }
+    }
+    let mut result = None;
+    loop {
+        match host.receive() {
+            HostToClient::CancelCellTools { cell_id } => assert_eq!(cell_id, started.cell_id),
+            HostToClient::Response {
+                response:
+                    RuntimeResponse::Result {
+                        cell_id,
+                        content_items,
+                        error_text: None,
+                    },
+            } => {
+                assert_eq!(cell_id, started.cell_id);
+                assert!(result.replace(content_items).is_none());
+            }
+            HostToClient::CellClosed { cell_id, .. } => {
+                assert_eq!(cell_id, started.cell_id);
+                break;
+            }
+            other => panic!("unexpected tool event: {other:?}"),
+        }
+    }
+    assert_eq!(
+        result.unwrap(),
+        [OutputItem::Text {
+            text: "1,2,3".into()
+        }]
+    );
+}
+
+#[test]
 fn host_preserves_store_deletions_and_bounds_each_observation() {
     let mut host = Host::new();
     let session_id = host.open_session("host-test");
@@ -125,12 +214,15 @@ fn host_preserves_store_deletions_and_bounds_each_observation() {
         )
         .unwrap();
         let mut received = false;
+        let mut saw_snapshot = false;
         loop {
             match host.receive() {
                 HostToClient::CancelCellTools { cell_id } => {
                     assert_eq!(cell_id, started.cell_id);
                 }
                 HostToClient::StoreSnapshot { values, .. } => {
+                    assert!(!saw_snapshot);
+                    saw_snapshot = true;
                     if index == 0 {
                         assert_eq!(values.get("answer"), Some(&serde_json::json!(42)));
                     } else {
@@ -145,6 +237,7 @@ fn host_preserves_store_deletions_and_bounds_each_observation() {
                             ..
                         },
                 } => {
+                    assert_eq!(saw_snapshot, index < 2, "only writes need a recovery frame");
                     assert_eq!(error_text, None);
                     assert!(
                         matches!(&content_items[..], [OutputItem::Text { text }] if text.len() <= 32)
@@ -267,7 +360,7 @@ fn concurrent_cells_publish_monotonic_snapshots_and_complete_result_batches() {
     let session_id = host.open_session("concurrent-store");
     let mut previous = BTreeMap::new();
     for batch in 0..4 {
-        let mut cells = std::collections::BTreeSet::new();
+        let mut cells = BTreeMap::new();
         for index in batch * 8..(batch + 1) * 8 {
             write_frame(
                 &mut host.writer,
@@ -284,9 +377,9 @@ fn concurrent_cells_publish_monotonic_snapshots_and_complete_result_batches() {
             let HostToClient::StartedCell(started) = host.receive() else {
                 panic!("expected started cell");
             };
-            cells.insert(started.cell_id);
+            cells.insert(started.cell_id, format!("key-{index}"));
         }
-        for cell_id in &cells {
+        for cell_id in cells.keys() {
             write_frame(
                 &mut host.writer,
                 &ClientToHost::Wait(WaitRequest {
@@ -299,31 +392,36 @@ fn concurrent_cells_publish_monotonic_snapshots_and_complete_result_batches() {
             .unwrap();
         }
         while !cells.is_empty() {
-            match host.receive() {
-                HostToClient::CancelCellTools { .. } => {}
+            // A snapshot can include other cells that committed before this
+            // response acquired the writer. Their results need no duplicate.
+            let message = match host.receive() {
+                HostToClient::CancelCellTools { .. } => continue,
                 HostToClient::StoreSnapshot { values, .. } => {
+                    assert!(values.len() > previous.len());
                     for (key, value) in &previous {
                         assert_eq!(values.get(key), Some(value), "snapshot lost {key}");
                     }
                     previous = values;
-                    let HostToClient::Response {
-                        response:
-                            RuntimeResponse::Result {
-                                cell_id,
-                                error_text: None,
-                                ..
-                            },
-                    } = host.receive()
-                    else {
-                        panic!("snapshot and result must be adjacent");
-                    };
-                    assert!(cells.remove(&cell_id));
-                    assert!(matches!(host.receive(), HostToClient::CellClosed {
-                    cell_id: closed, outcome: ash_code_mode_protocol::CellOutcome::Completed,
-                } if closed == cell_id));
+                    host.receive()
                 }
-                other => panic!("unexpected event: {other:?}"),
-            }
+                other => other,
+            };
+            let HostToClient::Response {
+                response:
+                    RuntimeResponse::Result {
+                        cell_id,
+                        error_text: None,
+                        ..
+                    },
+            } = message
+            else {
+                panic!("expected a result adjacent to its snapshot, got {message:?}");
+            };
+            let key = cells.remove(&cell_id).expect("unexpected cell");
+            assert!(previous.contains_key(&key), "result preceded its write");
+            assert!(matches!(host.receive(), HostToClient::CellClosed {
+                cell_id: closed, outcome: ash_code_mode_protocol::CellOutcome::Completed,
+            } if closed == cell_id));
         }
     }
     assert_eq!(previous.len(), 32);

@@ -6,8 +6,8 @@ Joining external rooms and dictation do not install or launch this server.
 
 The native binaries are produced and verified in the
 [independent dependency repository](https://github.com/chogng/ash-livekit-server).
-Ash consumes its six-target checksum lock; normal product builds do not compile
-the Go server. The command below packages that locked binary as an Ash hosting
+Ash pins the five supported archives by checksum. Normal product builds use
+the prebuilt Go server. The command below packages that locked binary as an Ash hosting
 capability, rather than publishing a new upstream server build.
 
 Ash's consumer lock, version and notices remain in

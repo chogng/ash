@@ -1,4 +1,3 @@
-import { addDisposableListener } from '../../../../../../base/browser/dom.js';
 import type { IChatListItem } from '../../../common/model/chatViewModel.js';
 import { ChatThinkingTitleController } from '../chatThinkingTitleController.js';
 import { ChatCollapsibleMarkdownContentPart } from './chatCollapsibleMarkdownContentPart.js';
@@ -17,16 +16,7 @@ export class ChatThinkingContentPart extends ChatCollapsibleMarkdownContentPart 
 		super(document, markdown, { ...options, className: 'ash-chat-thinking' });
 		this.title = new ChatThinkingTitleController(this.domNode, this.summary);
 		if (options.scrollable) {
-			const body = markdown.domNode;
-			body.classList.add('ash-fade-vertical');
-			this._register(addDisposableListener(body, 'wheel', event => {
-				// The transcript consumes wheel events before native scrolling runs.
-				// Let it take over only when the body can't move in this direction.
-				if (event.deltaY < 0 ? body.scrollTop > 0
-					: event.deltaY > 0 && Math.ceil(body.scrollTop) < body.scrollHeight - body.clientHeight) {
-					event.stopPropagation();
-				}
-			}, { passive: true }));
+			markdown.domNode.classList.add('ash-chat-disclosure-scroll', 'ash-fade-vertical');
 		}
 	}
 

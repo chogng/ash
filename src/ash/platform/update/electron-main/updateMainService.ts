@@ -184,7 +184,7 @@ export class UpdateMainService extends AbstractDisposable {
 				const files = await readdir(directory);
 				owned =
 					files.length === 1 &&
-					/^(AshSetup-\d+\.\d+\.\d+-win32-x64\.exe|Ash-darwin-(arm64|x64)\.zip)$/.test(files[0]!);
+					/^(AshSetup-\d+\.\d+\.\d+-win32-x64\.exe|Ash-darwin-arm64\.zip)$/.test(files[0]!);
 			}
 			if (owned) {
 				try {
@@ -203,15 +203,10 @@ export class UpdateMainService extends AbstractDisposable {
 		policy: 'latest' | 'stable',
 		stagingDirectory?: string,
 	): Promise<{ executable: string; request: object; }> {
-		if (process.platform !== 'win32' && process.platform !== 'darwin') {
+		if (process.platform !== 'win32' && (process.platform !== 'darwin' || process.arch !== 'arm64')) {
 			throw new Error('Desktop updates are unavailable on this platform');
 		}
-		const target =
-			process.platform === 'win32'
-				? 'x86_64-pc-windows-msvc'
-				: process.arch === 'arm64'
-					? 'aarch64-apple-darwin'
-					: 'x86_64-apple-darwin';
+		const target = process.platform === 'win32' ? 'x86_64-pc-windows-msvc' : 'aarch64-apple-darwin';
 		const key = this.application.isPackaged
 			? (await readFile(join(process.resourcesPath, 'update-public-key'), 'utf8')).trim()
 			: process.env.ASH_UPDATE_PUBLIC_KEY;

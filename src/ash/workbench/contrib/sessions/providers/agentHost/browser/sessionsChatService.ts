@@ -310,6 +310,12 @@ export class SessionsChatService extends Disposable implements IChatService {
 		return this.run(sessionId, async scope => { await scope.services.chat.setRecapPresence?.(scope.backendIdentity(sessionId), scope.backendIdentity(threadId), surface, focused); });
 	}
 
+	generateActivityTitle(sessionId: SessionId, threadId: ThreadId, turnId: string, toolItemIds: readonly string[], locale: string) {
+		return this.run(sessionId, async scope => scope.services.chat.generateActivityTitle?.(
+			scope.backendIdentity(sessionId), scope.backendIdentity(threadId), turnId, toolItemIds, locale,
+		));
+	}
+
 	generateRecap(sessionId: SessionId, threadId: ThreadId): Promise<string> {
 		return this.run(sessionId, async scope => {
 			const recap = await scope.services.chat.generateRecap?.(scope.backendIdentity(sessionId), scope.backendIdentity(threadId));

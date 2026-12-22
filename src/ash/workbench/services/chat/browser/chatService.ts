@@ -434,6 +434,11 @@ export class ChatService extends Disposable implements IChatService {
 		await this.threadApi.setRecapPresence?.({ sessionId, threadId, surface, focused, commandId: commandId('recap-presence') });
 	}
 
+	async generateActivityTitle(sessionId: SessionId, threadId: ThreadId, turnId: string, toolItemIds: readonly string[], locale: string) {
+		this.assertAIEnabled();
+		return this.threadApi.generateActivityTitle?.({ sessionId, threadId, turnId, toolItemIds, locale });
+	}
+
 	async generateRecap(sessionId: SessionId, threadId: ThreadId): Promise<string> {
 		const recap = await this.threadApi.generateRecap?.({ sessionId, threadId, commandId: commandId('recap') });
 		if (!recap) throw new Error(localize('chat.recap.unavailable', 'A recap is unavailable. Finish a turn and check the recap model in Agents settings.'));

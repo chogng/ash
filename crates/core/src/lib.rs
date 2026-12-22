@@ -1,5 +1,6 @@
 //! Ash's Agent lifecycle, Turn execution, context assembly, and outbound service ports.
 
+mod activity_title;
 mod advisor_model_invoker;
 mod approval_request;
 mod attachment_model_service;
@@ -12,6 +13,7 @@ mod context_manager;
 mod diagnostic_model;
 mod history;
 mod hooks;
+mod lightweight_model;
 mod message_checkpoint;
 mod model_tool_catalog;
 mod multi_agent;
@@ -23,7 +25,6 @@ mod test_image;
 mod thread_controller;
 mod thread_recap;
 mod thread_reducer;
-mod thread_short_text;
 mod thread_title;
 mod thread_view;
 mod thread_worktree;
@@ -33,6 +34,7 @@ mod tool_profile;
 mod turn;
 mod turn_execution_observer;
 
+pub use activity_title::ActivityTitleRequest;
 pub use advisor_model_invoker::AdvisorModelInvoker;
 pub use advisor_model_invoker::AdvisorModelRequest;
 pub use advisor_model_invoker::AdvisorModelResponse;
@@ -55,6 +57,7 @@ pub use context::HarnessContextScope;
 pub use context::HarnessInstructions;
 pub use context::ResolvedContextBudget;
 pub use hooks::NoHooks;
+pub use lightweight_model::LightweightModelService;
 pub use model_tool_catalog::ModelToolCatalogSnapshot;
 pub use model_tool_catalog::ToolActivationResult;
 pub use multi_agent::AgentCommandDisposition;

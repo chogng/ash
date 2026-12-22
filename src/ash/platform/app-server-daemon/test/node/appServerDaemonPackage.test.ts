@@ -100,7 +100,6 @@ test('development and production resolve the same canonical package entrypoint',
 function developmentTarget(): string {
 	const targets: Readonly<Record<string, string>> = {
 		'darwin-arm64': 'aarch64-apple-darwin',
-		'darwin-x64': 'x86_64-apple-darwin',
 		'linux-arm64': 'aarch64-unknown-linux-gnu',
 		'linux-x64': 'x86_64-unknown-linux-gnu',
 		'win32-arm64': 'aarch64-pc-windows-msvc',

@@ -5,10 +5,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+/// Each cell starts with the committed map and detaches on its first write.
+pub type StoreSnapshot = Arc<BTreeMap<String, Value>>;
+
 /// Bounded process-local values shared by cells in one owning Thread Session.
 #[derive(Clone, Default)]
 pub struct CodeModeStore {
-    values: Arc<Mutex<BTreeMap<String, Value>>>,
+    values: Arc<Mutex<StoreSnapshot>>,
 }
 
 impl CodeModeStore {
@@ -19,15 +22,15 @@ impl CodeModeStore {
     pub fn from_values(values: BTreeMap<String, Value>) -> Result<Self, RuntimeError> {
         validate_values(&values).map_err(RuntimeError::InvalidRequest)?;
         Ok(Self {
-            values: Arc::new(Mutex::new(values)),
+            values: Arc::new(Mutex::new(Arc::new(values))),
         })
     }
 
-    pub(crate) fn snapshot(&self) -> Result<BTreeMap<String, Value>, RuntimeError> {
+    pub(crate) fn snapshot(&self) -> Result<StoreSnapshot, RuntimeError> {
         self.values
             .lock()
             .map_err(|_| RuntimeError::Runtime("Code Mode values were poisoned".into()))
-            .map(|values| values.clone())
+            .map(|values| Arc::clone(&values))
     }
 
     pub(crate) fn apply(
@@ -38,7 +41,7 @@ impl CodeModeStore {
             .values
             .lock()
             .map_err(|_| RuntimeError::Runtime("Code Mode values were poisoned".into()))?;
-        let mut next = values.clone();
+        let mut next = (**values).clone();
         for (key, value) in writes {
             match value {
                 Some(value) => {
@@ -50,7 +53,7 @@ impl CodeModeStore {
             }
         }
         validate_values(&next).map_err(RuntimeError::InvalidRequest)?;
-        *values = next;
+        *values = Arc::new(next);
         Ok(())
     }
 }

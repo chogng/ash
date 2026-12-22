@@ -45,7 +45,8 @@ The client and Server share a protocol; they do not need separate source reposit
 publishing an immutable `remote-<commit>-<run>-<attempt>` GitHub release. It exercises
 connections, files, terminals and an Agent turn, signs/notarizes macOS executables,
 and publishes rootless `ash-remote-<target>.tar.gz` archives with separate symbols.
-The default release matrix covers macOS, Linux glibc and Windows MSVC ARM64/x64. Musl
+The default release matrix covers Apple Silicon Macs and ARM64/x64 builds of
+Linux glibc and Windows MSVC. Musl
 remains a source-build target requiring an explicit compatible Node executable.
 Manual dispatch may select `platforms=linux` or `platforms=windows` without Apple
 signing credentials. Windows Remote archives currently do not use Authenticode or

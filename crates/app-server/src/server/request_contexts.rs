@@ -2,6 +2,7 @@ use super::AppServer;
 use super::RpcError;
 use super::environment_runtime::FileSystemRoute;
 use super::environment_runtime::FileSystemTarget;
+use crate::lightweight_model::LightweightTask;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Permission;
 use ash_file_system::FileMetadata;
@@ -888,6 +889,34 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
                 .set_recap_presence(worker, connection, thread, surface, focused);
         }
     }
+    fn generate_activity_title(
+        &self,
+        request: ash_core::ActivityTitleRequest,
+        cancellation: &CancellationToken,
+    ) -> Option<(String, String)> {
+        // Cosmetic requests must not queue behind other title generations.
+        static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+        let _slot = SLOTS.try_acquire().ok()?;
+        let config = self.config.as_ref()?.read_snapshot().ok()?;
+        let selected = LightweightTask::ActivityTitle.resolve(
+            &config.values,
+            self.model_catalog.as_ref(),
+            self.model.as_ref(),
+            &request.conversation_model,
+        )?;
+        let source = cancellation.child_source();
+        let timeout = super::request_dispatch::runtime().ok()?.spawn({
+            let source = source.clone();
+            async move {
+                tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+                source.cancel_with(ash_async_utils::CancellationReason::DeadlineExceeded);
+            }
+        });
+        let result = request.generate(&selected, &source.token());
+        timeout.abort();
+        result.ok().flatten()
+    }
+
     fn generate_recap(
         &self,
         thread: &ash_protocol::ThreadId,

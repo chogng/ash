@@ -1,3 +1,5 @@
+use ash_code_mode_protocol::RuntimeError;
+use ash_code_mode_protocol::ToolCallId;
 use ash_code_mode_protocol::{
     CellId, CellState, CodeModeLimits, CodeModeSessionId, EnabledTool, ExecuteRequest, OutputItem,
     RuntimeResponse, StartedCell, WaitOutcome, WaitRequest,
@@ -14,10 +16,12 @@ use v8_runtime::ensure_v8_initialized;
 
 mod cell;
 mod store;
-use ash_code_mode_protocol::RuntimeError;
-use ash_code_mode_protocol::ToolCallId;
-use ash_code_mode_protocol::ToolInvoker;
+mod tools;
+
 pub use store::CodeModeStore;
+pub use store::StoreSnapshot;
+pub use tools::ToolDispatcher;
+pub use tools::ToolReply;
 
 /// One process-local Code Mode session containing isolated JavaScript cells and shared values.
 #[derive(Clone)]
@@ -28,10 +32,9 @@ pub struct CodeModeRuntime {
 struct RuntimeInner {
     session_id: CodeModeSessionId,
     limits: CodeModeLimits,
-    invoker: Arc<dyn ToolInvoker>,
+    invoker: Arc<dyn ToolDispatcher>,
     cells: Mutex<BTreeMap<CellId, Arc<CellEntry>>>,
     stored_values: CodeModeStore,
-    next_cell_id: AtomicU64,
 }
 
 struct CellEntry {
@@ -60,11 +63,11 @@ enum CellCommand {
 
 /// Mutable state visible to the JavaScript callbacks for one cell.
 pub(super) struct RuntimeState {
-    pub(super) invoker: Arc<dyn ToolInvoker>,
+    pub(super) invoker: Arc<dyn ToolDispatcher>,
     pub(super) cell_id: CellId,
     pub(super) tool_call_id: ToolCallId,
     pub(super) enabled_tools: Vec<EnabledTool>,
-    pub(super) stored_values: BTreeMap<String, Value>,
+    pub(super) stored_values: StoreSnapshot,
     pub(super) stored_value_writes: BTreeMap<String, Option<Value>>,
     pub(super) output_items: Vec<OutputItem>,
     pub(super) output_bytes: usize,
@@ -131,7 +134,7 @@ impl CodeModeRuntime {
     pub fn new(
         session_id: CodeModeSessionId,
         limits: CodeModeLimits,
-        invoker: Arc<dyn ToolInvoker>,
+        invoker: Arc<dyn ToolDispatcher>,
     ) -> Result<Self, RuntimeError> {
         Self::new_with_store(session_id, limits, invoker, CodeModeStore::new())
     }
@@ -140,7 +143,7 @@ impl CodeModeRuntime {
     pub fn new_with_store(
         session_id: CodeModeSessionId,
         limits: CodeModeLimits,
-        invoker: Arc<dyn ToolInvoker>,
+        invoker: Arc<dyn ToolDispatcher>,
         stored_values: CodeModeStore,
     ) -> Result<Self, RuntimeError> {
         ensure_v8_initialized().map_err(RuntimeError::Initialization)?;
@@ -156,7 +159,6 @@ impl CodeModeRuntime {
                 invoker,
                 cells: Mutex::new(BTreeMap::new()),
                 stored_values,
-                next_cell_id: AtomicU64::new(1),
             }),
         })
     }
@@ -165,11 +167,13 @@ impl CodeModeRuntime {
     /// The first observation starts the cell, which gives Core time to register its durable parent
     /// before JavaScript can emit a nested Tool Call.
     pub fn execute(&self, request: ExecuteRequest) -> Result<StartedCell, RuntimeError> {
+        // Tool replies can outlive a session and arrive after its ID has been reopened.
+        static NEXT_CELL_ID: AtomicU64 = AtomicU64::new(1);
         cell::validate_request(&request, &self.inner.session_id)?;
         let cell_id = CellId::from_internal(format!(
             "cell-{}-{}",
             self.inner.session_id,
-            self.inner.next_cell_id.fetch_add(1, Ordering::Relaxed)
+            NEXT_CELL_ID.fetch_add(1, Ordering::Relaxed)
         ));
         let (command_tx, command_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
@@ -377,8 +381,8 @@ impl CodeModeRuntime {
             .unwrap_or(false)
     }
 
-    /// Returns the current session values for an isolated Host transport.
-    pub fn store_snapshot(&self) -> Result<BTreeMap<String, Value>, RuntimeError> {
+    /// Returns the same immutable snapshot until a write commits.
+    pub fn store_snapshot(&self) -> Result<StoreSnapshot, RuntimeError> {
         self.inner.stored_values.snapshot()
     }
 

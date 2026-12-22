@@ -16,7 +16,7 @@ function modelSelector(model: AgentTaskModelSettingsModel): Extract<ManagementFo
 	return field;
 }
 
-for (const kind of ['codeReviewModel', 'commitMessageModel', 'threadTitleModel', 'threadRecapModel'] as const) {
+for (const kind of ['codeReviewModel', 'commitMessageModel', 'lightweightModel', 'threadTitleModel', 'threadRecapModel'] as const) {
 	test(`${kind} offers text models and retains a saved retiring model`, async () => {
 		using resources = new DisposableStore();
 		const changes = resources.add(new Emitter<void>());
@@ -40,7 +40,7 @@ for (const kind of ['codeReviewModel', 'commitMessageModel', 'threadTitleModel',
 			const listener = resources.add(model.onDidChange(() => { if (selector().enabled) { listener.dispose(); resolve(); } }));
 		});
 		let loaded = ready(); model.setVisible(true); await loaded;
-		assert.deepEqual(selector().options.flatMap(option => 'label' in option ? [option.label] : []), [kind === 'threadTitleModel' || kind === 'threadRecapModel' ? 'Automatic' : kind === 'codeReviewModel' ? 'Follow Current Model' : 'Inherit session model', 'Manual', 'Saved']);
+		assert.deepEqual(selector().options.flatMap(option => 'label' in option ? [option.label] : []), [kind === 'lightweightModel' || kind === 'threadTitleModel' || kind === 'threadRecapModel' ? 'Automatic' : kind === 'codeReviewModel' ? 'Follow Current Model' : 'Inherit session model', 'Manual', 'Saved']);
 		const current = selector().options.find(option => 'label' in option && option.label === 'Saved');
 		assert.ok(current && 'value' in current);
 		assert.equal(selector().value, current.value);
@@ -51,7 +51,7 @@ for (const kind of ['codeReviewModel', 'commitMessageModel', 'threadTitleModel',
 	});
 }
 
-for (const kind of ['codeReviewModel', 'commitMessageModel', 'threadTitleModel', 'threadRecapModel'] as const) {
+for (const kind of ['codeReviewModel', 'commitMessageModel', 'lightweightModel', 'threadTitleModel', 'threadRecapModel'] as const) {
 	test(`${kind} saves immediately, restores on reopen and clears without changing other defaults`, async () => {
 		using resources = new DisposableStore();
 		const services = resources.add(new InstantiationService());
@@ -169,6 +169,12 @@ test('Task model labels and help use Chinese localization', () => {
 		assert.equal(commitSelector.kind, 'menu');
 		assert.equal(commitSelector.valueLabel, '继承会话模型');
 		assert.equal(commit.fields[0].kind, 'boolean');
+		using lightweight = new AgentTaskModelSettingsModel('lightweightModel', {} as IAgentModelsService, { onDidChangeModels: Event.None } as ILanguageModelsService);
+		assert.equal(lightweight.title, '轻量模型');
+		assert.ok(lightweight.description.includes('活动标题'));
+		const lightweightSelector = modelSelector(lightweight);
+		assert.equal(lightweightSelector.kind, 'menu');
+		assert.equal(lightweightSelector.valueLabel, '自动');
 		using titles = new AgentTaskModelSettingsModel('threadTitleModel', {} as IAgentModelsService, { onDidChangeModels: Event.None } as ILanguageModelsService);
 		assert.equal(titles.title, '会话标题');
 		assert.ok(titles.help.startsWith('会话标题设置'));

@@ -4061,6 +4061,9 @@ impl AppServer {
             Some(ClientMethod::SessionSubscribe) => self
                 .session_processor()
                 .session_subscribe(connection, &request.params),
+            Some(ClientMethod::SessionActivityTitle) => self
+                .agent_processor()
+                .activity_title(&request.params, cancellation),
             Some(ClientMethod::SessionRequest) => self
                 .agent_processor()
                 .session_request(connection, &request.params),

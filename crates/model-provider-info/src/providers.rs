@@ -2,6 +2,8 @@ use crate::{
     ApiProfile, EndpointPolicy, ModelCatalogPolicy, ProviderAdapter, ProviderDefinition, ProviderId,
 };
 
+const GLM_LIGHTWEIGHT_MODELS: &[&str] = &["glm-5.3-flash"];
+
 mod anthropic;
 pub(super) mod bigmodel;
 mod deepseek;
@@ -102,4 +104,5 @@ fn start_plan_definition(id: &str, name: &str) -> ProviderDefinition {
         max_output_tokens: Some(4096),
         ..crate::ProviderDefaults::default()
     })
+    .with_lightweight_models(GLM_LIGHTWEIGHT_MODELS)
 }

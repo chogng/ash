@@ -17,6 +17,7 @@ pub(super) fn definition() -> ProviderDefinition {
         ApiProfile::OpenAiChatCompletions,
         "https://open.bigmodel.cn/api/paas/v4",
     )
+    .with_lightweight_models(super::GLM_LIGHTWEIGHT_MODELS)
     .with_native_streaming()
     .with_input_token_count(InputTokenCountDefinition::invocation_base(
         InputTokenCountProfile::ZaiChatCompletions,
@@ -37,6 +38,7 @@ pub(super) fn coding_plan_definition() -> ProviderDefinition {
         ApiProfile::OpenAiChatCompletions,
         BIGMODEL_CODING_PLAN_BASE_URL,
     )
+    .with_lightweight_models(super::GLM_LIGHTWEIGHT_MODELS)
     .with_native_streaming()
     .with_input_token_count(
         InputTokenCountDefinition::invocation_base(InputTokenCountProfile::ZaiChatCompletions)

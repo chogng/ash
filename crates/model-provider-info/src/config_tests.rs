@@ -10,6 +10,48 @@ fn provider_id(value: &str) -> ProviderId {
 }
 
 #[test]
+fn builtin_lightweight_candidates_exist_on_the_declaring_connection() {
+    for connection in builtin_connections() {
+        let candidates = &connection.transport.defaults.lightweight_models;
+        for id in candidates {
+            assert!(
+                connection
+                    .transport
+                    .models
+                    .iter()
+                    .any(|model| &model.id == id),
+                "{}: {id}",
+                connection.id
+            );
+        }
+    }
+}
+
+#[test]
+fn lightweight_defaults_validate_provider_declarations() {
+    let registry = ProviderConfigRegistry::builtin();
+    let mut provider = registry.get(&provider_id("openai")).unwrap().clone();
+    let defaults = serde_json::to_value(&provider.defaults).unwrap();
+    assert_eq!(
+        defaults["lightweightModels"],
+        json!(["gpt-6-luna", "gpt-5.6-luna"])
+    );
+    assert!(
+        serde_json::from_value::<ProviderDefaults>(json!({}))
+            .unwrap()
+            .lightweight_models
+            .is_empty()
+    );
+    let other = ModelId::new("unlisted").unwrap();
+    provider.defaults.lightweight_models = vec![other.clone(), other];
+    assert!(provider.validate().is_err());
+    provider.defaults.lightweight_models.pop();
+    assert!(provider.validate().is_ok());
+    provider.model_catalog_policy = ModelCatalogPolicy::ListedOnly;
+    assert!(provider.validate().is_err());
+}
+
+#[test]
 fn unknown_provider_is_rejected_by_catalog_connections_and_invocation() {
     let registry = ProviderConfigRegistry::builtin();
     let provider = provider_id("unknown-provider");

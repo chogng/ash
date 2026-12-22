@@ -132,6 +132,9 @@ pub struct ProviderDefaults {
     pub max_output_tokens: Option<u32>,
     #[serde(default)]
     pub approval_review_model: ApprovalReviewModelDefault,
+    /// In preference order. An empty list disables automatic background inference.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lightweight_models: Vec<ModelId>,
 }
 
 /// Provider-owned default used when automatic approval review follows the active provider.
@@ -261,6 +264,14 @@ impl ProviderDefinition {
         self
     }
 
+    pub(crate) fn with_lightweight_models(mut self, ids: &[&str]) -> Self {
+        self.defaults.lightweight_models = ids
+            .iter()
+            .map(|id| ModelId::new(*id).expect("built-in lightweight model ID"))
+            .collect();
+        self
+    }
+
     pub fn with_defaults(mut self, defaults: ProviderDefaults) -> Self {
         self.defaults = defaults;
         self
@@ -310,6 +321,19 @@ impl ProviderDefinition {
                 "approval review model '{}' is not present in its listed model catalog",
                 model
             )));
+        }
+        let mut candidates = BTreeSet::new();
+        for model in &self.defaults.lightweight_models {
+            if !candidates.insert(model) {
+                return Err(self.invalid(format!("duplicate lightweight model '{model}'")));
+            }
+            if self.model_catalog_policy == ModelCatalogPolicy::ListedOnly
+                && !self.models.iter().any(|candidate| &candidate.id == model)
+            {
+                return Err(self.invalid(format!(
+                    "lightweight model '{model}' is not in the listed catalog"
+                )));
+            }
         }
         let mut model_ids = BTreeSet::new();
         for model in &self.models {

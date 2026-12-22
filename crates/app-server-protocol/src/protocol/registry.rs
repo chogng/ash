@@ -2519,6 +2519,10 @@ use crate::protocol::secrets::SecretStorageStatusResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::secrets::SecretStorageType;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::session::ActivityTitleParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::session::ActivityTitleResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::session::AdvisorConfigureResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::ComparisonForkParams;
@@ -4548,6 +4552,11 @@ client_methods! {
         serialization: SessionSharedRead,
     },
     IdeRequest => "ide/request" { params: crate::protocol::ide::IdeRequest, response: crate::protocol::ide::IdeResult, serialization: ConnectionExclusive("ide"), },
+    SessionActivityTitle => "session/activityTitle" {
+        params: ActivityTitleParams,
+        response: ActivityTitleResult,
+        serialization: None,
+    },
     SessionRequest => "session/request" {
         params: SessionRequestParams,
         response: SessionRequestResult,
@@ -7917,6 +7926,8 @@ typescript_bindings! {
     SessionRuntimeResult,
     SessionRuntimeRequest,
     SessionReadParams,
+    ActivityTitleParams,
+    ActivityTitleResult,
     WireLogParams,
     WireLogReadParams,
     WireLogPage,

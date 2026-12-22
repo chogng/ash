@@ -63,6 +63,7 @@ fn replayable(method: Option<ClientMethod>) -> bool {
             ClientMethod::SessionCreate
                 | ClientMethod::SessionRead
                 | ClientMethod::SessionRequest
+                | ClientMethod::SessionActivityTitle
                 | ClientMethod::SessionThreadRead
                 | ClientMethod::SessionSubscribe
                 | ClientMethod::SessionUnsubscribe

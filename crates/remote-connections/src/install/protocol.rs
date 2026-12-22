@@ -22,7 +22,7 @@ pub(super) const INSTALL_ERROR_MARKER: &str = "__ASH_REMOTE_RUNTIME_INSTALL_ERRO
 /// POSIX platform probe shared by execution transports.
 pub fn remote_platform_probe_command() -> String {
     format!(
-        "os=$(uname -s 2>/dev/null) || {{ printf '%s%s\\n' {unsupported} 'uname-unavailable'; exit 64; }}; arch=$(uname -m 2>/dev/null) || {{ printf '%s%s\\n' {unsupported} 'architecture-unavailable'; exit 64; }}; case \"$arch\" in arm64|aarch64) arch=aarch64 ;; amd64|x86_64) arch=x86_64 ;; *) printf '%s%s/%s\\n' {unsupported} \"$os\" \"$arch\"; exit 64 ;; esac; case \"$os\" in Darwin) printf '%s%s\\n' {supported} \"macos:$arch:none\" ;; Linux) if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then libc=gnu; else ldd_output=$(ldd --version 2>&1 || true); case \"$ldd_output\" in *musl*) libc=musl ;; *) printf '%s%s/%s/%s\\n' {unsupported} \"$os\" \"$arch\" 'unknown-libc'; exit 64 ;; esac; fi; printf '%s%s\\n' {supported} \"linux:$arch:$libc\" ;; *) printf '%s%s/%s\\n' {unsupported} \"$os\" \"$arch\"; exit 64 ;; esac",
+        "os=$(uname -s 2>/dev/null) || {{ printf '%s%s\\n' {unsupported} 'uname-unavailable'; exit 64; }}; arch=$(uname -m 2>/dev/null) || {{ printf '%s%s\\n' {unsupported} 'architecture-unavailable'; exit 64; }}; case \"$arch\" in arm64|aarch64) arch=aarch64 ;; amd64|x86_64) arch=x86_64 ;; *) printf '%s%s/%s\\n' {unsupported} \"$os\" \"$arch\"; exit 64 ;; esac; case \"$os:$arch\" in Darwin:aarch64) printf '%s%s\\n' {supported} \"macos:$arch:none\" ;; Linux:*) if getconf GNU_LIBC_VERSION >/dev/null 2>&1; then libc=gnu; else ldd_output=$(ldd --version 2>&1 || true); case \"$ldd_output\" in *musl*) libc=musl ;; *) printf '%s%s/%s/%s\\n' {unsupported} \"$os\" \"$arch\" 'unknown-libc'; exit 64 ;; esac; fi; printf '%s%s\\n' {supported} \"linux:$arch:$libc\" ;; *) printf '%s%s/%s\\n' {unsupported} \"$os\" \"$arch\"; exit 64 ;; esac",
         supported = quote_posix_shell_argument(PLATFORM_MARKER),
         unsupported = quote_posix_shell_argument(PLATFORM_UNSUPPORTED_MARKER),
     )
@@ -57,8 +57,7 @@ pub fn parse_remote_platform(stdout: &str) -> Option<RemotePlatform> {
             RemoteArchitecture::X86_64,
             RemoteLinuxLibc::Musl,
         )),
-        "macos:aarch64:none" => Some(RemotePlatform::mac_os(RemoteArchitecture::Aarch64)),
-        "macos:x86_64:none" => Some(RemotePlatform::mac_os(RemoteArchitecture::X86_64)),
+        "macos:aarch64:none" => Some(RemotePlatform::MacOs),
         "windows:x86_64:msvc" => Some(RemotePlatform::windows(RemoteArchitecture::X86_64)),
         "windows:aarch64:msvc" => Some(RemotePlatform::windows(RemoteArchitecture::Aarch64)),
         _ => None,

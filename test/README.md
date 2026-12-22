@@ -66,7 +66,7 @@ Electron 自动化普通测试在本地和 CI 都隐藏窗口，`--debug` 显示
 
 ## 发布成品检查
 
-`.github/workflows/platform-checks.yml` 先构建、签名和公证，上传 Actions 产物，再调用 `release-sanity.yml`；所有成品检查通过后才向 GitHub Release 上传安装包和更新描述。Desktop 检查 macOS arm64/x64 和 Windows x64；Code 与独立 App Server 分别在 macOS、Linux、Windows 的 arm64/x64 机器运行，Windows ARM64 的交叉编译结果也必须在 ARM64 机器通过运行验证。
+`.github/workflows/platform-checks.yml` 先构建、签名和公证，上传 Actions 产物，再调用 `release-sanity.yml`；所有成品检查通过后才向 GitHub Release 上传安装包和更新描述。Desktop 检查 Apple Silicon Mac 和 Windows x64。Code 与独立 App Server 分别在 Apple Silicon Mac、Linux 和 Windows 的 arm64/x64 机器上运行。Windows ARM64 的交叉编译结果也必须在 ARM64 机器通过运行验证。
 
 检查入口为 `node build/release/sanity.ts verify --product <ash-desktop|ash-code|ash-app-server> --version <版本> --target <目标> --output <报告目录>`。默认下载对应版本的 GitHub Release；`--artifacts-dir <目录>` 消费同目录的最终发布包和 `.update.json`。入口验证更新描述的 Ed25519 签名、产品、目标、版本、下载地址及包的大小和 SHA-256。Code 和 App Server 复用包布局、系统签名与真实 stdio RPC 搜索检查；Desktop 的 `electron-release` 项目安装最终 EXE 或解压已公证 ZIP，然后使用包内后端验证文件编辑保存、终端命令、重启和卸载后的数据保留。Windows 安装器会修改当前用户的应用注册，只允许在一次性 CI 主机运行；本地成品验证使用 `package:win32:verify`，直接启动现有 bundle。
 

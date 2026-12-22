@@ -62,7 +62,7 @@ Remote 的平台探测、安装、App Server 连接和端口转发均使用该 H
 ## 运行时安装契约
 
 `SshRemoteRuntimeInstaller::probe_platform` 先执行 POSIX `uname`/libc 探测；无法识别 shell 时再执行
-PowerShell 架构探测，支持 macOS、Linux GNU/musl 和 Windows MSVC 的 x64/ARM64 target。
+PowerShell 架构探测，支持 Apple Silicon Mac，以及 x64 和 ARM64 版 Linux GNU/musl、Windows MSVC。
 Windows 安装器要求系统 `tar.exe`，默认根为 `%LOCALAPPDATA%\Ash\remote`；使用独占文件句柄锁、
 受限 ACL staging 与目录重命名提交不可变安装。客户端在上传前额外拒绝 Windows 保留名、ADS、
 尾部点/空格及大小写冲突，必需程序使用 `.exe` 后缀。

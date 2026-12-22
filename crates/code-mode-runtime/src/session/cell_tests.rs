@@ -31,7 +31,7 @@ fn discarded_tool_response_is_collectible_before_cell_ends() {
         cell_id: CellId::from_internal("collect-response"),
         tool_call_id: ToolCallId::new("outer").unwrap(),
         enabled_tools: Vec::new(),
-        stored_values: BTreeMap::new(),
+        stored_values: Arc::default(),
         stored_value_writes: BTreeMap::new(),
         output_items: Vec::new(),
         output_bytes: 0,

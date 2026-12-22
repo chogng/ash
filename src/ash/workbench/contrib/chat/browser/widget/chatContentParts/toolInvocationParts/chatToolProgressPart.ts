@@ -9,7 +9,7 @@ import { appendIcon } from '../../../../../../../base/browser/ui/lxicons/lxicon.
 import { Lxicon } from '../../../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../../../nls.js';
 import { getToolSpecificDataDescription } from '../../../accessibility/chatResponseAccessibleView.js';
-import { getToolActivityPresentation } from '../chatToolGroupSummary.js';
+import { activityIcon, getToolActivityPresentation } from '../chatToolGroupSummary.js';
 import '../media/chatCollapsibleContentPart.css';
 
 export interface ChatToolDisclosureState {
@@ -112,7 +112,7 @@ export class ChatToolProgressSubPart extends BaseChatToolInvocationSubPart<HTMLD
 				waitingForUserInput: Lxicon.question,
 				waitingForCapability: Lxicon.plug,
 				running: Lxicon.play,
-				completed: Lxicon.check,
+				completed: invocation.groupLabel ? activityIcon(invocation) : Lxicon.check,
 				failed: Lxicon.error,
 				stopped: Lxicon.stop,
 			};

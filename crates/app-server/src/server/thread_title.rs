@@ -1,4 +1,5 @@
 use super::AppServer;
+use crate::lightweight_model::LightweightTask;
 use ash_core::ThreadTitleRequest;
 use core_api::ThreadUpdateSink;
 use std::sync::Arc;
@@ -31,18 +32,14 @@ impl AppServer {
             let mut worker = tokio::task::spawn_blocking(move || {
                 let _slot = slot;
                 let snapshot = config.read_snapshot().ok()?;
-                let selected = catalog.short_text_selection(
-                    &request.conversation_model,
-                    snapshot.values.thread_title_model.as_ref(),
-                )?;
-                if let Err(error) = request.generate(
-                    &threads,
+                let selected = LightweightTask::ThreadTitle.resolve(
+                    &snapshot.values,
+                    catalog.as_ref(),
                     model.as_ref(),
-                    &selected.model,
-                    selected.reasoning_effort,
-                    updates.as_ref(),
-                    &token,
-                ) {
+                    &request.conversation_model,
+                )?;
+                if let Err(error) = request.generate(&threads, &selected, updates.as_ref(), &token)
+                {
                     log::debug!("thread title generation failed: {error}");
                 }
                 Some(())

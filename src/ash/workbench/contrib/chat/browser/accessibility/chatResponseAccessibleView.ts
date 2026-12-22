@@ -48,7 +48,7 @@ export class ChatResponseAccessibleView implements IAccessibleViewImplementation
 			sections.push(formatChatMessageTime(item.timestamp));
 		}
 		const calls = item.toolGroup?.calls ?? (item.toolInvocation ? [item.toolInvocation] : []);
-		if (item.toolGroup) sections.push(item.text, item.toolGroup.card?.title ?? '');
+		if (item.toolGroup) sections.push(item.text, item.toolGroup.reasoning ? renderChatMarkdownPlaintext(item.toolGroup.reasoning.text) : '', item.toolGroup.card?.title ?? '');
 		for (const invocation of calls) {
 			const { call, output, result, stopped, waitingFor, executionStarted, subagentActivity } = invocation;
 			if (subagentActivity) {

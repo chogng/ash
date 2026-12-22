@@ -69,7 +69,6 @@ fn platform_probe_parses_each_supported_package_target() {
         ("linux:x86_64:gnu", "x86_64-unknown-linux-gnu"),
         ("linux:x86_64:musl", "x86_64-unknown-linux-musl"),
         ("macos:aarch64:none", "aarch64-apple-darwin"),
-        ("macos:x86_64:none", "x86_64-apple-darwin"),
         ("windows:x86_64:msvc", "x86_64-pc-windows-msvc"),
         ("windows:aarch64:msvc", "aarch64-pc-windows-msvc"),
     ];

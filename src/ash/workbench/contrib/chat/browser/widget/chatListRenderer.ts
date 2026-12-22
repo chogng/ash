@@ -183,6 +183,7 @@ export class ChatListItemRenderer extends Disposable {
 	public update(item: IChatListItem, beforeLayout: () => void): 'unchanged' | 'queued' | 'updated' | 'replace' {
 		this.layoutTrace.trace('renderElement', () => `update type=${item.type} chars=${item.text.length} transient=${item.transient}`);
 		if (this.responseActionContext && item.isResponseProgress) return 'replace';
+		if (!!this.toolGroupPart !== !!item.toolGroup || (this.item.toolGroup?.reasoning && !item.toolGroup?.reasoning)) return 'replace';
 		const contentPart: IChatContentPart | undefined = this.toolGroupPart ?? this.toolPart ?? this.markdownPart;
 		const same = sameItem(this.item, item) && equals(this.item.plan, item.plan);
 		if (same && this.item.content === item.content && (!contentPart || contentPart.hasSameContent(item))) {
@@ -225,6 +226,7 @@ export class ChatListItemRenderer extends Disposable {
 			this.updateState();
 		} else if (this.toolGroupPart && item.toolGroup) {
 			this.toolGroupPart.render(item);
+			this.updateGroupReasoning(item);
 			this.item = item;
 			this.updateState();
 		} else if (this.toolPart && item.toolInvocation && this.toolPart.toolCallId === item.toolInvocation.call.toolCallId
@@ -303,7 +305,7 @@ export class ChatListItemRenderer extends Disposable {
 		this.toolGroupPart?.setVisible(visible);
 		this.toolPart?.setVisible(visible);
 		if (this.thinkingPart) {
-			this.thinkingPart.setVisible(visible);
+			this.thinkingPart.setVisible(visible && (this.toolGroupPart?.expanded ?? true));
 		} else if (this.advisorPart) {
 			this.advisorPart.setVisible(visible);
 		} else {
@@ -314,6 +316,7 @@ export class ChatListItemRenderer extends Disposable {
 	get hasActivePlayback(): boolean { return this.responseActionContext?.isReading === true || this.media.value?.isPlaying === true; }
 
 	public revealCodeBlockContainer(): void {
+		this.toolGroupPart?.reveal();
 		(this.thinkingPart ?? this.advisorPart)?.expandContent();
 	}
 
@@ -934,6 +937,35 @@ export class ChatListItemRenderer extends Disposable {
 		}
 	}
 
+	private updateGroupReasoning(item: IChatListItem): void {
+		const reasoning = item.toolGroup?.reasoning;
+		const group = this.toolGroupPart;
+		if (!group || !reasoning) return;
+		if (!this.thinkingPart) {
+			const expanded = this.options.thinkingExpansion.get(item.id) ?? false;
+			const visible = this.options.isVisible() && group.expanded;
+			const markdown = this.markdownPart = this._register(this.instantiationService.createInstance(ChatMarkdownContentPart, {
+				ownerDocument: this.element.ownerDocument, getChatItem: () => this.item.toolGroup?.reasoning,
+				visible: visible && expanded, markdown: responseMarkdown(reasoning), markedOptions: { breaks: true },
+				fillInIncompleteTokens: reasoning.transient, deferCodeBlockModels: this.options.deferCodeBlockModels,
+				synchronousInitialRender: this.options.synchronousInitialRender, actionHandler: this.options.onDidRequestLink,
+			}));
+			const thinking = this.thinkingPart = this._register(new ChatThinkingContentPart(this.element.ownerDocument, markdown, { expanded, visible, scrollable: true }));
+			this._register(markdown.onDidChangeHeight(() => {
+				this.options.onDidChangeHeight();
+				this.options.onDidChangeMarkdownHeight(item.id);
+			}));
+			this._register(thinking.onDidChangeHeight(() => {
+				this.options.thinkingExpansion.set(item.id, thinking.domNode.open);
+				this.options.onDidChangeHeight();
+				this.options.onDidChangeContent();
+			}));
+			group.attachReasoning(thinking.domNode);
+			if (expanded) group.reveal();
+		}
+		this.thinkingPart.updateThinking(reasoning);
+	}
+
 	private renderItem(item: IChatListItem): void {
 		const disposables = this._register(new DisposableStore());
 		const article = this.element;
@@ -988,7 +1020,12 @@ export class ChatListItemRenderer extends Disposable {
 		if (item.toolGroup) {
 			article.classList.add('ash-chat-grouped-tools');
 			const part = this.toolGroupPart = disposables.add(this.instantiationService.createInstance(ChatToolGroupPart, article.ownerDocument, item, this.options.onDidRequestLink));
-			disposables.add(part.onDidChangeHeight(() => { this.options.onDidChangeHeight(); this.options.onDidChangeContent(); }));
+			this.updateGroupReasoning(item);
+			disposables.add(part.onDidChangeHeight(() => {
+				this.thinkingPart?.setVisible(this.options.isVisible() && part.expanded);
+				this.options.onDidChangeHeight();
+				this.options.onDidChangeContent();
+			}));
 			article.append(part.domNode);
 			return;
 		}

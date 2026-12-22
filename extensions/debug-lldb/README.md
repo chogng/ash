@@ -12,7 +12,7 @@ admission and supervisor. No JavaScript extension host is required.
 
 For `type: "lldb"`, the first launch prepares CodeLLDB 1.12.3 and its matching
 LLDB libraries from the platform's complete release package. `runtime.json` pins
-the version and SHA-256 for Windows x64, Linux x64/arm64 and macOS x64/arm64.
+the version and SHA-256 for Windows x64, Linux x64/arm64 and Apple Silicon Macs.
 Downloads stream through Ash's shared HTTP transport. Each HTTPS redirect is
 restricted to GitHub's asset hosts; the digest is checked before extraction.
 A version/platform filesystem lock coordinates windows and processes. The

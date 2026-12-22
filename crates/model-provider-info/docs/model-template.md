@@ -283,6 +283,23 @@ Chat Debug／Agent Debug Logs 逐次显示客户端计时；`rollout-trace` 统�
 
 ## 6. Ash 策略与提示词模板
 
+### 轻量模型
+
+`ProviderDefaults.lightweight_models` 是接入声明中的有序型号列表，序列化为 `defaults.lightweightModels`。它属于 Ash 的后台任务策略，不进入模型规格 JSON 或远端请求。重复型号和仅限列出型号的目录中未登记的候选会被拒绝。省略或空列表表示该接入没有自动推荐，仍可在[任务设置](../../../docs/config.md#供应商默认模型)中手动选择。
+
+| 接入                                               | 内置候选顺序                           |
+| -------------------------------------------------- | -------------------------------------- |
+| OpenAI API、ChatGPT 订阅和计划                     | `gpt-6-luna`、`gpt-5.6-luna`           |
+| Anthropic                                          | `claude-haiku-4-5-20251001`            |
+| Google                                             | `gemini-3.8-flash`、`gemini-3.7-flash` |
+| DeepSeek                                           | `deepseek-flash`                       |
+| BigModel 和 Z.AI 的 API、Coding Plan 和 Start Plan | `glm-5.3-flash`                        |
+| Kimi 各连接、xAI、Meta、Ollama 和通用兼容接入      | 无自动推荐                             |
+
+候选顺序只表达产品偏好。App Server 读取当前连接的目录，跳过已退役、未发现和无法确认访问权限的候选。新接入在供应商定义中声明候选即可。Core 的 `LightweightModelService` 负责无工具调用和取消检查，任务各自处理输入、输出与持久化。
+
+### 提示词模板
+
 | 内容         | 建议结构                                                | 如何生效                                                                                 |
 | ------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | 执行预算     | `host_policy.context_options`、`default_context_tokens` | Ash 选择本次预算，受模型/接入容量约束                                                    |

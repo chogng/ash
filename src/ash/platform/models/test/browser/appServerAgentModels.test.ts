@@ -153,7 +153,7 @@ test('Review model saves only independent review settings with the current confi
 });
 
 
-for (const kind of ['codeReviewModel', 'commitMessageModel', 'threadTitleModel', 'threadRecapModel'] as const) {
+for (const kind of ['codeReviewModel', 'commitMessageModel', 'lightweightModel', 'threadTitleModel', 'threadRecapModel'] as const) {
 	test(`${kind} is saved and cleared independently of the chat model`, async () => {
 		const model = { provider: 'anthropic', model: 'task-model', ...(kind === 'commitMessageModel' ? {} : { reasoningEffort: 'high' as const }) };
 		const writes: ConfigUpdateParams[] = [];

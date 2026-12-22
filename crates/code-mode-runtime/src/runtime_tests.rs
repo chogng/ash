@@ -104,6 +104,50 @@ fn executes_javascript_and_keeps_store_in_the_session() {
 }
 
 #[test]
+fn reopening_a_session_does_not_reuse_cell_ids_for_late_tool_replies() {
+    let invoker = std::sync::Arc::new(RecordingInvoker::default());
+    let start = || {
+        let (runtime, session_id) = runtime(&invoker);
+        let started = runtime
+            .execute(request(&session_id, "await tools.echo({})"))
+            .unwrap();
+        runtime.close();
+        started.cell_id
+    };
+    assert_ne!(start(), start());
+}
+
+#[test]
+fn read_only_cells_share_the_committed_snapshot_and_writers_detach() {
+    let (runtime, session_id) = runtime(&std::sync::Arc::new(RecordingInvoker::default()));
+    let run = |source| {
+        let started = runtime.execute(request(&session_id, source)).unwrap();
+        let RuntimeResponse::Result {
+            content_items,
+            error_text: None,
+            ..
+        } = wait_for_result(&runtime, started.cell_id)
+        else {
+            panic!("expected successful execution");
+        };
+        content_items
+    };
+    run("store('data', {n: 1})");
+    let before = runtime.store_snapshot().unwrap();
+    assert_eq!(
+        run("const a = load('data'); a.n = 99; text(load('data').n)"),
+        vec![OutputItem::Text { text: "1".into() }]
+    );
+    assert!(std::sync::Arc::ptr_eq(
+        &before,
+        &runtime.store_snapshot().unwrap()
+    ));
+    run("store('data', {n: 2})");
+    assert_eq!(before["data"]["n"], 1);
+    assert_eq!(runtime.store_snapshot().unwrap()["data"]["n"], 2);
+}
+
+#[test]
 fn store_is_shared_by_runtimes_in_one_thread_session() {
     let invoker = std::sync::Arc::new(RecordingInvoker::default());
     let session_id = CodeModeSessionId::new("shared-session").unwrap();

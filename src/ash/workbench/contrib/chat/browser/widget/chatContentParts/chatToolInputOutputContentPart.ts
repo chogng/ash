@@ -24,7 +24,7 @@ function requestFields(document: Document, text: string, invocation: IChatToolIn
 			entries.unshift([localize('chat.tool.action', 'Action'), action]);
 		}
 		if (!entries.length || entries.length > 32) return undefined;
-		const fields = h(document, 'dl', { className: 'ash-chat-tool-fields' });
+		const fields = h(document, 'dl', { className: 'ash-chat-tool-fields ash-chat-disclosure-scroll' });
 		for (const [key, field] of entries) {
 			const data = typeof field === 'string' ? field : JSON.stringify(field, null, 2);
 			fields.append(h(document, 'dt', {}, key), h(document, 'dd', {}, h(document, 'pre', {}, data)));
@@ -152,6 +152,7 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 		let changed = false;
 		for (const [key, section] of this.sections) {
 			const value = values[key];
+			section.content.classList.toggle('ash-chat-disclosure-scroll', !!invocation.groupLabel);
 			// The command line already presents the input. Keep its original request in technical details.
 			const commandInput = key === 'input' && invocation.call.binding?.activity?.type === 'command';
 			if (invocation.groupLabel && !commandInput && section.details.hidden && value.text) setChatDisclosureExpanded(section.details, true);
@@ -172,7 +173,7 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 						const raw = h(document, 'details', { className: 'ash-chat-tool-raw' }, summary);
 						section.original ??= this._register(new DisposableStore());
 						bindChatDisclosure(section.original, raw, () => this.changedHeight.fire(), previous?.open);
-						section.details.append(typeof readable === 'string' ? h(document, 'pre', { className: 'ash-chat-tool-result' }, readable) : readable, raw);
+						section.details.append(typeof readable === 'string' ? h(document, 'pre', { className: 'ash-chat-tool-result ash-chat-disclosure-scroll' }, readable) : readable, raw);
 						raw.append(section.content);
 					}
 					changed = true;
