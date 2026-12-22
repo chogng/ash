@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -112,6 +114,66 @@ def prepare_test_executable(
     return executable
 
 
+def cli_artifacts(arguments, environment, artifacts):
+    """Reuse only the two locked CLI targets prepared in this job's private temp."""
+    if environment.get("ASH_REUSE_CLI_TESTS") != "1" or not environment.get(
+        "RUNNER_TEMP"
+    ):
+        return None
+    prefix = ["test", "-p", "ash-cli", "--test"]
+    suffix = ["--profile", "ci-test", "--locked"]
+    if arguments[:4] != prefix or arguments[-3:] != suffix:
+        return None
+    selection = arguments[4:-3]
+    plan = Path(environment["RUNNER_TEMP"]) / "ash-cli-tests.json"
+    identity = [
+        environment.get(key)
+        for key in (
+            "GITHUB_RUN_ID",
+            "GITHUB_RUN_ATTEMPT",
+            "GITHUB_JOB",
+            "GITHUB_SHA",
+            "CARGO_TARGET_DIR",
+            "RUSTFLAGS",
+            "CARGO_BUILD_WARNINGS",
+        )
+    ]
+
+    def digest(record):
+        with Path(record["executable"]).open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    try:
+        if selection == ["stdio", "--test", "commands"]:
+            if artifacts is None:
+                plan.unlink(missing_ok=True)
+            else:
+                plan.write_text(
+                    json.dumps([identity, artifacts, [digest(a) for a in artifacts]]),
+                    encoding="utf-8",
+                )
+        elif artifacts is None and selection in (["stdio"], ["commands", "daemon"]):
+            previous, records, hashes = json.loads(plan.read_text(encoding="utf-8"))
+            if previous != identity or len(records) != len(hashes):
+                return None
+            selected = []
+            for record, expected in zip(records, hashes, strict=True):
+                if (
+                    record["profile"]["test"]
+                    and record["target"]["name"] != selection[0]
+                ):
+                    continue
+                if digest(record) != expected:
+                    return None
+                selected.append(record)
+            if sum(a["profile"]["test"] for a in selected) == 1:
+                print("Reusing prepared CLI test:", selection[0], flush=True)
+                return "\n".join(map(json.dumps, selected))
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
 def run_process_tests(
     cargo: str, arguments: list[str], environment: dict[str, str]
 ) -> int:
@@ -136,31 +198,40 @@ def run_process_tests(
         "--manifest-path",
         "--color",
     }
-    result = subprocess.run(
-        [cargo, *compile_arguments, "--no-run", "--message-format=json"],
-        cwd=REPOSITORY_ROOT,
-        env=environment,
-        stdout=subprocess.PIPE,
-        text=True,
-        check=False,
-    )
+    output = cli_artifacts(compile_arguments, environment, None)
+    if output is None:
+        result = subprocess.run(
+            [cargo, *compile_arguments, "--no-run", "--message-format=json"],
+            cwd=REPOSITORY_ROOT,
+            env=environment,
+            stdout=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        output = result.stdout
+        returncode = result.returncode
+    else:
+        returncode = 0
+    artifacts = []
     tests = []
     binaries: dict[str, dict[str, str]] = {}
-    for line in result.stdout.splitlines():
+    for line in output.splitlines():
         message = parse_cargo_message(line)
         if diagnostic := cargo_rendered_diagnostic(message):
             sys.stderr.write(diagnostic)
         if message is None:
             print(line)
         elif message.get("reason") == "compiler-artifact" and message.get("executable"):
+            artifacts.append(message)
             if message["profile"]["test"] and "test" in message["target"]["kind"]:
                 tests.append(message)
             elif "bin" in message["target"]["kind"]:
                 binaries.setdefault(message["package_id"], {})[
                     "CARGO_BIN_EXE_" + message["target"]["name"]
                 ] = message["executable"]
-    if result.returncode:
-        return result.returncode
+    if returncode:
+        return returncode
+    cli_artifacts(compile_arguments, environment, artifacts)
     iterator = iter(compile_arguments[1:])
     for argument in iterator:
         if argument in value_options:

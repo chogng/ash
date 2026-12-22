@@ -16,16 +16,25 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  tests:
-    name: Backend tests (${{ matrix.runner }})
-    runs-on: >-
+  placement:
+    if: >-
       ${{ github.repository == 'chogng/ash' &&
       ((github.event_name == 'pull_request' && inputs.owner-pr) ||
        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
-      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
-       matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) }}
+    uses: ./.github/workflows/ash-placement.yml
+    with:
+      domain: app-server
+
+  tests:
+    name: Backend tests (${{ matrix.runner }})
+    needs: placement
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: >-
+      ${{ needs.placement.result == 'success' &&
+      (matrix.runner == 'ubuntu-24.04' && (github.run_attempt == 1 && contains(needs.placement.outputs.linux, '1') && 'ash-linux-1' || 'ash-linux') ||
+       matrix.runner == 'windows-latest' && (github.run_attempt == 1 && contains(needs.placement.outputs.windows, '1') && 'ash-windows-1' || 'ash-windows')) || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -83,14 +92,14 @@ jobs:
         run: just test-processes ash-app-server --test stdio --test websocket --test managed_initialize --test managed_lifecycle --test mcp_restart --test protocol_schema --test session_worktree --profile ci-test --locked
 
   stdio-lifecycle:
+    env:
+      ASH_REUSE_CLI_TESTS: "1"
     name: stdio and SSH lifecycle (${{ matrix.runner }})
+    needs: placement
+    if: ${{ !cancelled() && !failure() }}
     runs-on: >-
-      ${{ github.repository == 'chogng/ash' &&
-      ((github.event_name == 'pull_request' && inputs.owner-pr) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
-      (matrix.runner == 'ubuntu-24.04' && 'ash-linux') || matrix.runner }}
+      ${{ needs.placement.result == 'success' &&
+      (matrix.runner == 'ubuntu-24.04' && (github.run_attempt == 1 && contains(needs.placement.outputs.linux, '2') && 'ash-linux-2' || 'ash-linux')) || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import unittest
+from tempfile import TemporaryDirectory
 from contextlib import nullcontext
 from unittest.mock import patch
 
@@ -669,6 +670,51 @@ class ProcessTestRunnerTests(unittest.TestCase):
         )
         cache.start()
         self.addCleanup(cache.stop)
+
+    @patch("scripts.cargo.subprocess.run")
+    def test_cli_job_reuses_only_matching_intact_artifacts(self, run):
+        with TemporaryDirectory() as tmp:
+            env = {"RUNNER_TEMP": tmp, "ASH_REUSE_CLI_TESTS": "1", "GITHUB_SHA": "a"}
+            artifacts = [
+                self.artifact("ash", "bin"),
+                self.artifact("stdio"),
+                self.artifact("commands"),
+            ]
+            for record in artifacts:
+                path = Path(tmp, record["target"]["name"])
+                path.write_bytes(b"compiled")
+                record["executable"] = str(path)
+            build = subprocess.CompletedProcess(
+                [], 0, "\n".join(map(json.dumps, artifacts))
+            )
+            ok = subprocess.CompletedProcess([], 0)
+            run.side_effect = [build, ok, ok, ok, ok]
+
+            def invoke(targets, extra=""):
+                args = f"test -p ash-cli --test {targets} --profile ci-test --locked {extra}".split()
+                return run_process_tests("cargo", args, env)
+
+            self.assertEqual(invoke("stdio --test commands", "-- --list"), 0)
+            self.assertEqual(invoke("stdio"), 0)
+            self.assertEqual(invoke("commands daemon"), 0)
+            self.assertEqual(
+                run.call_args_list[3].args[0], [artifacts[1]["executable"]]
+            )
+            self.assertEqual(
+                run.call_args_list[4].args[0], [artifacts[2]["executable"], "daemon"]
+            )
+            self.assertEqual(
+                run.call_args.kwargs["env"]["CARGO_BIN_EXE_ash"],
+                artifacts[0]["executable"],
+            )
+            run.side_effect = [subprocess.CompletedProcess([], 42, "")] * 3
+            env["GITHUB_SHA"] = "b"
+            self.assertEqual(invoke("stdio"), 42)
+            env["GITHUB_SHA"] = "a"
+            Path(tmp, "ash").write_bytes(b"changed")
+            self.assertEqual(invoke("commands daemon"), 42)
+            Path(tmp, "ash-cli-tests.json").write_text("{")
+            self.assertEqual(invoke("stdio"), 42)
 
     def artifact(self, name: str, kind: str = "test") -> dict:
         return {

@@ -3,6 +3,8 @@ name: MCP isolation
 on:
   pull_request:
     paths:
+      - ".github/workflows/ash-placement.yml"
+      - ".github/scripts/ash-placement.py"
       - ".github/workflows/mcp-isolation.yml"
       - ".github/actions/setup-ubuntu-apt/action.yml"
       - "crates/arg0/**"
@@ -22,8 +24,8 @@ permissions:
   contents: read
 
 jobs:
-  isolation:
-    runs-on: >-
+  placement:
+    if: >-
       ${{ github.repository == 'chogng/ash' &&
       ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
       github.actor == 'chogng' && github.triggering_actor == 'chogng' &&
@@ -32,9 +34,18 @@ jobs:
       github.event.pull_request.base.repo.id == 1311735110) ||
        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
-        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
-      (matrix.runner == 'ubuntu-24.04' && 'ash-linux' ||
-       matrix.runner == 'windows-2025' && 'ash-windows') || matrix.runner }}
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) }}
+    uses: ./.github/workflows/ash-placement.yml
+    with:
+      domain: mcp-isolation
+
+  isolation:
+    needs: placement
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: >-
+      ${{ needs.placement.result == 'success' &&
+      (matrix.runner == 'ubuntu-24.04' && (github.run_attempt == 1 && contains(needs.placement.outputs.linux, '3') && 'ash-linux-3' || 'ash-linux') ||
+       matrix.runner == 'windows-2025' && (github.run_attempt == 1 && contains(needs.placement.outputs.windows, '2') && 'ash-windows-2' || 'ash-windows')) || matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false

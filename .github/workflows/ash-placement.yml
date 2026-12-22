@@ -1,0 +1,46 @@
+name: Prefer warm Ash runners
+
+on:
+  workflow_call:
+    inputs:
+      domain:
+        type: string
+        required: true
+    outputs:
+      linux:
+        value: ${{ jobs.linux.outputs.available }}
+      windows:
+        value: ${{ jobs.windows.outputs.available }}
+
+permissions: {}
+
+# Only the caller's trusted-event branch enters this workflow. No checkout,
+# registration credentials or GitHub administration token is needed.
+jobs:
+  linux:
+    if: inputs.domain != 'media'
+    runs-on: ash-linux
+    timeout-minutes: 2
+    outputs:
+      available: ${{ steps.probe.outputs.available }}
+    steps:
+      - id: probe
+        name: Check Linux listener availability
+        continue-on-error: true
+        env:
+          DOMAIN: ${{ inputs.domain }}
+        run: python3 -I /usr/local/bin/ash-placement.py "$DOMAIN"
+
+  windows:
+    runs-on: ash-windows
+    timeout-minutes: 2
+    outputs:
+      available: ${{ steps.probe.outputs.available }}
+    steps:
+      - id: probe
+        name: Check Windows listener availability
+        continue-on-error: true
+        shell: powershell
+        env:
+          DOMAIN: ${{ inputs.domain }}
+        run: python -I "C:\Program Files\AshPrebuilt\ash-placement.py" $env:DOMAIN
