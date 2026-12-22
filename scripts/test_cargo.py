@@ -8,7 +8,12 @@ from tempfile import TemporaryDirectory
 from contextlib import nullcontext
 from unittest.mock import patch
 
-from scripts.cargo import main, prepare_test_executable, run_process_tests
+from scripts.cargo import (
+    cli_artifacts,
+    main,
+    prepare_test_executable,
+    run_process_tests,
+)
 
 
 class CodeModeHostTests(unittest.TestCase):
@@ -690,12 +695,21 @@ class ProcessTestRunnerTests(unittest.TestCase):
             ok = subprocess.CompletedProcess([], 0)
             run.side_effect = [build, ok, ok, ok, ok]
 
+            host = Path(tmp, "host")
+            host.write_bytes(b"helper")
+            env["ASH_MARKDOWN_MATH_BIN"] = str(host)
+
             def invoke(targets, extra=""):
                 args = f"test -p ash-cli --test {targets} --profile ci-test --locked {extra}".split()
-                return run_process_tests("cargo", args, env)
+                prepared = cli_artifacts(
+                    args[: args.index("--")] if "--" in args else args, env, None
+                )
+                return run_process_tests("cargo", args, env, prepared=prepared)
 
             self.assertEqual(invoke("stdio --test commands", "-- --list"), 0)
+            del env["ASH_MARKDOWN_MATH_BIN"]
             self.assertEqual(invoke("stdio"), 0)
+            self.assertEqual(env["ASH_MARKDOWN_MATH_BIN"], str(host))
             self.assertEqual(invoke("commands daemon"), 0)
             self.assertEqual(
                 run.call_args_list[3].args[0], [artifacts[1]["executable"]]
@@ -707,10 +721,13 @@ class ProcessTestRunnerTests(unittest.TestCase):
                 run.call_args.kwargs["env"]["CARGO_BIN_EXE_ash"],
                 artifacts[0]["executable"],
             )
-            run.side_effect = [subprocess.CompletedProcess([], 42, "")] * 3
+            run.side_effect = [subprocess.CompletedProcess([], 42, "")] * 4
             env["GITHUB_SHA"] = "b"
             self.assertEqual(invoke("stdio"), 42)
             env["GITHUB_SHA"] = "a"
+            host.write_bytes(b"changed")
+            self.assertEqual(invoke("stdio"), 42)
+            host.write_bytes(b"helper")
             Path(tmp, "ash").write_bytes(b"changed")
             self.assertEqual(invoke("commands daemon"), 42)
             Path(tmp, "ash-cli-tests.json").write_text("{")

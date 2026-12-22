@@ -139,8 +139,17 @@ def cli_artifacts(arguments, environment, artifacts):
         )
     ]
 
-    def digest(record):
-        with Path(record["executable"]).open("rb") as stream:
+    helpers = {
+        "ASH_FILE_WATCHER_TEST_HOST",
+        "ASH_MARKDOWN_MATH_BIN",
+        "ASH_DEBUG_LLDB_BIN",
+        "ASH_CODE_MODE_HOST_BIN",
+        "ASH_MANAGED_LIFECYCLE_TEST_HOST",
+        "ASH_APP_SERVER_PATH",
+    }
+
+    def digest(path):
+        with Path(path).open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").hexdigest()
 
     try:
@@ -149,13 +158,31 @@ def cli_artifacts(arguments, environment, artifacts):
                 plan.unlink(missing_ok=True)
             else:
                 plan.write_text(
-                    json.dumps([identity, artifacts, [digest(a) for a in artifacts]]),
+                    json.dumps(
+                        [
+                            identity,
+                            artifacts,
+                            [digest(a["executable"]) for a in artifacts],
+                            {
+                                key: [environment[key], digest(environment[key])]
+                                for key in helpers
+                                if key in environment
+                            },
+                        ]
+                    ),
                     encoding="utf-8",
                 )
         elif artifacts is None and selection in (["stdio"], ["commands", "daemon"]):
-            previous, records, hashes = json.loads(plan.read_text(encoding="utf-8"))
+            previous, records, hashes, hosts = json.loads(
+                plan.read_text(encoding="utf-8")
+            )
             if previous != identity or len(records) != len(hashes):
                 return None
+            if not isinstance(hosts, dict) or not hosts.keys() <= helpers:
+                return None
+            for key, (path, expected) in hosts.items():
+                if environment.get(key, path) != path or digest(path) != expected:
+                    return None
             selected = []
             for record, expected in zip(records, hashes, strict=True):
                 if (
@@ -163,10 +190,11 @@ def cli_artifacts(arguments, environment, artifacts):
                     and record["target"]["name"] != selection[0]
                 ):
                     continue
-                if digest(record) != expected:
+                if digest(record["executable"]) != expected:
                     return None
                 selected.append(record)
             if sum(a["profile"]["test"] for a in selected) == 1:
+                environment.update({key: value[0] for key, value in hosts.items()})
                 print("Reusing prepared CLI test:", selection[0], flush=True)
                 return "\n".join(map(json.dumps, selected))
     except (OSError, ValueError, TypeError, KeyError):
@@ -175,7 +203,11 @@ def cli_artifacts(arguments, environment, artifacts):
 
 
 def run_process_tests(
-    cargo: str, arguments: list[str], environment: dict[str, str]
+    cargo: str,
+    arguments: list[str],
+    environment: dict[str, str],
+    *,
+    prepared: str | None = None,
 ) -> int:
     """Compile selected integration tests, then run them independently of Cargo's Job."""
     separator = arguments.index("--") if "--" in arguments else len(arguments)
@@ -198,7 +230,7 @@ def run_process_tests(
         "--manifest-path",
         "--color",
     }
-    output = cli_artifacts(compile_arguments, environment, None)
+    output = prepared
     if output is None:
         result = subprocess.run(
             [cargo, *compile_arguments, "--no-run", "--message-format=json"],
@@ -441,6 +473,14 @@ def main(arguments: list[str] | None = None) -> int:
         profile=profile_from_arguments(cargo_arguments),
         target_triple=cargo_target(cargo_arguments),
     ):
+        if args.process_tests:
+            prepared = cli_artifacts(cargo_options, environment, None)
+            if prepared is not None:
+                if "ash-app-server-runtime" in packages:
+                    environment.setdefault("RUST_MIN_STACK", "8388608")
+                return run_process_tests(
+                    args.cargo, cargo_arguments, environment, prepared=prepared
+                )
         if (
             cargo_arguments[0] == "test"
             and "apple-darwin" in target

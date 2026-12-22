@@ -40,7 +40,7 @@ jobs:
       - id: probe
         name: Check Windows listener availability
         continue-on-error: true
-        shell: powershell
+        shell: bash
         env:
           DOMAIN: ${{ inputs.domain }}
-        run: python -I "C:\Program Files\AshPrebuilt\ash-placement.py" $env:DOMAIN
+        run: python -I "C:/Program Files/AshPrebuilt/ash-placement.py" "$DOMAIN"
