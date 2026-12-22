@@ -484,12 +484,12 @@ fn terminal_shortcuts_preserve_the_draft_when_adjusting_effort() {
     let mut process = TuiProcess::start(&fixture, &[], LARGE_SIZE);
     process.wait_for_stable_screen("Automatic model");
     process.submit("/model openai/gpt-6-luna high");
-    process.wait_for_stable_screen("Luna 6 (high)");
+    process.wait_for_stable_screen("GPT-6-Luna (high)");
     process.type_text("BOUND-DRAFT");
     process.send(b"\x1b[1;2A");
-    process.wait_for_stable_screen("Luna 6 (xhigh)");
+    process.wait_for_stable_screen("GPT-6-Luna (xhigh)");
     assert!(process.screen().contains("BOUND-DRAFT"));
-    assert!(process.screen().contains("Luna 6 (xhigh)"));
+    assert!(process.screen().contains("GPT-6-Luna (xhigh)"));
     assert!(!process.screen().contains("/effort"));
     assert!(!process.screen().contains("Thinking effort:"));
     assert!(
@@ -500,9 +500,9 @@ fn terminal_shortcuts_preserve_the_draft_when_adjusting_effort() {
     process.wait_for_stable_screen("⏸ Manual");
     process.assert_snapshot("real/02-terminal/effort-shortcut");
     for (sequence, status, effort) in [
-        (b"\x1b[1;2B".as_slice(), "Luna 6 (high)", "high"),
-        (b"\x1b[1;2A".as_slice(), "Luna 6 (xhigh)", "extraHigh"),
-        (b"\x1b[1;2B".as_slice(), "Luna 6 (high)", "high"),
+        (b"\x1b[1;2B".as_slice(), "GPT-6-Luna (high)", "high"),
+        (b"\x1b[1;2A".as_slice(), "GPT-6-Luna (xhigh)", "extraHigh"),
+        (b"\x1b[1;2B".as_slice(), "GPT-6-Luna (high)", "high"),
     ] {
         process.send(sequence);
         process.wait_for_stable_screen(status);
@@ -515,9 +515,9 @@ fn terminal_shortcuts_preserve_the_draft_when_adjusting_effort() {
         );
     }
     process.send(b"\x1b[1;2A");
-    process.wait_for_stable_screen("Luna 6 (xhigh)");
+    process.wait_for_stable_screen("GPT-6-Luna (xhigh)");
     process.send(b"\x1b[1;2A");
-    process.wait_for_stable_screen("Luna 6 (max)");
+    process.wait_for_stable_screen("GPT-6-Luna (max)");
     let config_at_max = fixture.config_source();
     process.send(b"\x1b[1;2A");
     // A following edit proves the boundary key was processed before checking silence.
@@ -525,7 +525,7 @@ fn terminal_shortcuts_preserve_the_draft_when_adjusting_effort() {
     process.wait_for_stable_screen("BOUND-DRAFT-AT-MAX");
     assert!(!process.screen().contains("Thinking effort is already"));
     assert_eq!(fixture.config_source(), config_at_max);
-    assert!(process.screen().contains("Luna 6 (max)"));
+    assert!(process.screen().contains("GPT-6-Luna (max)"));
     assert!(process.screen().contains("BOUND-DRAFT"));
     process.assert_snapshot("real/02-terminal/effort-highest-boundary");
     process.quit();

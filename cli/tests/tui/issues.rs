@@ -79,7 +79,7 @@ fn actual_tui_issue_browser_searches_refreshes_and_restores_cached_results() {
         .to_owned();
     fs::write(bin.join("issue-offline"), "offline").unwrap();
     process.type_text("r");
-    process.wait_for_screen("GitHubOperationFailed");
+    process.wait_for_screen("GitHubUnavailable");
     assert!(
         process
             .screen()
