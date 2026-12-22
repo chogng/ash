@@ -26,6 +26,7 @@ pub use client::GitProcessKind;
 pub use client::GitProcessObserver;
 pub use client::GitProcessTiming;
 pub use client::GitVersion;
+pub use environment::GitEnvironmentScope;
 pub use environment::GitEnvironmentSummary;
 pub use error::GitError;
 pub use error::GitResult;

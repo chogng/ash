@@ -411,6 +411,23 @@ function creationHistory(status: Turn['status'] = 'completed', kind = 'docs', re
 	};
 }
 
+test('Chat treats streaming text appends like the full transcript until the turn completes', async () => {
+	const history = creationHistory('running', 'docs', [{ type: 'agentMessage', itemId: 'reply', turnId: 'shared-turn', text: 'Checking' }]);
+	const f = fixture('Cowork', async () => ({ ...history, updates: [] }));
+	using resources = f.resources;
+	await f.model.initialize();
+	const progress: boolean[] = [];
+	using presentation = f.model.onDidChangePresentation(update => {
+		if (update) progress.push(update.item.isResponseProgress === true);
+	});
+	f.transcripts.fire({
+		sessionId: 'session', threadId: 'A', durableSequence: 3, revision: 4,
+		changes: [{ type: 'appendAgentText', entryId: 'item:reply', text: ' files' }],
+	});
+	assert.deepEqual(progress, [true]);
+	assert.equal(f.model.items.at(-1)?.isResponseProgress, true);
+});
+
 test('Compact Ash Chat keeps project drafts ready and reuses catalog setup across navigation', async () => {
 	const history = new DeferredPromise<ThreadSubscription>();
 	const f = fixture('Cowork', async threadId => threadId === 'B' ? history.p : { ...snapshot(threadId), updates: [] });
@@ -662,15 +679,18 @@ test('Chat Docs keeps its creation intent through clarification and reconnect un
 	await f.model.initialize();
 	await f.model.prepareConversation();
 	assert.equal(f.sessions.untitledSessions.length, 0);
-	await f.model.send('Write a guide');
-	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...getArtifactRequestContext('docs') });
-	const accepted = messageHistory('A', 4, 'Accepted');
+	await f.model.send('Create this document');
+	const docs = getArtifactRequestContext('docs');
+	assert.match(docs.content, /Never infer a subject .*Git status/);
+	assert.match(docs.content, /ask a brief question without calling tools.*repeats the format/);
+	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...docs });
+	const accepted = messageHistory('A', 4, 'What should the document cover?');
 	f.threadApi.read = async () => accepted;
 	f.threadApi.subscribe = async () => ({ ...accepted, updates: [] });
 	f.reconnect();
 	await waitFor(() => f.model.thread?.sequence === 4);
-	await f.model.send('Continue');
-	assert.deepEqual(f.starts[1].input[1], { type: 'context', ...getArtifactRequestContext('docs') });
+	await f.model.send('Docs');
+	assert.deepEqual(f.starts[1].input[1], { type: 'context', ...docs });
 	assert.equal(f.model.setCreationKind(undefined), true);
 	await f.model.send('Continue without Docs');
 	assert.deepEqual(f.starts[2].input, [unboundArtifactToolSelection, { type: 'text', text: 'Continue without Docs' }]);
@@ -822,6 +842,34 @@ for (const kind of ['chat', 'code'] as const) {
 	});
 }
 
+test('Chat compares turns with their managed checkout while the catalog only knows the source folder', async () => {
+	const directory = { type: 'local' as const, root: '/managed/checkout' };
+	const history = (status: Turn['status']): ThreadRead => {
+		const value = creationHistory(status);
+		return {
+			...value, directory,
+			thread: { ...value.thread, turns: value.thread.turns.map(turn => ({ ...turn, directory })) },
+		};
+	};
+	const f = fixture('Cowork', async () => ({ ...history('running'), updates: [] }));
+	using resources = f.resources;
+	await f.model.initialize();
+	const changes = () => f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text);
+	assert.deepEqual(changes(), []);
+
+	const completed = history('completed');
+	f.threadApi.read = async () => ({ ...completed, thread: { ...completed.thread, sequence: 4 } });
+	f.updates.fire({ sessionId: 'session', threadId: 'A', durableSequence: 4, update: { type: 'committed', event: { type: 'turnCompleted', turnId: 'shared-turn' } } });
+	await waitFor(() => f.model.thread?.sequence === 4);
+	await f.model.selectThread({ session: { ...f.session, title: 'Renamed' }, threadId: 'A' });
+	assert.deepEqual(changes(), []);
+
+	await f.model.selectThread({ session: { ...f.session, workspace: { authorityId: 'local', root: '/new' } }, threadId: 'A' });
+	assert.deepEqual(changes(), ['/new']);
+	await f.model.selectThread({ session: { ...f.session, workspace: null }, threadId: 'A' });
+	assert.deepEqual(changes(), ['Working directory removed.']);
+});
+
 test('Chat keeps the original artifact and shows the current workspace after switching or removing it', async () => {
 	const value = creationHistory();
 	const first = { type: 'agentMessage' as const, itemId: 'first-reply', turnId: 'first', text: 'Before binding' };
@@ -863,6 +911,7 @@ for (const mode of ['Code', 'Cowork'] as const) test(`${mode} observes multiple 
 		transcript: { ...value.transcript, threadId },
 		updates: [],
 	})); using resources = f.resources;
+	IsSessionsWindowContext.bindTo(f.contextKeys).set(true);
 	await f.model.initialize();
 	const session = f.session;
 	await f.model.selectThread({ session, threadId: 'A' });
@@ -886,6 +935,7 @@ for (const mode of ['Code', 'Cowork'] as const) test(`${mode} observes multiple 
 	assert.deepEqual(getChatSessionArtifacts(session, 'A'), [file, script]);
 	const cards = f.model.items.filter(item => item.files?.length);
 	assert.equal(cards.length, 2);
+	assert.deepEqual(cards.filter(item => !item.isResponseProgress).map(item => item.feedbackSource?.itemId), ['updated']);
 	assert.deepEqual(cards[1].files, [{ resource: script.uri, label: script.label }]);
 	const card = cards[0];
 	assert.equal(card.feedbackSource?.itemId, 'document');

@@ -44,8 +44,13 @@ impl AgentEnvironmentSnapshot {
             push_element(&mut rendered, "dir", &dir.display().to_string(), 4);
         }
         rendered.push_str("  </dirs>\n</environment_context>\n");
+        rendered.push_str("Environment values except dirs were captured when the working directory was selected and do not update. ");
+        if is_git_repo {
+            rendered
+                .push_str("Run `git status` if the task requires the current repository state. ");
+        }
         rendered.push_str(
-            "Environment values except dirs were captured when the working directory was selected and do not update. Run commands (for example `git status`) when you need current state. Relative paths resolve from cwd. Directories describe execution locations and do not grant file or command permissions; tools enforce the effective permissions separately.",
+            "Relative paths resolve from cwd. Directories describe execution locations and do not grant file or command permissions. Tools enforce the effective permissions separately.",
         );
         rendered
     }

@@ -1167,6 +1167,49 @@ suite('chatRenderer browser component', () => {
 		});
 	}
 
+	test('Agent Window keeps progress in order and shows one toolbar per completed turn', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html');
+		const zero = { reported: 0, complete: true };
+		const turn = (turnId: string, status: Turn['status']): Turn => ({
+			turnId, status, execution: 'agent', kind: 'coding', approvalMode: 'manual', items: [],
+			usage: { modelInvocations: 0, inputTokens: zero, outputTokens: zero, cachedInputTokens: zero, cacheWriteInputTokens: zero, reasoningTokens: zero },
+		});
+		const timestamp = Date.UTC(2026, 0, 15, 12);
+		const message = (turnId: string, id: string, phase?: 'commentary' | 'partial_answer' | 'final_answer'): ThreadTranscriptEntry => ({
+			type: 'item', entryId: id, turnId, timestamp, transient: false,
+			item: { type: 'agentMessage', itemId: 'item-' + id, turnId, text: id, phase },
+		});
+		const entries: ThreadTranscriptEntry[] = [
+			message('first', 'Checking'), message('first', 'Earlier answer'),
+			message('second', 'Working', 'commentary'),
+			{ type: 'item', entryId: 'read', turnId: 'second', transient: false, item: { type: 'toolCall', itemId: 'read', turnId: 'second', toolCallId: 'read', name: 'read_file', argumentsJson: '{}' } },
+			message('second', 'Draft', 'partial_answer'), message('second', 'Latest answer', 'final_answer'),
+			message('second', 'Progress update', 'commentary'),
+		];
+		const render = async (status: Turn['status']) => {
+			const items = chatTranscriptListItems(entries, 'second', [turn('first', 'completed'), turn('second', status)],
+				{ sessionId: 'session', threadId: 'thread', groupResponsesByTurn: true });
+			await page.evaluate(items => window.ashChatTranscriptIntegration.renderItems(items), items);
+		};
+		const owners = () => page.locator('article:has(.ash-chat-message-actions)').evaluateAll(rows => rows.map(row => row.dataset.itemId));
+		await render('running');
+		assert.deepEqual(await owners(), ['Earlier answer']);
+		const answer = page.locator('[data-item-id="Latest answer"]');
+		const markdown = await answer.locator('.ash-chat-markdown-part').elementHandle();
+		await render('completed');
+		assert.deepEqual(await owners(), ['Earlier answer', 'Latest answer']);
+		assert.deepEqual(await page.locator('article').evaluateAll(rows => rows.map(row => row.dataset.itemId)), entries.map(entry => entry.entryId));
+		assert.ok(await markdown!.evaluate(element => element.isConnected));
+		await expect(page.locator('.ash-chat-message-time:visible')).toHaveCount(2);
+		await answer.getByRole('button', { name: 'Copy message', exact: true }).press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.state().copied)).toBe('Latest answer');
+		for (const status of ['interrupted', 'failed'] as const) {
+			await render(status);
+			assert.deepEqual(await owners(), ['Earlier answer']);
+		}
+	});
+
 	test('Skill loads stay in the activity and appear once in the completed reply toolbar', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html');

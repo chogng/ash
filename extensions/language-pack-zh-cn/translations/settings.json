@@ -135,6 +135,8 @@
     "status.configured": "已在本地用户设置中配置。",
     "status.experimental": "实验性",
     "status.preview": "预览",
+    "status.beta": "Beta",
+    "status.betaDescription": "此功能处于 Beta 阶段，使用方式可能调整。",
     "status.experimentalDescription": "此功能处于实验阶段，可能会变更或移除。",
     "status.previewDescription": "此功能处于预览阶段，可能会变更。",
     "search.experimental": "实验性",

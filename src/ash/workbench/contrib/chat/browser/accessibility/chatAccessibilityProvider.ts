@@ -28,7 +28,8 @@ export class ChatAccessibilityProvider {
 			case 'agentMessage':
 				return 'Ash';
 			case 'reasoning':
-				return item.transient ? localize('chat.thinking.active', 'Thinking…') : localize('chat.thinking.complete', 'Reasoning complete');
+				if (item.transient) return localize('chat.thinking.active', 'Thinking…');
+				return item.isResponseProgress ? localize('chat.thinking.process', 'Thought process') : localize('chat.thinking.complete', 'Reasoning complete');
 			case 'plan':
 				return localize('chat.transcript.plan', 'Plan');
 			case 'toolCall':

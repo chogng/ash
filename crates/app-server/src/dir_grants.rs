@@ -19,6 +19,7 @@ use ash_file_access::Permissions;
 use ash_file_access::Snapshot;
 use ash_protocol::SessionId;
 use ash_protocol::ThreadId;
+use worktree::ManagedDirKind;
 
 /// App Server ownership of directory grants by Session tree or Thread subject.
 #[derive(Default)]
@@ -84,9 +85,9 @@ impl CommandAuthorization {
     }
 }
 
-#[derive(Default)]
 struct ThreadDirs {
-    default: Option<Grant>,
+    default: Grant,
+    kind: ManagedDirKind,
 }
 
 #[derive(Clone, Debug)]
@@ -427,9 +428,19 @@ impl DirGrants {
         Self::cancel_revoked_commands(&mut commands);
     }
 
+    #[cfg(test)]
+    pub(crate) fn bind_thread_dir(&self, thread_id: ThreadId, dir: Dir) {
+        self.bind_managed_thread_dir(thread_id, dir, ManagedDirKind::Source);
+    }
+
     /// Issues the host's working-copy capabilities for a managed Thread binding.
     /// Ordinary cwd changes and workspace folder selection must not use this grant-issuing path.
-    pub(crate) fn bind_thread_dir(&self, thread_id: ThreadId, dir: Dir) {
+    pub(crate) fn bind_managed_thread_dir(
+        &self,
+        thread_id: ThreadId,
+        dir: Dir,
+        kind: ManagedDirKind,
+    ) {
         let mut commands = self
             .commands
             .lock()
@@ -438,14 +449,14 @@ impl DirGrants {
             .threads
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let dirs = threads.entry(thread_id.clone()).or_default();
-        if let Some(previous) = dirs.default.replace(Grant::for_thread(
-            thread_id,
+        let default = Grant::for_thread(
+            thread_id.clone(),
             dir,
             GrantSource::HostConfiguration,
             thread_directory_capabilities(),
-        )) {
-            previous.revoke();
+        );
+        if let Some(previous) = threads.insert(thread_id, ThreadDirs { default, kind }) {
+            previous.default.revoke();
         }
         Self::cancel_revoked_commands(&mut commands);
     }
@@ -459,13 +470,10 @@ impl DirGrants {
             .threads
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(dirs) = threads.get_mut(thread_id) else {
+        let Some(dirs) = threads.remove(thread_id) else {
             return;
         };
-        if let Some(grant) = dirs.default.take() {
-            grant.revoke();
-        }
-        threads.remove(thread_id);
+        dirs.default.revoke();
         Self::cancel_revoked_commands(&mut commands);
     }
 
@@ -477,13 +485,16 @@ impl DirGrants {
 
     /// Returns execution location metadata. Callers must separately authorize any I/O.
     pub(crate) fn thread_dir(&self, thread_id: &ThreadId) -> Option<Dir> {
+        self.thread_dir_binding(thread_id).map(|(dir, _)| dir)
+    }
+
+    pub(crate) fn thread_dir_binding(&self, thread_id: &ThreadId) -> Option<(Dir, ManagedDirKind)> {
         self.threads
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(thread_id)
-            .and_then(|dirs| dirs.default.as_ref())
-            .filter(|grant| grant.is_active())
-            .map(|grant| grant.dir().clone())
+            .filter(|dirs| dirs.default.is_active())
+            .map(|dirs| (dirs.default.dir().clone(), dirs.kind))
     }
 
     pub(crate) fn thread_grant(&self, thread_id: &ThreadId) -> Option<Grant> {
@@ -491,7 +502,7 @@ impl DirGrants {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(thread_id)
-            .and_then(|dirs| dirs.default.clone())
+            .map(|dirs| dirs.default.clone())
             .filter(Grant::is_active)
     }
 
@@ -508,16 +519,13 @@ impl DirGrants {
             return Ok(None);
         };
         dirs.default
-            .as_ref()
-            .map(|grant| {
-                grant
-                    .authorize(permission)
-                    .map(|authorization| ThreadDirScope {
-                        authorization,
-                        permissions: grant.permissions().clone(),
-                    })
+            .authorize(permission)
+            .map(|authorization| {
+                Some(ThreadDirScope {
+                    authorization,
+                    permissions: dirs.default.permissions().clone(),
+                })
             })
-            .transpose()
             .map_err(|error| AccessError::PermissionUnavailable {
                 dir: error.dir().canonical_path().to_path_buf(),
                 permission,
@@ -709,7 +717,7 @@ impl DirGrants {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
-            .filter_map(|dirs| dirs.default.as_ref())
+            .map(|dirs| &dirs.default)
             .filter(|grant| {
                 grant.is_active() && grant.permissions().allows(Permission::UseLanguageServices)
             })

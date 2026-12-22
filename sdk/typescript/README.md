@@ -76,6 +76,7 @@ import type { View } from '@ash/sdk';
 const view = {
   version: 2,
   icon: 'book',
+  tags: ['preview'],
   blocks: [
     { type: 'heading', text: 'Explore the archive' },
     { type: 'button', label: 'Start chat', action: 'chat.draft' }

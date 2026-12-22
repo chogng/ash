@@ -31,6 +31,8 @@ export interface ICommandAction {
 	readonly title: CommandActionTitle;
 	readonly category?: CommandActionTitle;
 	readonly metadata?: ICommandMetadata;
+	/** Optional feature tags for surfaces that display command maturity. */
+	readonly tags?: readonly string[];
 	readonly shortTitle?: CommandActionTitle;
 	readonly tooltip?: CommandActionTitle;
 	readonly icon?: Icon;

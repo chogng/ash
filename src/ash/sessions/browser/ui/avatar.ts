@@ -20,6 +20,7 @@ const portraits = [
 	['🌙', localize2('sessions.bots.moon', 'Moon')], ['🪴', localize2('sessions.bots.plant', 'Plant')],
 ] as const;
 
+export const maxAvatarSizeMB = 10;
 export const changeAvatarLabel = localize2('sessions.bots.changeAvatar', 'Change avatar');
 export const resetAvatarLabel = localize2('sessions.bots.resetAvatar', 'Use default');
 
@@ -64,7 +65,7 @@ export function createAvatarUpload(
 		setBusy(true);
 		let image: string;
 		try {
-			if (source.size > 10 * 1024 * 1024 || !types.includes(source.type)) throw new Error();
+			if (source.size > maxAvatarSizeMB * 1024 * 1024 || !types.includes(source.type)) throw new Error();
 			const bitmap = await createImageBitmap(source);
 			try {
 				if (lifetime.isDisposed) return;
@@ -77,7 +78,7 @@ export function createAvatarUpload(
 				image = canvas.toDataURL('image/jpeg', 0.85);
 			} finally { bitmap.close(); }
 		} catch {
-			if (!lifetime.isDisposed) error.textContent = localize('sessions.bots.invalidAvatar', 'Choose a PNG, JPEG or WebP image under 10 MB.');
+			if (!lifetime.isDisposed) error.textContent = localize('sessions.bots.invalidAvatar', 'Choose a PNG, JPEG or WebP image up to {0} MB.', maxAvatarSizeMB);
 			return;
 		} finally {
 			if (!lifetime.isDisposed) setBusy(false);

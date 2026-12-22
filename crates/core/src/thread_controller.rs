@@ -3012,14 +3012,22 @@ impl ThreadController {
                     disposition: InterruptTurnDisposition::Replayed,
                 });
             }
-            validate_thread_expectation(request.expected_sequence, snapshot.sequence)?;
-            let pending_interaction = snapshot
-                .turns
-                .iter()
-                .find(|turn| turn.turn_id == request.turn_id)
-                .ok_or_else(|| CoreError::NotFound(request.turn_id.to_string()))?
-                .pending_interaction
-                .clone();
+            let turn = snapshot.find_turn(&request.turn_id)?;
+            // Output can advance the journal between clicking Stop and taking the Thread lock.
+            // Accept an older observation only if it already included this still-active Turn.
+            let observed_active_turn = matches!(request.expected_sequence,
+                SequenceExpectation::Exact(expected) if expected < snapshot.sequence
+                    && turn.is_active()
+                    && snapshot.commands.iter().rev().any(|entry| {
+                        entry.response_sequence <= expected
+                            && matches!(&entry.result, ThreadCommandResult::TurnAccepted { turn_id }
+                                if turn_id == &turn.turn_id)
+                    })
+            );
+            if !observed_active_turn {
+                validate_thread_expectation(request.expected_sequence, snapshot.sequence)?;
+            }
+            let pending_interaction = turn.pending_interaction.clone();
             let command_event_index = usize::from(pending_interaction.is_some());
             let mut events = Vec::with_capacity(3);
             if let Some(interaction) = pending_interaction {

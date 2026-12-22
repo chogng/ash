@@ -45,6 +45,57 @@ fn shell_result(output: ToolExecutionOutput) -> serde_json::Value {
 }
 
 #[test]
+fn directory_copy_shell_stops_git_discovery_at_the_copy() {
+    let outer = TestDir::new();
+    let dir = TestDir {
+        path: outer.path().join("profile/copy"),
+    };
+    fs::create_dir_all(dir.path().join("nested")).unwrap();
+    let init = |path: &Path, branch: &str| {
+        assert!(
+            std::process::Command::new("git")
+                .args(["init", "--quiet", "--initial-branch", branch])
+                .current_dir(path)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    init(outer.path(), "outer");
+    let shell = LocalShellSessions::new(
+        dir.authorization(),
+        RipgrepExecutable::from_path(dir.ripgrep()).unwrap(),
+        PassThroughBackend,
+    )
+    .unwrap();
+    let grants = Arc::clone(&shell.environments.dirs);
+    let thread = ash_protocol::ThreadId::new("local-thread").unwrap();
+    let service = shell_runtime(&dir, shell);
+    let branch = |cwd: &str| {
+        let call = tool_call(json!({
+            "program": "/bin/sh",
+            "arguments": ["-c", "git branch --show-current || printf none"],
+            "working_directory": cwd
+        }));
+        let output = service
+            .execute_test_call(&call, &ToolAuthorization::Sandboxed(shell_sandbox()))
+            .unwrap();
+        shell_result(output)["stdout"]
+            .as_str()
+            .unwrap()
+            .trim()
+            .to_owned()
+    };
+    grants.bind_managed_thread_dir(thread.clone(), dir.root(), worktree::ManagedDirKind::Git);
+    assert_eq!(branch("."), "outer");
+    grants.bind_managed_thread_dir(thread, dir.root(), worktree::ManagedDirKind::Directory);
+    assert_eq!(branch("."), "none");
+    assert_eq!(branch("nested"), "none");
+    init(dir.path(), "inner");
+    assert_eq!(branch("nested"), "inner");
+}
+
+#[test]
 #[ignore = "downloads the pinned releases through the host repair RPC"]
 fn agent_tools_execute_the_reviewed_interpreters_and_release_them_after_the_call() {
     use ash_package_store::tools::Tool;
@@ -101,7 +152,8 @@ print(pandas.Series([20,22]).sum())"#;
         )
         .unwrap();
         shell
-            .session_environments
+            .environments
+            .sessions
             .tools_home
             .set(home.path().to_owned())
             .unwrap();

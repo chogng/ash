@@ -19,7 +19,7 @@ import { createSettingRow, setSettingRowTitle } from '../../../../workbench/brow
 import type { SettingsCompositionItem, SettingsCompositionModel, SettingsSectionContext } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
-import { changeAvatarLabel, createAvatarUpload, pickAvatar, resetAvatarLabel } from '../../../browser/ui/avatar.js';
+import { changeAvatarLabel, createAvatarUpload, maxAvatarSizeMB, pickAvatar, resetAvatarLabel } from '../../../browser/ui/avatar.js';
 import { ProfileConfiguration } from '../../../common/profile.js';
 import { bindProfileAvatar, readProfileAvatar, setProfileAvatar } from '../../accounts/browser/profileAvatar.js';
 
@@ -82,7 +82,7 @@ export function createProfileSettings(instantiation: IInstantiationService, cont
 	const items = (): SettingsCompositionItem[] => {
 		const settings = new DefaultSettings();
 		label.textContent = localize('sessions.profile.photo', 'Profile photo');
-		const description = localize('sessions.profile.photoDescription', 'The sidebar shows this photo on this device only. The first character of the full name appears by default.');
+		const description = localize('sessions.profile.photoDescription', 'PNG, JPEG or WebP images up to {0} MB are supported. The sidebar shows this photo on this device only. The first character of the full name appears by default.', maxAvatarSizeMB);
 		help.value = new HelpIcon(copy, localize('sessions.profile.photoHelp', 'About profile photos'), description);
 		button.element.setAttribute('aria-describedby', help.value.descriptionId);
 		button.element.setAttribute('aria-label', changeAvatarLabel.value);

@@ -360,7 +360,10 @@ pub(crate) fn compose_local_tools_with_config(
         sandbox(),
         action_policy_revision.clone(),
         shell_policy,
-        Arc::clone(&session_environments),
+        Arc::new(LocalCommandEnvironments {
+            sessions: session_environments,
+            dirs: Arc::clone(&dir_grants),
+        }),
     )?;
     shell.profile_policy = profile_policy;
     let reviewer = shell.reviewer(
@@ -378,9 +381,8 @@ pub(crate) fn compose_local_tools_with_config(
         enabled: config.permissions.approval_prompts.permission_requests,
         revision: action_policy_revision.clone(),
     };
-    let mut service = LocalToolSuite::new(shell, search, dir_grants, grant)
-        .with_permission_requests(requests)
-        .with_session_environments(session_environments);
+    let mut service =
+        LocalToolSuite::new(shell, search, dir_grants, grant).with_permission_requests(requests);
     if let Some(documents) = documents {
         service = service.with_text_document_editor(documents);
     }
@@ -466,8 +468,46 @@ impl ApprovalPolicy for CoreAuthorized {
     }
 }
 
+#[derive(Default)]
+struct LocalCommandEnvironments {
+    sessions: Arc<crate::session_environment::SessionEnvironments>,
+    dirs: Arc<DirGrants>,
+}
+
+impl LocalCommandEnvironments {
+    fn resolve(
+        &self,
+        session: Option<&ash_protocol::SessionId>,
+        thread: Option<&ash_protocol::ThreadId>,
+    ) -> Result<exec_server::execution::CommandEnvironment, CoreError> {
+        let mut environment = self.sessions.command_environment(session, thread)?;
+        // A directory copy can live inside an unrelated checkout. Stop Git before
+        // the parent, while allowing repositories created in or below the copy.
+        if let Some((dir, worktree::ManagedDirKind::Directory)) =
+            thread.and_then(|id| self.dirs.thread_dir_binding(id))
+            && let Some(parent) = dir.canonical_path().parent()
+        {
+            const KEY: &str = "GIT_CEILING_DIRECTORIES";
+            let existing = environment
+                .variables
+                .get(KEY)
+                .into_iter()
+                .flat_map(std::env::split_paths);
+            let ceilings =
+                std::env::join_paths(std::iter::once(parent.to_path_buf()).chain(existing))
+                    .ok()
+                    .and_then(|value| value.into_string().ok())
+                    .ok_or_else(|| {
+                        CoreError::Execution("Cannot encode Git directory boundary".into())
+                    })?;
+            environment.variables.insert(KEY.into(), ceilings);
+        }
+        Ok(environment)
+    }
+}
+
 struct LocalShellSessions<B> {
-    session_environments: Arc<crate::session_environment::SessionEnvironments>,
+    environments: Arc<LocalCommandEnvironments>,
     authorization: Authorization,
     ripgrep: RipgrepExecutable,
     executor: Arc<ShellCommandTool<CoreAuthorized, B>>,
@@ -499,7 +539,7 @@ impl<B: SandboxBackend> LocalShellSessions<B> {
         backend: B,
         action_policy_revision: ActionPolicyRevision,
         shell_policy: SandboxPolicy,
-        environments: Arc<crate::session_environment::SessionEnvironments>,
+        environments: Arc<LocalCommandEnvironments>,
     ) -> Result<Self, LocalToolError> {
         let shell = ShellCommandTool::new(
             ash_tools::EnvironmentId::local(),
@@ -518,16 +558,16 @@ impl<B: SandboxBackend> LocalShellSessions<B> {
                 shell_execution_guidance(shell_policy)
             ))
             .map_err(LocalToolError::definition)?;
-        let session_environments = Arc::clone(&environments);
+        let commands = Arc::clone(&environments);
         let executor = Arc::new(shell.with_session_environment(move |context| {
-            environments
-                .command_environment(context.session_id(), context.thread_id())
+            commands
+                .resolve(context.session_id(), context.thread_id())
                 .map_err(|error| error.to_string())
         }));
         Ok(Self {
             authorization,
             ripgrep,
-            session_environments,
+            environments,
             executor,
             shell_policy,
             profile_policy: None,
@@ -542,7 +582,7 @@ impl<B: SandboxBackend> LocalShellSessions<B> {
         threads: Option<Arc<ash_core::ThreadController>>,
     ) -> Arc<dyn ToolExecutorReviewer> {
         Arc::new(LocalExecutorReviewer {
-            session_environments: Arc::clone(&self.session_environments),
+            session_environments: Arc::clone(&self.environments.sessions),
             shell_policy: self.shell_policy,
             profile_policy: self.profile_policy,
             grant,

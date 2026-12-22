@@ -15,6 +15,8 @@
     "chat.code.reviewFailed": "无法应用代码编辑。",
     "chat.thinking.active": "正在思考…",
     "chat.thinking.complete": "推理已完成",
+    "chat.thinking.process": "思考过程",
+    "chat.thinking.scrollHelp": "展开思考过程后，按 Tab 聚焦长文本，使用方向键滚动。按 Shift+Tab 返回标题。",
     "chat.thinking.help": "推理默认折叠。在摘要上按 Enter 或空格可展开或折叠。流式更新和完成时会保留展开状态及键盘焦点。代码块导航会按需展开对应推理。无障碍聊天记录始终包含推理内容，即使区域已折叠。",
     "chat.code.previous": "聊天：上一个代码块",
     "chat.code.next": "聊天：下一个代码块",

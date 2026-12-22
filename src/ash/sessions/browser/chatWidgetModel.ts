@@ -131,6 +131,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 	private readonly artifactListener = this._register(new MutableDisposable());
 	private _thread: Thread | undefined;
+	private localCheckout: { readonly source: string; readonly root: string; } | undefined;
 	private comparableVersionTurns = new Set<string>();
 	private requestVersionRevision = 0;
 	private readonly refreshRequestVersions = this._register(new RunOnceScheduler(() => void this.loadRequestVersions(), 100));
@@ -585,11 +586,16 @@ export class ChatWidgetModel extends Disposable {
 			: undefined;
 	}
 
+	private get groupResponsesByTurn(): boolean {
+		return this.supportsChatCreation || this.isCodeConversation;
+	}
+
 	get items(): readonly IChatListItem[] {
 		const thread = this._thread;
 		const latestTurnId = thread?.turns.at(-1)?.turnId;
 		const source = thread && {
 			sessionId: thread.sessionId, threadId: thread.threadId, commandTerminals: this.supportsCommandTerminals, isAshChat: this.supportsChatCreation,
+			groupResponsesByTurn: this.groupResponsesByTurn,
 			directoryForTurn: (turn: Turn) => agentHostTurnDirectory(thread.sessionId, turn.directory),
 		};
 		const visibleEntries = this.transcriptEntries.filter(entry => entry.type !== 'item' || entry.item.type !== 'userContext'
@@ -611,9 +617,13 @@ export class ChatWidgetModel extends Disposable {
 			});
 		}
 		if (thread && this.session && thread.turns.some(turn => turn.directory)) {
-			const current = chatExecutionWorkspace(this.session, this.session.chats.find(chat => chat.threadId === thread.threadId));
+			const chat = this.session.chats.find(chat => chat.threadId === thread.threadId);
+			const current = chatExecutionWorkspace(this.session, chat);
 			if (!current || current.authorityId === 'local') {
-				transcript = withWorkspaceChanges(transcript, thread.turns, current?.root);
+				// Until the catalog hydrates the chat, the session folder can differ from its checkout.
+				const root = chat?.workspace === undefined && this.localCheckout && current?.root === this.localCheckout.source
+					? this.localCheckout.root : current?.root;
+				transcript = withWorkspaceChanges(transcript, thread.turns, root);
 			}
 		}
 		if (thread && this.isCodeConversation && (this._changeSets.length || this.comparableVersionTurns.size)) {
@@ -622,17 +632,12 @@ export class ChatWidgetModel extends Disposable {
 				if (change.threadId !== thread.threadId) continue;
 				captured.set(change.turnId, captured.get(change.turnId) !== false && change.captureState === 'sealed' && change.terminalState === 'completed');
 			}
-			const finalReplies = new Map<string, string>();
 			const replayableTurns = new Set(thread.turns.filter(turn => turn.kind === 'coding'
 				&& turn.items.find(item => item.type === 'userMessage')?.clientId).map(turn => turn.turnId));
-			for (const item of transcript) {
-				const source = item.feedbackSource;
-				if (source && this.comparableVersionTurns.has(source.turnId)) finalReplies.set(source.turnId, item.id);
-			}
 			transcript = transcript.map(item => {
 				const request = item.requestSource;
 				if (request && thread.status === 'active' && replayableTurns.has(request.turnId) && captured.get(request.turnId)) return { ...item, canRunAnotherVersion: true };
-				if (item.feedbackSource && finalReplies.get(item.feedbackSource.turnId) === item.id) return { ...item, canCompareResults: true };
+				if (item.feedbackSource && !item.isResponseProgress && this.comparableVersionTurns.has(item.feedbackSource.turnId)) return { ...item, canCompareResults: true };
 				return item;
 			});
 		}
@@ -1670,6 +1675,7 @@ export class ChatWidgetModel extends Disposable {
 	private resetThreadPresentation(sameThread: boolean): void {
 		if (!sameThread) {
 			this._thread = undefined;
+			this.localCheckout = undefined;
 			this.transcriptEntries = [];
 			this.historyBoundary = undefined;
 		}
@@ -1711,7 +1717,7 @@ export class ChatWidgetModel extends Disposable {
 			if (this.isDisposed || generation !== this.generation) return;
 			const result = { ...await this.bridgeHistoryGap(subscribed, generation), updates: subscribed.updates };
 			if (this.isDisposed || generation !== this.generation) return;
-			const snapshot = this.acceptThreadSnapshot(result, request);
+			const snapshot = this.acceptThreadSnapshot(result, request, active.session.workspace);
 			const currentThread = this.thread;
 			this.refreshContextUsage.schedule();
 			for (const update of result.updates) {
@@ -1939,7 +1945,7 @@ export class ChatWidgetModel extends Disposable {
 						if (update.changes.length === 1) {
 							const turn = this._thread?.turns.at(-1);
 							const workspace = turn && turn.turnId === entry.turnId ? agentHostTurnDirectory(update.sessionId, turn.directory) : undefined;
-							streamingResponse = chatStreamingResponseUpdate(previous, entry, workspace);
+							streamingResponse = chatStreamingResponseUpdate(previous, entry, workspace, this.groupResponsesByTurn);
 						}
 						this.transcriptEntries[index] = entry;
 					}
@@ -2016,7 +2022,7 @@ export class ChatWidgetModel extends Disposable {
 				(request !== this.readRequest && result.thread.sequence <= (this._thread?.sequence ?? 0) && result.transcript.revision <= this.transcriptRevision) ||
 				result.thread.threadId !== this.threadId
 			) return;
-			const snapshot = this.acceptThreadSnapshot(result, request, { refresh: true, replaceHistory });
+			const snapshot = this.acceptThreadSnapshot(result, request, active.session.workspace, { refresh: true, replaceHistory });
 			if (!snapshot.thread) { if (snapshot.transcript) this._onDidChange.fire(); return; }
 			this.refreshContextUsage.schedule();
 			this._error = undefined;
@@ -2069,7 +2075,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	/** Hydration and refresh obey the same sequence floor; streaming revisions advance independently. */
-	private acceptThreadSnapshot(result: ThreadRead, request: number, { refresh = false, replaceHistory = false } = {}): { readonly thread: boolean; readonly transcript: boolean; } {
+	private acceptThreadSnapshot(result: ThreadRead, request: number, source: ISession['workspace'], { refresh = false, replaceHistory = false } = {}): { readonly thread: boolean; readonly transcript: boolean; } {
 		const sequence = this._thread?.sequence ?? 0;
 		const thread = result.thread.sequence >= this.durableSequence && (result.thread.sequence > sequence || result.thread.sequence === sequence && request >= this.snapshotRequest);
 		const incoming = new Set(result.thread.turns.map(turn => turn.turnId));
@@ -2082,6 +2088,8 @@ export class ChatWidgetModel extends Disposable {
 				writePendingTaskCommand(this.storage, this.selection.active, undefined);
 			}
 			this._thread = { ...result.thread, turns };
+			this.localCheckout = source?.authorityId === 'local' && result.directory?.type === 'local'
+				? { source: source.root, root: result.directory.root } : undefined;
 			this.refreshModelAvailability();
 			if (!prefix.length) this.historyBoundary = result.history;
 			this.durableSequence = Math.max(this.durableSequence, result.thread.sequence);

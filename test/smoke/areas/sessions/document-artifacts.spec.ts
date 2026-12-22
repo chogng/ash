@@ -1,5 +1,8 @@
 import { chooseFixtureModel } from './chatModelPicker.js';
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
@@ -28,6 +31,7 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 	const updated = edited + '\n\nFollow-up content';
 	const model = { provider: 'custom-artifacts-fixture', model: 'gpt-6-luna' };
 	const observations: string[] = [];
+	let firstRequest: string | undefined;
 	let sourceOutput = '';
 	const releaseBackground = Promise.withResolvers<void>();
 	let backgroundRequested = false;
@@ -45,6 +49,7 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 			tools?: Array<{ function?: { name: string; }; }>;
 			messages: Array<{ role: string; tool_call_id?: string; content: string | Array<{ text?: string; }>; }>;
 		};
+		firstRequest ??= JSON.stringify(messages);
 		toolScopes.push((tools ?? []).flatMap(tool => tool.function?.name ?? []).sort());
 		const followUp = messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('Append a follow-up'));
 		const turn = followUp ? 'follow-up' : 'first';
@@ -136,6 +141,10 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 	if (!address || typeof address === 'string') throw new Error('Artifact model fixture has no port');
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 	try {
+		// Reproduce a development profile whose managed copies live inside an unrelated checkout.
+		const profile = webAppServer?.profileDirectory ?? ('evaluate' in application && await application.evaluate(() => process.env.ASH_HOME));
+		if (!profile) throw new Error('Missing isolated test profile');
+		await promisify(execFile)('git', ['init', '--quiet', '--initial-branch=unrelated-host', join(profile, 'worktrees')]);
 		connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
 		await configureFixtureModel(connection.client, model, address.port);
 		let agentsWorkbench = workbench;
@@ -161,8 +170,11 @@ test('Docs waits through clarification, opens saved content and preserves edits 
 			await editor.waitForTypeInEditor(message);
 			await page.keyboard.press('Enter');
 		};
-		await send('1');
+		await send('Create this document');
 		await expect(page.getByText('What should the document cover?', { exact: true }).first()).toBeVisible();
+		expect(firstRequest).toContain('ash.artifactRequest.docs');
+		expect(firstRequest).toContain('<is_git_repo>false</is_git_repo>');
+		expect(firstRequest).not.toContain('unrelated-host');
 		await expect(paragraphs).toHaveCount(0);
 		await send('Write a short document about preserving edits.');
 		await verifyDocument(original);

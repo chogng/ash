@@ -373,6 +373,32 @@ function createResourceRendererServices(resources: DisposableStore): ReturnType<
 	return resources.add(services.createChild());
 }
 
+test('progress retains its published file and citations without a response toolbar', async () => {
+	using resources = new DisposableStore();
+	const services = createResourceRendererServices(resources);
+	const opened = new DeferredPromise<string>();
+	resources.add(services.get(IOpenerService).registerOpener({
+		open: async resource => { await opened.complete(resource.toString()); return true; },
+	}));
+	const widget = mount(resources, services);
+	const file = { resource: 'file:///workspace/outline.md', label: 'outline.md' };
+	const progress: IChatListItem = {
+		...response, text: 'Prepared the outline', transient: false, isResponseProgress: true, files: [file],
+		citations: [{ type: 'web', url: 'https://example.test/outline', title: 'Outline' }],
+	};
+	widget.render([progress]);
+	assert.equal(widget.element.querySelector('.ash-chat-message-actions'), null);
+	const sources = widget.element.querySelector('.ash-chat-response-sources button');
+	assert.ok(sources);
+	const open = widget.element.querySelector<HTMLButtonElement>('.ash-chat-file-buttons button')!;
+	open.click();
+	assert.equal(await opened.p, file.resource);
+	widget.render([{ ...progress, isResponseProgress: false }]);
+	const footer = widget.element.querySelector('.ash-chat-message-actions')!;
+	assert.ok(footer.contains(sources));
+	assert.ok(footer.contains(open));
+});
+
 test('published files move between a reply footer pill and a menu without losing focus', async () => {
 	using resources = new DisposableStore();
 	const services = createResourceRendererServices(resources);

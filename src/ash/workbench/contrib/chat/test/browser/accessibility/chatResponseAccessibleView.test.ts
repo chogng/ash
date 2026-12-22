@@ -10,11 +10,12 @@ import { chatPlanListItem, chatTranscriptListItems, formatChatMessageTime, type 
 import type { ThreadTranscriptEntry, Turn } from '../../../../../services/chat/common/chatService.js';
 
 suite('ChatResponseAccessibleView', () => {
-	test('only includes timestamps for Agent replies', () => {
+	test('only includes timestamps for replies while keeping progress text readable', () => {
 		const requestTime = Date.UTC(2026, 10, 9, 17, 30);
 		const replyTime = Date.UTC(2026, 10, 9, 17, 32);
 		const items: readonly IChatListItem[] = [
 			{ id: 'request', type: 'userMessage', text: 'Question', transient: false, timestamp: requestTime },
+			{ id: 'progress', type: 'agentMessage', text: 'Checking', transient: false, timestamp: requestTime, isResponseProgress: true },
 			{ id: 'reply', type: 'agentMessage', text: 'Answer', transient: false, timestamp: replyTime },
 		];
 		const implementation = new ChatResponseAccessibleView({
@@ -23,7 +24,7 @@ suite('ChatResponseAccessibleView', () => {
 			onDidChangeContent: () => toDisposable(() => { }),
 		});
 		using provider = implementation.getProvider()!;
-		assert.equal(provider.provideContent(), `You\n\nQuestion\n\nAsh\n\n${formatChatMessageTime(replyTime)}\n\nAnswer`);
+		assert.equal(provider.provideContent(), `You\n\nQuestion\n\nAsh\n\nChecking\n\nAsh\n\n${formatChatMessageTime(replyTime)}\n\nAnswer`);
 	});
 
 	test('reads current model order, plain Markdown, exact context and complete code without rendered rows', () => {

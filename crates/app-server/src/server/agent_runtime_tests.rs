@@ -273,6 +273,10 @@ fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_turn()
         "type":"interruptTurn", "threadId":thread_id, "turnId":turn_id,
         "expectedSequence":threads.read_thread(&thread_id).unwrap().sequence
     }});
+    // The renderer clicked Stop before this progress update reached it.
+    threads
+        .record_reasoning(&thread_id, &turn_id, "Still working".into())
+        .unwrap();
     let interrupted = call(6, "session/request", interrupt.clone());
     let original_io_cancelled = cancellation.is_cancelled();
     release_tx.send(()).unwrap();

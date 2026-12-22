@@ -261,6 +261,38 @@ test('navigation order survives a new window and includes new menu contributions
 	assert.equal(restored.domNode.querySelector('button')!.getAttribute('aria-current'), null);
 });
 
+test('sidebar maturity stays with the navigation button as its contribution changes', async () => {
+	const { ContextKeyExpr } = await import('../../../platform/contextkey/common/contextkey.js');
+	using services = new InstantiationService();
+	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sidebar-maturity', flushInterval: 0 });
+	services.registerInstance(IStorageService, storage);
+	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+	using menuServices = registerMenus(services);
+	const context = services.get(IContextKeyService);
+	const id = 'test.maturity';
+	const stage = context.createKey<string>('test.stage', 'preview');
+	using items = new DisposableStore();
+	for (const [value, tags] of [['preview', ['preview']], ['experiment', ['preview', 'experimental']], ['stable', undefined]] as const) {
+		items.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, {
+			command: { id, title: 'Atlas', tags, icon: Lxicon.chat }, when: ContextKeyExpr.equals('test.stage', value),
+		}));
+	}
+	using bar = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
+	const entry = () => bar.domNode.querySelector<HTMLButtonElement>(`[data-action-id="${id}"] button`)!;
+	const button = entry();
+	assert.equal(button.getAttribute('aria-label'), 'Atlas');
+	assert.equal(button.querySelector('.ash-badge')?.textContent, 'Beta');
+	assert.match(button.getAttribute('aria-description')!, /in beta/);
+	stage.set('experiment');
+	assert.equal(entry(), button);
+	assert.equal(button.querySelector('.ash-badge')?.textContent, 'Experimental');
+	assert.match(button.getAttribute('aria-description')!, /experimental/);
+	stage.set('stable');
+	assert.equal(entry(), button);
+	assert.equal(button.querySelector('.ash-badge'), null);
+	assert.equal(button.getAttribute('aria-description'), null);
+});
+
 test('sidebar order and visibility are scoped to each mode and restored in a new window', () => {
 	using configuration = new WorkbenchConfigurationService();
 	using contextViews = new BrowserContextViewService(document.body);

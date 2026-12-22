@@ -4,12 +4,14 @@ import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { parse } from '../../../../base/common/json.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { combinedDisposable, Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { combinedDisposable, Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { CompositeActionViewItem, getActivityHoverPosition, type ICompositeBarActionViewItemOptions } from '../../../../workbench/browser/parts/compositeBarActions.js';
 import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
+import { getFeatureMaturityInfo } from '../../../../workbench/common/featureMaturity.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
+import { Badge } from '../../../../base/browser/ui/countBadge/countBadge.js';
 import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { constObservable, observableValue } from '../../../../base/common/observable.js';
@@ -355,7 +357,19 @@ class ActivityActionViewItem extends CompositeActionViewItem {
 		if (this.action.id === CUSTOMIZE_SIDEBAR_COMMAND_ID) button.setAttribute('aria-haspopup', 'dialog');
 		const hint = h(container.ownerDocument, 'span', { className: 'ash-sessions-activity-shortcut', attributes: { 'aria-hidden': 'true' } });
 		button.append(hint);
-		this._register(bindSidebarShortcut(button, hint, this.action.id, this.keybindings, context, (this.action as ActivityAction).current.onDidChange));
+		const action = this.action as ActivityAction;
+		const badge = this._register(new MutableDisposable<Badge>());
+		let badgeLabel: string | undefined;
+		const updateBadge = () => {
+			const label = action.maturity?.label;
+			if (label === badgeLabel) return;
+			badgeLabel = label;
+			badge.value = label ? new Badge(button, label) : undefined;
+			button.append(hint);
+		};
+		updateBadge();
+		this._register(action.current.onDidChange(updateBadge));
+		this._register(bindSidebarShortcut(button, hint, action.id, this.keybindings, context, action.current.onDidChange, () => action.maturity?.description));
 		if (!this.menus.getMenuActions(Menus.ActivityBarItemToolbar, undefined, context).length) return;
 		container.classList.add('ash-action-row');
 		const toolbar = this._register(this.instantiation.createInstance(MenuWorkbenchToolBar, container, Menus.ActivityBarItemToolbar, {
@@ -374,9 +388,13 @@ class ActivityAction implements IAction {
 		this.current = observableValue<IAction>(this, action);
 	}
 	public get label(): string { return this.current.get().label; }
+	public get maturity() {
+		const action = this.current.get();
+		return action instanceof MenuItemAction ? getFeatureMaturityInfo(action.item.tags, 'navigation') : undefined;
+	}
 	public get tooltip(): string {
 		const action = this.current.get();
-		return action.tooltip === action.label ? '' : action.tooltip;
+		return this.maturity?.description ?? (action.tooltip === action.label ? '' : action.tooltip);
 	}
 	public get icon(): IAction['icon'] {
 		const action = this.current.get();

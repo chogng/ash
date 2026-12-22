@@ -516,6 +516,7 @@ export class ChatListWidget extends DomWidget {
 						localize('chat.response.voteHelp', 'In the Agents window, open More Actions on a completed Ash reply to mark it Good response or Bad response. The mark is saved in your Ash profile.'),
 						getChatLinkPreviewAccessibilityHelp(),
 						getChatSelectionAccessibilityHelp(),
+						...(sessions ? [localize('chat.thinking.scrollHelp', 'After expanding the thought process, press Tab to focus long text and use the arrow keys to scroll. Press Shift+Tab to return to the summary.')] : []),
 						localize('chat.requestVersions.help', 'In Code, open the original request’s checkpoint actions and choose Run another version to run it again in a separate worktree. When both versions have finished and their Git snapshots are available, open More Actions on either reply and choose Compare results.'),
 						...(this.options.openTurnChanges || this.options.getTurnChanges ? [localize('chat.turnChanges.help', 'When a completed reply has captured file changes, use Tab to reach its file count button. Press Enter or Space to open the before-and-after comparison for that turn.')] : []),
 						...(this.options.getTurnChanges ? [localize('chat.turnChanges.filesHelp', 'Use Enter or Space on Changed files to expand the list. Tab to a file and press Enter to open its comparison.')] : []),

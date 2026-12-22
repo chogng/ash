@@ -2,7 +2,7 @@ import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
 import type { ElectronApplication } from '@playwright/test';
-import { expandChatModelList } from './chatModelPicker.js';
+import { chooseFixtureModel, expandChatModelList } from './chatModelPicker.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from './sessionProfileFixture.js';
 import { ashFixtureModel, configureAshModel, createAshModelServer } from './ashModelFixture.js';
@@ -160,6 +160,54 @@ test('Chat retains its draft and attachments when visiting Code and reopening', 
 	await expect(restored.lines).toContainText('Prepare a presentation');
 	await expect(restored.lines).toContainText('with speaker notes');
 	await expect(page.locator('.ash-sessions-native-chat-input .ash-chat-code-reference')).toHaveText('brief.txt');
+});
+
+test('Chat stops a reply in its managed directory and continues without a workspace change', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const { promise: firstReply, resolve: release } = Promise.withResolvers<void>();
+	const requests: string[] = [];
+	await using catalog = createAshModelServer(requests, '', undefined, firstReply);
+	await configureAshModel(catalog, application, workbench, testWorkspace.directory);
+	const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const page = await workbench.openAgentsWindow(target.kind, 'chat');
+		const widget = page.locator('.ash-native-chat-widget:visible');
+		await chooseFixtureModel(page, widget, ashFixtureModel.model);
+		const editor = new Editor(widget);
+		const send = async (text: string) => {
+			await editor.input.focus();
+			await editor.waitForTypeInEditor(text);
+			await editor.input.press('Enter');
+		};
+		await send('Wait for the first reply');
+		await expect.poll(() => requests.length).toBe(1);
+		const chat = widget.locator('.ash-chat');
+		const stop = chat.locator('[data-action-id="ash.chat.input.interrupt"] button');
+		await expect(stop).toBeEnabled();
+		const sessionId = (await chat.getAttribute('data-session-id'))!;
+		const threadId = (await chat.getAttribute('data-thread-id'))!;
+		const read = () => client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId });
+		const snapshot = await read();
+		const { session } = await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId });
+		expect(session?.executionTarget?.type).toBe('local');
+		expect(snapshot.directory?.type).toBe('local');
+		expect(snapshot.directory).not.toEqual(session?.executionTarget);
+		expect(snapshot.thread.turns[0]?.directory).toEqual(snapshot.directory);
+		const changes = chat.locator('.ash-chat-activity').filter({ hasText: 'Workspace' });
+		await expect(changes).toHaveCount(0);
+		await stop.click();
+		await expect.poll(async () => (await read()).thread.turns[0]?.status).toBe('interrupted');
+		await expect(stop).toBeHidden();
+		await expect(chat).not.toContainText('CoreOperationFailed');
+		release();
+		await send('Continue in the same chat');
+		await expect(chat).toContainText('Answer from Ash');
+		await expect.poll(async () => (await read()).thread.turns.map(turn => turn.status)).toEqual(['interrupted', 'completed']);
+		await expect(changes).toHaveCount(0);
+	} finally {
+		release();
+		await close();
+	}
 });
 
 test.describe('Native Ash Chat lifecycle', () => {

@@ -27,7 +27,7 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 	const sourceStatus = await git('status', '--porcelain');
 	const provider = 'custom-workspace-first-send';
 	const model = { provider, model: 'workspace-first-send' };
-	const sent = new Set<string>();
+	const firstPrompts = new Map<string, string>();
 	const requests: unknown[] = [];
 	let releaseFirst!: () => void;
 	const firstResponse = new Promise<void>(resolve => { releaseFirst = resolve; });
@@ -43,12 +43,12 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 			requests.push(body);
 			const marker = ['workspace-a', 'workspace-b', 'workspace-retry'].find(marker => body.messages?.some((message: { role: string; content: unknown; }) => message.role === 'user' && JSON.stringify(message.content).includes(marker)));
 			if (!marker) throw new Error('Unexpected fixture prompt');
-			const call = !sent.has(marker);
+			const call = !firstPrompts.has(marker);
 			if (call) {
 				expect(body.model).toBe(model.model);
 				expect(body.tools).toEqual(expect.arrayContaining([expect.objectContaining({ function: expect.objectContaining({ name: 'shell-command' }) })]));
+				firstPrompts.set(marker, JSON.stringify(body.messages));
 			}
-			sent.add(marker);
 			if (marker === 'workspace-a' && call) await firstResponse;
 			// Relative dot deliberately lets the real tool runtime choose its directory.
 			const script = `require('node:fs').writeFileSync('agent.txt', ${JSON.stringify('Checkout marker\n' + marker)}); console.log(JSON.stringify({cwd:process.cwd(),branch:require('node:child_process').execFileSync('git',['branch','--show-current'],{encoding:'utf8'}).trim()}));`;
@@ -116,14 +116,19 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 			}).toMatch(/^ash\/[a-f0-9-]+$/u);
 			return { id, branch: branch!, marker };
 		};
-		const select = async (id: string) => page.locator('.ash-sessions-list').locator(`[data-item="${id}"] .ash-sessions-list-item`).click();
+		const selectDraft = async (id: string) => {
+			await page.locator('[data-action-id="sessions.search"] button').press('Enter');
+			const dialog = page.getByRole('dialog', { name: 'Search', exact: true });
+			await dialog.getByRole('tab', { name: 'Sessions', exact: true }).click();
+			await dialog.locator(`[role="option"][data-list-id="draft:${id}"]`).click();
+		};
 		const first = await draft('workspace-a');
 		const second = await draft('workspace-b');
 		expect(first.branch).not.toBe(second.branch);
 		expect(await git('branch', '--list', first.branch, second.branch)).toBe('');
 		page = await workbench.reopenAgentsWindow(application, page);
 		const send = async ({ id, branch, marker }: Awaited<ReturnType<typeof draft>>) => {
-			await select(`untitled:${id}`);
+			if (await active().getAttribute('data-untitled-session-id') !== id) await selectDraft(id);
 			await expect(active()).toHaveAttribute('data-untitled-session-id', id);
 			await expectWorktreeEnabled();
 			await new Editor(active()).waitForEditorContents(text => text === marker);
@@ -141,7 +146,7 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 			return { sessionId, threadId, branch, marker };
 		};
 		const a = await send(first);
-		await expect.poll(() => sent.has('workspace-a')).toBe(true);
+		await expect.poll(() => firstPrompts.has('workspace-a')).toBe(true);
 		// Hold A's model response until B is created, so execution follows a real switch.
 		const b = await send(second);
 		releaseFirst();
@@ -154,6 +159,7 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 			if (result.directory?.type !== 'local') throw new Error('Missing local execution directory');
 			const root = result.directory.root;
 			expect(root).not.toBe(cwd);
+			expect(firstPrompts.get(identity.marker)).toContain(`<git_branch>${identity.branch}</git_branch>`);
 			expect((await run('git', ['branch', '--show-current'], { cwd: root })).stdout.trim()).toBe(identity.branch);
 			expect(await readFile(join(root, 'agent.txt'), 'utf8')).toBe('Checkout marker\n' + identity.marker);
 			expect(result.thread.turns.at(-1)?.directory).toEqual({ type: 'local', root });
@@ -175,7 +181,7 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 		expect(inventory).toContain(`worktree ${rootB}\n`);
 		page = await workbench.reopenAgentsWindow(application, page);
 		for (const identity of [a, b]) {
-			await select(`session:${identity.sessionId}`);
+			await page.locator(`.ash-sessions-list [data-item="session:${identity.sessionId}"] .ash-sessions-list-item`).click();
 			await expect(active()).toHaveAttribute('data-thread-id', identity.threadId);
 			const root = identity === a ? rootA : rootB;
 			await expect(active().locator('.ash-session-workspace-status')).toHaveCount(0);
@@ -196,9 +202,9 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 		const traffic = requests.length;
 		const sessions = async () => (await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.map(session => session.sessionId).sort();
 		const beforeFailure = await sessions();
-		const expectFailedDraft = async (id: string) => {
+		const expectFailedDraft = async (id: string, error: RegExp) => {
 			await new Editor(active()).input.press('Enter');
-			await expect(active().getByRole('region', { name: 'CoreOperationFailed', exact: true })).toBeVisible();
+			await expect(active().getByRole('region', { name: error })).toBeVisible();
 			await expect(workspace()).toBeEnabled();
 			await expect(active()).toHaveAttribute('data-untitled-session-id', id);
 			await new Editor(active()).waitForEditorContents(text => text === 'workspace-retry');
@@ -209,7 +215,7 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 		const occupiedRef = `${failed.branch}/occupied`;
 		await git('branch', occupiedRef);
 		try {
-			await expectFailedDraft(failed.id);
+			await expectFailedDraft(failed.id, /^CoreOperationFailed$/u);
 			await expectWorktreeEnabled();
 		} finally { await git('branch', '-D', occupiedRef); }
 		const locked = await draft('workspace-retry');
@@ -217,7 +223,7 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 		const lock = join(cwd, '.git', 'refs', 'heads', `${locked.branch}.lock`);
 		await writeFile(lock, 'synthetic lock');
 		try {
-			await expectFailedDraft(locked.id);
+			await expectFailedDraft(locked.id, /^A Git lock is blocking worktree setup\./u);
 			expect(await git('branch', '--list', locked.branch)).toBe('');
 		} finally { await rm(lock, { force: true }); }
 		// Retry the same draft after repairing the Git ref.
@@ -225,7 +231,7 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 		await verify(retry);
 		await verify(a);
 		await verify(b);
-		await select(`untitled:${failed.id}`);
+		await selectDraft(failed.id);
 		await expectWorktreeEnabled();
 		await new Editor(active()).waitForEditorContents(text => text === 'workspace-retry');
 		expect(await git('branch', '--show-current')).toBe('main');

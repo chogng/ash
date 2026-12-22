@@ -44,7 +44,7 @@ export class ChatResponseAccessibleView implements IAccessibleViewImplementation
 
 	private messageText(item: IChatListItem): string {
 		const sections = [this.labels.getAriaLabel(item)];
-		if (item.timestamp !== undefined && item.type === 'agentMessage') {
+		if (item.timestamp !== undefined && item.type === 'agentMessage' && !item.isResponseProgress) {
 			sections.push(formatChatMessageTime(item.timestamp));
 		}
 		const calls = item.toolGroup?.calls ?? (item.toolInvocation ? [item.toolInvocation] : []);

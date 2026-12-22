@@ -25,14 +25,14 @@ function createThinkingEditorServices(resources: DisposableStore) {
 	return services;
 }
 
-function reasoning(text: string, transient = true): IChatListItem {
+function reasoning(text: string, transient = true, source?: Parameters<typeof chatTranscriptListItems>[3]): IChatListItem {
 	return chatTranscriptListItems([{
 		type: 'item', entryId: 'reasoning-entry', turnId: 'turn', transient,
 		item: {
 			type: 'reasoning', itemId: 'reasoning-item', turnId: 'turn', text,
 			state: [{ scope: 'provider', item: { encrypted: 'opaque-state-never-rendered' } }],
 		},
-	}])[0];
+	}], undefined, [], source)[0];
 }
 
 suite('Chat thinking transcript lifecycle', () => {
@@ -127,6 +127,104 @@ suite('Chat thinking transcript lifecycle', () => {
 
 suite('Rendered reasoning disclosure', () => {
 	const browserTests = useBrowserTests();
+	test('wheel input scrolls the thought body before the surrounding conversation in both directions', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html');
+		const source = { sessionId: 'session', threadId: 'thread', groupResponsesByTurn: true };
+		const answer: IChatListItem = { id: 'answer', type: 'agentMessage', text: 'Following answer.\n\n'.repeat(30), transient: false };
+		await page.evaluate(({ item, answer }) => {
+			document.querySelector('main')!.classList.add('ash-sessions-window');
+			window.ashChatTranscriptIntegration.renderItems([item, answer]);
+		}, { item: reasoning('Long thought.\n\n'.repeat(25), false, source), answer });
+
+		const viewport = page.locator('.ash-chat-transcript-viewport > .ash-scrollbar-viewport');
+		const body = page.locator('.ash-chat-thinking > .ash-chat-markdown-part');
+		const outer = () => viewport.evaluate(el => el.scrollTop);
+		const inner = () => body.evaluate(el => el.scrollTop);
+		await page.locator('.ash-chat-thinking > summary').click();
+		await viewport.evaluate(el => { el.scrollTop = 0; });
+		await expect(body).toBeInViewport({ ratio: 1 });
+		assert.ok(await viewport.evaluate(el => el.scrollHeight - el.clientHeight > 100));
+		await body.hover();
+		await page.mouse.wheel(0, 48);
+		await expect.poll(inner).toBeGreaterThan(0);
+		assert.equal(await outer(), 0);
+		await page.mouse.wheel(0, 2000);
+		await expect.poll(() => body.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+		assert.equal(await outer(), 0);
+		await page.mouse.wheel(0, 24);
+		await expect.poll(outer).toBeGreaterThan(0);
+		const position = await outer();
+		await page.mouse.wheel(0, -2000);
+		await expect.poll(inner).toBe(0);
+		assert.equal(await outer(), position);
+		await page.mouse.wheel(0, -48);
+		await expect.poll(outer).toBe(0);
+
+		await page.evaluate(({ item, answer }) => window.ashChatTranscriptIntegration.renderItems([item, answer]),
+			{ item: reasoning('Short thought.', false, source), answer });
+		await body.hover();
+		await page.mouse.wheel(0, 48);
+		await expect.poll(outer).toBeGreaterThan(0);
+		assert.equal(await inner(), 0);
+	});
+
+	for (const theme of ['light', 'dark', 'hc', 'hcLight'] as const) {
+		test(`Agent Window keeps long thoughts scrollable and the following answer visible in ${theme}`, async () => {
+			const { page } = browserTests;
+			await page.goto('/chatTranscript.html?locale=zh-CN');
+			const source = { sessionId: 'session', threadId: 'thread', groupResponsesByTurn: true };
+			const text = '检查目录。\n\n' + '一段很长的说明。'.repeat(120) + '\n\n核对完成。';
+			await page.evaluate(({ theme, item }) => {
+				const host = document.querySelector('main')!;
+				host.classList.add('ash-sessions-window');
+				host.dataset.colorScheme = theme === 'hc' ? 'hcDark' : theme;
+				host.style.width = '320px';
+				window.ashChatTranscriptIntegration.setTheme(theme);
+				window.ashChatTranscriptIntegration.renderItems([item]);
+			}, { theme, item: reasoning('检查目录。', true, source) });
+			const panel = page.locator('.ash-chat-thinking');
+			const summary = panel.locator('summary');
+			const body = panel.locator('.ash-chat-markdown-part');
+			await expect(summary).toHaveText('正在思考…');
+			await expect(summary).toHaveCSS('list-style-type', 'none');
+			await expect(panel).not.toHaveAttribute('open');
+			await summary.press('Enter');
+			await expect(body).toBeVisible();
+			const short = await body.evaluate(el => el.clientHeight);
+			await page.evaluate(item => window.ashChatTranscriptIntegration.renderItems([
+				item, { id: 'answer', type: 'agentMessage', text: '已整理。', transient: false },
+			]), reasoning(text, false, source));
+			await expect(summary).toHaveText('思考过程');
+			await expect(summary).toBeFocused();
+			await expect(body).toContainText('核对完成。');
+			const size = await body.evaluate(el => ({
+				height: el.clientHeight, overflow: el.scrollHeight - el.clientHeight, horizontal: el.scrollWidth - el.clientWidth,
+			}));
+			assert.ok(size.height > short && size.overflow > 0);
+			assert.equal(size.horizontal, 0);
+			const fade = (edge: '::before' | '::after') => body.evaluate((el, edge) => {
+				const style = getComputedStyle(el, edge);
+				return style.content !== 'none' && style.display !== 'none';
+			}, edge);
+			const showFade = theme === 'light' || theme === 'dark';
+			await expect.poll(() => fade('::after')).toBe(showFade);
+			await expect(page.locator('[data-item-id="answer"]')).toBeInViewport();
+			await page.keyboard.press('Tab');
+			await expect(body).toBeFocused();
+			await expect(body).not.toHaveCSS('outline-style', 'none');
+			await page.keyboard.press('End');
+			await expect.poll(() => body.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+			await expect(body.locator('p').last()).toBeInViewport();
+			await expect.poll(() => fade('::after')).toBe(false);
+			await expect.poll(() => fade('::before')).toBe(showFade);
+			await page.keyboard.press('Shift+Tab');
+			await expect(summary).toBeFocused();
+			await page.keyboard.press('Space');
+			await expect(body).toBeHidden();
+		});
+	}
+
 	for (const type of ['agentMessage', 'reasoning'] as const) test(`code block navigation cycles through both ${type} blocks`, async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html');

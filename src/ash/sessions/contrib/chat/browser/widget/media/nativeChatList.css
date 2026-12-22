@@ -78,12 +78,15 @@
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 
+.ash-sessions-window
+	:is(.ash-chat-item-reasoning, .ash-native-chat-item-reasoning),
 .ash-chat-item.ash-chat-grouped-tools,
 .ash-native-chat-item.ash-chat-grouped-tools {
 	padding: 0;
 	border: 0;
 }
 
+.ash-sessions-window .ash-chat-thinking > summary,
 .ash-chat-tool-group > details > summary:not([hidden]),
 .ash-chat-tool-rows .ash-chat-tool-invocation > summary {
 	display: flex;
@@ -94,15 +97,29 @@
 	color: var(--ash-description-foreground);
 }
 
-.ash-chat-tool-group > details > summary {
-	padding: 2px 4px;
+.ash-sessions-window .ash-chat-thinking > summary,
+.ash-chat-tool-group > details > summary,
+.ash-chat-tool-group.single .ash-chat-tool-invocation > summary {
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size40);
 }
 
+.ash-sessions-window .ash-chat-thinking > summary {
+	width: fit-content;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.ash-sessions-window .ash-chat-thinking > summary:hover {
+	background: transparent;
+}
+
+.ash-sessions-window .ash-chat-thinking > summary:hover,
 .ash-chat-tool-group > details > summary:hover,
 .ash-chat-tool-rows .ash-chat-tool-target {
 	color: var(--ash-foreground);
 }
 
+.ash-sessions-window .ash-chat-thinking > summary::after,
 .ash-chat-tool-group > details > summary::after,
 .ash-chat-tool-rows .ash-chat-tool-invocation > summary::after {
 	content: "";
@@ -114,9 +131,56 @@
 	transform: rotate(-45deg);
 }
 
+.ash-sessions-window .ash-chat-thinking[open] > summary::after,
 .ash-chat-tool-group > details[open] > summary::after,
 .ash-chat-tool-rows .ash-chat-tool-invocation[open] > summary::after {
 	transform: translateY(-1px) rotate(45deg);
+}
+
+.ash-sessions-window .ash-chat-thinking > .ash-chat-markdown-part {
+	margin-block-start: var(--ash-spacing-size80);
+	margin-inline-start: var(--ash-spacing-size40);
+	padding: 0 var(--ash-spacing-size120);
+	border-inline-start: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
+	color: var(--ash-description-foreground);
+	font-size: 0.9375em;
+	max-block-size: min(10lh, 32vh);
+	overflow: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ash-scrollbarSlider-background) transparent;
+	container-type: scroll-state;
+	scroll-padding-block: 1lh;
+
+	&:is(:hover, :focus-within) {
+		scrollbar-color: var(--ash-scrollbarSlider-hoverBackground) transparent;
+	}
+
+	&:focus-visible {
+		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+		outline-offset: var(--ash-spacing-size20);
+	}
+
+	/* Only fade the edge with more text beyond it. */
+	&::before,
+	&::after {
+		position: sticky;
+		block-size: 1lh;
+	}
+
+	@container scroll-state(scrollable: top) {
+		&::before {
+			content: "";
+			margin-block-end: -1lh;
+		}
+	}
+
+	@container scroll-state(scrollable: bottom) {
+		&::after {
+			content: "";
+			margin-block-start: -1lh;
+		}
+	}
 }
 
 .ash-chat-tool-rows {
@@ -250,10 +314,6 @@
 	border-radius: 0;
 }
 
-.ash-chat-tool-group.single .ash-chat-tool-invocation > summary {
-	padding: 2px 4px;
-}
-
 .ash-chat-tool-rows a.ash-chat-tool-target {
 	color: var(--ash-textLink-activeForeground);
 	text-decoration: underline;
@@ -287,7 +347,7 @@
 	overflow: auto;
 	margin: 4px 0;
 	padding: 4px 8px;
-	font-family: var(--ash-editor-font-family, monospace);
+	font-family: var(--ash-chat-code-font-family, monospace);
 }
 
 .ash-chat-interruption {

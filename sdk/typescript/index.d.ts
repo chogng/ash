@@ -431,6 +431,8 @@ export namespace scm { function initialize(): void; function registerSCMProvider
 export interface View {
 	readonly version: 2;
 	readonly icon: string;
+	/** Use 'experimental' or 'preview' to mark the view's maturity. */
+	readonly tags?: readonly string[];
 	readonly badge?: ViewText;
 	readonly blocks: readonly ViewBlock[];
 }

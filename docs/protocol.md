@@ -19,7 +19,9 @@ StoredEvent
 ash-state / SQLite
 ```
 
-`ThreadEvent` 保存 Thread、Turn、Item、交互、目标和分支事实。Thread 自己拥有 sequence；任何写入都必须针对一个明确的 Thread 检查 `expected_sequence`。
+`ThreadEvent` 保存 Thread、Turn、Item、交互、目标和分支事实。每个 Thread 独立维护 sequence，写入时按目标 Thread 检查 `expected_sequence`。
+
+`interruptTurn` 只中断指定的 Turn。目标 Turn 仍在执行或等待时，服务端接受从该轮启动到当前的任一已观测序号。这样，点击停止后到达的工具结果不会阻止中断，迟到的请求也不会中断下一轮。
 
 Session 没有 command、event、update、store 或 sequence。`Session` 只是查询端按 `Thread.session_id` 得到的树视图：
 
