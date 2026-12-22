@@ -390,6 +390,118 @@ suite('Rendered tool input/output', () => {
 		return { ...item, id, transient: false, toolInvocation: { ...invocation, call, result } };
 	}
 
+	test('Agent Window aligns disclosure titles with the reply and only selects expanded content', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&workbench&locale=zh-CN');
+		setNlsMessages('zh-CN', chineseCatalog.bundles);
+		using restore = toDisposable(resetNlsResolver);
+		const items = groupChatTools([
+			{ id: 'thought', type: 'reasoning', isResponseProgress: true, text: '先检查 **Git** 工作区。', transient: false },
+			{ id: 'reply', type: 'agentMessage', isResponseProgress: true, text: '检查工作区的改动。', transient: false },
+			completedCommand(0, 'git', ['diff'], '/workspace', 'changes'),
+			completedCommand(1, 'git', ['status'], '/workspace', 'clean'),
+			{ id: 'next', type: 'agentMessage', isResponseProgress: true, text: '查看最近的提交。', transient: false },
+			completedCommand(2, 'git', ['log'], '/workspace', 'initial'),
+		]);
+		await page.evaluate(items => {
+			document.querySelector('main')!.classList.add('ash-sessions-window');
+			window.ashChatTranscriptIntegration.setTheme('light');
+			window.ashChatTranscriptIntegration.renderItems(items);
+		}, items);
+
+		const thought = page.locator('.ash-chat-thinking > summary');
+		const group = page.locator('.ash-chat-tool-group:not(.single)');
+		const groupTitle = group.locator(':scope > details > summary');
+		const single = page.locator('.ash-chat-tool-group.single .ash-chat-tool-invocation > summary');
+		const textLeft = (element: Element) => {
+			const range = document.createRange();
+			range.selectNodeContents(element);
+			return range.getBoundingClientRect().left;
+		};
+		const left = await page.locator('[data-item-id="reply"] p').evaluate(textLeft);
+		for (const title of [thought, groupTitle, single]) {
+			assert.equal(await title.evaluate(textLeft), left);
+			await expect(title).toHaveCSS('cursor', 'default');
+			await title.dblclick({ position: { x: 12, y: 10 } });
+			assert.equal(await page.evaluate(() => window.getSelection()!.toString()), '');
+			await expect(title).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		}
+
+		await page.locator('main').screenshot({ path: browserTests.info.outputPath('disclosure-titles.png') });
+		await thought.click();
+		await page.locator('.ash-chat-thinking strong').dblclick();
+		assert.equal(await page.evaluate(() => window.getSelection()!.toString()), 'Git');
+		await groupTitle.click();
+		const command = group.locator('.ash-chat-tool-invocation').first();
+		const commandTitle = command.locator(':scope > summary');
+		await commandTitle.hover();
+		await expect(commandTitle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await group.screenshot({ path: browserTests.info.outputPath('command-hover.png') });
+		await commandTitle.click();
+		await commandTitle.hover();
+		await expect(commandTitle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		const output = command.locator('[data-tool-section="stdout"]');
+		await expect(output.locator('summary')).toHaveCSS('user-select', 'none');
+		await output.locator('pre').dblclick({ position: { x: 16, y: 14 } });
+		assert.equal(await page.evaluate(() => window.getSelection()!.toString()), 'changes');
+	});
+
+	for (const locale of ['en', 'zh-CN']) {
+		test(`failed rows keep the command or file operation before a single-line status in ${locale}`, async () => {
+			const { page } = browserTests;
+			await page.goto(`/chatTranscript.html?sessions&workbench&locale=${locale}`);
+			if (locale === 'zh-CN') setNlsMessages(locale, chineseCatalog.bundles);
+			using restore = toDisposable(resetNlsResolver);
+			const path = '/workspace/' + 'subdirectory/'.repeat(12) + 'report.md';
+			const command = completedCommand(0, 'git', ['diff', '--', path], '/workspace', '');
+			const read = toolItem({ type: 'fileRead', path, offset: 1, limit: 100 });
+			const failed = (item: IChatListItem): IChatListItem => {
+				const invocation = item.toolInvocation!;
+				const result = { type: 'toolResult' as const, itemId: 'result-' + item.id, turnId: 'turn', toolCallId: invocation.call.toolCallId, isError: true, text: 'Missing file' };
+				return { ...item, transient: false, toolInvocation: { ...invocation, result } };
+			};
+			const items = groupChatTools([completedCommand(1, 'git', ['status'], '/workspace', 'clean'), failed(command), failed(read)]);
+			await page.evaluate(async items => {
+				const host = document.querySelector('main')!;
+				host.classList.add('ash-sessions-window');
+				host.style.width = '320px';
+				const ui = window.ashChatTranscriptIntegration;
+				ui.setTheme('light');
+				await ui.setAutoExpandToolFailures(false);
+				ui.renderItems(items);
+			}, items);
+
+			const group = page.locator('.ash-chat-tool-group');
+			await group.locator(':scope > details > summary').click();
+			const rows = group.locator('.ash-chat-tool-invocation.error');
+			const titles = rows.locator(':scope > summary');
+			const status = locale === 'en' ? 'Operation failed' : '操作失败';
+			const commandText = `git diff -- ${path}`;
+			await expect(titles.locator('.ash-chat-tool-target')).toHaveText([commandText, `${locale === 'en' ? 'Read' : '读取'} ${path}`]);
+			await expect(titles.locator('.ash-chat-tool-action')).toHaveText([status, status]);
+			for (const title of await titles.all()) {
+				await expect(title.locator('.ash-chat-tool-target')).toHaveCSS('text-overflow', 'ellipsis');
+				assert.ok(await title.evaluate(node => {
+					const target = node.querySelector('.ash-chat-tool-target')!;
+					const icon = node.querySelector('.ash-chat-tool-status-icon')!;
+					const label = node.querySelector('.ash-chat-tool-action')!;
+					const range = document.createRange();
+					range.selectNodeContents(label);
+					return range.getClientRects().length === 1 && target.scrollWidth > target.clientWidth
+						&& target.getBoundingClientRect().right <= icon.getBoundingClientRect().left
+						&& icon.getBoundingClientRect().right <= label.getBoundingClientRect().left
+						&& node.scrollWidth <= node.clientWidth;
+				}));
+			}
+			await group.screenshot({ path: browserTests.info.outputPath(`failed-tools-${locale}.png`) });
+			await titles.first().click();
+			await expect(titles.first().locator('.ash-chat-tool-target')).toBeVisible();
+			await expect(rows.first().locator('.ash-chat-tool-command-line pre')).toHaveText(commandText);
+			await rows.first().locator('.ash-chat-tool-command-line button').click();
+			await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.state().copied)).toBe(commandText);
+		});
+	}
+
 	test('grouped commands keep long batches compact and copy the command and output independently', async () => {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 420, height: 720 });

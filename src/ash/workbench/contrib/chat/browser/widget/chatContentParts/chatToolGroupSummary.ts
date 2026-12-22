@@ -7,7 +7,7 @@ import { isImageGenerationToolInvocation } from './toolInvocationParts/chatToolP
 type ToolActivityState = 'pending' | 'waitingForApproval' | 'waitingForPermissions' | 'waitingForUserInput' | 'waitingForCapability' | 'running' | 'completed' | 'failed' | 'stopped';
 
 /** Projects one call's current status from its execution evidence. */
-export function getToolActivityPresentation(invocation: IChatToolInvocation): { readonly state: ToolActivityState; readonly label: string; } {
+export function getToolActivityPresentation(invocation: IChatToolInvocation): { readonly state: ToolActivityState; readonly label: string; readonly target?: string; } {
 	const { call, result, stopped, output, waitingFor, executionStarted } = invocation;
 	const imageGeneration = isImageGenerationToolInvocation(invocation);
 	const activity = getActivityLabel(call);
@@ -58,15 +58,20 @@ export function getToolActivityPresentation(invocation: IChatToolInvocation): { 
 		state = 'pending';
 		label = localize('chat.tool.pending', '{0} · Awaiting result', activity);
 	}
+	let target = invocation.groupLabel?.target;
 	if (invocation.groupLabel) {
 		switch (state) {
 			case 'pending': label = invocation.streaming ? localize('chat.tool.arguments', 'Preparing arguments') : localize('chat.tool.queued', 'Waiting to run'); break;
-			case 'failed': label = localize('chat.tool.failedAction', 'Operation failed'); break;
+			case 'failed':
+				// Commands already include the program. A bare path needs its operation too.
+				if (call.binding?.activity?.type !== 'command') target = activity;
+				label = localize('chat.tool.failedAction', 'Operation failed');
+				break;
 			case 'stopped': label = localize('chat.tool.stoppedAction', 'Stopped without a result'); break;
 			case 'completed': case 'running': label = invocation.groupLabel.action; break;
 		}
 	}
-	return { state, label };
+	return { state, label, target };
 }
 
 /** Describes adjacent tool outcomes without reading their arguments or tool output. */

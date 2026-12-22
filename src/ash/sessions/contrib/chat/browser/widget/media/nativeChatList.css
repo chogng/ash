@@ -86,6 +86,11 @@
 	border: 0;
 }
 
+.ash-sessions-window .ash-chat-transcript-content summary {
+	user-select: none;
+	cursor: default;
+}
+
 .ash-sessions-window .ash-chat-thinking > summary,
 .ash-chat-tool-group > details > summary:not([hidden]),
 .ash-chat-tool-rows .ash-chat-tool-invocation > summary {
@@ -93,14 +98,14 @@
 	align-items: center;
 	gap: 6px;
 	list-style: none;
-	cursor: pointer;
 	color: var(--ash-description-foreground);
 }
 
 .ash-sessions-window .ash-chat-thinking > summary,
 .ash-chat-tool-group > details > summary,
 .ash-chat-tool-group.single .ash-chat-tool-invocation > summary {
-	padding: var(--ash-spacing-size20) var(--ash-spacing-size40);
+	padding-block: var(--ash-spacing-size20);
+	padding-inline: 0 var(--ash-spacing-size40);
 }
 
 .ash-sessions-window .ash-chat-thinking > summary {
@@ -109,12 +114,14 @@
 	box-sizing: border-box;
 }
 
-.ash-sessions-window .ash-chat-thinking > summary:hover {
+.ash-sessions-window .ash-chat-thinking > summary:hover,
+.ash-chat-tool-rows .ash-chat-tool-invocation > summary:hover {
 	background: transparent;
 }
 
 .ash-sessions-window .ash-chat-thinking > summary:hover,
 .ash-chat-tool-group > details > summary:hover,
+.ash-chat-tool-rows .ash-chat-tool-invocation > summary:hover,
 .ash-chat-tool-rows .ash-chat-tool-target {
 	color: var(--ash-foreground);
 }
@@ -139,7 +146,6 @@
 
 .ash-sessions-window .ash-chat-thinking > .ash-chat-markdown-part {
 	margin-block-start: var(--ash-spacing-size80);
-	margin-inline-start: var(--ash-spacing-size40);
 	padding: 0 var(--ash-spacing-size120);
 	border-inline-start: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, var(--ash-border));
@@ -231,13 +237,26 @@
 .ash-chat-tool-group:not(.single)
 	.ash-chat-tool-command[data-state="completed"]:not([open])
 	.ash-chat-tool-action,
-.ash-chat-tool-command[open] .ash-chat-tool-target {
+.ash-chat-tool-command[open]:not(.error) .ash-chat-tool-target {
 	display: none;
 }
 
 .ash-chat-tool-command .ash-chat-tool-action {
 	flex-shrink: 0;
 	max-inline-size: 80%;
+}
+
+.ash-chat-tool-rows .ash-chat-tool-invocation.error > summary {
+	.ash-chat-tool-status-icon {
+		flex: none;
+		margin-inline-end: 0;
+	}
+
+	.ash-chat-tool-action {
+		flex: none;
+		max-inline-size: none;
+		white-space: nowrap;
+	}
 }
 
 .ash-chat-tool-command .ash-chat-tool-target,
@@ -328,7 +347,6 @@
 	list-style: none;
 	color: var(--ash-description-foreground);
 	font-size: inherit;
-	cursor: pointer;
 }
 
 .ash-chat-tool-rows .ash-chat-tool-io-section pre {

@@ -89,15 +89,18 @@ export class ChatToolProgressSubPart extends BaseChatToolInvocationSubPart<HTMLD
 		const { call, result } = invocation;
 		const command = !!invocation.groupLabel && call.binding?.activity?.type === 'command';
 		this.domNode.classList.toggle('ash-chat-tool-command', command);
-		const target = invocation.groupLabel?.target ?? '';
+		const { state, label, target = '' } = getToolActivityPresentation(invocation);
 		// A collapsed script must not merge separate lines into one apparent command.
 		const lineBreak = command ? target.search(/[\r\n]/u) : -1;
 		this.setText(this.target, lineBreak < 0 ? target : target.slice(0, lineBreak) + '…');
-		const { state, label } = getToolActivityPresentation(invocation);
 		if (this.label.textContent !== label) {
 			this.label.textContent = label;
 		}
 		if (this.domNode.dataset.state !== state) {
+			// Keep the reading order in sync with the visual order, including corrected results.
+			if (invocation.groupLabel && (state === 'failed' || this.domNode.dataset.state === 'failed')) {
+				this.summary.insertBefore(this.target, state === 'failed' ? this.statusIcon : null);
+			}
 			this.domNode.dataset.state = state;
 			this.domNode.setAttribute('aria-busy', String(state === 'pending' || state === 'running'));
 			this.domNode.classList.toggle('running', state === 'running');
