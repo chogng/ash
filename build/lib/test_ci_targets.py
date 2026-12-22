@@ -20,6 +20,7 @@ from build.lib.ci_targets import (
     stage_windows_git,
     stamp_protocol,
     stamp_sources,
+    try_claim,
 )
 from build.lib.file_lock import exclusive_lock, shared_lock
 
@@ -75,13 +76,19 @@ class TaskTargets(unittest.TestCase):
 
     def test_same_task_moves_between_workers_but_not_during_a_job(self):
         first = claim(self.root, "1", "backend")
-        other = claim(self.root, "2", "backend")
-        self.assertNotEqual(first, other)
+        self.assertIsNone(try_claim(self.root, "2", "backend"))
         os.utime(first / ".owner", (1, 1))
         self.assertTrue(active(self.root, first))
-        self.release("1")
-        self.assertFalse(active(self.root, first))
-        self.assertEqual(claim(self.root, "3", "backend"), first)
+
+        def release_after_wait(_):
+            self.assertTrue(active(self.root, first))
+            with exclusive_lock(self.root / ".task-lock", blocking=False) as locked:
+                self.assertTrue(locked)
+            self.release("1")
+
+        with patch("build.lib.ci_targets.time.sleep", side_effect=release_after_wait):
+            self.assertEqual(claim(self.root, "3", "backend"), first)
+        self.assertFalse((self.root / "tasks/spill-2").exists())
         self.assertNotEqual(claim(self.root, "1", "cli"), first)
         with self.assertRaises(ValueError):
             claim(self.root, "2", "../backend")
@@ -89,10 +96,10 @@ class TaskTargets(unittest.TestCase):
     def test_concurrent_claims_and_temporary_target_retirement(self):
         with ThreadPoolExecutor(max_workers=4) as pool:
             targets = list(
-                pool.map(lambda worker: claim(self.root, worker, "backend"), "1234")
+                pool.map(lambda worker: claim(self.root, worker, "smoke"), "1234")
             )
         self.assertEqual(len(set(targets)), 4)
-        self.assertEqual(sum(path.name == "backend" for path in targets), 1)
+        self.assertEqual(sum(path.name == "smoke" for path in targets), 1)
         for worker, target in zip("1234", targets, strict=True):
             self.profile(target.name)
             self.release(worker)
@@ -101,8 +108,22 @@ class TaskTargets(unittest.TestCase):
         prune(self.root, available=lambda _: SimpleNamespace(free=50 * 1024**3))
         for target in targets:
             self.assertEqual(
-                (target / "ci-test/lib.rlib").exists(), target.name == "backend"
+                (target / "ci-test/lib.rlib").exists(), target.name == "smoke"
             )
+
+    def test_disk_pressure_reclaims_overflow_before_older_task(self):
+        primary = self.profile("backend")
+        overflow = self.profile("spill-2")
+        for age, path in [(300, primary), (60, overflow)]:
+            stamp = time.time() - age
+            os.utime(path.parents[1], (stamp, stamp))
+
+        def available(_):
+            return SimpleNamespace(free=1 if overflow.exists() else 50 * 1024**3)
+
+        prune(self.root, available=available)
+        self.assertTrue(primary.exists())
+        self.assertFalse(overflow.exists())
 
     def profile(self, task):
         target = self.root / "tasks" / task

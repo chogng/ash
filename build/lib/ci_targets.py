@@ -83,9 +83,10 @@ def prune(root, *, keep=None, available=shutil.disk_usage, reserve=12):
             owner.touch()
             os.utime(owner, ns=(age, age))
         stamp = owner.stat().st_mtime
-        candidates.append((stamp, target))
+        # Discard overflow copies before evicting a reusable task graph.
+        candidates.append((not name.startswith("spill-"), stamp, target))
     pressure = available(root).free < reserve * GIB
-    for stamp, target in sorted(candidates):
+    for _, stamp, target in sorted(candidates):
         age = time.time() - stamp
         expired = age >= (3600 if target.name.startswith("spill-") else 7 * DAY)
         if expired or (pressure and available(root).free < (reserve + 4) * GIB):
@@ -95,11 +96,28 @@ def prune(root, *, keep=None, available=shutil.disk_usage, reserve=12):
 
 
 def claim(root, worker, task):
+    """Wait outside the allocator lock so other tasks can run and prune."""
+    started = time.monotonic()
+    target = try_claim(root, worker, task)
+    if target is None:
+        print(f"Waiting for the {task} Cargo target", flush=True)
+        while target is None:
+            time.sleep(5)
+            target = try_claim(root, worker, task)
+        print(f"Acquired {task} after {time.monotonic() - started:.1f}s", flush=True)
+    return target
+
+
+def try_claim(root, worker, task):
     if task not in TASKS or worker not in WORKERS:
         raise ValueError("Unknown task or worker")
     with exclusive_lock(root / ".task-lock", create=True):
         target = checked(root, task)
         if active(root, target):
+            # A second full graph can fill the guest even after idle eviction.
+            # Smoke probes intentionally exercise every worker concurrently.
+            if task != "smoke":
+                return None
             target = checked(root, "spill-" + worker)
             if active(root, target):
                 raise RuntimeError("Worker already has an active overflow target")
@@ -265,7 +283,14 @@ def main(task):
     home = Path("C:/ci/cargo") if win else Path.home() / ".cargo"
     if not home.is_dir():
         raise RuntimeError(f"Missing Cargo home: {home}")
-    retire_compiler(target, subprocess.check_output(["rustc", "-vV"], text=True))
+    compiler = subprocess.check_output(["rustc", "-vV"], text=True)
+    compact = not win and task in ("backend", "cli")
+    # Retire the old DWARF graph once instead of keeping both profiles on disk.
+    retire_compiler(target, compiler + ("ci-test debug=0" if compact else ""))
+    print(
+        f"SSD free before {task}: {shutil.disk_usage(root).free // 2**20} MiB",
+        flush=True,
+    )
     stamp_sources(Path.cwd(), target)
     env = {
         "CARGO_HOME": home,
@@ -282,7 +307,8 @@ def main(task):
         env["ProgramFiles(x86)"] = stage_windows_git(
             Path("C:/ci/PortableGit"), root / worker / "_temp"
         )
-    if not win and task in ("backend", "cli"):
+    if compact:
+        env["CARGO_PROFILE_CI_TEST_DEBUG"] = 0
         env["ASH_CI_SOURCE"] = stage_checkout(Path.cwd(), target)
     print(f"Task {task} on {os.environ['RUNNER_NAME']} using {target}, registry {home}")
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:

@@ -8,10 +8,14 @@ on:
         default: false
   workflow_dispatch:
     inputs:
-      alternate-workers:
-        description: Verify warm targets on Linux workers 2 and 3 and Windows worker 1
-        type: boolean
-        default: false
+      linux-pair:
+        description: Linux workers for Backend and CLI respectively
+        type: choice
+        options: [pool, '1-2', '2-3', '3-1']
+      windows-worker:
+        description: Windows Backend worker
+        type: choice
+        options: [pool, '1', '2']
 
 permissions:
   contents: read
@@ -29,8 +33,11 @@ jobs:
        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
-      (matrix.runner == 'ubuntu-24.04' && (github.event.inputs.alternate-workers == 'true' && 'ash-linux-2' || 'ash-linux') ||
-       matrix.runner == 'windows-latest' && (github.event.inputs.alternate-workers == 'true' && 'ash-windows-1' || 'ash-windows')) || matrix.runner }}
+      (matrix.runner == 'ubuntu-24.04' && (github.event.inputs.linux-pair == '1-2' && 'ash-linux-1' ||
+        github.event.inputs.linux-pair == '3-1' && 'ash-linux-3' ||
+        github.event.inputs.linux-pair == '2-3' && 'ash-linux-2' || 'ash-linux') ||
+       matrix.runner == 'windows-latest' && (github.event.inputs.windows-worker == '2' && 'ash-windows-2' ||
+        github.event.inputs.windows-worker == '1' && 'ash-windows-1' || 'ash-windows')) || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -40,7 +47,7 @@ jobs:
       # Windows CI spends most of the test build optimizing the runtime twice.
       # Keep the same runtime profile for library, helper and process builds.
       # Lifecycle probes hash the real executable repeatedly. Strip Linux DWARF
-      # from the host only, keeping symbols and the dependency graph intact.
+      # from the host even on hosted runners with debug information enabled.
       RUNTIME_PROFILE: >-
         ${{ matrix.runner == 'windows-latest' && '--config profile.ci-test.package.ash-app-server-runtime.opt-level=0' ||
         matrix.runner == 'ubuntu-24.04' && '--config profile.ci-test.package.ash-app-server.strip=\"debuginfo\"' || '' }}
@@ -115,7 +122,9 @@ jobs:
        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.actor == 'chogng' &&
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ash-ci-runners'))) &&
-      (matrix.runner == 'ubuntu-24.04' && (github.event.inputs.alternate-workers == 'true' && 'ash-linux-3' || 'ash-linux')) || matrix.runner }}
+      (matrix.runner == 'ubuntu-24.04' && (github.event.inputs.linux-pair == '1-2' && 'ash-linux-2' ||
+        github.event.inputs.linux-pair == '3-1' && 'ash-linux-1' ||
+        github.event.inputs.linux-pair == '2-3' && 'ash-linux-3' || 'ash-linux')) || matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
