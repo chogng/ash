@@ -30,7 +30,8 @@ jobs:
           path: ${{ runner.temp }}/ash-input
       - name: Verify and check out the candidate
         if: runner.environment == 'self-hosted' && github.workflow == 'CI'
-        run: bash /usr/local/bin/ash-bundle.sh
+        shell: bash
+        run: bash "$RUNNER_TEMP/ash-input/ash-bundle.sh"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: runner.environment == 'github-hosted' || github.workflow != 'CI'
         with:

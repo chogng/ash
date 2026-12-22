@@ -41,17 +41,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Pack candidate history relative to the dedicated Linux seed
+      - name: Pack candidate history and current RustSec advisories
         if: github.repository == 'chogng/ash' && github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == 1311735110)
         id: bundle
         run: |
           seed=df88481c5d86432bacc10edb072543027265ebe4
-          git bundle create "$RUNNER_TEMP/ash.bundle" HEAD "^$seed"
+          mkdir "$RUNNER_TEMP/ash-input"
+          git bundle create "$RUNNER_TEMP/ash-input/ash.bundle" HEAD "^$seed"
+          cp .github/scripts/ash-bundle.sh "$RUNNER_TEMP/ash-input/"
+          git clone --quiet --bare --depth=1 --branch main https://github.com/RustSec/advisory-db "$RUNNER_TEMP/rustsec.git"
+          git -C "$RUNNER_TEMP/rustsec.git" rev-parse HEAD
+          tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/ash-input/rustsec.tar" rustsec.git
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: steps.bundle.outcome == 'success'
         with:
           name: ash-input-${{ github.sha }}
-          path: ${{ runner.temp }}/ash.bundle
+          path: ${{ runner.temp }}/ash-input/
           compression-level: 0
           retention-days: 1
           overwrite: true

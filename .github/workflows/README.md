@@ -21,11 +21,12 @@ one hour. Disk pressure reclaims idle overflow profiles first, then older task p
 A compiler change retires incompatible outputs on the next use.
 
 For trusted x64 jobs, install `ash-source.py` from `.github/scripts` on both
-guests and `ash-bundle.sh` on Linux. Linux history checks use a local bare
-repository at `~/.cache/ash-ci/main.git` with a `main` branch containing the
-seed commit in `blocking-ci.yml`. To rotate it, fetch main on the guest
-before updating the seed. The hosted selection job sends only newer Git
-objects. Every restore checks the exact candidate SHA before running tests.
+guests. History checks use a local bare repository at
+`~/.cache/ash-ci/main.git` on Linux or `C:/ci/ash-main.git` on Windows.
+Each repository needs a `main` branch containing the
+seed commit in `blocking-ci.yml`. To rotate it, fetch main
+on both machines before updating the seed. The hosted selection job sends
+newer Git objects and a fresh shallow clone of RustSec's main branch. Every restore checks the exact candidate SHA before running tests.
 
 On main, selection compares with the most recent completed main push and also
 retries domains selected there that failed, were cancelled, or never ran. This

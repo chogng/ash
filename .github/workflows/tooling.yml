@@ -31,17 +31,17 @@ jobs:
        matrix.runner == 'windows-latest' && 'ash-windows') || matrix.runner }}
     timeout-minutes: 15
     steps:
-      - name: Verify and extract Ash source
-        if: runner.environment == 'self-hosted'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: runner.environment == 'self-hosted' && github.workflow == 'CI'
+        with:
+          name: ash-input-${{ github.sha }}
+          path: ${{ runner.temp }}/ash-input
+      - name: Verify and check out the candidate
+        if: runner.environment == 'self-hosted' && github.workflow == 'CI'
         shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            python -I C:/ci/ash-source.py
-          else
-            python3 -I /usr/local/bin/ash-source.py
-          fi
+        run: bash "$RUNNER_TEMP/ash-input/ash-bundle.sh"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' || github.workflow != 'CI'
         with:
           persist-credentials: false
       - uses: ./.github/actions/ash-node
