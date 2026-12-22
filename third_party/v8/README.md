@@ -1,6 +1,6 @@
 # Code Mode V8 消费输入
 
-Ash 通过 `runtime-lock.json` 固定独立依赖仓库的 archive/binding 配对，当前 crate 为 `152.2.0`、内嵌 V8 为 `15.2.124.1`。发布产物来自 [rusty-v8](https://github.com/chogng/rusty-v8/releases/tag/rusty-v8-v152.2.0)，迁移保留原配对摘要与发布证据。
+Ash 通过 `runtime-lock.json` 固定独立依赖仓库的 archive/binding 配对，当前 crate 为 `158.1.0`、内嵌 V8 为 `15.8.62.23`。发布产物来自 [rusty-v8](https://github.com/chogng/rusty-v8/releases/tag/rusty-v8-v158.1.0)。
 
 ## 职责
 
@@ -27,7 +27,7 @@ bazel test //crates/v8-poc:v8-poc-unit-tests --compilation_mode=opt --test_arg=-
 
 ## 运行时约束
 
-所有 JavaScript 宿主必须链接启用沙盒的引擎。发布配对包含 Array.sort 混合元素修复，但上游 Cargo 源码和显式覆盖输入可能不含回补，因此共享初始化仍禁用 Maglev、Turbolev 和 TurboFan 数组内建函数内联。只有全部受支持输入均包含修复后，才移除这些防护。
+所有 JavaScript 宿主必须链接启用沙盒的引擎。发布配对包含 Array.sort 混合元素修复，但显式覆盖输入可能不含修复，因此共享初始化仍禁用 Maglev、Turbolev 和 TurboFan 数组内建函数内联。只有全部受支持输入均包含修复后，才移除这些防护。
 
 Code Mode 在独立 `ash-code-mode-host` 中运行。`ash-external-js-ext` 为可选宿主，不默认入包；App Server 不直接链接 V8，避免与 WebRTC 的静态依赖冲突。二进制打包继续使用既有独立宿主入口和校验清单。
 
