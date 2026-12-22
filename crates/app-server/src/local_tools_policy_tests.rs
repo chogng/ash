@@ -42,7 +42,8 @@ fn approved_windows_command_with_multiple_writable_roots_keeps_scoped_authority(
         ash_sandboxing::FileSystemIsolation::WindowsAccount
     );
     let filesystem = scope.resolve_filesystem(policy.file_system()).unwrap();
-    for root in [first.path(), second.path()] {
+    for grant in [&first_grant, &second_grant] {
+        let root = grant.dir().canonical_path();
         assert!(filesystem.allows_write(&root.join("note")));
     }
 }
@@ -86,8 +87,9 @@ fn approved_command_with_protected_metadata_uses_scoped_windows_authority() {
                 ash_sandboxing::FileSystemIsolation::WindowsAccount
             );
             let filesystem = scope.resolve_filesystem(policy.file_system()).unwrap();
-            assert!(filesystem.allows_write(&temporary.path().join("note")));
-            assert!(!filesystem.allows_write(&temporary.path().join(".git/config")));
+            let root = grant.dir().canonical_path();
+            assert!(filesystem.allows_write(&root.join("note")));
+            assert!(!filesystem.allows_write(&root.join(".git/config")));
         }
     }
 }
