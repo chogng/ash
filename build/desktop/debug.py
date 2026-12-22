@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -104,17 +105,41 @@ def debug_backend_status() -> None:
         / "bin"
         / ("ash-app-server-daemon.exe" if spec.is_windows else "ash-app-server-daemon")
     )
-    # Status is read-only: never start a backend just to find an attach target.
-    environment = {**os.environ, "ASH_HOME": str(ROOT / ".build/desktop/debug/profile")}
-    result = subprocess.run(
-        [str(executable), "version"],
-        env=environment,
-        text=True,
-        stdout=subprocess.PIPE,
-        check=True,
+    temporary = (
+        Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local")))
+        / "Temp"
+        if spec.is_windows
+        else Path(os.environ.get("ASH_RUN_TEMP_ROOT", tempfile.gettempdir()))
     )
-    status = json.loads(result.stdout)
-    print(json.dumps(status, indent=2))
+    sessions = []
+    for marker in temporary.glob("ash-run-*/native-debug.json"):
+        if marker.is_symlink() or marker.parent.is_symlink():
+            continue
+        try:
+            owner = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        profile = marker.parent / "profile"
+        workspace = owner.get("workspace") if isinstance(owner, dict) else None
+        if (
+            not isinstance(workspace, str)
+            or Path(workspace).resolve() != ROOT
+            or not profile.is_dir()
+        ):
+            continue
+        result = subprocess.run(
+            [str(executable), "version"],
+            env={**os.environ, "ASH_HOME": str(profile)},
+            text=True,
+            stdout=subprocess.PIPE,
+            check=True,
+        )
+        status = json.loads(result.stdout)
+        if status.get("pid"):
+            sessions.append(status)
+    if len(sessions) > 1:
+        raise RuntimeError("Multiple active native debug backends for this checkout")
+    print(json.dumps(sessions[0] if sessions else {"pid": None}, indent=2))
 
 
 if __name__ == "__main__":

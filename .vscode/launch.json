@@ -52,15 +52,14 @@
 				"--backend-prepared",
 				"--inspect-brk=127.0.0.1:9229",
 				"--remote-debugging-address=127.0.0.1",
-				"--remote-debugging-port=19222",
-				"--user-data-dir=${workspaceFolder}/.build/desktop/dev/debug-user-data"
+				"--remote-debugging-port=19222"
 			],
 			"autoAttachChildProcesses": false,
 			"outFiles": ["${workspaceFolder}/.build/desktop/main/**/*.js"],
 			"console": "integratedTerminal",
 			"env": {
 				"ASH_RENDERER_URL": "http://127.0.0.1:5183",
-				"ASH_HOME": "${workspaceFolder}/.build/desktop/dev/profile",
+				"ASH_DEV_TEMPORARY_PROFILE": "1",
 				"ASH_DEV_APP_SERVER_RELOAD": "1"
 			},
 			"outputCapture": "std",
@@ -86,15 +85,14 @@
 				"--backend-prepared",
 				"--inspect-brk=127.0.0.1:9229",
 				"--remote-debugging-address=127.0.0.1",
-				"--remote-debugging-port=19222",
-				"--user-data-dir=${workspaceFolder}/.build/desktop/dev/debug-user-data"
+				"--remote-debugging-port=19222"
 			],
 			"autoAttachChildProcesses": false,
 			"outFiles": ["${workspaceFolder}/.build/desktop/main/**/*.js"],
 			"console": "integratedTerminal",
 			"env": {
 				"ASH_RENDERER_URL": "http://127.0.0.1:5183",
-				"ASH_HOME": "${workspaceFolder}/.build/desktop/dev/profile",
+				"ASH_DEV_TEMPORARY_PROFILE": "1",
 				"ASH_DEV_AGENTS_WINDOW": "1",
 				"ASH_DEV_APP_SERVER_RELOAD": "1"
 			},
@@ -121,15 +119,14 @@
 				"--backend-prepared",
 				"--inspect-brk=127.0.0.1:9229",
 				"--remote-debugging-address=127.0.0.1",
-				"--remote-debugging-port=19222",
-				"--user-data-dir=${workspaceFolder}/.build/desktop/dev/debug-user-data"
+				"--remote-debugging-port=19222"
 			],
 			"autoAttachChildProcesses": false,
 			"outFiles": ["${workspaceFolder}/.build/desktop/main/**/*.js"],
 			"console": "integratedTerminal",
 			"env": {
 				"ASH_RENDERER_URL": "http://127.0.0.1:5183",
-				"ASH_HOME": "${workspaceFolder}/.build/desktop/dev/profile",
+				"ASH_DEV_TEMPORARY_PROFILE": "1",
 				"ASH_DEV_APP_SERVER_RELOAD": "0"
 			},
 			"outputCapture": "std",
@@ -208,13 +205,13 @@
 				"--backend-prepared",
 				"--inspect-brk=127.0.0.1:9229",
 				"--remote-debugging-address=127.0.0.1",
-				"--remote-debugging-port=19222",
-				"--user-data-dir=${workspaceFolder}/.build/desktop/debug/user-data"
+				"--remote-debugging-port=19222"
 			],
 			"cwd": "${workspaceFolder}",
 			"env": {
 				"ASH_RENDERER_URL": "http://127.0.0.1:5183",
-				"ASH_HOME": "${workspaceFolder}/.build/desktop/debug/profile",
+				"ASH_DEV_TEMPORARY_PROFILE": "1",
+				"ASH_NATIVE_DEBUG": "1",
 				"ASH_DEV_APP_SERVER_RELOAD": "0",
 				"ASH_DEV_APP_SERVER_GENERATION": "${workspaceFolder}/.build/desktop/debug/app-server/current.json"
 			},

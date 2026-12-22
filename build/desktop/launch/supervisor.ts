@@ -20,6 +20,7 @@ try {
 			// temporary directory even after this run's registry has been removed.
 			env: {
 				...process.env,
+				...(process.env.ASH_DEV_TEMPORARY_PROFILE === '1' || process.env.ASH_DEV_SUBSECOND === '1' ? environment : {}),
 				ASH_SMOKE_RUN_DIRECTORY: environment.ASH_SMOKE_RUN_DIRECTORY,
 				ASH_ELECTRON_LAUNCH_WORKER: '1',
 				ASH_DEV_PROCESS_SUPERVISED: '1',

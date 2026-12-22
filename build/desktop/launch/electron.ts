@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { copyFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -106,20 +106,24 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 	if (backendPrepared) args.shift();
 	const environment = { ...process.env };
 	const subsecond = environment.ASH_DEV_SUBSECOND === '1';
+	const temporaryProfile = subsecond || environment.ASH_DEV_TEMPORARY_PROFILE === '1';
+	const session = temporaryProfile ? process.env.ASH_SMOKE_RUN_DIRECTORY : undefined;
 	let subsecondSession: string | undefined;
 	if (subsecond) {
 		if (process.platform !== 'darwin' || process.arch !== 'arm64' || !developmentServices || backendPrepared || environment.ASH_DEV_APP_SERVER_RELOAD !== '1' || environment.ASH_DESKTOP_UI_ONLY === '1' || environment.ASH_RUST_LIVE_DIRECTORY) {
 			throw new Error('Subsecond development requires Apple Silicon macOS and pnpm dev:subsecond without ASH_RUST_LIVE_DIRECTORY');
 		}
-		if (args.some(argument => argument === '--user-data-dir' || argument.startsWith('--user-data-dir='))) throw new Error('Subsecond development owns its isolated user-data directory');
-		const directory = resolve(sourceRoot, '.build/desktop/subsecond');
-		mkdirSync(directory, { recursive: true });
-		const session = mkdtempSync(resolve(directory, 'session-'));
 		subsecondSession = session;
-		environment.ASH_HOME = resolve(session, 'profile');
-		environment.ASH_DEV_APP_SERVER_GENERATION = resolve(session, 'app-server/current.json');
-		args.push(`--user-data-dir=${resolve(session, 'user-data')}`);
 	}
+	if (temporaryProfile) {
+		if (!session) throw new Error('Temporary Desktop profiles require an owning process supervisor');
+		if (args.some(argument => argument === '--user-data-dir' || argument.startsWith('--user-data-dir='))) throw new Error('Temporary Desktop profiles own their user-data directory');
+		environment.ASH_HOME = resolve(session, 'profile');
+		if (subsecond) environment.ASH_DEV_APP_SERVER_GENERATION = resolve(session, 'app-server/current.json');
+		args.push('--user-data-dir=' + resolve(session, 'user-data'));
+	}
+	delete environment.ASH_DEV_TEMPORARY_PROFILE;
+	delete environment.ASH_NATIVE_DEBUG;
 	delete environment.ELECTRON_RUN_AS_NODE;
 	// Product-launched commands must own independent supervisors and registries.
 	delete environment.ASH_ELECTRON_LAUNCH_WORKER;
@@ -302,6 +306,13 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 		const daemon = resolve(subsecondSession, 'ash-app-server-daemon');
 		copyFileSync(resolve(developmentAshPackagePath(sourceRoot), 'bin/ash-app-server-daemon'), daemon);
 		await registerRunResource({ executable: daemon, profile: environment.ASH_HOME! });
+	}
+	if (temporaryProfile && !subsecond && environment.ASH_DESKTOP_UI_ONLY !== '1') {
+		const daemon = resolve(developmentAshPackagePath(sourceRoot), 'bin', process.platform === 'win32' ? 'ash-app-server-daemon.exe' : 'ash-app-server-daemon');
+		await registerRunResource({ executable: daemon, profile: environment.ASH_HOME! });
+		if (process.env.ASH_NATIVE_DEBUG === '1') {
+			writeFileSync(resolve(session!, 'native-debug.json'), JSON.stringify({ workspace: sourceRoot }));
+		}
 	}
 	if (developmentServices) {
 		try {

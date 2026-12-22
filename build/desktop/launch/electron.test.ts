@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { appendFile, copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
@@ -196,7 +196,7 @@ async function assertProcessesExited(observed: readonly ObservedProcess[], outpu
 	}
 }
 
-for (const profile of ['default', 'custom', 'separated', 'cancelled'] as const) {
+for (const profile of ['default', 'custom', 'separated', 'cancelled', 'temporary'] as const) {
 	// Each Windows compiler/restart cycle snapshots its process tree through CIM.
 	test(`Electron starts once after valid compilation and restarts only after valid rebuilds (${profile} profile)`, { timeout: process.platform === 'win32' ? 240_000 : 20_000 }, async t => {
 		const root = await realpath(await mkdtemp(join(tmpdir(), 'ash-electron-')));
@@ -283,6 +283,7 @@ for (const profile of ['default', 'custom', 'separated', 'cancelled'] as const) 
     `);
 		await setPhase('initial');
 		const custom = profile === 'custom' || profile === 'separated';
+		const temporary = profile === 'temporary' || profile === 'cancelled';
 		const home = join(root, custom ? 'custom-profile' : '.build/desktop/dev/profile');
 		const userData = join(root, custom ? 'custom-user-data' : '.build/desktop/dev/user-data');
 		const userDataArgs = profile === 'separated' ? ['--user-data-dir', userData] : [`--user-data-dir=${userData}`];
@@ -295,6 +296,7 @@ for (const profile of ['default', 'custom', 'separated', 'cancelled'] as const) 
 				VSCODE_INSPECTOR_OPTIONS: ':::{}',
 				ASH_DESKTOP_UI_ONLY: '1',
 				ASH_HOME: custom ? home : undefined,
+				ASH_DEV_TEMPORARY_PROFILE: temporary ? '1' : undefined,
 				PYTHON: pythonCommand([]).command,
 			},
 		});
@@ -372,9 +374,13 @@ for (const profile of ['default', 'custom', 'separated', 'cancelled'] as const) 
 		const launches = (await lines('launches.log')).map(line => JSON.parse(line));
 		const allCompilers = (await lines('compilers.log')).map(line => JSON.parse(line));
 		assert.ok(allCompilers.length >= 7);
+		const session = temporary ? dirname(launches[0].home) : undefined;
 		for (const { pid, recordedAt, ...launch } of launches) {
 			assert.ok(pid > 0);
-			assert.deepEqual(launch, { cwd: desktop, args: ['--fixture', ...userDataArgs], home, temporaryDirectory: tmpdir() });
+			assert.deepEqual(launch, session ? {
+				cwd: desktop, args: ['--fixture', '--user-data-dir=' + join(session, 'user-data')],
+				home: join(session, 'profile'), temporaryDirectory: join(session, 'tmp'),
+			} : { cwd: desktop, args: ['--fixture', ...userDataArgs], home, temporaryDirectory: tmpdir() });
 		}
 		if (profile === 'cancelled') {
 			await run.stop('SIGTERM');
@@ -388,6 +394,7 @@ for (const profile of ['default', 'custom', 'separated', 'cancelled'] as const) 
 		}
 		await until(() => child.exitCode !== null || child.signalCode !== null);
 		await closed;
+		if (session) await assert.rejects(stat(session), { code: 'ENOENT' });
 		if (profile === 'cancelled') {
 			if (process.platform === 'win32') assert.equal(child.signalCode, 'SIGTERM');
 			else assert.equal(child.exitCode, 143, 'Stopping the launch task closes its input watcher and active processes');

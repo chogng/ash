@@ -61,10 +61,6 @@ const desktopTest = test.extend<{ debugTarget: { directory: string; profile: str
 			const ports = servers.map(server => (server.address() as AddressInfo).port);
 			const profile = join(directory, 'profile');
 			const replacements: Array<readonly [string, string]> = [
-				['${workspaceFolder}/.build/desktop/dev/profile', profile],
-				['${workspaceFolder}/.build/desktop/dev/debug-user-data', join(directory, 'user-data')],
-				['${workspaceFolder}/.build/desktop/debug/profile', profile],
-				['${workspaceFolder}/.build/desktop/debug/user-data', join(directory, 'user-data')],
 				['${workspaceFolder}', repository],
 				...desktopDebugPorts.map((port, index) => [String(port), String(ports[index])] as const),
 			];
@@ -83,7 +79,14 @@ const desktopTest = test.extend<{ debugTarget: { directory: string; profile: str
 				return value;
 			};
 			await mkdir(join(directory, '.vscode'));
-			const launch = parseJsonc(await readFile(join(repository, '.vscode/launch.json'), 'utf8'), 'launch.json');
+			const launch = parseJsonc(await readFile(join(repository, '.vscode/launch.json'), 'utf8'), 'launch.json') as { configurations: { args?: string[]; env?: Record<string, string>; }[]; };
+			for (const configuration of launch.configurations) {
+				if (configuration.env?.ASH_DEV_TEMPORARY_PROFILE !== '1') continue;
+				// This fixture owns the profile because it inspects and stops the backend.
+				delete configuration.env.ASH_DEV_TEMPORARY_PROFILE;
+				configuration.env.ASH_HOME = profile;
+				configuration.args?.push('--user-data-dir=' + join(directory, 'user-data'));
+			}
 			await writeFile(join(directory, '.vscode/launch.json'), JSON.stringify(replace(launch)));
 			const tasks = JSON.parse(await readFile(join(repository, '.vscode/tasks.json'), 'utf8'));
 			// Terminals stay authorized to the synthetic workspace. The actual
