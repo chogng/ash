@@ -1,0 +1,12 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.browser.json" },
+    { "path": "./tsconfig.worker.json" },
+    { "path": "./tsconfig.node.json" },
+    { "path": "./tsconfig.electron-browser.json" },
+    { "path": "./tsconfig.electron-main.json" },
+    { "path": "./tsconfig.electron-utility.json" },
+    { "path": "../../tsconfig.preload.json" }
+  ]
+}

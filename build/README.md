@@ -80,7 +80,7 @@ and native Main-process service references in shared or Web code, and checks eac
 runtime against its own API declarations. It includes Common, Browser, Worker,
 Node, Electron renderer/Main/utility, and the separately compiled sandbox preloads.
 Frontend contracts CI runs it before the product checks. Compiler checks use the
-pinned Bun with no output; `build/checker/layersChecker.ts` also runs on Bun and
+pinned Bun without emitting JavaScript; `build/checker/layersChecker.ts` also runs on Bun and
 uses the TypeScript Compiler API to follow renamed imports, re-exports and inferred
 native service receivers. It reuses module resolution to limit inference to the
 contract's import closure, retaining full inference when ambient declarations or
@@ -126,20 +126,45 @@ preparation builds Desktop without preparing a backend runtime package; Tunnel b
 when inbound hosting starts. Connected tests prepare and reuse backend artifacts
 with separate test profiles.
 
-The pinned Bun 1.4.4 runtime owns single-run, no-emit type checking for
+The pinned Bun 1.5.0 runtime owns single-run, no-emit type checking for
 Renderer, Common, Protocol, Extensions, Memories, Stanza, build tools, unit-runner
 tools, browser integration, smoke automation and scenario sources. Existing pnpm
-entrypoints retain their generated-input prehooks. Checks run sequentially;
-each Bun process uses all CPU cores by default. To limit contention on a shared
-machine, a direct check can use `./node_modules/.bin/bun check -p <config> --threads 4 --all`.
-Bun does not write JavaScript or `.tsbuildinfo` files. TS7 7.0.2 retains
+entrypoints retain their generated-input prehooks.
+
+Common uses its existing incremental configuration. Renderer and Web builds use
+`bun check -i`. The layer check uses one `bun check -b -i` invocation with
+[seven project references](checker/tsconfig.layers.json), keeping each runtime's
+declarations separate. Bun writes ignored `*.bun-check.tsbuildinfo` caches
+separately from TS7. Append `--force` to recheck all files. On shared machines,
+`--threads 4` limits parallelism. TS7 7.0.2 retains
 Main/Preload and unit/extension-test JavaScript compilation and
-`typecheck:web:watch` (Bun 1.4.4 has no standalone check watch mode). Vite/Rolldown
+`typecheck:web:watch` (Bun 1.5.0 has no standalone check watch mode). Vite/Rolldown
 and the scenario runner's esbuild retain bundling. Node, Mocha and Playwright
 retain test execution; pnpm retains dependency management. Build tools keep
 the TS6 JavaScript Compiler API provided by the `typescript` compatibility alias.
 
-Desktop Host development uses Node input watches for `src`, generated protocol
+### Bun 1.5 type-check measurements
+
+On macOS arm64, each cell shows median wall time in ms and peak RSS in MiB
+over five runs after one warm-up. The measurements use direct compiler processes
+with warm filesystem caches, excluding preparation, import analysis and bundling.
+The 1.4.4 layer result sums seven sequential checks and uses the largest process
+RSS. Bun 1.5.0 uses one process, with `-i --force` for full checks and `-i`
+for unchanged inputs. Parallel projects increase peak memory on full checks.
+
+| Scope              | 1.4.4 full |  1.5.0 full | 1.5.0 unchanged |
+| ------------------ | ---------: | ----------: | --------------: |
+| Common             |  167 / 240 |   157 / 204 |         40 / 25 |
+| Renderer           |  554 / 747 |   489 / 596 |         45 / 30 |
+| Seven environments | 1853 / 734 | 1365 / 1361 |         60 / 67 |
+
+A separate Renderer probe added two files and changed an exported numeric
+literal consumed by the second file on each run. Median wall time fell from
+533 ms to 89 ms. Changes with many dependents can approach full-check costs.
+
+### Desktop Host development
+
+The development host uses Node input watches for `src`, generated protocol
 and localization sources, plus the project configurations and package inputs.
 It coalesces saves and invokes one TS7 incremental build at a time, retaining one
 pending build for edits received during compilation. It does not use TS7's
@@ -162,7 +187,7 @@ VS Code uses the recommended Simple LSP Client extension to invoke the
 workspace Bun executable. `pnpm test:format` compares the configured stdin
 commands with file formatting for TS, TSX, JS, JSX, JSON, JSONC, YAML, Markdown,
 CSS and HTML.
-The `bun: runtime:1.4.4` dependency lets pnpm install the official native runtime
+The `bun: runtime:1.5.0` dependency lets pnpm install the official native runtime
 directly, with platform archives and SHA-256 checksums in `pnpm-lock.yaml`.
 There is no npm Bun installer or Bun dependency patch. The formatting CI job
 installs dependencies with `--ignore-scripts`; native runtimes need no rebuild.

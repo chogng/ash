@@ -24,7 +24,7 @@ if (command === 'prepare') {
 	if (!prepared) await prepareGenerated();
 	if (command === 'all' || command === 'host') await buildHost();
 	if (command === 'all' || command === 'renderer' || command === 'web') {
-		if (!prepared) await run(checker, ['check', '-p', 'tsconfig.renderer.json', '--all']);
+		if (!prepared) await run(checker, ['check', '-p', 'tsconfig.renderer.json', '--all', '-i']);
 		await run(process.execPath, [bundler, 'build', '--config', config, ...(command === 'web' ? ['--mode', 'web'] : [])]);
 	}
 }

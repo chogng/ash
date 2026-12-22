@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 import { checkLayers } from '../../checker/layersChecker.ts';
-import { PROJECTS } from '../../checker/layersTypeCheck.ts';
+import layers from '../../checker/tsconfig.layers.json' with { type: 'json' };
+
+const PROJECTS = layers.references.map(({ path }) => ({
+	name: basename(path, '.json').slice('tsconfig.'.length),
+	config: join('build/checker', path),
+}));
 
 const repositoryRoot = resolve(import.meta.dirname, '../../..');
 const compiler = join(repositoryRoot, 'node_modules/bun', process.platform === 'win32' ? 'bun.exe' : 'bun');
@@ -209,6 +214,20 @@ test('the real environment configurations reject unavailable globals and accept 
 			assert.equal(result.error, undefined, item.name);
 			assert.equal(result.status, status, `${item.name}: ${result.stdout}\n${result.stderr}`);
 		}
+	}
+});
+
+test('incremental layer checks invalidate imported types and recover after an edit', t => {
+	const { directory } = fixture(t);
+	writeFileSync(join(directory, 'tsconfig.json'), JSON.stringify({ files: [], references: [{ path: './browser.json' }] }));
+	writeFileSync(join(directory, 'browser.json'), JSON.stringify({ files: ['consumer.ts'], compilerOptions: { types: [], noEmit: true } }));
+	writeFileSync(join(directory, 'consumer.ts'), "import { value } from './shared'; export const count: number = value;");
+	for (const [value, status] of [['1', 0], ["'invalid'", 1], ['2', 0]] as const) {
+		writeFileSync(join(directory, 'shared.ts'), `export const value = ${value};`);
+		const result = spawnSync(compiler, ['check', '-b', '-i', '-p', 'tsconfig.json', '--all'], { cwd: directory, encoding: 'utf8', timeout: 30_000 });
+		const output = result.stdout + result.stderr;
+		assert.equal(result.status, status, output);
+		if (status) assert.match(output, /TS2322/);
 	}
 });
 
