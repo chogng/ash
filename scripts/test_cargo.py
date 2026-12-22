@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import unittest
 from tempfile import TemporaryDirectory
 from contextlib import nullcontext
@@ -676,6 +677,7 @@ class ProcessTestRunnerTests(unittest.TestCase):
         cache.start()
         self.addCleanup(cache.stop)
 
+    @unittest.skipIf(sys.platform == "win32", "Unix CLI and SSH job")
     @patch("scripts.cargo.subprocess.run")
     def test_cli_job_reuses_only_matching_intact_artifacts(self, run):
         with TemporaryDirectory() as tmp:
@@ -725,9 +727,15 @@ class ProcessTestRunnerTests(unittest.TestCase):
             env["GITHUB_SHA"] = "b"
             self.assertEqual(invoke("stdio"), 42)
             env["GITHUB_SHA"] = "a"
-            host.write_bytes(b"changed")
+            replacement = Path(tmp, "replacement")
+            replacement.write_bytes(b"mutate")
+            replacement.replace(host)
             self.assertEqual(invoke("stdio"), 42)
-            host.write_bytes(b"helper")
+            # Re-record so the next fallback tests the CLI binary independently.
+            run.side_effect = [build, ok, ok] + [
+                subprocess.CompletedProcess([], 42, "")
+            ] * 2
+            self.assertEqual(invoke("stdio --test commands", "-- --list"), 0)
             Path(tmp, "ash").write_bytes(b"changed")
             self.assertEqual(invoke("commands daemon"), 42)
             Path(tmp, "ash-cli-tests.json").write_text("{")

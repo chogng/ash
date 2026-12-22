@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import subprocess
@@ -116,8 +115,10 @@ def prepare_test_executable(
 
 def cli_artifacts(arguments, environment, artifacts):
     """Reuse only the two locked CLI targets prepared in this job's private temp."""
-    if environment.get("ASH_REUSE_CLI_TESTS") != "1" or not environment.get(
-        "RUNNER_TEMP"
+    if (
+        os.name == "nt"
+        or environment.get("ASH_REUSE_CLI_TESTS") != "1"
+        or not environment.get("RUNNER_TEMP")
     ):
         return None
     prefix = ["test", "-p", "ash-cli", "--test"]
@@ -148,9 +149,17 @@ def cli_artifacts(arguments, environment, artifacts):
         "ASH_APP_SERVER_PATH",
     }
 
-    def digest(path):
-        with Path(path).open("rb") as stream:
-            return hashlib.file_digest(stream, "sha256").hexdigest()
+    # This is a freshness check within one Unix job and Cargo lease, never
+    # authentication of downloads. Reading each multi-GiB set costs more than Cargo.
+    def fingerprint(path):
+        stat = Path(path).stat()
+        return [
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+        ]
 
     try:
         if selection == ["stdio", "--test", "commands"]:
@@ -162,9 +171,9 @@ def cli_artifacts(arguments, environment, artifacts):
                         [
                             identity,
                             artifacts,
-                            [digest(a["executable"]) for a in artifacts],
+                            [fingerprint(a["executable"]) for a in artifacts],
                             {
-                                key: [environment[key], digest(environment[key])]
+                                key: [environment[key], fingerprint(environment[key])]
                                 for key in helpers
                                 if key in environment
                             },
@@ -173,24 +182,24 @@ def cli_artifacts(arguments, environment, artifacts):
                     encoding="utf-8",
                 )
         elif artifacts is None and selection in (["stdio"], ["commands", "daemon"]):
-            previous, records, hashes, hosts = json.loads(
+            previous, records, fingerprints, hosts = json.loads(
                 plan.read_text(encoding="utf-8")
             )
-            if previous != identity or len(records) != len(hashes):
+            if previous != identity or len(records) != len(fingerprints):
                 return None
             if not isinstance(hosts, dict) or not hosts.keys() <= helpers:
                 return None
             for key, (path, expected) in hosts.items():
-                if environment.get(key, path) != path or digest(path) != expected:
+                if environment.get(key, path) != path or fingerprint(path) != expected:
                     return None
             selected = []
-            for record, expected in zip(records, hashes, strict=True):
+            for record, expected in zip(records, fingerprints, strict=True):
                 if (
                     record["profile"]["test"]
                     and record["target"]["name"] != selection[0]
                 ):
                     continue
-                if digest(record["executable"]) != expected:
+                if fingerprint(record["executable"]) != expected:
                     return None
                 selected.append(record)
             if sum(a["profile"]["test"] for a in selected) == 1:
