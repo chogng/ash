@@ -1,9 +1,11 @@
 //! Incremental fuzzy directory-file search.
 
+mod concurrency;
 mod discovery;
 mod ranking;
 
 use ash_async_utils::CancellationToken;
+use concurrency::WalkWorkers;
 use ignore::WalkBuilder;
 use nucleo::Config;
 use nucleo::Injector;
@@ -64,7 +66,7 @@ pub struct PathSearchSnapshot {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PathSearchOptions {
     result_limit: NonZeroUsize,
-    worker_threads: NonZeroUsize,
+    worker_threads: Option<NonZeroUsize>,
     include_directories: bool,
 }
 
@@ -83,7 +85,7 @@ impl PathSearchOptions {
 
     /// Sets both the directory-walker and Nucleo worker counts.
     pub fn with_worker_threads(mut self, worker_threads: NonZeroUsize) -> Self {
-        self.worker_threads = worker_threads;
+        self.worker_threads = Some(worker_threads);
         self
     }
 }
@@ -92,7 +94,7 @@ impl Default for PathSearchOptions {
     fn default() -> Self {
         Self {
             result_limit: NonZeroUsize::new(50).expect("50 is non-zero"),
-            worker_threads: NonZeroUsize::new(2).expect("2 is non-zero"),
+            worker_threads: None,
             include_directories: false,
         }
     }
@@ -227,7 +229,7 @@ impl Service {
         let inner = Arc::new(SearchInner {
             root,
             result_limit: options.result_limit.get(),
-            worker_threads: options.worker_threads.get(),
+            worker_threads: options.worker_threads.map(NonZeroUsize::get),
             include_directories: options.include_directories,
             shutdown: AtomicBool::new(false),
             next_query_revision: AtomicU64::new(0),
@@ -244,7 +246,7 @@ impl Service {
         let mut nucleo = Nucleo::new(
             Config::DEFAULT.match_paths(),
             notify,
-            Some(inner.worker_threads),
+            Some(inner.worker_threads.unwrap_or(1)),
             1,
         );
         // TopMatches owns both scoring order and path tie-breaking.
@@ -291,7 +293,7 @@ impl Drop for PathSearchHandle {
 struct SearchInner {
     root: PathBuf,
     result_limit: usize,
-    worker_threads: usize,
+    worker_threads: Option<usize>,
     include_directories: bool,
     shutdown: AtomicBool,
     next_query_revision: AtomicU64,
@@ -335,52 +337,62 @@ fn path_walker(root: &Path, worker_threads: usize) -> WalkBuilder {
 }
 
 fn walker_worker(inner: Arc<SearchInner>, injector: Injector<PathCandidate>) {
-    let builder = path_walker(&inner.root, inner.worker_threads);
-    let walker = builder.build_parallel();
-
-    walker.run(|| {
-        let inner = Arc::clone(&inner);
-        let injector = injector.clone();
-        Box::new(move |entry| {
-            if inner.shutdown.load(Ordering::Relaxed) {
-                return ignore::WalkState::Quit;
+    let workers;
+    let count = match inner.worker_threads {
+        Some(explicit) => explicit,
+        None => {
+            workers = WalkWorkers::acquire();
+            workers.count()
+        }
+    };
+    let builder = path_walker(&inner.root, count);
+    let visit = |entry: Result<ignore::DirEntry, ignore::Error>| {
+        if inner.shutdown.load(Ordering::Relaxed) {
+            return ignore::WalkState::Quit;
+        }
+        let Ok(entry) = entry else {
+            return ignore::WalkState::Continue;
+        };
+        let Some(kind) = entry.file_type() else {
+            return ignore::WalkState::Continue;
+        };
+        let is_directory = kind.is_dir();
+        if !kind.is_file() && !(inner.include_directories && is_directory && entry.depth() > 0) {
+            return ignore::WalkState::Continue;
+        }
+        let Ok(relative) = entry.path().strip_prefix(&inner.root) else {
+            return ignore::WalkState::Continue;
+        };
+        let Some(relative) = relative.to_str() else {
+            return ignore::WalkState::Continue;
+        };
+        let relative = ranking::normalized_path(relative);
+        let column = Utf32String::from(relative.as_ref());
+        let original = matches!(column, Utf32String::Unicode(_))
+            .then(|| relative.into_owned().into_boxed_str());
+        injector.push(
+            PathCandidate {
+                original,
+                is_directory,
+            },
+            |_, columns| {
+                columns[0] = column;
+            },
+        );
+        if !is_directory {
+            inner.scanned_file_count.fetch_add(1, Ordering::Relaxed);
+        }
+        ignore::WalkState::Continue
+    };
+    if count == 1 {
+        for entry in builder.build() {
+            if visit(entry) == ignore::WalkState::Quit {
+                break;
             }
-            let Ok(entry) = entry else {
-                return ignore::WalkState::Continue;
-            };
-            let Some(kind) = entry.file_type() else {
-                return ignore::WalkState::Continue;
-            };
-            let is_directory = kind.is_dir();
-            if !kind.is_file() && !(inner.include_directories && is_directory && entry.depth() > 0)
-            {
-                return ignore::WalkState::Continue;
-            }
-            let Ok(relative) = entry.path().strip_prefix(&inner.root) else {
-                return ignore::WalkState::Continue;
-            };
-            let Some(relative) = relative.to_str() else {
-                return ignore::WalkState::Continue;
-            };
-            let relative = ranking::normalized_path(relative);
-            let column = Utf32String::from(relative.as_ref());
-            let original = matches!(column, Utf32String::Unicode(_))
-                .then(|| relative.into_owned().into_boxed_str());
-            injector.push(
-                PathCandidate {
-                    original,
-                    is_directory,
-                },
-                |_, columns| {
-                    columns[0] = column;
-                },
-            );
-            if !is_directory {
-                inner.scanned_file_count.fetch_add(1, Ordering::Relaxed);
-            }
-            ignore::WalkState::Continue
-        })
-    });
+        }
+    } else {
+        builder.build_parallel().run(|| Box::new(visit));
+    }
     let _ = inner.work_tx.send(WorkSignal::WalkComplete);
 }
 

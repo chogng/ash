@@ -406,3 +406,92 @@ fn fuzzy_filters_select_eligible_paths_before_ranking_and_truncation() {
         Err(Error::InvalidInput(_))
     ));
 }
+
+#[test]
+#[ignore = "measures concurrent search handles on prepared directory trees"]
+fn multi_workspace_search_benchmark() {
+    let root = PathBuf::from(std::env::var_os("ASH_BENCH_ROOT").unwrap());
+    let sessions = std::env::var("ASH_BENCH_SESSIONS")
+        .unwrap_or_else(|_| "3".into())
+        .parse::<usize>()
+        .unwrap();
+    let start = Instant::now();
+    let handles = (0..sessions * 4)
+        .map(|i| {
+            let (handle, snapshots) = Service
+                .start(root.join((i % 4).to_string()), PathSearchOptions::default())
+                .unwrap();
+            handle.update_query("file123");
+            (handle, snapshots)
+        })
+        .collect::<Vec<_>>();
+    for (_, snapshots) in &handles {
+        let result = wait_for_snapshot(snapshots, "file123", |s| s.search_complete);
+        assert_eq!(result.scanned_file_count, 4096);
+        assert!(!result.matches.is_empty());
+    }
+    println!("ready {}", start.elapsed().as_micros());
+    std::thread::sleep(Duration::from_millis(200));
+    for query in ["file12", "file1", "file1234"] {
+        let start = Instant::now();
+        for (handle, _) in &handles {
+            handle.update_query(query);
+        }
+        for (_, snapshots) in &handles {
+            wait_for_snapshot(snapshots, query, |s| s.search_complete);
+        }
+        println!("delivery {}", start.elapsed().as_micros());
+    }
+}
+
+#[test]
+#[ignore = "measures concurrent disk queries on prepared directory trees"]
+fn multi_workspace_disk_benchmark() {
+    let root = PathBuf::from(std::env::var_os("ASH_BENCH_ROOT").unwrap());
+    let sessions = std::env::var("ASH_BENCH_SESSIONS")
+        .unwrap_or_else(|_| "3".into())
+        .parse::<usize>()
+        .unwrap();
+    let start = Instant::now();
+    std::thread::scope(|scope| {
+        for i in 0..sessions * 4 {
+            let root = root.join((i % 4).to_string());
+            scope.spawn(move || {
+                let source = ash_async_utils::CancellationSource::new();
+                let result = Service.fuzzy(root, "file123", 50, &source.token()).unwrap();
+                assert_eq!(result.scanned_file_count, 4096);
+                assert!(!result.matches.is_empty());
+            });
+        }
+    });
+    println!("ready {}", start.elapsed().as_micros());
+    std::thread::sleep(Duration::from_millis(30));
+}
+
+#[test]
+fn serial_fallback_and_explicit_parallel_walks_return_the_same_snapshot() {
+    let workspace = TestWorkspace::new();
+    for path in [
+        "src/file.rs",
+        "src/other/file.rs",
+        "src/文/file.rs",
+        "target/file.rs",
+        "node_modules/file.rs",
+    ] {
+        workspace.write(path);
+    }
+    let search = |options: PathSearchOptions| {
+        let (handle, snapshots) = Service
+            .start(workspace.path.clone(), options.with_directories())
+            .unwrap();
+        handle.update_query("src");
+        wait_for_snapshot(&snapshots, "src", |s| s.search_complete)
+    };
+    let serial = search(PathSearchOptions::default().with_worker_threads(NonZeroUsize::MIN));
+    assert_eq!(serial.scanned_file_count, 3);
+    assert_eq!(serial.directory_matches.len(), 3);
+    let parallel =
+        search(PathSearchOptions::default().with_worker_threads(NonZeroUsize::new(4).unwrap()));
+    assert_eq!(serial, parallel);
+    assert_eq!(serial, search(PathSearchOptions::default()));
+}

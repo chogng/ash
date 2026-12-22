@@ -19,7 +19,7 @@ fn parses_codex_style_search_arguments() {
 
     assert!(cli.json);
     assert_eq!(cli.limit.get(), 7);
-    assert_eq!(cli.threads.get(), 1);
+    assert_eq!(cli.threads.unwrap().get(), 1);
     assert_eq!(cli.cwd, Some(PathBuf::from("directory")));
     assert!(cli.compute_indices);
     assert_eq!(cli.pattern.as_deref(), Some("src"));

@@ -30,8 +30,8 @@ struct Cli {
     compute_indices: bool,
 
     /// Number of directory-walker and Nucleo worker threads.
-    #[arg(long, default_value = "2")]
-    threads: NonZeroUsize,
+    #[arg(long)]
+    threads: Option<NonZeroUsize>,
 
     /// Fuzzy pattern. Omitting it lists directory files.
     pattern: Option<String>,
@@ -69,9 +69,10 @@ fn execute(
         None => std::env::current_dir()
             .map_err(|error| format!("could not resolve the current directory: {error}"))?,
     };
-    let options = PathSearchOptions::default()
-        .with_result_limit(cli.limit)
-        .with_worker_threads(cli.threads);
+    let mut options = PathSearchOptions::default().with_result_limit(cli.limit);
+    if let Some(threads) = cli.threads {
+        options = options.with_worker_threads(threads);
+    }
     let (handle, snapshots) = ash_file_search::Service
         .start(root, options)
         .map_err(|error| format!("could not start path search: {error}"))?;

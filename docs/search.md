@@ -114,6 +114,8 @@ Quick Open 和工作区文件选择器通过 `ISearchService.fileSearch` 查询�
 
 [TUI 文件补全](../crates/tui/src/thread/composer/file_search.rs) 通过 `ash_file_search::Service::start` 获取 `PathSearchHandle` 和快照接收端。每个句柄对应一个根目录，后台只遍历一次。切换根目录或重新扫描时，调用方创建新句柄。丢弃句柄会通知后台任务停止，无需等待。
 
+每个增量查询句柄默认使用一个匹配线程。目录遍历按[进程内的可用额度](../crates/file-search/src/concurrency.rs)借用额外线程，遍历结束后归还。额度不足时，遍历直接在该句柄的扫描线程上执行。显式设置 `--threads` 或 `with_worker_threads` 后，遍历和匹配分别使用指定的线程数。一次性磁盘查询仍在请求线程上执行。
+
 1. 输入变化时复用句柄，记录 `update_query` 返回的 `query_revision`。输入从 `src` 变为 `sr` 再回到 `src` 时，两次 `src` 的版本不同。
 2. 仅使用版本和 `query` 都匹配的快照替换上一份预览。`scan_complete` 只表示遍历结束，`search_complete` 表示该版本的遍历和评分都已完成。
 
