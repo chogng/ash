@@ -6,6 +6,7 @@ import { launchElectron } from '../../../automation/playwrightElectron.js';
 import type { Locator } from '@playwright/test';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
+import { ashFixtureModel, configureAshModel, createAshModelServer } from '../sessions/ashModelFixture.js';
 import { expect, test } from '../../../automation/test.js';
 
 const representativeModelNames = ['Sol 6.1', 'Sonnet 5.5', 'Gemini 3.8 Flash', 'Grok 4.7', 'Kimi K3', 'DeepSeek V4.1 Flash', 'GLM-5.3', 'Muse Spark 1.3'];
@@ -550,81 +551,60 @@ test('Model descriptions retain provider copy after restarting in Chinese', { ta
 });
 
 
+test('Workbench model command preserves raw filters', { tag: ['@electron-app-server'] }, async ({ workbench }) => {
+	await workbench.quickaccess.runCommand('workbench.action.openGlobalKeybindingsFile');
+	const editor = workbench.editors.groupAt(0).editor.input;
+	await editor.press('ControlOrMeta+A');
+	await editor.evaluate((element, source) => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData('text/plain', source);
+		element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+	}, JSON.stringify([{ key: 'ctrl+alt+y', command: 'workbench.action.chat.manage', args: '@provider:openai @capability:vision' }]));
+	await editor.press('ControlOrMeta+S');
+	await expect(workbench.editors.groupAt(0).tabs.filter({ hasText: 'Keyboard Shortcuts (JSON)' }).locator('..')).not.toHaveAttribute('data-state', /dirty|conflict/u);
+	const page = workbench.page;
+	await page.getByRole('button', { name: 'Manage', exact: true }).focus();
+	await page.keyboard.press('Control+Alt+Y');
+	const settings = page.getByRole('dialog', { name: 'Ash Settings', exact: true });
+	const search = settings.getByRole('combobox', { name: 'Search models', exact: true });
+	await expect(search).toHaveValue('@provider:openai @capability:vision');
+	await expect(search).toBeFocused();
+	await expect(settings.getByRole('searchbox', { name: 'Search settings', exact: true })).toHaveValue('');
+	await search.fill('@pro');
+	await search.press('ArrowDown');
+	await expect(search).toHaveAttribute('aria-activedescendant', /model-search-/);
+	await search.press('Escape');
+	await expect(search).toHaveValue('@pro');
+});
+
 for (const host of ['Workbench', 'Sessions']) {
-	test(`${host} model command preserves raw filters and visibility choices survive Desktop restart`, { tag: ['@electron-app-server'] }, async ({ workbench, target, runningApplication }) => {
-		await workbench.quickaccess.runCommand('workbench.action.openGlobalKeybindingsFile');
-		const editor = workbench.editors.groupAt(0).editor.input;
-		await editor.press('ControlOrMeta+A');
-		await editor.evaluate((element, source) => {
-			const clipboardData = new DataTransfer();
-			clipboardData.setData('text/plain', source);
-			element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
-		}, JSON.stringify([{ key: 'ctrl+alt+y', command: 'workbench.action.chat.manage', args: '@provider:openai @capability:vision' }]));
-		await editor.press('ControlOrMeta+S');
-		await expect(workbench.editors.groupAt(0).tabs.filter({ hasText: 'Keyboard Shortcuts (JSON)' }).locator('..')).not.toHaveAttribute('data-state', /dirty|conflict/u);
-		let page = host === 'Workbench' ? workbench.page : await workbench.openAgentsWindow(target.kind);
-		await (host === 'Workbench' ? page.getByRole('button', { name: 'Manage', exact: true }) : page.locator('.ash-sessions-activity-bottom button').last()).focus();
-		await page.keyboard.press('Control+Alt+Y');
-		let settings = page.getByRole(host === 'Workbench' ? 'dialog' : 'region', { name: host === 'Workbench' ? 'Ash Settings' : 'Settings', exact: true });
-		await expect(settings).toBeVisible();
-		let catalog = settings.locator('.ash-chat-models-catalog');
-		let search = catalog.getByRole('combobox', { name: 'Search models', exact: true });
-		await expect(search).toHaveValue('@provider:openai @capability:vision');
-		await expect(search).toBeFocused();
-		await expect(settings.getByRole('searchbox', { name: 'Search settings', exact: true })).toHaveValue('');
-		await search.fill('@pro');
-		await search.press('ArrowDown');
-		await expect(search).toHaveAttribute('aria-activedescendant', /model-search-/);
-		await search.press('Escape');
-		await expect(search).toHaveValue('@pro');
-		await search.fill('@provider:openai');
-		await expect(catalog.locator('.ash-chat-models-provider')).toHaveCount(1);
-		const rows = catalog.locator('.ash-models-settings-model-row');
-		await expect(rows.nth(2)).toBeVisible();
-		const chosen = await rows.locator('.ash-models-settings-model-copy > span').allTextContents();
-		const names = chosen.slice(-2);
-		await expect(catalog.getByRole('checkbox')).toHaveCount(0);
-		for (const name of names) {
-			const toggle = catalog.getByRole('switch', { name: `Show ${name} in model picker`, exact: true });
-			await toggle.press('Space');
-			await expect(toggle).toBeChecked();
-			await expect(toggle).not.toHaveAttribute('aria-busy', 'true');
+	test(`${host} model visibility choices survive Desktop restart`, { tag: ['@electron-app-server'] }, async ({ application, workbench, testWorkspace, target, runningApplication }) => {
+		if (!('windows' in application)) throw new Error('Expected Electron');
+		await using server = createAshModelServer([]);
+		await configureAshModel(server, application, workbench, testWorkspace.directory);
+		const openModel = async (page: typeof workbench.page) => {
+			await new QuickAccess(page).runCommand('workbench.action.chat.manage');
+			const catalog = page.locator('.ash-chat-models-catalog');
+			await catalog.getByRole('combobox', { name: 'Search models', exact: true }).fill(ashFixtureModel.model);
+			const toggle = catalog.getByRole('switch', { name: `Show ${ashFixtureModel.model} in model picker`, exact: true });
+			await expect(toggle).toBeVisible();
+			return toggle;
+		};
+		const page = host === 'Workbench' ? workbench.page : await workbench.openAgentsWindow(target.kind);
+		const toggle = await openModel(page);
+		await expect(toggle).toBeChecked();
+		await toggle.press('Space');
+		await expect(toggle).not.toBeChecked();
+		await expect(toggle).not.toHaveAttribute('aria-busy', 'true');
+		if (host === 'Sessions') {
+			const peer = await openModel(workbench.page);
+			await expect(peer).not.toBeChecked();
 		}
-		await expect.poll(async () => {
-			const settings = JSON.parse((await readUserSettings(page)).content);
-			return settings['models.hidden']?.filter((entry: { provider: string; model: string; visible?: boolean; }) => entry.provider === 'openai' && entry.visible === true).length;
-		}).toBe(2);
-		await expect(catalog.getByRole('button', { name: /^(Pin|Unpin) / })).toHaveCount(0);
-		await test.info().attach(`models-visibility-${host}`, { body: await page.screenshot(), contentType: 'image/png' });
 		({ workbench } = await runningApplication.reload('quit'));
-		page = host === 'Workbench' ? workbench.page : await workbench.openAgentsWindow(target.kind);
-		await (host === 'Workbench' ? page.getByRole('button', { name: 'Manage', exact: true }) : page.locator('.ash-sessions-activity-bottom button').last()).focus();
-		await page.keyboard.press('Control+Alt+Y');
-		settings = page.getByRole(host === 'Workbench' ? 'dialog' : 'region', { name: host === 'Workbench' ? 'Ash Settings' : 'Settings', exact: true });
-		catalog = settings.locator('.ash-chat-models-catalog');
-		search = catalog.getByRole('combobox', { name: 'Search models', exact: true });
-		await expect(search).toHaveValue('@provider:openai @capability:vision');
-		await search.fill('@provider:openai');
-		for (const name of names) {
-			await expect(catalog.getByRole('switch', { name: `Show ${name} in model picker`, exact: true })).toBeChecked();
-		}
-		await expect(catalog.getByRole('checkbox')).toHaveCount(0);
-		await search.fill('');
-		await search.press('Escape');
-		await expect(settings).toBeHidden();
-		if (host === 'Sessions') { await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click(); }
-		if (host === 'Workbench' && !await page.locator('.ash-chat-view-pane').isVisible()) { await workbench.quickaccess.runCommand('workbench.action.toggleAuxiliaryBar'); }
-		const modelTrigger = page.locator('.ash-chat-input-model-action:visible').first();
-		await expect(modelTrigger).toBeVisible();
-		await modelTrigger.press('ArrowDown');
-		const picker = page.locator('.ash-chat-model-picker');
-		await expect(picker).toBeVisible();
-		const automatic = picker.getByRole('switch', { name: 'Auto', exact: true });
-		await expect(automatic).toBeVisible();
-		if (await automatic.isChecked()) { await automatic.press('Space'); }
-		await expect(picker.getByRole('tab', { includeHidden: true })).toHaveCount(0);
-		await expect(picker.getByRole('menuitemradio').first()).toHaveAccessibleName(chosen[0]);
-		for (const name of names) { await expect(picker.getByRole('menuitemradio', { name, exact: true })).toBeVisible(); }
+		const restored = await openModel(host === 'Workbench' ? workbench.page : await workbench.openAgentsWindow(target.kind));
+		await expect(restored).not.toBeChecked();
+		await restored.press('Space');
+		await expect(restored).toBeChecked();
 	});
 }
 

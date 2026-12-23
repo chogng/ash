@@ -1,7 +1,8 @@
 import type { ModelRef } from '../../../services/chat/common/chatService.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { TaskQueue } from '../../../../base/common/async.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { equalSets } from '../../../../base/common/collections.js';
+import { isRecord } from '../../../../base/common/types.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
@@ -11,22 +12,26 @@ import type { ILanguageModelsConfigurationService } from '../common/languageMode
 
 export const ChatModelPreferences = Object.freeze({ selectedModelStorageKey: 'chat.currentLanguageModel.chat' });
 
+// Ash stores the default IDE and Agents profiles separately. Both use application storage here.
+const visibilityKey = 'chatModelVisibility';
+
 export class LanguageModelsConfigurationService extends Disposable implements ILanguageModelsConfigurationService {
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeModels = this.changed.event;
-	private readonly modelVisibility = new Map<string, ModelVisibilityPreference>();
-	private readonly visibilityUpdates = new TaskQueue();
+	private hiddenModels: ReadonlySet<string>;
+
 	constructor(private readonly preferences: { readonly selectedModelStorageKey: string; }, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService) {
 		super();
-		this._register(toDisposable(() => this.visibilityUpdates.clearPending()));
-		this.acceptHiddenModels(configuration.getValue(ModelCatalogConfiguration.hiddenModels));
+		this.hiddenModels = this.readHiddenModels();
 		this._register(storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.PROFILE && event.key === this.preferences.selectedModelStorageKey) { this.changed.fire(); }
+			if (event.scope === StorageScope.APPLICATION && event.key === visibilityKey) { this.reloadVisibility(); }
 		}));
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(ModelCatalogConfiguration.hiddenModels)) { this.acceptHiddenModels(configuration.getValue(ModelCatalogConfiguration.hiddenModels)); }
+			if (event.affectsConfiguration(ModelCatalogConfiguration.hiddenModels)) { this.reloadVisibility(); }
 		}));
 	}
+
 	public getDefaultNewChatModel(models: readonly ModelCatalogEntry[], savedModel?: ModelRef | null): ModelRef | undefined {
 		const remembered = this.storage.get(this.preferences.selectedModelStorageKey, StorageScope.PROFILE);
 		// Manual picker choices are saved in the backend; the UI profile only overrides that choice with Auto.
@@ -46,38 +51,46 @@ export class LanguageModelsConfigurationService extends Disposable implements IL
 	}
 
 	public isModelVisible(model: ModelRef): boolean {
-		const preference = this.modelVisibility.get(modelRefIdentity(model));
-		return !preference || preference.visible === true;
+		return !this.hiddenModels.has(modelRefIdentity(model));
 	}
 
-	public setModelVisible(model: ModelRef, visible: boolean): Promise<void> {
-		return this.visibilityUpdates.schedule(async () => {
-			// Recompute after the previous durable write: separate switches share one setting.
-			const identity = modelRefIdentity(model);
-			if (visible === this.isModelVisible(model)) { return; }
-			const models = [...this.modelVisibility.values()].filter(candidate => modelRefIdentity(candidate) !== identity);
-			if (!visible) { models.push({ ...model }); }
-			await this.configuration.updateValue(ModelCatalogConfiguration.hiddenModels, models);
-		});
+	public async setModelVisible(model: ModelRef, visible: boolean): Promise<void> {
+		if (visible === this.isModelVisible(model)) { return; }
+		const hidden = new Set(this.hiddenModels);
+		const id = modelRefIdentity(model);
+		if (visible) { hidden.delete(id); } else { hidden.add(id); }
+		this.saveVisibility(hidden);
 	}
 
-	public removeProviderPreferences(connection: string): Promise<void> {
-		return this.visibilityUpdates.schedule(async () => {
-			const models = this.configuration.getValue<readonly ModelVisibilityPreference[]>(ModelCatalogConfiguration.hiddenModels);
-			const retained = models.filter(model => model.provider !== connection);
-			if (retained.length !== models.length) { await this.configuration.updateValue(ModelCatalogConfiguration.hiddenModels, retained); }
-		});
+	public async removeProviderPreferences(connection: string): Promise<void> {
+		const prefix = modelRefIdentity({ provider: connection, model: '' });
+		const retained = [...this.hiddenModels].filter(id => !id.startsWith(prefix));
+		if (retained.length !== this.hiddenModels.size) { this.saveVisibility(retained); }
 	}
 
-	private acceptHiddenModels(models: readonly ModelVisibilityPreference[]): void {
-		const next = new Map(models.map(model => [modelRefIdentity(model), Object.freeze({ ...model })]));
-		if (sameVisibility(this.modelVisibility, next)) { return; }
-		this.modelVisibility.clear();
-		for (const [identity, model] of next) { this.modelVisibility.set(identity, model); }
+	private saveVisibility(hidden: Iterable<string>): void {
+		// Keep an empty list so restoring the last model supersedes legacy settings too.
+		this.storage.store(visibilityKey, JSON.stringify({ hiddenModels: [...hidden] }), StorageScope.APPLICATION, StorageTarget.USER);
+	}
+
+	private reloadVisibility(): void {
+		const next = this.readHiddenModels();
+		if (equalSets(this.hiddenModels, next)) { return; }
+		this.hiddenModels = next;
 		this.changed.fire();
 	}
-}
 
-function sameVisibility(left: ReadonlyMap<string, ModelVisibilityPreference>, right: ReadonlyMap<string, ModelVisibilityPreference>): boolean {
-	return left.size === right.size && [...left].every(([key, model]) => right.has(key) && right.get(key)!.visible === model.visible);
+	private readHiddenModels(): ReadonlySet<string> {
+		const raw = this.storage.get(visibilityKey, StorageScope.APPLICATION);
+		if (raw !== undefined) {
+			try {
+				const value: unknown = JSON.parse(raw);
+				if (isRecord(value) && Array.isArray(value.hiddenModels)) {
+					return new Set(value.hiddenModels.filter((id): id is string => typeof id === 'string'));
+				}
+			} catch { /* Fall back to the old setting if storage is corrupt. */ }
+		}
+		const legacy = this.configuration.getValue<readonly ModelVisibilityPreference[]>(ModelCatalogConfiguration.hiddenModels);
+		return new Set(legacy.filter(model => !model.visible).map(modelRefIdentity));
+	}
 }

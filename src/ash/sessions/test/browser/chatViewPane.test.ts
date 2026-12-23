@@ -3764,21 +3764,18 @@ test('Language models service defaults discovered models to visible and persists
 	const catalog = [...enabled, older, custom];
 	const fake = fakeApi({ models: catalog });
 	using configuration = new WorkbenchConfigurationService();
-	using chat = createChatService(fake.api, configuration);
+	using storage = createTestStorage();
+	using chat = createChatService(fake.api, configuration, storage);
 
 	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), catalog);
 	assert.equal(fake.modelListRequests.length, 1);
 	await modelsFor(chat).setModelVisible(enabled[0]!.model, false);
 	assert.deepEqual(await modelsFor(chat).listModels(), (await modelsFor(chat).listModelCatalog()).slice(1));
-	assert.deepEqual(configuration.getValue(ModelCatalogConfiguration.hiddenModels), [enabled[0]!.model]);
-	using restored = createChatService(fake.api, configuration);
+	using restored = createChatService(fake.api, configuration, storage);
 	assert.deepEqual((await modelsFor(restored).listModels()).map(({ model, displayName }) => ({ model, displayName })), catalog.slice(1));
 	await modelsFor(restored).setModelVisible(enabled[0]!.model, true);
 	assert.deepEqual(configuration.getValue(ModelCatalogConfiguration.hiddenModels), []);
-	await configuration.updateValue(ModelCatalogConfiguration.hiddenModels, [older.model, enabled[0]!.model]);
-	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), [...enabled.slice(1), custom]);
-	await configuration.updateValue(ModelCatalogConfiguration.hiddenModels, [{ ...older.model, visible: true }, enabled[0]!.model]);
-	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), catalog.slice(1));
+	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), catalog);
 	await modelsFor(chat).refreshModels();
 	assert.equal(fake.modelListRequests.length, 3);
 	const definition = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfiguration(ModelCatalogConfiguration.hiddenModels)!;
@@ -5959,21 +5956,10 @@ test('approval capabilities reach the composer only through owner-directed backe
 });
 
 for (const kind of ['Code', 'Cowork', 'Code and Cowork']) {
-	test(`${kind} concurrent model visibility saves preserve both enabled rows after the first durable write`, async () => {
+	test(`${kind} concurrent model visibility saves preserve both enabled rows after reopening`, async () => {
 		using configuration = new WorkbenchConfigurationService();
-		const firstWrite = new DeferredPromise<void>();
-		const started = new DeferredPromise<void>();
-		const write = configuration.updateValue.bind(configuration);
-		let writes = 0;
-		configuration.updateValue = async (key, value) => {
-			if (key === ModelCatalogConfiguration.hiddenModels && ++writes === 1) {
-				void started.complete();
-				await firstWrite.p;
-			}
-			await write(key, value);
-		};
 		const entries = ['first', 'second'].map(model => ({ model: { provider: 'custom', model }, displayName: model }));
-		await write(ModelCatalogConfiguration.hiddenModels, entries.map(entry => entry.model));
+		await configuration.updateValue(ModelCatalogConfiguration.hiddenModels, entries.map(entry => entry.model));
 		const fake = fakeApi({ models: entries });
 		using storage = createTestStorage();
 		using chat = createChatService(fake.api, configuration, storage);
@@ -5985,12 +5971,11 @@ for (const kind of ['Code', 'Cowork', 'Code and Cowork']) {
 		using cowork = services.createInstance(NativeChatModelPreferencesService);
 		const visibility = kind === 'Code' ? models : cowork;
 		const first = visibility.setModelVisible(entries[0]!.model, true);
-		await started.p;
 		const second = (kind === 'Code and Cowork' ? models : visibility).setModelVisible(entries[1]!.model, true);
-		await firstWrite.complete();
 		await Promise.all([first, second]);
 		assert.deepEqual((await models.listModels()).map(entry => entry.model), entries.map(entry => entry.model));
-		assert.equal(writes, 2);
+		using restored = createChatService(fake.api, configuration, storage);
+		assert.deepEqual((await modelsFor(restored).listModels()).map(entry => entry.model), entries.map(entry => entry.model));
 	});
 }
 

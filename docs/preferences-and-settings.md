@@ -80,13 +80,11 @@ Skill 补全和引用通过 `getFullReferenceNames()`、`getFullReferenceName()`
 
 Workbench 和 Sessions 共用模型设置注册项。模型列表中的每个模型有自己的设置树节点，ID 为 `models.catalog.<provider>/<model>`，通过全局设置搜索的 `@id:` 定位。进入分类时，已开启模型优先，同类保留目录顺序。本次访问期间顺序固定，默认展示前五项。目录搜索按名称和模型 ID 查找，清空查询恢复原展开状态。API 接入使用独立分组。
 
-`ModelCatalogConfiguration` 拥有模型开关的界面默认值：只开启 GPT-6.1 Sol、GPT-6 Astra、GPT-6 Luna、Claude Opus 5.5、Claude Sonnet 5.5 和 Grok 4.7。其他内置、后续新增及自定义模型默认关闭。手动修改由配置服务写入同一份用户设置，模型选择器通过 `ILanguageModelsService` 使用这些开关。
+模型默认显示。IDE 和 Agent Window 通过应用级用户存储 `chatModelVisibility` 共享隐藏列表。开关按供应商连接和模型 ID 生效，不改变当前会话已选的模型。
 
-`models.hidden` 保存偏离默认值的选择。已有 `{ provider, model }` 条目继续表示关闭，新增 `{ provider, model, visible: true }` 条目表示开启默认关闭的模型；`visible` 仅接受布尔值。恢复某个模型的默认值时移除对应条目，不保存另一份模型目录。
+首次切换前，`ILanguageModelsService` 兼容旧设置 `models.hidden`。`{ provider, model }` 表示隐藏，`visible: true` 表示显示。首次修改后以存储中的列表为准，全部显示时保存空列表，不再写入用户设置。
 
-IDE 和 Agent Window 的模型设置接收相同的搜索参数，支持 `@provider:` 和 `@capability:`。
-
-完整模型列表支持勾选模型、Shift 范围选择、选择全部可见结果，以及对所选模型批量显示、隐藏、置顶或取消置顶。多选仅存在于当前 Widget；置顶使用本地用户设置 `models.pinned`，和显隐设置 `models.hidden` 独立。Chat 选择器在各供应商内优先排列置顶的可见模型。搜索支持词首、驼峰首字母、高亮及 `@` 补全；供应商过滤按实际 ID 或完整名称精确匹配。
+IDE 和 Agent Window 的模型设置接收相同的搜索参数，支持 `@provider:` 和 `@capability:`。搜索支持词首、驼峰首字母、高亮及 `@` 补全；供应商过滤按实际 ID 或完整名称精确匹配。
 
 模型行内的 Ctrl/Cmd+A 选择所有可见模型，Shift+方向键扩展范围；搜索框仍使用原生文本选择。右键、行操作按钮或 Shift+F10 打开当前选择的菜单。未勾选模型时收起批量动作，清空选择后焦点回到全选按钮。单模型菜单只呈现当前连接实际支持的长上下文和加速选项，通过原 `setModelPreferences` 保存，不切换当前聊天的模型或推理深度。
 
