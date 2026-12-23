@@ -114,6 +114,7 @@ def resolve_tgrep(
             target_directory = directory / "target"
             environment = dict(
                 os.environ,
+                ASH_TGREP_VERSION=version,
                 CARGO_TARGET_DIR=str(target_directory),
                 **{
                     f"CARGO_PROFILE_RELEASE_{name.upper()}": value

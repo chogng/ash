@@ -90,6 +90,7 @@ class TgrepTests(unittest.TestCase):
             def run(command, **kwargs):
                 commands.append(command)
                 if command[1] == "build":
+                    self.assertEqual(kwargs["env"]["ASH_TGREP_VERSION"], "test")
                     build_directories.append(Path(kwargs["cwd"]))
                     self.assertFalse(
                         build_directories[-1].is_relative_to(root / "cache")

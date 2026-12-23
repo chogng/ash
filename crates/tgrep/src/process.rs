@@ -1,8 +1,8 @@
 use super::Error;
 use super::Executable;
 use super::PreparedDirectory;
+use super::RUNTIME;
 use super::TIMEOUT;
-use super::VERSION;
 use super::check;
 use super::failed;
 use super::startup_poll;
@@ -134,6 +134,8 @@ pub(super) enum Runtime {
     Managed,
     #[cfg(test)]
     Legacy,
+    #[cfg(test)]
+    UnwatchedDirectory,
 }
 
 pub(super) struct Server {
@@ -221,8 +223,11 @@ impl Executable {
         let mut version = Command::new(&self.0);
         version.arg("--version");
         let lines = capture(version, cancellation, deadline, 1)?;
-        if lines.first().map(String::as_str) != Some(&format!("tgrep {VERSION}")) {
-            return Err(failed(format!("expected packaged tgrep {VERSION}")));
+        if lines.first().and_then(|line| line.strip_prefix("tgrep ")) != Some(RUNTIME.version) {
+            return Err(failed(format!(
+                "expected packaged tgrep {}",
+                RUNTIME.version
+            )));
         }
         if stamp.is_some() && stamp == VerifiedBinary::read(&self.0).ok() {
             *self.1.lock().unwrap_or_else(|e| e.into_inner()) = stamp;
@@ -337,6 +342,10 @@ impl Server {
             // Keep macOS from accumulating the freed large buffers across rebuilds.
             #[cfg(target_os = "macos")]
             command.env("MallocLargeCache", "0");
+            #[cfg(test)]
+            if runtime == Runtime::UnwatchedDirectory {
+                command.arg("--no-watch");
+            }
             command
                 .arg("--index-path")
                 .arg(index)
@@ -439,31 +448,7 @@ impl Server {
             index: index.into(),
             protocol,
         };
-        if server.is_managed() {
-            let hello = server.rpc("hello", json!({}), cancellation, deadline)?;
-            if hello["storage_schema"] != 2
-                || hello["storage"] != "managed"
-                || hello["profile"] != super::profile()
-                || ![
-                    "versioned-views",
-                    "instance-owner-guards",
-                    "operation-replay",
-                    "private-rpc-authentication",
-                    "host-owner-lifetime",
-                    "file-fuzzy",
-                    "file-pages",
-                    "request-cancellation",
-                ]
-                .iter()
-                .all(|capability| {
-                    hello["capabilities"]
-                        .as_array()
-                        .is_some_and(|caps| caps.iter().any(|value| value == *capability))
-                })
-            {
-                return Err(failed("unsupported managed search protocol"));
-            }
-        } else if server.is_shared() {
+        if server.is_shared() {
             let hello = server.rpc("hello", json!({}), cancellation, deadline)?;
             if hello["capabilities"]
                 != json!([

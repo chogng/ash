@@ -772,7 +772,7 @@ impl Service {
             .expect("index storage");
         let search = prepared
             .open(
-                &base.join(format!("tgrep-{}", tgrep::VERSION)),
+                &base.join(tgrep::index_directory_name()),
                 cancellation,
                 OpeningLifetime {
                     _storage: Arc::clone(&storage),

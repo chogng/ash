@@ -19,13 +19,29 @@ use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-pub const VERSION: &str = "1.3.2-ash.145ef72.1";
+#[derive(Deserialize)]
+struct RuntimeLock<'a> {
+    version: &'a str,
+}
+
+static RUNTIME: LazyLock<RuntimeLock<'static>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../third_party/tgrep/runtime-lock.json"))
+        .expect("invalid packaged tgrep lock")
+});
+
+/// Different runtime versions must never share an index.
+pub fn index_directory_name() -> &'static str {
+    static NAME: LazyLock<String> = LazyLock::new(|| format!("tgrep-{}", RUNTIME.version));
+    &NAME
+}
+
 const TIMEOUT: Duration = Duration::from_secs(30);
 const INDEX_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -126,8 +142,9 @@ impl Executable {
         root: &Path,
         cancellation: &CancellationToken,
     ) -> Result<PreparedDirectory, Error> {
-        let root = dunce::canonicalize(root)?;
-        let identity = self.identity(&root, cancellation)?;
+        let directory = std::fs::canonicalize(root)?;
+        let root = dunce::simplified(&directory).to_owned();
+        let identity = self.canonical_identity(directory, cancellation)?;
         Ok(PreparedDirectory {
             executable: self.clone(),
             root,
@@ -139,10 +156,17 @@ impl Executable {
         root: &Path,
         cancellation: &CancellationToken,
     ) -> Result<DirectoryIdentity, Error> {
+        self.canonical_identity(std::fs::canonicalize(root)?, cancellation)
+    }
+
+    fn canonical_identity(
+        &self,
+        directory: PathBuf,
+        cancellation: &CancellationToken,
+    ) -> Result<DirectoryIdentity, Error> {
         check(cancellation, Instant::now() + TIMEOUT)?;
         // Same plain-directory fast path as tgrep identity. Let the runtime handle
         // all Git discovery, including subdirectories and unborn worktrees.
-        let directory = std::fs::canonicalize(root)?;
         if !directory.ancestors().any(|p| p.join(".git").exists()) {
             return Ok(DirectoryIdentity {
                 directory,
@@ -150,7 +174,7 @@ impl Executable {
             });
         }
         let mut command = std::process::Command::new(&self.0);
-        command.arg("identity").arg(root);
+        command.arg("identity").arg(dunce::simplified(&directory));
         let lines = process::capture(command, cancellation, Instant::now() + TIMEOUT, 1)?;
         serde_json::from_str(
             lines

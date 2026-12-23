@@ -513,7 +513,7 @@ fn version_check_is_shared_across_clones_until_the_binary_changes() {
         .unwrap();
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
     };
-    script(VERSION);
+    script(RUNTIME.version);
     let executable = Executable::from_path(&helper).unwrap();
     let token = CancellationSource::new().token();
     let check = |exe: &Executable| exe.verify_version(&token, Instant::now() + TIMEOUT);
@@ -523,7 +523,7 @@ fn version_check_is_shared_across_clones_until_the_binary_changes() {
     script("wrong");
     assert!(check(&executable).is_err());
     assert!(check(&executable).is_err());
-    script(VERSION);
+    script(RUNTIME.version);
     check(&executable).unwrap();
     assert_eq!(std::fs::read_to_string(checks).unwrap().lines().count(), 4);
 }

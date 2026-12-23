@@ -62,7 +62,7 @@ fn managed_search_works_with_profile_depth_storage_paths() {
         .join("profile/cache/dirs")
         .join("a".repeat(64))
         .join("indexes/grep")
-        .join(format!("tgrep-{}", crate::VERSION))
+        .join(crate::index_directory_name())
         .join("tgrep-managed-v2");
     fs::create_dir_all(&index).unwrap();
     let token = CancellationSource::new().token();
@@ -104,6 +104,27 @@ fn client(session: &SearchSession) -> &Arc<Session> {
         panic!("expected managed registration")
     };
     client
+}
+
+#[test]
+fn managed_handshake_requires_current_allocation_and_capabilities() {
+    let (_root, _index, session) = fixture();
+    let mut hello = client(&session)
+        .process
+        .rpc(
+            "hello",
+            json!({}),
+            &CancellationSource::new().token(),
+            Instant::now() + super::super::TIMEOUT,
+        )
+        .unwrap();
+    hello["allocation"]["version"] = json!(42);
+    assert_eq!(managed_allocation(&hello).unwrap(), 42);
+    hello["allocation"]["version"] = Value::Null;
+    assert!(managed_allocation(&hello).is_err());
+    hello["allocation"]["version"] = json!(43);
+    hello["capabilities"] = json!([]);
+    assert!(managed_allocation(&hello).is_err());
 }
 
 #[test]

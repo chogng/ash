@@ -504,8 +504,8 @@ fn bounded_content_search_benchmark() {
             }
             timings.sort_unstable();
             eprintln!(
-                "{VERSION} managed={managed} {pattern} median_us={} p95_us={}",
-                timings[10], timings[18]
+                "{} managed={managed} {pattern} median_us={} p95_us={}",
+                RUNTIME.version, timings[10], timings[18]
             );
         }
     }
@@ -1673,8 +1673,8 @@ fn shared_content_refresh_benchmark() {
         .rpc("status", json!({}), &token, Instant::now() + TIMEOUT)
         .unwrap();
     eprintln!(
-        "content_refresh runtime={VERSION} paths=10000 edits=20 median_ms={:.3} p95_ms={:.3} last_reconcile={}",
-        timings[10], timings[18], status["last_reconcile"]
+        "content_refresh runtime={} paths=10000 edits=20 median_ms={:.3} p95_ms={:.3} last_reconcile={}",
+        RUNTIME.version, timings[10], timings[18], status["last_reconcile"]
     );
 }
 
@@ -2707,11 +2707,18 @@ fn warm_directory_reuses_the_first_walk_for_offline_filename_changes() {
     let index = tempfile::tempdir().unwrap();
     let token = CancellationSource::new().token();
     let executable = Executable::resolve(&InstallContext::current()).unwrap();
-    #[cfg(unix)]
-    let wrapper = tempfile::tempdir().unwrap();
-    #[cfg(unix)]
-    let executable = unwatched_engine(wrapper.path(), &executable);
-    let open = || Session::open(executable.clone(), root.path(), index.path(), &token).unwrap();
+    // A delayed native notification can legitimately supersede the startup
+    // walk. Isolate offline changes from the watcher on every platform.
+    let open = || {
+        Session::open_runtime(
+            executable.prepare_directory(root.path(), &token).unwrap(),
+            index.path(),
+            &token,
+            (),
+            process::Runtime::UnwatchedDirectory,
+        )
+        .unwrap()
+    };
     let write = |path: &str| fs::write(root.path().join(path), "warm_marker\n").unwrap();
     write("removed.txt");
     let first = open();

@@ -1021,7 +1021,7 @@ fn linked_worktrees_share_storage_until_the_last_registration_is_released() {
     let directory = storage.index_directory(&common.id(), DirIndexKind::Grep);
     let namespaces = fs::read_dir(
         directory
-            .join(format!("tgrep-{}", tgrep::VERSION))
+            .join(tgrep::index_directory_name())
             .join("tgrep-managed-v2"),
     )
     .unwrap()

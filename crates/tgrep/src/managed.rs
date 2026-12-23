@@ -176,6 +176,34 @@ struct QueryPin {
     generation: Value,
 }
 
+fn managed_allocation(hello: &Value) -> Result<u64, Error> {
+    if hello["storage_schema"] != 2
+        || hello["storage"] != "managed"
+        || hello["profile"] != super::profile()
+        || ![
+            "versioned-views",
+            "instance-owner-guards",
+            "operation-replay",
+            "private-rpc-authentication",
+            "host-owner-lifetime",
+            "file-fuzzy",
+            "file-pages",
+            "request-cancellation",
+        ]
+        .iter()
+        .all(|capability| {
+            hello["capabilities"]
+                .as_array()
+                .is_some_and(|caps| caps.iter().any(|value| value == *capability))
+        })
+    {
+        return Err(failed("unsupported managed search protocol"));
+    }
+    hello["allocation"]["version"]
+        .as_u64()
+        .ok_or_else(|| failed("invalid managed allocation"))
+}
+
 pub(super) struct Session {
     process: Arc<process::Server>,
     root: PathBuf,
@@ -202,6 +230,11 @@ impl Session {
         cancellation: &CancellationToken,
         lifetime: impl Send + 'static,
     ) -> Result<Arc<Self>, Error> {
+        // Negotiate once per attachment, before creating owner state. A pooled
+        // server may have a newer allocation than it had at startup.
+        let deadline = Instant::now() + super::TIMEOUT;
+        let hello = process.rpc("hello", json!({}), cancellation, deadline)?;
+        let allocation = managed_allocation(&hello)?;
         let bootstrap = token();
         let journal = process.index().join("clients").join(&bootstrap);
         std::fs::create_dir_all(&journal)?;
@@ -222,12 +255,7 @@ impl Session {
             closed: AtomicBool::new(false),
             retiring: AtomicBool::new(false),
         });
-        let result = session.initialize(
-            executable,
-            revision,
-            cancellation,
-            Instant::now() + super::TIMEOUT,
-        );
+        let result = session.initialize(executable, revision, allocation, cancellation, deadline);
         if let Err(error) = result {
             session.retire(lifetime);
             return Err(error);
@@ -238,6 +266,7 @@ impl Session {
         &self,
         executable: &Executable,
         revision: &str,
+        allocation: u64,
         cancellation: &CancellationToken,
         deadline: Instant,
     ) -> Result<(), Error> {
@@ -269,11 +298,6 @@ impl Session {
             cancellation,
             deadline,
         )?;
-        let allocation = self
-            .process
-            .rpc("hello", json!({}), cancellation, deadline)?["allocation"]["version"]
-            .as_u64()
-            .ok_or_else(|| failed("invalid managed allocation"))?;
         let current =
             match self
                 .process
@@ -718,11 +742,10 @@ impl Session {
             .identity(&self.root, cancellation)?
             .revision
             .ok_or_else(|| failed("managed worktree has no commit"))?;
-        let allocation = self
+        let hello = self
             .process
-            .rpc("hello", json!({}), cancellation, deadline)?["allocation"]["version"]
-            .as_u64()
-            .ok_or_else(|| failed("invalid managed allocation"))?;
+            .rpc("hello", json!({}), cancellation, deadline)?;
+        let allocation = managed_allocation(&hello)?;
         let (method, request) = if pin["commit"] != revision {
             (
                 "views.advance",
