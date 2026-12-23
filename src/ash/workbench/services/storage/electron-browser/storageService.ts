@@ -6,7 +6,7 @@ import type { IChannel } from '../../../../base/parts/ipc/common/ipc.js';
 import { IMainProcessService } from '../../../../platform/ipc/common/mainProcessService.js';
 import { AbstractStorageService, StorageScope, StorageTarget, WillSaveStateReason, type StorageValue } from '../../../../platform/storage/common/storage.js';
 import { validateStorageEntries, validateStorageSnapshot, type IStorageIdentity, type IStorageEntry, type IStorageSnapshot } from '../../../../platform/storage/common/storageIpc.js';
-import { migrateBrowserStorage, StorageFlushScheduler } from '../browser/storageService.js';
+import { StorageFlushScheduler } from '../browser/storageService.js';
 
 interface StorageOptions {
 	readonly workspaceId: string;
@@ -39,24 +39,14 @@ export class NativeWorkbenchStorageService extends AbstractStorageService {
 
 	public async initialize(): Promise<void> {
 		this.assertNotDisposed();
-		migrateBrowserStorage(this.options.ownerWindow.localStorage);
 		const resources = new DisposableStore();
 		this.subscriptions.value = resources;
 		for (const scope of [StorageScope.APPLICATION, StorageScope.PROFILE, StorageScope.WORKSPACE]) {
 			const identity = this.identity(scope);
 			resources.add(this.channel.listen<unknown>('onDidChangeStorage', identity)(value => this.accept(validateStorageSnapshot(value))));
-			const key = `ash.storage.${scope}${scope === StorageScope.APPLICATION ? '' : `.${encodeURIComponent(identity.id)}`}`;
-			const legacy = this.options.ownerWindow.localStorage.getItem(key);
-			let entries: Record<string, IStorageEntry> | undefined;
-			if (legacy !== null) {
-				const document: unknown = JSON.parse(legacy);
-				if (!isRecord(document) || document.version !== 1) { throw new TypeError('Invalid legacy Desktop storage'); }
-				entries = validateStorageEntries(document.entries);
-			}
-			const snapshot = validateStorageSnapshot(await this.channel.call('getItems', { identity, legacy: entries }));
+			const snapshot = validateStorageSnapshot(await this.channel.call('getItems', { identity }));
 			this.assertNotDisposed();
 			this.accept(snapshot);
-			if (legacy !== null) { this.options.ownerWindow.localStorage.removeItem(key); }
 		}
 	}
 

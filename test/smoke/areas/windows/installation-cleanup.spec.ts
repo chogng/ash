@@ -137,7 +137,8 @@ test('native installer upgrades and removes isolated installations without losin
 		await writeFile(join(profile, 'worktrees/project/dirty.txt'), 'user changes');
 		await writeFile(join(profile, 'settings.json'), 'settings');
 		await writeFile(join(profile, 'cache/download'), 'cached');
-		await writeFile(join(userData, 'state.json'), 'electron state');
+		await mkdir(join(userData, 'User', 'globalStorage'), { recursive: true });
+		await writeFile(join(userData, 'User', 'globalStorage', 'storage.json'), 'electron state');
 		await writeFile(join(installation, 'modified.txt'), 'user modified');
 		await rm(join(bundle, 'obsolete.txt'));
 		await rm(join(bundle, 'modified.txt'));
@@ -148,7 +149,7 @@ test('native installer upgrades and removes isolated installations without losin
 		await uninstall('keep-data');
 		installed = false;
 		assert.equal(await readFile(join(profile, 'settings.json'), 'utf8'), 'settings');
-		assert.equal(await readFile(join(userData, 'state.json'), 'utf8'), 'electron state');
+		assert.equal(await readFile(join(userData, 'User', 'globalStorage', 'storage.json'), 'utf8'), 'electron state');
 		assert.equal(await exists(join(profile, 'cache')), false);
 		assert.equal(await exists(join(installation, 'Ash.exe')), false);
 		assert.equal(await exists(shortcut), false);
@@ -195,7 +196,7 @@ test('native installer upgrades and removes isolated installations without losin
 		await uninstall('purge');
 		installed = false;
 		assert.equal(await exists(join(profile, 'settings.json')), false);
-		assert.equal(await exists(join(userData, 'state.json')), false);
+		assert.equal(await exists(join(userData, 'User', 'globalStorage', 'storage.json')), false);
 		assert.equal(await readFile(join(profile, 'worktrees/project/dirty.txt'), 'utf8'), 'user changes');
 		assert.equal(await readFile(join(outside, 'important.txt'), 'utf8'), 'shared component');
 		assert.equal(await exists(shortcut), false);

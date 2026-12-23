@@ -981,7 +981,12 @@ workspace identity 隔离 versioned `localStorage` 文档。Desktop 与 Agents �
 `workbench/services/storage/electron-browser/storageService.ts`，并在创建工作台前完成初始化。
 窗口保留同步读取缓存，通过 `storage` IPC channel 立即发送单键更新；
 `platform/storage/electron-main/storageMainService.ts` 是唯一磁盘写入者，串行合并更新，
-原子写入 Electron user-data 下的 `workbench-state.json`，再广播带 revision 的快照。
+由独立工作线程在一笔 SQLite 事务中更新单个键和 revision，提交后再广播快照。
+Electron 的 user-data 目录下，`User/globalStorage/storage.json` 保存主进程窗口状态。
+`User/globalStorage/state.vscdb` 保存应用和默认 Profile 的状态，两者使用独立的键空间。
+其他 Profile 使用 `User/profiles/<id>/globalStorage/state.vscdb`，工作区使用
+`User/workspaceStorage/<id>/state.vscdb`。目录名无法安全直接使用的 ID 映射为稳定摘要。
+桌面端不导入旧版根目录 JSON 或浏览器存储。用户设置和 Rust 数据继续由原有的 profile 目录管理。
 Renderer 不提交整个 scope，因此不同窗口更新不同键不会互相覆盖。
 
 浏览器历史由 `platform/browserView/electron-main/browserSessionHistory.ts` 拥有，并复用

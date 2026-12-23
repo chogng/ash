@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -32,7 +32,7 @@ suite('Persistent browser session history', () => {
 	test('actual process restart restores visits and images; deleting and clearing survive the next restart', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-browser-history-'));
 		try {
-			const file = join(directory, 'state.json');
+			const file = join(directory, 'User');
 			const run = (mode: string) => runProcess(file, mode);
 			const written = await run('write');
 			const restored = await run('read');
@@ -43,8 +43,9 @@ suite('Persistent browser session history', () => {
 			assert.deepEqual((await run('read')).items.map((item: { title: string; }) => item.title), ['Second']);
 			await run('clear');
 			assert.deepEqual(await run('read'), { items: [], favicons: {} });
-			const document = JSON.parse(await readFile(file, 'utf8'));
-			const values = document.storages.find((scope: { identity: { scope: string; }; }) => scope.identity.scope === 'application').entries;
+			using durableStorage = new StorageMainService(file);
+			await durableStorage.initialize();
+			const values = (await durableStorage.getItems({ scope: StorageScope.APPLICATION, id: 'application' })).entries;
 			assert.deepEqual(Object.keys(values), ['unrelated']);
 		} finally { assert.equal(dirname(directory), tmpdir()); await rm(directory, { recursive: true, force: true }); }
 	});
@@ -52,7 +53,7 @@ suite('Persistent browser session history', () => {
 	test('global and workspace identities restore independently; ephemeral and agent scopes never write history', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-browser-history-'));
 		try {
-			const file = join(directory, 'state.json');
+			const file = join(directory, 'User');
 			using storage = new StorageMainService(file);
 			await storage.initialize();
 			using services = createServices(storage);
@@ -80,7 +81,7 @@ suite('Persistent browser session history', () => {
 	test('restoration validates persisted values, discards unsafe suggestions and does not rewrite hydrated data', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-browser-history-'));
 		try {
-			using storage = new StorageMainService(join(directory, 'state.json'));
+			using storage = new StorageMainService(join(directory, 'User'));
 			await storage.initialize();
 			await storage.getItems(applicationStorage);
 			await storage.updateItems(applicationStorage, 'browser.history.entries.corrupt', entry(JSON.stringify({
@@ -110,7 +111,7 @@ suite('Persistent browser session history', () => {
 		mock.timers.enable({ apis: ['setTimeout'] });
 		const directory = await mkdtemp(join(tmpdir(), 'ash-browser-history-'));
 		try {
-			using storage = new StorageMainService(join(directory, 'state.json'));
+			using storage = new StorageMainService(join(directory, 'User'));
 			await storage.initialize();
 			using services = createServices(storage);
 			using history = services.createInstance(BrowserSessionHistory, session('timing', BrowserViewStorageScope.Global));
@@ -136,7 +137,7 @@ suite('Persistent browser session history', () => {
 	test('failed writes remain retryable without poisoning the next flush', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-browser-history-'));
 		try {
-			using storage = new StorageMainService(join(directory, 'state.json'));
+			using storage = new StorageMainService(join(directory, 'User'));
 			await storage.initialize();
 			using services = createServices(storage);
 			using history = services.createInstance(BrowserSessionHistory, session('retry', BrowserViewStorageScope.Workspace));

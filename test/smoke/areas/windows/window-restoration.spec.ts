@@ -1,3 +1,4 @@
+import { quitForUpdate, readDesktopStorage } from '../../../automation/storage.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -11,15 +12,6 @@ import { installMainChannelTestClient } from '../../../automation/mainProcessIpc
 import type { ElectronLaunchOptions } from '../../../automation/electron.js';
 import type { EditorPartsState } from '../../../../src/ash/workbench/browser/parts/editor/editorParts.js';
 
-
-// An update restart restores both window kinds regardless of the selected startup window.
-async function quitForUpdate(session: ElectronApplicationLaunchResult, userDataDirectory: string): Promise<void> {
-	const updateRestartVersion = await session.application.evaluate(({ app }) => app.getVersion());
-	await session.quit();
-	const path = join(userDataDirectory, 'state.json');
-	const state = JSON.parse(await readFile(path, 'utf8'));
-	await writeFile(path, JSON.stringify({ ...state, updateRestartVersion }));
-}
 
 for (const scaleFactor of [1, 1.25, 1.5, 1.75, 2]) {
 	test(`Desktop retains logical Workbench and Agents geometry at ${scaleFactor * 100}% display scaling`, { tag: ['@electron-ui'] }, async ({ }, testInfo) => {
@@ -71,7 +63,7 @@ for (const scaleFactor of [1, 1.25, 1.5, 1.75, 2]) {
 			await quitForUpdate(session, userDataDirectory);
 			application = undefined;
 
-			const statePath = join(userDataDirectory, 'state.json');
+			const statePath = join(userDataDirectory, 'User', 'globalStorage', 'storage.json');
 			type Placement = { mode: string; displayId: number; bounds: typeof expected; workArea: typeof expected; };
 			type WindowState = { lastActiveWindow: { uiState: Placement; }; openedWindows: { uiState: Placement; }[]; };
 			const saved = JSON.parse(await readFile(statePath, 'utf8')) as { windowsState: WindowState; sessionsWindowState: WindowState; };
@@ -292,7 +284,7 @@ for (const scaleFactor of [1, 1.25, 1.5, 1.75, 2]) {
 				await agentsWindow.dispose();
 			}
 			await expect.poll(async () => {
-				const state = JSON.parse(await readFile(join(userDataDirectory, 'state.json'), 'utf8')) as { windowsState?: { lastActiveWindow?: { uiState: { bounds: { width: number; }; }; }; }; };
+				const state = JSON.parse(await readFile(join(userDataDirectory, 'User', 'globalStorage', 'storage.json'), 'utf8')) as { windowsState?: { lastActiveWindow?: { uiState: { bounds: { width: number; }; }; }; }; };
 				return Math.abs((state.windowsState?.lastActiveWindow?.uiState.bounds.width ?? NaN) - customBounds.width);
 			}).toBeLessThanOrEqual(2);
 			const openedWindow = application.waitForEvent('window');
@@ -589,7 +581,7 @@ for (const startupWindow of ['default', 'ide', 'agents'] as const) {
 				await expect.poll(() => agentsWindow.evaluate(window => window.isFocused())).toBe(true);
 			} finally { await agentsWindow.dispose(); }
 			await session.quit();
-			const saved = JSON.parse(await readFile(join(userDataDirectory, 'state.json'), 'utf8')) as { windowSession: { active: number; windows: { kind: string; }[]; }; };
+			const saved = JSON.parse(await readFile(join(userDataDirectory, 'User', 'globalStorage', 'storage.json'), 'utf8')) as { windowSession: { active: number; windows: { kind: string; }[]; }; };
 			expect(saved.windowSession.windows[saved.windowSession.active]?.kind).toBe('sessions');
 
 			session = await launch(userDataDirectory);
@@ -629,7 +621,7 @@ test('Desktop restores the Agents window after switching projects', { tag: ['@el
 		expect(session.application.windows()).toHaveLength(1);
 		// Check the live checkpoint before quit can write a replacement snapshot.
 		await expect.poll(async () => {
-			const state = JSON.parse(await readFile(join(userDataDirectory, 'state.json'), 'utf8')) as {
+			const state = JSON.parse(await readFile(join(userDataDirectory, 'User', 'globalStorage', 'storage.json'), 'utf8')) as {
 				windowSession?: { windows: { kind: string; workspace: { uri?: string; }; }[]; };
 			};
 			return state.windowSession?.windows.find(window => window.kind === 'sessions')?.workspace.uri;
@@ -655,7 +647,7 @@ for (const workspaceKind of ['untrusted folder', 'missing folder', 'folderless p
 		const userDataDirectory = testInfo.outputPath('user-data');
 		const folder = testInfo.outputPath('project');
 		const configuration = testInfo.outputPath('empty.code-workspace');
-		const statePath = join(userDataDirectory, 'state.json');
+		const statePath = join(userDataDirectory, 'User', 'globalStorage', 'storage.json');
 		await mkdir(join(userDataDirectory, 'profile'), { recursive: true });
 		if (workspaceKind === 'untrusted folder') await mkdir(folder);
 		if (workspaceKind === 'folderless project') await writeFile(configuration, '{"folders":[]}');
@@ -663,6 +655,7 @@ for (const workspaceKind of ['untrusted folder', 'missing folder', 'folderless p
 		const workspace = workspaceKind === 'folderless project'
 			? { id: 'restored-agents', configPath: URI.file(configuration).toString() }
 			: { id: 'restored-agents', uri: URI.file(folder).toString() };
+		await mkdir(join(userDataDirectory, 'User', 'globalStorage'), { recursive: true });
 		await writeFile(statePath, JSON.stringify({
 			windowSession: { version: 1, active: 0, windows: [{ kind: 'sessions', workspace }] },
 		}));
@@ -734,7 +727,7 @@ test('Agents leaves its workspace intact when an explicit open is declined', { t
 		expect(session.application.windows()).toHaveLength(1);
 		await session.quit();
 
-		const { windowSession } = JSON.parse(await readFile(join(userDataDirectory, 'state.json'), 'utf8')) as {
+		const { windowSession } = JSON.parse(await readFile(join(userDataDirectory, 'User', 'globalStorage', 'storage.json'), 'utf8')) as {
 			windowSession: { windows: { kind: string; workspace: { uri?: string; }; }[]; };
 		};
 		expect(windowSession.windows.map(({ kind, workspace }) => ({ kind, uri: workspace.uri }))).toEqual([
@@ -752,7 +745,8 @@ test('Desktop skips unavailable and transient projects during window restoration
 	const transient = testInfo.outputPath('transient.code-workspace');
 	await Promise.all([userDataDirectory, folder].map(path => mkdir(path, { recursive: true })));
 	await writeFile(transient, JSON.stringify({ folders: [{ path: folder }], transient: true }));
-	await writeFile(join(userDataDirectory, 'state.json'), JSON.stringify({
+	await mkdir(join(userDataDirectory, 'User', 'globalStorage'), { recursive: true });
+	await writeFile(join(userDataDirectory, 'User', 'globalStorage', 'storage.json'), JSON.stringify({
 		windowSession: {
 			version: 1,
 			active: 0,
@@ -801,13 +795,13 @@ test('Desktop restores open Workbench and Agents windows and honors startup inte
 		await quitForUpdate(session, userDataDirectory);
 		application = undefined;
 
-		const saved = JSON.parse(await readFile(join(userDataDirectory, 'state.json'), 'utf8')) as { windowSession: { active: number; windows: { kind: string; modeId?: string; }[]; }; };
+		const saved = JSON.parse(await readFile(join(userDataDirectory, 'User', 'globalStorage', 'storage.json'), 'utf8')) as { windowSession: { active: number; windows: { kind: string; modeId?: string; }[]; }; };
 		expect(saved.windowSession.windows.map(window => window.kind)).toEqual(['workbench', 'sessions']);
 		expect(saved.windowSession.active).toBe(1);
 		expect(saved.windowSession.windows.every(window => !('modeId' in window))).toBe(true);
 		// Exercise a persisted record from before product modes were removed.
 		saved.windowSession.windows.find(window => window.kind === 'sessions')!.modeId = 'code';
-		await writeFile(join(userDataDirectory, 'state.json'), JSON.stringify(saved));
+		await writeFile(join(userDataDirectory, 'User', 'globalStorage', 'storage.json'), JSON.stringify(saved));
 
 		session = await launch(userDataDirectory);
 		application = session.application;
@@ -824,7 +818,7 @@ test('Desktop restores open Workbench and Agents windows and honors startup inte
 		await expect((await application.firstWindow()).locator('.ash-sessions-window')).toBeVisible();
 		await session.quit();
 		application = undefined;
-		const updated = JSON.parse(await readFile(join(userDataDirectory, 'state.json'), 'utf8')) as typeof saved;
+		const updated = JSON.parse(await readFile(join(userDataDirectory, 'User', 'globalStorage', 'storage.json'), 'utf8')) as typeof saved;
 		expect(updated.windowSession.windows.every(window => !('modeId' in window))).toBe(true);
 
 		session = await launch(userDataDirectory, folder, undefined, { windowMode: 'active' });
@@ -918,7 +912,7 @@ test('Workbench restores editor tabs unless editor restoration is disabled', { t
 		await expect(page.locator('[data-part="editor"] .ash-tab')).toHaveCount(1);
 		await page.keyboard.press(process.platform === 'darwin' ? 'Meta+N' : 'Control+N');
 		await expect(page.locator('[data-part="editor"] .ash-tab')).toHaveCount(2);
-		await expect.poll(async () => (await readFile(join(userDataDirectory, 'workbench-state.json'), 'utf8')).includes('editorparts.state')).toBe(true);
+		await expect.poll(async () => (await readDesktopStorage(userDataDirectory)).some(scope => 'editorparts.state' in scope.entries)).toBe(true);
 		await session.quit();
 		application = undefined;
 
@@ -962,10 +956,8 @@ for (const dirty of [false, true]) {
 		await mkdir(join(userDataDirectory, 'profile'), { recursive: true });
 		await writeFile(join(userDataDirectory, 'profile', 'settings.json'), '{"workbench.startupEditor":"none"}\n');
 		const readSavedParts = async (): Promise<EditorPartsState | undefined> => {
-			const saved = JSON.parse(await readFile(join(userDataDirectory, 'workbench-state.json'), 'utf8')) as {
-				storages: { identity: { scope: string; }; entries: Record<string, { value: string; }>; }[];
-			};
-			const entry = saved.storages.find(storage => storage.identity.scope === 'workspace')?.entries['editorparts.state'];
+			const saved = await readDesktopStorage(userDataDirectory);
+			const entry = saved.find(storage => storage.identity.scope === 'workspace' && 'editorparts.state' in storage.entries)?.entries['editorparts.state'];
 			return entry ? JSON.parse(entry.value) as EditorPartsState : undefined;
 		};
 		let application: ElectronApplication | undefined;
@@ -1025,7 +1017,7 @@ test('updated version restores all windows once despite a none preference', { ta
 		await session.quit();
 		application = undefined;
 
-		const statePath = join(userDataDirectory, 'state.json');
+		const statePath = join(userDataDirectory, 'User', 'globalStorage', 'storage.json');
 		const state = JSON.parse(await readFile(statePath, 'utf8')) as Record<string, unknown>;
 		await writeFile(statePath, JSON.stringify({ ...state, updateRestartVersion: version }));
 		session = await launch(userDataDirectory);

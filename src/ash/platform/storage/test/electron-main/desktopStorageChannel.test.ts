@@ -49,7 +49,7 @@ test('desktop cleanup clears only HTTP and code caches, joins concurrent request
 			if (failCodeCache && name === 'desktop') throw new Error('Code cache unavailable');
 		},
 	}));
-	using channel = new DesktopStorageChannel('/desktop', '/desktop/workbench-state.json', async () => sessions, () => false);
+	using channel = new DesktopStorageChannel('/desktop', '/desktop/User/globalStorage/state.vscdb', async () => sessions, () => false);
 
 	await assert.rejects(channel.call('window:1', 'clearCache', { path: '/profile' }), TypeError);
 	assert.deepEqual(calls, [], 'the caller cannot supply a cleanup target');

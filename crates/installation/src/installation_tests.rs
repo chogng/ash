@@ -582,3 +582,22 @@ fn symbolic_data_never_reaches_external_files() {
         "keep"
     );
 }
+
+#[test]
+fn desktop_storage_survives_cache_cleanup_until_purge() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("desktop");
+    fs::create_dir_all(root.join("User/globalStorage")).unwrap();
+    let files = [
+        "User/globalStorage/state.vscdb",
+        "User/globalStorage/storage.json",
+    ];
+    for file in files {
+        fs::write(root.join(file), "state").unwrap();
+    }
+    let mut report = RemovalReport::default();
+    files::clean_user_data(&root, RemovalMode::KeepData, &mut report).unwrap();
+    assert!(files.iter().all(|file| root.join(file).exists()));
+    files::clean_user_data(&root, RemovalMode::Purge, &mut report).unwrap();
+    assert!(!root.exists());
+}

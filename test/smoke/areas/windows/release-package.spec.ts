@@ -184,7 +184,7 @@ async function assertPreparedBackend(installation: string, userData: string): Pr
 	assert.equal(manifest.installation.executable, await realpath(join(installation, 'Ash.exe')));
 	assert(await exists(join(store, manifest.directory, metadata.entrypoint)));
 	assert(!(await exists(join(profile, 'state.sqlite3'))), 'Setup prepares the package without starting App Server');
-	assert(!(await exists(join(userData, 'state.json'))), 'Setup does not start Electron');
+	assert(!(await exists(join(userData, 'User', 'globalStorage', 'storage.json'))), 'Setup does not start Electron');
 }
 
 async function assertCompressedBinaries(installation: string): Promise<void> {
@@ -395,7 +395,7 @@ test('Windows upgrade and purge protect worktrees, junctions and another product
 				shared ? 'shared' : 'purge',
 				workbenchEnvironment(userData),
 			);
-			await writeFile(join(userData, 'state.json'), JSON.stringify({ installationAcceptance: true }));
+			await writeFile(join(userData, 'User', 'globalStorage', 'storage.json'), JSON.stringify({ installationAcceptance: true }));
 			const lease = spawn(
 				maintenance,
 				['installation', 'lease', '--product', 'desktop', '--root', installation],
@@ -430,7 +430,7 @@ test('Windows upgrade and purge protect worktrees, junctions and another product
 			assert(!(await exists(join(installation, 'Ash.exe'))));
 			assert.equal(await exists(join(profile, 'settings.json')), shared);
 			assert.equal(await exists(join(profile, 'cache', 'download')), shared);
-			assert.equal(await exists(join(userData, 'state.json')), shared);
+			assert.equal(await exists(join(userData, 'User', 'globalStorage', 'storage.json')), shared);
 			assert.equal(await readFile(join(workspace, 'main.ts'), 'utf8'), 'const release = 5;');
 			assert.equal(await readFile(join(outside, 'important.txt'), 'utf8'), 'shared component');
 			assert.equal(await readFile(join(installation, 'modified.txt'), 'utf8'), 'user changed this');

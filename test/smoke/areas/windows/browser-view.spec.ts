@@ -1,3 +1,4 @@
+import { readDesktopStorage } from '../../../automation/storage.js';
 import { createServer } from 'node:http';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { decodeAppServerServerRequestResult } from '../../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
@@ -72,7 +73,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 				await dialog.getByRole('button', { name: labels.signIn, exact: true }).press('Enter');
 				await expect(editor.getByRole('status')).toHaveText('Authenticated fixture');
 				const storagePath = await (application as ElectronApplication).evaluate(({ app }) => app.getPath('userData'));
-				const stored = await readFile(join(storagePath, 'workbench-state.json'), 'utf8');
+				const stored = JSON.stringify(await readDesktopStorage(storagePath));
 				expect(stored).toContain('ash-encrypted:1:');
 				expect(stored).not.toContain(username);
 				expect(stored).not.toContain(password);
@@ -89,7 +90,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 					if (!view) { throw new Error('Missing authenticated page'); }
 					await globalThis.ashTestMainProcess.call('browserView', 'clearStorage', [view.id]);
 				}, url);
-				expect(await readFile(join(storagePath, 'workbench-state.json'), 'utf8')).not.toContain('browser.credentials.');
+				expect(JSON.stringify(await readDesktopStorage(storagePath))).not.toContain('browser.credentials.');
 				address = editor.getByRole('textbox', { name: labels.address, exact: true });
 				await address.fill(url); await address.press('Enter');
 				const cancelled = workbench.page.getByRole('dialog', { name: labels.title, exact: true });
@@ -112,7 +113,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 				await proxyDialog.getByRole('button', { name: labels.signIn, exact: true }).press('Enter');
 				await expect(editor.getByRole('status')).toHaveText('Authenticated proxy');
 				proxyAuthenticated = true;
-				expect(await readFile(join(storagePath, 'workbench-state.json'), 'utf8')).not.toContain('browser.credentials.');
+				expect(JSON.stringify(await readDesktopStorage(storagePath))).not.toContain('browser.credentials.');
 				await (application as ElectronApplication).evaluate(async ({ BrowserWindow }) => {
 					const view = BrowserWindow.getAllWindows().flatMap(window => window.contentView.children).find(child => 'webContents' in child) as Electron.WebContentsView;
 					await view.webContents.session.setProxy({ mode: 'direct' });

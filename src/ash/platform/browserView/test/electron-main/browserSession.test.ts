@@ -41,7 +41,7 @@ test('local file protocol delegates reads, rejects website initiators and unregi
 test('history leases share one session owner and preserve data after the final window retires', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'ash-browser-history-'));
 	try {
-		using storage = new StorageMainService(join(directory, 'state.json'));
+		using storage = new StorageMainService(join(directory, 'User'));
 		await storage.initialize();
 		using services = new InstantiationService();
 		services.registerInstance(IApplicationStorageMainService, storage);

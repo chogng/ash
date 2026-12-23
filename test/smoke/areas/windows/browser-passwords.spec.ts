@@ -1,5 +1,6 @@
+import { readDesktopStorage } from '../../../automation/storage.js';
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ElectronApplication, JSHandle } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
@@ -99,7 +100,7 @@ test.describe('Ephemeral website credentials', () => {
 					]`)), { message: variant }).toEqual([usernameFilled, filled]);
 				}
 			}
-			const disk = await readFile(join(paths.storage, 'workbench-state.json'), 'utf8');
+			const disk = JSON.stringify(await readDesktopStorage(paths.storage));
 			for (const value of ['browser.passwords.', 'memory-account', 'memory-password']) expect(disk).not.toContain(value);
 			if (process.platform === 'darwin') await expect(stat(join(paths.home, 'Library', 'Keychains'))).rejects.toMatchObject({ code: 'ENOENT' });
 			await view.dispose(); view = undefined;
@@ -222,7 +223,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 				await workbench.dialogs.confirm(application, labels.saveTitle, labels.save, () => click('button'));
 				await expect(editor().getByRole('status')).toHaveText('Account page'); await expect.poll(async () => (await state()).entries.length).toBe(1);
 				const storagePath = await (application as ElectronApplication).evaluate(({ app }) => app.getPath('userData'));
-				const disk = await readFile(join(storagePath, 'workbench-state.json'), 'utf8');
+				const disk = JSON.stringify(await readDesktopStorage(storagePath));
 				expect(disk).toContain('ash-encrypted:1:'); expect(disk).not.toContain('synthetic-account'); expect(disk).not.toContain(currentPassword);
 				if (process.platform === 'darwin') await expect(stat(join(storagePath, 'Library', 'Keychains'))).rejects.toMatchObject({ code: 'ENOENT' });
 				await view.dispose(); view = undefined;
@@ -276,7 +277,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 				await expect(panel.getByRole('listitem')).toHaveCount(0); await closeSettings();
 				await navigate(); await enter('input[name=username]', 'second-account'); await click('input[name=password]'); await expect.poll(values).toEqual(['second-account', '']);
 				expect(accepted).toEqual(['synthetic-account', 'synthetic-account', 'second-account', 'not-saved']);
-				expect(await readFile(join(storagePath, 'workbench-state.json'), 'utf8')).not.toContain('browser.passwords.');
+				expect(JSON.stringify(await readDesktopStorage(storagePath))).not.toContain('browser.passwords.');
 				await workbench.quickaccess.runCommand('workbench.action.closeActiveEditor');
 			} finally {
 				await (application as ElectronApplication).evaluate(() => (globalThis as typeof globalThis & { passwordToggleCapture?: { dispose(): void; }; }).passwordToggleCapture?.dispose()).catch(() => { });

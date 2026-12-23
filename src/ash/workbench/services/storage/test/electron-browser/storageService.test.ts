@@ -38,7 +38,7 @@ suite('Desktop window storage', () => {
 		const errors: unknown[] = [];
 		setUnexpectedErrorHandler(error => errors.push(error));
 		try {
-			const path = join(directory, 'state.json');
+			const path = join(directory, 'User');
 			using owner = new StorageMainService(path);
 			await owner.initialize();
 			const channel = new StorageDatabaseChannel(owner);
@@ -147,7 +147,7 @@ suite('Desktop window storage', () => {
 			const errors: unknown[] = [];
 			setUnexpectedErrorHandler(error => errors.push(error));
 			try {
-				using owner = new StorageMainService(join(directory, 'state.json'));
+				using owner = new StorageMainService(join(directory, 'User'));
 				await owner.initialize();
 				const channel = new StorageDatabaseChannel(owner);
 				using subscriptions = new DisposableStore();
@@ -193,7 +193,7 @@ suite('Desktop window storage', () => {
 		const errors: unknown[] = [];
 		setUnexpectedErrorHandler(error => errors.push(error));
 		try {
-			using owner = new StorageMainService(join(directory, 'state.json'));
+			using owner = new StorageMainService(join(directory, 'User'));
 			await owner.initialize();
 			const channel = new StorageDatabaseChannel(owner);
 			let unavailable = false;
@@ -235,7 +235,7 @@ suite('Desktop window storage', () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		const browser = new JSDOM('', { url: 'https://ash.test' });
 		try {
-			using owner = new StorageMainService(join(directory, 'state.json'));
+			using owner = new StorageMainService(join(directory, 'User'));
 			await owner.initialize();
 			const channel = new StorageDatabaseChannel(owner);
 			using services = new InstantiationService();
@@ -289,47 +289,16 @@ suite('Desktop window storage', () => {
 		}
 	});
 
-	test('removes legacy browser entries only after importing them to the Desktop owner', async () => {
+	test('Desktop ignores obsolete localStorage entries and leaves them untouched', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		const browser = new JSDOM('', { url: 'https://ash.test' });
 		try {
-			using owner = new StorageMainService(join(directory, 'state.json'));
-			await owner.initialize();
-			const channel = new StorageDatabaseChannel(owner);
-			using services = new InstantiationService();
-			services.registerInstance(IMainProcessService, {
-				_serviceBrand: undefined,
-				getChannel: () => ({
-					call: (command, arg) => channel.call('window:1', command, arg),
-					listen: (event, arg) => channel.listen('window:1', event, arg),
-				}),
-				registerChannel: () => { throw new Error('Unexpected channel registration'); },
-			});
-			const key = 'ash.code.storage.application';
-			browser.window.localStorage.setItem(key, JSON.stringify({ version: 1, entries: { saved: { value: 'yes', target: StorageTarget.USER } } }));
-			browser.window.localStorage.setItem('ash.code.storage.workspace.sessions', JSON.stringify({ version: 1, entries: { draft: { value: 'retained', target: StorageTarget.MACHINE } } }));
-			browser.window.localStorage.setItem('ash.code.storage.profile.code-sessions', JSON.stringify({ version: 1, entries: { sidebar: { value: 'hidden', target: StorageTarget.MACHINE } } }));
-			using storage = services.createInstance(NativeWorkbenchStorageService, { ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', profileId: 'code-sessions' });
-			await storage.initialize();
-			assert.deepEqual([storage.get('saved', StorageScope.APPLICATION), browser.window.localStorage.getItem(key), browser.window.localStorage.getItem('ash.storage.application')], ['yes', null, null]);
-			assert.deepEqual([storage.get('draft', StorageScope.WORKSPACE), storage.get('sidebar', StorageScope.PROFILE)], ['retained', 'hidden']);
-			assert.deepEqual(['ash.storage.workspace.sessions', 'ash.storage.profile.code-sessions'].map(key => browser.window.localStorage.getItem(key)), [null, null]);
-			assert.ok(browser.window.localStorage.getItem('ash.storage.v1.code.application'));
-		} finally {
-			browser.window.close();
-			await rm(directory, { recursive: true, force: true });
-		}
-	});
-
-	test('invalid and conflicting migration input remains intact while the durable target is preserved', async () => {
-		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
-		const browser = new JSDOM('', { url: 'https://ash.test' });
-		try {
-			using owner = new StorageMainService(join(directory, 'state.json'));
+			using owner = new StorageMainService(join(directory, 'User'));
 			await owner.initialize();
 			const identity = { scope: StorageScope.APPLICATION, id: 'application' };
 			const entries = { saved: { value: 'durable', target: StorageTarget.USER } };
-			await owner.getItems(identity, entries);
+			await owner.getItems(identity);
+			await owner.updateItems(identity, 'saved', entries.saved);
 			const channel = new StorageDatabaseChannel(owner);
 			using services = new InstantiationService();
 			services.registerInstance(IMainProcessService, {
@@ -344,7 +313,8 @@ suite('Desktop window storage', () => {
 			for (const source of ['{"version":1,"entries":{"saved":{"value":1,"target":"user"}}}', '{"version":1,"entries":{"saved":{"value":"conflict","target":"user"}}}']) {
 				browser.window.localStorage.setItem(key, source);
 				using storage = services.createInstance(NativeWorkbenchStorageService, { ownerWindow: browser.window as unknown as Window, workspaceId: 'first' });
-				await assert.rejects(storage.initialize(), /Invalid storage entry|migration conflict/);
+				await storage.initialize();
+				assert.equal(storage.get('saved', StorageScope.APPLICATION), 'durable');
 				assert.equal(browser.window.localStorage.getItem(key), source);
 				assert.deepEqual({ ...(await owner.getItems(identity)).entries }, entries);
 			}

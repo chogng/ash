@@ -174,8 +174,10 @@ fn is_estimate_write(path: &Path, state: &Path) -> bool {
                 .and_then(|s| s.to_str())
                 .zip(state.file_name().and_then(|s| s.to_str()))
                 .is_some_and(|(name, base)| {
-                    name.strip_prefix(base)
-                        .is_some_and(|s| s.starts_with('.') && s.ends_with(".tmp"))
+                    name.strip_prefix(base).is_some_and(|suffix| {
+                        matches!(suffix, "-journal" | "-wal" | "-shm")
+                            || (suffix.starts_with('.') && suffix.ends_with(".tmp"))
+                    })
                 }))
 }
 

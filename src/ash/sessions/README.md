@@ -476,7 +476,7 @@ or voice session can start.
    still advance for ignored edits without announcing an effective setting change.
    `WorkbenchWindow` registers the renderer window and its document styles;
    Desktop initializes its window storage through the Main `storage` channel
-   before creating Parts. Main merges key updates into `workbench-state.json`
+   before creating Parts. Main commits key updates to the scoped SQLite databases
    and broadcasts revisions; the browser page uses its scoped `localStorage`
    adapter. Storage identity contains only scope and profile/workspace id;
    the product entry supplies no storage namespace. Main archives the original

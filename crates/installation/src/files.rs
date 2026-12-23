@@ -324,6 +324,7 @@ pub(crate) fn clean_user_data(
             "session-data",
             "state.json",
             "workbench-state.json",
+            "User",
             "Local State",
             "Preferences",
             "Network",

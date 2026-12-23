@@ -39,7 +39,7 @@ suite('Desktop browser download persistence', () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-downloads-'));
 		mock.timers.enable({ apis: ['setTimeout'] });
 		try {
-			const file = join(directory, 'state.json');
+			const file = join(directory, 'User');
 			using storage = new StorageMainService(file);
 			await storage.initialize();
 			using services = new InstantiationService();

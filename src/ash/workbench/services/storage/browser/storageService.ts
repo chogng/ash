@@ -16,7 +16,7 @@ interface StoredDocument {
 	readonly entries: Readonly<Record<string, StoredEntry>>;
 }
 
-/** Retires old namespaces before either browser or Desktop storage reads its scopes. */
+/** Retires old namespaces before browser storage reads its scopes. */
 export function migrateBrowserStorage(backend: Storage): void {
 	// Current storage wins over the retired Code namespace. Archives are never read by the adapter.
 	for (const applicationId of ['code']) {

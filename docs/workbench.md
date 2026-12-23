@@ -31,7 +31,7 @@ Browser 与 Electron 各保留一个 Workbench 启动入口，只加载 Code。�
 | Main v1 存储与浏览器的 `code` 命名空间                           | 存储服务按 scope 与 id 合并；冲突沿用当前值，旧值只补齐缺失键；原始数据留在迁移备份 |
 | working-copy 备份                                                | 继续使用原工作区身份与 Academy 内容类型，不复制备份数据库                           |
 
-存储身份只有 application、profile、workspace 作用域及各自 id，不再传递 `applicationId`。Main 写入 v2 格式前保存 `workbench-state.json.v1`；浏览器将原始文档存为 `ash.storage.v1.<旧身份>.<作用域及 id>`，写入 `ash.storage.<作用域及 id>` 后清除旧键。备份只供检查，不参与后续恢复；中断的迁移可以重试。已有偏好与状态不被覆盖。旧 `configuration.json` 到 `settings.json` 的 profile 迁移仍由现有配置迁移负责，不再执行模式值转换。
+存储身份只有 application、profile、workspace 作用域及各自 id，不再传递 `applicationId`。桌面端使用[分作用域 SQLite 存储](desktop-architecture.md)。浏览器将原始文档存为 `ash.storage.v1.<旧身份>.<作用域及 id>`，写入 `ash.storage.<作用域及 id>` 后清除旧键。备份只供检查，不参与后续恢复；中断的迁移可以重试。已有偏好与状态不被覆盖。旧 `configuration.json` 到 `settings.json` 的 profile 迁移仍由现有配置迁移负责，不再执行模式值转换。
 
 开发与测试在 Agents Window 打开已安装扩展支持的富文档文件。旧 Code 存储只在迁移时读取并归档。
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { suite, test } from 'mocha';
@@ -17,7 +18,7 @@ suite('Desktop storage owner', () => {
 	test('inspecting restoration candidates does not create storage or consume its new-workspace defaults', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			using storage = new StorageMainService(join(directory, 'state.json'));
+			using storage = new StorageMainService(join(directory, 'User'));
 			await storage.initialize();
 			const workspace = { scope: StorageScope.WORKSPACE, id: 'new-workspace' };
 			assert.equal(await storage.getItemsIfExists(workspace), undefined);
@@ -30,7 +31,7 @@ suite('Desktop storage owner', () => {
 	test('close captures participant writes before rejecting late mutations', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			const file = join(directory, 'state.json');
+			const file = join(directory, 'User');
 			using storage = new StorageMainService(file);
 			await storage.initialize();
 			await storage.getItems(application);
@@ -41,92 +42,67 @@ suite('Desktop storage owner', () => {
 			await saving;
 			await storage.close();
 			assert.equal(saves, 1);
-			assert.equal(JSON.parse(await readFile(file, 'utf8')).storages[0].entries.participant.value, 'last change');
+			using restored = new StorageMainService(file);
+			await restored.initialize();
+			assert.equal((await restored.getItems(application)).entries.participant.value, 'last change');
 			assert.throws(() => storage.updateItems(application, 'late', entry('rejected')), /closing/);
 		} finally { await rm(directory, { recursive: true, force: true }); }
 	});
 
-	test('close waits for startup migration and leaves no writes after closing', async () => {
+	test('startup and close drain queued writes even before initialization resolves', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			const file = join(directory, 'state.json');
-			const source = JSON.stringify({ version: 1, storages: [{ identity: { ...application, applicationId: 'code' }, revision: 3, isNew: false, entries: { saved: entry('retained') } }] });
-			await writeFile(file, source);
-			using storage = new StorageMainService(file);
+			using storage = new StorageMainService(directory);
 			const initializing = storage.initialize();
-			try {
-				const closing = storage.close();
-				assert.equal(storage.close(), closing);
-				await closing;
-				const closedDocument = await readFile(file, 'utf8');
-				assert.equal(JSON.parse(closedDocument).version, 2, 'Close must wait for startup disk work');
-				assert.equal(await readFile(`${file}.v1`, 'utf8'), source);
-				assert.throws(() => storage.updateItems(application, 'saved', entry('late')), /storage is closing/);
-				await initializing;
-				await storage.flush();
-				assert.equal(await readFile(file, 'utf8'), closedDocument, 'No accepted disk work may outlive close');
-			} finally { await initializing; }
+			const creating = storage.getItems(application);
+			const updating = storage.updateItems(application, 'saved', entry('after'));
+			const closing = storage.close();
+			assert.equal(storage.close(), closing);
+			await closing;
+			await Promise.all([initializing, creating, updating]);
+			assert.throws(() => storage.updateItems(application, 'late', entry('late')), /storage is closing/);
+			using restored = new StorageMainService(directory);
+			await Promise.all([restored.initialize(), restored.initialize()]);
+			assert.deepEqual({ ...(await restored.getItems(application)).entries }, { saved: entry('after') });
 		} finally { await rm(directory, { recursive: true, force: true }); }
 	});
 
-	test('requests queued during initialization read saved scopes before merging new keys', async () => {
+	test('SQLite isolates scoped keys, preserves targets and revisions and ignores retired JSON', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			const file = join(directory, 'state.json');
-			await writeFile(file, JSON.stringify({ version: 2, storages: [{ identity: application, revision: 3, isNew: false, entries: { saved: entry('retained') } }] }));
-			using storage = new StorageMainService(file);
-			const channel = new StorageDatabaseChannel(storage);
-			const initializing = storage.initialize();
-			const snapshot = channel.call<IStorageSnapshot>('window:1', 'getItems', { identity: application });
-			const updating = channel.call('window:2', 'updateItems', { identity: application, key: 'added', entry: entry('new') });
-			const [, loaded] = await Promise.all([initializing, snapshot, updating]);
-			assert.deepEqual({ ...loaded.entries }, { saved: entry('retained') });
-			await storage.close();
-			using restored = new StorageMainService(file);
-			await restored.initialize();
-			assert.deepEqual({ ...(await restored.getItems(application)).entries }, { saved: entry('retained'), added: entry('new') });
-		} finally { await rm(directory, { recursive: true, force: true }); }
-	});
-
-	test('flush waits for pending startup migration before reporting durable state', async () => {
-		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
-		try {
-			const file = join(directory, 'state.json');
-			const source = JSON.stringify({ version: 1, storages: [{ identity: { ...application, applicationId: 'code' }, revision: 3, isNew: false, entries: { saved: entry('retained') } }] });
-			await writeFile(file, source);
-			using storage = new StorageMainService(file);
-			const initializing = storage.initialize();
-			try {
-				await storage.flush();
-				assert.equal(JSON.parse(await readFile(file, 'utf8')).version, 2, 'Flush includes startup disk work already accepted by the owner');
-				assert.equal(await readFile(`${file}.v1`, 'utf8'), source);
-				assert.deepEqual({ ...(await storage.getItems(application)).entries }, { saved: entry('retained') });
-			} finally { await initializing; }
-		} finally { await rm(directory, { recursive: true, force: true }); }
-	});
-
-	test('parallel and repeated initialization share one load without replacing later writes', async () => {
-		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
-		try {
-			const file = join(directory, 'state.json');
-			await writeFile(file, JSON.stringify({ version: 2, storages: [{ identity: application, revision: 0, isNew: false, entries: { saved: entry('before') } }] }));
-			using storage = new StorageMainService(file);
-			await Promise.all([storage.initialize(), storage.initialize()]);
-			let reentered: Promise<void> | undefined;
-			using listener = storage.onDidChangeStorage(() => { reentered = storage.initialize(); });
-			await storage.updateItems(application, 'saved', entry('after'));
-			assert.ok(reentered);
-			await reentered;
+			const root = join(directory, 'User');
+			await writeFile(join(directory, 'workbench-state.json'), 'retired');
+			const identities = [application, { scope: StorageScope.PROFILE, id: 'default' }, { scope: StorageScope.PROFILE, id: 'code-sessions' },
+				{ scope: StorageScope.WORKSPACE, id: 'sessions' }, { scope: StorageScope.WORKSPACE, id: '../outside' }, { scope: StorageScope.WORKSPACE, id: 'Sessions' }];
+			using storage = new StorageMainService(root);
 			await storage.initialize();
+			for (const identity of identities) {
+				assert.equal((await storage.getItems(identity)).isNew, true);
+				await storage.updateItems(identity, '__proto__', { value: identity.id, target: StorageTarget.USER });
+				await storage.updateItems(identity, 'remove', entry('obsolete'));
+				await storage.updateItems(identity, 'remove', null);
+			}
 			await storage.close();
-			assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).storages[0].entries, { saved: entry('after') });
+			for (const folder of ['globalStorage', 'profiles/code-sessions/globalStorage', 'workspaceStorage/sessions']) {
+				assert.equal((await readFile(join(root, folder, 'state.vscdb'))).subarray(0, 15).toString(), 'SQLite format 3');
+			}
+			assert.ok(!(await readdir(root)).includes('outside'));
+			using restored = new StorageMainService(root);
+			await restored.initialize();
+			for (const identity of identities) {
+				const snapshot = await restored.getItems(identity);
+				assert.equal(snapshot.isNew, false);
+				assert.equal(snapshot.revision, 3);
+				assert.deepEqual(Object.entries(snapshot.entries), [['__proto__', { value: identity.id, target: StorageTarget.USER }]]);
+			}
+			assert.equal(await readFile(join(directory, 'workbench-state.json'), 'utf8'), 'retired');
 		} finally { await rm(directory, { recursive: true, force: true }); }
 	});
 
 	test('close before initialization rejects startup without creating a storage file', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			const file = join(directory, 'unused', 'state.json');
+			const file = join(directory, 'unused', 'User');
 			using storage = new StorageMainService(file);
 			await storage.close();
 			const failure: unknown = await storage.initialize().catch(error => error);
@@ -139,7 +115,7 @@ suite('Desktop storage owner', () => {
 	test('initialization after disposal returns a rejection that catch can handle', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			const file = join(directory, 'unused', 'state.json');
+			const file = join(directory, 'unused', 'User');
 			using storage = new StorageMainService(file);
 			storage.dispose();
 			const failure: unknown = await storage.initialize().catch(error => error);
@@ -151,32 +127,30 @@ suite('Desktop storage owner', () => {
 	test('initialization failures remain visible and close drains the failed startup', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			const file = join(directory, 'state.json');
-			const source = JSON.stringify({ version: 99, storages: [] });
-			await writeFile(file, source);
+			const file = join(directory, 'User');
+			const folder = join(file, 'globalStorage');
+			await mkdir(folder, { recursive: true });
+			const path = join(folder, 'state.vscdb');
+			await writeFile(path, 'invalid');
 			using storage = new StorageMainService(file);
 			const initializing = storage.initialize();
 			const closing = storage.close();
-			await assert.rejects(initializing, /Invalid Desktop storage file/);
+			await assert.rejects(initializing, /not a database/);
 			await closing;
-			await assert.rejects(storage.initialize(), /Invalid Desktop storage file/);
-			assert.equal(await readFile(file, 'utf8'), source);
-			await writeFile(file, JSON.stringify({ version: 2, storages: [{ identity: application, revision: 0, isNew: false, entries: { saved: entry('repaired') } }] }));
-			await assert.rejects(storage.initialize(), /Invalid Desktop storage file/, 'Failed startup remains cached even after repairing the file');
-			using restored = new StorageMainService(file);
-			await restored.initialize();
-			assert.deepEqual({ ...(await restored.getItems(application)).entries }, { saved: entry('repaired') });
+			assert.equal(await readFile(path, 'utf8'), 'invalid');
+			await assert.rejects(storage.initialize(), /not a database/);
 		} finally { await rm(directory, { recursive: true, force: true }); }
 	});
 
 	test('a rejected mutation does not poison flush or writes to another scope', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			const file = join(directory, 'state.json');
+			const file = join(directory, 'User');
 			using storage = new StorageMainService(file);
 			await storage.initialize();
-			await storage.getItems(application, { saved: entry('retained') });
-			await assert.rejects(storage.getItems(application, { saved: entry('conflict') }), /migration conflict/);
+			await storage.getItems(application);
+			await storage.updateItems(application, 'saved', entry('retained'));
+			await assert.rejects(storage.updateItems({ scope: StorageScope.PROFILE, id: 'unknown' }, 'saved', entry('conflict')), /not been initialized/);
 			await storage.flush();
 			const workspace: IStorageIdentity = { scope: StorageScope.WORKSPACE, id: 'research' };
 			await storage.getItems(workspace);
@@ -193,20 +167,21 @@ suite('Desktop storage owner', () => {
 	test('a disk write failure preserves durable data and later writes can be flushed', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			const file = join(directory, 'state.json');
+			const file = join(directory, 'User');
 			using storage = new StorageMainService(file);
 			await storage.initialize();
-			await storage.getItems(application, { saved: entry('retained') });
-			const durable = await readFile(file, 'utf8');
+			await storage.getItems(application);
+			await storage.updateItems(application, 'saved', entry('retained'));
+			const database = new DatabaseSync(join(file, 'globalStorage', 'state.vscdb'));
 			const changes: IStorageSnapshot[] = [];
 			using listener = storage.onDidChangeStorage(snapshot => changes.push(snapshot));
-			const temporary = `${file}.${process.pid}.tmp`;
-			await mkdir(temporary);
-			await assert.rejects(storage.updateItems(application, 'saved', entry('failed')), { code: 'EISDIR' });
-			await storage.flush();
-			assert.equal(await readFile(file, 'utf8'), durable);
-			assert.deepEqual(changes, []);
-			await rm(temporary, { recursive: true });
+			try {
+				database.exec('BEGIN IMMEDIATE');
+				await assert.rejects(storage.updateItems(application, 'saved', entry('failed')), /locked/);
+				await storage.flush();
+				assert.equal((await storage.getItems(application)).entries.saved.value, 'retained');
+				assert.deepEqual(changes, []);
+			} finally { database.close(); }
 			const workspace: IStorageIdentity = { scope: StorageScope.WORKSPACE, id: 'research' };
 			await storage.getItems(workspace);
 			await storage.updateItems(workspace, 'layout', entry('saved'));
@@ -220,64 +195,10 @@ suite('Desktop storage owner', () => {
 		} finally { await rm(directory, { recursive: true, force: true }); }
 	});
 
-	for (const reversed of [false, true]) {
-		test(`startup migrates v1 scopes and archives the source before v2 writes (reversed: ${reversed})`, async () => {
-			const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
-			try {
-				const file = join(directory, 'state.json');
-				const identity = { scope: StorageScope.WORKSPACE, id: 'research' };
-				const storages = [
-					{ identity: { ...identity, applicationId: 'code' }, revision: 2, isNew: false, entries: { editors: entry('paper'), layout: entry('code') } },
-					{ identity: { applicationId: 'code', scope: StorageScope.PROFILE, id: 'sessions' }, revision: 1, isNew: false, entries: { sidebar: entry('360') } },
-					{ identity: { ...application, applicationId: 'code' }, revision: 3, isNew: false, entries: { fonts: entry('cache') } },
-				];
-				const source = JSON.stringify({ version: 1, storages: reversed ? storages.reverse() : storages });
-				await writeFile(file, source);
-				using storage = new StorageMainService(file);
-				await storage.initialize();
-				assert.deepEqual({ ...(await storage.getItems(identity)).entries }, { editors: entry('paper'), layout: entry('code') });
-				assert.equal((await storage.getItems(identity)).revision, 2);
-				assert.deepEqual({ ...(await storage.getItems({ scope: StorageScope.PROFILE, id: 'sessions' })).entries }, { sidebar: entry('360') });
-				assert.deepEqual({ ...(await storage.getItems(application)).entries }, { fonts: entry('cache') });
-				assert.equal(await readFile(`${file}.v1`, 'utf8'), source);
-				await storage.updateItems(identity, 'editors', null);
-				await storage.close();
-				using restored = new StorageMainService(file);
-				await restored.initialize();
-				assert.deepEqual({ ...(await restored.getItems(identity)).entries }, { layout: entry('code') }, 'Archived data must never be replayed');
-				const data = JSON.parse(await readFile(file, 'utf8'));
-				assert.equal(data.version, 2);
-				assert.equal(data.storages.length, 3);
-				assert.equal(data.storages.some((snapshot: { identity: object; }) => 'applicationId' in snapshot.identity), false);
-				assert.equal(await readFile(`${file}.v1`, 'utf8'), source);
-			} finally { await rm(directory, { recursive: true, force: true }); }
-		});
-	}
-
-	test('invalid v1 identities and failed archival leave the original file untouched', async () => {
-		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
-		try {
-			const file = join(directory, 'state.json');
-			const snapshot = { identity: { ...application, applicationId: 'unknown' }, revision: 0, isNew: false, entries: {} };
-			const invalid = JSON.stringify({ version: 1, storages: [snapshot] });
-			await writeFile(file, invalid);
-			using invalidStorage = new StorageMainService(file);
-			await assert.rejects(invalidStorage.initialize(), /Invalid legacy Desktop storage identity/);
-			assert.equal(await readFile(file, 'utf8'), invalid);
-			snapshot.identity.applicationId = 'code';
-			const source = JSON.stringify({ version: 1, storages: [snapshot] });
-			await writeFile(file, source);
-			await mkdir(`${file}.v1`);
-			using storage = new StorageMainService(file);
-			await assert.rejects(storage.initialize(), { code: 'EISDIR' });
-			assert.equal(await readFile(file, 'utf8'), source);
-		} finally { await rm(directory, { recursive: true, force: true }); }
-	});
-
 	test('concurrent windows merge independent keys and restore the durable result', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			const file = join(directory, 'state.json');
+			const file = join(directory, 'User');
 			using storage = new StorageMainService(file);
 			await storage.initialize();
 			const channel = new StorageDatabaseChannel(storage);
@@ -290,20 +211,16 @@ suite('Desktop storage owner', () => {
 			using restored = new StorageMainService(file);
 			await restored.initialize();
 			assert.deepEqual({ ...(await restored.getItems(application)).entries }, { first: entry('one'), second: entry('two') });
-			assert.equal(JSON.parse(await readFile(file, 'utf8')).version, 2);
+			assert.equal((await restored.getItems(application)).revision, 2);
 		} finally { await rm(directory, { recursive: true, force: true }); }
 	});
 
-	test('legacy import is durable, idempotent and reports conflicts without replacing state', async () => {
+	test('storage rejects invalid IPC entries and revisions', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			using storage = new StorageMainService(join(directory, 'state.json'));
+			using storage = new StorageMainService(join(directory, 'User'));
 			await storage.initialize();
-			const legacy = { layout: entry('saved') };
-			await storage.getItems(application, legacy);
-			assert.equal((await storage.getItems(application, legacy)).isNew, false);
-			await assert.rejects(storage.getItems(application, { layout: entry('conflict') }), /migration conflict/);
-			assert.deepEqual({ ...(await storage.getItems(application)).entries }, legacy);
+			await storage.getItems(application);
 			const channel = new StorageDatabaseChannel(storage);
 			await assert.rejects(channel.call('window:1', 'updateItems', { identity: application, key: 'invalid', entry: { value: 1, target: StorageTarget.USER } }), /Invalid storage entry/);
 			assert.throws(() => validateStorageSnapshot({ identity: application, revision: -1, isNew: true, entries: {} }), /Invalid storage snapshot/);
@@ -313,19 +230,21 @@ suite('Desktop storage owner', () => {
 	test('maintenance retains live and restorable empty windows, Agents and real workspaces', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'ash-store-'));
 		try {
-			using storage = new StorageMainService(join(directory, 'state.json'));
+			using storage = new StorageMainService(join(directory, 'User'));
 			await storage.initialize();
 			const ids = ['empty-window-live', 'empty-window-restore', 'empty-window-unused', 'sessions', 'folder-hash'];
-			for (const id of ids) { await storage.getItems({ ...application, scope: StorageScope.WORKSPACE, id }, { layout: entry(id) }); }
+			for (const id of ids) { await storage.getItems({ scope: StorageScope.WORKSPACE, id }); }
 			const channel = new StorageDatabaseChannel(storage);
 			using active = channel.listen('window:1', 'onDidChangeStorage', { ...application, scope: StorageScope.WORKSPACE, id: 'empty-window-live' })(() => { });
 			await storage.cleanUpStorage(new Set(['empty-window-restore']));
-			const data = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8'));
-			assert.deepEqual(data.storages.map((snapshot: { identity: IStorageIdentity; }) => snapshot.identity.id), ['empty-window-live', 'empty-window-restore', 'sessions', 'folder-hash']);
+			const folders = () => readdir(join(directory, 'User', 'workspaceStorage'));
+			assert.deepEqual((await folders()).sort(), ['empty-window-live', 'empty-window-restore', 'folder-hash', 'sessions']);
 			active.dispose();
-			await storage.cleanUpStorage(new Set(['empty-window-restore']));
-			const cleaned = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8'));
-			assert.deepEqual(cleaned.storages.map((snapshot: { identity: IStorageIdentity; }) => snapshot.identity.id), ['empty-window-restore', 'sessions', 'folder-hash']);
+			await storage.close();
+			using restarted = new StorageMainService(join(directory, 'User'));
+			await restarted.initialize();
+			await restarted.cleanUpStorage(new Set(['empty-window-restore']));
+			assert.deepEqual((await folders()).sort(), ['empty-window-restore', 'folder-hash', 'sessions']);
 		} finally { await rm(directory, { recursive: true, force: true }); }
 	});
 });

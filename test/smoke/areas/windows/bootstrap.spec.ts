@@ -1,3 +1,4 @@
+import { readDesktopStorage } from '../../../automation/storage.js';
 import { _electron, chromium, expect, test, type TestInfo } from '@playwright/test';
 import { test as ashTest } from '../../../automation/test.js';
 import type { Menu, Tray } from 'electron';
@@ -137,9 +138,9 @@ try {
 for (const boundary of ['readiness', 'initialization'] as const) {
 	test(`Desktop quit during ${boundary} drains startup before closing services`, { tag: ['@electron-ui'] }, async ({ }, testInfo) => {
 		const userDataDirectory = testInfo.outputPath('user-data');
-		await mkdir(userDataDirectory, { recursive: true });
-		const statePath = join(userDataDirectory, 'state.json');
+		const statePath = join(userDataDirectory, 'User', 'globalStorage', 'storage.json');
 		const savedSession = { windowSession: { pendingRestoration: true } };
+		await mkdir(join(userDataDirectory, 'User', 'globalStorage'), { recursive: true });
 		await writeFile(statePath, JSON.stringify(savedSession));
 		const resultPath = testInfo.outputPath('shutdown.json');
 		const entry = testInfo.outputPath('quit-during-startup.mjs');
@@ -286,8 +287,8 @@ await startElectronApplication();
 			expect(warning?.message).toBe('Main quit is still waiting {"phase":"services","pending":["storage"]}');
 		}
 		expect(JSON.parse(await readFile(resultPath, 'utf8'))).toEqual(['keyboard-failed', 'storage-closed', 'logger-closing']);
-		const storage = JSON.parse(await readFile(join(userDataDirectory, 'workbench-state.json'), 'utf8'));
-		expect(storage.storages).toContainEqual(expect.objectContaining({
+		const storage = await readDesktopStorage(userDataDirectory);
+		expect(storage).toContainEqual(expect.objectContaining({
 			identity: { scope: 'application', id: 'application' },
 			entries: expect.objectContaining({ 'test.shutdown': { value: 'saved', target: 'machine' } }),
 		}));
@@ -562,7 +563,7 @@ test('Desktop exits with a failure status when entry initialization fails', { ta
 
 test('Desktop exits with a failure status when persistent services cannot start', { tag: ['@electron-ui'] }, async ({ }, testInfo) => {
 	const userDataDirectory = testInfo.outputPath('user-data');
-	await mkdir(join(userDataDirectory, 'state.json'), { recursive: true });
+	await mkdir(join(userDataDirectory, 'User', 'globalStorage', 'storage.json'), { recursive: true });
 	const configuration = resolveElectronConfiguration({ appServerMode: 'disabled', userDataDirectory });
 	const result = await runUntilExit(configuration);
 	expect(result.code).toBe(1);

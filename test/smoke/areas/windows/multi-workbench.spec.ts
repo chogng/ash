@@ -1,3 +1,4 @@
+import { readDesktopStorage } from '../../../automation/storage.js';
 import { directoryPermissionPrompt } from '../../../automation/dialogs.js';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { readFile, readdir, realpath } from 'node:fs/promises';
@@ -83,8 +84,8 @@ focusTest('a second instance opens an independent Workbench and reuses an existi
 		await expect.poll(() => application.windows().length).toBe(1);
 		await expect(workbench.element).toBeVisible();
 		const userData = await application.evaluate(({ app }) => app.getPath('userData'));
-		const durableState = JSON.parse(await readFile(join(userData, 'workbench-state.json'), 'utf8')) as { storages: { identity: { id: string; scope: string; }; entries: Record<string, { value: string; }>; }[]; };
-		expect(durableState.storages.find(scope => scope.identity.scope === 'workspace' && scope.identity.id === workspaceId)?.entries['workbench.layout.sidebar.visible']?.value).toBe(String(!sidebarWasVisible));
+		const durableState = await readDesktopStorage(userData);
+		expect(durableState.find(scope => scope.identity.scope === 'workspace' && scope.identity.id === workspaceId)?.entries['workbench.layout.sidebar.visible']?.value).toBe(String(!sidebarWasVisible));
 		const reopening = application.waitForEvent('window');
 		await emitSecondInstance(application, secondWorkspace.directory);
 		secondPage = await reopening;
@@ -165,32 +166,26 @@ test('dirty editor content survives an immediate Electron window close', { tag: 
 		await directoryPermissionPrompt(secondPage).getByRole('button', { name: 'Trust Folder' }).click();
 		const secondWorkbench = new Workbench(secondPage);
 		await secondWorkbench.waitForReady();
-		await secondPage.bringToFront();
-		const windowId = await secondPage.evaluate(async () => {
-			const ipc = (globalThis as unknown as { ash: { ipcRenderer: { invoke(channel: string, params: unknown): Promise<unknown>; }; }; }).ash.ipcRenderer;
-			const windows = await ipc.invoke('ash:window:operation', { kind: 'list' }) as readonly { id: number; focused: boolean; }[];
-			const focused = windows.find(window => window.focused);
-			if (!focused) throw new Error('Second Workbench is not focused');
-			return focused.id;
-		});
+		const window = await application.browserWindow(secondPage);
 		const fileRow = secondPage.locator('.ash-explorer .ash-tree-row').filter({ hasText: 'main.ts' });
 		await expect(fileRow).toHaveCount(1);
 		const showSidebar = secondPage.getByRole('button', { name: 'Show Primary Side Bar' });
 		if (await showSidebar.isVisible()) await showSidebar.click();
 		await fileRow.click();
-		const input = secondWorkbench.editors.groupAt(0).content.locator('.stanza-editor-input');
+		const input = secondPage.getByRole('tabpanel', { name: 'main.ts' }).locator('.stanza-editor-input');
 		await input.focus();
 		await input.press('ControlOrMeta+A');
 		await input.type('preserved by close handshake');
 		const closed = secondPage.waitForEvent('close');
-		await application.evaluate(({ BrowserWindow }, id) => { BrowserWindow.fromId(id)?.close(); }, windowId);
+		await window.evaluate(win => win.close());
 		await closed;
 		secondPage = undefined;
 		const reopened = application.waitForEvent('window');
 		await emitSecondInstance(application, workspace.directory);
 		secondPage = await reopened;
-		await new Workbench(secondPage).waitForReady();
-		await expect(secondPage.locator('.stanza-editor-line-text').first()).toContainText('preserved by close handshake');
+		const restored = new Workbench(secondPage);
+		await restored.waitForReady();
+		await expect(secondPage.getByRole('tabpanel', { name: 'main.ts' }).locator('.stanza-editor-line-text').first()).toContainText('preserved by close handshake');
 	} finally {
 		if (secondPage && !secondPage.isClosed()) await secondPage.close().catch(() => undefined);
 	}

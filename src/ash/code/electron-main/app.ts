@@ -541,7 +541,7 @@ export class AshApplication extends Disposable {
 	}
 
 	static async create(options: AshApplicationOptions, mainServices: IInstantiationService): Promise<AshApplication> {
-		const state = await StateService.create(join(app.getPath('userData'), 'state.json'));
+		const state = await StateService.create(join(app.getPath('userData'), 'User', 'globalStorage', 'storage.json'));
 		const disposableTracker = app.isPackaged
 			? undefined
 			: new DisposableTracker();
@@ -720,8 +720,8 @@ export class AshApplication extends Disposable {
 		throwIfCancelled(token);
 		this.activeLanguagePack = catalog;
 		setNlsMessages(catalog.locale, catalog.bundles);
-		const workbenchStatePath = join(app.getPath('userData'), 'workbench-state.json');
-		const storage = this.storageMainService = this._register(new StorageMainService(workbenchStatePath));
+		const workbenchStatePath = join(app.getPath('userData'), 'User', 'globalStorage', 'state.vscdb');
+		const storage = this.storageMainService = this._register(new StorageMainService(join(app.getPath('userData'), 'User')));
 		await storage.initialize();
 		const invitationStorage = { scope: StorageScope.APPLICATION, id: 'application' };
 		const invitationItems = (await storage.getItems(invitationStorage)).entries;

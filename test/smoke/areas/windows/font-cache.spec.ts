@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { launchElectron } from '../../../automation/playwrightElectron.js';
-import type { IStorageSnapshot } from '../../../../src/ash/platform/storage/common/storageIpc.js';
+import { DatabaseSync } from 'node:sqlite';
 import type { ISerializedFontInfo } from '../../../../src/ash/editor/browser/config/fontMeasurements.js';
 import { expect, test } from '../../../automation/test.js';
-import { readStorageEntries, seedStorageOnNextLoad } from '../../../automation/storage.js';
+import { quitForUpdate, readDesktopStorage, readStorageEntries, seedStorageOnNextLoad } from '../../../automation/storage.js';
 import { StorageScope, StorageTarget } from '../../../../src/ash/platform/storage/common/storage.js';
 
 test.use({ openWorkspace: false });
@@ -74,7 +74,7 @@ test('Browser migrates retired storage before restoring font metrics', { tag: ['
 });
 
 for (const restoreAgents of [false, true]) {
-	test(`Desktop migrates retired storage and preserves Workbench fonts and Sessions layout through immediate exit and restart (auto-restore Agents: ${restoreAgents})`, { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target }, testInfo) => {
+	test(`Desktop preserves Workbench fonts and Sessions layout through immediate exit and restart (auto-restore Agents: ${restoreAgents})`, { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target }, testInfo) => {
 		test.setTimeout(120_000);
 		// Keep the managed server's local socket below the host path-length limit.
 		const userDataDirectory = await mkdtemp(join(tmpdir(), 'ash-'));
@@ -86,7 +86,7 @@ for (const restoreAgents of [false, true]) {
 			await agents.locator('.ash-sessions-titlebar-actions').getByRole('button', { name: 'Hide sidebar', exact: true }).click();
 			await expect(agents.locator('[data-part="sidebar"]')).toBeHidden();
 			if (!restoreAgents) {
-				// Exercise the single-window migration separately from concurrent Sessions startup.
+				// Exercise the single-window restart separately from concurrent Sessions startup.
 				const agentsWindow = await session.application.browserWindow(agents);
 				const agentsClosed = agents.waitForEvent('close');
 				try {
@@ -94,22 +94,23 @@ for (const restoreAgents of [false, true]) {
 					await agentsClosed;
 				} finally { await agentsWindow.dispose(); }
 			}
-			await session.quit();
+			const quit = () => restoreAgents ? quitForUpdate(session!, userDataDirectory) : session!.quit();
+			await quit();
 			await testInfo.attach('setup-diagnostics', { body: JSON.stringify({ pageErrors: session.diagnostics.pageErrors, consoleErrors: session.diagnostics.consoleErrors }), contentType: 'application/json' });
 			expect(session.diagnostics.errors).toEqual([]);
-			const file = join(userDataDirectory, 'workbench-state.json');
-			const document = JSON.parse(await readFile(file, 'utf8')) as { version: number; storages: IStorageSnapshot[]; };
-			const application = document.storages.find(storage => storage.identity.scope === StorageScope.APPLICATION)!;
+			const application = (await readDesktopStorage(userDataDirectory)).find(storage => storage.identity.scope === StorageScope.APPLICATION)!;
 			const fonts = JSON.parse(application.entries.editorFontInfo!.value) as ISerializedFontInfo[];
 			const value = JSON.stringify(fonts.map(font => ({
 				...font,
 				typicalHalfwidthCharacterWidth: font.typicalHalfwidthCharacterWidth + 1
 			})));
-			const storages = document.storages.map(snapshot => ({ ...snapshot, identity: { ...snapshot.identity, applicationId: 'code' } }));
-			const index = storages.findIndex(storage => storage.identity.scope === StorageScope.APPLICATION);
-			storages[index] = { ...storages[index]!, entries: { ...application.entries, editorFontInfo: { value, target: StorageTarget.MACHINE }, savedPreference: { value: 'retained', target: StorageTarget.USER } } };
-			const source = JSON.stringify({ version: 1, storages });
-			await writeFile(file, source);
+			const db = new DatabaseSync(join(userDataDirectory, 'User', 'globalStorage', 'state.vscdb'));
+			try {
+				const put = db.prepare('INSERT OR REPLACE INTO ItemTable VALUES (?, ?, ?)');
+				const scope = JSON.stringify([StorageScope.APPLICATION, 'application']);
+				put.run(scope, JSON.stringify('editorFontInfo'), JSON.stringify({ value, target: StorageTarget.MACHINE }));
+				put.run(scope, JSON.stringify('savedPreference'), JSON.stringify({ value: 'retained', target: StorageTarget.USER }));
+			} finally { db.close(); }
 			session = await launchElectron(options);
 			// Quit at the first ready boundary, before opening another window or requesting storage.
 			if (!restoreAgents) { expect(session.application.windows()).toHaveLength(1); }
@@ -130,7 +131,7 @@ for (const restoreAgents of [false, true]) {
 				elapsedMs = performance.now() - started;
 				clearTimeout(timer);
 			});
-			try { await session.quit(); }
+			try { await quit(); }
 			finally {
 				clearTimeout(timer);
 				await sample;
@@ -141,10 +142,8 @@ for (const restoreAgents of [false, true]) {
 			expect(mainProcess.exitCode).toBe(0);
 			expect(elapsedMs).toBeDefined();
 			await testInfo.attach('immediate-quit-diagnostics', { body: JSON.stringify({ pageErrors: session.diagnostics.pageErrors, consoleErrors: session.diagnostics.consoleErrors }), contentType: 'application/json' });
-			const closedDocument = JSON.parse(await readFile(file, 'utf8')) as { version: number; storages: IStorageSnapshot[]; };
-			expect(closedDocument.version).toBe(2);
-			expect(closedDocument.storages.find(snapshot => snapshot.identity.scope === StorageScope.APPLICATION)?.entries.savedPreference).toEqual({ value: 'retained', target: StorageTarget.USER });
-			expect(await readFile(`${file}.v1`, 'utf8')).toBe(source);
+			const closed = await readDesktopStorage(userDataDirectory);
+			expect(closed.find(snapshot => snapshot.identity.scope === StorageScope.APPLICATION)?.entries.savedPreference).toEqual({ value: 'retained', target: StorageTarget.USER });
 			expect(session.diagnostics.errors).toEqual([]);
 			session = await launchElectron(options);
 			const restored = session;
@@ -157,11 +156,7 @@ for (const restoreAgents of [false, true]) {
 				: await session.driver.workbench.openAgentsWindow('electron');
 			await expect(restoredAgents.locator('.ash-sessions-window')).toHaveAttribute('aria-busy', 'false');
 			await expect(restoredAgents.locator('[data-part="sidebar"]')).toBeHidden();
-			const migrated = JSON.parse(await readFile(file, 'utf8')) as { version: number; storages: IStorageSnapshot[]; };
-			expect(migrated.version).toBe(2);
-			expect(migrated.storages.every(snapshot => !('applicationId' in snapshot.identity))).toBe(true);
 			expect((await readStorageEntries(session.application, session.driver.workbench.page, { scope: StorageScope.APPLICATION, id: 'application' })).savedPreference).toEqual({ value: 'retained', target: 'user' });
-			expect(await readFile(`${file}.v1`, 'utf8')).toBe(source);
 			await session.quit();
 			await testInfo.attach('restart-diagnostics', { body: JSON.stringify({ pageErrors: session.diagnostics.pageErrors, consoleErrors: session.diagnostics.consoleErrors }), contentType: 'application/json' });
 			expect(session.diagnostics.errors).toEqual([]);

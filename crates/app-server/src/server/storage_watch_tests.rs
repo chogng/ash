@@ -6,6 +6,16 @@ use std::fs;
 fn ignores_only_own_estimate_and_atomic_replacements() {
     let state = Path::new("desktop/state");
     assert!(is_estimate_write(state, state));
+    for suffix in ["-journal", "-shm", "-wal"] {
+        assert!(is_estimate_write(
+            Path::new(&format!("desktop/state{suffix}")),
+            state
+        ));
+    }
+    assert!(!is_estimate_write(
+        Path::new("desktop/state-wal.bak"),
+        state
+    ));
     assert!(is_estimate_write(Path::new("desktop/state.123.tmp"), state));
     assert!(!is_estimate_write(Path::new("desktop/state.other"), state));
     assert!(!is_estimate_write(
