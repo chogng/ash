@@ -551,13 +551,21 @@ impl<'de> Deserialize<'de> for StoredEvent {
         let event = if record.schema_version < SESSION_ACCESS_SCHEMA_VERSION
             && event["type"] == "threadCreated"
         {
+            let had_access = event.get("access").is_some();
             retired_fields::project_session_access(&mut event, record.schema_version)
                 .map_err(D::Error::custom)?;
             if record.schema_version < TASK_INSTRUCTIONS_SCHEMA_VERSION {
                 retired_fields::strip_event(&mut event);
             }
-            encoding.event = Some(Arc::from(record.event));
-            serde_json::from_value(event).map_err(D::Error::custom)?
+            let event: ThreadEvent = serde_json::from_value(event).map_err(D::Error::custom)?;
+            // An older envelope can already contain the current creation payload.
+            // Retain the original only when replay would serialize different bytes.
+            if !had_access
+                || serde_json::to_string(&event).map_err(D::Error::custom)? != record.event.get()
+            {
+                encoding.event = Some(Arc::from(record.event));
+            }
+            event
         } else if record.schema_version < TASK_INSTRUCTIONS_SCHEMA_VERSION {
             let event_type = event.get("type").and_then(Value::as_str);
             if let Some(start) = command.as_mut().and_then(retired_fields::start_command) {

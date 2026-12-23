@@ -389,6 +389,23 @@ fn imported_turns_preserve_legacy_approval_bytes() {
 }
 
 #[test]
+fn older_envelopes_keep_only_noncanonical_creation_bytes() {
+    for version in [12, 42] {
+        let canonical = format!(
+            r#"{{"schemaVersion":{version},"eventId":"created","sequence":1,"threadId":"old","recordedAt":1,"event":{{"type":"threadCreated","agentId":"agent","sessionId":"session","threadId":"old","title":"Old","access":"workspace"}}}}"#
+        );
+        let record: StoredEvent = serde_json::from_str(&canonical).unwrap();
+        assert_eq!(record.encoding, StoredEventEncoding::default());
+        assert_eq!(serde_json::to_string(&record).unwrap(), canonical);
+
+        let spaced = canonical.replace(r#""access":"#, r#""access": "#);
+        let preserved: StoredEvent = serde_json::from_str(&spaced).unwrap();
+        assert_eq!(preserved.event, record.event);
+        assert_eq!(serde_json::to_string(&preserved).unwrap(), spaced);
+    }
+}
+
+#[test]
 fn legacy_session_access_preserves_creation_bytes() {
     use ash_protocol::SessionAccess;
     for (version, field, expected) in [
