@@ -37,7 +37,7 @@ impl Client {
 
     async fn send(&mut self, instance: u64, message: HostMessage) -> Result<()> {
         let data = serde_json::to_vec(&Packet { instance, message })?;
-        timeout(DEADLINE, self.0.pipes().0.send(data.into())).await??;
+        timeout(DEADLINE, self.0.pipes().0.send(data.as_slice())).await??;
         Ok(())
     }
 

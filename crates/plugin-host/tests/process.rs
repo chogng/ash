@@ -115,7 +115,7 @@ async fn oversized_stderr_is_drained_during_boot_and_after_handoff() -> TestResu
     let early = failed_handshake(launched, ErrorKind::UnexpectedEof)?;
 
     let mut running = start().await?;
-    running.pipes().0.send(b"exit".as_slice().into()).await?;
+    running.pipes().0.send(b"exit".as_slice()).await?;
     assert!(
         timeout(LIMIT, running.pipes().1.try_next())
             .await??
@@ -144,13 +144,13 @@ async fn cancelling_a_close_wait_does_not_abandon_the_process_tree() -> TestResu
     let mut peer = start().await?;
     let (writer, reader) = peer.pipes();
     for data in [b"".as_slice(), &[0xff, 0x00, 0x81][..]] {
-        writer.send(data.into()).await?;
+        writer.send(data).await?;
         assert_eq!(
             timeout(LIMIT, reader.try_next()).await??.unwrap().as_ref(),
             data
         );
     }
-    writer.send(b"fork:".as_slice().into()).await?;
+    writer.send(b"fork:".as_slice()).await?;
     assert_eq!(
         timeout(LIMIT, reader.try_next()).await??.unwrap().as_ref(),
         b"child online"
@@ -200,7 +200,7 @@ async fn dropping_the_process_disconnects_a_live_descendant() -> TestResult {
     let mut peer = start().await?;
     let mut request = b"fork:".to_vec();
     request.extend_from_slice(path.as_os_str().as_encoded_bytes());
-    peer.pipes().0.send(request.into()).await?;
+    peer.pipes().0.send(request.as_slice()).await?;
     let (mut link, _) = timeout(LIMIT, listener.accept()).await??;
     drop(peer);
     assert_eq!(timeout(LIMIT, link.read(&mut [0])).await??, 0);

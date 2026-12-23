@@ -130,14 +130,14 @@ fn read(mut input: impl io::BufRead, events: &mpsc::SyncSender<Event>) -> io::Re
 
 fn write(output: impl io::Write, batches: mpsc::Receiver<Batch>) -> io::Result<()> {
     let mut output = FramedWrite::new(AllowStdIo::new(output).compat_write(), codec());
-    block_on(output.send(READY.into()))?;
+    block_on(output.send(READY))?;
     for batch in batches {
         for message in batch.messages {
             let bytes = serde_json::to_vec(&Packet {
                 instance: batch.instance,
                 message,
             })?;
-            block_on(output.send(bytes.into()))?;
+            block_on(output.send(bytes.as_slice()))?;
         }
     }
     Ok(())
