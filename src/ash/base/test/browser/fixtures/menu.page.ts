@@ -144,7 +144,7 @@ const api = {
 		theme.setColorTheme({ light: lightColorTheme, dark: darkColorTheme, hcDark: highContrastDarkColorTheme, hcLight: highContrastLightColorTheme }[name]);
 	},
 	locale(name: 'en' | 'zh-cn'): void { if (name === 'en') setNlsMessages('en', {}); else initializeTestLocalization('zh-CN'); },
-	update(): void { primary!.label = '&Updated'; primary!.checked = true; },
+	update(checked = true): void { primary!.label = '&Updated'; primary!.checked = checked; },
 	disable(): void { primary!.enabled = false; },
 	context(): void { menu!.context = { version: 2 }; },
 	focus(index: number): void { menu!.focus(index); },

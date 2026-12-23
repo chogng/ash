@@ -527,19 +527,6 @@
 	aspect-ratio: 3 / 2;
 }
 
-/* Shortcut rows share a check column only when a format is active. */
-.ash-sheet-menu:not(:has(.checked > .ash-menu-keybinding))
-	.ash-button:has(> .ash-menu-keybinding)
-	> .ash-menu-trailing-check {
-	display: none;
-}
-
-.ash-sheet-menu:has(.checked > .ash-menu-keybinding)
-	.ash-button:has(> .ash-menu-keybinding)
-	> .ash-menu-trailing-slot:empty {
-	display: inline-flex;
-}
-
 .ash-sheet-menu-value {
 	flex: none;
 	padding-inline-start: var(--ash-spacing-size120);

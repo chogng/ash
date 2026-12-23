@@ -1,6 +1,6 @@
 import { Menus } from '../../../browser/menus.js';
 import { MultiDiffEditorAllCollapsed } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.js';
-import { getMultiDiffEditorFileListViewMode, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, setMultiDiffEditorFileListViewMode, toggleMultiDiffEditorFileList, TOGGLE_MULTI_DIFF_EDITOR_FILE_LIST_COMMAND_ID } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
+import { getMultiDiffEditorFileListViewMode, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, setMultiDiffEditorFileListViewMode, toggleMultiDiffEditorFileList } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
 import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -52,8 +52,9 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 		id: 'ash.sessions.changes.goToFile', title: localize2('sessions.changes.goToFile', 'Go to File'),
 		menu: menu('1_changes', 1), precondition: hasFiles, keybinding: shortcut('p'),
 	}, inPane(pane => pane.goToFile()));
+	const showFileListId = 'ash.sessions.changes.showFileList';
 	add({
-		id: 'ash.sessions.changes.showFileList', title: localize2('sessions.changes.showFileList', 'Show File List'),
+		id: showFileListId, title: localize2('sessions.changes.showFileList', 'Show File List'),
 		menu: menu('2_files', 1), toggled: ChangesShowFileList.isEqualTo(true), keybinding: shortcut('y', true),
 	}, accessor => toggleMultiDiffEditorFileList(accessor.get(IStorageService)));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
@@ -158,7 +159,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 	}
 
 	const toggleList = {
-		id: TOGGLE_MULTI_DIFF_EDITOR_FILE_LIST_COMMAND_ID,
+		id: showFileListId,
 		title: localize2('sessions.changes.toggleFileList', 'Toggle File List'),
 		icon: Lxicon.listUnordered,
 		toggled: MultiDiffEditorFileListEnabledContext.isEqualTo(true),

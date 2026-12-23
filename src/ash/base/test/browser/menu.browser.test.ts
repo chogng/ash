@@ -208,6 +208,23 @@ suite('Menu browser behavior', () => {
 		expect((await shortcut.boundingBox())!.width).toBeGreaterThan((await key.boundingBox())!.width);
 	});
 
+	test('shortcut rows share the trailing check column only while a shortcut is checked', async () => {
+		await open('leading-with-trailing-check');
+		const menu = browser.page.getByRole('menu');
+		const commands = menu.locator('[data-action-id="primary"], [data-action-id="after"]');
+		const slots = commands.locator('.ash-menu-trailing-slot');
+		await expect(slots).toHaveCount(2);
+		for (const checked of [false, true, false]) {
+			await browser.page.evaluate(value => window.ashMenuTest.update(value), checked);
+			const widths = await slots.evaluateAll(items => items.map(item => item.getBoundingClientRect().width));
+			expect(widths[0]).toBe(widths[1]);
+			expect(widths[0] > 0).toBe(checked);
+			const edges = await commands.locator('.ash-menu-keybinding').evaluateAll(labels => labels.map(label => label.getBoundingClientRect().right));
+			expect(edges).toHaveLength(2);
+			expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1);
+		}
+	});
+
 	test('trailing checks preserve leading icons and align with submenu arrows', async () => {
 		await open('leading-with-trailing-check');
 		await browser.page.evaluate(() => window.ashMenuTest.update());

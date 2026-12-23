@@ -236,6 +236,25 @@
 	display: none;
 }
 
+/* Shortcut rows share a column only when one of them shows a check. */
+.ash-menu-indicators-trailing:not(
+		:has(> .ash-action-view-item > .checked > .ash-menu-keybinding)
+	)
+	> .ash-action-view-item
+	> .ash-button:has(> .ash-menu-keybinding)
+	> .ash-menu-trailing-check {
+	display: none;
+}
+
+.ash-menu-indicators-trailing:has(
+		> .ash-action-view-item > .checked > .ash-menu-keybinding
+	)
+	> .ash-action-view-item
+	> .ash-button:has(> .ash-menu-keybinding)
+	> .ash-menu-trailing-slot:empty {
+	display: inline-flex;
+}
+
 .ash-menu .ash-action-view-item-separator {
 	width: auto;
 	height: var(--ash-strokeThickness);

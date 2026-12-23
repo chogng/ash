@@ -4770,6 +4770,12 @@ suite('sessions browser component', () => {
 		for (const label of ['Go to File', 'Show File List', 'File List Position', 'Find in Changes', 'Collapse All Files', 'Expand All Files', 'Side by Side', 'Word Wrap', 'Hide Whitespace Changes', 'More Settings', 'Reload']) {
 			await expect(menu.getByText(label, { exact: true })).toBeVisible();
 		}
+		const expectAlignedShortcuts = async () => {
+			const edges = await menu.locator('.ash-menu-keybinding').evaluateAll(labels => labels.map(label => label.getBoundingClientRect().right));
+			expect(edges).toHaveLength(3);
+			expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1);
+		};
+		await expectAlignedShortcuts();
 		const wrap = page.getByRole('menuitemcheckbox', { name: 'Word Wrap', exact: true });
 		await expect(wrap).not.toBeChecked();
 		await wrap.click();
@@ -4805,10 +4811,15 @@ suite('sessions browser component', () => {
 		await choose('Show File List');
 		const list = page.locator('.ash-sessions-changes-editor .ash-multi-diff-file-list');
 		await expect(list).toBeVisible();
-		const toggleSelector = '[data-action-id="multiDiffEditor.toggleFileList"] button';
+		const toggleSelector = '[data-action-id="ash.sessions.changes.showFileList"] button';
 		await expect(page.locator('[data-part="titlebar"]').locator(toggleSelector)).toHaveCount(0);
 		const toggleList = header.locator(toggleSelector);
 		await expect(toggleList).toBeVisible();
+		await toggleList.hover();
+		await expect(page.getByRole('tooltip')).toHaveAccessibleName(/Toggle File List.*Shift.*Y/i);
+		await more.click();
+		await expectAlignedShortcuts();
+		await page.keyboard.press('Escape');
 		const listBounds = (await toggleList.boundingBox())!;
 		const filesBounds = (await toggleFiles.boundingBox())!;
 		const moreBounds = (await more.boundingBox())!;

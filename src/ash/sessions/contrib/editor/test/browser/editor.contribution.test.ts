@@ -241,8 +241,8 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	contextKeys.setContext('sessions.changes.canPreviewCommit', true);
 	contextKeys.setContext('multiDiffEditorFileListAvailable', true);
 	contextKeys.setContext('multiDiffEditorFileListEnabled', true);
-	assert.ok(!headerActions().some(action => action.id === 'multiDiffEditor.toggleFileList'));
-	assert.equal(desktopTitle.getActions().find(([group]) => group === 'navigation')?.[1].find(action => action.id === 'multiDiffEditor.toggleFileList')?.checked, true);
+	assert.ok(!headerActions().some(action => action.id === 'ash.sessions.changes.showFileList'));
+	assert.equal(desktopTitle.getActions().find(([group]) => group === 'navigation')?.[1].find(action => action.id === 'ash.sessions.changes.showFileList')?.checked, true);
 	assert.ok(!headerActions().some(action => action.id === 'ash.sessions.changes.createPullRequest'));
 	assert.ok(desktopIds().includes('ash.sessions.changes.previewCommit'));
 	using changesScopes = menus.createMenu(Menus.SessionsChangesScope);
@@ -307,8 +307,8 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		using bridge = new EditorTitleMenuBridgeContribution();
 		using fileList = registerAction2(ToggleFileListAction);
 		const listButtons = () => [...headerActions(), ...(desktopTitle.getActions().find(([group]) => group === 'navigation')?.[1] ?? [])]
-			.filter(action => action.id === 'multiDiffEditor.toggleFileList' || action.id === 'ash.sessions.toggleDetails');
-		assert.deepEqual(listButtons().map(action => action.id), ['multiDiffEditor.toggleFileList']);
+			.filter(action => action.id === 'ash.sessions.changes.showFileList' || action.id === 'multiDiffEditor.toggleFileList' || action.id === 'ash.sessions.toggleDetails');
+		assert.deepEqual(listButtons().map(action => action.id), ['ash.sessions.changes.showFileList']);
 		assert.equal(listButtons()[0].checked, true);
 		ActiveEditorContext.bindTo(contextKeys).set(MULTI_DIFF_EDITOR_ID);
 		resourceScheme.set('ash-multi-diff');
