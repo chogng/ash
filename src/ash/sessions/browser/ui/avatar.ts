@@ -22,6 +22,7 @@ const portraits = [
 
 export const maxAvatarSizeMB = 10;
 export const changeAvatarLabel = localize2('sessions.bots.changeAvatar', 'Change avatar');
+export const chooseAvatarLabel = localize2('sessions.profile.chooseAvatar', 'Choose an avatar');
 export const resetAvatarLabel = localize2('sessions.bots.resetAvatar', 'Use default');
 
 /** Only presets and bounded, locally encoded thumbnails are accepted from profile storage. */
@@ -152,7 +153,10 @@ export async function pickAvatar(
 			label, ariaLabel: label, title: label, onClick: upload.open,
 		}));
 	}
-	const dialog = lifetime.add(createWorkbenchFormDialog(parent, changeAvatarLabel.value, form, {
+	const title = mode === 'gallery' ? chooseAvatarLabel : changeAvatarLabel;
+	const dialog = lifetime.add(createWorkbenchFormDialog(parent, title.value, form, {
+		modal: mode !== 'gallery',
+		closeOnBackdropClick: mode === 'gallery',
 		extraClasses: ['ash-avatar-dialog'], primaryButton: localize('sessions.avatar.save', 'Save'),
 		renderFooter: footer => {
 			const shuffle = localize('sessions.avatar.shuffle', 'Shuffle');

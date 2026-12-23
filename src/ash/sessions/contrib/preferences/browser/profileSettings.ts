@@ -19,7 +19,7 @@ import { createSettingRow, setSettingRowTitle } from '../../../../workbench/brow
 import type { SettingsCompositionItem, SettingsCompositionModel, SettingsSectionContext } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
-import { changeAvatarLabel, createAvatarUpload, maxAvatarSizeMB, pickAvatar, resetAvatarLabel } from '../../../browser/ui/avatar.js';
+import { changeAvatarLabel, chooseAvatarLabel, createAvatarUpload, maxAvatarSizeMB, pickAvatar, resetAvatarLabel } from '../../../browser/ui/avatar.js';
 import { ProfileConfiguration } from '../../../common/profile.js';
 import { bindProfileAvatar, readProfileAvatar, setProfileAvatar } from '../../accounts/browser/profileAvatar.js';
 
@@ -57,7 +57,7 @@ export function createProfileSettings(instantiation: IInstantiationService, cont
 				},
 			},
 			{
-				id: 'profile.chooseAvatar', label: localize('sessions.profile.chooseAvatar', 'Choose an avatar'), icon: Lxicon.shape, tooltip: '', enabled: true,
+				id: 'profile.chooseAvatar', label: chooseAvatarLabel.value, icon: Lxicon.shape, tooltip: '', enabled: true,
 				run: async () => {
 					const selected = await pickAvatar(parent, token, current, instantiation.getOptional(IHostService), 'gallery');
 					if (token.isCancellationRequested) return;

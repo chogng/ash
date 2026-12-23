@@ -51,6 +51,7 @@
 
 .ash-dialog.ash-avatar-dialog {
 	inline-size: 520px;
+	user-select: none;
 }
 
 .ash-avatar-form {

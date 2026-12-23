@@ -2578,7 +2578,9 @@ suite('sessions browser component', () => {
 		expect(Math.abs(popup.x + popup.width - anchor.x - anchor.width)).toBeLessThanOrEqual(2);
 		await page.screenshot({ path: info.outputPath('avatar-menu.png') });
 		await menu.getByRole('menuitem', { name: 'Choose an avatar' }).click();
-		const dialog = page.getByRole('dialog', { name: 'Change avatar' });
+		const dialog = page.getByRole('dialog', { name: 'Choose an avatar' });
+		await expect(dialog).toBeVisible();
+		expect(await dialog.evaluate(element => element.matches(':modal'))).toBe(false);
 		await expect(dialog.getByRole('button', { name: /Choose image|Use default/ })).toHaveCount(0);
 		const shuffle = dialog.getByRole('button', { name: 'Shuffle' });
 		await expect(shuffle.locator('.ash-icon-shuffle')).toBeVisible();
@@ -2654,6 +2656,8 @@ suite('sessions browser component', () => {
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		await shuffle.click();
 		await expect(preview).not.toHaveAttribute('data-avatar', next!);
+		await shuffle.click({ clickCount: 3 });
+		expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('');
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
 		await dialog.getByRole('button', { name: 'Paper Cuts' }).click();
 		await expect(initial.locator('span')).toHaveCSS('background-color', 'rgb(255, 244, 227)');
