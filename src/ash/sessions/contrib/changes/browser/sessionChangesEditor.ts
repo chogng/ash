@@ -1,5 +1,8 @@
 import { observeWindowActivity, WindowActivity } from '../../../../workbench/services/userActivity/browser/domActivityTracker.js';
-import { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { getMultiDiffEditorFileListViewMode, isMultiDiffEditorFileListEnabled, onDidChangeMultiDiffEditorFileList } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
+import { ChangesFileListPosition, ChangesGroupByFolder, ChangesSeparateFiles, ChangesShowFileList, getChangeCategory, getChangePath, getFileListPosition } from './changesFileList.js';
+import { showChangesSearch } from './changesSearch.js';
+import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { Dimension, h, addDisposableListener, type IDimension } from '../../../../base/browser/dom.js';
@@ -74,6 +77,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	private revision = 0;
 	private inputRequest = 0;
 	private readonly pending = this._register(new MutableDisposable<IDisposable & { readonly signal: AbortSignal; completion?: Promise<void>; }>());
+	private readonly navigation = this._register(new MutableDisposable<DisposableStore>());
 	private readonly scopeRequest = this._register(new MutableDisposable<IDisposable>());
 	private activity = WindowActivity.Active;
 	private readonly uncommittedWatch = this._register(new MutableDisposable<DisposableStore>());
@@ -92,17 +96,24 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		@IAccessibleViewService private readonly accessibleViews: IAccessibleViewService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IThemeService themeService: IThemeService,
-		@IStorageService storageService: IStorageService,
+		@IStorageService private readonly fileListStorage: IStorageService,
 		@ISessionChangesService private readonly changesService: ISessionChangesService,
 		@IFileService private readonly files: IFileService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
-		super(SessionChangesEditor.ID, themeService, storageService);
+		super(SessionChangesEditor.ID, themeService, fileListStorage);
 		this.scopeContext = ChangesScopeContext.bindTo(contextKeys);
 		this.hasWorkspace = ChangesHasWorkspaceContext.bindTo(contextKeys);
 		this.canPreviewCommit = ChangesCanPreviewCommitContext.bindTo(contextKeys);
 		if (options.showFileList) {
-			getChangesViewMode(storageService);
+			getChangesViewMode(fileListStorage);
+			this.updateFileListPreferences();
+			this._register(onDidChangeMultiDiffEditorFileList(fileListStorage, () => this.updateFileListPreferences()));
+			this._register(fileListStorage.onDidChangeValue(event => {
+				if (event.scope === StorageScope.PROFILE && (event.key === ChangesFileListPosition.key || event.key === ChangesSeparateFiles.key)) {
+					this.updateFileListPreferences();
+				}
+			}));
 			this._register(instantiation.get(ISessionsService).onDidChange(() => this.updateWorkspaceContext()));
 		}
 		this._register(chat.onDidUpdateTurnChanges(event => {
@@ -255,6 +266,46 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		}
 		const { session, threadId } = selection.active;
 		this.hasWorkspace.set(!!chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId)));
+	}
+
+	private updateFileListPreferences(): void {
+		const storage = this.fileListStorage;
+		const position = getFileListPosition(storage);
+		const separate = storage.getBoolean(ChangesSeparateFiles.key, StorageScope.PROFILE, false);
+		this.contextKeys.bufferChangeEvents(() => {
+			this.contextKeys.setContext(ChangesShowFileList.key, isMultiDiffEditorFileListEnabled(storage));
+			this.contextKeys.setContext(ChangesGroupByFolder.key, getMultiDiffEditorFileListViewMode(storage) === 'tree');
+			this.contextKeys.setContext(ChangesFileListPosition.key, position);
+			this.contextKeys.setContext(ChangesSeparateFiles.key, separate);
+		});
+		this.comparison?.setFileListPresentation({ position, category: separate ? getChangeCategory : undefined });
+	}
+
+	public collapseAll(): void { this.comparison?.collapseAll(); }
+	public expandAll(): void { this.comparison?.expandAll(); }
+	public reload(): Promise<void> { return this.refresh(); }
+
+	public async goToFile(): Promise<void> {
+		const input = this.comparisonInput;
+		if (!input?.items.length) return;
+		const lifetime = this.navigation.value = new DisposableStore();
+		const controller = new AbortController();
+		lifetime.add(toDisposable(() => controller.abort()));
+		try {
+			const selected = await this.pickScopeItem(input.items.map(item => ({ label: getChangePath(item), item })),
+				localize('sessions.changes.goToFile', 'Go to File'), controller.signal);
+			if (!selected || controller.signal.aborted || input !== this.comparisonInput) return;
+			const { original, modified } = selected.item;
+			this.comparison?.reveal({ original: original.resource, modified: modified.resource }, { highlight: false });
+			this.comparison?.focus();
+		} finally {
+			lifetime.dispose();
+		}
+	}
+
+	public findInChanges(): void {
+		if (!this.comparisonInput || !this.comparison) return;
+		showChangesSearch(this.comparison, this.instantiation.get(IQuickInputService), this.navigation.value = new DisposableStore());
 	}
 
 	public async previewCommit(): Promise<void> {
@@ -479,6 +530,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	}
 
 	private clearComparison(): void {
+		this.navigation.clear();
 		this.comparisonInput = undefined;
 		this.comparison?.setFileListAvailable(false);
 		this.comparison?.setVisible(false);
@@ -613,12 +665,14 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 					activeEditorId: this.id,
 					showFileListStatistics: this.options.showFileList,
 				}));
+				if (this.options.showFileList) this.updateFileListPreferences();
 				this.comparison.create(this.domNode);
 				this.comparison.setVisible(false);
 			}
 			const pane = this.comparison;
 			pane.setFileListAvailable(!!this.options.showFileList);
 			this.layout(this.dimension);
+			this.navigation.clear();
 			await raceCancellationError(pane.setInput(comparison, controller.signal), controller.signal);
 			if (this.isDisposed || revision !== this.revision || controller.signal.aborted) {
 				return;

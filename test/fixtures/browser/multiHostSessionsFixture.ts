@@ -123,6 +123,7 @@ export function installMultiHostSessionsFixture(): {
 					if (!created && !original) throw new Error('A qualified identity reached a host');
 					calls.push({ host: name, method, sessionId, threadId });
 				};
+				const changedPaths = params.has('changesMenu') ? ['src/main.ts', 'test/app.test.ts', 'build/task.ts', 'dist/app.js'] : [];
 				const chat = {
 					onDidSubmitRequest: Event.None, onDidChangeSession: Event.None, onDidUpdateThread: Event.None, onDidUpdateThreadTranscript: Event.None, onDidUpdateGoal: Event.None, onDidBecomeReady: Event.None, onDidUpdateTurnChanges: Event.None, onDidChangeQueue: Event.None, onDidChangeInteractionOffer: Event.None,
 					getInteractionOffer: () => undefined, listSlashCommands: async () => [], readAdvisorDefault: async () => null,
@@ -130,7 +131,15 @@ export function installMultiHostSessionsFixture(): {
 					subscribeThread: async (sessionId: string, threadId: string) => { record('subscribe', sessionId, threadId); return { ...read(sessionId, threadId), updates: [] }; },
 					unsubscribeThread: async (sessionId: string, threadId: string) => { record('unsubscribe', sessionId, threadId); },
 					readContextUsage: async () => ({ estimatedTokens: 0, categories: [] }), readQueue: async () => [],
-					listTurnChanges: async () => [], readThreadChanges: async () => ({ sequence: 1, revision: '1', statistics: { files: 0, additions: 0, deletions: 0 }, repositories: [], warnings: [] }),
+					listTurnChanges: async () => [],
+					readThreadChanges: async () => ({
+						sequence: 1, revision: '1', warnings: [],
+						statistics: { files: changedPaths.length, additions: changedPaths.length, deletions: changedPaths.length },
+						repositories: changedPaths.length ? [{ repositoryId: 'repo', files: changedPaths.map(path => ({ path, kind: 'modified', binary: false, additions: 1, deletions: 1 })) }] : [],
+					}),
+					readThreadChangeFile: async (_session: string, _thread: string, _revision: string, _repo: string, path: string) => ({
+						path, binary: false, truncated: false, before: 'old value ' + path, after: 'new value ' + path + ' content'.repeat(32),
+					}),
 					readHistoryState: async () => ({ sequence: 1, canUndo: false, canRedo: false }), readCheckpoints: async () => [],
 					startTurn: async (options: StartTurnOptions) => {
 						record('send', options.sessionId, options.threadId);

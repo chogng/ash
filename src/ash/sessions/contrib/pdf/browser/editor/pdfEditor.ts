@@ -1125,7 +1125,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.textLifetime.value = store;
 		const document = this.element.ownerDocument;
 		const bounds = { x: Math.min(point.x, 0.65), y: Math.min(point.y, 0.84), width: 0.35, height: 0.16 };
-		const editor = h(document, 'div', { className: 'ash-sessions-pdf-text-editor' });
+		const editor = h(document, 'div', { className: 'ash-sessions-pdf-text-editor ash-text-field ash-sessions-composer-field' });
 		this.position(editor, bounds);
 		const input = h(document, 'textarea', { properties: { maxLength: 8192, rows: 3 }, attributes: { 'aria-label': localize('sessions.pdfPreview.textBox', 'Text box') } });
 		const actions = h(document, 'div', { className: 'ash-sessions-pdf-text-actions' });

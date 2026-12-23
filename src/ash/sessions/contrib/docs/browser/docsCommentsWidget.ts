@@ -79,7 +79,7 @@ export class DocsCommentsWidget extends Disposable {
 		this.quote = h(document, 'blockquote', { className: 'ash-docs-comment-quote' });
 		this.composer.append(this.quote);
 		this.input = this._register(new InputBox(this.composer, {
-			flexibleHeight: true, flexibleMaxHeight: 180, presentation: 'field', inputBoxStyles: defaultInputBoxStyles,
+			flexibleHeight: true, multiline: { sizing: 'auto' }, presentation: 'form', inputBoxStyles: defaultInputBoxStyles,
 			ariaLabel: localize({ bundle: 'ash.docs', key: 'commentText' }, 'Comment text'), placeholder: localize({ bundle: 'ash.docs', key: 'writeComment' }, 'Write a comment…')
 		}));
 		this.input.inputElement.maxLength = DOCS_COMMENT_MAX_LENGTH;
@@ -88,7 +88,6 @@ export class DocsCommentsWidget extends Disposable {
 		this.post = this._register(new Button(buttons, { label: localize({ bundle: 'ash.docs', key: 'postComment' }, 'Post comment'), presentation: 'primary', enabled: false, onClick: () => this.submit() }));
 		this.composer.append(buttons);
 		this._register(this.input.onDidChange(() => this.updateComposer()));
-		this._register(this.input.onDidHeightChange(() => this.popup.layout()));
 		this._register(this.input.onKeyDown(event => {
 			if (event.isComposing || event.key !== 'Enter' || event.shiftKey || event.altKey) return;
 			event.preventDefault(); event.stopPropagation(); this.submit();
@@ -168,7 +167,6 @@ export class DocsCommentsWidget extends Disposable {
 				if (reason === ContextViewHideReason.Escape) editor.focus();
 			},
 		});
-		this.input.layout();
 		this.input.focus({ preventScroll: true });
 		return true;
 	}

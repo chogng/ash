@@ -34,24 +34,8 @@
 	line-height: 1.5;
 }
 
-.ash-project-instructions-editor {
-	block-size: 88px;
-	min-block-size: 88px;
-	overflow: hidden;
-	resize: vertical;
-}
-
-.ash-project-instructions-dialog .ash-project-instructions-editor {
-	block-size: clamp(120px, 40dvh, 320px);
-}
-
-:is(.ash-project-instructions-editor, .ash-project-memory-editor):focus-within {
-	border-color: var(--ash-focusBorder);
-}
-
-:is(.ash-project-instructions-editor, .ash-project-memory-editor)
-	.stanza-editor-input:focus {
-	outline: none;
+.ash-project-instructions-dialog {
+	--ash-instructions-height: clamp(136px, 40dvh, 320px);
 }
 
 .ash-project-instructions-editor .stanza-editor-placeholder-text {
@@ -61,27 +45,6 @@
 .ash-project-text-source {
 	block-size: clamp(120px, 36dvh, 256px);
 	overflow: clip;
-}
-
-.ash-project-text-source,
-.ash-project-memory-editor,
-.ash-project-instructions-editor {
-	min-inline-size: 0;
-	box-sizing: border-box;
-	padding-inline: var(--ash-spacing-size120);
-	border: var(--ash-strokeThickness) solid
-		var(--ash-input-border, var(--ash-widget-border));
-	background: var(--ash-input-background);
-}
-
-.ash-project-text-viewport {
-	--ash-editor-background: transparent;
-	block-size: 100%;
-}
-
-.ash-project-text-dialog .ash-projects-form > label > input:focus,
-.ash-project-text-source:focus-within {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 }
 
 .ash-project-text-field-header {
@@ -194,11 +157,6 @@
 	outline: none;
 }
 
-.ash-project-memory-editor {
-	block-size: clamp(112px, 36dvh, 280px);
-	overflow: clip;
-}
-
 .ash-project-memory-status {
 	color: var(--ash-description-foreground);
 }
@@ -237,10 +195,6 @@
 	border: 0;
 	border-radius: 0;
 	background: transparent;
-}
-
-.ash-project-name > input:focus {
-	outline: none;
 }
 
 .ash-project-location,

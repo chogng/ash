@@ -1,14 +1,19 @@
 import { IsNewChatSessionContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
 import { Menus, SessionActivityBarVisibleContext } from '../../../browser/menus.js';
-import { getMultiDiffEditorFilesViewTitle, getToggleMultiDiffEditorFileListTitle, MultiDiffEditorFileIsBinaryContext, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, MultiDiffEditorFilesViewMenu, TOGGLE_MULTI_DIFF_EDITOR_FILE_LIST_COMMAND_ID } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
+import { getMultiDiffEditorFileListViewMode, getToggleMultiDiffEditorFileListTitle, MultiDiffEditorFileIsBinaryContext, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, setMultiDiffEditorFileListViewMode, toggleMultiDiffEditorFileList, TOGGLE_MULTI_DIFF_EDITOR_FILE_LIST_COMMAND_ID } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_HIGHLIGHT_WORDS } from '../../../services/configuration/common/editorConfiguration.js';
+import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { ChangesFileListPosition, ChangesGroupByFolder, ChangesSeparateFiles, ChangesShowFileList } from './changesFileList.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { localize2 } from '../../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, type IAction2Options, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerDiffEditorViewMenu } from '../../../../workbench/browser/parts/editor/diffEditorCommands.js';
@@ -26,7 +31,10 @@ import { registerEditorAddTabAction } from '../../editor/browser/addTabActions.j
 import { VIEW_SESSION_CHANGES_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 
-registerDiffEditorViewMenu(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID));
+registerDiffEditorViewMenu(ContextKeyExpr.and(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID), ContextKeyExpr.not(SessionsCodeEditorContext.key))!);
+
+const listPositionMenu = new MenuId('SessionsChangesFileListPosition');
+const moreSettingsMenu = new MenuId('SessionsChangesMoreSettings');
 
 const captureFile = ContextKeyExpr.and(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID), ContextKeyExpr.not('sessions.changesGitFile'));
 
@@ -198,6 +206,102 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 	const getGroup = (arg: unknown) =>
 		(isRecord(arg) ? editor.groups.find(group => group.id === arg.groupId) : undefined) ?? editor.activeGroup;
 	const changesTool = ContextKeyExpr.and(SessionsCodeEditorContext.isEqualTo(true), ActiveEditorContext.isEqualTo(SessionChangesEditor.ID));
+	const hasFiles = MultiDiffEditorFileListAvailableContext.isEqualTo(true);
+	const shortcut = (key: string, shiftKey = false) => ({
+		primary: Keybinding.single(logicalKey(key, { primaryKey: true, shiftKey })),
+		when: ContextKeyExpr.and(changesTool, ContextKeyExpr.has('sessionsChangesEditorFocused')),
+		priority: 200,
+	});
+	const add = (options: IAction2Options, run: (accessor: ServicesAccessor, arg: unknown) => unknown) => {
+		disposables.add(registerAction2(class extends Action2 {
+			constructor() { super(options); }
+			override run(accessor: ServicesAccessor, arg: unknown) { return run(accessor, arg); }
+		}));
+	};
+	const inPane = (run: (pane: SessionChangesEditor) => unknown) => (_accessor: ServicesAccessor, arg: unknown) => {
+		const pane = getGroup(arg)?.activePane;
+		if (pane instanceof SessionChangesEditor) return run(pane);
+	};
+	const menu = (group: string, order: number) => ({ id: Menus.SessionsEditorTitle, when: changesTool, group, order });
+	const toggleDiff = (key: string, effectiveKey: string) => (accessor: ServicesAccessor) => {
+		const configuration = accessor.get(IConfigurationService);
+		return configuration.updateValue(key, !configuration.getValue<boolean>(effectiveKey));
+	};
+	add({
+		id: 'ash.sessions.changes.goToFile', title: localize2('sessions.changes.goToFile', 'Go to File'),
+		menu: menu('1_changes', 1), precondition: hasFiles, keybinding: shortcut('p'),
+	}, inPane(pane => pane.goToFile()));
+	add({
+		id: 'ash.sessions.changes.showFileList', title: localize2('sessions.changes.showFileList', 'Show File List'),
+		menu: menu('2_files', 1), toggled: ChangesShowFileList.isEqualTo(true), keybinding: shortcut('y', true),
+	}, accessor => toggleMultiDiffEditorFileList(accessor.get(IStorageService)));
+	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+		submenu: listPositionMenu, title: localize2('sessions.changes.fileListPosition', 'File List Position'),
+		when: changesTool, group: '2_files', order: 2,
+	}));
+	for (const [order, [position, title]] of ([
+		['automatic', localize2({ bundle: 'ash.workbench', key: 'diffView.automatic' }, 'Automatic')],
+		['left', localize2('sessions.changes.left', 'Left')],
+		['right', localize2('sessions.changes.right', 'Right')],
+		['top', localize2('sessions.changes.top', 'Top')],
+	] as const).entries()) {
+		add({
+			id: 'ash.sessions.changes.fileListPosition.' + position, title,
+			menu: { id: listPositionMenu, order }, toggled: ChangesFileListPosition.isEqualTo(position),
+		}, accessor => accessor.get(IStorageService).store(ChangesFileListPosition.key, position, StorageScope.PROFILE, StorageTarget.USER));
+	}
+	add({
+		id: 'ash.sessions.changes.find', title: localize2('sessions.changes.find', 'Find in Changes'),
+		menu: menu('3_search', 1), precondition: hasFiles, keybinding: shortcut('f'),
+	}, inPane(pane => pane.findInChanges()));
+	add({
+		id: 'ash.sessions.changes.collapseAll', title: localize2('sessions.changes.collapseAllFiles', 'Collapse All Files'),
+		menu: menu('3_search', 2), precondition: hasFiles,
+	}, inPane(pane => pane.collapseAll()));
+	add({
+		id: 'ash.sessions.changes.expandAll', title: localize2('sessions.changes.expandAllFiles', 'Expand All Files'),
+		menu: menu('3_search', 3), precondition: hasFiles,
+	}, inPane(pane => pane.expandAll()));
+	add({
+		id: 'ash.sessions.changes.sideBySide', title: localize2({ bundle: 'ash.workbench', key: 'diffView.sideBySide' }, 'Side by Side'),
+		menu: menu('4_diff', 1), toggled: ContextKeyExpr.and(ContextKeyExpr.equals('config.diffEditor.renderSideBySide', true), ContextKeyExpr.equals('config.diffEditor.useInlineViewWhenSpaceIsLimited', false)),
+	}, accessor => {
+		const configuration = accessor.get(IConfigurationService);
+		return configuration.updateValue(SESSIONS_DIFF_VIEW_MODE, configuration.getValue(SESSIONS_DIFF_VIEW_MODE) === 'sideBySide' ? 'inline' : 'sideBySide');
+	});
+	add({
+		id: 'ash.sessions.changes.toggleWordWrap', title: localize2('sessions.editor.toggleWordWrap', 'Word Wrap'),
+		menu: menu('4_diff', 2), toggled: ContextKeyExpr.equals('config.diffEditor.wordWrap', 'on'),
+	}, toggleDiff(SESSIONS_DIFF_WORD_WRAP, SESSIONS_DIFF_WORD_WRAP));
+	add({
+		id: 'ash.sessions.changes.hideWhitespace', title: localize2('sessions.changes.hideWhitespace', 'Hide Whitespace Changes'),
+		menu: menu('4_diff', 3), toggled: ContextKeyExpr.equals('config.diffEditor.ignoreTrimWhitespace', true),
+	}, toggleDiff(SESSIONS_DIFF_IGNORE_WHITESPACE, 'diffEditor.ignoreTrimWhitespace'));
+	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+		submenu: moreSettingsMenu, title: localize2('sessions.changes.moreSettings', 'More Settings'),
+		when: changesTool, group: '4_diff', order: 4,
+	}));
+	add({
+		id: 'ash.sessions.changes.groupByFolder', title: localize2('sessions.changes.groupByFolder', 'Group Files by Folder'),
+		menu: { id: moreSettingsMenu, order: 1 }, toggled: ChangesGroupByFolder.isEqualTo(true),
+	}, accessor => {
+		const storage = accessor.get(IStorageService);
+		setMultiDiffEditorFileListViewMode(storage, getMultiDiffEditorFileListViewMode(storage) === 'tree' ? 'list' : 'tree');
+	});
+	add({
+		id: 'ash.sessions.changes.separateFiles', title: localize2('sessions.changes.separateFiles', 'Separate Test, Build, and Generated Files'),
+		menu: { id: moreSettingsMenu, order: 2 }, toggled: ChangesSeparateFiles.isEqualTo(true),
+	}, accessor => {
+		const storage = accessor.get(IStorageService);
+		storage.store(ChangesSeparateFiles.key, !storage.getBoolean(ChangesSeparateFiles.key, StorageScope.PROFILE, false), StorageScope.PROFILE, StorageTarget.USER);
+	});
+	add({
+		id: 'ash.sessions.changes.highlightWords', title: localize2('sessions.changes.highlightWords', 'Highlight Changed Words'),
+		menu: { id: moreSettingsMenu, order: 3 }, toggled: ContextKeyExpr.equals('config.diffEditor.showInlineChanges', true),
+	}, toggleDiff(SESSIONS_DIFF_HIGHLIGHT_WORDS, 'diffEditor.showInlineChanges'));
+	add({
+		id: 'ash.sessions.changes.reload', title: localize2('sessions.changes.reload', 'Reload'), menu: menu('5_reload', 1),
+	}, inPane(pane => pane.reload()));
 	const previewCommitId = 'ash.sessions.changes.previewCommit';
 	disposables.add(CommandsRegistry.register(previewCommitId, (_accessor, arg) => {
 		const pane = getGroup(arg)?.activePane;
@@ -208,10 +312,6 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 		when: ContextKeyExpr.and(changesTool, ChangesHasWorkspaceContext.isEqualTo(true), ChangesCanPreviewCommitContext.isEqualTo(true),
 			ContextKeyExpr.or(ChangesScopeContext.isEqualTo('all'), ChangesScopeContext.isEqualTo('turn'))),
 		group: '1_changes', order: 0,
-	}));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
-		submenu: MultiDiffEditorFilesViewMenu, title: getMultiDiffEditorFilesViewTitle(),
-		when: ContextKeyExpr.and(changesTool, MultiDiffEditorFileListAvailableContext.isEqualTo(true)), group: '1_changes', order: 1,
 	}));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderPrimary, {
 		submenu: Menus.SessionsChangesScope, title: localize2('sessions.changes.title', 'Changes'),

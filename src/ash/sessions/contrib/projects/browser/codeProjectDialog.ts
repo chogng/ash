@@ -62,7 +62,7 @@ export class CodeProjectDialog {
 			attributes: { 'aria-label': nameLabel },
 			properties: { type: 'text', maxLength: maxProjectNameLength, placeholder: nameLabel, value: base?.name ?? '' },
 		});
-		const nameField = h(document, 'div', { className: 'ash-project-name ash-sessions-text-field' });
+		const nameField = h(document, 'div', { className: 'ash-project-name ash-text-field' });
 		const appearance = store.add(new ProjectAppearancePicker(container, nameField, Lxicon.folder, base));
 		nameField.append(name);
 		const feedback = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });

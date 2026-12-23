@@ -11,7 +11,6 @@
 }
 
 .ash-chat-interaction-form input,
-.ash-chat-interaction-form textarea,
 .ash-chat-interaction-form select {
 	padding: 6px;
 	border: var(--ash-strokeThickness) solid var(--ash-border);

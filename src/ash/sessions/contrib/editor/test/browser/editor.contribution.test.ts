@@ -483,36 +483,38 @@ test('The split menu splits the selected terminal into a group in the requested 
 	assert.equal(splits.length, 5);
 });
 
-test('Word Wrap in Files updates the Agents Window preference and reflects the effective setting', async () => {
+test('Word Wrap appears only in Changes and updates the diff preference', async () => {
 	using services = new InstantiationService();
 	using contextKeys = new ContextKeyService();
 	using commands = new CommandService(services);
+	using registration = registerChangesEditorTitleActions({} as IEditorPart);
 	SessionsCodeEditorContext.bindTo(contextKeys).set(true);
-	const editorTool = SessionsEditorToolContext.bindTo(contextKeys);
-	editorTool.set('files');
-	ActiveEditorContext.bindTo(contextKeys).set(CODE_EDITOR_ID);
-	contextKeys.setContext('config.editor.wordWrap', 'bounded');
+	SessionsEditorToolContext.bindTo(contextKeys).set('files');
+	const activeEditor = ActiveEditorContext.bindTo(contextKeys);
+	activeEditor.set(CODE_EDITOR_ID);
+	contextKeys.setContext('config.diffEditor.wordWrap', 'off');
 	const writes: [string, unknown][] = [];
 	services.registerInstance(IConfigurationService, {
-		getValue: () => contextKeys.getValue('config.editor.wordWrap'),
+		getValue: (key: string) => {
+			assert.equal(key, 'sessions.diffEditor.wordWrap');
+			return contextKeys.getValue('config.diffEditor.wordWrap') === 'on';
+		},
 		updateValue: async (key: string, value: unknown) => {
 			writes.push([key, value]);
-			assert.equal(typeof value, 'boolean');
-			contextKeys.setContext('config.editor.wordWrap', value ? 'on' : 'off');
+			contextKeys.setContext('config.diffEditor.wordWrap', value ? 'on' : 'off');
 		},
 	} as IConfigurationService);
 	const menus = new MenuService(commands, contextKeys);
 	using title = menus.createMenu(Menus.SessionsEditorTitle);
 	const wordWrap = () => title.getActions().flatMap(([, actions]) => actions)
-		.find(action => action.id === 'workbench.action.agentSessions.toggleEditorWordWrap');
-	assert.equal(wordWrap()?.checked, true);
-	await wordWrap()?.run();
+		.find(action => action.label === 'Word Wrap');
+	assert.equal(wordWrap(), undefined);
+	activeEditor.set('ash.sessions.changesEditor');
 	assert.equal(wordWrap()?.checked, false);
 	await wordWrap()?.run();
-	assert.deepEqual(writes, [['sessions.editor.wordWrap', false], ['sessions.editor.wordWrap', true]]);
-	ActiveEditorContext.bindTo(contextKeys).set('ash.sessions.changesEditor');
-	ResourceSchemeContext.bindTo(contextKeys).set('ash-session-changes');
-	assert.equal(wordWrap(), undefined);
+	assert.equal(wordWrap()?.checked, true);
+	await wordWrap()?.run();
+	assert.deepEqual(writes, [['sessions.diffEditor.wordWrap', true], ['sessions.diffEditor.wordWrap', false]]);
 });
 
 test('Add Tab offers Search Session Files in Chat while Code Files keeps file search and creation', () => {

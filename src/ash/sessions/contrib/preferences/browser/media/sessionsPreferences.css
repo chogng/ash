@@ -693,10 +693,8 @@
 	.ash-settings-multiline-field
 	> .ash-input-box
 	textarea {
-	min-height: calc(
-		3lh + 2 * (var(--ash-spacing-size80) - var(--ash-strokeThickness))
-	);
-	padding-block: calc(var(--ash-spacing-size80) - var(--ash-strokeThickness));
+	min-height: calc(3lh + 2 * var(--ash-spacing-size80));
+	padding-block: var(--ash-spacing-size80);
 }
 
 .ash-sessions-settings-page

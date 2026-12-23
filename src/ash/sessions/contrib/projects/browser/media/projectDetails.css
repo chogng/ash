@@ -6,10 +6,6 @@
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-sessions-form .ash-project-details-description-input {
-	min-block-size: calc(3lh + 2 * var(--ash-spacing-size60));
-}
-
 .ash-sessions-form-field-heading,
 .ash-project-repository-row {
 	display: flex;

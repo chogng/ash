@@ -3,8 +3,23 @@ import { observeIntersection } from '../../../../../../base/browser/observer.js'
 import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../../nls.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
+import type { IChatWorkingProgress } from '../../../common/model/chatViewModel.js';
+import { ChatLiveResponseStats } from '../chatLiveResponseStats.js';
 import { ChatWorkingLogo } from '../chatWorkingLogo.js';
 import './media/chatProgressContentPart.css';
+
+function activityLabel(activity: IChatWorkingProgress['activity']): string {
+	switch (activity) {
+		case 'working': return localize('chat.progress.working', 'Working');
+		case 'thinking': return localize('chat.progress.thinking', 'Thinking');
+		case 'searching': return localize('chat.progress.searching', 'Searching');
+		case 'reading': return localize('chat.progress.reading', 'Reading');
+		case 'writing': return localize('chat.progress.writing', 'Editing');
+		case 'running': return localize('chat.progress.running', 'Running');
+		case 'approval': return localize('chat.progress.approval', 'Waiting for approval');
+		case 'input': return localize('chat.progress.input', 'Waiting for input');
+	}
+}
 
 /** Shows active Turn progress and keeps it visible while the transcript is scrolled away. */
 export class ChatWorkingProgressContentPart extends Disposable {
@@ -14,17 +29,29 @@ export class ChatWorkingProgressContentPart extends Disposable {
 	private readonly label: HTMLElement;
 	private outsideViewport = false;
 	private visible = false;
-	private working = false;
+	private working: IChatWorkingProgress | undefined;
+	private readonly stats?: ChatLiveResponseStats;
+	private readonly row: HTMLElement;
 
-	constructor(transcript: HTMLElement, overlayHost: HTMLElement, scrollRoot: HTMLElement, @IInstantiationService instantiationService: IInstantiationService) {
+	constructor(transcript: HTMLElement, overlayHost: HTMLElement, scrollRoot: HTMLElement, sessions: boolean, @IInstantiationService instantiationService: IInstantiationService) {
 		super();
 		const document = transcript.ownerDocument;
 		this.logo = this._register(instantiationService.createInstance(ChatWorkingLogo, document));
-		this.label = h(document, 'span');
-		this.domNode = h(document, 'div', { className: 'ash-chat-transcript-working' }, this.logo.domNode, this.label);
+		this.label = h(document, 'span', { className: 'ash-chat-progress-label' });
+		this.domNode = h(document, 'div', { className: 'ash-chat-transcript-working' });
+		this.row = this.domNode;
+		if (sessions) {
+			this.stats = this._register(new ChatLiveResponseStats(document));
+			this.domNode.classList.add('ash-chat-progress-anchor');
+			this.row = h(document, 'div', { className: 'ash-chat-progress-row' });
+			this.domNode.append(this.row);
+		}
+		this.row.append(this.logo.domNode, this.label);
+		if (this.stats) this.row.append(this.stats.element);
 		this.sticky = h(document, 'div', {
 			className: 'ash-chat-transcript-working ash-chat-transcript-working-sticky',
-			attributes: { 'aria-hidden': 'true', hidden: '' },
+			// Only the IDE has a duplicate label. In Agents the entire row moves here.
+			attributes: sessions ? { 'aria-live': 'polite', hidden: '' } : { 'aria-hidden': 'true', hidden: '' },
 		});
 		transcript.append(this.domNode);
 		overlayHost.append(this.sticky);
@@ -35,24 +62,41 @@ export class ChatWorkingProgressContentPart extends Disposable {
 		}, { root: scrollRoot }));
 	}
 
-	setWorking(working: boolean): void {
+	setWorking(working: IChatWorkingProgress | undefined): void {
+		if (this.working === working || (!this.stats && !!this.working === !!working)) return;
 		this.working = working;
 		this.domNode.hidden = !working;
-		this.logo.setActive(working);
-		const text = working ? localize('chat.transcript.working', 'Working on your request…') : '';
-		this.label.textContent = text;
-		this.sticky.textContent = text;
+		if (this.stats) {
+			const activity = working?.activity;
+			const waiting = activity === 'approval' || activity === 'input';
+			this.logo.setActive(!!working, waiting ? 'blocked' : activity);
+			this.row.dataset.activity = activity ?? '';
+			this.label.textContent = activity ? activityLabel(activity) : '';
+			this.stats.setProgress(this.visible ? working : undefined);
+			if (!working) this.stats.element.textContent = '';
+		} else {
+			this.logo.setActive(!!working);
+			const text = working ? localize('chat.transcript.working', 'Working on your request…') : '';
+			this.label.textContent = text;
+			this.sticky.textContent = text;
+		}
 		if (!working) this.outsideViewport = false;
 		this.updateVisibility();
 	}
 
 	setVisible(visible: boolean): void {
+		if (this.visible === visible) return;
 		this.visible = visible;
+		this.stats?.setProgress(visible ? this.working : undefined);
 		this.updateVisibility();
 	}
 
 	private updateVisibility(): void {
-		this.logo.setVisible(this.visible && this.working);
+		this.logo.setVisible(this.visible && !!this.working);
 		this.sticky.hidden = !this.visible || !this.working || !this.outsideViewport;
+		if (this.stats) {
+			const host = this.sticky.hidden ? this.domNode : this.sticky;
+			if (this.row.parentElement !== host) host.append(this.row);
+		}
 	}
 }

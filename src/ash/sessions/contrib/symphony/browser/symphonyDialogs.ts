@@ -302,7 +302,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 				inputBoxStyles: defaultInputBoxStyles, presentation: 'field',
 			}));
 			const body = resources.add(new InputBox<true>(this.field(form, localize('symphony.issueDescription', 'Issue description')), {
-				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, presentation: 'field',
+				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, multiline: { sizing: 'fixed' }, presentation: 'form',
 			}));
 			title.value = editor.title;
 			body.value = editor.body;
@@ -503,7 +503,7 @@ export class SymphonyDialogs extends SessionsFormDialogs {
 				inputBoxStyles: defaultInputBoxStyles, presentation: 'field',
 			}));
 			const instructions = resources.add(new InputBox<true>(this.field(form, localize('symphony.issueDescription', 'Issue description')), {
-				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, presentation: 'field',
+				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, multiline: { sizing: 'fixed' }, presentation: 'form',
 			}));
 			const document = form.ownerDocument;
 			const repositories = githubRepositories(project);

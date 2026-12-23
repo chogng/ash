@@ -368,7 +368,8 @@ export class ReviewComparisonWidget extends Disposable {
 		}
 		const composer = listeners.add(new InputBox(body, {
 			flexibleHeight: true,
-			presentation: 'field',
+			multiline: { sizing: 'auto' },
+			presentation: 'form',
 			inputBoxStyles: defaultInputBoxStyles,
 			ariaLabel: localize('sessions.codeReview.comment', 'Comment for the agent'),
 		}));

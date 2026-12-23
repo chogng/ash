@@ -1,3 +1,4 @@
+import { InputBox } from '../../../../../../base/browser/ui/inputbox/inputbox.js';
 import { bindChatDisclosure } from './chatDisclosure.js';
 import './media/chatInlineFollowUpPart.css';
 import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
@@ -57,13 +58,11 @@ export class ChatInlineFollowUpPart extends Disposable {
 		this.messages = h(document, 'div', { className: 'ash-chat-inline-follow-up-messages' });
 		this.status = h(document, 'div', { className: 'ash-chat-inline-follow-up-status', attributes: { role: 'status' } });
 		const form = h(document, 'form', { className: 'ash-chat-inline-follow-up-form' });
-		this.input = h(document, 'textarea', {
-			attributes: {
-				rows: '2', 'aria-label': localize('chat.btw.input', 'Ask another follow-up'),
-				placeholder: localize('chat.btw.input', 'Ask another follow-up'),
-			}
-		});
-		form.append(this.input);
+		const prompt = localize('chat.btw.input', 'Ask another follow-up');
+		this.input = this._register(new InputBox(form, {
+			flexibleHeight: true, presentation: 'form', multiline: { sizing: 'auto' },
+			ariaLabel: prompt, placeholder: prompt,
+		})).inputElement;
 		this.submitButton = this._register(new Button(form, {
 			...defaultButtonStyles, presentation: 'secondary', label: localize('chat.btw.send', 'Send follow-up'),
 		}));

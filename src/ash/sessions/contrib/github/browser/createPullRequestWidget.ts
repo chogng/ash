@@ -101,8 +101,8 @@ export class CreatePullRequestWidget extends Disposable {
 			inputBoxStyles: defaultInputBoxStyles,
 			ariaLabel: description,
 			placeholder: description,
-			presentation: 'field',
-			flexibleHeight: true,
+			presentation: 'form',
+			flexibleHeight: true, multiline: { sizing: 'fixed' },
 		}));
 		this._register(addDisposableListener(this.descriptionInput.inputElement, 'input', () => { this.descriptionEdited = true; }));
 		const draftLabel = h(ownerDocument, 'label');

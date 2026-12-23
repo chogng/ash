@@ -5,7 +5,7 @@ import { test } from 'mocha';
 import { resetNlsResolver, setNlsResolver } from '../../../nls.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../platform/registry/common/platform.js';
-import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../services/configuration/common/editorConfiguration.js';
+import { SESSIONS_DIFF_HIGHLIGHT_WORDS, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../services/configuration/common/editorConfiguration.js';
 import { SessionsConfiguration } from '../../common/configuration.js';
 import { WorkbenchConfiguration } from '../../../workbench/common/configuration.js';
 import { TestConfigurationFiles, TestConfigurationService as WorkbenchConfigurationService, testConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
@@ -96,6 +96,13 @@ test('Agents Window editor preferences are independent of workbench settings', a
 	assert.equal(sessions.getValue('diffEditor.useInlineViewWhenSpaceIsLimited'), true);
 	assert.equal(sessions.getValue('diffEditor.wordWrap'), 'off');
 	assert.equal(sessions.getValue('editor.wordWrap'), 'off');
+	for (const [key, override] of [['diffEditor.ignoreTrimWhitespace', SESSIONS_DIFF_IGNORE_WHITESPACE], ['diffEditor.showInlineChanges', SESSIONS_DIFF_HIGHLIGHT_WORDS]]) {
+		await sessions.updateValue(key, false);
+		assert.equal(sessions.getValue(key), false);
+		await sessions.updateValue(override, true);
+		assert.equal(sessions.getValue(key, { overrideIdentifier: 'typescript' }), true);
+		assert.equal(sessions.getValue(key), true);
+	}
 	const changes: string[] = [];
 	using listener = sessions.onDidChangeConfiguration(event => {
 		for (const key of ['diffEditor.renderSideBySide', 'diffEditor.wordWrap', 'editor.wordWrap']) {

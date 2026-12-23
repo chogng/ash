@@ -1786,7 +1786,7 @@ suite('sessions browser component', () => {
 		await expect.poll(async () => (await conversation.boundingBox())!.x).toBeGreaterThan(0);
 		await expect(hide).toBeVisible();
 		await expect(sidebar).toBeVisible();
-		await expect(sidebar).toHaveCSS('background-color', 'rgb(238, 238, 237)');
+		await expect(sidebar).toHaveCSS('background-color', 'rgb(245, 243, 240)');
 
 		await page.setViewportSize({ width: 470, height: 720 });
 		await expect(show).toBeVisible();
@@ -3128,7 +3128,7 @@ suite('sessions browser component', () => {
 			const white = 'rgb(255, 255, 255)';
 			const black = 'rgb(0, 0, 0)';
 			for (const [theme, idle, hover, border, focused, focusBorder] of [
-				['ash-light', 'rgb(232, 232, 231)', 'rgb(228, 228, 228)', clear, white, 'rgb(0, 120, 212)'],
+				['ash-light', 'rgb(239, 237, 234)', 'rgb(235, 233, 230)', clear, white, 'rgb(0, 120, 212)'],
 				['ash-dark', 'rgb(32, 32, 31)', 'rgb(37, 37, 36)', clear, 'rgb(31, 31, 30)', 'rgb(0, 127, 212)'],
 				['ash-high-contrast-light', white, white, black, white, black],
 				['ash-high-contrast-dark', black, black, white, black, white],
@@ -3432,14 +3432,10 @@ suite('sessions browser component', () => {
 			await expect(location).toHaveCount(0);
 			await expect(language.getByRole('combobox')).toBeVisible();
 			await expect(language.locator('.ash-configuration-setting-description:visible')).toHaveCount(0);
-			const wrap = settings.locator('[data-settings-item-id="sessions.diffEditor.wordWrap"]');
-			const editorWrap = settings.locator('[data-settings-item-id="sessions.editor.wordWrap"]').getByRole('switch');
+			await expect(settings.locator('[data-settings-item-id="sessions.diffEditor.wordWrap"], [data-settings-item-id="sessions.editor.wordWrap"]')).toHaveCount(0);
 			await expect(settings.locator('[data-settings-item-id="sessions.diffEditor.viewMode"]').getByRole('combobox')).toHaveText('Automatic');
-			await expect(wrap.getByRole('switch')).not.toBeChecked();
-			await wrap.locator('.ash-switch-track').click();
-			await expect(wrap.getByRole('switch')).toBeChecked();
-			await expect(editorWrap).not.toBeChecked();
-			const separator = () => wrap.evaluate(element => {
+			const tips = settings.locator('[data-settings-item-id="chat.tips.enabled"]');
+			const separator = () => tips.evaluate(element => {
 				const style = getComputedStyle(element, '::before');
 				return { width: style.borderTopWidth, color: style.borderTopColor, inset: style.left };
 			});
@@ -3447,7 +3443,7 @@ suite('sessions browser component', () => {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 				const line = await separator();
 				expect(line.width).toBe('1px');
-				expect(line.inset).toBe(await wrap.evaluate(element => getComputedStyle(element).paddingLeft));
+				expect(line.inset).toBe(await tips.evaluate(element => getComputedStyle(element).paddingLeft));
 				if (theme.includes('high-contrast')) {
 					expect(line.color).toBe(theme.endsWith('dark') ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
 					await expect(language.getByRole('combobox')).toHaveCSS('border-color', line.color);
@@ -3462,8 +3458,8 @@ suite('sessions browser component', () => {
 			await expect(language).toHaveCount(0);
 			await search.fill('@id:workbench.locale');
 			await expect(language.getByRole('combobox')).toBeVisible();
-			await search.fill('@id:sessions.diffEditor.wordWrap');
-			await expect(wrap.getByRole('switch')).toBeChecked();
+			await search.fill('@id:chat.tips.enabled');
+			await expect(tips.getByRole('switch')).toBeVisible();
 			expect((await separator()).width).toBe('0px');
 		});
 
@@ -4637,6 +4633,93 @@ suite('sessions browser component', () => {
 		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
 	});
 
+	test('Changes More Actions exposes file navigation, comparison settings and reload', async function () {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?multiHost&changesMenu');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
+		await expect(page.locator('.ash-sessions-changes-editor')).toBeVisible();
+		const more = page.locator('.ash-editor-group-header:visible').getByRole('button', { name: 'More Actions', exact: true });
+		await more.click();
+		const menu = page.getByRole('menu');
+		const comparison = page.locator('.ash-sessions-changes-editor .stanza-multi-diff-editor');
+		await expect(comparison).toBeVisible();
+		for (const label of ['Go to File', 'Show File List', 'File List Position', 'Find in Changes', 'Collapse All Files', 'Expand All Files', 'Side by Side', 'Word Wrap', 'Hide Whitespace Changes', 'More Settings', 'Reload']) {
+			await expect(menu.getByText(label, { exact: true })).toBeVisible();
+		}
+		const wrap = page.getByRole('menuitemcheckbox', { name: 'Word Wrap', exact: true });
+		await expect(wrap).not.toBeChecked();
+		await wrap.click();
+		await expect(comparison).toHaveClass(/word-wrapped/);
+		await more.click();
+		await expect(wrap).toBeChecked();
+		await menu.getByText('More Settings', { exact: true }).hover();
+		for (const label of ['Group Files by Folder', 'Separate Test, Build, and Generated Files', 'Highlight Changed Words']) {
+			await expect(menu.getByText(label, { exact: true })).toBeVisible();
+		}
+		await menu.getByText('Separate Test, Build, and Generated Files', { exact: true }).click();
+		const choose = async (label: string) => {
+			await more.click();
+			await menu.getByText(label, { exact: true }).click();
+		};
+		await choose('Side by Side');
+		await expect(comparison.locator('.stanza-diff-editor').first()).not.toHaveClass(/inline-view/);
+		await more.click();
+		await expect(page.getByRole('menuitemcheckbox', { name: 'Side by Side', exact: true })).toBeChecked();
+		const whitespace = page.getByRole('menuitemcheckbox', { name: 'Hide Whitespace Changes', exact: true });
+		const wasHidden = await whitespace.isChecked();
+		await whitespace.click();
+		await more.click();
+		await expect(whitespace).toBeChecked({ checked: !wasHidden });
+		await menu.getByText('More Settings', { exact: true }).hover();
+		const highlight = page.getByRole('menuitemcheckbox', { name: 'Highlight Changed Words', exact: true });
+		await expect(highlight).toBeChecked();
+		await highlight.click();
+		await more.click();
+		await menu.getByText('More Settings', { exact: true }).hover();
+		await expect(highlight).not.toBeChecked();
+		await menu.getByText('Group Files by Folder', { exact: true }).click();
+		await choose('Show File List');
+		const list = page.locator('.ash-sessions-changes-editor .ash-multi-diff-file-list');
+		await expect(list).toBeVisible();
+		await expect(list.locator('.ash-tree')).toHaveAttribute('data-file-list-mode', 'tree');
+		for (const category of ['Tests', 'Build', 'Generated']) await expect(list.getByText(category, { exact: true })).toBeAttached();
+		await more.click();
+		await menu.getByText('File List Position', { exact: true }).hover();
+		await menu.getByText('Top', { exact: true }).click();
+		await expect.poll(async () => (await list.boundingBox())!.y < (await comparison.boundingBox())!.y).toBe(true);
+		await choose('Collapse All Files');
+		const first = comparison.locator('.stanza-multi-diff-editor-section').first();
+		await expect(first).toHaveClass(/collapsed/);
+		await choose('Expand All Files');
+		await expect(first).not.toHaveClass(/collapsed/);
+		await choose('Find in Changes');
+		const find = page.getByRole('combobox', { name: 'Find in Changes', exact: true });
+		await find.fill('old value test');
+		await expect(page.getByRole('option').filter({ hasText: 'old value test/app.test.ts' })).toBeVisible();
+		await find.press('Enter');
+		await expect(find).toBeHidden();
+		await choose('Go to File');
+		const files = page.getByRole('combobox', { name: 'Go to File', exact: true });
+		await files.fill('build/task');
+		await files.press('Enter');
+		await expect(files).toBeHidden();
+		await choose('Reload');
+		await expect(comparison).toBeVisible();
+		await expect(comparison).toHaveClass(/word-wrapped/);
+		await comparison.press('ControlOrMeta+Shift+y');
+		await expect(list).toBeHidden();
+		await comparison.press('ControlOrMeta+p');
+		await expect(files).toBeVisible();
+		await files.press('Escape');
+		await comparison.press('ControlOrMeta+f');
+		await expect(find).toBeVisible();
+		await find.press('Escape');
+	});
+
 	test('Code fills the shared editor across themes without recreating it', async function () {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -4706,8 +4789,11 @@ suite('sessions browser component', () => {
 		const setBackground = (value: 'warm' | 'cool') => page.evaluate(value => window.ashSessionsIntegration.updateConfiguration('sessions.backgroundColor', value), value);
 		const files = page.locator('.ash-desktop-auxiliarybar .ash-sessions-files-view');
 		await setBackground('cool');
+		const sidebar = page.locator('[data-part="sidebar"]');
+		await expect(sidebar).toHaveCSS('background-color', 'rgb(246, 248, 250)');
 		await expect(files).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 		await setBackground('warm');
+		await expect(sidebar).toHaveCSS('background-color', 'rgb(245, 243, 240)');
 		await expect(files).toHaveCSS('background-color', 'rgb(253, 252, 251)');
 		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 		await titlebar.locator('[data-action-id="ash.sessions.toggleInfo"] button').click();
@@ -5309,6 +5395,33 @@ suite('sessions browser component', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
+		test(`Code project description focus follows the rounded field (${locale})`, async () => {
+			const { page } = browserTests;
+			await page.goto(`/sessions.html?catalog&search&locale=${locale}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: locale === 'zh-CN' ? '代码' : 'Code', exact: true }).click();
+			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+			await page.locator('.ash-projects-view .ash-catalog-header').getByRole('button', { name: locale === 'zh-CN' ? '新建项目' : 'New project', exact: true }).click();
+			const field = page.locator('.ash-project-details-form .ash-input-box-multiline');
+			const description = field.getByRole('textbox');
+			const name = page.locator('.ash-project-name');
+			await name.locator('input').focus();
+			await expect(name).toHaveCSS('box-shadow', /0px 0px 6px 1px/u);
+			const focusShadow = await name.evaluate(element => getComputedStyle(element).boxShadow);
+			await description.focus();
+			await expect(description).toBeFocused();
+			await expect(field).toHaveCSS('box-shadow', focusShadow);
+			await expect(field).toHaveCSS('border-radius', '8px');
+			await expect(description).toHaveCSS('outline-style', 'none');
+			await expect(description).toHaveCSS('resize', 'none');
+			const initialHeight = (await field.boundingBox())!.height;
+			await description.fill('Line\n'.repeat(30));
+			expect((await field.boundingBox())!.height).toBe(initialHeight);
+			expect(await description.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+			await description.fill('Line one\nLine two');
+			await expect(description).toHaveValue('Line one\nLine two');
+		});
+
 		suite(`Chat project creation (${locale})`, () => {
 			const chinese = locale === 'zh-CN';
 			const createName = chinese ? '创建项目' : 'Create project';
@@ -5418,7 +5531,7 @@ suite('sessions browser component', () => {
 		const title = sidebar.locator('.ash-pane-composite-title');
 		const primary = 'rgb(26, 26, 26)';
 		const tipText = page.locator('.ash-chat-input-tip:visible .ash-markdown p');
-		await expect(sidebar).toHaveCSS('background-color', 'rgb(238, 238, 237)');
+		await expect(sidebar).toHaveCSS('background-color', 'rgb(245, 243, 240)');
 		await expect(title).toBeHidden();
 		await expect(page.locator('.ash-sessions-native-chat-welcome-heading')).toHaveCSS('color', primary);
 		const section = sidebar.locator('.ash-sessions-list-section .ash-sessions-list-section-label:visible').first();

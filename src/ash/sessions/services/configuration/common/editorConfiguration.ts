@@ -54,3 +54,17 @@ export const SESSIONS_DIFF_WORD_WRAP = registerWordWrap('sessions.diffEditor.wor
 export const SESSIONS_EDITOR_WORD_WRAP = registerWordWrap('sessions.editor.wordWrap',
 	() => localize({ bundle: 'ash.workbench', key: 'sessions.editor.wordWrap' }, 'Editor Word Wrap'),
 	() => localize({ bundle: 'ash.workbench', key: 'sessions.editor.wordWrap.description' }, 'Control line wrapping in Agents Window file editors.'));
+
+function registerDiffOverride(key: string): string {
+	return configurationRegistry.registerConfiguration<boolean | null>({
+		key,
+		defaultValue: null,
+		parse(value) {
+			if (value === null || typeof value === 'boolean') return value;
+			throw new TypeError(localize({ bundle: 'ash.workbench', key: 'sessions.editor.invalidPreference' }, 'Invalid editor preference.'));
+		},
+	});
+}
+
+export const SESSIONS_DIFF_IGNORE_WHITESPACE = registerDiffOverride('sessions.diffEditor.ignoreTrimWhitespace');
+export const SESSIONS_DIFF_HIGHLIGHT_WORDS = registerDiffOverride('sessions.diffEditor.showInlineChanges');

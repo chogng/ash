@@ -91,5 +91,6 @@ test('Raised highlight stays off in light and high contrast themes', () => {
 	const light = applyWindowOverrides(lightColorTheme, 'warm');
 	assert.equal(light.getColor('sessions.raisedHighlight'), undefined);
 	assert.equal(light.getColorCss(sessionsConversationBackground), '#fdfcfb');
-	assert.equal(light.getColorCss('sideBar.background'), '#eeeeed');
+	assert.equal(light.getColorCss('sideBar.background'), '#f5f3f0');
+	assert.equal(applyWindowOverrides(lightColorTheme, 'cool').getColorCss('sideBar.background'), '#f6f8fa');
 });

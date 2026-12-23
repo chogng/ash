@@ -195,8 +195,8 @@ suite('SegmentedControl rendered component', () => {
 					const slider = getComputedStyle(element, '::before');
 					return { width: bounds.width, height: bounds.height, padding, selectedX: selected.x - bounds.x, selectedWidth: selected.width, sliderWidth: Number.parseFloat(slider.width), translate: slider.translate, duration: slider.transitionDuration };
 				});
-				expect(geometry).toMatchObject({ width, height: 28, padding: 2, translate: '300%', duration: '0s' });
-				expect(geometry.selectedX).toBeCloseTo(geometry.padding + (width - geometry.padding * 2) * 3 / 4, 1);
+				expect(geometry).toMatchObject({ width, height: 28, padding: 0, translate: '300%', duration: '0s' });
+				expect(geometry.selectedX).toBeCloseTo(width * 3 / 4, 1);
 				expect(geometry.sliderWidth).toBeCloseTo(geometry.selectedWidth, 1);
 				await buttons.nth(0).hover();
 				await expect(buttons.nth(0)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -229,10 +229,10 @@ suite('SegmentedControl rendered component', () => {
 					return { height: bounds.height, sliderWidth: Number.parseFloat(slider.width), sliderHeight: Number.parseFloat(slider.height), buttonWidth: button.width, buttonHeight: button.height };
 				});
 				expect(square.height).toBe(28);
-				expect(square.sliderWidth).toBeCloseTo(24, 1);
-				expect(square.sliderHeight).toBeCloseTo(24, 1);
-				expect(square.buttonWidth).toBe(24);
-				expect(square.buttonHeight).toBe(24);
+				expect(square.sliderWidth).toBeCloseTo(28, 1);
+				expect(square.sliderHeight).toBeCloseTo(28, 1);
+				expect(square.buttonWidth).toBe(28);
+				expect(square.buttonHeight).toBe(28);
 				expect(await icons.locator('.ash-icon').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))).toEqual(initial);
 			}
 		}

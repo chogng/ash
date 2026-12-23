@@ -12,25 +12,21 @@
 		minmax(0, 1fr)
 	);
 	align-items: stretch;
-	padding: var(--ash-spacing-size20);
 	border-radius: var(--ash-cornerRadius-large);
 	background: var(--ash-toolbar-hoverBackground);
 	color: var(--ash-foreground);
 }
 
-/* A single selection surface moves beneath stationary options inside the inset track. */
+/* A single selection surface moves beneath stationary options. */
 .ash-segmented-control::before {
 	position: absolute;
-	inset-block: var(--ash-spacing-size20);
-	inset-inline-start: var(--ash-spacing-size20);
+	inset-block: 0;
+	inset-inline-start: 0;
 	box-sizing: border-box;
-	width: calc(
-		(100% - 2 * var(--ash-spacing-size20)) /
-			var(--ash-segmented-control-count)
-	);
+	width: calc(100% / var(--ash-segmented-control-count));
 	border: var(--ash-strokeThickness) solid
 		var(--ash-widget-border, transparent);
-	border-radius: var(--ash-cornerRadius-medium);
+	border-radius: inherit;
 	background: var(--ash-editor-background);
 	content: "";
 	translate: calc(
@@ -67,13 +63,13 @@
 	display: inline-flex;
 	box-sizing: border-box;
 	min-width: var(--ash-spacing-size320);
-	min-height: var(--ash-spacing-size240);
+	min-height: var(--ash-spacing-size280);
 	align-items: center;
 	justify-content: center;
 	gap: var(--ash-spacing-size40);
 	padding: 0 var(--ash-spacing-size80);
 	border: var(--ash-strokeThickness) solid transparent;
-	border-radius: var(--ash-cornerRadius-medium);
+	border-radius: inherit;
 	background: transparent;
 	color: inherit;
 	font: inherit;
@@ -100,8 +96,8 @@
 
 .ash-segmented-control-icon > .ash-segmented-control-option {
 	min-width: 0;
-	width: var(--ash-spacing-size240);
-	height: var(--ash-spacing-size240);
+	width: var(--ash-spacing-size280);
+	height: var(--ash-spacing-size280);
 	padding: 0;
 }
 

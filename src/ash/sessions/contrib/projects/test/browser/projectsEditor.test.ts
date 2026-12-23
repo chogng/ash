@@ -892,6 +892,10 @@ suite('Projects toolbar', () => {
 				await expect(instructions.locator('.stanza-editor')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 				await expect(name).toHaveCSS('border-radius', '8px');
 				await expect(instructions).toHaveCSS('border-radius', '8px');
+				await instructions.locator('.stanza-editor').getByRole('textbox').focus();
+				await expect(instructions).toHaveCSS('outline-style', 'solid');
+				if (!theme.includes('high-contrast')) await expect(instructions).toHaveCSS('box-shadow', /0px 0px 6px 1px/u);
+				await close.focus();
 				const clear = 'rgba(0, 0, 0, 0)';
 				if (theme.includes('high-contrast')) {
 					await expect(name).not.toHaveCSS('box-shadow', /rgba\(0, 0, 0, 0\)/);
@@ -1000,6 +1004,7 @@ suite('Projects toolbar', () => {
 			await memoryButton.press('Enter');
 			const memories = page.getByRole('dialog', { name: memoryLabel, exact: true });
 			await expect(memories).toBeVisible();
+			await expect(memories.locator('textarea')).toHaveCSS('resize', 'none');
 			await page.keyboard.press('Escape');
 			await expect(memories).toHaveCount(0);
 			await expect(memoryButton).toBeFocused();

@@ -1,3 +1,68 @@
+.ash-chat-progress-anchor {
+	min-block-size: var(--ash-spacing-size240);
+}
+
+.ash-chat-progress-row {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	line-height: var(--ash-spacing-size240);
+	font-variant-numeric: tabular-nums;
+	user-select: none;
+}
+
+.ash-chat-progress-row > .ash-chat-working-logo {
+	flex: none;
+	width: var(--ash-lxiconFontSize-large);
+	height: var(--ash-lxiconFontSize-large);
+	font-size: var(--ash-lxiconFontSize-large);
+	margin-inline-end: 0;
+	color: var(--ash-chat-workingDots);
+}
+
+.ash-chat-progress-row .ash-chat-working-logo > .ash-icon {
+	display: none;
+}
+
+.ash-chat-progress-row .ash-chat-working-logo:not(.atlas)::before {
+	content: "";
+	margin: auto;
+	width: 35%;
+	height: 35%;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.ash-chat-progress-row .ash-chat-working-logo-atlas.blocked {
+	color: var(--ash-chat-waitingDot);
+}
+
+.ash-chat-progress-row > [role="timer"] {
+	white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+	.ash-chat-progress-row .ash-chat-working-logo-atlas,
+	.ash-chat-progress-row .ash-chat-working-logo::before {
+		forced-color-adjust: none;
+		background-color: CanvasText;
+	}
+}
+
+.ash-chat-progress-row > .ash-chat-progress-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Keep the running state in the log without repeating it beside the timer. */
+.ash-chat-progress-row:not([data-activity="approval"], [data-activity="input"])
+	> .ash-chat-working-logo.atlas:not(.still)
+	+ .ash-chat-progress-label {
+	position: absolute;
+	clip-path: inset(50%);
+}
+
 .ash-chat-transcript-working {
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-label1);

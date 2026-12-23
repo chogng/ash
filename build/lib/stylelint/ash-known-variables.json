@@ -45,6 +45,8 @@
 		"--ash-chat-slashCommandBackground",
 		"--ash-chat-slashCommandForeground",
 		"--ash-chat-tabBackground",
+		"--ash-chat-waitingDot",
+		"--ash-chat-workingDots",
 		"--ash-collaboration-selection0Background",
 		"--ash-collaboration-selection1Background",
 		"--ash-collaboration-selection2Background",

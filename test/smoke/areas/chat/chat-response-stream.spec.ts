@@ -80,6 +80,7 @@ test('Real streamed Chat responses retain code selection, focus and reading posi
 		await expect(workingLogo).toBeVisible();
 		await expect(workingLogo).toHaveClass(/atlas/);
 		await expect.poll(() => workingLogo.locator('.ash-chat-working-logo-atlas').evaluate(element => element.getAnimations()[0]?.playState)).toBe('running');
+		await expect(chat.getByRole('timer')).toHaveText(/^[1-9]\d*s$/);
 		await testInfo.attach('working-logo.png', { body: await page.screenshot(), contentType: 'image/png' });
 		const code = '```typescript\nconst value = 1;\n```';
 		for (const index of [0, 1]) send({ type: 'response.output_item.added', output_index: index, item: message(index, '') });

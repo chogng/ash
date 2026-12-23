@@ -86,11 +86,11 @@ export class IssueReporterEditorPane extends EditorPane implements IEditorPane {
 		this.title.inputElement.maxLength = 256;
 		this._register(this.title.onDidChange(issueTitle => this.form.update({ issueTitle })));
 		const bodyLabel = this.label(content, localize('issue.description', 'Description'));
-		this.description = h(document, 'textarea');
-		this.description.rows = 8;
+		this.description = this._register(new InputBox(bodyLabel, {
+			flexibleHeight: true, presentation: 'form', multiline: { sizing: 'auto' }, inputBoxStyles: defaultInputBoxStyles,
+		})).inputElement;
 		this.description.maxLength = 65_536;
 		this.description.placeholder = localize('issue.descriptionHint', 'What happened? What did you expect? How can we reproduce it?');
-		bodyLabel.append(this.description);
 		this._register(addDisposableListener(this.description, 'input', () => this.form.update({ issueBody: this.description.value })));
 		const diagnostics = h(document, 'div');
 		diagnostics.className = 'issue-reporter-diagnostics';

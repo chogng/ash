@@ -52,7 +52,7 @@ export function getSessionsWindowColorOverrides(theme: IColorTheme, backgroundCo
 				overrides[pageDescriptionForeground] = descriptionForeground;
 			}
 			if (theme.getColorCss('sideBar.background') === lightColorTheme.getColorCss('sideBar.background')) {
-				overrides['sideBar.background'] = '#eeeeed';
+				overrides['sideBar.background'] = backgroundColor === 'warm' ? '#f5f3f0' : '#f6f8fa';
 			}
 			if (theme.getColorCss(menuForeground) === lightColorTheme.getColorCss(menuForeground)) {
 				overrides[menuForeground] = '#1a1a1a';

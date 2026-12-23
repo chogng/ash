@@ -106,18 +106,6 @@
 	min-width: 0;
 	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
 }
-.ash-github-editor textarea {
-	box-sizing: border-box;
-	width: 100%;
-	min-width: 0;
-	resize: vertical;
-	padding: var(--ash-spacing-size80);
-	font: inherit;
-	color: var(--ash-input-foreground);
-	background: var(--ash-input-background);
-	border: var(--ash-strokeThickness) solid var(--ash-input-border);
-	border-radius: var(--ash-cornerRadius-small);
-}
 .ash-github-editor textarea:disabled {
 	opacity: 0.6;
 }
@@ -139,7 +127,6 @@
 	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
 	border-radius: var(--ash-cornerRadius-medium);
 }
-.ash-github-editor textarea:focus-visible,
 .ash-github-editor a:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: 2px;

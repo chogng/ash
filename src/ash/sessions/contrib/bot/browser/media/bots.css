@@ -38,10 +38,6 @@
 	color: var(--ash-description-foreground);
 }
 
-.ash-user-bot-form .ash-input-box-scrollable textarea {
-	min-block-size: 3lh;
-}
-
 .ash-user-bot-form [role="alert"]:not(:empty) {
 	color: var(--ash-error-foreground);
 }
@@ -405,27 +401,8 @@
 	color: var(--ash-error-foreground);
 }
 
-.ash-discussion-composer {
-	border: var(--ash-strokeThickness) solid
-		var(--ash-input-border, var(--ash-description-foreground));
-	border-radius: var(--ash-cornerRadius-xLarge);
-	padding: var(--ash-spacing-size120);
-}
-
-.ash-discussion-composer:focus-within {
-	border-color: var(--ash-focusBorder);
-}
-
-.ash-discussion-composer textarea {
-	background: transparent;
-	color: inherit;
-	font: inherit;
-	line-height: 1.5;
-	inline-size: 100%;
-	resize: none;
-	padding: 0;
-	border: none;
-	outline: none;
+.ash-discussion-composer > .ash-discussion-actions {
+	padding: var(--ash-spacing-size80);
 }
 
 .ash-discussion-actions > :last-child {

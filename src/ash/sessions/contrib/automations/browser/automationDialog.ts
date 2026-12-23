@@ -85,13 +85,18 @@ export class AutomationDialog extends Disposable {
 		this.description.maxLength = 1000;
 		const composer = h(document, 'div', { className: 'ash-automation-composer' });
 		this.form.append(composer);
-		this.prompt = h(document, 'textarea', { className: 'ash-sessions-text-field' });
-		this.prompt.placeholder = localize('automations.promptPlaceholder', 'Describe what the task should do');
+		const promptField = h(document, 'div', { className: 'ash-automation-text-field' });
+		const promptLabel = h(document, 'label', {}, localize('automations.instructions', 'Instructions'));
+		promptField.append(promptLabel);
+		this.prompt = this._register(new InputBox(promptField, {
+			flexibleHeight: true, presentation: 'form', multiline: { sizing: 'fixed', variant: 'instructions' },
+			placeholder: localize('automations.promptPlaceholder', 'Describe what the task should do'),
+		})).inputElement;
+		promptLabel.htmlFor = this.prompt.id = generateUuid();
 		this.prompt.setAttribute('aria-required', 'true');
 		this.prompt.maxLength = 100_000;
-		this.prompt.rows = 4;
 		const toolbar = h(document, 'div', { className: 'ash-automation-pickers' });
-		composer.append(this.textField(localize('automations.instructions', 'Instructions'), this.prompt), toolbar);
+		composer.append(promptField, toolbar);
 		this.providerId = initial?.target?.providerId ?? providers[0]!.id;
 		// Keep explicit destinations on older tasks until the user changes them.
 		const target = initial?.target;
@@ -424,7 +429,7 @@ export class AutomationDialog extends Disposable {
 		this.days.hidden = type !== 'weekly';
 	}
 
-	private textField(title: string, control: HTMLInputElement | HTMLTextAreaElement): HTMLElement {
+	private textField(title: string, control: HTMLInputElement): HTMLElement {
 		const document = control.ownerDocument;
 		const label = h(document, 'label', {}, title);
 		label.htmlFor = control.id = generateUuid();
@@ -432,7 +437,7 @@ export class AutomationDialog extends Disposable {
 	}
 
 	private input(parent: HTMLElement, label: string, required = true): HTMLInputElement {
-		const input = h(parent.ownerDocument, 'input', { className: 'ash-sessions-text-field', attributes: { 'aria-label': label, 'aria-required': String(required) } });
+		const input = h(parent.ownerDocument, 'input', { className: 'ash-text-field', attributes: { 'aria-label': label, 'aria-required': String(required) } });
 		parent.append(this.textField(label, input));
 		return input;
 	}

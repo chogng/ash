@@ -13,11 +13,6 @@
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 
-.ash-chat-plan-review textarea {
-	font: inherit;
-	resize: vertical;
-}
-
 .ash-chat-plan-review-body .rendered-markdown > :first-child {
 	margin-block-start: 0;
 }

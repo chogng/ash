@@ -5,6 +5,30 @@ import { CancellationToken } from '../../../../../../base/common/cancellation.js
 import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { ChatWorkingLogoAtlasCache, createChatWorkingLogoAtlas, type IChatWorkingLogoAtlas } from '../../../browser/widget/chatWorkingLogoAtlas.js';
+import { chatDotExitIteration, chatDotFrameDuration } from '../../../browser/widget/chatWorkingLogoDraw.js';
+
+test('Working logo uses the next available dot seam, including later rotations', () => {
+	const at = (frame: number) => frame * chatDotFrameDuration;
+	assert.equal(chatDotExitIteration('thinking', at(10)), 54 / 110);
+	assert.equal(chatDotExitIteration('thinking', at(53)), 1);
+	assert.equal(chatDotExitIteration('running', at(15)), 18 / 75);
+	assert.equal(chatDotExitIteration('running', at(75 + 16.5)), 1 + 37 / 75);
+	assert.equal(chatDotExitIteration('running', at(75 + 40)), 1 + 56 / 75);
+	assert.equal(chatDotExitIteration('reading', at(30)), 1);
+});
+
+test('Working logo retains the current seam at exact millisecond boundaries', () => {
+	assert.equal(chatDotExitIteration('thinking', 1750), 54 / 110);
+	assert.equal(chatDotExitIteration('thinking', 1750.01), 1);
+	for (const activity of ['reading', 'writing'] as const) {
+		assert.equal(chatDotExitIteration(activity, 2000), 1);
+		assert.equal(chatDotExitIteration(activity, 2000.01), 2);
+		assert.equal(chatDotExitIteration(activity, 4000), 2);
+	}
+	assert.equal(chatDotExitIteration('searching', 2000), 3);
+	assert.equal(chatDotExitIteration('working', 4000), 3);
+	assert.equal(chatDotExitIteration('running', -1), 18 / 75);
+});
 
 const artwork = { font: '12px sans-serif', fontSize: 12, width: 12, height: 12, layers: [] };
 const options = { width: 24, height: 24, color: 'white', artwork };

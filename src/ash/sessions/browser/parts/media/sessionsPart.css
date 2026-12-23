@@ -104,12 +104,8 @@
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-session-comparison-instructions textarea {
+.ash-session-comparison-instructions > .ash-input-box {
 	flex: 1 1 20ch;
-	min-width: 0;
-	resize: vertical;
-	color: var(--ash-input-foreground);
-	background: var(--ash-input-background);
 }
 
 .ash-workbench-sessions.desktop-chat-source .ash-session-comparison-controls,

@@ -7,14 +7,12 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenusRegistry, MenuId, isMenuItem, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IEditorGroupViewOptions } from '../../../../workbench/browser/parts/editor/editor.js';
 import { resolveCommandsContext } from '../../../../workbench/browser/parts/editor/editorCommandsContext.js';
-import { CODE_EDITOR_ID } from '../../../../workbench/browser/parts/editor/textResourceEditor.js';
 import { EmptyEditorGroupAddTab } from '../../../../workbench/browser/parts/sessions/emptyEditorGroupAddTab.js';
-import { ActiveEditorContext, EditorPartModalVisibleContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { EditorPartModalVisibleContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { IChatAttachmentResolveService } from '../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
 import { registerWorkbenchContribution2, WorkbenchPhase, type IWorkbenchContribution } from '../../../../workbench/common/contributions.js';
 import { IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
@@ -22,31 +20,9 @@ import { Menus } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { SessionsGridContent } from '../../../browser/parts/sessionsGridContent.js';
 import { SessionsCategories } from '../../../../workbench/contrib/sessions/common/categories.js';
-import { SessionsEditorToolContext } from '../../../common/contextkeys.js';
-import { SESSIONS_EDITOR_WORD_WRAP } from '../../../services/configuration/common/editorConfiguration.js';
 
 export const createSessionsEditorEmptyState: NonNullable<IEditorGroupViewOptions['createEmptyState']> =
 	(context, instantiation) => instantiation.createInstance(EmptyEditorGroupAddTab, context, Menus.EditorAddTab);
-
-registerAction2(class ToggleSessionsEditorWordWrapAction extends Action2 {
-	constructor() {
-		super({
-			id: 'workbench.action.agentSessions.toggleEditorWordWrap',
-			title: localize2('sessions.editor.toggleWordWrap', 'Word Wrap'),
-			toggled: ContextKeyExpr.or(...['on', 'bounded', 'wordWrapColumn'].map(value => ContextKeyExpr.equals('config.editor.wordWrap', value))),
-			menu: {
-				id: Menus.SessionsEditorTitle,
-				group: '1_view',
-				when: ContextKeyExpr.and(SessionsCodeEditorContext.isEqualTo(true), SessionsEditorToolContext.isEqualTo('files'), ActiveEditorContext.isEqualTo(CODE_EDITOR_ID)),
-			},
-		});
-	}
-
-	override run(accessor: ServicesAccessor): Promise<void> {
-		const configuration = accessor.get(IConfigurationService);
-		return configuration.updateValue(SESSIONS_EDITOR_WORD_WRAP, configuration.getValue('editor.wordWrap') === 'off');
-	}
-});
 
 // Sessions supplies its own navigation and editor-specific split actions.
 const editorTitleCommandsHandledBySessions = new Set([

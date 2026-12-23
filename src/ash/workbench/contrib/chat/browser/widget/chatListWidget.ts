@@ -32,7 +32,7 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { isMacintosh, isNative } from '../../../../../base/common/platform.js';
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../base/common/uri.js';
-import { inlineFollowUpItemId, type ChatStreamingResponseUpdate, type ChatTurnErrorAction, type IChatListItem } from '../../common/model/chatViewModel.js';
+import { inlineFollowUpItemId, type ChatStreamingResponseUpdate, type ChatTurnErrorAction, type IChatListItem, type IChatWorkingProgress } from '../../common/model/chatViewModel.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -135,7 +135,7 @@ export class ChatListWidget extends DomWidget {
 	private readonly scrollToLatestButton: Button;
 	private readonly scrollToLatestHostObserver = this._register(new MutableDisposable());
 	private readonly transcript: HTMLDivElement;
-	private working = false;
+	private working: IChatWorkingProgress | undefined;
 	private workingStatus: ChatWorkingProgressContentPart | undefined;
 	private readonly stickyPrompt: PromptTimelineStickyHeader;
 	private promptModel = new PromptTimelineModel<IChatListItem>([], id => this.promptTop(id));
@@ -515,6 +515,7 @@ export class ChatListWidget extends DomWidget {
 						localize('chat.response.voteHelp', 'In the Agents window, open More Actions on a completed Ash reply to mark it Good response or Bad response. The mark is saved in your Ash profile.'),
 						getChatLinkPreviewAccessibilityHelp(),
 						getChatSelectionAccessibilityHelp(),
+						...(sessions ? [localize('chat.progress.help', 'The progress row shows the current activity and elapsed time. The timer pauses while waiting for approval or input.')] : []),
 						...(sessions ? [localize('chat.thinking.scrollHelp', 'After expanding the thought process, press Tab to focus long text and use the arrow keys to scroll. Press Shift+Tab to return to the summary.')] : []),
 						localize('chat.requestVersions.help', 'In Code, open the original request’s checkpoint actions and choose Run another version to run it again in a separate worktree. When both versions have finished and their Git snapshots are available, open More Actions on either reply and choose Compare results.'),
 						...(this.options.openTurnChanges || this.options.getTurnChanges ? [localize('chat.turnChanges.help', 'When a completed reply has captured file changes, use Tab to reach its file count button. Press Enter or Space to open the before-and-after comparison for that turn.')] : []),
@@ -676,7 +677,7 @@ export class ChatListWidget extends DomWidget {
 		this.element.classList.toggle('code-word-wrap', this.configurationService.getValue<string>(ChatEditorConfiguration.wordWrap) === 'on');
 	}
 
-	render(items: readonly IChatListItem[], working = false): void {
+	render(items: readonly IChatListItem[], working?: IChatWorkingProgress): void {
 		this.items = [...items];
 		this.working = working;
 		if (!this.visible) {
@@ -888,10 +889,12 @@ export class ChatListWidget extends DomWidget {
 			next = row.element.nextSibling;
 		}
 		changed = this.renderImageBatches(viewportOnly, beforeLayout) || changed;
-		if (this.working !== (this.workingStatus?.domNode.hidden === false)) {
+		if (!!this.working !== (this.workingStatus?.domNode.hidden === false)) {
 			beforeLayout();
 			this.renderWorkingStatus();
 			changed = true;
+		} else if (this.working) {
+			this.workingStatus?.setWorking(this.working);
 		}
 		// Reparenting a retained gallery can blur its button. Restore only that button,
 		// and never replace focus deliberately moved elsewhere by a render listener.
@@ -1061,7 +1064,7 @@ export class ChatListWidget extends DomWidget {
 
 	private renderWorkingStatus(): void {
 		const progress = this.workingStatus ??= this._register(this.instantiationService.createInstance(
-			ChatWorkingProgressContentPart, this.transcript, this.element, this.scrollable.scrollableElement,
+			ChatWorkingProgressContentPart, this.transcript, this.element, this.scrollable.scrollableElement, !!this.contextKeys.getValue(IsSessionsWindowContext.key),
 		));
 		progress.setVisible(this.visible);
 		progress.setWorking(this.working);
@@ -1274,7 +1277,7 @@ export class ChatListWidget extends DomWidget {
 	}
 
 	/** Re-renders from the model, then restores reading position after the host mounts the new root. */
-	public restoreViewState(state: ChatListViewState, items: readonly IChatListItem[], working = false): void {
+	public restoreViewState(state: ChatListViewState, items: readonly IChatListItem[], working?: IChatWorkingProgress): void {
 		for (const [id, expanded] of state.contextExpansion ?? []) this.contextExpansion.set(id, expanded);
 		for (const id of state.pendingInlineFollowUps ?? []) this.pendingInlineFollowUps.add(id);
 		for (const [id, expanded] of state.advisorExpansion) this.advisorExpansion.set(id, expanded);
@@ -1315,14 +1318,22 @@ export class ChatListWidget extends DomWidget {
 		return !this.activeRequestEdit && this.configurationService.getValue<boolean>(ChatConfiguration.AutoFollowReplies) !== false;
 	}
 
+	private layoutViewport(follow: boolean): void {
+		if (follow) {
+			// Let the browser clamp to its actual bottom at fractional display scales.
+			const viewport = this.scrollable.scrollableElement;
+			viewport.scrollTop = viewport.scrollHeight;
+		}
+		this.scrollable.layout();
+	}
+
 	private scrollToLatest(): void {
 		if (!this.visible) return;
 		this.pausedReplyScrollTop = undefined;
 		if (this.virtualRows) this.moveVirtualViewport(this.scrollable.state.maximumTop);
 		this.layingOut = true;
 		try {
-			this.scrollable.layout();
-			this.scrollable.scrollTo(0, this.scrollable.state.maximumTop);
+			this.layoutViewport(true);
 			const { top, maximumTop } = this.scrollable.state;
 			this.updateReplyFollowing(top, maximumTop);
 			this.updateStickyPrompt();
@@ -1377,10 +1388,9 @@ export class ChatListWidget extends DomWidget {
 		this.layingOut = true;
 		try {
 			this.measureVirtualRows();
-			this.scrollable.layout();
-			if (this.shouldFollow || stickToBottom) {
-				this.scrollable.scrollTo(0, this.scrollable.state.maximumTop);
-			} else if (anchor) {
+			const follow = this.shouldFollow || stickToBottom;
+			this.layoutViewport(follow);
+			if (!follow && anchor) {
 				const row = this.renderedItems.get(anchor.id);
 				if (row) {
 					const contentTop = row.element.getBoundingClientRect().top - this.transcript.getBoundingClientRect().top;

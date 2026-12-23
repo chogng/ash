@@ -29,7 +29,6 @@
 	min-width: 0;
 }
 
-.ash-issue-reporter textarea,
 .ash-issue-reporter select {
 	box-sizing: border-box;
 	font: inherit;
@@ -41,10 +40,6 @@
 	min-width: 0;
 }
 
-.ash-issue-reporter textarea {
-	resize: vertical;
-	width: 100%;
-}
 .ash-issue-reporter .issue-reporter-diagnostics,
 .ash-issue-reporter .issue-reporter-actions {
 	display: flex;
@@ -82,7 +77,6 @@
 .ash-issue-reporter .issue-reporter-status.error {
 	color: var(--ash-error-foreground);
 }
-.ash-issue-reporter textarea:focus-visible,
 .ash-issue-reporter select:focus-visible,
 .ash-issue-reporter a:focus-visible,
 .ash-issue-reporter summary:focus-visible,

@@ -282,6 +282,8 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 				'diffEditor.renderSideBySide',
 				'diffEditor.useInlineViewWhenSpaceIsLimited',
 				'diffEditor.ignoreTrimWhitespace',
+				'diffEditor.wordWrap',
+				'diffEditor.showInlineChanges',
 			];
 			// The menu state follows configuration, including Settings and restored values.
 			const update = (): void => context.bufferChangeEvents(() => {

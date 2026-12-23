@@ -5,6 +5,14 @@ import { searchMatchBackground } from '../../../../../platform/theme/common/colo
 import { registerColor, transparent } from '../../../../../platform/theme/common/colorUtils.js';
 import { localize } from '../../../../../nls.js';
 
+registerColor('chat.workingDots', {
+	dark: '#db7e5f', light: '#d97757', hcDark: foreground, hcLight: foreground,
+}, { description: localize('chat.workingDots', 'Color of the animated dots in the Agents window.'), owner: 'chat.presentation' });
+
+registerColor('chat.waitingDot', {
+	dark: '#f0ac55', light: '#f0ac55', hcDark: foreground, hcLight: foreground,
+}, { description: localize('chat.waitingDot', 'Color of the dot while waiting for approval or input.'), owner: 'chat.presentation' });
+
 export const chatSlashCommandBackground = registerColor('chat.slashCommandBackground', {
 	dark: '#26477866', light: '#adceff7a', hcDark: '#ffffff', hcLight: '#0f4a85',
 }, { description: localize('chat.slashCommandBackground', 'Background of inline Chat references and slash commands.'), owner: 'chat.presentation' });

@@ -838,7 +838,17 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 			ariaLabel: text,
 		})); input.inputElement.dataset.githubFocus = focusKey; return input;
 	}
-	private textarea(parent: HTMLElement, text: string, focusKey: string): HTMLTextAreaElement { const label = this.element(parent, 'github-field', 'label'); label.append(h(parent.ownerDocument, 'span', text)); const area = h(parent.ownerDocument, 'textarea'); area.setAttribute('aria-label', text); area.dataset.githubFocus = focusKey; area.rows = 3; area.maxLength = 65_536; label.append(area); return area; }
+	private textarea(parent: HTMLElement, text: string, focusKey: string): HTMLTextAreaElement {
+		const label = this.element(parent, 'github-field', 'label');
+		label.append(h(parent.ownerDocument, 'span', text));
+		const area = this._register(new InputBox(label, {
+			flexibleHeight: true, presentation: 'form', multiline: { sizing: 'auto' },
+			inputBoxStyles: defaultInputBoxStyles, ariaLabel: text,
+		})).inputElement;
+		area.dataset.githubFocus = focusKey;
+		area.maxLength = 65_536;
+		return area;
+	}
 	private select(parent: HTMLElement, label: string, options: readonly { value: string; label: string; }[]): SelectBox {
 		return this._register(new SelectBox(parent, {
 			ariaLabel: label, options, presentation: 'field', contextViewProvider: this.contextView

@@ -8,10 +8,6 @@ import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { EditorCoreCommandId } from '../../../../editor/browser/coreCommands.js';
-import { CodeEditorWidget } from '../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
-import { EndOfLinePreference, type ITextModel } from '../../../../editor/common/model.js';
-import { IModelService } from '../../../../editor/common/services/model.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IMemoriesService, Memory, MemoryScope, MemorySummary } from '../../../../platform/memories/common/memoriesService.js';
@@ -49,8 +45,7 @@ export class ProjectMemoryDialog extends Disposable {
 	private readonly retryRow: HTMLElement;
 	private readonly title: InputBox;
 	private readonly initialTitle: string;
-	private readonly bodyModel: ITextModel;
-	private readonly bodyEditor: CodeEditorWidget;
+	private readonly body: InputBox<true>;
 	private readonly fields: HTMLElement;
 	private readonly feedback: HTMLElement;
 	private readonly savedVersions: HTMLElement;
@@ -68,7 +63,6 @@ export class ProjectMemoryDialog extends Disposable {
 	private commandId = generateUuid();
 
 	constructor(owner: HTMLElement, target: ProjectMemoryTarget, memories: IMemoriesService | undefined, nested: boolean,
-		@IModelService models: IModelService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
@@ -123,34 +117,11 @@ export class ProjectMemoryDialog extends Disposable {
 		this.initialTitle = this.title.value = localize('projects.projectMemories', 'Project memory');
 		const contentLabel = localize('projects.textContent', 'Content');
 		const bodyLabel = h(document, 'label', {}, contentLabel);
-		const viewport = h(document, 'div', { className: 'ash-project-text-viewport' });
-		const host = h(document, 'div', { className: 'ash-project-memory-editor ash-sessions-text-field' }, viewport);
-		const bodyField = h(document, 'div', { className: 'ash-project-form-field' }, bodyLabel, host);
-		const style = getWindow(owner).getComputedStyle(owner);
-		const fontSize = Number.parseFloat(style.fontSize);
-		this.bodyModel = this._register(models.createModel('', null, undefined, true));
-		this.bodyEditor = this._register(instantiation.createInstance(CodeEditorWidget, {
-			container: viewport,
-			model: this.bodyModel,
-			presentation: 'embedded',
-			ariaLabel: contentLabel,
-			fontFamily: style.fontFamily,
-			fontSize,
-			lineHeight: Math.round(fontSize * 1.5),
-			automaticLayout: true,
-			tabFocusMode: true,
-			multiCursorLimit: 1,
-			lineDecorationsWidth: 0,
-			folding: false,
-			glyphMargin: false,
-			overviewRulerLanes: 0,
-			wordWrap: 'on',
-			scrollBeyondLastLine: false,
-			padding: { top: 12, bottom: 12 },
-			contributionIds: [EditorCoreCommandId.selectAll, 'editor.contrib.codeServices'],
+		const bodyField = h(document, 'div', { className: 'ash-project-form-field' }, bodyLabel);
+		this.body = this._register(new InputBox(bodyField, {
+			inputBoxStyles: defaultInputBoxStyles, presentation: 'form', flexibleHeight: true, multiline: { sizing: 'fixed' },
 		}));
-		const bodyInput = this.bodyEditor.controller.textArea ?? this.bodyEditor.controller.element;
-		bodyInput.id = bodyLabel.htmlFor = generateUuid();
+		this.body.inputElement.id = bodyLabel.htmlFor = generateUuid();
 		this.fields.append(titleField, bodyField);
 		this._register(addDisposableListener(form, 'submit', event => {
 			event.preventDefault();
@@ -165,7 +136,7 @@ export class ProjectMemoryDialog extends Disposable {
 			this.updateControls();
 		};
 		this._register(this.title.onDidChange(edited));
-		this._register(this.bodyModel.onDidChangeContent(edited));
+		this._register(this.body.onDidChange(edited));
 		if (hasLocalMemories) void memories.readModelMemoryEnabled().then(({ chat: enabled }) => {
 			if (this.isDisposed || enabled === undefined) return;
 			statusText.textContent = enabled ? localize('projects.memoryOn', 'Memory is on') : localize('projects.memoryOff', 'Memory is off');
@@ -188,7 +159,7 @@ export class ProjectMemoryDialog extends Disposable {
 					const memory = await open(controller.signal);
 					if (this.isDisposed) return;
 					this.catalogMemory = memory;
-					this.bodyModel.setValue(memory.versions[0] ?? '');
+					this.body.value = memory.versions[0] ?? '';
 					if (memory.versions.length > 1) this.showSavedVersions(memory);
 					this.loaded = true;
 				}, load);
@@ -196,16 +167,12 @@ export class ProjectMemoryDialog extends Disposable {
 				this._register(scheduleAtNextAnimationFrame(getWindow(this.fields), () => {
 					const document = this.fields.ownerDocument;
 					const focused = getActiveElement(document);
-					if (focused === document.body || (this.loaded && focused === this.cancel.element)) this.bodyEditor.focus();
+					if (focused === document.body || (this.loaded && focused === this.cancel.element)) this.body.focus();
 				}));
 			};
 			void load();
 		}
 		return result;
-	}
-
-	private get bodyValue(): string {
-		return this.bodyModel.getValue(EndOfLinePreference.LF);
 	}
 
 	private get canEdit(): boolean {
@@ -217,14 +184,14 @@ export class ProjectMemoryDialog extends Disposable {
 	private get dirty(): boolean {
 		if (!this.canEdit) return false;
 		const originalBody = this.selected?.body ?? this.catalogMemory?.versions[0] ?? '';
-		return this.bodyValue !== originalBody.replace(/\r\n?/g, '\n')
+		return this.body.value !== originalBody.replace(/\r\n?/g, '\n')
 			|| this.title.value !== (this.selected?.title ?? this.initialTitle);
 	}
 
 	private updateControls(): void {
 		const dirty = this.dirty;
 		const local = this.source && 'memories' in this.source;
-		const body = this.bodyValue;
+		const body = this.body.value;
 		const valid = new TextEncoder().encode(body).length <= 16384
 			&& (!local || (!!this.title.value.trim() && Array.from(this.title.value).length <= 256 && !!body.trim()));
 		this.pickerRow.hidden = !this.entries.length;
@@ -234,7 +201,7 @@ export class ProjectMemoryDialog extends Disposable {
 		this.retryRow.hidden = !this.retryLoad;
 		const readOnly = this.busy || !this.canEdit;
 		this.title.readOnly = readOnly;
-		this.bodyEditor.updateOptions({ readOnly, domReadOnly: readOnly });
+		this.body.readOnly = readOnly;
 		this.save.hidden = !this.source || (this.loaded && !this.canEdit);
 		this.save.enabled = !this.busy && this.canEdit && valid && (dirty || (this.catalogMemory?.versions.length ?? 0) > 1);
 		const status = !this.source ? localize('projects.memoryEditingUnavailable', 'Project memory editing is unavailable.')
@@ -283,7 +250,7 @@ export class ProjectMemoryDialog extends Disposable {
 		this.selected = memory;
 		this.picker.value = memoryKey(memory);
 		this.title.value = memory.title;
-		this.bodyModel.setValue(memory.body);
+		this.body.value = memory.body;
 		this.loaded = true;
 	}
 
@@ -330,10 +297,10 @@ export class ProjectMemoryDialog extends Disposable {
 		try {
 			if ('memories' in this.source) {
 				const { memories, scope } = this.source;
-				if (this.selected) await memories.update(this.selected, this.title.value, this.bodyValue, this.commandId);
-				else await memories.add(scope, this.title.value, this.bodyValue, this.commandId);
+				if (this.selected) await memories.update(this.selected, this.title.value, this.body.value, this.commandId);
+				else await memories.add(scope, this.title.value, this.body.value, this.commandId);
 			} else {
-				const conflict = await this.catalogMemory?.save?.(this.bodyValue);
+				const conflict = await this.catalogMemory?.save?.(this.body.value);
 				if (conflict) {
 					if (this.isDisposed) return;
 					this.catalogMemory = conflict;

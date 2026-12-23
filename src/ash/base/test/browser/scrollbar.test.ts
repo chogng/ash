@@ -416,6 +416,22 @@ test('Scrollbar owns two-axis state, elements, visibility, and ARIA', () => {
 	dom.window.close();
 });
 
+test('vertical layout preserves the native bottom when the CSS extents round down', () => {
+	const { window } = new JSDOM('<!doctype html><body></body>');
+	try {
+		using scrollbar = new ScrollableElement(window.document.body, { direction: 'vertical' });
+		const viewport = scrollbar.scrollableElement;
+		installMetrics(viewport, { width: 200, height: 100, scrollWidth: 200, scrollHeight: 400 });
+		viewport.scrollTop = 300.8;
+		scrollbar.layout();
+		assert.equal(viewport.scrollTop, 300.8);
+		assert.equal(scrollbar.state.top, scrollbar.state.maximumTop);
+		installMetrics(viewport, { width: 200, height: 100, scrollWidth: 200, scrollHeight: 200 });
+		scrollbar.layout();
+		assert.equal(viewport.scrollTop, 100);
+	} finally { window.close(); }
+});
+
 test('native scroll acknowledgements skip remeasurement while independent scrolls update the range', () => {
 	const { window } = new JSDOM('<!doctype html><body></body>');
 	try {

@@ -1,3 +1,4 @@
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { parseEnvFile } from '../../../../base/common/envfile.js';
 import './media/newEnvironmentDialog.css';
@@ -60,7 +61,7 @@ export class NewEnvironmentDialog extends Disposable {
 		const field = (parent: HTMLElement, text: string, input: HTMLElement) => {
 			const label = doc.createElement('label');
 			label.className = 'ash-environment-field';
-			input.classList.add('ash-sessions-text-field');
+			input.classList.add('ash-text-field');
 			label.append(text, input);
 			parent.append(label);
 		};
@@ -335,11 +336,13 @@ export class NewEnvironmentDialog extends Disposable {
 		renderFolders();
 
 		const variableTitle = localize('sessions.environment.variables', 'Environment variables');
-		const textarea = doc.createElement('textarea');
-		textarea.rows = 9;
-		textarea.spellcheck = false;
-		textarea.placeholder = 'NODE_ENV=production';
-		field(editor, variableTitle, textarea);
+		const variablesLabel = doc.createElement('label');
+		variablesLabel.className = 'ash-environment-field';
+		variablesLabel.append(variableTitle);
+		editor.append(variablesLabel);
+		const textarea = this._register(new InputBox(variablesLabel, {
+			flexibleHeight: true, presentation: 'form', multiline: { sizing: 'fixed' }, placeholder: 'NODE_ENV=production',
+		})).inputElement;
 		const hint = doc.createElement('p');
 		hint.textContent = localize('sessions.environment.variablesHint', 'Enter variables in .env format. They are available to commands in sessions started in this environment.');
 		editor.append(hint);

@@ -896,7 +896,7 @@
 .ash-sessions-window .ash-input-box.ash-input-box-field > input,
 .ash-sessions-window
 	input:is(
-		.ash-sessions-text-field,
+		.ash-text-field,
 		.ash-general-setting-control,
 		.ash-editor-setting-text
 	) {
@@ -905,13 +905,63 @@
 	padding-block: 0;
 }
 
+.ash-sessions-window .ash-text-field {
+	box-sizing: border-box;
+	min-inline-size: 0;
+	border: 0 solid var(--ash-input-border, transparent);
+	background: var(--ash-input-background);
+	color: var(--ash-input-foreground);
+	font: inherit;
+
+	& > input:focus {
+		outline: none;
+	}
+
+	&:is(input, textarea)::placeholder {
+		color: var(--ash-input-placeholderForeground);
+	}
+}
+
+.ash-sessions-window .ash-sessions-editor-field.ash-input-box-instructions {
+	block-size: var(--ash-instructions-height, var(--ash-multiline-min-height));
+}
+
+.ash-sessions-window .ash-sessions-composer-field {
+	padding: var(--ash-spacing-size120);
+
+	& > textarea {
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		line-height: 1.5;
+		inline-size: 100%;
+		resize: none;
+		padding: 0;
+		border: none;
+		outline: none;
+	}
+}
+
+.ash-sessions-window .ash-sessions-editor-field {
+	padding-inline: var(--ash-spacing-size120);
+	overflow: hidden;
+
+	& > .ash-sessions-editor-viewport {
+		--ash-editor-background: transparent;
+		block-size: 100%;
+	}
+
+	& .stanza-editor-input:focus {
+		outline: none;
+	}
+}
+
 /* Keep the full control height available to the input. Paint edges without
  * consuming space, including on fields with leading or trailing actions. */
 .ash-sessions-window
 	:is(
-		.ash-input-box.ash-input-box-field:has(> input),
-		.ash-sessions-text-field:has(> input),
-		input.ash-sessions-text-field,
+		.ash-input-box.ash-input-box-field,
+		.ash-text-field,
 		input.ash-general-setting-control,
 		input.ash-editor-setting-text
 	) {
@@ -937,7 +987,12 @@
 	}
 
 	/* Embedded filters and color pickers draw focus on their host. */
-	&:is(:focus, :has(> input:focus)):not(
+	&:is(
+			:focus,
+			.is-focused,
+			.ash-text-field:has(> input:focus, > textarea:focus),
+			.ash-sessions-editor-field:focus-within
+		):not(
 			.ash-input-box-filter:not(.ash-toolbar-search-field),
 			.ash-color-picker-input *
 		) {
@@ -1010,7 +1065,7 @@
 		.ash-editor-setting-number,
 		input.ash-general-setting-control,
 		.ash-editor-setting-text,
-		.ash-sessions-text-field
+		.ash-text-field
 	) {
 	border-radius: var(--ash-cornerRadius-large);
 
@@ -1039,16 +1094,9 @@
 		outline-offset: var(--ash-spacing-size20);
 	}
 
-	&.ash-input-box:not(.ash-input-box-with-leading-icon) input,
-	&:is(input) {
+	&.ash-input-box:not(.ash-input-box-with-leading-icon) :is(input, textarea),
+	&:is(input, textarea) {
 		padding-inline: var(--ash-spacing-size120);
-	}
-
-	&.ash-input-box:not(.ash-input-box-with-leading-icon) textarea,
-	&:is(textarea) {
-		padding-inline: calc(
-			var(--ash-spacing-size120) - var(--ash-strokeThickness)
-		);
 	}
 
 	&.ash-input-box-with-actions {

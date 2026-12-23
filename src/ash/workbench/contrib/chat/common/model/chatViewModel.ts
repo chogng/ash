@@ -1,4 +1,5 @@
 import type { Icon } from '../../../../../base/common/icon.js';
+import { findLast } from '../../../../../base/common/arraysFind.js';
 import { isPreferredNameContext } from '../../../../../platform/chat/common/chatSettings.js';
 import type { ChatMarkdownRichContent } from './chatMarkdownRichContent.js';
 import type { FileSearchDirectory } from '../../../../../platform/search/common/fileSearch.js';
@@ -110,6 +111,52 @@ export interface IChatListItem {
 export interface ChatStreamingResponseUpdate {
 	readonly previousText: string;
 	readonly item: IChatListItem;
+}
+
+export interface IChatWorkingProgress {
+	readonly generation: number;
+	readonly turnId: string | undefined;
+	readonly activity: 'working' | 'thinking' | 'searching' | 'reading' | 'writing' | 'running' | 'approval' | 'input';
+	readonly startedAt: number;
+	readonly waitingSince: number | undefined;
+}
+
+function workingActivity(turn: Turn | undefined, items: readonly IChatListItem[]): IChatWorkingProgress['activity'] {
+	if (!turn) return 'working';
+	if (turn.status === 'waitingForApproval') return 'approval';
+	if (turn.status === 'waitingForUserInput') return turn.pendingInteraction?.kind === 'permissions' ? 'approval' : 'input';
+	// Use execution evidence from the ungrouped transcript. A queued call or partial argument isn't running yet.
+	for (let index = items.length - 1; index >= 0; index--) {
+		const item = items[index];
+		if (item.requestSource?.turnId === turn.turnId) break;
+		const tool = item.toolInvocation;
+		if (!tool || tool.call.turnId !== turn.turnId || tool.stopped || tool.result || tool.streaming || tool.waitingFor
+			|| !(tool.executionStarted || tool.output.length)) continue;
+		switch (tool.call.binding?.activity?.type) {
+			case 'fileSearch': case 'search': case 'list': case 'fileList': return 'searching';
+			case 'read': case 'fileRead': return 'reading';
+			case 'edit': case 'fileEdit': return 'writing';
+			case 'run': case 'command': return 'running';
+			default: return 'working';
+		}
+	}
+	const latest = findLast(items, item => item.type !== 'queuedMessage');
+	return latest?.type === 'reasoning' && latest.transient && (!latest.reasoningTurnId || latest.reasoningTurnId === turn.turnId) ? 'thinking' : 'working';
+}
+
+/** A submitted draft keeps its clock when accepted. Restored turns start at their recorded request time. */
+export function chatWorkingProgress(previous: IChatWorkingProgress | undefined, generation: number, turn: Turn | undefined, items: readonly IChatListItem[], now: number): IChatWorkingProgress {
+	const turnId = turn?.turnId;
+	const activity = workingActivity(turn, items);
+	const same = previous?.generation === generation && (!previous.turnId || previous.turnId === turnId);
+	if (same && previous.turnId === turnId && previous.activity === activity) return previous;
+	const waiting = activity === 'approval' || activity === 'input';
+	const waitingSince = same ? previous.waitingSince : undefined;
+	const timestamp = !same && turnId ? findLast(items, item => item.requestSource?.turnId === turnId)?.timestamp : undefined;
+	const startedAt = same
+		? previous.startedAt + (!waiting && waitingSince !== undefined ? Math.max(0, now - waitingSince) : 0)
+		: Math.min(timestamp ?? now, now);
+	return { generation, turnId, activity, startedAt, waitingSince: waiting ? waitingSince ?? now : undefined };
 }
 
 export function inlineFollowUpItemId(threadId: string): string {

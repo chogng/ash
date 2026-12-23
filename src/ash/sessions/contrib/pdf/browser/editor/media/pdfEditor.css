@@ -97,8 +97,7 @@
 	text-align: center;
 }
 
-.ash-sessions-pdf-page-number,
-.ash-sessions-pdf-text-editor textarea {
+.ash-sessions-pdf-page-number {
 	color: var(--ash-input-foreground);
 	background: var(--ash-input-background);
 	border: var(--ash-strokeThickness) solid
@@ -199,7 +198,6 @@
 }
 
 .ash-sessions-pdf-page-number:focus-visible,
-.ash-sessions-pdf-text-editor textarea:focus-visible,
 .ash-sessions-pdf-erase-target:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
@@ -365,16 +363,11 @@
 	flex-direction: column;
 	min-inline-size: 160px;
 	min-block-size: 100px;
-	background: var(--ash-input-background);
-	border: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	border-radius: var(--ash-cornerRadius-small);
 }
 
 .ash-sessions-pdf-text-editor textarea {
 	flex: 1;
 	min-block-size: 0;
-	padding: var(--ash-spacing-size40);
-	resize: none;
 }
 
 .ash-sessions-pdf-text-actions {

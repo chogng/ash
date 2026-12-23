@@ -1,3 +1,4 @@
+import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { getFonts } from '../../../../../base/browser/fonts.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
@@ -27,8 +28,13 @@ export class TextPropertiesWidget extends Disposable {
 		this.domNode = h(document, 'div', { className: 'ash-design-text-properties ash-design-property-wide' });
 		this.selectionLabel = h(document, 'div', { className: 'ash-design-text-selection ash-design-property-wide', attributes: { role: 'status' } });
 		this.domNode.append(this.selectionLabel);
-		const text = h(document, 'textarea', { attributes: { rows: '2' } });
-		this.field(this.domNode, 'text', localize('sessions.design.textContent', 'Text content'), text, true);
+		const contentLabel = localize('sessions.design.textContent', 'Text content');
+		const textLabel = h(document, 'label', { className: 'ash-design-property-wide' }, contentLabel);
+		this.domNode.append(textLabel);
+		const text = this._register(new InputBox(textLabel, {
+			ariaLabel: contentLabel, flexibleHeight: true, presentation: 'form', multiline: { sizing: 'auto' },
+		})).inputElement;
+		this.controls.set('text', text);
 		this._register(addDisposableListener(text, 'change', () => { if (this.shape) { this.editor.finish(); this.commands.updateShape({ ...this.shape, text: text.value }); } }));
 		const font = this.input('fontFamily', localize('sessions.design.fontFamily', 'Font family'), 'text', true);
 		font.placeholder = 'sans-serif';

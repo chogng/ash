@@ -39,7 +39,7 @@ interface IChangedFilesListOptions<T extends IMultiDiffEditorFileListItem> exten
 	readonly renderDetails?: (row: HTMLElement, file: T) => IDisposable | void;
 }
 
-function fileTree<T extends IMultiDiffEditorFileListItem>(files: readonly T[], groupFile?: (file: T) => IChangedFilesGroup | undefined): ObjectTreeElement<ChangedFilesElement<T>>[] {
+function fileTree<T extends IMultiDiffEditorFileListItem>(files: readonly T[], foldersEnabled: boolean, groupFile?: (file: T) => IChangedFilesGroup | undefined): ObjectTreeElement<ChangedFilesElement<T>>[] {
 	const root = URI.from({ scheme: 'ash-multi-diff-files', path: '/' });
 	const groups = new Map<string, { group?: IChangedFilesGroup; folders: ResourceTree<T[], undefined>; }>();
 	for (const file of files) {
@@ -50,7 +50,7 @@ function fileTree<T extends IMultiDiffEditorFileListItem>(files: readonly T[], g
 			entry = { group, folders: new ResourceTree<T[], undefined>(undefined, root) };
 			groups.set(key, entry);
 		}
-		const folder = dirname(root.with({ path: `/${file.path.replace(/^\/+/, '')}` }));
+		const folder = foldersEnabled ? dirname(root.with({ path: `/${file.path.replace(/^\/+/, '')}` })) : root;
 		const siblings = entry.folders.getNode(folder)?.element;
 		if (siblings) siblings.push(file);
 		else entry.folders.add(folder, [file]);
@@ -126,9 +126,10 @@ export class MultiDiffEditorFileList<T extends IMultiDiffEditorFileListItem> ext
 		}));
 	}
 
-	setFiles(files: readonly T[], mode: 'list' | 'tree'): void {
+	setFiles(files: readonly T[], mode: 'list' | 'tree', grouped = false): void {
 		this.mode = mode;
 		this.tree.element.dataset.fileListMode = mode;
-		this.tree.setChildren(mode === 'tree' ? fileTree(files, this.options.group) : files.map(element => ({ element })));
+		this.tree.element.toggleAttribute('data-grouped', grouped);
+		this.tree.setChildren(mode === 'tree' || grouped ? fileTree(files, mode === 'tree', this.options.group) : files.map(element => ({ element })));
 	}
 }

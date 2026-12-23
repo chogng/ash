@@ -154,7 +154,7 @@ export class ChatProjectDialog {
 		});
 		name.id = generateUuid();
 		nameLabel.htmlFor = name.id;
-		const nameField = h(document, 'div', { className: 'ash-project-name ash-sessions-text-field' });
+		const nameField = h(document, 'div', { className: 'ash-project-name ash-text-field' });
 		const appearance = !instructionsOnly && (!edit || savedAppearance)
 			? store.add(new ProjectAppearancePicker(container, nameField, Lxicon.projects, savedAppearance))
 			: undefined;
@@ -169,8 +169,8 @@ export class ChatProjectDialog {
 			nameLabel, nameField);
 		const instructionsLabel = localize('projects.instructions', 'Instructions');
 		const instructionsTitle = h(document, 'label', {}, instructionsLabel);
-		const instructionsViewport = h(document, 'div', { className: 'ash-project-text-viewport' });
-		const instructionsHost = h(document, 'div', { className: 'ash-project-instructions-editor ash-sessions-text-field' }, instructionsViewport);
+		const instructionsViewport = h(document, 'div', { className: 'ash-sessions-editor-viewport' });
+		const instructionsHost = h(document, 'div', { className: 'ash-project-instructions-editor ash-text-field ash-sessions-editor-field ash-input-box-instructions' }, instructionsViewport);
 		const instructionsError = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });
 		instructionsError.id = generateUuid();
 		const instructionsField = h(document, 'div', { className: 'ash-project-form-field' },

@@ -113,7 +113,6 @@
 }
 
 .ash-sessions-design-properties input,
-.ash-sessions-design-properties textarea,
 .ash-sessions-design-properties select {
 	box-sizing: border-box;
 	width: 100%;
@@ -155,7 +154,6 @@
 }
 
 .ash-sessions-design-properties input:focus-visible,
-.ash-sessions-design-properties textarea:focus-visible,
 .ash-sessions-design-properties select:focus-visible,
 .ash-design-property-section > summary:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
@@ -166,10 +164,6 @@
 .ash-sessions-design-properties textarea:disabled,
 .ash-sessions-design-properties select:disabled {
 	color: var(--ash-muted-foreground);
-}
-
-.ash-sessions-design-properties textarea {
-	resize: vertical;
 }
 
 .ash-sessions-design-properties .ash-design-property-toggle {

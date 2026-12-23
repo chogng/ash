@@ -47,7 +47,7 @@ import { artifactToolScope } from '../../services/appTools/common/artifactTools.
 import { getArtifactRequestContext, getChatCreationContext } from '../../common/chatCreation.js';
 import { BotAgentRole, type RoleBot } from '../../../workbench/contrib/sessions/common/agentBot.js';
 import { ChatActivityTitles } from '../../browser/chatActivityTitles.js';
-import { chatTranscriptListItems } from '../../../workbench/contrib/chat/common/model/chatViewModel.js';
+import { chatTranscriptListItems, chatWorkingProgress } from '../../../workbench/contrib/chat/common/model/chatViewModel.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
@@ -72,6 +72,42 @@ function snapshot(threadId: string, sequence = 1, waiting = false): ThreadRead {
 	const usage = { modelInvocations: 0, inputTokens: { reported: 0, complete: true }, outputTokens: { reported: 0, complete: true }, cachedInputTokens: { reported: 0, complete: true }, cacheWriteInputTokens: { reported: 0, complete: true }, reasoningTokens: { reported: 0, complete: true } };
 	return { thread: { advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sessionId: 'session', threadId, title: `Sequence ${sequence}`, status: 'active', sequence, usage, turns: waiting ? [{ turnId: `turn-${threadId}`, status: 'waitingForApproval', execution: 'agent', kind: 'coding', approvalMode: 'manual', usage, items: [] }] : [] }, transcript: { sessionId: 'session', threadId, durableSequence: sequence, revision: sequence, entries: [] } };
 }
+
+test('working progress keeps the submitted clock, restores request time and isolates turns', () => {
+	const turn = { ...snapshot('A', 1, true).thread.turns[0], status: 'running' as const };
+	const request = {
+		id: 'request', text: 'hello', transient: false, type: 'userMessage' as const, timestamp: 1300,
+		requestSource: { sessionId: 'session', threadId: 'A', turnId: turn.turnId, itemId: 'request' },
+	};
+	const draft = chatWorkingProgress(undefined, 1, undefined, [], 1000);
+	const accepted = chatWorkingProgress(draft, 1, turn, [request], 2000);
+	assert.equal(accepted.startedAt, 1000);
+	assert.equal(chatWorkingProgress(accepted, 1, turn, [request], 2500), accepted);
+	assert.equal(chatWorkingProgress(accepted, 2, turn, [request], 3000).startedAt, 1300);
+	assert.equal(chatWorkingProgress(accepted, 1, { ...turn, turnId: 'new' }, [request], 4000).startedAt, 4000);
+});
+
+test('working progress follows started calls and ignores old, partial, queued and completed calls', () => {
+	const turn = { ...snapshot('A', 1, true).thread.turns[0], status: 'running' as const, startedToolCallIds: ['read'] };
+	const { turnId } = turn;
+	const call = {
+		type: 'toolCall' as const, itemId: 'read', toolCallId: 'read', turnId, name: 'tool', argumentsJson: '{}',
+		binding: { registryGeneration: 1, definitionDigest: 'fixture', sourceChain: [], caller: { type: 'direct' as const }, activity: { type: 'fileRead' as const, path: 'a.ts', offset: 0, limit: 100 } },
+	};
+	const entry = { type: 'item' as const, entryId: 'entry', item: call, turnId, transient: false };
+	const items = chatTranscriptListItems([entry], turnId, [turn]);
+	const progress = chatWorkingProgress(undefined, 1, turn, items, 1000);
+	assert.equal(progress.activity, 'reading');
+	assert.equal(chatWorkingProgress(progress, 1, { ...turn, turnId: 'B' }, items, 1100).activity, 'working');
+	const partial = chatTranscriptListItems([{ ...entry, transient: true }], turnId, [turn]);
+	const queued = chatTranscriptListItems([entry], turnId, [{ ...turn, startedToolCallIds: [] }]);
+	const finished = chatTranscriptListItems([entry, {
+		...entry, entryId: 'result', item: { type: 'toolResult' as const, itemId: 'result', turnId, toolCallId: 'read', text: 'done', isError: false },
+	}], turnId, [turn]);
+	for (const list of [partial, queued, finished]) {
+		assert.equal(chatWorkingProgress(progress, 1, turn, list, 1200).activity, 'working');
+	}
+});
 
 test('activity titles follow the active group, deduplicate renders and never infer from history', async () => {
 	const titles = new ChatActivityTitles();

@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import { chatDotColumns, chatDotFrames, chatDotGrow, chatDotRows } from '../../browser/widget/chatWorkingLogoDraw.js';
 
 suite('chatTranscript browser component', () => {
 	const browserTests = useBrowserTests();
@@ -176,6 +177,171 @@ suite('chatTranscript browser component', () => {
 		expect(await articles.count()).toBeLessThan(40);
 	});
 
+	test('IDE keeps its working message without the Agents timer', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?richInput');
+		await page.evaluate(() => {
+			window.ashChatTranscriptIntegration.showChatApp();
+			window.ashChatTranscriptIntegration.setResponseWorking(true);
+		});
+		const progress = page.locator('#app-chat .ash-chat-transcript-content .ash-chat-transcript-working');
+		await expect(progress).toHaveText('Working on your request…');
+		await expect(progress.getByRole('timer')).toHaveCount(0);
+	});
+
+	test('progress dot sprites share the exact same center frame at every handoff', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?richInput&sessions');
+		await page.evaluate(() => {
+			window.ashChatTranscriptIntegration.prepareRequestEditing(false);
+			window.ashChatTranscriptIntegration.setResponseWorking(true);
+		});
+		await page.locator('#app-chat').scrollIntoViewIfNeeded();
+		const sheet = page.locator('#app-chat .ash-chat-progress-row .ash-chat-working-logo-atlas');
+		const mismatches = await sheet.evaluate(async (node, { columns, timing, grow, rows }) => {
+			const image = new Image();
+			image.src = getComputedStyle(node).maskImage.slice(5, -2);
+			await image.decode();
+			const size = image.naturalWidth / columns.length;
+			if (size !== 48 || image.naturalHeight !== rows * size) throw new Error('Unexpected dot sheet dimensions');
+			const canvas = document.createElement('canvas');
+			canvas.width = canvas.height = size;
+			const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+			const alpha = (x: number, y: number) => {
+				ctx.clearRect(0, 0, size, size);
+				ctx.drawImage(image, x * size, y * size, size, size, 0, 0, size, size);
+				return ctx.getImageData(0, 0, size, size).data.filter((_, index) => index % 4 === 3);
+			};
+			const center = alpha(0, 0);
+			if (!center[(size + 1) * size / 2]) throw new Error('Missing center dot');
+			return columns.flatMap((activity, col) => {
+				const { enter, loop, exit } = timing[activity];
+				const last = enter + loop + exit - 1;
+				const frames = activity === 'blocked' ? [0, last, last + grow] : [0, last];
+				return frames.filter(frame => alpha(col, frame).some((value, i) => value !== center[i]))
+					.map(frame => ({ activity, frame }));
+			});
+		}, { columns: chatDotColumns, timing: chatDotFrames, grow: chatDotGrow, rows: chatDotRows });
+		expect(mismatches).toEqual([]);
+	});
+
+	test('progress dot sprites align to the same 30 fps clock on start and resume', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?richInput&sessions');
+		await page.evaluate(() => {
+			window.ashChatTranscriptIntegration.prepareRequestEditing(false);
+			window.ashChatTranscriptIntegration.setResponseWorking(true);
+		});
+		const sheet = page.locator('#app-chat .ash-chat-progress-row .ash-chat-working-logo-atlas');
+		await page.locator('#app-chat').scrollIntoViewIfNeeded();
+		await expect.poll(() => sheet.evaluate(node => node.getAnimations()[0]?.id)).toBe('working.loop');
+		const result = await sheet.evaluate(async node => {
+			const animation = node.getAnimations()[0];
+			const drift = () => {
+				const phase = (performance.timeOrigin % 100 + Number(animation.startTime)) % (100 / 3);
+				return Math.min(phase, 100 / 3 - phase);
+			};
+			await animation.ready;
+			const start = drift();
+			window.ashChatTranscriptIntegration.setChatVisible(false);
+			await animation.ready;
+			const paused = animation.playState;
+			animation.currentTime = 1250;
+			window.ashChatTranscriptIntegration.setChatVisible(true);
+			await animation.ready;
+			return { start, paused, resumed: animation.playState, resume: drift(), time: Number(animation.currentTime) };
+		});
+		expect(result.paused).toBe('paused');
+		expect(result.resumed).toBe('running');
+		expect(result.time).toBeGreaterThanOrEqual(1249.99);
+		expect(result.start).toBeLessThanOrEqual(0.51);
+		expect(result.resume).toBeLessThanOrEqual(0.51);
+	});
+
+	test('progress changes dot sprites on actual activity without restarting the clock', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?richInput&sessions');
+		await page.evaluate(() => {
+			const app = window.ashChatTranscriptIntegration;
+			app.prepareRequestEditing(false);
+			app.setResponseWorking(true);
+			app.appendChatItem({ id: 'thought', type: 'reasoning', text: 'A thought', transient: true });
+		});
+		const row = page.locator('#app-chat .ash-chat-progress-row');
+		await page.locator('#app-chat').scrollIntoViewIfNeeded();
+		const sheet = row.locator('.ash-chat-working-logo-atlas');
+		const loop = () => sheet.evaluate(node => node.getAnimations()[0]?.id);
+		await expect.poll(loop).toBe('thinking.loop');
+		expect(await sheet.evaluate(node => node.getAnimations()[0].effect?.getTiming().duration)).toBeCloseTo(110 * (100 / 3));
+		await expect(row.locator('.ash-icon')).toBeHidden();
+		const timer = row.getByRole('timer');
+		await expect(timer).toHaveAttribute('aria-live', 'off');
+		await expect(timer).toHaveCSS('font-variant-numeric', 'tabular-nums');
+		for (const [type, activity] of [['search', 'searching'], ['read', 'reading'], ['edit', 'writing'], ['run', 'running']] as const) {
+			await page.evaluate(type => {
+				window.ashChatTranscriptIntegration.appendChatItem({
+					id: type, type: 'toolCall', transient: true, text: type,
+					toolInvocation: {
+						call: {
+							type: 'toolCall', turnId: 'original-turn', toolCallId: type, itemId: type, name: 'tool', argumentsJson: '{}',
+							binding: { registryGeneration: 1, definitionDigest: 'fixture', sourceChain: [], caller: { type: 'direct' }, activity: { type, target: 'src' } },
+						},
+						stopped: false, executionStarted: true, output: [],
+					},
+				});
+			}, type);
+			await expect.poll(loop, { timeout: 6500 }).toBe(activity + '.loop');
+		}
+		await expect(timer).not.toHaveText('0s');
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await expect.poll(loop).toBeUndefined();
+		await expect(sheet).toBeVisible();
+		await expect(row.locator('.ash-chat-progress-label')).toHaveCSS('clip-path', 'none');
+		await expect(timer).toBeVisible();
+		await row.scrollIntoViewIfNeeded();
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await expect.poll(loop).toBe('running.loop');
+	});
+
+	test('progress excludes approval and input waits and catches up after hiding the chat', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?richInput&sessions');
+		await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+		await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+		await page.evaluate(() => {
+			window.ashChatTranscriptIntegration.prepareRequestEditing(false);
+			window.ashChatTranscriptIntegration.setResponseWorking(true);
+		});
+		const row = page.locator('#app-chat .ash-chat-progress-row');
+		const timer = row.locator('[role="timer"]');
+		await expect(timer).toHaveText('0s');
+		await page.clock.fastForward(2500);
+		await expect(timer).toHaveText('2s');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setResponseWorking(true, 'waitingForApproval'));
+		await expect(row).toContainText('Waiting for approval');
+		const held = row.locator('.ash-chat-working-logo-atlas.blocked');
+		await expect(held).toBeVisible();
+		await expect.poll(() => held.evaluate(node => node.getAnimations().length)).toBe(0);
+		await page.clock.fastForward(5000);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setResponseWorking(true, 'waitingForUserInput'));
+		await expect(row).toContainText('Waiting for input');
+		await page.clock.fastForward(5000);
+		await expect(timer).toHaveText('2s');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setResponseWorking(true));
+		await page.clock.fastForward(500);
+		await expect(timer).toHaveText('3s');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setChatVisible(false));
+		await page.clock.fastForward(58000);
+		await expect(timer).toHaveText('3s');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setChatVisible(true));
+		await expect(timer).toHaveText('1m 1s');
+		await page.evaluate(() => {
+			window.ashChatTranscriptIntegration.setResponseWorking(false);
+			window.ashChatTranscriptIntegration.setResponseWorking(true);
+		});
+		await expect(timer).toHaveText('0s');
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
 		test(`active request progress follows streamed messages inside the transcript in ${locale}`, async () => {
 			const { page } = browserTests;
@@ -189,14 +355,17 @@ suite('chatTranscript browser component', () => {
 			const progress = transcript.locator('.ash-chat-transcript-working');
 			const sticky = chat.locator('.ash-chat-transcript-working-sticky');
 			const viewport = chat.locator('.ash-chat-transcript-viewport > .ash-scrollbar-viewport');
+			await chat.scrollIntoViewIfNeeded();
 			await expect(progress).toBeVisible();
-			await expect(progress).toHaveText(locale === 'en' ? 'Working on your request…' : '正在处理你的请求…');
+			const elapsed = locale === 'en' ? /^\d+s$/ : /^\d+ 秒$/;
+			await expect(progress.getByRole('timer')).toHaveText(elapsed);
+			await expect(progress.locator('.ash-chat-working-logo-atlas')).toBeVisible();
+			const clock = await progress.getByRole('timer').elementHandle();
 			await expect(chat.locator('.ash-chat-input-part .ash-chat-working-logo')).toHaveCount(0);
 			await page.evaluate(() => window.ashChatTranscriptIntegration.appendChatItem({
 				id: 'working-reply', type: 'agentMessage', text: 'A streamed reply\n\n'.repeat(45), transient: true,
 			}));
 			await expect(transcript.locator('[data-item-id="working-reply"] + .ash-chat-transcript-working')).toBeVisible();
-			await chat.scrollIntoViewIfNeeded();
 			const scroll = (latest: boolean) => viewport.evaluate((element, latest) => { element.scrollTop = latest ? element.scrollHeight : 0; }, latest);
 			await scroll(true);
 			await expect.poll(async () => {
@@ -207,8 +376,10 @@ suite('chatTranscript browser component', () => {
 			await expect(sticky).toBeHidden();
 			await scroll(false);
 			await expect(sticky).toBeVisible();
-			await expect(sticky).toHaveText(locale === 'en' ? 'Working on your request…' : '正在处理你的请求…');
-			await expect(sticky).toHaveAttribute('aria-hidden', 'true');
+			await expect(sticky.getByRole('timer')).toHaveText(elapsed);
+			expect(await sticky.evaluate((node, timer) => node.contains(timer), clock)).toBe(true);
+			await expect(chat.getByRole('timer')).toHaveCount(1);
+			await expect(sticky).toHaveAttribute('aria-live', 'polite');
 			expect(await viewport.evaluate(element => element.scrollTop)).toBe(0);
 			await scroll(true);
 			await expect(sticky).toBeHidden();

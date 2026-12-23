@@ -106,7 +106,7 @@ import { groupSettingsRows, SettingsLayout, settingsLayoutItem } from '../../../
 import { registerSettingsSection, SettingsTreeModel, type SettingsSectionContribution, type SettingsSectionReference, type SettingsTreeNode, SettingsSearchQuery } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import type { SettingWidgetOptions } from '../../../../workbench/contrib/preferences/browser/settingsWidgets.js';
 import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
-import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../services/configuration/common/editorConfiguration.js';
+import { SESSIONS_DIFF_VIEW_MODE } from '../../../services/configuration/common/editorConfiguration.js';
 import { chatContentWidthHelp, chatContentWidthTitle } from '../../../browser/chatPresentation.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
 import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
@@ -975,7 +975,7 @@ export class SessionsPreferences extends Disposable {
 			id: 'editor',
 			title: localize({ bundle: 'ash.settings', key: 'groups.editor.label' }, 'Editor'),
 			description: '',
-			settings: [SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP].map(id => defaults.get(id)),
+			settings: [defaults.get(SESSIONS_DIFF_VIEW_MODE)],
 		}];
 		const appearanceGroups: readonly ISettingsGroup[] = [{
 			id: 'layout',

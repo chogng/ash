@@ -1,3 +1,4 @@
+import { InputBox } from '../../../../../../base/browser/ui/inputbox/inputbox.js';
 import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../../nls.js';
@@ -24,11 +25,13 @@ export class ChatQuestionAnswerEditor extends Disposable {
 		this.domNode = h(document, 'div', { className: 'ash-chat-question-answer' }, label);
 		const options = question.options;
 		if (!options?.length) {
-			const input = multiline ? h(document, 'textarea', { properties: { rows: 2 } }) : h(document, 'input');
+			const input = multiline ? this._register(new InputBox(label, {
+				flexibleHeight: true, presentation: 'form', multiline: { sizing: 'auto' },
+			})).inputElement : h(document, 'input', { className: 'ash-text-field' });
+			if (!multiline) label.append(input);
 			input.name = question.id;
 			input.required = question.required;
 			input.value = saved?.text ?? '';
-			label.append(input);
 			this.validate(input, question);
 			this._register(addDisposableListener(input, 'input', () => save({ text: input.value })));
 			this.read = () => input.value;

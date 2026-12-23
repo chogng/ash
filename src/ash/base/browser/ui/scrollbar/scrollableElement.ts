@@ -272,7 +272,12 @@ export class ScrollableElement extends Disposable {
 			? height
 			: Math.max(height, this.scrollableElement.scrollHeight);
 		const maximumLeft = Math.max(0, scrollWidth - width);
-		const maximumTop = Math.max(0, scrollHeight - height);
+		// Both extents are rounded to CSS pixels. Preserve a reachable fractional
+		// bottom instead of pulling the viewport up on the next resize or scroll.
+		const nativeTop = this.scrollableElement.scrollTop;
+		const roundedBottom = scrollHeight - height;
+		const maximumTop = this.options.direction !== 'horizontal' && nativeTop > roundedBottom && nativeTop < roundedBottom + 1
+			? nativeTop : roundedBottom;
 		if (width !== this._state.width || height !== this._state.height || scrollWidth !== this._state.scrollWidth || scrollHeight !== this._state.scrollHeight) {
 			this.smoothScroll.clear();
 		}
@@ -280,13 +285,10 @@ export class ScrollableElement extends Disposable {
 			this.scrollableElement.scrollLeft,
 			maximumLeft,
 		);
-		const top = clampScrollbarPosition(
-			this.scrollableElement.scrollTop,
-			maximumTop,
-		);
+		const top = clampScrollbarPosition(nativeTop, maximumTop);
 		if (
 			left !== this.scrollableElement.scrollLeft ||
-			top !== this.scrollableElement.scrollTop
+			top !== nativeTop
 		) {
 			this.scrollableElement.scrollLeft = left;
 			this.scrollableElement.scrollTop = top;

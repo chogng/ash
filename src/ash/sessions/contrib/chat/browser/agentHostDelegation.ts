@@ -1,3 +1,4 @@
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
@@ -747,13 +748,14 @@ export class SessionComparisonControls extends Disposable {
 			} else {
 				const draft = this.comparisons.readSynthesisDraft(comparison.id);
 				let selected = draft.choices;
-				const instructions = h(document, 'textarea');
-				instructions.rows = 2;
+				const instructionsLabel = h(document, 'label', { className: 'ash-session-comparison-instructions' },
+					localize('sessions.compare.synthesisInstructions', 'Additional synthesis instructions (optional)'));
+				this.element.append(instructionsLabel);
+				const instructions = this.actions.add(new InputBox(instructionsLabel, {
+					flexibleHeight: true, presentation: 'form', multiline: { sizing: 'auto', variant: 'instructions' },
+				})).inputElement;
 				instructions.maxLength = 8000;
 				instructions.value = draft.instructions;
-				const instructionsLabel = h(document, 'label', { className: 'ash-session-comparison-instructions' },
-					localize('sessions.compare.synthesisInstructions', 'Additional synthesis instructions (optional)'), instructions);
-				this.element.append(instructionsLabel);
 				const saveDraft = () => this.comparisons.saveSynthesisDraft(comparison.id, { choices: selected, instructions: instructions.value });
 				this.actions.add(addDisposableListener(instructions, 'input', saveDraft));
 				button(localize('sessions.compare.synthesize', 'Synthesize Recommended'), () => this.perform(comparison.id, 'synthesis', undefined, instructions.value));

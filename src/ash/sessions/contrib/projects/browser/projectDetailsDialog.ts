@@ -53,12 +53,11 @@ export class ProjectDetailsDialog extends SessionsFormDialogs {
 			nameLabel.htmlFor = name.id;
 			const leadingIcon = h(document, 'span');
 			appendIcon(Lxicon.kanban, leadingIcon);
-			const nameField = h(document, 'div', { className: 'ash-project-name ash-sessions-text-field' }, leadingIcon, name);
+			const nameField = h(document, 'div', { className: 'ash-project-name ash-text-field' }, leadingIcon, name);
 			form.append(h(document, 'div', { className: 'ash-sessions-form-field ash-projects-form' }, nameLabel, nameField));
 			const description = resources.add(new InputBox<true>(this.field(form, localize('symphony.projectDescription', 'Project description')), {
-				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, presentation: 'form',
+				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, multiline: { sizing: 'fixed' }, presentation: 'form',
 			}));
-			description.inputElement.classList.add('ash-project-details-description-input');
 			description.value = initial?.description ?? '';
 
 			const initialRepositoryUrls = initial?.repositoryUrls ?? [];

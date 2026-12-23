@@ -19,34 +19,8 @@
 	align-self: end;
 }
 
-.ash-new-environment-dialog
-	:is(input, textarea):not(:where(.ash-input-box > *)) {
-	box-sizing: border-box;
-	min-inline-size: 0;
-	padding-inline: var(--ash-spacing-size80);
-	color: var(--ash-input-foreground);
-	background: var(--ash-input-background);
-	border: var(--ash-strokeThickness) solid var(--ash-input-border);
-	border-radius: var(--ash-cornerRadius-large);
-	font: inherit;
-}
-
 .ash-new-environment-dialog .ash-environment-field textarea {
-	padding-block: var(--ash-spacing-size60);
-	resize: vertical;
 	font-family: var(--ash-font-family-monospace, monospace);
-}
-
-.ash-new-environment-dialog
-	:is(input, textarea):not(:where(.ash-input-box > *)):focus-visible {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
-}
-
-:is(.hc-black, .hc-light)
-	.ash-new-environment-dialog
-	:is(input, textarea, button):focus-visible {
-	outline-offset: var(--ash-spacing-size20);
 }
 
 .ash-new-environment-dialog .ash-environment-row {

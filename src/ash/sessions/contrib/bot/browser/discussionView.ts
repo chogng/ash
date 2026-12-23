@@ -1,3 +1,4 @@
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
@@ -65,9 +66,15 @@ export class DiscussionView extends Disposable {
 		this.jobs = h(document, 'div', { className: 'ash-discussion-jobs', attributes: { 'aria-live': 'polite' } });
 		this.error = h(document, 'div', { attributes: { role: 'alert' } });
 		this.syncError = h(document, 'div', { attributes: { role: 'status' } });
-		this.input = h(document, 'textarea', { properties: { rows: 2, value: discussions.draft(id) } });
+		const message = this._register(new InputBox(body, {
+			flexibleHeight: true, presentation: 'form', multiline: { sizing: 'auto' },
+		}));
+		this.input = message.inputElement;
+		this.input.value = discussions.draft(id);
+		this.composer = message.element;
+		this.composer.classList.add('ash-discussion-composer');
 		const actions = h(document, 'div', { className: 'ash-discussion-actions' });
-		this.composer = h(document, 'div', { className: 'ash-discussion-composer' }, this.input, actions);
+		this.composer.append(actions);
 		this.mention = this.button(actions, localize('sessions.discussions.mention', 'Mention a Bot'), () => this.chooseBot(false), Lxicon.bot);
 		this.task = this.button(actions, localize('sessions.discussions.task', 'Start Task'), () => this.chooseBot(true));
 		this.send = this.button(actions, localize('sessions.discussions.send', 'Send'), () => this.submit(), Lxicon.arrowUp);

@@ -4,7 +4,7 @@ import { Event } from '../../../../base/common/event.js';
 import { AccessibilityConfiguration } from '../../../../platform/accessibility/common/accessibility.js';
 import { SessionsConfiguration } from '../../../common/configuration.js';
 import type { IConfigurationOverrides } from '../../../../platform/configuration/common/configuration.js';
-import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../common/editorConfiguration.js';
+import { SESSIONS_DIFF_HIGHLIGHT_WORDS, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../common/editorConfiguration.js';
 import type { IRegisteredConfiguration } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { WorkspaceService, type WorkspaceServiceOptions } from '../../../../workbench/services/configuration/browser/configurationService.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
@@ -16,6 +16,8 @@ const windowOverrides: ReadonlyMap<string, string> = new Map([
 	[AccessibilityConfiguration.reduceMotion, SessionsConfiguration.reduceMotion],
 	['diffEditor.renderSideBySide', SESSIONS_DIFF_VIEW_MODE],
 	['diffEditor.useInlineViewWhenSpaceIsLimited', SESSIONS_DIFF_VIEW_MODE],
+	['diffEditor.ignoreTrimWhitespace', SESSIONS_DIFF_IGNORE_WHITESPACE],
+	['diffEditor.showInlineChanges', SESSIONS_DIFF_HIGHLIGHT_WORDS],
 	['diffEditor.wordWrap', SESSIONS_DIFF_WORD_WRAP],
 	['editor.wordWrap', SESSIONS_EDITOR_WORD_WRAP],
 ]);
@@ -42,6 +44,7 @@ export class ConfigurationService extends WorkspaceService {
 		if (section === AccessibilityConfiguration.reduceMotion) return value;
 		if (section === 'diffEditor.renderSideBySide') return value !== 'inline';
 		if (section === 'diffEditor.useInlineViewWhenSpaceIsLimited') return value === 'automatic';
+		if (section === 'diffEditor.ignoreTrimWhitespace' || section === 'diffEditor.showInlineChanges') return value ?? super.resolveSection(section, overrides);
 		return value ? 'on' : 'off';
 	}
 

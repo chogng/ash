@@ -31,12 +31,13 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 	const document = container.ownerDocument;
 	const form = h(document, 'form', { className: 'ash-user-bot-form' });
 	const error = h(document, 'p', { attributes: { role: 'alert' } });
-	const field = <Multiline extends boolean>(label: string, multiline: Multiline) => {
+	const field = (label: string, multiline: boolean) => {
 		const row = h(document, 'div', { className: 'ash-user-bot-field' });
 		const title = h(document, 'label', {}, label);
 		row.append(title);
 		const input = store.add(new InputBox(row, {
-			ariaLabel: label, inputBoxStyles: defaultInputBoxStyles, presentation: 'field', flexibleHeight: multiline,
+			ariaLabel: label, inputBoxStyles: defaultInputBoxStyles, presentation: multiline ? 'form' : 'field', flexibleHeight: multiline,
+			multiline: multiline ? { sizing: 'fixed', variant: 'instructions' } : undefined,
 		}));
 		input.inputElement.id = title.htmlFor = generateUuid();
 		input.inputElement.required = true;

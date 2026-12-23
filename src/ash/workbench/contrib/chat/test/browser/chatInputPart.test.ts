@@ -5882,7 +5882,7 @@ test('Plan review renders Markdown and resolves the original request with locali
 		const revise = review.querySelector<HTMLButtonElement>('.ash-chat-interaction-actions button[type="button"]')!;
 		assert.equal(revise.textContent, '继续规划');
 		assert.equal(review.querySelector('button[type="submit"]')?.textContent, '批准并继续');
-		const field = review.querySelector('textarea')!;
+		const field = review.querySelector<HTMLTextAreaElement>('.ash-input-box-multiline.ash-input-box-auto > textarea')!;
 		field.value = 'Cover a timeout';
 		part.render({ ...state });
 		assert.equal(part.element.querySelector('.ash-chat-plan-review textarea'), field);

@@ -34,7 +34,7 @@ import type { AgentInteractionDecision, ApprovalMode, ChatAgent, ModelRef, Sessi
 import { hasChatAgentPicker, type ChatInputDelegate } from './input/chatInput.js';
 import type { SkillReference } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { ChatInputPart, type IChatInputPart, type IChatDraftStorage } from './input/chatInputPart.js';
-import type { ChatStreamingResponseUpdate, ChatTurnErrorAction } from '../../common/model/chatViewModel.js';
+import { chatWorkingProgress, type ChatStreamingResponseUpdate, type ChatTurnErrorAction, type IChatWorkingProgress } from '../../common/model/chatViewModel.js';
 import { ChatListWidget } from './chatListWidget.js';
 import { LocalChatSessionUri } from '../../common/model/chatUri.js';
 import { IChatSideChatService } from '../../common/chatSideChatService.js';
@@ -176,6 +176,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	private recapView: { sessionId: SessionId; threadId: ThreadId; focused: boolean; } | undefined;
 	private recapPresencePending = Promise.resolve();
 	private displayedConversationId: string | undefined;
+	private workingProgress: IChatWorkingProgress | undefined;
 
 	constructor(
 		container: HTMLElement,
@@ -514,7 +515,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			previous.element.replaceWith(widget.element);
 			this.listWidget = widget;
 			widget.setScrollToLatestHost(this.input.changesActionsHost, this.input.composerForm, this.input.changesSummaryVisible, this.voiceWidget?.element);
-			widget.restoreViewState(state, this.presentationItems(), this.responseWorking);
+			widget.restoreViewState(state, this.presentationItems(), this.workingProgress);
 		}));
 		this._register(this.model.onDidChangeComposer(() => {
 			this.input.invalidatePendingInput();
@@ -633,7 +634,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	}
 
 	public restoreViewState(state: IChatWidgetViewState): void {
-		this.listWidget.restoreViewState({ ...state, visible: this.visible, focus: undefined }, this.presentationItems(), this.responseWorking);
+		this.listWidget.restoreViewState({ ...state, visible: this.visible, focus: undefined }, this.presentationItems(), this.workingProgress);
 	}
 
 	public focus(item?: IChatListItem): void {
@@ -845,8 +846,10 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			const { phase } = this.model.inputState;
 			this.listWidget.setBusy(phase === 'loading' || phase === 'submitting');
 		}
-		this.listWidget.render(this.presentationItems(items), working);
 		const inputState = this.model.inputState;
+		const turn = inputState.canInterrupt ? this.model.thread?.turns.at(-1) : undefined;
+		this.workingProgress = working ? chatWorkingProgress(this.workingProgress, this.model.composerGeneration, turn, items, Date.now()) : undefined;
+		this.listWidget.render(this.presentationItems(items), this.workingProgress);
 		this.agentPickerHidden?.set(!hasChatAgentPicker(inputState, this.viewOptions?.agentPicker ?? 'visible'));
 		this.input.render({
 			...inputState,

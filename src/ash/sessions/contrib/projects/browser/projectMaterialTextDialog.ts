@@ -70,7 +70,7 @@ export class ProjectMaterialTextDialog {
 	async showEditor(container: HTMLElement, store: DisposableStore, save: (title: string, content: string) => Promise<void>): Promise<void> {
 		const document = container.ownerDocument;
 		const title = h(document, 'input', {
-			className: 'ash-sessions-text-field',
+			className: 'ash-text-field',
 			properties: { type: 'text', required: true, maxLength: 200, placeholder: localize('projects.textTitlePlaceholder', 'Name your content') },
 		});
 		const content = store.add(this.instantiation.createInstance(ProjectTextInput, container));

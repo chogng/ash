@@ -16,7 +16,7 @@
 
 .ash-sessions-changes-editor
 	.ash-multi-diff-file-list
-	.ash-tree[data-file-list-mode="list"]
+	.ash-tree[data-file-list-mode="list"]:not([data-grouped])
 	.ash-tree-twistie {
 	display: none;
 }

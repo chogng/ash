@@ -91,8 +91,8 @@ export class ProjectTextInput extends Disposable {
 		const label = localize('projects.textContent', 'Content');
 		const formatting = localize('projects.textFormatting', 'Markdown formatting');
 		const header = h(document, 'div', { className: 'ash-project-text-field-header' }, label);
-		const host = h(document, 'div', { className: 'ash-project-text-viewport' });
-		const source = h(document, 'div', { className: 'ash-project-text-source ash-sessions-text-field' }, host);
+		const host = h(document, 'div', { className: 'ash-sessions-editor-viewport' });
+		const source = h(document, 'div', { className: 'ash-project-text-source ash-text-field ash-sessions-editor-field' }, host);
 		this.element = h(document, 'div', { className: 'ash-project-text-field' }, header, source);
 		const style = getWindow(owner).getComputedStyle(owner);
 		const fontSize = Number.parseFloat(style.fontSize);

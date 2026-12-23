@@ -35,10 +35,6 @@
 	align-self: flex-start;
 }
 
-.ash-sessions-form textarea {
-	min-height: 5rem;
-}
-
 .ash-sessions-form-field-header {
 	display: flex;
 	align-items: center;

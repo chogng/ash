@@ -32,6 +32,8 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly inputBoxStyles?: IInputBoxStyles;
 	readonly flexibleHeight?: Flexible;
 	readonly flexibleMaxHeight?: number;
+	/** Form textareas use native scrolling or grow with their content. Omit for the managed flexible scrollbar. */
+	readonly multiline?: Flexible extends true ? { readonly sizing: 'fixed' | 'auto'; readonly variant?: 'default' | 'instructions'; } : never;
 	readonly placeholder?: string;
 	readonly type?: 'text' | 'number' | 'password' | 'search' | 'date' | 'time' | 'datetime-local';
 	/** Caller-owned icon actions following a single-line input. */
@@ -158,7 +160,13 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 		this.message.className = 'ash-input-box-message';
 		setRole(this.message, 'alert');
 		this.message.hidden = true;
-		if (options.flexibleHeight) {
+		if (options.flexibleHeight && options.multiline) {
+			this.element.classList.add('ash-input-box-multiline');
+			this.element.classList.toggle('ash-input-box-auto', options.multiline.sizing === 'auto');
+			this.element.classList.toggle('ash-input-box-instructions', options.multiline.variant === 'instructions');
+			this.inputElement.setAttribute('rows', '3');
+			this.element.append(this.inputElement, this.message);
+		} else if (options.flexibleHeight) {
 			this.element.classList.add('ash-input-box-flexible');
 			const measure = h(ownerDocument, 'textarea');
 			measure.className = 'ash-input-box-measure';

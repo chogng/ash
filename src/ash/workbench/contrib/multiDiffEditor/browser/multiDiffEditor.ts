@@ -58,7 +58,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IResourceLabelService, type IResourceLabel } from '../../../browser/labels.js';
 import { WorkbenchConfiguration } from '../../../common/configuration.js';
 import { getMultiDiffEditorFileListViewMode, isMultiDiffEditorFileListEnabled, MultiDiffEditorFileIsBinaryContext, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, MultiDiffEditorFileListViewModeContext, onDidChangeMultiDiffEditorFileList, type MultiDiffEditorFileListViewMode } from '../common/multiDiffEditor.js';
-import { MultiDiffEditorWithFileListWidget } from './multiDiffEditorWithFileListWidget.js';
+import { type IMultiDiffFileListPresentation, MultiDiffEditorWithFileListWidget } from './multiDiffEditorWithFileListWidget.js';
 
 export const MultiDiffEditorAllCollapsed = new RawContextKey<boolean>('multiDiffEditorAllCollapsed', false);
 export const MultiDiffEditorHideUnchangedRegions = new RawContextKey<boolean>('multiDiffEditorHideUnchangedRegions', true);
@@ -95,6 +95,7 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 	private readonly hideUnchangedRegionsListener = this._register(new MutableDisposable<IDisposable>());
 	private previewEnabled = false;
 	private fileListAvailable: boolean;
+	private presentation: IMultiDiffFileListPresentation | undefined;
 	public readonly onDidChangeWorkingCopies = this.workingCopiesEmitter.event;
 
 	public getWorkingCopies(): readonly IWorkingCopy[] {
@@ -153,6 +154,7 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 				input.label ?? 'Changes', this.options, signal,
 			);
 			this.pendingSession.value = next;
+			if (this.presentation) next.comparison.setPresentation(this.presentation);
 			next.setFileListState(this.fileListAvailable && isMultiDiffEditorFileListEnabled(this.fileListStorage), getMultiDiffEditorFileListViewMode(this.fileListStorage) ?? 'list');
 			next.layout(this.dimension);
 			await next.resolveVisible();
@@ -203,6 +205,16 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 		if (visibility) this.session.value?.layout(this.dimension);
 		if (visibility) this.updateCollapseContext();
 		if (visibility) this.updateFileList();
+	}
+
+	public setFileListPresentation(presentation: IMultiDiffFileListPresentation): void {
+		this.presentation = presentation;
+		this.session.value?.comparison.setPresentation(presentation);
+		this.pendingSession.value?.comparison.setPresentation(presentation);
+	}
+
+	public get comparisonItems(): readonly IDocumentDiffItem[] {
+		return this.session.value?.model.items ?? [];
 	}
 
 	public setFileListAvailable(available: boolean): void {
@@ -325,7 +337,7 @@ class MultiDiffEditorSession extends Disposable {
 	private readonly models = new Set<DiffModel>();
 	private readonly idleComparisons = new Map<DocumentDiffItem, number>();
 	private readonly itemResources = this._register(new MutableDisposable<DisposableStore>());
-	private readonly model: MultiDiffEditorModel;
+	readonly model: MultiDiffEditorModel;
 	private readonly inputsById = new Map<string, MultiDiffEditorInputItem>();
 	private refreshGeneration = 0;
 	private readonly computationService: IDocumentDiffProvider;
@@ -334,7 +346,7 @@ class MultiDiffEditorSession extends Disposable {
 	private readonly openingAbortListener = this._register(new MutableDisposable<IDisposable>());
 	private readonly domNode: HTMLDivElement;
 	private readonly editorDomNode: HTMLDivElement;
-	private readonly comparison: MultiDiffEditorWithFileListWidget;
+	readonly comparison: MultiDiffEditorWithFileListWidget;
 	private dimension: IDimension = { width: 0, height: 0 };
 	private readonly toolbar = this._register(new MutableDisposable<MultiDiffEditorToolbar>());
 	private visible = false;

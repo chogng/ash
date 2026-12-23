@@ -1,3 +1,4 @@
+import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { h } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { ScrollableElement } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
@@ -21,15 +22,20 @@ export class PdfAnnotations extends Disposable {
 	constructor(container: HTMLElement, private readonly applyEdit: (edit: PdfAnnotationEdit) => void) {
 		super();
 		const document = container.ownerDocument;
-		this.note = h(document, 'textarea', {
-			properties: { maxLength: 8192, rows: 3 },
-			attributes: { 'aria-label': localize('sessions.pdfPreview.noteText', 'Annotation text') },
-		});
 		this.annotations = h(document, 'div');
 		this.scrollable = this._register(new ScrollableElement(container, { direction: 'vertical', vertical: 'auto', tabIndex: -1 }));
 		this.scrollable.contentElement.classList.add('ash-sessions-pdf-annotations');
-		this.scrollable.append(this.note);
+		this.note = this._register(this.createNote(this.scrollable.contentElement)).inputElement;
 		this.scrollable.append(this.annotations);
+	}
+
+	private createNote(container: HTMLElement): InputBox<true> {
+		const field = new InputBox(container, {
+			flexibleHeight: true, presentation: 'form', multiline: { sizing: 'auto' },
+			ariaLabel: localize('sessions.pdfPreview.noteText', 'Annotation text'),
+		});
+		field.inputElement.maxLength = 8192;
+		return field;
 	}
 
 	get noteText(): string { return this.note.value; }
@@ -55,8 +61,8 @@ export class PdfAnnotations extends Disposable {
 		for (const annotation of annotations.filter(isReviewAnnotation)) {
 			const item = h(document, 'div', { className: 'ash-sessions-pdf-annotation' });
 			item.append(h(document, 'p', { properties: { textContent: `${annotation.kind}${annotation.author ? ` · ${annotation.author}` : ''}` } }));
-			const contents = h(document, 'textarea', { properties: { value: annotation.contents, maxLength: 8192, rows: 2 }, attributes: { 'aria-label': localize('sessions.pdfPreview.noteText', 'Annotation text') } });
-			item.append(contents);
+			const contents = this.rows.add(this.createNote(item));
+			contents.value = annotation.contents;
 			for (const [label, edit] of [
 				[localize('sessions.pdfPreview.updateAnnotation', 'Update'), () => ({ kind: 'update' as const, index: annotation.index, contents: contents.value })],
 				[localize('sessions.pdfPreview.deleteAnnotation', 'Delete'), () => ({ kind: 'delete' as const, index: annotation.index })],

@@ -553,6 +553,7 @@ const conversationChanges = {
 	changesRepositories: [{ repositoryId: 'fixture-repo', files: [{ path: 'sample.ts', kind: 'modified' as const, binary: false, additions: 1, deletions: 1 }] }],
 };
 let responseWorking = false;
+let responseThread: IChatWidgetModel['thread'];
 let appChat: ChatWidget | NativeChatWidget | undefined;
 let composerServices: InstantiationService | undefined;
 let dictationEvents: Emitter<ISpeechToTextEvent> | undefined;
@@ -800,7 +801,7 @@ declare global {
 			setAutoFollowReplies(enabled: boolean): Promise<void>;
 			appendChatItem(item: IChatListItem): void;
 			setConversationChanges(visible: boolean): void;
-			setResponseWorking(working: boolean): void;
+			setResponseWorking(working: boolean, status?: 'running' | 'waitingForApproval' | 'waitingForUserInput'): void;
 			requestEdits(): readonly { readonly text: string; readonly commandId: string; readonly itemId: string; readonly contexts?: readonly { readonly name: string; readonly content: string; }[]; }[];
 			finishRequestEdit(failure?: boolean): void;
 			prepareMessageFork(): void;
@@ -1045,7 +1046,17 @@ window.ashChatTranscriptIntegration = {
 	setAutoFollowReplies: enabled => services.get(IConfigurationService).updateValue('chat.autoFollowReplies', enabled),
 	appendChatItem: item => { appItems = [...appItems, item]; chatChanges.fire(); },
 	setConversationChanges: visible => { hasConversationChanges = visible; chatChanges.fire(); },
-	setResponseWorking: working => { responseWorking = working; chatChanges.fire(); },
+	setResponseWorking: (working, status = 'running') => {
+		responseWorking = working;
+		const tokens = { reported: 0, complete: true };
+		const usage = { modelInvocations: 0, inputTokens: tokens, outputTokens: tokens, cachedInputTokens: tokens, cacheWriteInputTokens: tokens, reasoningTokens: tokens };
+		responseThread = working ? {
+			sessionId: 'app-session', threadId: appChatThread, agentId: 'agent', origin: { type: 'root' }, title: 'Progress', status: 'active',
+			advisor: { type: 'off' }, sequence: 1, usage,
+			turns: [{ turnId: 'original-turn', status, kind: 'coding', approvalMode: 'manual', execution: 'agent', usage, items: [] }],
+		} : undefined;
+		chatChanges.fire();
+	},
 	requestEdits: () => requestEdits,
 	finishRequestEdit: failure => completeRequestEdit?.(failure),
 	prepareMessageFork: () => {
@@ -1447,6 +1458,7 @@ window.ashChatTranscriptIntegration = {
 			} satisfies Pick<IGitHubService, 'onDidChange' | 'watchSessionPullRequests' | 'getSessionPullRequests'> as unknown as IGitHubService);
 		}
 		const model: IChatWidgetModel = {
+			get thread() { return responseThread; },
 			onDidChange: chatChanges.event, onDidChangeComposer: composerChanges.event, get composerGeneration() { return appChatGeneration; }, sessionId: 'app-session', get threadId() { return appChatThread; }, untitledSessionId: undefined, goal: undefined, get items() { return appItems; },
 			get historyStatus() { return historyFailure; },
 			get olderHistory() { return olderHistoryState; },

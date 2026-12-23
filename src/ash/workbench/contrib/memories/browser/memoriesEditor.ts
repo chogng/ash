@@ -1,3 +1,4 @@
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -152,7 +153,7 @@ class MemoriesEditor extends Disposable {
 	private readonly detailHeading: HTMLElement;
 	private readonly create: Button;
 	private readonly titleInput: HTMLInputElement;
-	private readonly body: HTMLTextAreaElement;
+	private readonly body: InputBox<true>;
 	private readonly reference: HTMLInputElement;
 	private readonly status: HTMLDivElement;
 	private readonly next: Button;
@@ -317,9 +318,10 @@ class MemoriesEditor extends Disposable {
 		manager.append(detail);
 		this.titleInput = this.input(detail, localize('memories.title', 'Memory title'));
 		this.titleInput.maxLength = 256;
-		this.body = h(document, 'textarea');
-		this.body.rows = 6;
-		this.field(detail, localize('memories.body', 'Memory content'), this.body);
+		this.body = this._register(new InputBox(detail, {
+			flexibleHeight: true, presentation: 'form', multiline: { sizing: 'auto' },
+		}));
+		this.field(detail, localize('memories.body', 'Memory content'), this.body.element, this.body.inputElement);
 		const detailActions = h(document, 'div');
 		detailActions.className = 'memories-actions';
 		detail.append(detailActions);
@@ -365,7 +367,7 @@ class MemoriesEditor extends Disposable {
 		this._register(this.reading.onDidChange(() => { void this.perform(() => this.changePolicy()); }));
 		this._register(this.saving.onDidChange(() => { void this.perform(() => this.changePolicy()); }));
 		this._register(addDisposableListener(this.titleInput, 'input', () => { this.dirty = true; }));
-		this._register(addDisposableListener(this.body, 'input', () => { this.dirty = true; }));
+		this._register(addDisposableListener(this.body.inputElement, 'input', () => { this.dirty = true; }));
 		this._register(addDisposableListener(this.element, 'keydown', event => {
 			if (event.key === 'Enter' && event.target === this.search) { event.preventDefault(); void this.perform(() => this.loadList()); }
 		}));
@@ -777,7 +779,8 @@ class MemoriesEditor extends Disposable {
 				|| this.context.element.contains(control) || this.scope.element.contains(control)) { continue; }
 			if (control instanceof HTMLTextAreaElement || control instanceof HTMLInputElement) {
 				control.disabled = false;
-				control.readOnly = this.working || (this.showingReference && (control === this.body || control === this.titleInput));
+				if (control === this.body.inputElement) this.body.readOnly = this.working || this.showingReference;
+				else control.readOnly = this.working || (this.showingReference && control === this.titleInput);
 			} else { control.disabled = this.working; }
 		}
 		this.save.enabled = !(this.working || !this.policy || this.showingReference);
@@ -792,12 +795,12 @@ class MemoriesEditor extends Disposable {
 		this.openSource.enabled = !this.working;
 		this.openSource.element.hidden = !(this.selected?.origin ?? this.referenceOrigin);
 	}
-	private field(container: HTMLElement, text: string, control: HTMLElement): void {
+	private field(container: HTMLElement, text: string, control: HTMLElement, input = control): void {
 		const label = h(this.element.ownerDocument, 'label');
 		const caption = h(this.element.ownerDocument, 'span');
 		caption.id = `memory-field-${generateUuid()}`;
 		caption.textContent = text;
-		control.setAttribute('aria-labelledby', caption.id);
+		input.setAttribute('aria-labelledby', caption.id);
 		label.append(caption, control);
 		label.className = 'memories-field';
 		container.append(label);

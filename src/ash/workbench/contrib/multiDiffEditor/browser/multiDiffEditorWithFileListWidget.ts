@@ -1,7 +1,7 @@
 import '../../../browser/media/changesStatsWidget.css';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { Orientation } from '../../../../base/browser/ui/sash/sash.js';
-import { SplitView } from '../../../../base/browser/ui/splitview/splitview.js';
+import { LayoutPriority, SplitView } from '../../../../base/browser/ui/splitview/splitview.js';
 import { Disposable, DisposableStore, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { basename, dirname, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
@@ -23,11 +23,19 @@ interface IMultiDiffFile extends IMultiDiffEditorFileListItem {
 	readonly item: MultiDiffEditorInputItem;
 }
 
+export type MultiDiffFileListPosition = 'automatic' | 'left' | 'right' | 'top';
+export interface IMultiDiffFileListPresentation {
+	readonly position: MultiDiffFileListPosition;
+	readonly category?: (item: MultiDiffEditorInputItem) => { id: string; label: string; } | undefined;
+}
+
 /** Composes the same diff widget with an optional, resizable Workbench file navigator. */
 export class MultiDiffEditorWithFileListWidget extends Disposable {
 	private static readonly MIN_DIFF_WIDTH = 300;
 	private static readonly MIN_LIST_WIDTH = 180;
-	private readonly split: SplitView;
+	private readonly split = this._register(new MutableDisposable<SplitView>());
+	private position: Exclude<MultiDiffFileListPosition, 'automatic'> = 'right';
+	private presentation: IMultiDiffFileListPresentation | undefined;
 	private readonly fileList = this._register(new MutableDisposable<DisposableStore & { readonly list: MultiDiffEditorFileList<IMultiDiffFile>; }>());
 	private readonly listContainer: HTMLElement;
 	private items: readonly MultiDiffEditorInputItem[] = [];
@@ -37,8 +45,8 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 	private dimension: IDimension = { width: 0, height: 0 };
 
 	constructor(
-		container: HTMLElement,
-		diffContainer: HTMLElement,
+		private readonly container: HTMLElement,
+		private readonly diffContainer: HTMLElement,
 		private readonly editor: MultiDiffEditorWidget,
 		private readonly statisticsModel: IMultiDiffEditorModel | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -49,22 +57,36 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 	) {
 		super();
 		this.listContainer = h(container.ownerDocument, 'div', { className: 'ash-multi-diff-file-list' });
-		this.split = this._register(new SplitView(container, {
-			orientation: Orientation.HORIZONTAL,
+		this.createSplit();
+	}
+
+	private createSplit(): void {
+		const vertical = this.position === 'top';
+		const split = this.split.value = new SplitView(this.container, {
+			orientation: vertical ? Orientation.VERTICAL : Orientation.HORIZONTAL,
 			proportionalLayout: false,
 			styles: { separatorBorder: 'var(--ash-multiDiffEditor-border)' },
-		}));
+		});
 		const widget = this;
-		this.split.addView({
-			element: diffContainer, maximumSize: Infinity,
-			get minimumSize() { return widget.visible ? MultiDiffEditorWithFileListWidget.MIN_DIFF_WIDTH : 0; },
-			layout: (width, _offset, height) => editor.layout({ width, height }),
+		split.addView({
+			element: this.diffContainer, maximumSize: Infinity,
+			get minimumSize() { return widget.visible ? (vertical ? 120 : MultiDiffEditorWithFileListWidget.MIN_DIFF_WIDTH) : 0; },
+			layout: (size, _offset, cross) => this.editor.layout(vertical ? { width: cross, height: size } : { width: size, height: cross }),
 		}, 0);
-		this.split.addView({
-			element: this.listContainer, minimumSize: MultiDiffEditorWithFileListWidget.MIN_LIST_WIDTH, maximumSize: Infinity,
-			layout: (width, _offset, height) => this.fileList.value?.list.tree.layout(height, width),
-		}, 240);
-		this.split.setViewVisible(1, false);
+		const listIndex = this.position === 'right' ? 1 : 0;
+		split.addView({
+			element: this.listContainer, minimumSize: vertical ? 64 : MultiDiffEditorWithFileListWidget.MIN_LIST_WIDTH, maximumSize: Infinity,
+			priority: this.presentation ? LayoutPriority.Low : LayoutPriority.Normal,
+			layout: (size, _offset, cross) => this.fileList.value?.list.tree.layout(vertical ? size : cross, vertical ? cross : size),
+		}, vertical ? 144 : 240, listIndex);
+		split.setViewVisible(listIndex, this.visible);
+	}
+
+	setPresentation(presentation: IMultiDiffFileListPresentation): void {
+		const previous = this.presentation;
+		this.presentation = presentation;
+		if (presentation.category !== previous?.category) this.updateFileList();
+		this.layout(this.dimension);
 	}
 
 	setItems(items: readonly MultiDiffEditorInputItem[]): void {
@@ -85,8 +107,16 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 
 	layout(dimension: IDimension): void {
 		this.dimension = dimension;
-		const visible = this.enabled && this.items.length > 0
-			&& dimension.width >= MultiDiffEditorWithFileListWidget.MIN_DIFF_WIDTH + MultiDiffEditorWithFileListWidget.MIN_LIST_WIDTH;
+		const fitsBeside = dimension.width >= MultiDiffEditorWithFileListWidget.MIN_DIFF_WIDTH + MultiDiffEditorWithFileListWidget.MIN_LIST_WIDTH;
+		// Only composed views opting into positioning stack their navigator on narrow screens.
+		const preferred = this.presentation?.position ?? 'right';
+		const position = preferred === 'automatic' ? (dimension.width >= 820 ? 'right' : 'top')
+			: this.presentation && !fitsBeside ? 'top' : preferred;
+		const visible = this.enabled && this.items.length > 0 && (position === 'top' ? dimension.height >= 184 : fitsBeside);
+		if (visible && this.position !== position) {
+			this.position = position;
+			this.createSplit();
+		}
 		if (visible !== this.visible) {
 			this.visible = visible;
 			if (visible) {
@@ -96,16 +126,22 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 				if (this.listContainer.contains(this.listContainer.ownerDocument.activeElement)) this.editor.focus();
 				this.fileList.clear();
 			}
-			this.split.setViewVisible(1, visible);
+			this.split.value!.setViewVisible(this.position === 'right' ? 1 : 0, visible);
 		}
-		this.split.layout(dimension.width, dimension.height);
+		if (this.position === 'top') this.split.value!.layout(dimension.height, dimension.width);
+		else this.split.value!.layout(dimension.width, dimension.height);
 	}
 
 	private mountFileList(): void {
 		const list = this.instantiation.createInstance(MultiDiffEditorFileList<IMultiDiffFile>, this.listContainer, {
 			ariaLabel: localize('multiDiff.changedFiles', 'Changed Files'),
 			openOnSingleClick: true, expandOnlyOnTwistieClick: true, scrolling: 'managed',
-			group: (file: IMultiDiffFile) => file.item.fileList?.group,
+			group: (file: IMultiDiffFile) => {
+				const repository = this.viewMode === 'tree' ? file.item.fileList?.group : undefined;
+				const category = this.presentation?.category?.(file.item);
+				if (!repository || !category) return repository ?? category;
+				return { id: JSON.stringify([repository.id, category.id]), label: repository.label + ' / ' + category.label };
+			},
 			renderDetails: this.statisticsModel && ((row: HTMLElement, file: IMultiDiffFile) => this.renderStatistics(row, file)),
 		});
 		const resources = new DisposableStore();
@@ -209,6 +245,6 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 				? pathResource.path.split('/').slice(root.path.replace(/\/+$/u, '').split('/').length).join('/') : undefined;
 			const path = item.fileList?.path ?? (relative || basename(resource));
 			return { type: 'file', id: multiDiffEditorItemKey(item), item, resource, path, label: this.viewMode === 'tree' || item.label === path ? undefined : item.label };
-		}), this.viewMode);
+		}), this.viewMode, !!this.presentation?.category);
 	}
 }

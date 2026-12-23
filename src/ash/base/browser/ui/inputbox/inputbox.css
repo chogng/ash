@@ -103,6 +103,27 @@
 	margin-top: 4px;
 }
 
+.ash-input-box-multiline > textarea {
+	display: block;
+	margin: 0;
+	resize: none;
+	overflow-y: auto;
+	min-block-size: var(
+		--ash-multiline-min-height,
+		calc(3lh + 2 * var(--ash-spacing-size60, 6px))
+	);
+}
+
+.ash-input-box-instructions {
+	--ash-multiline-min-height: 136px;
+}
+
+/* Floating form fields keep the dialog stable when a page composer moves into it. */
+.ash-input-box-auto:not(:where(dialog *, [role="dialog"] *)) > textarea {
+	field-sizing: content;
+	max-block-size: 50dvh;
+}
+
 .ash-input-box-flexible {
 	position: relative;
 	min-width: 0;

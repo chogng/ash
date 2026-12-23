@@ -206,7 +206,7 @@
 	box-sizing: border-box;
 	width: 100%;
 	min-height: 106px;
-	resize: vertical;
+	resize: none;
 	padding: 0;
 	border: 0;
 	border-radius: 0;

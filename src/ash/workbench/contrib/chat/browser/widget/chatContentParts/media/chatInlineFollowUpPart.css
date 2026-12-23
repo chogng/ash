@@ -12,8 +12,7 @@
 	overflow-wrap: anywhere;
 }
 
-.ash-chat-inline-follow-up > summary:focus-visible,
-.ash-chat-inline-follow-up-form textarea:focus-visible {
+.ash-chat-inline-follow-up > summary:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 }
 
@@ -45,18 +44,9 @@
 	padding-block: var(--ash-spacing-size80);
 }
 
-.ash-chat-inline-follow-up-form textarea {
+.ash-chat-inline-follow-up-form > .ash-input-box {
 	flex: 1;
 	min-inline-size: 0;
-	box-sizing: border-box;
-	padding: var(--ash-spacing-size60) var(--ash-spacing-size80);
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-input-border, currentColor));
-	border-radius: var(--ash-cornerRadius-medium);
-	background: var(--ash-input-background);
-	color: var(--ash-input-foreground);
-	font: inherit;
-	resize: vertical;
 }
 
 .ash-chat-inline-follow-up-submit {

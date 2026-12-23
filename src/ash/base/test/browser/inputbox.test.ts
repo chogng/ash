@@ -43,6 +43,39 @@ suite('InputBox focus selection in the browser', () => {
 		await expect(input).toHaveValue('ABCDEF');
 	});
 
+	test('multiline sizing is independent of the field variant', async () => {
+		const { page } = browser;
+		for (const variant of ['default', 'instructions']) {
+			for (const sizing of ['fixed', 'auto']) {
+				const input = page.getByRole('textbox', { name: variant + ' ' + sizing, exact: true });
+				await expect(input).toHaveCSS('resize', 'none');
+				const initial = (await input.boundingBox())!.height;
+				if (variant === 'instructions') assert.equal(initial, 136);
+				await input.fill('line\n'.repeat(10));
+				const height = (await input.boundingBox())!.height;
+				if (sizing === 'fixed') assert.equal(height, initial);
+				else {
+					assert.ok(height > initial);
+					const result = await input.evaluate(element => {
+						const host = element.parentElement!;
+						const dialog = document.createElement('div');
+						dialog.setAttribute('role', 'dialog');
+						host.before(dialog);
+						dialog.append(host);
+						const fixedHeight = element.getBoundingClientRect().height;
+						dialog.replaceWith(host);
+						return [fixedHeight, element.getBoundingClientRect().height];
+					});
+					assert.deepEqual(result, [initial, height]);
+				}
+				await input.fill('line\n'.repeat(200));
+				assert.ok(await input.evaluate(element => element.scrollHeight > element.clientHeight));
+				await input.fill('');
+				assert.equal((await input.boundingBox())!.height, initial);
+			}
+		}
+	});
+
 	test('flexible input keeps scrollbar controls fixed while its textarea scrolls', async () => {
 		const { page } = browser;
 		const input = page.getByRole('textbox', { name: 'Select multiline', exact: true });

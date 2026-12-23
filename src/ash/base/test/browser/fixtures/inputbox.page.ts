@@ -15,5 +15,12 @@ for (const options of [
 	}
 	input.value = options.type === 'number' ? '100' : 'D4D4D4';
 }
+for (const variant of ['default', 'instructions'] as const) {
+	for (const sizing of ['fixed', 'auto'] as const) {
+		resources.add(new InputBox(document.body, {
+			flexibleHeight: true, presentation: 'form', multiline: { variant, sizing }, ariaLabel: variant + ' ' + sizing,
+		}));
+	}
+}
 window.addEventListener('pagehide', () => resources.dispose(), { once: true });
 document.body.dataset.ready = 'true';

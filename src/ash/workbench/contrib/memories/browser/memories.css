@@ -107,8 +107,7 @@
 	width: 100%;
 }
 
-.ash-memories .memories-field > input,
-.ash-memories .memories-field > textarea {
+.ash-memories .memories-field > input {
 	box-sizing: border-box;
 	min-width: 0;
 	width: 100%;
@@ -118,11 +117,6 @@
 	background: var(--ash-input-background);
 	border: var(--ash-strokeThickness) solid var(--ash-input-border);
 	border-radius: var(--ash-cornerRadius-medium);
-}
-
-.ash-memories textarea {
-	resize: vertical;
-	white-space: pre-wrap;
 }
 
 .ash-memories .memories-topics {
