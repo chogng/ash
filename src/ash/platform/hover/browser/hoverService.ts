@@ -251,7 +251,7 @@ export class HoverService extends Disposable implements IHoverService {
 			hide: () => nestedView.value ? nestedView.value.hide() : this.contextViewService.hide(),
 			layout: () => nestedView.value ? nestedView.value.layout() : this.contextViewService.layout(),
 		};
-		const { commandId, target } = options;
+		const { commandId, target, keybinding } = options;
 		const lookup = this.options.lookupKeybinding;
 		managed = new ManagedHover({
 			viewLifetime,
@@ -261,7 +261,7 @@ export class HoverService extends Disposable implements IHoverService {
 				content: options.content,
 				appearance: options.appearance,
 				getHoverOptions,
-				getKeybinding: commandId && lookup ? () => lookup(commandId, options.keybindingTarget ?? target) : undefined,
+				getKeybinding: keybinding ? () => keybinding : commandId && lookup ? () => lookup(commandId, options.keybindingTarget ?? target) : undefined,
 				delayMs: () => this.resolveDelay(options.delay, options.groupId),
 				persistence: options.persistence,
 				enabled: () => !this.contextMenuVisible || !!menuScope(),

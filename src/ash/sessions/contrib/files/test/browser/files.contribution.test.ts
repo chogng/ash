@@ -17,10 +17,14 @@ import { TestNotificationService } from '../../../../../workbench/services/notif
 import { SessionsViewRegistry } from '../../../../common/views.js';
 import { DownloadRemoteFileAction, SESSIONS_FILES_CONTAINER_ID } from '../../browser/files.contribution.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { KeybindingRuleKind, KeybindingsRegistry } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
 
 test('Files command opens group navigation through the shared Sessions container', async () => {
+	const shortcut = KeybindingsRegistry.getKeybindings().find(rule => rule.kind === KeybindingRuleKind.Command && rule.command === NEW_FILE_TAB_COMMAND_ID);
+	assert.ok(shortcut?.when);
 	using contexts = new ContextKeyService();
+	assert.equal(contexts.contextMatchesRules(shortcut.when), false);
 	using descriptors = new TestViewDescriptorService({ registry: SessionsViewRegistry }, contexts);
 	assert.equal(descriptors.getViewContainerForView('ash.explorer')?.id, SESSIONS_FILES_CONTAINER_ID);
 	using services = new InstantiationService();
@@ -31,6 +35,7 @@ test('Files command opens group navigation through the shared Sessions container
 	await commands.executeCommand(SESSIONS_FILES_CONTAINER_ID);
 	assert.deepEqual(opened, []);
 	contexts.setContext('sessions.desktopCode', true);
+	assert.equal(contexts.contextMatchesRules(shortcut.when), true);
 	await commands.executeCommand(SESSIONS_FILES_CONTAINER_ID);
 	assert.deepEqual(opened, [NEW_FILE_TAB_COMMAND_ID]);
 });

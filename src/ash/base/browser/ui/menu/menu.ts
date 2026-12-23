@@ -198,8 +198,8 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 
 	protected updateKeybinding(action: IAction): void {
 		const keybinding = action === this.action && this.localBinding ? this.localBinding
-			: this.menuOptions.getKeyBinding ? this.menuOptions.getKeyBinding(action)
-				: action === this.action ? this.menuOptions.keybinding : undefined;
+			: action.keybinding ?? (this.menuOptions.getKeyBinding ? this.menuOptions.getKeyBinding(action)
+				: action === this.action ? this.menuOptions.keybinding : undefined);
 		if (this.shortcutValue !== keybinding) {
 			this.shortcut.clear();
 			if (keybinding) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
+import { Keybinding, logicalKey, resolveKeybinding } from '../../common/keybindings.js';
 import type { IAction } from '../../common/actions.js';
 import { Action, ActionRunner, Separator } from '../../common/actions.js';
 import { Lxicon } from '../../common/lxicons.js';
@@ -311,7 +312,9 @@ test('ActionViewItem shares hover delay within its ActionBar and isolates other 
 	assert.ok(setups[0]?.groupId);
 	assert.equal(setups[0]?.anchorPosition, AnchorPosition.Below);
 	assert.equal(button.hasAttribute('title'), false);
-	actionBar.push(action('close'));
+	const keybinding = resolveKeybinding(Keybinding.single(logicalKey('w', { primaryKey: true })));
+	actionBar.push({ ...action('close'), keybinding });
+	assert.equal(setups[1]?.keybinding, keybinding);
 	assert.equal(setups[1]?.groupId, setups[0]?.groupId);
 	using otherBar = new ActionBar(dom.window.document.body, { actions: [action('chat')] });
 	assert.notEqual(setups[2]?.groupId, setups[0]?.groupId);

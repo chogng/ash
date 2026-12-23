@@ -1,17 +1,11 @@
 import type { ContextMenuAnchor, IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
-import { MenuActionViewItem } from '../../../../../base/browser/ui/menu/menu.js';
-import type { ResolvedKeybinding } from '../../../../../base/common/keybindings.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { Menus } from '../../../../browser/menus.js';
-
-export interface ArtifactMenuAction extends IAction {
-	readonly keybinding?: ResolvedKeybinding;
-}
 
 export interface ArtifactMenuOptions {
 	readonly appearance?: 'canvas';
@@ -22,11 +16,8 @@ export interface ArtifactMenuOptions {
 
 // Use the Agent Window menu surface for every editor, including nested menus.
 export function artifactMenuPresentation(options: ArtifactMenuOptions, delegate?: Pick<IContextMenuDelegate, 'getActionViewItem' | 'submenuClassName'>) {
-	const getActionViewItem: IContextMenuDelegate['getActionViewItem'] = (action: ArtifactMenuAction, view) => {
-		const custom = options.getMenuActionViewItem?.(action, view) ?? delegate?.getActionViewItem?.(action, view);
-		if (custom || !action.keybinding) return custom;
-		return new MenuActionViewItem(action, { ...view, getKeyBinding: () => action.keybinding });
-	};
+	const getActionViewItem: IContextMenuDelegate['getActionViewItem'] = (action, view) =>
+		options.getMenuActionViewItem?.(action, view) ?? delegate?.getActionViewItem?.(action, view);
 	const surface = options.appearance === 'canvas' ? 'ash-canvas-editor-menu' : 'ash-artifact-menu';
 	return {
 		getMenuClassName: () => options.menuClassName ? surface + ' ' + options.menuClassName : surface,

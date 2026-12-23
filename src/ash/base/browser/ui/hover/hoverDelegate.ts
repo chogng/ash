@@ -1,5 +1,6 @@
 import type { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../contextview/contextview.js';
 import type { HoverContent, HoverPersistence, IDelayedHoverOptions, IHoverAppearanceOptions, IHoverLifecycleOptions } from './hover.js';
+import type { ResolvedKeybinding } from '../../../common/keybindings.js';
 import type { IDisposable } from '../../../common/lifecycle.js';
 import { toDisposable } from '../../../common/lifecycle.js';
 import { CancellationToken } from '../../../common/cancellation.js';
@@ -10,6 +11,7 @@ export interface HoverDelegateSetupOptions {
 	/** Allow an icon-only menu item to show its label within the owning popup. */
 	readonly allowInMenu?: boolean;
 	readonly commandId?: string;
+	readonly keybinding?: ResolvedKeybinding;
 	/** Element whose context owns the command when the trigger lives outside it. */
 	readonly keybindingTarget?: HTMLElement;
 	readonly content: HoverContent;

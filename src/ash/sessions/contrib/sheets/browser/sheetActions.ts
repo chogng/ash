@@ -3,7 +3,6 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import type { ArtifactMenuAction } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
 import type { CellAddress } from '../common/sheetCells.js';
 
@@ -15,7 +14,7 @@ const cutKey = tableShortcut('x');
 const copyKey = tableShortcut('c');
 const pasteKey = tableShortcut('v');
 
-export function tableClipboardActions(editable: boolean, run: (operation: TableClipboardAction) => Promise<void>): ArtifactMenuAction[] {
+export function tableClipboardActions(editable: boolean, run: (operation: TableClipboardAction) => Promise<void>): IAction[] {
 	return [
 		{ id: 'sheet.cut', label: localize({ bundle: 'ash.artifacts', key: 'sheetCut' }, 'Cut'), icon: Lxicon.cut, keybinding: cutKey, tooltip: '', enabled: editable, run: () => run('cut') },
 		{ id: 'sheet.copy', label: localize({ bundle: 'ash.artifacts', key: 'sheetCopy' }, 'Copy'), icon: Lxicon.copy, keybinding: copyKey, tooltip: '', enabled: true, run: () => run('copy') },

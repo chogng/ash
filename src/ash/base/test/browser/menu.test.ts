@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Keybinding, logicalKey, resolveKeybinding } from '../../common/keybindings.js';
 import { mock } from 'node:test';
 import { teardown, test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -678,6 +679,17 @@ test('Text menus omit action icons at every level while keeping checks, arrows a
 		assert.equal(dom.window.document.querySelector('.ash-menu-action-icon'), null);
 		using standard = new Menu(dom.window.document.body, actions, {}, unthemedMenuStyles);
 		assert.equal(standard.getContainer().querySelectorAll('.ash-menu-action-icon').length, 2);
+	} finally { dom.window.close(); }
+});
+
+test('Menu shows a shortcut supplied by the action without a registered command', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using globals = installEditorTestDom(dom, ['Node']);
+	const { Menu, unthemedMenuStyles } = await import('../../browser/ui/menu/menu.js');
+	const keybinding = resolveKeybinding(Keybinding.single(logicalKey('b', { ctrlKey: true })));
+	try {
+		using menu = new Menu(dom.window.document.body, [{ id: 'bold', label: 'Bold', tooltip: '', enabled: true, keybinding, run() { } }], {}, unthemedMenuStyles);
+		assert.match(menu.getContainer().querySelector('.ash-menu-keybinding')?.textContent ?? '', /B$/);
 	} finally { dom.window.close(); }
 });
 

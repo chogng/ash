@@ -113,6 +113,10 @@ test('a toolbar hover looks up the shortcut in the supplied command context', ()
 	using hover = service.showHover({ target, content: 'Toggle', commandId: 'toggle', keybindingTarget: editor });
 	assert.equal(views.container.querySelector('[role="tooltip"]')?.textContent, 'Toggle');
 	assert.equal(views.container.querySelector('kbd'), null);
+	hover.hide();
+	const keybinding = resolveKeybinding(Keybinding.single(logicalKey('u', { ctrlKey: true })), OperatingSystem.Windows);
+	using local = service.showHover({ target, content: 'Underline', commandId: 'underline', keybinding });
+	assert.deepEqual(Array.from(views.container.querySelectorAll('kbd'), key => key.textContent), ['Ctrl', 'U']);
 });
 
 test('managed hovers respect the open menu boundary and share its lifetime', () => {

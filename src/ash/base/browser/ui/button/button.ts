@@ -71,6 +71,7 @@ export class Button extends Disposable {
 	private readonly shortLabelContent: MutableDisposable<IDisposable & { readonly element: HTMLElement; }> | undefined;
 	private readonly hover = this._register(new MutableDisposable<IManagedHover>());
 	private hoverCommandId: string | undefined;
+	private hoverKeybinding: IAction['keybinding'];
 	private readonly hoverGroupId: string | undefined;
 	private readonly hoverAnchorPosition: AnchorPosition | undefined;
 	private readonly usesLabelAsAriaLabel: boolean;
@@ -230,19 +231,21 @@ export class Button extends Disposable {
 
 	get checked(): boolean { return this.element.classList.contains('checked'); }
 
-	setTitle(title: string | undefined, commandId?: string): void {
-		if (title && this.hover.value && this.hoverCommandId === commandId) {
+	setTitle(title: string | undefined, commandId?: string, keybinding?: IAction['keybinding']): void {
+		if (title && this.hover.value && this.hoverCommandId === commandId && this.hoverKeybinding === keybinding) {
 			this.hover.value.update(title);
 			return;
 		}
 		this.hover.clear();
 		this.hoverCommandId = commandId;
+		this.hoverKeybinding = keybinding;
 		this.element.removeAttribute('title');
 		if (!title) return;
 		this.hover.value = getHoverDelegate().setupHover({
 			target: this.element,
 			content: title,
 			commandId,
+			keybinding,
 			groupId: this.hoverGroupId,
 			anchorPosition: this.hoverAnchorPosition,
 		});

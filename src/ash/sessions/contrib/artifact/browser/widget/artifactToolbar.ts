@@ -1,6 +1,6 @@
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import './artifactToolbar.css';
-import { artifactMenuPresentation, type ArtifactMenuAction, type ArtifactMenuOptions } from './artifactContextMenu.js';
+import { artifactMenuPresentation, type ArtifactMenuOptions } from './artifactContextMenu.js';
 import { h } from '../../../../../base/browser/dom.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
@@ -20,7 +20,7 @@ import { Menus } from '../../../../browser/menus.js';
 registerColor('sessions.design.chromeBackground', { light: '#181818', dark: '#181818', hcDark: '#000000', hcLight: '#ffffff' }, { owner: 'sessions.design', description: localize('color.sessions.design.chromeBackground', 'Background of the canvas editor toolbar and menus.') });
 registerColor('sessions.design.chromeForeground', { light: '#f0f0f0', dark: '#f0f0f0', hcDark: '#ffffff', hcLight: '#000000' }, { owner: 'sessions.design', description: localize('color.sessions.design.chromeForeground', 'Foreground of the canvas editor toolbar and menus.') });
 
-export interface ArtifactToolbarAction extends ArtifactMenuAction {
+export interface ArtifactToolbarAction extends IAction {
 	readonly menu?: readonly IAction[];
 	readonly iconOnly?: boolean;
 	readonly presentation?: ActionViewItemOptions['buttonPresentation'];

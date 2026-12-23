@@ -183,7 +183,7 @@ export class ButtonActionViewItem extends ActionViewItem {
 	}
 
 	protected setupTooltip(): void {
-		this.button.setTitle(this.action.tooltip, this.action.id);
+		this.button.setTitle(this.action.tooltip, this.action.id, this.action.keybinding);
 	}
 
 	protected runAction(_event?: MouseEvent | KeyboardEvent): unknown {

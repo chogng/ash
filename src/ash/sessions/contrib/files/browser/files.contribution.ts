@@ -55,7 +55,7 @@ registerAction2(class extends Action2 {
 });
 
 KeybindingsRegistry.registerKeybindingRule({
-	command: SESSIONS_FILES_CONTAINER_ID,
+	command: NEW_FILE_TAB_COMMAND_ID,
 	keybinding: Keybinding.single(logicalKey('e', { primaryKey: true, shiftKey: true })),
 	when: codeFiles,
 });

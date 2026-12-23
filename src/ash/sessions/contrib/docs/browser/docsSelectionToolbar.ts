@@ -51,7 +51,6 @@ export class DocsSelectionToolbar extends Disposable {
 					getActionViewItem: (action, options) => {
 						return getDocsMenuActionViewItem(action, options) ?? delegate.getActionViewItem?.(action, options);
 					},
-					getKeyBinding: action => (action as DocsSelectionAction).keybinding ?? delegate.getKeyBinding?.(action),
 					anchorPosition: AnchorPosition.Below,
 					gap: 8,
 					onHide: cancelled => {

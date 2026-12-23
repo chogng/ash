@@ -2,7 +2,7 @@ import { Separator, SubmenuAction, type IAction } from '../../../../base/common/
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { Keybinding, physicalKey, resolveKeybinding, type ResolvedKeybinding } from '../../../../base/common/keybindings.js';
+import { Keybinding, physicalKey, resolveKeybinding } from '../../../../base/common/keybindings.js';
 import { colorCssVariable } from '../../../../platform/theme/common/colorUtils.js';
 import { arkdownTextColors } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownRuntime.js';
 import { docsTextColorIds } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownColors.js';
@@ -29,7 +29,6 @@ import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../
 
 export interface DocsSelectionAction extends ArtifactToolbarAction {
 	readonly section?: boolean;
-	readonly keybinding?: ResolvedKeybinding;
 	readonly ariaDescription?: string;
 }
 

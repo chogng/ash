@@ -1,3 +1,4 @@
+import type { ResolvedKeybinding } from './keybindings.js';
 import type { Icon } from './icon.js';
 import { Emitter, type Event } from './event.js';
 import { Disposable } from './lifecycle.js';
@@ -9,6 +10,8 @@ export interface IAction {
 	readonly label: string;
 	readonly labelDescription?: string;
 	readonly tooltip: string;
+	/** Shortcut supplied by the action when handled outside the command registry. */
+	readonly keybinding?: ResolvedKeybinding;
 	readonly icon?: Icon;
 	/** CSS foreground for the action glyph, independent of its label and checkmark. */
 	readonly iconColor?: string;
