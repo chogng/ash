@@ -117,7 +117,8 @@ import { ICodeEditorService } from '../../../src/ash/editor/browser/services/cod
 import { registerCodeEditorServices } from '../../../src/ash/editor/test/browser/testCodeEditor.js';
 import { StandaloneCommandService } from '../../../src/ash/editor/standalone/browser/standaloneServices.js';
 import { createTestEditorServices } from '../../../src/ash/workbench/test/common/testEditorServices.js';
-import { chatTranscriptListItems, type ChatStreamingResponseUpdate, type IChatListItem } from '../../../src/ash/workbench/contrib/chat/common/model/chatViewModel.js';
+import { chatTranscriptListItems, type ChatArtifactActivity, type ChatStreamingResponseUpdate, type IChatListItem } from '../../../src/ash/workbench/contrib/chat/common/model/chatViewModel.js';
+import { chatDotUrl, type ChatDotActivity } from '../../../src/ash/workbench/contrib/chat/browser/widget/chatWorkingLogoDraw.js';
 import { createAppServerAgentThreadService, createDisconnectedAgentHostInputCompletionService } from '../../../src/ash/platform/agentHost/browser/appServerAgentService.js';
 import { ChatWidget, type IChatWidgetModel } from '../../../src/ash/workbench/contrib/chat/browser/widget/chatWidget.js';
 import { IMenuService } from '../../../src/ash/platform/actions/common/actions.js';
@@ -554,6 +555,7 @@ const conversationChanges = {
 };
 let responseWorking = false;
 let responseThread: IChatWidgetModel['thread'];
+let responseBoundArtifactKind: ChatArtifactActivity | undefined;
 let appChat: ChatWidget | NativeChatWidget | undefined;
 let composerServices: InstantiationService | undefined;
 let dictationEvents: Emitter<ISpeechToTextEvent> | undefined;
@@ -801,7 +803,8 @@ declare global {
 			setAutoFollowReplies(enabled: boolean): Promise<void>;
 			appendChatItem(item: IChatListItem): void;
 			setConversationChanges(visible: boolean): void;
-			setResponseWorking(working: boolean, status?: 'running' | 'waitingForApproval' | 'waitingForUserInput'): void;
+			setResponseWorking(working: boolean, status?: 'running' | 'waitingForApproval' | 'waitingForUserInput', boundArtifactKind?: ChatArtifactActivity): void;
+			dotUrl(activity: ChatDotActivity): string;
 			requestEdits(): readonly { readonly text: string; readonly commandId: string; readonly itemId: string; readonly contexts?: readonly { readonly name: string; readonly content: string; }[]; }[];
 			finishRequestEdit(failure?: boolean): void;
 			prepareMessageFork(): void;
@@ -1046,8 +1049,9 @@ window.ashChatTranscriptIntegration = {
 	setAutoFollowReplies: enabled => services.get(IConfigurationService).updateValue('chat.autoFollowReplies', enabled),
 	appendChatItem: item => { appItems = [...appItems, item]; chatChanges.fire(); },
 	setConversationChanges: visible => { hasConversationChanges = visible; chatChanges.fire(); },
-	setResponseWorking: (working, status = 'running') => {
+	setResponseWorking: (working, status = 'running', boundArtifactKind) => {
 		responseWorking = working;
+		responseBoundArtifactKind = boundArtifactKind;
 		const tokens = { reported: 0, complete: true };
 		const usage = { modelInvocations: 0, inputTokens: tokens, outputTokens: tokens, cachedInputTokens: tokens, cacheWriteInputTokens: tokens, reasoningTokens: tokens };
 		responseThread = working ? {
@@ -1057,6 +1061,7 @@ window.ashChatTranscriptIntegration = {
 		} : undefined;
 		chatChanges.fire();
 	},
+	dotUrl: chatDotUrl,
 	requestEdits: () => requestEdits,
 	finishRequestEdit: failure => completeRequestEdit?.(failure),
 	prepareMessageFork: () => {
@@ -1459,6 +1464,7 @@ window.ashChatTranscriptIntegration = {
 		}
 		const model: IChatWidgetModel = {
 			get thread() { return responseThread; },
+			get boundArtifactKind() { return responseBoundArtifactKind; },
 			onDidChange: chatChanges.event, onDidChangeComposer: composerChanges.event, get composerGeneration() { return appChatGeneration; }, sessionId: 'app-session', get threadId() { return appChatThread; }, untitledSessionId: undefined, goal: undefined, get items() { return appItems; },
 			get historyStatus() { return historyFailure; },
 			get olderHistory() { return olderHistoryState; },

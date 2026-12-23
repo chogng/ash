@@ -34,7 +34,7 @@ import type { AgentInteractionDecision, ApprovalMode, ChatAgent, ModelRef, Sessi
 import { hasChatAgentPicker, type ChatInputDelegate } from './input/chatInput.js';
 import type { SkillReference } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { ChatInputPart, type IChatInputPart, type IChatDraftStorage } from './input/chatInputPart.js';
-import { chatWorkingProgress, type ChatStreamingResponseUpdate, type ChatTurnErrorAction, type IChatWorkingProgress } from '../../common/model/chatViewModel.js';
+import { chatWorkingProgress, type ChatArtifactActivity, type ChatStreamingResponseUpdate, type ChatTurnErrorAction, type IChatWorkingProgress } from '../../common/model/chatViewModel.js';
 import { ChatListWidget } from './chatListWidget.js';
 import { LocalChatSessionUri } from '../../common/model/chatUri.js';
 import { IChatSideChatService } from '../../common/chatSideChatService.js';
@@ -93,6 +93,7 @@ export interface IChatWidgetModel extends IDisposable {
 	readonly keepInputOnDraftRecovery?: boolean;
 	readonly sessionId: SessionId | undefined;
 	readonly threadId: ThreadId | undefined;
+	readonly boundArtifactKind?: ChatArtifactActivity;
 	readonly backgroundShellSource?: IBackgroundShellSource;
 	readonly untitledSessionId: string | undefined;
 	readonly goal: ThreadGoal | undefined;
@@ -848,7 +849,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		}
 		const inputState = this.model.inputState;
 		const turn = inputState.canInterrupt ? this.model.thread?.turns.at(-1) : undefined;
-		this.workingProgress = working ? chatWorkingProgress(this.workingProgress, this.model.composerGeneration, turn, items, Date.now()) : undefined;
+		this.workingProgress = working ? chatWorkingProgress(this.workingProgress, this.model.composerGeneration, turn, items, Date.now(), this.model.boundArtifactKind) : undefined;
 		this.listWidget.render(this.presentationItems(items), this.workingProgress);
 		this.agentPickerHidden?.set(!hasChatAgentPicker(inputState, this.viewOptions?.agentPicker ?? 'visible'));
 		this.input.render({

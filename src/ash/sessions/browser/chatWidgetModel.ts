@@ -507,6 +507,13 @@ export class ChatWidgetModel extends Disposable {
 		return this.activeSession?.threadId;
 	}
 
+	get boundArtifactKind(): ChatCreationKind | undefined {
+		const active = this.activeSession;
+		if (!active) return undefined;
+		const binding = getActiveArtifactBinding(this.storage, active.session.sessionId, active.threadId);
+		return binding?.resource.scheme === EXTERNAL_DOCUMENT_SCHEME ? undefined : binding?.kind;
+	}
+
 	get models(): readonly ModelCatalogEntry[] {
 		return this._models;
 	}

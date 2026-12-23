@@ -113,25 +113,137 @@ export interface ChatStreamingResponseUpdate {
 	readonly item: IChatListItem;
 }
 
+export type ChatArtifactActivity = 'docs' | 'sheet' | 'data' | 'slides' | 'design' | 'whiteboard' | 'motion';
+
 export interface IChatWorkingProgress {
 	readonly generation: number;
 	readonly turnId: string | undefined;
-	readonly activity: 'working' | 'thinking' | 'searching' | 'reading' | 'writing' | 'running' | 'approval' | 'input';
+	readonly activity: 'working' | 'thinking' | 'searching' | 'reading' | 'writing' | 'running' | 'approval' | 'input' | ChatArtifactActivity;
 	readonly startedAt: number;
 	readonly waitingSince: number | undefined;
 }
 
-function workingActivity(turn: Turn | undefined, items: readonly IChatListItem[]): IChatWorkingProgress['activity'] {
+const chatArtifactActivities = new Set<string>(['docs', 'sheet', 'data', 'slides', 'design', 'whiteboard', 'motion']);
+const canvasArtifactActivities = new Set<string>(['slides', 'design', 'whiteboard', 'motion']);
+
+function isChatArtifactActivity(value: unknown): value is ChatArtifactActivity {
+	return typeof value === 'string' && chatArtifactActivities.has(value);
+}
+
+/** Reads a complete top-level string field from a complete or partially streamed JSON object. */
+export function readStreamingTopLevelStringField(json: string, field: string): string | undefined {
+	let i = 0;
+	const n = json.length;
+	const skipWhitespace = () => {
+		while (i < n && (json[i] === ' ' || json[i] === '\t' || json[i] === '\n' || json[i] === '\r')) i++;
+	};
+	const readString = (): string | undefined => {
+		if (i >= n || json[i] !== '"') return undefined;
+		const start = i;
+		i++;
+		while (i < n) {
+			const ch = json[i++];
+			if (ch === '\\') {
+				if (i >= n) return undefined;
+				i++;
+			} else if (ch === '"') {
+				try { return JSON.parse(json.slice(start, i)) as string; } catch { return undefined; }
+			}
+		}
+		return undefined;
+	};
+	const skipValue = (): boolean => {
+		skipWhitespace();
+		if (i >= n) return false;
+		const ch = json[i];
+		if (ch === '"') return readString() !== undefined;
+		if (ch === '{' || ch === '[') {
+			const stack: string[] = [ch];
+			i++;
+			while (i < n && stack.length) {
+				const c = json[i];
+				if (c === '"') {
+					if (readString() === undefined) return false;
+					continue;
+				}
+				i++;
+				if (c === '{' || c === '[') stack.push(c);
+				else if (c === '}' || c === ']') stack.pop();
+			}
+			return stack.length === 0;
+		}
+		while (i < n && json[i] !== ',' && json[i] !== '}' && json[i] !== ']' && json[i] !== ' ' && json[i] !== '\t' && json[i] !== '\n' && json[i] !== '\r') i++;
+		return i < n;
+	};
+
+	skipWhitespace();
+	if (i >= n || json[i] !== '{') return undefined;
+	i++;
+	while (i < n) {
+		skipWhitespace();
+		if (i >= n || json[i] === '}') return undefined;
+		const key = readString();
+		if (key === undefined) return undefined;
+		skipWhitespace();
+		if (i >= n || json[i] !== ':') return undefined;
+		i++;
+		skipWhitespace();
+		if (key === field) return readString();
+		if (!skipValue()) return undefined;
+		skipWhitespace();
+		if (i < n && json[i] === ',') {
+			i++;
+			continue;
+		}
+		return undefined;
+	}
+	return undefined;
+}
+
+function isAshArtifactTool(tool: IChatToolInvocation): boolean {
+	return !!tool.call.binding?.sourceChain.some(source => source.type === 'product' && source.component === 'ash-app-tools');
+}
+
+function artifactToolActivity(tool: IChatToolInvocation, boundArtifactKind: ChatArtifactActivity | undefined): IChatWorkingProgress['activity'] | undefined {
+	if (!isAshArtifactTool(tool)) return undefined;
+	const active = tool.streaming || tool.executionStarted || tool.output.length > 0;
+	switch (tool.call.name) {
+		case 'read_bound_artifact':
+		case 'read_bound_data':
+			return !tool.streaming && (tool.executionStarted || tool.output.length > 0) ? 'reading' : undefined;
+		case 'edit_bound_document':
+			return active ? 'docs' : undefined;
+		case 'edit_bound_sheet':
+			return active ? 'sheet' : undefined;
+		case 'edit_bound_data':
+			return active ? 'data' : undefined;
+		case 'edit_bound_canvas':
+			if (!active) return undefined;
+			return boundArtifactKind && canvasArtifactActivities.has(boundArtifactKind) ? boundArtifactKind : 'writing';
+		case 'create_artifact': {
+			if (!active) return undefined;
+			const kind = readStreamingTopLevelStringField(tool.call.argumentsJson, 'kind');
+			return isChatArtifactActivity(kind) ? kind : undefined;
+		}
+		default:
+			return undefined;
+	}
+}
+
+function workingActivity(turn: Turn | undefined, items: readonly IChatListItem[], boundArtifactKind?: ChatArtifactActivity): IChatWorkingProgress['activity'] {
 	if (!turn) return 'working';
 	if (turn.status === 'waitingForApproval') return 'approval';
 	if (turn.status === 'waitingForUserInput') return turn.pendingInteraction?.kind === 'permissions' ? 'approval' : 'input';
-	// Use execution evidence from the ungrouped transcript. A queued call or partial argument isn't running yet.
+	// Native Artifact creation and editing spend most of their time streaming arguments before a fast local save.
+	// Ordinary tools keep execution evidence so queued or partial calls do not claim to be running yet.
 	for (let index = items.length - 1; index >= 0; index--) {
 		const item = items[index];
 		if (item.requestSource?.turnId === turn.turnId) break;
 		const tool = item.toolInvocation;
-		if (!tool || tool.call.turnId !== turn.turnId || tool.stopped || tool.result || tool.streaming || tool.waitingFor
-			|| !(tool.executionStarted || tool.output.length)) continue;
+		if (!tool || tool.call.turnId !== turn.turnId || tool.stopped || tool.result || tool.waitingFor) continue;
+		const artifactActivity = artifactToolActivity(tool, boundArtifactKind);
+		if (artifactActivity) return artifactActivity;
+		if (tool.streaming || !(tool.executionStarted || tool.output.length)) continue;
 		switch (tool.call.binding?.activity?.type) {
 			case 'fileSearch': case 'search': case 'list': case 'fileList': return 'searching';
 			case 'read': case 'fileRead': return 'reading';
@@ -145,9 +257,9 @@ function workingActivity(turn: Turn | undefined, items: readonly IChatListItem[]
 }
 
 /** A submitted draft keeps its clock when accepted. Restored turns start at their recorded request time. */
-export function chatWorkingProgress(previous: IChatWorkingProgress | undefined, generation: number, turn: Turn | undefined, items: readonly IChatListItem[], now: number): IChatWorkingProgress {
+export function chatWorkingProgress(previous: IChatWorkingProgress | undefined, generation: number, turn: Turn | undefined, items: readonly IChatListItem[], now: number, boundArtifactKind?: ChatArtifactActivity): IChatWorkingProgress {
 	const turnId = turn?.turnId;
-	const activity = workingActivity(turn, items);
+	const activity = workingActivity(turn, items, boundArtifactKind);
 	const same = previous?.generation === generation && (!previous.turnId || previous.turnId === turnId);
 	if (same && previous.turnId === turnId && previous.activity === activity) return previous;
 	const waiting = activity === 'approval' || activity === 'input';

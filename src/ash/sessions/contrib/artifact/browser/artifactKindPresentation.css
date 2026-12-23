@@ -1,25 +1,31 @@
-/* Menus and tabs render the icon directly. Cards also need the color for their tint. */
+/* Cards, progress animations and icons share each artifact's foreground color. */
 .ash-artifact-type[data-artifact-kind="docs"],
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="docs"],
 .ash-sessions-window .ash-icon-docs {
 	color: var(--ash-sessions-artifact-docsIconForeground);
 }
 
 .ash-artifact-type[data-artifact-kind="slides"],
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="slides"],
 .ash-sessions-window .ash-icon-slides {
 	color: var(--ash-sessions-artifact-slidesIconForeground);
 }
 
 .ash-artifact-type[data-artifact-kind="design"],
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="design"],
 .ash-sessions-window .ash-icon-design {
 	color: var(--ash-sessions-artifact-designIconForeground);
 }
 
 .ash-artifact-type[data-artifact-kind="sheet"],
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="sheet"],
 .ash-sessions-window .ash-icon-sheet {
 	color: var(--ash-sessions-artifact-sheetIconForeground);
 }
 
 .ash-artifact-type[data-artifact-kind="whiteboard"],
+.ash-sessions-window
+	.ash-chat-working-logo-atlas[data-artifact-kind="whiteboard"],
 .ash-sessions-window .ash-icon-whiteboard {
 	color: var(--ash-sessions-artifact-whiteboardIconForeground);
 }
@@ -29,11 +35,13 @@
 }
 
 .ash-artifact-type[data-artifact-kind="data"],
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="data"],
 .ash-sessions-window .ash-icon-data {
 	color: var(--ash-sessions-artifact-dataIconForeground);
 }
 
 .ash-artifact-type[data-artifact-kind="motion"],
+.ash-sessions-window .ash-chat-working-logo-atlas[data-artifact-kind="motion"],
 .ash-sessions-window .ash-icon-motion {
 	color: var(--ash-sessions-artifact-motionIconForeground);
 }

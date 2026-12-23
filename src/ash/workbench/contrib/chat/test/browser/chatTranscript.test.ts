@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
-import { chatDotColumns, chatDotFrames, chatDotGrow, chatDotRows } from '../../browser/widget/chatWorkingLogoDraw.js';
+import { chatArtifactDotKinds, chatDotFrames, chatDotGrow } from '../../browser/widget/chatWorkingLogoDraw.js';
 
 suite('chatTranscript browser component', () => {
 	const browserTests = useBrowserTests();
@@ -192,37 +192,108 @@ suite('chatTranscript browser component', () => {
 	test('progress dot sprites share the exact same center frame at every handoff', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?richInput&sessions');
-		await page.evaluate(() => {
-			window.ashChatTranscriptIntegration.prepareRequestEditing(false);
-			window.ashChatTranscriptIntegration.setResponseWorking(true);
-		});
-		await page.locator('#app-chat').scrollIntoViewIfNeeded();
-		const sheet = page.locator('#app-chat .ash-chat-progress-row .ash-chat-working-logo-atlas');
-		const mismatches = await sheet.evaluate(async (node, { columns, timing, grow, rows }) => {
-			const image = new Image();
-			image.src = getComputedStyle(node).maskImage.slice(5, -2);
-			await image.decode();
-			const size = image.naturalWidth / columns.length;
-			if (size !== 48 || image.naturalHeight !== rows * size) throw new Error('Unexpected dot sheet dimensions');
+		const mismatches = await page.evaluate(async ({ timing, grow }) => {
+			const { dotUrl } = window.ashChatTranscriptIntegration;
+			const size = 48;
 			const canvas = document.createElement('canvas');
 			canvas.width = canvas.height = size;
 			const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-			const alpha = (x: number, y: number) => {
+			const alpha = (strip: HTMLImageElement, frame: number) => {
 				ctx.clearRect(0, 0, size, size);
-				ctx.drawImage(image, x * size, y * size, size, size, 0, 0, size, size);
+				ctx.drawImage(strip, 0, frame * size, size, size, 0, 0, size, size);
 				return ctx.getImageData(0, 0, size, size).data.filter((_, index) => index % 4 === 3);
 			};
-			const center = alpha(0, 0);
-			if (!center[(size + 1) * size / 2]) throw new Error('Missing center dot');
-			return columns.flatMap((activity, col) => {
+			const mismatches: { activity: string; frame: number; }[] = [];
+			let center: Uint8ClampedArray | undefined;
+			for (const activity of Object.keys(timing) as (keyof typeof timing)[]) {
+				const strip = new Image();
+				strip.src = dotUrl(activity);
+				await strip.decode();
 				const { enter, loop, exit } = timing[activity];
 				const last = enter + loop + exit - 1;
-				const frames = activity === 'blocked' ? [0, last, last + grow] : [0, last];
-				return frames.filter(frame => alpha(col, frame).some((value, i) => value !== center[i]))
-					.map(frame => ({ activity, frame }));
-			});
-		}, { columns: chatDotColumns, timing: chatDotFrames, grow: chatDotGrow, rows: chatDotRows });
+				const rows = last + 1 + (activity === 'blocked' ? grow : 0);
+				if (strip.naturalWidth !== size || strip.naturalHeight !== rows * size) {
+					throw new Error(`Unexpected strip dimensions for ${activity}: ${strip.naturalWidth}x${strip.naturalHeight}`);
+				}
+				const expected = center ??= alpha(strip, 0);
+				if (!expected[(size + 1) * size / 2]) throw new Error('Missing center dot');
+				for (const frame of activity === 'blocked' ? [0, last, last + grow] : [0, last]) {
+					if (alpha(strip, frame).some((value, i) => value !== expected[i])) {
+						mismatches.push({ activity, frame });
+					}
+				}
+			}
+			return mismatches;
+		}, { timing: chatDotFrames, grow: chatDotGrow });
 		expect(mismatches).toEqual([]);
+	});
+
+	test('progress lazily switches to all seven native Artifact dot strips and keeps reads on reading', async () => {
+		const { page } = browserTests;
+		const requests = new Set<string>();
+		page.on('request', request => requests.add(request.url()));
+		await page.goto('/chatTranscript.html?richInput&sessions');
+		const urls = await page.evaluate(timing => {
+			const { dotUrl } = window.ashChatTranscriptIntegration;
+			return (Object.keys(timing) as (keyof typeof timing)[]).map(kind => [kind, dotUrl(kind)] as const);
+		}, chatDotFrames);
+		const requested = () => urls.filter(([, url]) => requests.has(url)).map(([kind]) => kind);
+		const iconColors = Object.fromEntries(chatArtifactDotKinds.map((kind, index) => [kind, `rgb(19, 104, ${100 + index})`]));
+		await page.evaluate(colors => {
+			document.body.classList.add('ash-sessions-window');
+			for (const [kind, color] of Object.entries(colors)) {
+				document.body.style.setProperty(`--ash-sessions-artifact-${kind}IconForeground`, color);
+			}
+			const app = window.ashChatTranscriptIntegration;
+			app.prepareRequestEditing(false);
+			app.setResponseWorking(true);
+		}, iconColors);
+		const row = page.locator('#app-chat .ash-chat-progress-row');
+		await page.locator('#app-chat').scrollIntoViewIfNeeded();
+		const sheet = row.locator('.ash-chat-working-logo-atlas');
+		const loop = () => sheet.evaluate(node => node.getAnimations()[0]?.id);
+		await expect.poll(loop).toBe('working.loop');
+		expect(requested()).toEqual(['working', 'blocked']);
+		const workingColor = await sheet.evaluate(node => getComputedStyle(node).backgroundColor);
+
+		const steps: readonly { id: string; name: string; args: string; streaming: boolean; started: boolean; bound?: typeof chatArtifactDotKinds[number]; expected: string; }[] = [
+			{ id: 'a-docs', name: 'create_artifact', args: '{"title":"Spec","kind":"docs","content":{"type":"document","text":"# Hi', streaming: true, started: false, expected: 'docs' },
+			{ id: 'a-sheet', name: 'edit_bound_sheet', args: '{"revision":"0"', streaming: true, started: false, expected: 'sheet' },
+			{ id: 'a-data', name: 'edit_bound_data', args: '{"revision":"0"', streaming: true, started: false, expected: 'data' },
+			{ id: 'a-slides', name: 'edit_bound_canvas', args: '{"revision":"0"', streaming: true, started: false, bound: 'slides', expected: 'slides' },
+			{ id: 'a-design', name: 'edit_bound_canvas', args: '{"revision":"0"', streaming: true, started: false, bound: 'design', expected: 'design' },
+			{ id: 'a-whiteboard', name: 'edit_bound_canvas', args: '{"revision":"0"', streaming: true, started: false, bound: 'whiteboard', expected: 'whiteboard' },
+			{ id: 'a-motion', name: 'edit_bound_canvas', args: '{"revision":"0"', streaming: true, started: false, bound: 'motion', expected: 'motion' },
+			{ id: 'a-read', name: 'read_bound_artifact', args: '{}', streaming: false, started: true, bound: 'motion', expected: 'reading' },
+		];
+		for (const step of steps) {
+			await page.evaluate(s => {
+				const app = window.ashChatTranscriptIntegration;
+				app.setResponseWorking(true, 'running', s.bound);
+				app.appendChatItem({
+					id: s.id, type: 'toolCall', transient: true, text: s.name,
+					toolInvocation: {
+						call: {
+							type: 'toolCall', turnId: 'original-turn', toolCallId: s.id, itemId: s.id, name: s.name, argumentsJson: s.args,
+							binding: { registryGeneration: 1, definitionDigest: 'fixture', sourceChain: [{ type: 'product', component: 'ash-app-tools' }], caller: { type: 'direct' } },
+						},
+						streaming: s.streaming, stopped: false, executionStarted: s.started, output: [],
+					},
+				});
+			}, step);
+			await expect.poll(loop, { timeout: 7000 }).toBe(step.expected + '.loop');
+			const color = step.expected === 'reading' ? workingColor : iconColors[step.expected];
+			await expect(sheet).toHaveCSS('background-color', color);
+			await page.emulateMedia({ reducedMotion: 'reduce' });
+			await expect.poll(loop).toBeUndefined();
+			await expect(sheet).toHaveCSS('background-color', color);
+			if (step.expected === 'motion') {
+				await expect(row.locator('.ash-chat-progress-label')).toHaveText('Updating motion');
+				await expect(row.locator('.ash-chat-progress-label')).toHaveCSS('clip-path', 'none');
+			}
+			await page.emulateMedia({ reducedMotion: 'no-preference' });
+		}
+		expect(requested()).toEqual(['working', 'reading', 'blocked', ...chatArtifactDotKinds]);
 	});
 
 	test('progress dot sprites align to the same 30 fps clock on start and resume', async () => {
@@ -291,6 +362,8 @@ suite('chatTranscript browser component', () => {
 				});
 			}, type);
 			await expect.poll(loop, { timeout: 6500 }).toBe(activity + '.loop');
+			const url = await page.evaluate(kind => window.ashChatTranscriptIntegration.dotUrl(kind), activity);
+			await expect(sheet).toHaveCSS('mask-image', `url("${url}")`);
 		}
 		await expect(timer).not.toHaveText('0s');
 		await page.emulateMedia({ reducedMotion: 'reduce' });

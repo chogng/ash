@@ -12,16 +12,16 @@ import { IAccessibilityService } from '../../../../../platform/accessibility/com
 import { scheduleChatAnimationFrame } from './chatProgressAnimation.js';
 import { acquireChatWorkingLogoAtlas, getChatWorkingLogoAtlasKeyframes } from './chatWorkingLogoAtlas.js';
 import { ashTitlebarMark } from '../../../../browser/parts/titlebar/titlebarMark.js';
-import { alignChatDotAnimation, captureChatWorkingLogoDraw, chatDotColumns, chatDotExitIteration, chatDotFrameDuration, chatDotFrames, chatDotGrow, chatDotRows, chatWorkingLogoDrawDuration, startChatWorkingLogoDraw, type ChatDotActivity } from './chatWorkingLogoDraw.js';
+import { ChatWorkingDotsController } from './chatWorkingDotsController.js';
+import { captureChatWorkingLogoDraw, chatWorkingLogoDrawDuration, startChatWorkingLogoDraw, type ChatDotActivity } from './chatWorkingLogoDraw.js';
 import './media/chatWorkingLogo.css';
-
-type DotPhase = 'grow' | 'enter' | 'loop' | 'exit';
 
 /** Decorative working indicator; the caller remains responsible for the accompanying status text. */
 export class ChatWorkingLogo extends Disposable {
 	/** Hosts may mount this stable root. Content and animation belong to this component until disposal. */
 	readonly domNode: HTMLElement;
 	private readonly mark: HTMLElement;
+	private readonly dotsController: ChatWorkingDotsController;
 	private animations: Animation[] = [];
 	private readonly atlasRequest = this._register(new MutableDisposable<DisposableStore>());
 	private readonly atlasPreparation = this._register(new MutableDisposable());
@@ -33,7 +33,6 @@ export class ChatWorkingLogo extends Disposable {
 	private inViewport = true;
 	private activity = WindowActivity.Active;
 	private dots: ChatDotActivity | undefined;
-	private segment: { activity: ChatDotActivity; phase: DotPhase; } | undefined;
 
 	constructor(ownerDocument: Document, @IAccessibilityService private readonly accessibilityService: IAccessibilityService) {
 		super();
@@ -43,6 +42,7 @@ export class ChatWorkingLogo extends Disposable {
 		this.pixelRatio = ownerDocument.defaultView ? PixelRatio.getInstance(ownerDocument.defaultView) : undefined;
 		if (this.pixelRatio) this._register(this.pixelRatio.onDidChange(() => this.invalidateAtlas()));
 		this.mark = appendIcon(ashTitlebarMark, this.domNode);
+		this.dotsController = this._register(new ChatWorkingDotsController(this.domNode));
 		this._register(toDisposable(() => {
 			for (const animation of this.animations) animation.cancel();
 			this.animations = [];
@@ -81,6 +81,7 @@ export class ChatWorkingLogo extends Disposable {
 	private updateAnimation(): void {
 		if (this.isDisposed) return;
 		if (!this.active || this.activity === WindowActivity.Asleep || (!this.dots && this.accessibilityService.isMotionReduced())) {
+			this.dotsController.reset();
 			this.clearAtlas();
 			this.atlasFailed = false;
 			for (const animation of this.animations) animation.cancel();
@@ -88,14 +89,19 @@ export class ChatWorkingLogo extends Disposable {
 			this.domNode.classList.remove('working');
 			return;
 		}
-		if (this.activity !== WindowActivity.Active || this.domNode.hidden || !this.inViewport || this.domNode.ownerDocument.hidden) {
-			for (const animation of this.animations) animation.pause();
-			if (!this.atlasSheet) this.clearAtlas();
+		const paused = this.activity !== WindowActivity.Active || !!this.domNode.hidden || !this.inViewport || this.domNode.ownerDocument.hidden;
+		if (this.dots) {
+			this.clearAtlas();
+			for (const animation of this.animations) animation.cancel();
+			this.animations = [];
+			this.domNode.classList.remove('working');
+			this.dotsController.update(this.dots, this.accessibilityService.isMotionReduced(), paused);
 			return;
 		}
-		if (this.dots) {
-			if (!this.atlasRequest.value && !this.atlasFailed) this.loadDots();
-			if (this.atlasSheet) this.updateDots(this.atlasSheet, this.dots);
+		this.dotsController.reset();
+		if (paused) {
+			for (const animation of this.animations) animation.pause();
+			if (!this.atlasSheet) this.clearAtlas();
 			return;
 		}
 		if (!this.animations.length && typeof this.mark.getAnimations === 'function') {
@@ -106,94 +112,6 @@ export class ChatWorkingLogo extends Disposable {
 		}
 		for (const animation of this.animations) if (animation.playState === 'paused') animation.play();
 		this.scheduleAtlas();
-	}
-
-	/** The Agent Window uses a single decoded mask so switching tools never waits for another image. */
-	private loadDots(): void {
-		const image = h(this.domNode.ownerDocument, 'img');
-		if (!image.decode || !this.domNode.animate) {
-			this.atlasFailed = true;
-			return;
-		}
-		const request = new DisposableStore();
-		this.atlasRequest.value = request;
-		image.src = new URL('./media/chatWorkingDots.webp', import.meta.url).href;
-		void image.decode().then(() => {
-			if (request.isDisposed || !this.dots) return;
-			const sheet = this.atlasSheet = h(this.domNode.ownerDocument, 'span', { className: 'ash-chat-working-logo-atlas' });
-			sheet.style.maskImage = `url("${image.src}")`;
-			sheet.style.width = `${chatDotColumns.length * 100}%`;
-			sheet.style.height = `${chatDotRows * 100}%`;
-			this.domNode.append(sheet);
-			this.updateDots(sheet, this.dots);
-			this.domNode.classList.add('atlas');
-		}).catch(() => {
-			if (request.isDisposed) return;
-			this.clearAtlas();
-			this.atlasFailed = true;
-		});
-	}
-
-	/** Only the latest requested activity survives a transition. Loops run on the compositor. */
-	private updateDots(sheet: HTMLElement, wanted: ChatDotActivity): void {
-		const current = this.segment;
-		const animation = this.animations[0];
-		if (this.accessibilityService.isMotionReduced()) {
-			this.playDots(sheet, wanted, 'loop', true);
-		} else if (!current) {
-			this.playDots(sheet, wanted, 'grow');
-		} else if (!animation) {
-			if (current.activity !== wanted) this.playDots(sheet, current.activity, 'exit');
-			else if (wanted !== 'blocked') this.playDots(sheet, wanted, 'loop');
-		} else if (current.phase === 'loop' && current.activity !== wanted && wanted === 'blocked') {
-			this.playDots(sheet, current.activity, 'exit');
-		} else if (animation.playState === 'finished') {
-			if (current.phase === 'grow' || current.phase === 'exit') this.playDots(sheet, wanted, 'enter');
-			else if (current.phase === 'loop' && current.activity !== wanted) this.playDots(sheet, current.activity, 'exit');
-			else this.playDots(sheet, current.activity, 'loop');
-		} else {
-			if (current.phase === 'loop') {
-				const iterations = current.activity === wanted ? Infinity : chatDotExitIteration(current.activity, Number(animation.currentTime));
-				if (animation.effect?.getTiming().iterations !== iterations) animation.effect?.updateTiming({ iterations });
-			}
-			if (animation.playState === 'paused') {
-				const time = Math.max(0, Number(animation.currentTime));
-				animation.startTime = sheet.ownerDocument.timeline.currentTime;
-				animation.currentTime = time;
-				alignChatDotAnimation(animation, sheet.ownerDocument);
-			}
-		}
-	}
-
-	private playDots(sheet: HTMLElement, activity: ChatDotActivity, phase: DotPhase, still = false): void {
-		this.animations[0]?.cancel();
-		this.animations = [];
-		this.segment = { activity, phase };
-		const column = phase === 'grow' ? 'blocked' : activity;
-		const { enter, loop, exit, rest } = chatDotFrames[column];
-		const start = phase === 'enter' ? 0 : phase === 'loop' ? enter : phase === 'exit' ? enter + loop : enter + loop + exit;
-		const frames = phase === 'grow' ? chatDotGrow : chatDotFrames[activity][phase];
-		const x = -100 * chatDotColumns.indexOf(column) / chatDotColumns.length;
-		const pose = (frame: number) => `translate(${x}%, ${-100 * frame / chatDotRows}%)`;
-		sheet.classList.toggle('blocked', activity === 'blocked' && phase !== 'grow' && phase !== 'exit');
-		this.domNode.classList.toggle('still', still);
-		sheet.style.transform = pose(enter + rest);
-		if (still) return;
-		if (frames === 1) {
-			if (activity !== this.dots) this.updateAnimation();
-			return;
-		}
-		const animation = sheet.animate({ transform: [pose(start), pose(start + frames - 1)] }, {
-			id: `${activity}.${phase}`, duration: frames * chatDotFrameDuration, fill: 'forwards',
-			easing: `steps(${frames}, jump-none)`, iterations: phase === 'loop' ? Infinity : 1,
-		});
-		animation.currentTime = 0;
-		alignChatDotAnimation(animation, sheet.ownerDocument);
-		this.animations = [animation];
-		animation.onfinish = () => {
-			if (animation === this.animations[0]) this.updateAnimation();
-		};
-		if (phase === 'loop' && activity !== this.dots) this.updateAnimation();
 	}
 
 	private scheduleAtlas(): void {
@@ -218,7 +136,6 @@ export class ChatWorkingLogo extends Disposable {
 	private clearAtlas(): void {
 		this.atlasPreparation.clear();
 		this.atlasRequest.clear();
-		this.segment = undefined;
 		if (!this.atlasSheet) return;
 		for (const animation of this.animations) animation.cancel();
 		this.animations = [];

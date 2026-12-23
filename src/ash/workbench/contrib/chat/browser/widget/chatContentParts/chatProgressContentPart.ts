@@ -18,6 +18,13 @@ function activityLabel(activity: IChatWorkingProgress['activity']): string {
 		case 'running': return localize('chat.progress.running', 'Running');
 		case 'approval': return localize('chat.progress.approval', 'Waiting for approval');
 		case 'input': return localize('chat.progress.input', 'Waiting for input');
+		case 'docs': return localize('chat.progress.docs', 'Writing document');
+		case 'sheet': return localize('chat.progress.sheet', 'Updating sheet');
+		case 'data': return localize('chat.progress.data', 'Updating chart');
+		case 'slides': return localize('chat.progress.slides', 'Updating slides');
+		case 'design': return localize('chat.progress.design', 'Updating design');
+		case 'whiteboard': return localize('chat.progress.whiteboard', 'Updating whiteboard');
+		case 'motion': return localize('chat.progress.motion', 'Updating motion');
 	}
 }
 

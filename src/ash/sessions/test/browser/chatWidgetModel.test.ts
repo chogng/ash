@@ -47,7 +47,7 @@ import { artifactToolScope } from '../../services/appTools/common/artifactTools.
 import { getArtifactRequestContext, getChatCreationContext } from '../../common/chatCreation.js';
 import { BotAgentRole, type RoleBot } from '../../../workbench/contrib/sessions/common/agentBot.js';
 import { ChatActivityTitles } from '../../browser/chatActivityTitles.js';
-import { chatTranscriptListItems, chatWorkingProgress } from '../../../workbench/contrib/chat/common/model/chatViewModel.js';
+import { chatTranscriptListItems, chatWorkingProgress, readStreamingTopLevelStringField, type ChatArtifactActivity } from '../../../workbench/contrib/chat/common/model/chatViewModel.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
@@ -107,6 +107,67 @@ test('working progress follows started calls and ignores old, partial, queued an
 	for (const list of [partial, queued, finished]) {
 		assert.equal(chatWorkingProgress(progress, 1, turn, list, 1200).activity, 'working');
 	}
+});
+
+test('streaming top-level JSON field scanner ignores nested objects and handles partial payloads', () => {
+	assert.equal(readStreamingTopLevelStringField('{"kind":"docs","title":"Plan', 'kind'), 'docs');
+	assert.equal(readStreamingTopLevelStringField('{"title":"A \\"quoted\\" doc","kind":"slides","content":{"type":"canvas"', 'kind'), 'slides');
+	assert.equal(readStreamingTopLevelStringField('{"content":{"type":"document","text":"{\\"kind\\":\\"sheet\\"}"},"kind":"docs"}', 'kind'), 'docs');
+	assert.equal(readStreamingTopLevelStringField('{"content":{"type":"canvas","edits":[{"shape":{"kind":"frame"}}]}}', 'kind'), undefined);
+	assert.equal(readStreamingTopLevelStringField('{"kind":"mo', 'kind'), undefined);
+});
+
+test('working progress tracks native Artifact creation and edits while keeping reads on reading', () => {
+	const turn = { ...snapshot('A', 1, true).thread.turns[0], status: 'running' as const, startedToolCallIds: ['art'] };
+	const { turnId } = turn;
+	const productBinding = {
+		registryGeneration: 1, definitionDigest: 'fixture',
+		sourceChain: [{ type: 'product' as const, component: 'ash-app-tools' }],
+		caller: { type: 'direct' as const },
+	};
+	const callItems = (name: string, argumentsJson: string, options: { transient?: boolean; started?: boolean; sourceChain?: typeof productBinding.sourceChain; } = {}) => {
+		const call = {
+			type: 'toolCall' as const, itemId: 'art', toolCallId: 'art', turnId, name, argumentsJson,
+			binding: { ...productBinding, sourceChain: options.sourceChain ?? productBinding.sourceChain },
+		};
+		const activeTurn = { ...turn, startedToolCallIds: options.started === false ? [] : ['art'] };
+		return {
+			turn: activeTurn,
+			items: chatTranscriptListItems([{ type: 'item' as const, entryId: 'entry', item: call, turnId, transient: options.transient ?? false }], turnId, [activeTurn]),
+		};
+	};
+
+	for (const kind of ['docs', 'sheet', 'data', 'slides', 'design', 'whiteboard', 'motion'] as const) {
+		const streaming = callItems('create_artifact', `{"title":"Draft","kind":"${kind}","content":{"type":"doc`, { transient: true, started: false });
+		assert.equal(chatWorkingProgress(undefined, 1, streaming.turn, streaming.items, 1000).activity, kind);
+	}
+	const incomplete = callItems('create_artifact', '{"title":"Draft","ki', { transient: true, started: false });
+	assert.equal(chatWorkingProgress(undefined, 1, incomplete.turn, incomplete.items, 1000).activity, 'working');
+
+	const nonProduct = callItems('create_artifact', '{"kind":"docs"}', { transient: true, started: false, sourceChain: [{ type: 'mcp' as const, serverId: 'ext', remoteName: 'create_artifact' }] as unknown as typeof productBinding.sourceChain });
+	assert.equal(chatWorkingProgress(undefined, 1, nonProduct.turn, nonProduct.items, 1000).activity, 'working');
+
+	assert.equal(chatWorkingProgress(undefined, 1, ...(() => { const x = callItems('edit_bound_document', '{"revision":"0"', { transient: true, started: false }); return [x.turn, x.items] as const; })(), 1000).activity, 'docs');
+	assert.equal(chatWorkingProgress(undefined, 1, ...(() => { const x = callItems('edit_bound_sheet', '{"revision":"0"', { transient: true, started: false }); return [x.turn, x.items] as const; })(), 1000).activity, 'sheet');
+	assert.equal(chatWorkingProgress(undefined, 1, ...(() => { const x = callItems('edit_bound_data', '{"revision":"0"', { transient: true, started: false }); return [x.turn, x.items] as const; })(), 1000).activity, 'data');
+
+	for (const canvasKind of ['slides', 'design', 'whiteboard', 'motion'] as const satisfies readonly ChatArtifactActivity[]) {
+		const x = callItems('edit_bound_canvas', '{"revision":"0"', { transient: true, started: false });
+		assert.equal(chatWorkingProgress(undefined, 1, x.turn, x.items, 1000, canvasKind).activity, canvasKind);
+	}
+	const canvasFallback = callItems('edit_bound_canvas', '{"revision":"0"', { transient: true, started: false });
+	assert.equal(chatWorkingProgress(undefined, 1, canvasFallback.turn, canvasFallback.items, 1000, undefined).activity, 'writing');
+	assert.equal(chatWorkingProgress(undefined, 1, canvasFallback.turn, canvasFallback.items, 1000, 'docs').activity, 'writing');
+
+	const readStarted = callItems('read_bound_artifact', '{}', { transient: false, started: true });
+	assert.equal(chatWorkingProgress(undefined, 1, readStarted.turn, readStarted.items, 1000, 'slides').activity, 'reading');
+	const readDataStarted = callItems('read_bound_data', '{"offset":0}', { transient: false, started: true });
+	assert.equal(chatWorkingProgress(undefined, 1, readDataStarted.turn, readDataStarted.items, 1000, 'data').activity, 'reading');
+	const readStreaming = callItems('read_bound_artifact', '{', { transient: true, started: false });
+	assert.equal(chatWorkingProgress(undefined, 1, readStreaming.turn, readStreaming.items, 1000, 'docs').activity, 'working');
+
+	const blocked = callItems('edit_bound_document', '{"revision":"0"', { transient: true, started: false });
+	assert.equal(chatWorkingProgress(undefined, 1, { ...blocked.turn, status: 'waitingForApproval' }, blocked.items, 1000).activity, 'approval');
 });
 
 test('activity titles follow the active group, deduplicate renders and never infer from history', async () => {

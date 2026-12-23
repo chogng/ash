@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
+import { DeferredPromise } from '../../../../../../base/common/async.js';
 import { CancellationToken } from '../../../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { ChatWorkingLogoAtlasCache, createChatWorkingLogoAtlas, type IChatWorkingLogoAtlas } from '../../../browser/widget/chatWorkingLogoAtlas.js';
-import { chatDotExitIteration, chatDotFrameDuration } from '../../../browser/widget/chatWorkingLogoDraw.js';
+import { ChatWorkingDotsController } from '../../../browser/widget/chatWorkingDotsController.js';
+import { chatDotExitIteration, chatDotFrameDuration, chatDotUrl } from '../../../browser/widget/chatWorkingLogoDraw.js';
 
 test('Working logo uses the next available dot seam, including later rotations', () => {
 	const at = (frame: number) => frame * chatDotFrameDuration;
@@ -28,6 +30,55 @@ test('Working logo retains the current seam at exact millisecond boundaries', ()
 	assert.equal(chatDotExitIteration('searching', 2000), 3);
 	assert.equal(chatDotExitIteration('working', 4000), 3);
 	assert.equal(chatDotExitIteration('running', -1), 18 / 75);
+});
+
+test('Working logo resolves artifact dot loop seams at 30 fps boundaries', () => {
+	const at = (frame: number) => frame * chatDotFrameDuration;
+	for (const activity of ['sheet', 'data'] as const) {
+		assert.equal(chatDotExitIteration(activity, at(10)), 1);
+		assert.equal(chatDotExitIteration(activity, at(27)), 1);
+		assert.equal(chatDotExitIteration(activity, at(54 + 10)), 2);
+	}
+	assert.equal(chatDotExitIteration('slides', at(10)), 28 / 56);
+	assert.equal(chatDotExitIteration('design', at(15)), 30 / 60);
+	assert.equal(chatDotExitIteration('motion', at(10)), 28 / 56);
+	assert.equal(chatDotExitIteration('docs', at(20)), 1);
+	assert.equal(chatDotExitIteration('whiteboard', at(20)), 1);
+});
+
+test('Working logo loads only the latest still pose and ignores late decodes across turns', async () => {
+	const dom = new JSDOM();
+	try {
+		const host = dom.window.document.createElement('span');
+		host.animate = () => assert.fail('Reduced motion should not play any animation');
+		const pending = new Map<string, DeferredPromise<void>>();
+		dom.window.HTMLImageElement.prototype.decode = function () {
+			const request = new DeferredPromise<void>();
+			pending.set(this.src, request);
+			return request.p;
+		};
+		using dots = new ChatWorkingDotsController(host);
+		const mask = () => host.querySelector<HTMLElement>('.ash-chat-working-logo-atlas')?.style.maskImage;
+		dots.update('thinking', true, true);
+		assert.equal(pending.size, 0);
+		dots.update('thinking', true, false);
+		dots.update('reading', true, false);
+		assert.deepEqual([...pending.keys()], [chatDotUrl('thinking'), chatDotUrl('reading')]);
+		await pending.get(chatDotUrl('reading'))!.complete();
+		assert.ok(mask()?.includes(chatDotUrl('reading')));
+		await pending.get(chatDotUrl('thinking'))!.complete();
+		assert.ok(mask()?.includes(chatDotUrl('reading')));
+
+		dots.update('docs', true, false);
+		const previous = pending.get(chatDotUrl('docs'))!;
+		dots.reset();
+		dots.update('docs', true, false);
+		await previous.complete();
+		assert.equal(mask(), undefined);
+		await pending.get(chatDotUrl('docs'))!.error(new Error('Missing strip'));
+		await pending.get(chatDotUrl('writing'))!.complete();
+		assert.ok(mask()?.includes(chatDotUrl('writing')));
+	} finally { dom.window.close(); }
 });
 
 const artwork = { font: '12px sans-serif', fontSize: 12, width: 12, height: 12, layers: [] };
