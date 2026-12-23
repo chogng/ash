@@ -396,18 +396,6 @@ export class EditorParts extends WorkbenchEditorParts {
 		return true;
 	}
 
-	/** Hide the editor after its last tool closes, returning focus only if the close lost it. */
-	public onDidCloseLastDocumentEditor(canHide: () => boolean, hide: (restoreFocus: boolean) => void): IDisposable {
-		return this.onDidChangeEditors(event => {
-			if (event.kind !== 'groupChanged' || event.event.kind !== 'editorClosed' || !canHide()) return;
-			const groups = this.documentGroups;
-			const closed = groups.find(group => group.id === event.groupId);
-			if (!closed || groups.some(group => group.inputs.length > 0 && this.isGroupVisible(group.id))) return;
-			const { activeElement, body } = closed.domNode.ownerDocument;
-			hide(event.event.reason === 'close' && event.event.editor.isActive && activeElement === body);
-		});
-	}
-
 	private owner(groupId: number): EditorPart {
 		const part = [...this.hosts.values()].find(part => part.groups.some(group => group.id === groupId));
 		if (!part) { throw new RangeError(`Editor group is not in a tool workspace: ${groupId}`); }

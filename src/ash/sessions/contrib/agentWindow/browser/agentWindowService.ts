@@ -489,24 +489,22 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				if (editorParts.isProductGroup(event.groupId) && (event.event.reason === 'close' || movedArtifact)
 					&& !editor.groups.find(group => group.id === event.groupId)?.inputs.some(candidate => extUri.isEqual(candidate.resource, input.resource))) {
 					this.editorEntries.delete(extUri.getComparisonKey(input.resource));
+					const entry = this.activeEntry.get();
 					if (event.groupId === editorParts.artifactsGroup.id && !editorParts.artifactsGroup.inputs.length
-						&& this.activeEntry.get()?.editorTool === 'artifacts' && !this.isChangingContent && !this.lifecycle.willShutdown) {
-						void this.commands.executeCommand('sessions.show.artifacts', movedArtifact ? pointerNavigation : undefined);
+						&& entry?.editorTool === 'artifacts' && !this.isChangingContent && !this.lifecycle.willShutdown) {
+						const destination = !movedArtifact && entry.sessionActivityContext ? this.chatEntryCommand : 'sessions.show.artifacts';
+						void this.commands.executeCommand(destination, movedArtifact ? pointerNavigation : undefined);
 					}
 				}
 				const restore = this.conversationSidebarFiles.get(input)?.restoreFocus;
 				this.conversationSidebarFiles.delete(input);
-				if (this.isActiveEntryToolGroup(event.groupId)) {
+				const conversationTool = this.isActiveEntryToolGroup(event.groupId);
+				if (conversationTool) {
 					if (editor.isGroupVisible(event.groupId) && !editor.groups.find(group => group.id === event.groupId)?.inputs.length) {
 						editor.setGroupVisible(event.groupId, false);
 					}
 					if (restore && !this.getConversationGroup('files')?.inputs.length) {
 						this.layout.setPartAvailable('sessions', true);
-					}
-					if (!this.hasConversationEditors) {
-						this.layout.setPartAvailable('sessions', true);
-						this.layout.hidePart('editor');
-						if (!this.isChangingContent) this.layout.focus();
 					}
 					if (restore && isActive && event.event.reason === 'close') {
 						const entry = this.activeEntry.get();
@@ -514,6 +512,15 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 						queueMicrotask(() => {
 							if (!this.isDisposed && this.activeEntry.get() === entry && !this.customViews.activeCustomView.get()) restore();
 						});
+					}
+				}
+				if (!this.workingSets.isRestoringEditors && (conversationTool || (this.isDocumentContent && !this.isChangingContent))) {
+					const groups = editorParts.documentGroups;
+					const closed = groups.find(group => group.id === event.groupId);
+					if (closed && !groups.some(group => group.inputs.length && editor.isGroupVisible(group.id))) {
+						const { activeElement, body } = closed.domNode.ownerDocument;
+						this.layout.hidePart('editor');
+						if (!this.isChangingContent && isActive && event.event.reason === 'close' && activeElement === body) this.layout.focus();
 					}
 				}
 			}
@@ -802,7 +809,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					documents: documents ? editorParts.hasDocumentEditors : this.hasConversationEditors,
 				};
 				const detailsContainerId = !documents && state.details ? entry.detailsContainerId : undefined;
-				const showSidePane = keepingSidebarFile || (state.documents && !(chatConversation && leavingSidebarFile));
+				// A previously expanded empty pane must not reopen after the last artifact closes.
+				const closedLastArtifact = previousEntry?.editorTool === 'artifacts' && !editorParts.artifactsGroup.inputs.length;
+				const collapsePane = chatConversation && (leavingSidebarFile || (closedLastArtifact && !this.hasConversationEditors));
+				const showSidePane = keepingSidebarFile || (state.documents && !collapsePane);
 				this.layout.updateParts(() => {
 					editorParts.setDocumentGroupsVisible(documents || chatConversation);
 					this.editor.setGroupVisible(this.pageGroupId, productEditor && targetGroup === this.pageGroupId);

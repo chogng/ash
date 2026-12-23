@@ -1,3 +1,5 @@
+import { registerUntitledArtifact, resolveUntitledArtifact } from '../../common/untitledArtifact.js';
+import { removeArtifactSessionBindings, saveArtifactSessionBinding } from '../../common/artifactSessionBinding.js';
 import '../../contrib/projects/browser/projects.contribution.js';
 import { TestSessionsList } from './testSessionsList.js';
 import type { IProjectsViewService } from '../../contrib/projects/browser/projectsViewService.js';
@@ -659,6 +661,51 @@ test('Needs Attention reuses title bar alerts in the sessions tree below navigat
 	await attentionAction().run();
 	assert.equal(attention(), undefined);
 	assert.equal(new SessionsListModelService(storage).showAttentionGroup, false);
+});
+
+test('Chat sidebar groups artifacts by type and restores the icon after status changes', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using domLifetime = toDisposable(() => dom.window.close());
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'chat-icons', flushInterval: 0 });
+	const owner = { sessionId: 'chat', threadId: 'root' };
+	const row: SessionsCatalogRow = {
+		id: 'chat', sessionId: owner.sessionId, rootThreadId: owner.threadId, sidebarIcon: Lxicon.chatSession,
+		title: 'Sales', selected: false, setIcon() { }, organization: () => undefined, getActions: () => [], open() { },
+	};
+	const catalog = (entry: SessionsCatalogRow): SessionsCatalogSnapshot => ({
+		sections: [{ key: 'recent', rows: [entry], projects: [] }],
+		loading: false,
+	});
+	const snapshot = observableValue('artifactIcons', catalog(row));
+	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: URI.file('/first.csv') });
+	const management = { pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
+	const view = { onDidChange: Event.None } as unknown as ISessionsService;
+	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
+	using list = new TestSessionsList(dom.window.document.body, 'Sessions', {
+		catalog: { snapshot, loadMore() { } },
+		accessibility: chatCatalogAccessibility,
+	}, management, view, github, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
+		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
+	const icon = () => list.domNode.querySelector('.ash-session-status-icon-layer [data-ash-icon-id]')?.getAttribute('data-ash-icon-id');
+	assert.equal(icon(), Lxicon.sheet.id);
+	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: URI.file('/second.csv') });
+	assert.equal(icon(), Lxicon.sheet.id);
+	const doc = URI.file('/report.docx');
+	await saveArtifactSessionBinding(storage, { ...owner, kind: 'docs', resource: doc });
+	assert.equal(icon(), Lxicon.artifacts.id);
+	assert.match(list.domNode.querySelector('.ash-session-leading-icon button')!.getAttribute('aria-label')!, /Sheets × 2 · Docs × 1/);
+	snapshot.set(catalog({ ...row, status: { kind: 'static', label: 'Question', icon: Lxicon.question } }), undefined);
+	removeArtifactSessionBindings(storage, owner.sessionId, new Set([doc.toString()]));
+	assert.equal(icon(), Lxicon.question.id);
+	snapshot.set(catalog(row), undefined);
+	assert.equal(icon(), Lxicon.sheet.id);
+	removeArtifactSessionBindings(storage, owner.sessionId);
+	assert.equal(icon(), Lxicon.chatSession.id);
+	registerUntitledArtifact(storage, doc, () => true);
+	await saveArtifactSessionBinding(storage, { ...owner, kind: 'docs', resource: doc });
+	assert.equal(icon(), Lxicon.docs.id);
+	resolveUntitledArtifact(storage, doc, false);
+	assert.equal(icon(), Lxicon.chatSession.id);
 });
 
 test('Chat sidebar reuses the session preview and updates it when the catalog changes', () => {

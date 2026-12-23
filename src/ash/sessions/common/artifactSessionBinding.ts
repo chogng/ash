@@ -1,3 +1,4 @@
+import { Emitter } from '../../base/common/event.js';
 import { isUntitledArtifact, onDidResolveUntitledArtifact, rememberArtifact, selectedArtifact } from './untitledArtifact.js';
 import { extUri } from '../../base/common/resources.js';
 import { URI } from '../../base/common/uri.js';
@@ -24,6 +25,9 @@ export function isDocumentToolList(value: unknown): value is string[] {
 		&& new Set(value).size === value.length;
 }
 
+// Draft-only changes do not produce a workspace storage event.
+const draftBindingsChanged = new Emitter<{ storage: IStorageService; key: string; }>();
+export const onDidChangeDraftArtifactBindings = draftBindingsChanged.event;
 const temporary = new WeakMap<IStorageService, Map<string, ArtifactSessionBinding[]>>();
 
 onDidResolveUntitledArtifact(({ storage, resource, saved }) => {
@@ -117,6 +121,7 @@ export async function saveArtifactSessionBinding(storage: IStorageService, bindi
 }
 
 function storeBindings(storage: IStorageService, key: string, bindings: readonly ArtifactSessionBinding[]): void {
+	const previous = temporary.get(storage)?.get(key);
 	const pending = bindings.filter(item => isUntitledArtifact(storage, item.resource));
 	if (pending.length) {
 		let entries = temporary.get(storage);
@@ -124,10 +129,11 @@ function storeBindings(storage: IStorageService, key: string, bindings: readonly
 		entries.set(key, pending);
 	} else temporary.get(storage)?.delete(key);
 	const saved = bindings.filter(item => !pending.includes(item));
-	if (!saved.length) return storage.remove(key, StorageScope.WORKSPACE);
-	storage.store(key, JSON.stringify(saved.map(item => ({
+	if (!saved.length) storage.remove(key, StorageScope.WORKSPACE);
+	else storage.store(key, JSON.stringify(saved.map(item => ({
 		...item, resource: item.resource.toString(),
 	}))), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	if (previous || pending.length) draftBindingsChanged.fire({ storage, key });
 }
 
 // A rename must not select a different tab or change the original creation identity.

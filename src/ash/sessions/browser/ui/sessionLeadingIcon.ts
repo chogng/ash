@@ -23,6 +23,7 @@ export class SessionLeadingIcon extends Disposable {
 	private readonly bar = this._register(new MutableDisposable<ActionBar>());
 	private button: HTMLButtonElement | undefined;
 	private title: string;
+	private restingDescription?: string;
 	private navigation: { readonly label: string; readonly run?: () => void; } | undefined;
 
 	constructor(document: Document, title: string, private readonly onPick: ((icon: Icon | undefined) => void) | undefined,
@@ -50,7 +51,7 @@ export class SessionLeadingIcon extends Disposable {
 			return;
 		}
 		const label = this.navigation?.label ?? localize('sessionRow.changeIcon', 'Change icon for {0}', this.title);
-		this.action.tooltip = label;
+		this.action.tooltip = this.restingDescription && !this.navigation ? `${this.restingDescription}\n${label}` : label;
 		if (!this.button) {
 			const graphic = this.graphic;
 			const bar = this.bar.value = new ActionBar(this.element, {
@@ -67,7 +68,7 @@ export class SessionLeadingIcon extends Disposable {
 			this.button = bar.domNode.querySelector('button')!;
 		}
 		this.bar.value?.setAriaLabel(label);
-		this.button.setAttribute('aria-label', label);
+		this.button.setAttribute('aria-label', this.action.tooltip);
 		if (this.navigation) this.button.removeAttribute('aria-haspopup');
 		else this.button.setAttribute('aria-haspopup', 'dialog');
 		this.button.setAttribute('aria-disabled', String(!!this.navigation && !this.navigation.run));
@@ -85,7 +86,12 @@ export class SessionLeadingIcon extends Disposable {
 		this.updateButton();
 	}
 
-	setRestingIcon(icon: Icon | undefined): void { this.statusIcon.setRestingIcon(icon); }
+	setRestingIcon(icon: Icon | undefined, description?: string): void {
+		this.statusIcon.setRestingIcon(icon);
+		if (this.restingDescription === description) return;
+		this.restingDescription = description;
+		this.updateButton();
+	}
 
 	setStatus(status: ISessionStatusIcon | undefined): void { this.statusIcon.setStatus(status); }
 

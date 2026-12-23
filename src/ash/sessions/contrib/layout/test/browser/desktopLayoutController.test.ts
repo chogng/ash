@@ -541,7 +541,6 @@ class TestEditors extends Disposable {
 		this.current = value;
 	}
 	public activateDocumentGroup(): void { }
-	public onDidCloseLastDocumentEditor() { return Disposable.None; }
 	public saveWorkingSet(id: string): EditorWorkingSet {
 		return this.current === 'empty' ? workingSet(id) : { ...this.current, id };
 	}

@@ -1,3 +1,5 @@
+import { artifactBindingKey, artifactSessionBindingKeyPrefix, getThreadArtifactBindings, onDidChangeDraftArtifactBindings } from '../../../../common/artifactSessionBinding.js';
+import { getArtifactIcon, getArtifactTitle } from '../../../artifact/browser/artifactKindPresentation.js';
 import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext, ChatNavigationSelectedContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
@@ -370,7 +372,16 @@ export class SessionsList extends DomWidget {
 			if (this.shouldMigrateCodeFolderProjects() && !this.projectsFailed) void this.loadProjects();
 			else this.render();
 		}));
+		const refreshArtifactIcon = (key: string) => {
+			for (const [, item] of this.items) {
+				item.refreshArtifactIcon(storage, key);
+			}
+		};
+		if (mode === 'chat') this._register(onDidChangeDraftArtifactBindings(event => {
+			if (event.storage === storage) refreshArtifactIcon(event.key);
+		}));
 		this._register(storage.onDidChangeValue(event => {
+			if (mode === 'chat' && event.scope === StorageScope.WORKSPACE && event.key.startsWith(artifactSessionBindingKeyPrefix)) refreshArtifactIcon(event.key);
 			if (event.scope === StorageScope.PROFILE && event.key.startsWith(`sessions.list.${mode}.collapsed.`)) this.render();
 		}));
 		this._register(listModel.onDidChange(() => {
@@ -1699,7 +1710,7 @@ export class SessionsList extends DomWidget {
 			if (projectId) element.dataset.parentProjectId = projectId;
 			else delete element.dataset.parentProjectId;
 			const item = element.dataset.item && this.items.get(element.dataset.item);
-			if (item) item.leadingIcon?.setRestingIcon(item.customIcon ?? (projectId ? undefined : item.defaultIcon));
+			if (item) item.updateRestingIcon(this.mode === 'chat' ? this.storage : undefined, !!projectId);
 			const groupDropTarget = parent?.dataset.groupDropTarget;
 			if (key === undefined) {
 				if (groupDropTarget) element.dataset.groupDropTarget = groupDropTarget;
@@ -1753,6 +1764,7 @@ class SessionListItem extends AbstractDisposable {
 	readonly domNode: HTMLElement;
 	target: { readonly sessionId: string; readonly threadId: string; } | undefined;
 	selectionThreadId: string | undefined;
+	private artifactKey: string | undefined;
 	customIcon: Icon | undefined;
 	defaultIcon: Icon | undefined;
 	readonly button: HTMLButtonElement;
@@ -1891,6 +1903,34 @@ class SessionListItem extends AbstractDisposable {
 		for (const button of this.domNode.querySelectorAll('button')) {
 			if (button !== this.button && button.disabled !== disableActions) button.disabled = disableActions;
 		}
+	}
+
+	refreshArtifactIcon(storage: IStorageService, key: string): void {
+		if (this.artifactKey !== key) return;
+		this.artifactKey = undefined;
+		this.updateRestingIcon(storage, false);
+	}
+
+	updateRestingIcon(chatStorage: IStorageService | undefined, inProject: boolean): void {
+		if (!this.leadingIcon) return;
+		const sessionId = this.catalogRow?.sessionId ?? this.target?.sessionId;
+		const threadId = this.catalogRow?.rootThreadId ?? this.target?.threadId;
+		if (chatStorage && !inProject && !this.customIcon && sessionId && threadId) {
+			const key = artifactBindingKey(sessionId, threadId);
+			if (this.artifactKey === key) return;
+			this.artifactKey = key;
+			const bindings = getThreadArtifactBindings(chatStorage, sessionId, threadId);
+			if (bindings.length) {
+				const counts = new Map<typeof bindings[number]['kind'], number>();
+				for (const { kind } of bindings) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+				const description = [...counts].map(([kind, count]) => `${getArtifactTitle(kind)} × ${count}`).join(' · ');
+				this.leadingIcon.setRestingIcon(counts.size === 1 ? getArtifactIcon(bindings[0].kind) : Lxicon.artifacts, description);
+				return;
+			}
+		} else {
+			this.artifactKey = undefined;
+		}
+		this.leadingIcon.setRestingIcon(this.customIcon ?? (inProject ? undefined : this.defaultIcon));
 	}
 
 	updateCatalogRow(entry: SessionsCatalogRow, selected: boolean, open: () => void, openForkSource: (() => void) | undefined,

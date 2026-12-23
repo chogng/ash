@@ -417,6 +417,35 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(selected, undefined);
 	});
 
+	for (const mode of ['chat', 'code'] as const) {
+		test(mode + ' closes the editor only after its last tab and keeps it closed across mode switches', async () => {
+			using fixture = new EntryFixture();
+			const chat = { ...chatEntry, chatSource: ASH_CHAT_SOURCE };
+			const entry = mode === 'chat' ? chat : documentEntry;
+			await fixture.service.openEntry(entry);
+			const first = { resource: URI.file('/first.txt') };
+			const second = { resource: URI.file('/second.txt') };
+			for (const input of [first, second]) {
+				if (mode === 'chat') await fixture.service.openConversationBrowser(target => fixture.openEditor(input, target));
+				else await fixture.openEditor(input, { groupId: fixture.activeGroupId });
+			}
+			await fixture.service.runOperation(async () => { });
+			assert.equal(fixture.visible.get('editor'), true);
+			await fixture.service.setConversationVisible(false);
+			await fixture.closeRetainedEditor(second);
+			assert.equal(fixture.visible.get('editor'), true);
+			assert.equal(fixture.visible.get('sessions'), false);
+			await fixture.closeRetainedEditor(first);
+			assert.equal(fixture.visible.get('editor'), false);
+			assert.equal(fixture.visible.get('sessions'), true);
+			assert.equal(fixture.focused, 'conversation');
+			assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), mode);
+			await fixture.service.openEntry(mode === 'chat' ? documentEntry : chat);
+			await fixture.service.openEntry(entry);
+			assert.equal(fixture.visible.get('editor'), false);
+		});
+	}
+
 	test('closing the last Chat browser tab preserves the open project PDF', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat' });
@@ -555,6 +584,42 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.contextKeys.getValue(activityContext), true);
 		assert.equal(fixture.contextKeys.getValue('sessions.activity.ashChatSelected'), false);
 		assert.equal(fixture.contextKeys.getValue('sessions.activity.chatNavigationSelected'), false);
+	});
+
+	test('closing the last bound artifact returns to its conversation while an unavailable binding returns home', async () => {
+		for (const { bound, emptyPane } of [{ bound: true, emptyPane: false }, { bound: true, emptyPane: true }, { bound: false, emptyPane: false }]) {
+			using fixture = new EntryFixture();
+			const chat = { ...chatEntry, chatSource: ASH_CHAT_SOURCE };
+			const destinations: string[] = [];
+			using workspace = CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, () => {
+				destinations.push('chat');
+				return fixture.service.openEntry(chat);
+			});
+			using home = CommandsRegistry.register('sessions.show.artifacts', () => { destinations.push('home'); });
+			await fixture.service.openEntry(chat);
+			if (emptyPane) {
+				await fixture.commands.executeCommand(TOGGLE_SIDE_PANEL_COMMAND_ID);
+				assert.equal(fixture.visible.get('editor'), true);
+			}
+			const sheet: IAgentWindowEntry = {
+				...chat, id: 'sheet', content: 'editor', editorTool: 'artifacts', sessionsVisibility: 'visible',
+				prepareSession: async () => bound ? chat.activityContext : false,
+			};
+			const first = { resource: URI.file('/first.xlsx') };
+			const second = { resource: URI.file('/second.xlsx') };
+			await fixture.service.openEntry({ ...sheet, editorInput: first });
+			await fixture.service.openEntry({ ...sheet, editorInput: second });
+			await fixture.closeRetainedEditor(second);
+			assert.deepEqual(destinations, []);
+			await fixture.closeRetainedEditor(first);
+			await fixture.service.runOperation(async () => { });
+			assert.deepEqual(destinations, [bound ? 'chat' : 'home']);
+			if (bound) {
+				assert.equal(fixture.visible.get('editor'), false);
+				assert.equal(fixture.visible.get('sessions'), true);
+				assert.equal(fixture.focused, 'conversation');
+			}
+		}
 	});
 
 	test('switching tabs while a Docs conversation loads follows the last selected resource', async () => {
@@ -1338,14 +1403,22 @@ class EntryFixture extends Disposable {
 		if (savedVisibility) { this.storage.store('sessions.layout.entryVisibility', JSON.stringify(savedVisibility), StorageScope.PROFILE, StorageTarget.MACHINE); }
 		const fixture = this;
 		const documentGroup = {
-			id: 'documents', inputs: this.documentInputs,
+			id: 'documents', inputs: this.documentInputs, domNode: this.container,
 			closeEditor: async (input: IResourceEditorInput) => {
 				this.documentInputs.splice(this.documentInputs.indexOf(input), 1);
 				return true;
 			},
 		};
 		const pageGroup = { id: 'pages', inputs: this.pageInputs, setTitleVisible: (visible: boolean) => { this.pageTitleVisible = visible; } };
-		const artifactsGroup = { ...pageGroup, id: 'artifacts', inputs: [] as IResourceEditorInput[] };
+		const artifactsGroup = {
+			...pageGroup, id: 'artifacts', inputs: [] as IResourceEditorInput[],
+			async closeEditor(input: IResourceEditorInput) {
+				const index = this.inputs.indexOf(input);
+				if (index < 0) return false;
+				this.inputs.splice(index, 1);
+				return true;
+			},
+		};
 		const groups = [documentGroup, pageGroup, artifactsGroup];
 		let activeGroup: typeof groups[number] = documentGroup;
 		const activeInputs = new Map<string, IResourceEditorInput>();
@@ -1399,7 +1472,6 @@ class EntryFixture extends Disposable {
 				}
 			},
 			get hasDocumentEditors() { return documentGroup.inputs.length > 0; },
-			onDidCloseLastDocumentEditor: () => Disposable.None,
 			setDocumentGroupsVisible: (visible: boolean) => { if (!visible) fixture.groupVisibility.set(documentGroup.id, false); },
 			activateDocumentGroup: () => { if (activeGroup.id === pageGroup.id) activeGroup = documentGroup; },
 			showDocumentEditors: () => {
@@ -1512,6 +1584,7 @@ class EntryFixture extends Disposable {
 				this.partVisibilityChanged.fire({ partId: id, visible: true });
 			},
 			hidePart: (id: string) => {
+				if (id === 'editor') this.visible.set('sessions', true);
 				this.visible.set(id, false);
 				this.partChanges.push('hide:' + id);
 				this.partVisibilityChanged.fire({ partId: id, visible: false });

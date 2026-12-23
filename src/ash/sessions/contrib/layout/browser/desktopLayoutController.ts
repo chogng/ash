@@ -15,10 +15,6 @@ export class DesktopLayoutController extends BaseLayoutController {
 				this.layout.hidePart('editor');
 			}
 		}));
-		this._register(this.editor.onDidCloseLastDocumentEditor(canUpdateVisibility, restoreFocus => {
-			this.layout.hidePart('editor');
-			if (restoreFocus) this.layout.focus();
-		}));
 	}
 
 	protected override async applyEditorVisibility(host: ISessionEditorWorkingSetHost, signal: AbortSignal, visibility: { readonly editor: boolean; readonly auxiliarybar: boolean; } | undefined): Promise<void> {
