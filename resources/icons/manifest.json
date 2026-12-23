@@ -2276,6 +2276,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "memory",
+      "files": {
+        "20": "20/memory.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "merge-cells",
       "files": {
         "20": "20/merge-cells.svg"

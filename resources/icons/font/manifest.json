@@ -485,7 +485,8 @@
     "insert-column-right": "E1E7",
     "insert-row-above": "E1E8",
     "insert-row-below": "E1E9",
-    "cut": "E1EA"
+    "cut": "E1EA",
+    "memory": "E1EB"
   },
   "sources": {
     "16": {
@@ -912,6 +913,7 @@
       "map": "084238fdb40fd2a7683a59a597cb75e3a66de79c6548f916dcab657d490b1189",
       "markdown": "004cd0a7b24cf8c58117d1bf25981c9c2de26cc7fc6d40e4a07cd8cfbcd3fe3a",
       "maximize": "62f60b16575206e3e14840bc40575cd1f9946b0c8f4f74933065f05cb62e4f60",
+      "memory": "53b7d4af23017e343b34f992759bdce6438696336af8cdee1112cd0c45235305",
       "menu-submenu": "781b0556f59fc6c56d549c17fd3361546d7ac82fbc76e05afcfabc0ea317fdbf",
       "menu": "c5c19c0e7ee9f0bbceda29504e1cbc19ef03d83c9e0334e71c6b620bac3586ee",
       "merge-cells": "dbf81ca9163297a52c71a148e9bfbe88215939b9875b26b1e25f0d36b84d44a2",

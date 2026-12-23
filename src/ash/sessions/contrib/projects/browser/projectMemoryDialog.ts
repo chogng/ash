@@ -82,7 +82,7 @@ export class ProjectMemoryDialog extends Disposable {
 		form.append(pickerRow, this.status, this.fields, this.validation, this.feedback, this.savedVersions, retryRow);
 		const statusText = h(document, 'span', { attributes: { role: 'status' } });
 		const memoryStatus = h(document, 'div', { className: 'ash-project-memory-status', properties: { hidden: true } });
-		appendIcon(Lxicon.brain, memoryStatus);
+		appendIcon(Lxicon.memory, memoryStatus);
 		memoryStatus.append(statusText);
 		this.dialog = this._register(createProjectFormDialog(owner, localize('projects.projectMemories', 'Project memory'), form, {
 			extraClasses: ['ash-project-memory-dialog'],

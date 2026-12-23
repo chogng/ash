@@ -72,7 +72,7 @@ export class ChatProjectDialog {
 			...defaultButtonStyles,
 			presentation: 'secondary',
 			label: localize('projects.projectMemories', 'Project memory'),
-			icon: Lxicon.brain,
+			icon: Lxicon.memory,
 			onClick: async () => {
 				if (child.value) return;
 				const target = project.localProject ? { localProjectId: project.localProject.id } : { editMemory: project.memory?.editMemory };
@@ -108,7 +108,7 @@ export class ChatProjectDialog {
 			presentation: 'secondary',
 			label: openSettings,
 			title: openSettings,
-			icon: Lxicon.brain,
+			icon: Lxicon.memory,
 			size: 'small',
 			onClick: () => {
 				void this.commands.executeCommand(OPEN_MEMORIES_COMMAND_ID)
