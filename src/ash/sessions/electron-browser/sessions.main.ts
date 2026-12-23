@@ -186,8 +186,8 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 		logger = sessions.add(profileServices.createInstance(NativeLogService, 'agents'));
 		serviceCollection.set(ILoggerService, logger);
 		const desktopStorage = mainProcessService.getChannel(desktopStorageChannelName);
-		const allocate = (id: string) => desktopStorage.call<DesktopSessionFolder>('ensureSessionFolder', id);
-		let ensureSessionFolder = async (id: string) => (await allocate(id)).path;
+		const allocate = (id: string, title?: string) => desktopStorage.call<DesktopSessionFolder>('ensureSessionFolder', { id, title: title?.slice(0, 512) });
+		let ensureSessionFolder = async (id: string, title?: string) => (await allocate(id, title)).path;
 		api = await createElectronRendererApi([(client, _appServer, localClient) => { documentClient = client; localBrowserClient = localClient; return {}; }, (_client, _appServer, localClient) => {
 			const localTrust = createAppServerWorkspaceTrustApi(localClient);
 			ensureSessionFolder = createSessionFolderAllocator(allocate, localTrust, listener => localClient.onStateChange(listener));

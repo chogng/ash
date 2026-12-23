@@ -162,9 +162,10 @@ test('Chat retains its draft and attachments when visiting Code and reopening', 
 	await expect(page.locator('.ash-sessions-native-chat-input .ash-chat-code-reference')).toHaveText('brief.txt');
 });
 
-test('Chat stops a reply in its managed directory and continues without a workspace change', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
+test('Chat stops a reply and continues in Code without changing directories or creating a project', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
 	if (!('windows' in application)) throw new Error('Expected Electron');
 	const { promise: firstReply, resolve: release } = Promise.withResolvers<void>();
+	await application.evaluate(({ app }, directory) => app.setPath('documents', directory), testWorkspace.directory);
 	const requests: string[] = [];
 	await using catalog = createAshModelServer(requests, '', undefined, firstReply);
 	await configureAshModel(catalog, application, workbench, testWorkspace.directory);
@@ -179,7 +180,7 @@ test('Chat stops a reply in its managed directory and continues without a worksp
 			await editor.waitForTypeInEditor(text);
 			await editor.input.press('Enter');
 		};
-		await send('Wait for the first reply');
+		await send('创建示例 CSV 文件');
 		await expect.poll(() => requests.length).toBe(1);
 		const chat = widget.locator('.ash-chat');
 		const stop = chat.locator('[data-action-id="ash.chat.input.interrupt"] button');
@@ -191,6 +192,8 @@ test('Chat stops a reply in its managed directory and continues without a worksp
 		const { session } = await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId });
 		expect(session?.executionTarget?.type).toBe('local');
 		expect(snapshot.directory?.type).toBe('local');
+		expect(session?.executionTarget?.root).toMatch(/[\\/]Ash[\\/]\d{4}-\d{2}-\d{2}[\\/]创建示例-csv-文件$/u);
+		await expect(chat.locator('.ash-session-workspace-status')).toBeHidden();
 		expect(snapshot.directory).not.toEqual(session?.executionTarget);
 		expect(snapshot.thread.turns[0]?.directory).toEqual(snapshot.directory);
 		const changes = chat.locator('.ash-chat-activity').filter({ hasText: 'Workspace' });
@@ -204,6 +207,19 @@ test('Chat stops a reply in its managed directory and continues without a worksp
 		await expect(chat).toContainText('Answer from Ash');
 		await expect.poll(async () => (await read()).thread.turns.map(turn => turn.status)).toEqual(['interrupted', 'completed']);
 		await expect(changes).toHaveCount(0);
+		const row = page.locator('.ash-chat-navigation-list:visible [data-parent-section="recent"] .ash-chat-navigation-item:visible').first();
+		await row.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Continue in Code', exact: true }).click();
+		const code = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
+		await expect(code).toHaveAttribute('data-thread-id', threadId);
+		await expect(code).toContainText('Answer from Ash');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await expect(chat).toHaveAttribute('data-thread-id', threadId);
+		await expect(chat.locator('.ash-session-workspace-status')).toBeHidden();
+		expect((await read()).directory).toEqual(snapshot.directory);
+		expect((await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId })).session?.executionTarget).toEqual(session?.executionTarget);
+		const { projects } = await client.request(APP_SERVER_METHODS['project/list'], {});
+		expect(projects.some(project => project.sessionIds?.includes(sessionId))).toBe(false);
 	} finally {
 		release();
 		await close();

@@ -22,18 +22,20 @@ Desktop aggregates installed chat sessions and read-only imports through the
 shared chat list contract. Native Chat and Code share the Sessions management
 service for App Server catalog reads, drafts, and Session creation. The Sessions
 view service restores the compact Chat slot independently of the Code grid.
-Both use the shared Chat model to bind Threads and submit turns. Native Chat
-lists local Sessions whose `kind` is `chat`. Sessions without a recorded kind
-remain accessible through Code.
+The two modes share local Sessions, project membership, and the Chat model
+that binds Threads and submits turns. A Session's access policy is independent
+of the window mode.
 
 A saved local root conversation can bind or clear its execution directory while
 idle. The directory command preserves its Session and Thread identities and
-history, and uses the existing directory admission and grant checks. Clearing
-retires the directory runtime and sends subsequent turns to the profile host.
-The backend continues to own execution policy and approval defaults.
-An active native Chat Thread with a bound workspace can also be opened in Code.
+history, and uses the existing directory admission and grant checks.
+Desktop restores the Session's private directory when the user clears a folder.
+Sessions management keeps app-allocated directories and their managed
+checkouts separate from user workspaces. These directories do not establish
+project membership. The backend continues to own execution policy and approval defaults.
+An active native Chat Thread can also be opened in Code without selecting a workspace.
 Code uses the original Session and Thread, including their history and execution
-policy. Opening the Thread does not change its kind or its default Chat link destination.
+policy. Opening the Thread keeps its default Chat link destination.
 
 Bots and Code Chat resolve role identities from the target provider’s Agent Role catalog.
 Contacts opens a role in the Code conversation area. The first send creates a

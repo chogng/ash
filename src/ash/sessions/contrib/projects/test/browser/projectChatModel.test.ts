@@ -150,6 +150,7 @@ class ProjectChatFixture extends Disposable {
 		this.services.registerInstance(IContextKeyService, this._register(new ContextKeyService()));
 		const workspaceStorage = new Map<string, string>();
 		this.services.registerInstance(IStorageService, {
+			onDidChangeValue: Event.None,
 			get: (key: string) => workspaceStorage.get(key),
 			store: (key: string, value: string | undefined) => {
 				if (value === undefined) workspaceStorage.delete(key);

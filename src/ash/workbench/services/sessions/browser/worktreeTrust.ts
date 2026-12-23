@@ -16,13 +16,13 @@ interface SessionFolderPermissions {
 
 /** Serialize allocations because grants share the local profile's configuration revision. */
 export function createSessionFolderAllocator(
-	allocate: (id: string) => Promise<DesktopSessionFolder>,
+	allocate: (id: string, title?: string) => Promise<DesktopSessionFolder>,
 	trust: SessionFolderTrust,
 	onConnectionState: OnConnectionState,
-): (id: string) => Promise<string> {
+): (id: string, title?: string) => Promise<string> {
 	const queue = new TaskQueue();
-	return id => queue.schedule(async () => {
-		const { path, created } = await allocate(id);
+	return (id, title) => queue.schedule(async () => {
+		const { path, created } = await allocate(id, title);
 		if (created) {
 			// Never upgrade an existing restriction. The provider checks trust again before use.
 			await authorizeSessionFolders(

@@ -2,43 +2,45 @@ import './media/chatInputCard.css';
 import { h } from '../../../../base/browser/dom.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { basename } from '../../../../base/common/resources.js';
-import { URI } from '../../../../base/common/uri.js';
+import { autorun } from '../../../../base/common/observable.js';
+import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
-import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
-/** Shows the saved conversation's workspace and its effective execution directory on hover. */
+/** A saved Chat shows its project membership independently of the execution directory. */
 export class SessionWorkspaceStatus extends Disposable {
 	constructor(
 		footer: HTMLElement,
 		model: IChatWidgetModel,
 		@ISessionsManagementService sessions: ISessionsManagementService,
+		@IProjectsViewService projects: IProjectsViewService,
 	) {
 		super();
-		const directory = h(footer.ownerDocument, 'span', {
+		const status = h(footer.ownerDocument, 'span', {
 			className: 'ash-session-workspace-status',
 			properties: { hidden: true },
 		});
-		footer.prepend(directory);
-		const hover = this._register(getHoverDelegate().setupHover({ target: directory, content: '' }));
-		this._register(toDisposable(() => directory.remove()));
+		footer.prepend(status);
+		const hover = this._register(getHoverDelegate().setupHover({ target: status, content: '' }));
+		this._register(toDisposable(() => status.remove()));
 		const update = () => {
 			const session = model.threadId && sessions.sessions.find(candidate => candidate.sessionId === model.sessionId);
-			const workspace = session ? chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === model.threadId)) : undefined;
-			const root = workspace?.root ?? '';
-			const source = session ? session.workspace : undefined;
-			let label = root;
-			if (workspace?.authorityId === 'local' && source?.authorityId === 'local' && source.root !== root) {
-				// The Session keeps the selected folder while the Thread runs in its managed checkout.
-				label = basename(URI.file(source.root)) || source.root;
+			const label = session && !session.backendSessionId
+				? projects.state.get().projects.find(project => !project.archived && project.sessionIds?.includes(session.sessionId))?.name ?? ''
+				: '';
+			status.hidden = !label;
+			if (status.textContent !== label) {
+				status.textContent = label;
+				hover.update(label);
 			}
-			directory.hidden = !label;
-			if (directory.textContent !== label) directory.textContent = label;
-			hover.update(root);
 		};
 		this._register(model.onDidChange(update));
 		this._register(sessions.onDidChange(update));
-		update();
+		this._register(autorun(reader => {
+			projects.state.read(reader);
+			update();
+		}));
+		const state = projects.state.get();
+		if (!state.hasLoaded && !state.loading) void projects.reload();
 	}
 }

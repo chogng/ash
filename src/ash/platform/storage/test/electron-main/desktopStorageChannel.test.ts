@@ -13,21 +13,26 @@ test('desktop chats get isolated directories and changing the parent leaves exis
 		using channel = new DesktopStorageChannel(directory, '', async () => [], context => context === 'agent', undefined, {
 			root: () => parent, choose: async () => parent = join(directory, 'changed'),
 		});
-		const ensure = (id: string) => channel.call<DesktopSessionFolder>('agent', 'ensureSessionFolder', id);
-		await assert.rejects(channel.call('other', 'ensureSessionFolder', 'chat'), TypeError);
+		const ensure = (id: string, title = '../创建一个 CSV 文件') => channel.call<DesktopSessionFolder>('agent', 'ensureSessionFolder', { id, title });
+		await assert.rejects(channel.call('other', 'ensureSessionFolder', { id: 'chat' }), TypeError);
 		assert.equal(await channel.call('agent', 'chatFolderRoot', undefined), parent);
 		const { path: first, created } = await ensure('../outside');
 		assert.equal(created, true);
-		assert.ok(first.startsWith(join(parent, 'Chat-')));
+		assert.match(first.slice(parent.length), /^[\\/]\d{4}-\d{2}-\d{2}[\\/]创建一个-csv-文件$/u);
 		await writeFile(join(first, 'note'), 'saved');
-		assert.deepEqual(await ensure('../outside'), { path: first, created: false });
+		assert.deepEqual(await ensure('../outside', 'renamed'), { path: first, created: false });
 		const concurrent = await Promise.all([ensure('code'), ensure('code')]);
-		assert.notEqual(concurrent[0].path, first);
+		assert.equal(concurrent[0].path, first + '-2');
+		const collisions = await Promise.all([ensure('first'), ensure('second')]);
+		assert.deepEqual(collisions.map(folder => folder.path).sort(), [first + '-3', first + '-4']);
+		assert.ok(collisions.every(folder => folder.created));
+		assert.ok((await ensure('empty', '../🚀')).path.endsWith('new-chat'));
+		assert.ok((await ensure('device', 'CON')).path.endsWith('new-chat-2'));
 		assert.equal(concurrent[0].path, concurrent[1].path);
 		assert.equal(concurrent.filter(folder => folder.created).length, 1);
 		await channel.call('agent', 'chooseChatFolder', undefined);
 		const changed = await ensure('another');
-		assert.ok(changed.path.startsWith(join(parent, 'Chat-')));
+		assert.ok(changed.path.startsWith(parent));
 		assert.equal(changed.created, true);
 		await rm(changed.path, { recursive: true });
 		await symlink(first, changed.path, 'junction');

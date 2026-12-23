@@ -144,6 +144,7 @@ export interface IChat {
 	/** Per-chat activity from the provider; unknown timestamps stay absent. */
 	readonly updatedAt?: Date;
 	readonly workspace?: ISession['workspace'];
+	readonly privateWorkspace?: ISessionWorkspace;
 	/** Git metadata supplied by the provider for this chat's execution directory. */
 	readonly gitBranch?: ISessionGitBranch;
 	readonly origin: ThreadOrigin;
@@ -164,7 +165,7 @@ export interface ISessionGitBranch {
 
 /** Unhydrated chats inherit the session directory. An explicit null means the chat has no directory. */
 export function chatExecutionWorkspace(session: ISession, chat: IChat | undefined): ISessionWorkspace | null | undefined {
-	return chat?.workspace === undefined ? session.workspace : chat.workspace;
+	return chat?.privateWorkspace ?? (chat?.workspace === undefined ? session.privateWorkspace ?? session.workspace : chat.workspace);
 }
 
 /** Session-wide repository views follow the root Thread's checkout. */
@@ -238,6 +239,8 @@ export interface ISession {
 	readonly model?: ModelRef | null;
 	readonly management?: SessionManagementInfo;
 	readonly workspace?: ISessionWorkspace | null;
+	/** App-allocated execution directory, excluded from the user's workspace and project catalog. */
+	readonly privateWorkspace?: ISessionWorkspace;
 	/** File roots granted to this Session independently of its execution directory. */
 	readonly fileFolders?: readonly ISessionWorkspace[];
 	readonly nextApprovalMode: ApprovalMode;

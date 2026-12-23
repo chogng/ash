@@ -171,13 +171,14 @@ CommandsRegistry.register('agentSession.changeProject', async (accessor, id, fro
 	const current = () => sessions.sessions.find(item => item.sessionId === id && item.status === 'active' && !item.backendSessionId);
 	const session = current();
 	if (!session) return;
-	const services = session.workspace ? workspaceServices(accessor) : undefined;
+	const directory = (item: ISession | undefined) => (item?.privateWorkspace ?? item?.workspace)?.root;
+	const services = directory(session) ? workspaceServices(accessor) : undefined;
 	const destination = to ? await projects.read(to) : undefined;
 	if (destination?.archived || from && !(await projects.read(from)).sessionIds.includes(id)) {
 		throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.project.unavailable' }, 'This project is unavailable. Choose another project.'));
 	}
 	const primary = destination && (destination.primaryFolder ?? projectFolders(destination)[0]);
-	const previous = session.workspace?.root;
+	const previous = directory(session);
 	const root = primary?.fsPath ?? await sessions.getPrivateSessionFolder?.(id);
 	const change = root !== undefined && (!previous || !extUriBiasedIgnorePathCase.isEqual(URI.file(previous), URI.file(root)));
 	if (change) {
@@ -185,14 +186,14 @@ CommandsRegistry.register('agentSession.changeProject', async (accessor, id, fro
 			throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.directory.changeUnavailable' }, 'This session cannot change directories right now.'));
 		}
 		if (services && !await confirmWorkspaceChange(services, session, root)) return;
-		if (!current() || current()?.workspace?.root !== previous) return;
+		if (!current() || directory(current()) !== previous) return;
 		await sessions.changeDirectory(id, root);
 	}
 	try {
 		if (from) await projects.moveSession(id, from, to);
 		else if (destination && !destination.sessionIds.includes(id)) await projects.addSession(destination, id);
 	} catch (error) {
-		if (change && current()?.workspace?.root === root) await sessions.changeDirectory!(id, previous ?? null);
+		if (change && directory(current()) === root) await sessions.changeDirectory!(id, previous ?? null);
 		throw error;
 	}
 });
@@ -242,7 +243,7 @@ function workspaceServices(accessor: ServicesAccessor) {
 }
 
 async function workspaceImpact(session: ISession, { copies, terminals }: ReturnType<typeof workspaceServices>): Promise<string | undefined> {
-	const roots = [session.workspace, ...session.chats.map(chat => chat.workspace)]
+	const roots = [session.privateWorkspace ?? session.workspace, ...session.chats.map(chat => chat.privateWorkspace ?? chat.workspace)]
 		.flatMap(folder => folder ? [sessionWorkspaceUri(folder)] : []);
 	const dirty = copies.dirtyWorkingCopies.some(copy => roots.some(root => extUriBiasedIgnorePathCase.isEqualOrParent(copy.resource, root)));
 	if (dirty) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.unsaved' }, 'The current working directory has unsaved changes.');
@@ -265,7 +266,7 @@ async function confirmWorkspaceChange(services: ReturnType<typeof workspaceServi
 	if (!message) return true;
 	const { confirmed } = await services.dialogs.confirm({
 		message,
-		detail: localize({ bundle: 'ash.sessions', key: 'sessions.directory.artifactsDetail' }, 'Files will stay in {0}. Switching does not save edits or restart previews. Chat history and artifact links will be kept.', session.workspace!.root),
+		detail: localize({ bundle: 'ash.sessions', key: 'sessions.directory.artifactsDetail' }, 'Files will stay in {0}. Switching does not save edits or restart previews. Chat history and artifact links will be kept.', (session.privateWorkspace ?? session.workspace)!.root),
 		primaryButton: path === null ? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Working Directory')
 			: localize({ bundle: 'ash.sessions', key: 'sessions.directory.switch' }, 'Change Working Directory'),
 	});
@@ -276,13 +277,14 @@ async function updateWorkspace(sessions: ISessionsManagementService, services: R
 	const id = session.sessionId;
 	const current = () => {
 		const saved = sessions.sessions.find(candidate => candidate.sessionId === id);
-		return saved && saved.workspace?.root === session.workspace?.root && saved.workspace?.authorityId === session.workspace?.authorityId
+		return saved && saved.privateWorkspace?.root === session.privateWorkspace?.root && saved.workspace?.root === session.workspace?.root && saved.workspace?.authorityId === session.workspace?.authorityId
 			&& sessions.canChangeDirectory?.(id) && (path !== null || sessions.canClearDirectory?.(id)) ? saved : undefined;
 	};
 	const saved = current();
 	if (!saved || !sessions.changeDirectory) return;
-	if (saved.workspace) {
-		if (path !== null && extUriBiasedIgnorePathCase.isEqual(sessionWorkspaceUri(saved.workspace), URI.file(path))) return;
+	const workspace = saved.privateWorkspace ?? saved.workspace;
+	if (workspace) {
+		if (path !== null && extUriBiasedIgnorePathCase.isEqual(sessionWorkspaceUri(workspace), URI.file(path))) return;
 		if (!await confirmWorkspaceChange(services, saved, path) || !current()) return;
 	}
 	try {

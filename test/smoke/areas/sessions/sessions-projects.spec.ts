@@ -211,7 +211,9 @@ test('sidebar project menus share actions and retain appearance across window re
 	}
 });
 
-test('switching modes separates conversations, projects and Activity Bar entries', { tag: ['@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
+test('switching modes preserves local projects and conversations with mode-specific actions', { tag: ['@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	await application.evaluate(({ app }, directory) => app.setPath('documents', directory), testWorkspace.directory);
 	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 	try {
 		const { client } = connection;
@@ -266,7 +268,7 @@ test('switching modes separates conversations, projects and Activity Bar entries
 			await expect(items.last()).toHaveAccessibleName('Delete');
 			await expect(items.last()).toHaveAttribute('aria-keyshortcuts', process.platform === 'darwin' ? 'Backspace' : 'Delete');
 			await expect(page.getByRole('menuitem', { name: pin, exact: true })).toHaveAttribute('aria-keyshortcuts', 'P');
-			for (const name of [pin, 'Rename', 'Add to project', 'Move to group', 'Move to project', 'Remove from project', 'Archive', 'Delete']) {
+			for (const name of [pin, 'Rename', 'Move to group', 'Change project', 'Remove from project', 'Archive', 'Delete']) {
 				await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
 			}
 			await expect(page.getByRole('menuitem', { name: 'Compare Agents…', exact: true })).toHaveCount(mode === 'code' ? 1 : 0);
@@ -285,7 +287,7 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect(listActions).toHaveCSS('opacity', '1');
 		await expect(createProjectAction).toBeVisible();
 		await expect(moreSessionsActions).toBeVisible();
-		const row = chat.getByRole('button', { name: chatSession.title, exact: true });
+		const row = chat.locator('[data-parent-section="recent"]').getByRole('button', { name: chatSession.title, exact: true });
 		const firstProject = chat.getByRole('button', { name: first.name, exact: true });
 		const secondProject = chat.getByRole('button', { name: second.name, exact: true });
 		await expect(firstProject).toBeVisible();
@@ -295,8 +297,8 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect(firstProject).toHaveAttribute('aria-expanded', 'true');
 		const emptyProject = chat.getByText('No chats in this project', { exact: true });
 		await expect(emptyProject).toBeVisible();
-		await expect(chat.getByRole('button', { name: codeWorkspace.name, exact: true })).toHaveCount(0);
-		await expect(chat.getByRole('button', { name: title, exact: true })).toHaveCount(0);
+		await expect(chat.getByRole('button', { name: codeWorkspace.name, exact: true })).toBeVisible();
+		await expect(chat.locator('[data-parent-section="recent"]').getByRole('button', { name: title, exact: true })).toBeVisible();
 		await row.dragTo(firstProject);
 		await expect.poll(() => members(first.projectId)).toEqual([chatSession.sessionId]);
 		await expect(emptyProject).toHaveCount(0);
@@ -319,14 +321,16 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect(projectRow).toBeFocused();
 		await projectRow.press('Shift+F10');
 		await page.keyboard.press('p');
-		await expect(chat.locator('[data-parent-section="pinned"]').getByRole('button', { name: chatSession.title, exact: true })).toBeVisible();
-		await projectRow.press('Shift+F10');
+		const pinned = chat.locator('[data-parent-section="pinned"]').getByRole('button', { name: chatSession.title, exact: true });
+		await expect(pinned).toBeVisible();
+		await expect(projectRow).toBeHidden();
+		await pinned.press('Shift+F10');
 		await expectConversationMenu('chat', 'Unpin');
 		await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
 		await expect(chat.locator('[data-parent-section="pinned"]').getByRole('button', { name: chatSession.title, exact: true })).toHaveCount(0);
 		await projectRow.press('Shift+F10');
-		await page.getByRole('menuitem', { name: 'Move to project', exact: true }).press('ArrowRight');
-		const destinations = page.getByRole('menu', { name: 'Move to project', exact: true });
+		await page.getByRole('menuitem', { name: 'Change project', exact: true }).press('ArrowRight');
+		const destinations = page.getByRole('menu', { name: 'Change project', exact: true });
 		await expect(destinations.getByRole('menuitem', { name: first.name, exact: true })).toHaveCount(0);
 		await destinations.getByRole('menuitem', { name: second.name, exact: true }).click();
 		await expect.poll(() => members(second.projectId)).toEqual([chatSession.sessionId]);
@@ -343,12 +347,12 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		const codeMode = mode.getByRole('button', { name: 'Code', exact: true });
 		await codeMode.click();
 		await expect(chat).toBeHidden();
-		await expect(activity.locator('[data-action-id="sessions.open.projects"]')).toHaveCount(0);
+		await expect(activity.locator('[data-action-id="sessions.open.projects"]')).toBeVisible();
 		await expect(activity.locator('[data-action-id="sessions.open.artifacts"]')).toHaveCount(0);
 		await expect(activity.locator('[data-action-id="sessions.newSession"]')).toBeVisible();
 		const code = page.locator('.ash-sessions-list[data-mode="code"]');
 		const codeProject = code.getByRole('button', { name: codeWorkspace.name, exact: true });
-		const codeRow = code.locator(`[data-row-order-id="${session.sessionId}"]`);
+		const codeRow = code.locator(`[data-item="session:${session.sessionId}"]`);
 		const conversation = codeRow.locator(':scope > button.ash-sessions-list-item');
 		await expect(codeRow).toHaveAttribute('data-parent-project-id', codeWorkspace.projectId);
 		await grouping('Projects', 'Flat List');
@@ -361,8 +365,8 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect(secondProject).toHaveAttribute('aria-expanded', 'false');
 		await codeMode.click();
 		await expect(codeRow).toHaveAttribute('data-parent-project-id', codeWorkspace.projectId);
-		await expect(code.getByRole('button', { name: second.name, exact: true })).toHaveCount(0);
-		await expect(code.getByRole('button', { name: chatSession.title, exact: true })).toHaveCount(0);
+		await expect(code.getByRole('button', { name: second.name, exact: true })).toBeVisible();
+		await expect(code.locator(`[data-parent-section="recent"][data-row-order-id="${chatSession.sessionId}"] > button.ash-sessions-list-item`)).toHaveText(chatSession.title);
 		await expect(conversation).toHaveText(title);
 		await expect(codeProject).toHaveAttribute('aria-expanded', 'true');
 		await codeProject.click();
@@ -400,7 +404,7 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		expect(await members(second.projectId)).toEqual([chatSession.sessionId]);
 		await expect(codeRow).not.toHaveAttribute('data-parent-project-id');
 		await expect(codeRow).toHaveAttribute('data-parent-section', 'recent');
-		const previousRow = code.locator(`[data-row-order-id="${previous.sessionId}"]`);
+		const previousRow = code.locator(`[data-item="session:${previous.sessionId}"]`);
 		await expect(previousRow).toHaveAttribute('data-parent-project-id', /.+/u);
 		await conversation.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
@@ -414,7 +418,7 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		await expect(titleActions).toHaveAccessibleName(`More chat actions (${chatSession.title})`);
 		await titleActions.click();
 		const chatMenu = page.getByRole('menu');
-		await expect(chatMenu.getByRole('menuitem', { name: 'Set Workspace…', exact: true })).toBeVisible();
+		await expect(chatMenu.getByRole('menuitem', { name: 'Change project', exact: true })).toBeVisible();
 		await expect(chatMenu.locator('.ash-menu-action-icon')).toHaveCount(0);
 		await expect(chatMenu.locator('.ash-menu-keybinding')).toHaveText(['P', 'R', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
 		await page.keyboard.press('r');
@@ -449,7 +453,21 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 			receivedImage ||= body.includes('data:image/');
 			const chunk = (delta: object, finish_reason: string | null) =>
 				`data: ${JSON.stringify({ id: 'project-chat', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
-			response.writeHead(200, { 'content-type': 'text/event-stream' }).end(chunk({ content: reply }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
+			const { messages, tools } = JSON.parse(body) as {
+				messages: { role: string; content: unknown; tool_call_id?: string; }[];
+				tools?: { function: { name: string; }; }[];
+			};
+			const create = messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('Write about magnets.'))
+				&& tools?.some(tool => tool.function.name === 'create_artifact')
+				&& !messages.some(message => message.tool_call_id === 'create-magnets');
+			const delta = create ? {
+				tool_calls: [{
+					index: 0, id: 'create-magnets', type: 'function', function: {
+						name: 'create_artifact', arguments: JSON.stringify({ kind: 'docs', title: 'Magnets', content: { type: 'document', text: 'Magnets attract iron.' } }),
+					},
+				}]
+			} : { content: reply };
+			response.writeHead(200, { 'content-type': 'text/event-stream' }).end(chunk(delta, null) + chunk({}, create ? 'tool_calls' : 'stop') + 'data: [DONE]\n\n');
 		});
 	});
 	await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -534,8 +552,10 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 			expect(session?.access).toBe('profile');
 			const folder = session?.executionTarget;
 			if (folder?.type !== 'local') throw new Error('Expected a private local chat folder');
-			expect(dirname(folder.root)).toBe(await realpath(join(testWorkspace.directory, 'Ash')));
-			expect(basename(folder.root)).toMatch(/^Chat-[0-9a-f]{32}$/u);
+			expect(dirname(dirname(folder.root))).toBe(await realpath(join(testWorkspace.directory, 'Ash')));
+			expect(basename(dirname(folder.root))).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+			expect(basename(folder.root)).toBe(prompt.toLowerCase().replaceAll(' ', '-'));
+			await expect(activeChat().locator('.ash-session-workspace-status')).toHaveText(project.name);
 			roots.add(folder.root);
 			await projectsActivity().click();
 			await expandProject();
@@ -646,7 +666,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await expect(activeChat().locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'docs');
 		await expect(activeChat().locator('.ash-chat-input-model-action')).toHaveText(model.model);
 		await sendNewChat(new Editor(activeChat()), 'Write about magnets.');
-		await expect(page.locator('.ash-docs-workspace:visible')).toBeVisible();
+		await expect(page.locator('.ash-docs-workspace:visible .stanza-arkdown-prose')).toHaveText('Magnets attract iron.');
 		await page.screenshot({ path: testInfo.outputPath('new-docs-chat.png') });
 	} finally {
 		try { await connection?.close(); }

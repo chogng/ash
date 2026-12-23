@@ -1,9 +1,9 @@
 import type { Session } from 'electron/main';
-import { createHash } from 'node:crypto';
 import { lstat, mkdir, realpath, statfs } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { CancellationToken, throwIfCancelled } from '../../../base/common/cancellation.js';
 import type { Event } from '../../../base/common/event.js';
+import { LRUCache } from '../../../base/common/map.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import type { IServerChannel } from '../../../base/parts/ipc/common/ipc.js';
 import type { DesktopSessionFolder, DesktopStorageRoots } from '../common/profileStorageService.js';
@@ -11,6 +11,26 @@ import type { DesktopSessionFolder, DesktopStorageRoots } from '../common/profil
 /** Supplies Electron paths, cache cleanup and free disk space. */
 export class DesktopStorageChannel extends Disposable implements IServerChannel {
 	private clearingCache: Promise<void> | undefined;
+
+	// Retries of a draft share one allocation. Saved sessions persist their path in profile storage.
+	private readonly allocations = new LRUCache<string, Promise<string>>(256);
+
+	private async ensureFolder(id: string, root: string, title: string): Promise<DesktopSessionFolder> {
+		const existing = this.allocations.get(id);
+		if (existing) {
+			const path = await existing;
+			if (!(await lstat(path)).isDirectory()) throw new Error('Invalid chat folder');
+			return { path, created: false };
+		}
+		const allocation = createChatFolder(root, title);
+		this.allocations.set(id, allocation);
+		try {
+			return { path: await allocation, created: true };
+		} catch (error) {
+			this.allocations.delete(id);
+			throw error;
+		}
+	}
 
 	constructor(
 		private readonly userDataRoot: string,
@@ -26,23 +46,10 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 			throwIfCancelled(token);
 			if (command === 'chatFolderRoot' && value === undefined) return this.chatFolders.root() as T;
 			if (command === 'chooseChatFolder' && value === undefined) return await this.chatFolders.choose() as T;
-			if (command === 'ensureSessionFolder' && typeof value === 'string' && value.length > 0 && value.length <= 512) {
-				// Draft IDs can come from other hosts. Never interpret them as paths.
-				const name = 'Chat-' + createHash('sha256').update(value).digest('hex').slice(0, 32);
-				const root = this.chatFolders.root();
-				await mkdir(root, { recursive: true });
-				const path = join(root, name);
-				// Only the caller that wins the leaf mkdir can authorize a new folder.
-				let created = false;
-				try {
-					await mkdir(path, { mode: 0o700 });
-					created = true;
-				} catch (error) {
-					if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-				}
-				if (!(await lstat(path)).isDirectory()) throw new Error('Invalid chat folder');
-				const folder: DesktopSessionFolder = { path, created };
-				return folder as T;
+			if (command === 'ensureSessionFolder' && value && typeof value === 'object'
+				&& 'id' in value && typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 512) {
+				const title = 'title' in value && typeof value.title === 'string' ? value.title : '';
+				return await this.ensureFolder(value.id, this.chatFolders.root(), title) as T;
 			}
 		}
 		if (command === 'storageRoots' && value === undefined && this.canAccess(context)) {
@@ -84,4 +91,25 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 
 function isStorageRoot(value: unknown): value is string {
 	return typeof value === 'string' && value.length <= 32_768 && !value.includes('\0') && isAbsolute(value);
+}
+
+async function createChatFolder(root: string, title: string): Promise<string> {
+	const date = new Date();
+	const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(value => String(value).padStart(2, '0')).join('-');
+	const parent = join(root, day);
+	await mkdir(parent, { recursive: true });
+	if (!(await lstat(parent)).isDirectory()) throw new Error('Invalid chat folder');
+	// Keep Unicode letters and numbers, never path syntax or Windows device names.
+	const words = title.slice(0, 512).normalize('NFC').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu);
+	const slug = Array.from(words?.slice(0, 6).join('-') ?? '').slice(0, 48).join('').replace(/-$/, '');
+	const name = !slug || /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/u.test(slug) ? 'new-chat' : slug;
+	for (let index = 1; ; index++) {
+		const path = join(parent, index === 1 ? name : `${name}-${index}`);
+		try {
+			await mkdir(path, { mode: 0o700 });
+			return path;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+		}
+	}
 }

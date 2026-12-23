@@ -368,7 +368,7 @@
     "sessions.storage.cleaning": "正在清理选中的工作树…",
     "sessions.storage.cleanupResult": "选中的 {1} 个工作树中已清理 {0} 个。",
     "sessions.workspace.continueInCode": "在 Code 中继续",
-    "sessions.workspace.chatMenuHelp": "在侧栏聚焦已保存的聊天并按 Shift+F10。选择「添加到项目」，可选择或新建项目。加入项目后使用项目主文件夹，移出后使用独立的聊天文件夹。输入栏会显示当前目录。选择「在 Code 中继续」，可在 Code 中打开此聊天及其历史。",
+    "sessions.workspace.chatMenuHelp": "在侧栏聚焦已保存的聊天并按 Shift+F10。选择「添加到项目」，可选择或新建项目。加入项目后使用项目主文件夹，移出后使用独立的聊天文件夹。在 Chat 中，已加入项目的会话会在输入框下方显示项目名称。选择「在 Code 中继续」，可在 Code 中打开此聊天及其历史。",
     "sessions.workspace.enabled": "工作目录已设置为 {0}。"
   }
 }

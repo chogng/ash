@@ -453,7 +453,14 @@ export class SessionsList extends DomWidget {
 		const contributed = getFlatContextMenuActions(this.menus.getMenuActions(Menus.SessionsViewFilter, undefined, this.menuContext));
 		const selectedGrouping = model.getGrouping(this.mode);
 		const group = (value: SessionGrouping, label: string): IAction =>
-			choice(`sessions.list.groupBy.${value}`, label, selectedGrouping === value, () => model.setGrouping(this.mode, value));
+			choice(`sessions.list.groupBy.${value}`, label, selectedGrouping === value, () => {
+				// Blur before reparenting the toolbar. Focus listeners can synchronously render the list.
+				const focused = this.domNode.ownerDocument.activeElement;
+				if (isHTMLElement(focused) && this.listToolbar.element.contains(focused)) focused.blur();
+				model.setGrouping(this.mode, value);
+				// The fold action may have been added or removed alongside the trigger.
+				this.listToolbar.focus(this.listToolbar.getItemAction(0) === this.filterAction ? 0 : 1);
+			});
 		const groups = [
 			group('projects', localize('projects.title', 'Projects')),
 			group('none', localize('sessions.list.groupFlat', 'Flat List')),
@@ -1068,7 +1075,7 @@ export class SessionsList extends DomWidget {
 
 	private repositoryGroupingContext(session: SessionGroupingContext, catalog: ReadonlyMap<string, ISession>): SessionGroupingContext {
 		const owner = catalog.get(session.sessionId);
-		return owner ? { ...session, workspace: sessionExecutionWorkspace(owner) } : session;
+		return owner && !owner.privateWorkspace ? { ...session, workspace: sessionExecutionWorkspace(owner) } : session;
 	}
 
 	private async loadRepositoryGroups(sessions: readonly SessionGroupingContext[], catalog: ReadonlyMap<string, ISession>): Promise<void> {

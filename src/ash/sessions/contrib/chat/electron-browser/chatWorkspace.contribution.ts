@@ -319,7 +319,7 @@ function registerAshChatAccessibility(): void {
 				return new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type },
 					() => type === AccessibleViewType.Help
 						? localize('sessions.chat.ashAccessibilityHelp', 'Ash Chat has its own chat history and drafts. Use Tab to reach the model picker and Enter to open it. Enter sends a message, Shift+Enter inserts a line break, and Stop interrupts a reply. Open Accessible View to read the transcript. The Chat sidebar opens saved chats. New Chat starts a draft.')
-						+ '\n\n' + localize({ bundle: 'ash.sessions', key: 'sessions.workspace.chatMenuHelp' }, 'Focus a saved chat in the sidebar and press Shift+F10. Choose Add to project to select or create a project. Joining a project uses its primary folder. Removing the chat restores its own folder. The input footer shows the current folder. Choose Continue in Code to open the chat and its history in Code.')
+						+ '\n\n' + localize({ bundle: 'ash.sessions', key: 'sessions.workspace.chatMenuHelp' }, 'Focus a saved chat in the sidebar and press Shift+F10. Choose Add to project to select or create a project. Joining a project uses its primary folder. Removing the chat restores its own folder. In Chat, the project name appears below the input when the conversation belongs to a project. Choose Continue in Code to open the chat and its history in Code.')
 						+ '\n\n' + getChatDraftProjectPickerHelp()
 						+ '\n\n' + getSessionsListNavigationHelp()
 						+ '\n\n' + getSessionsListGroupingHelp()

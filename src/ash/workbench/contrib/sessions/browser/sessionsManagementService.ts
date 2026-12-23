@@ -196,7 +196,15 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 
 	private project(session: ISession, provider: ISessionsProvider): ISession {
-		return projectSession(session, provider.id, provider.label, this.defaultProviderId);
+		const projected = projectSession(session, provider.id, provider.label, this.defaultProviderId);
+		const workspace = projected.workspace;
+		if (provider.id !== LOCAL_AGENT_HOST_PROVIDER_ID || workspace?.authorityId !== 'local' || workspace.runtime
+			|| this.storage?.get(this.sessionFolderKey(projected.sessionId), StorageScope.PROFILE) !== workspace.root) return projected;
+		return {
+			...projected, workspace: null, privateWorkspace: workspace,
+			chats: projected.chats.map(chat => chat.workspace?.authorityId === 'local' && !chat.workspace.runtime
+				? { ...chat, privateWorkspace: chat.workspace, workspace: null } : chat),
+		};
 	}
 
 	async readCatalog(sessionId: SessionId, previous?: ISession): Promise<ISession | undefined> {
@@ -462,7 +470,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 
 	/** Only desktop Agent windows can allocate a local directory outside a project. */
-	ensureSessionFolder?: (id: string) => Promise<string>;
+	ensureSessionFolder?: (id: string, title?: string) => Promise<string>;
 
 	get hasDefaultSessionFolder(): boolean { return !!this.ensureSessionFolder; }
 
@@ -641,7 +649,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
-	async materializeUntitledSession(untitledSessionId: string, signal?: AbortSignal, options?: { readonly deferCatalog: true; }): Promise<IActiveSessionThread> {
+	async materializeUntitledSession(untitledSessionId: string, signal?: AbortSignal, options?: { readonly deferCatalog: true; readonly folderTitle?: string; }): Promise<IActiveSessionThread> {
 		if (this.isDisposed || signal?.aborted) throw canceled();
 		const materialized = this.materializedSessions.get().get(untitledSessionId);
 		if (materialized) {
@@ -718,7 +726,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					additionalFolders, projectFiles, environmentVariables, automaticTitle: session.automaticTitle,
 					catalogOnly: session.mode === 'chat' ? true : undefined,
 					deferCatalog: options?.deferCatalog,
-				}, session.forkSource);
+				}, session.forkSource, options?.folderTitle);
 				if (project && !project.sessionIds.includes(active.session.sessionId)) {
 					if (cancellation.token.isCancellationRequested) throw canceled();
 					// The same draft creation ID recovers this Session if linking needs a retry.
@@ -842,7 +850,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const key = this.sessionFolderKey(sessionId);
 		const saved = this.storage?.get(key, StorageScope.PROFILE);
 		if (saved) return saved;
-		const folder = await this.ensureSessionFolder?.(sessionId);
+		const folder = await this.ensureSessionFolder?.(sessionId, this.byId.get(sessionId)?.title);
 		if (folder) this.storage?.store(key, folder, StorageScope.PROFILE, StorageTarget.MACHINE);
 		return folder;
 	}
@@ -856,7 +864,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			|| session.workspace && (session.workspace.authorityId !== 'local' || session.workspace.runtime) && !provider?.pickDirectory) return false;
 		if (!options?.ignoreActivity && session.chats.some(chat => chat.executionStatus === 'queued' || chat.executionStatus === 'running' || chat.executionStatus === 'waiting'
 			|| chat.management?.status === 'working' || chat.management?.status === 'needsInput')) return false;
-		return !!provider?.changeDirectory && provider.canChangeDirectory?.({ replace: !!session.workspace, multiple: session.chats.length > 1 }) === true;
+		return !!provider?.changeDirectory && provider.canChangeDirectory?.({ replace: !!(session.workspace ?? session.privateWorkspace), multiple: session.chats.length > 1 }) === true;
 	}
 
 	canClearDirectory(sessionId: SessionId): boolean {
@@ -869,7 +877,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.directory.changeUnavailable' }, 'This session cannot change directories right now.'));
 		}
 		const provider = this.owner(sessionId);
-		const expectedRoot = this.byId.get(sessionId)?.workspace?.root;
+		const current = this.byId.get(sessionId);
+		const expectedRoot = (current?.privateWorkspace ?? current?.workspace)?.root;
 		if (root === null && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && this.ensureSessionFolder) {
 			root = await this.getPrivateSessionFolder(sessionId) ?? null;
 			if (root === expectedRoot) return;
@@ -891,12 +900,12 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const provider = this.providers.getProvider(parseSessionIdentity(sessionId, this.defaultProviderId).providerId);
 		if (!provider?.moveChat || !provider.canMoveChat?.()) return [];
 		// A conversation's managed worktree can differ from the Session's execution target.
-		const workspace = source.workspace;
+		const workspace = source.privateWorkspace ?? source.workspace;
 		if (workspace === undefined) return [];
 		return this._sessions.filter(session => session.sessionId !== sessionId && !session.source
 			&& session.status === 'active' && session.providerId === source.providerId
 			&& session.chats.some(chat => chat.threadId === session.sessionId && chat.status === 'active')
-			&& (workspace === null ? session.workspace === null : session.workspace?.root === workspace.root
+			&& (workspace === null ? !session.privateWorkspace && session.workspace === null : session.workspace?.root === workspace.root
 				&& session.workspace.authorityId === workspace.authorityId
 				&& session.workspace.runtime?.providerId === workspace.runtime?.providerId
 				&& session.workspace.runtime?.workspace === workspace.runtime?.workspace));
@@ -1012,7 +1021,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
-	private async createSession(title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent, creationId: string = createUuid(), providerId?: string, options?: ISessionCreateOptions, forkSource?: IUntitledChatSession['forkSource']): Promise<IActiveSessionThread> {
+	private async createSession(title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent, creationId: string = createUuid(), providerId?: string, options?: ISessionCreateOptions, forkSource?: IUntitledChatSession['forkSource'], folderTitle?: string): Promise<IActiveSessionThread> {
 		this.pendingCreations++;
 		this.setState('creating');
 		try {
@@ -1028,13 +1037,13 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					parseSessionIdentity(forkSource.threadId, this.defaultProviderId).backendSessionId, title, creationId);
 			} else {
 				const folder = this.ensureSessionFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && workspace.type === 'current'
-					? await this.ensureSessionFolder(creationId) : undefined;
+					? await this.ensureSessionFolder(creationId, folderTitle || title) : undefined;
 				if (options?.token.isCancellationRequested) throw canceled();
 				created = await provider.create(title, folder ? { type: 'local', root: folder } : workspace, agent, creationId, {
 					token: CancellationToken.None, ...options,
 					access: this.ensureSessionFolder && provider.id === LOCAL_AGENT_HOST_PROVIDER_ID ? 'profile' : 'workspace',
 				});
-				if (folder) this.storage?.store(this.sessionFolderKey(created.session.sessionId), folder, StorageScope.PROFILE, StorageTarget.MACHINE);
+				if (folder) this.storage?.store(this.sessionFolderKey(sessionIdentity(provider.id, created.session.sessionId, this.defaultProviderId)), folder, StorageScope.PROFILE, StorageTarget.MACHINE);
 			}
 			this.assertCurrentProvider(provider);
 			const active = { session: this.project(created.session, provider), threadId: threadIdentity(provider.id, created.threadId, this.defaultProviderId) };
@@ -1410,7 +1419,7 @@ function sameManagement(left: SessionManagementInfo | undefined, right: SessionM
 
 function sameSession(left: ISession | undefined, right: ISession | undefined): boolean {
 	if (!left || !right) return left === right;
-	if (left.title !== right.title || left.status !== right.status || left.agentTree !== right.agentTree || left.chats.length !== right.chats.length) return false;
+	if (left.privateWorkspace?.root !== right.privateWorkspace?.root || left.title !== right.title || left.status !== right.status || left.agentTree !== right.agentTree || left.chats.length !== right.chats.length) return false;
 	if (left.nextApprovalMode !== right.nextApprovalMode || !sameManagement(left.management, right.management) || !sameModel(left.model, right.model) || left.workspace?.authorityId !== right.workspace?.authorityId || left.workspace?.root !== right.workspace?.root) return false;
 	return left.chats.every((chat, index) => {
 		const next = right.chats[index];

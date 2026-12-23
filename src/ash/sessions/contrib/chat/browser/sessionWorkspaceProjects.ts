@@ -19,8 +19,7 @@ export function unassignedCodeFolder(session: ISession, organized: ReadonlySet<s
 	if (session.status !== 'active' || session.backendSessionId
 		|| !session.workspace || organized.has(session.sessionId)) return undefined;
 	const resource = sessionWorkspaceUri(session.workspace);
-	// Automatically allocated folders must stay outside the project catalog.
-	return resource.scheme === 'file' && !resource.authority && !/^Chat-[a-f0-9]{32}$/u.test(basename(resource)) ? resource : undefined;
+	return resource.scheme === 'file' && !resource.authority ? resource : undefined;
 }
 
 export async function projectForFolder(service: IProjectService, projects: readonly Project[], resource: URI, intent: 'open' | 'migration' = 'open'): Promise<Project> {

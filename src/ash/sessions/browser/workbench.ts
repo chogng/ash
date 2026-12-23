@@ -425,7 +425,7 @@ export interface IWorkbenchOptions {
 	readonly createStorageService: (options: BrowserStorageServiceOptions) => Promise<IStorageService & IDisposable>;
 	readonly createLogService: () => LogService;
 	readonly nativeHostApi?: INativeHostApi;
-	readonly ensureSessionFolder?: (id: string) => Promise<string>;
+	readonly ensureSessionFolder?: (id: string, title?: string) => Promise<string>;
 	readonly openArtifactLinkInHost?: (resource: URI) => Promise<boolean>;
 	readonly createAuxiliaryWindowService?: (opener: Window, root: HTMLElement, services: IInstantiationService) => IAuxiliaryWindowService;
 	readonly keyboardLayoutProvider?: IKeyboardLayoutProvider;
@@ -830,7 +830,7 @@ export abstract class Workbench extends Disposable {
 		const files = this._register(services.createInstance(SessionFileService, options.api, () => [
 			...options.workspace().folders.map(folder => ({ uri: folder.uri, target: { type: 'environment' as const, dirId: folder.id } })),
 			...sessions.sessions.filter(session => (session.providerId ?? provider.id) === provider.id)
-				.flatMap(session => [session.workspace, ...session.chats.map(chat => chat.workspace), ...session.fileFolders ?? []]
+				.flatMap(session => [session.privateWorkspace ?? session.workspace, ...session.chats.map(chat => chat.privateWorkspace ?? chat.workspace), ...session.fileFolders ?? []]
 					.flatMap(workspace => workspace ? [{
 						uri: sessionWorkspaceUri(workspace),
 						target: { type: 'session' as const, sessionId: session.backendSessionId ?? session.sessionId, path: workspace.root },

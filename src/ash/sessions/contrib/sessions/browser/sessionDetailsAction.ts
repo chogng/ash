@@ -28,7 +28,7 @@ function formatSessionDetails(catalog: readonly ISession[]): string {
 	for (const session of entries) {
 		const title = session.title.trim().replace(/[\r\n]+/g, ' ') || localize('sessions.list.untitled', 'Untitled Session');
 		lines.push(localize({ bundle: 'ash.sessions', key: 'sessions.details.name' }, 'Session: {0}', title));
-		const workspace = session.workspace;
+		const workspace = session.privateWorkspace ?? session.workspace;
 		if (workspace) {
 			const path = workspace.authorityId === 'local' ? workspace.root : sessionWorkspaceUri(workspace).toString(true);
 			lines.push(localize({ bundle: 'ash.sessions', key: 'sessions.details.directory' }, 'Working directory: {0}', path));

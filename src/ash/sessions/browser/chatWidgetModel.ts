@@ -1086,7 +1086,7 @@ export class ChatWidgetModel extends Disposable {
 			let active: IActiveSessionThread;
 			let thread: Thread | undefined;
 			if (draft) {
-				active = await this.sessionService.materializeUntitledSession(draft.untitledSessionId, operation.signal, { deferCatalog: true });
+				active = await this.sessionService.materializeUntitledSession(draft.untitledSessionId, operation.signal, { deferCatalog: true, folderTitle: text });
 				this.requireCurrentOperation(operation);
 				try {
 					thread = (await this.chatService.readThread(active.session.sessionId, active.threadId, { type: 'latest', turnLimit: 1 })).thread;
@@ -1746,7 +1746,7 @@ export class ChatWidgetModel extends Disposable {
 			if (this.isDisposed || generation !== this.generation) return;
 			const result = { ...await this.bridgeHistoryGap(subscribed, generation), updates: subscribed.updates };
 			if (this.isDisposed || generation !== this.generation) return;
-			const snapshot = this.acceptThreadSnapshot(result, request, active.session.workspace);
+			const snapshot = this.acceptThreadSnapshot(result, request, active.session.privateWorkspace ?? active.session.workspace);
 			const currentThread = this.thread;
 			this.refreshContextUsage.schedule();
 			for (const update of result.updates) {
@@ -2051,7 +2051,7 @@ export class ChatWidgetModel extends Disposable {
 				(request !== this.readRequest && result.thread.sequence <= (this._thread?.sequence ?? 0) && result.transcript.revision <= this.transcriptRevision) ||
 				result.thread.threadId !== this.threadId
 			) return;
-			const snapshot = this.acceptThreadSnapshot(result, request, active.session.workspace, { refresh: true, replaceHistory });
+			const snapshot = this.acceptThreadSnapshot(result, request, active.session.privateWorkspace ?? active.session.workspace, { refresh: true, replaceHistory });
 			if (!snapshot.thread) { if (snapshot.transcript) this._onDidChange.fire(); return; }
 			this.refreshContextUsage.schedule();
 			this._error = undefined;

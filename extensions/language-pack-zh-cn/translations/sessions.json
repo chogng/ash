@@ -1383,7 +1383,7 @@
     "sessions.directory.artifactsDetail": "文件会保留在 {0}。切换不会自动保存更改或重启预览。聊天记录和 Artifact 链接会保留。",
     "sessions.directory.wait": "空闲时可用",
     "sessions.directory.changeUnavailable": "此会话当前无法更改文件夹。",
-    "sessions.directory.setHelp": "打开标题栏的「更多会话操作」，或在侧栏聚焦已保存的会话并按 Shift+F10。选择「添加到项目」，可选择已有项目或新建项目。「更改项目」会切换到新项目主文件夹。「从项目中移除」会恢复独立的聊天文件夹。输入栏会显示当前目录。",
+    "sessions.directory.setHelp": "打开标题栏的「更多会话操作」，或在侧栏聚焦已保存的会话并按 Shift+F10。选择「添加到项目」，可选择已有项目或新建项目。「更改项目」会切换到新项目主文件夹。「从项目中移除」会恢复独立的聊天文件夹。在 Chat 中，已加入项目的会话会在输入框下方显示项目名称。",
     "sessions.project.search": "搜索项目",
     "sessions.project.none": "无项目",
     "sessions.project.choose": "选择项目",

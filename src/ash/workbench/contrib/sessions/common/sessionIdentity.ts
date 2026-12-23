@@ -24,6 +24,17 @@ export function projectSession(session: ISession, providerId: string, providerLa
 }
 
 export function backendSession(session: ISession, defaultProviderId: string): ISession {
+	if (session.privateWorkspace) {
+		const { privateWorkspace, ...record } = session;
+		session = {
+			...record, workspace: privateWorkspace,
+			chats: record.chats.map(chat => {
+				if (!chat.privateWorkspace) return chat;
+				const { privateWorkspace, ...thread } = chat;
+				return { ...thread, workspace: privateWorkspace };
+			}),
+		};
+	}
 	return session.backendSessionId === undefined ? session : { ...session, ...mapSessionThreads(session, value => parseSessionIdentity(value, defaultProviderId).backendSessionId), sessionId: session.backendSessionId };
 }
 

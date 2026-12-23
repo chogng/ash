@@ -30,7 +30,7 @@ import { createDisconnectedRendererApi } from '../../../../../workbench/browser/
 import { isUntitledSession } from '../../browser/sessionGridState.js';
 import { TestSessionsManagementService as SessionsManagementService } from './testSessionsManagementService.js';
 import { AppServerSessionsProvider } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.js';
-import type { IUntitledChatSession, ModelRef } from '../../../../../workbench/services/sessions/common/session.js';
+import { chatExecutionWorkspace, type IUntitledChatSession, type ModelRef } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { IDevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
 import { DevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
@@ -84,11 +84,17 @@ for (const kind of ['chat', 'code'] as const) {
 		services.registerInstance(IWorkingCopyService, { dirtyWorkingCopies: [] } as unknown as IWorkingCopyService);
 		services.registerInstance(IDialogService, { confirm: assert.fail } as unknown as IDialogService);
 		const move = (from: string | undefined, to: string | undefined) => services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeProject')!, 'root', from, to) as Promise<void>;
-		management.ensureSessionFolder = async id => '/original/' + id;
+		management.ensureSessionFolder = async (id, title) => {
+			assert.equal(title, 'Test');
+			return '/original/' + id;
+		};
 		const draft = management.createUntitledSession('Test', { type: 'current' }, undefined, true, undefined, { mode: kind });
 		const created = await management.ensureActiveThread();
 		const folder = '/original/' + draft.untitledSessionId;
-		assert.equal(created.session.workspace?.root, folder);
+		assert.equal(created.session.workspace, null);
+		assert.equal(created.session.privateWorkspace?.root, folder);
+		assert.equal(chatExecutionWorkspace(created.session, undefined)?.root, folder);
+		assert.equal(chatExecutionWorkspace(created.session, { ...created.session.chats[0]!, workspace: null }), null);
 		management.ensureSessionFolder = async id => '/changed/' + id;
 		const root = () => management.sessions.find(item => item.sessionId === 'root')?.workspace?.root;
 		await move(undefined, 'one');
@@ -100,8 +106,13 @@ for (const kind of ['chat', 'code'] as const) {
 		await move('one', 'two');
 		assert.equal(root(), URI.file('/two').fsPath);
 		await move('two', undefined);
-		assert.equal(root(), folder);
+		assert.equal(root(), undefined);
+		assert.equal(management.sessions.find(item => item.sessionId === 'root')?.privateWorkspace?.root, folder);
 		assert.equal(memberships.size, 0);
+		const chosen = URI.file('/2026-12-23/创建示例-csv-文件').fsPath;
+		await management.changeDirectory('root', chosen);
+		assert.equal(root(), chosen);
+		assert.equal(management.sessions.find(item => item.sessionId === 'root')?.privateWorkspace, undefined);
 	});
 }
 
