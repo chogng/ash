@@ -4640,6 +4640,7 @@ suite('sessions browser component', () => {
 		await expect(details.locator('.ash-sessions-files-view')).toBeHidden();
 		expect(await details.evaluate((node, previous) => node === previous, detailsOwner)).toBe(true);
 		await expect(group.locator('[data-action-id="submenu.SessionsChangesScope"]')).toBeVisible();
+		await expect(group.locator('[data-action-id="ash.sessions.changes.toggleCollapseAll"]')).toHaveCount(0);
 		await expect(titlebar.locator('[data-action-id="submenu.SessionsChangesScope"]')).toHaveCount(0);
 		const runReview = group.getByRole('button', { name: 'Run Code Review', exact: true });
 		await expect(runReview).toBeVisible();
@@ -4688,8 +4689,7 @@ suite('sessions browser component', () => {
 		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
 	});
 
-	test('Changes More Actions exposes file navigation, comparison settings and reload', async function () {
-		const { page } = browserTests;
+	async function openChangesWithFiles(page: Page) {
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto('/sessions.html?multiHost&changesMenu');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -4697,11 +4697,46 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 		await expect(page.locator('.ash-sessions-changes-editor')).toBeVisible();
-		const more = page.locator('.ash-editor-group-header:visible').getByRole('button', { name: 'More Actions', exact: true });
-		await more.click();
-		const menu = page.getByRole('menu');
+		const header = page.locator('.ash-editor-group-header:visible');
 		const comparison = page.locator('.ash-sessions-changes-editor .stanza-multi-diff-editor');
 		await expect(comparison).toBeVisible();
+		const more = header.getByRole('button', { name: 'More Actions', exact: true });
+		const toggleFiles = header.locator('[data-action-id="ash.sessions.changes.toggleCollapseAll"] button');
+		return { header, comparison, more, toggleFiles };
+	}
+
+	test('Changes toolbar follows file folding and keeps keyboard focus on the next action', async () => {
+		const { page } = browserTests;
+		const { comparison, toggleFiles } = await openChangesWithFiles(page);
+		const headers = comparison.locator('.stanza-multi-diff-editor-header-toggle');
+		const collapsed = comparison.locator('.stanza-multi-diff-editor-section.collapsed');
+		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
+		await expect(toggleFiles.locator('.ash-icon-collapse-files')).toHaveCSS('font-size', '20px');
+		const bounds = await toggleFiles.boundingBox();
+		await toggleFiles.press('Enter');
+		await expect(collapsed).toHaveCount(4);
+		await expect(toggleFiles).toBeFocused();
+		await expect(toggleFiles).toHaveAccessibleName('Expand All Files');
+		await expect(toggleFiles.locator('.ash-icon-expand-files')).toHaveCSS('font-size', '20px');
+		expect(await toggleFiles.boundingBox()).toEqual(bounds);
+		await toggleFiles.hover();
+		await expect(page.getByRole('tooltip')).toHaveText('Expand All Files');
+		await headers.first().click();
+		await expect(collapsed).toHaveCount(3);
+		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
+		await toggleFiles.click();
+		await expect(collapsed).toHaveCount(4);
+		await toggleFiles.press('Space');
+		await expect(collapsed).toHaveCount(0);
+		await expect(toggleFiles).toBeFocused();
+		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
+	});
+
+	test('Changes More Actions exposes file navigation, comparison settings and reload', async function () {
+		const { page } = browserTests;
+		const { header, comparison, more, toggleFiles } = await openChangesWithFiles(page);
+		await more.click();
+		const menu = page.getByRole('menu');
 		for (const label of ['Go to File', 'Show File List', 'File List Position', 'Find in Changes', 'Collapse All Files', 'Expand All Files', 'Side by Side', 'Word Wrap', 'Hide Whitespace Changes', 'More Settings', 'Reload']) {
 			await expect(menu.getByText(label, { exact: true })).toBeVisible();
 		}
@@ -4740,6 +4775,18 @@ suite('sessions browser component', () => {
 		await choose('Show File List');
 		const list = page.locator('.ash-sessions-changes-editor .ash-multi-diff-file-list');
 		await expect(list).toBeVisible();
+		const toggleSelector = '[data-action-id="multiDiffEditor.toggleFileList"] button';
+		await expect(page.locator('[data-part="titlebar"]').locator(toggleSelector)).toHaveCount(0);
+		const toggleList = header.locator(toggleSelector);
+		await expect(toggleList).toBeVisible();
+		const listBounds = (await toggleList.boundingBox())!;
+		const filesBounds = (await toggleFiles.boundingBox())!;
+		const moreBounds = (await more.boundingBox())!;
+		const gap = filesBounds.x - listBounds.x - listBounds.width;
+		expect(gap).toBeGreaterThanOrEqual(0);
+		expect(gap).toBeLessThan(16);
+		expect(filesBounds).toEqual({ ...listBounds, x: moreBounds.x - listBounds.width - gap });
+		expect(filesBounds.y + filesBounds.height / 2).toBe(moreBounds.y + moreBounds.height / 2);
 		await expect(list.locator('.ash-tree')).toHaveAttribute('data-file-list-mode', 'tree');
 		for (const category of ['Tests', 'Build', 'Generated']) await expect(list.getByText(category, { exact: true })).toBeAttached();
 		await more.click();
@@ -4749,8 +4796,10 @@ suite('sessions browser component', () => {
 		await choose('Collapse All Files');
 		const first = comparison.locator('.stanza-multi-diff-editor-section').first();
 		await expect(first).toHaveClass(/collapsed/);
+		await expect(toggleFiles).toHaveAccessibleName('Expand All Files');
 		await choose('Expand All Files');
 		await expect(first).not.toHaveClass(/collapsed/);
+		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
 		await choose('Find in Changes');
 		const find = page.getByRole('combobox', { name: 'Find in Changes', exact: true });
 		await find.fill('old value test');

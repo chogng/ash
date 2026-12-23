@@ -174,6 +174,7 @@
     "sessions.github.attachHelp": "聚焦输入框，在命令面板中运行「选择上下文来源」，再选择拉取请求以附加 GitHub 拉取请求。按 Escape 取消并返回原位置。手动附加的拉取请求可通过移除按钮取消关联；移除不会关闭 GitHub 上的拉取请求，分支关联的结果也不会因此消失。",
     "sessions.github.comments": "未解决的审查评论",
     "sessions.changes.goToFile": "转到文件",
+    "sessions.changes.toggleFileList": "切换文件列表",
     "sessions.changes.showFileList": "显示文件列表",
     "sessions.changes.fileListPosition": "文件列表位置",
     "sessions.changes.left": "左侧",

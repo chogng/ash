@@ -301,6 +301,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 
 	public collapseAll(): void { this.comparison?.collapseAll(); }
 	public expandAll(): void { this.comparison?.expandAll(); }
+	public toggleCollapseAll(): void { this.comparison?.toggleCollapseAll(); }
 	public reload(): Promise<void> { return this.refresh(); }
 
 	public async goToFile(): Promise<void> {

@@ -241,7 +241,8 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	contextKeys.setContext('sessions.changes.canPreviewCommit', true);
 	contextKeys.setContext('multiDiffEditorFileListAvailable', true);
 	contextKeys.setContext('multiDiffEditorFileListEnabled', true);
-	assert.equal(headerActions().find(action => action.id === 'multiDiffEditor.toggleFileList')?.checked, true);
+	assert.ok(!headerActions().some(action => action.id === 'multiDiffEditor.toggleFileList'));
+	assert.equal(desktopTitle.getActions().find(([group]) => group === 'navigation')?.[1].find(action => action.id === 'multiDiffEditor.toggleFileList')?.checked, true);
 	assert.ok(!headerActions().some(action => action.id === 'ash.sessions.changes.createPullRequest'));
 	assert.ok(desktopIds().includes('ash.sessions.changes.previewCommit'));
 	using changesScopes = menus.createMenu(Menus.SessionsChangesScope);

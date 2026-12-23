@@ -486,7 +486,9 @@
     "insert-row-above": "E1E8",
     "insert-row-below": "E1E9",
     "cut": "E1EA",
-    "memory": "E1EB"
+    "memory": "E1EB",
+    "collapse-files": "E1EC",
+    "expand-files": "E1ED"
   },
   "sources": {
     "16": {
@@ -780,6 +782,7 @@
       "code": "c88ab27edcc73a3004975a7f3fcf690514c570b88a7487691e6f4472fe1729cc",
       "collab": "bc033e0129bcf56ac4e722146c555723d96da1cba4466af55711cf8ea8409254",
       "collapse-all": "cf5f39bb80cc40c8223e2af88cd20aa25a11b94f1db67afa523fbd8b78cb1b4d",
+      "collapse-files": "8087b623dd49d474763371d6e0a263d4a86df806e5325c2fcba0c1ada84fc47b",
       "color-scale": "d72e2d1249eb12fe0aee24283f9bef007f7ee1ddc6a13fdeab7e4b5bd24c6e50",
       "command": "25931ea00e4041f8f63b8301bce2c60cf7611b5930bd4d4ca9e341d77bd4f14a",
       "comment-discussion": "99b562b5cf96146e81096ae3cad73687e6a4d50c990104470d045edb264edaa4",
@@ -825,6 +828,7 @@
       "error-filled": "4e49ce3d3a1fc485fe2ef7ebfb6c54f2bedb6f59d7ef0070c3327c33ab47a5d7",
       "error-small": "e8eaca8bb06aec56150bf69013c26ad5c2d5ed748462b9d7924bea9a74f9fbea",
       "error": "f4fcff24d4ba94c9d86ad26a533c7423eb9972b4d58b5e61b921cf3b4c756ad0",
+      "expand-files": "343005a21ceba10177818c797cfde8a38c983c169338381a7c52acdd7a268265",
       "export-tray": "54fa8a97d0562437b2470b161a2c60852ab9d445157fc6f55f9be980ff3d9e0e",
       "extensions": "9fc84bd5ca652995f63ec4831025245349931104ffd8a54c593142dd2bc2f5a5",
       "eye-filled": "11fbebfff1c967ddb390c26a0808c0a21a4866f69382d7a55f0cebb41e6f60a3",

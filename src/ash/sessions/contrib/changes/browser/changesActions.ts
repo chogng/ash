@@ -1,5 +1,6 @@
 import { Menus } from '../../../browser/menus.js';
-import { getMultiDiffEditorFileListViewMode, getToggleMultiDiffEditorFileListTitle, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, setMultiDiffEditorFileListViewMode, toggleMultiDiffEditorFileList, TOGGLE_MULTI_DIFF_EDITOR_FILE_LIST_COMMAND_ID } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
+import { MultiDiffEditorAllCollapsed } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.js';
+import { getMultiDiffEditorFileListViewMode, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, setMultiDiffEditorFileListViewMode, toggleMultiDiffEditorFileList, TOGGLE_MULTI_DIFF_EDITOR_FILE_LIST_COMMAND_ID } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
 import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -74,12 +75,14 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 		id: 'ash.sessions.changes.find', title: localize2('sessions.changes.find', 'Find in Changes'),
 		menu: menu('3_search', 1), precondition: hasFiles, keybinding: shortcut('f'),
 	}, inPane(pane => pane.findInChanges()));
+	const collapseAllTitle = localize2('sessions.changes.collapseAllFiles', 'Collapse All Files');
+	const expandAllTitle = localize2('sessions.changes.expandAllFiles', 'Expand All Files');
 	add({
-		id: 'ash.sessions.changes.collapseAll', title: localize2('sessions.changes.collapseAllFiles', 'Collapse All Files'),
+		id: 'ash.sessions.changes.collapseAll', title: collapseAllTitle,
 		menu: menu('3_search', 2), precondition: hasFiles,
 	}, inPane(pane => pane.collapseAll()));
 	add({
-		id: 'ash.sessions.changes.expandAll', title: localize2('sessions.changes.expandAllFiles', 'Expand All Files'),
+		id: 'ash.sessions.changes.expandAll', title: expandAllTitle,
 		menu: menu('3_search', 3), precondition: hasFiles,
 	}, inPane(pane => pane.expandAll()));
 	add({
@@ -154,16 +157,32 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 		}));
 	}
 
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
-		command: {
-			id: TOGGLE_MULTI_DIFF_EDITOR_FILE_LIST_COMMAND_ID,
-			title: getToggleMultiDiffEditorFileListTitle(),
-			icon: Lxicon.listUnordered,
-			toggled: MultiDiffEditorFileListEnabledContext.isEqualTo(true),
-		},
-		when: ContextKeyExpr.and(changesTool, MultiDiffEditorFileListAvailableContext.isEqualTo(true)),
-		group: 'navigation',
-		order: -1,
+	const toggleList = {
+		id: TOGGLE_MULTI_DIFF_EDITOR_FILE_LIST_COMMAND_ID,
+		title: localize2('sessions.changes.toggleFileList', 'Toggle File List'),
+		icon: Lxicon.listUnordered,
+		toggled: MultiDiffEditorFileListEnabledContext.isEqualTo(true),
+	};
+	const listAvailable = ContextKeyExpr.and(changesTool, hasFiles);
+	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderPrimary, {
+		command: toggleList, group: 'navigation', order: -1,
+		when: ContextKeyExpr.and(listAvailable, ChangesFileListPosition.isEqualTo('left')),
 	}));
+	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+		command: toggleList, group: 'navigation', order: 100,
+		when: ContextKeyExpr.and(listAvailable, ContextKeyExpr.notEquals(ChangesFileListPosition.key, 'left')),
+	}));
+	// Keep keyboard focus on one command while its label and icon describe the next action.
+	const toggleCollapseId = 'ash.sessions.changes.toggleCollapseAll';
+	disposables.add(CommandsRegistry.register(toggleCollapseId, inPane(pane => pane.toggleCollapseAll())));
+	for (const [collapsed, title, icon] of [
+		[false, collapseAllTitle, Lxicon.collapseFiles],
+		[true, expandAllTitle, Lxicon.expandFiles],
+	] as const) {
+		disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+			command: { id: toggleCollapseId, title, icon }, group: 'navigation', order: 101,
+			when: ContextKeyExpr.and(listAvailable, MultiDiffEditorAllCollapsed.isEqualTo(collapsed)),
+		}));
+	}
 	return disposables;
 }
