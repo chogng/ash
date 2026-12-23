@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { ProcessRun } from '../processes.ts';
 import { developmentAshPackagePath } from './runtimeStore.ts';
 import { prepareAppServer } from './appServer.ts';
+import { getDevelopmentDataPath } from '../../src/ash/platform/environment/node/userDataPath.ts';
 import { buildAppServerEnvironment, type AppServerHostPlatform } from '../../src/ash/platform/agentHost/common/appServerEnvironment.ts';
 import { decodeWebListenInfo } from '../../.build/protocol/typescript/WebProtocolDecoder.ts';
 import type { WebListenInfo } from '../../.build/protocol/typescript/WebListenInfo.ts';
@@ -46,7 +47,7 @@ export async function startWeb(options: { port: number; assets?: string; origin?
 		default: throw new Error(`Unsupported App Server host platform: ${process.platform}`);
 	}
 	const environment = buildAppServerEnvironment(source, hostPlatform, {
-		ASH_HOME: resolve(source.ASH_WEB_APP_SERVER_PROFILE ?? join(root, '.build/desktop/dev/web-profile')),
+		ASH_HOME: resolve(source.ASH_WEB_APP_SERVER_PROFILE ?? getDevelopmentDataPath('web-profile')),
 		ASH_USE_DEVELOPMENT_SECRETSTORAGE: '1',
 		ASH_WORKSPACE_ROOT: resolve(source.ASH_WORKSPACE_ROOT ?? root),
 		ASH_RG_PATH: resolve(source.ASH_RG_PATH ?? join(packageRoot, 'ash-path', `rg${suffix}`)),

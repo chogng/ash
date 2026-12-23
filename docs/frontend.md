@@ -90,7 +90,7 @@ Workbench 与 Sessions 的 Web、Electron 开发页面通过 `platform/cssDev/no
 
 Electron 的 pnpm 前置钩子并行准备运行包、键盘模块和前端生成资源；启动器随后负责一次后端准备与版本选择，完成后才启动窗口。完整 Web 由启动服务负责后端准备，pnpm 前置钩子只准备前端。输入未变化时复用已有结果。运行期间 Rust 保存只增量编译并发布程序，复用准备好的资源文件，不走完整包验证和发布。Electron 与 Web 后端监听器按 Cargo 的协议生成器依赖图判断变更：普通业务源码保存跳过协议生成，协议及其共享契约源码保存先生成协议再构建后端；Cargo 清单变化时刷新依赖图并生成协议。生成失败会阻止后端构建，下一次保存仍会先重试生成。`ASH_DEV_RUNTIME_ROOT` 由启动器提供，统一定位搜索工具、语言服务、内置 Skills 和辅助程序。Workbench 与 Agents 共用一个重启协调者：先停连接，重启一次后端，再连接仍打开的窗口。新窗口在重启期间等待；关闭窗口会注销监听。Main/Preload 编译或校验失败会保留当前进程，Rust 构建失败不切换运行版本；启动失败会报告错误。监听器忽略 Cargo 输出，避免构建再次触发自己。
 
-开发启动器使用 `.build/desktop/dev/profile` 和 `.build/desktop/dev/user-data`，Workbench 与 Agents 共享开发数据；设置 `ASH_HOME` 可以指定其他开发配置。资源或运行工具锁文件修改后执行 VS Code 任务 `Prepare Ash Backend`，或 `pnpm prepare:backend`，准备完成后已运行的完整开发窗口会切换到新版本。
+Workbench 与 Agents 共享系统应用数据目录下的开发数据，路径见[构建说明](build.md)。`ASH_HOME` 可指定配置目录，`--user-data-dir` 可指定 Electron 用户数据目录。资源或运行工具锁文件修改后执行 VS Code 任务 `Prepare Ash Backend`，或 `pnpm prepare:backend`，准备完成后已运行的完整开发窗口会切换到新版本。
 
 需要单独监听桌面后端时，先执行 `pnpm prepare:backend`，再在仓库根目录执行 `pnpm dev:rust`。仅 UI、`dev:ui:connected`、`dev:web` 和 `dev:web:agents:ui` 不监听后端。后端开发包和下载规则见 [共享包构建](build.md#共享包布局与发布)。
 

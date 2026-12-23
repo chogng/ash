@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { getDevelopmentDataPath } from '../../../src/ash/platform/environment/node/userDataPath.ts';
 import { watchHost } from '../host.ts';
 import { detachedProcess, ProcessRun, registerRunResource } from '../../processes.ts';
 import { prepareAppServer } from '../appServer.ts';
@@ -131,8 +132,8 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 	delete environment.ASH_DEV_PROCESS_SUPERVISED;
 	if (watch) {
 		environment.ASH_DEV_LAUNCHER = '1';
-		environment.ASH_HOME ??= resolve(sourceRoot, '.build/desktop/dev/profile');
-		if (!args.some(argument => argument === '--user-data-dir' || argument.startsWith('--user-data-dir='))) args.push(`--user-data-dir=${resolve(sourceRoot, '.build/desktop/dev/user-data')}`);
+		environment.ASH_HOME ??= getDevelopmentDataPath('profile');
+		if (!args.some(argument => argument === '--user-data-dir' || argument.startsWith('--user-data-dir='))) args.push(`--user-data-dir=${getDevelopmentDataPath('user-data')}`);
 	} else {
 		delete environment.ASH_DEV_LAUNCHER;
 	}

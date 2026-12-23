@@ -12,7 +12,7 @@ import {
 	AshUserDataFolderName,
 } from '../common/application.js';
 import { developmentArtifactsPath } from '../../platform/environment/node/developmentArtifacts.js';
-import { getDefaultUserDataPath } from '../../platform/environment/node/userDataPath.js';
+import { getDefaultUserDataPath, getDevelopmentDataPath } from '../../platform/environment/node/userDataPath.js';
 import { resolveHome } from '../../platform/home/node/home.js';
 import { migrateLegacyLocalProfile } from '../../platform/profile/node/localProfile.js';
 import { existsSync, watch } from 'node:fs';
@@ -66,7 +66,7 @@ export async function startElectronApplication(): Promise<void> {
 			},
 		]);
 		if (!app.isPackaged) {
-			process.env.ASH_HOME ??= developmentArtifactsPath(app.getAppPath(), 'dev', 'profile');
+			process.env.ASH_HOME ??= getDevelopmentDataPath('profile');
 		}
 		const profileRoot = resolveHome();
 		configureApplicationDataPaths();
@@ -283,7 +283,7 @@ function configureApplicationDataPaths(): void {
 		app.setAppUserModelId(AshApplicationId);
 	}
 	if (!hasUserDataDirectoryOverride(process.argv)) {
-		app.setPath('userData', app.isPackaged ? getDefaultUserDataPath(AshUserDataFolderName) : developmentArtifactsPath(app.getAppPath(), 'dev', 'user-data'));
+		app.setPath('userData', app.isPackaged ? getDefaultUserDataPath(AshUserDataFolderName) : getDevelopmentDataPath('user-data'));
 	}
 	const userDataPath = app.getPath('userData');
 	app.setPath('sessionData', join(userDataPath, 'session-data'));

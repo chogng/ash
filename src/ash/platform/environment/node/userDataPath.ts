@@ -14,3 +14,8 @@ export function getDefaultUserDataPath(productName: string): string {
 	}
 	throw new Error('Platform not supported');
 }
+
+/** Persistent development data is shared across source checkouts. */
+export function getDevelopmentDataPath(directory: 'profile' | 'user-data' | 'web-profile'): string {
+	return join(getDefaultUserDataPath('ash-dev'), directory);
+}

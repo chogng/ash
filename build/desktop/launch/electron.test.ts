@@ -177,7 +177,7 @@ test('F5 proceeds when the previous session releases its debug port', { timeout:
 	await failure;
 });
 
-const launchSources = ['build/source-layout.json', 'build/processes.ts', 'build/processGroup.ts', 'build/desktop/launch/electron.ts', 'build/desktop/launch/supervisor.ts', 'build/desktop/electron.ts', 'src/ash/code/common/application.ts', 'build/desktop/host.ts', 'build/desktop/paths.ts', 'build/desktop/runtimeStore.ts', 'build/desktop/appServer.ts', 'build/desktop/liveBuild.ts', 'build/python.ts', 'build/protocol/generate.ts', 'build/lib/incrementalOutput.ts', 'build/lib/watchNativeFile.ts'];
+const launchSources = ['build/source-layout.json', 'build/processes.ts', 'build/processGroup.ts', 'build/desktop/launch/electron.ts', 'build/desktop/launch/supervisor.ts', 'build/desktop/electron.ts', 'src/ash/code/common/application.ts', 'src/ash/platform/environment/node/userDataPath.ts', 'build/desktop/host.ts', 'build/desktop/paths.ts', 'build/desktop/runtimeStore.ts', 'build/desktop/appServer.ts', 'build/desktop/liveBuild.ts', 'build/python.ts', 'build/protocol/generate.ts', 'build/lib/incrementalOutput.ts', 'build/lib/watchNativeFile.ts'];
 
 interface ObservedProcess { readonly pid: number; readonly recordedAt: number; }
 
@@ -284,8 +284,9 @@ for (const profile of ['default', 'custom', 'separated', 'cancelled', 'temporary
 		await setPhase('initial');
 		const custom = profile === 'custom' || profile === 'separated';
 		const temporary = profile === 'temporary' || profile === 'cancelled';
-		const home = join(root, custom ? 'custom-profile' : '.build/desktop/dev/profile');
-		const userData = join(root, custom ? 'custom-user-data' : '.build/desktop/dev/user-data');
+		const appData = process.platform === 'darwin' ? join(root, 'Library', 'Application Support') : join(root, 'app-data');
+		const home = custom ? join(root, 'custom-profile') : join(appData, 'ash-dev', 'profile');
+		const userData = custom ? join(root, 'custom-user-data') : join(appData, 'ash-dev', 'user-data');
 		const userDataArgs = profile === 'separated' ? ['--user-data-dir', userData] : [`--user-data-dir=${userData}`];
 		const child = spawn(process.execPath, [join(root, 'build/desktop/launch/electron.ts'), '--watch', '--fixture', ...(custom ? userDataArgs : [])], {
 			cwd: tmpdir(), windowsHide: true, stdio: 'pipe',
@@ -295,6 +296,9 @@ for (const profile of ['default', 'custom', 'separated', 'cancelled', 'temporary
 				NODE_OPTIONS: '--inspect-publish-uid=http',
 				VSCODE_INSPECTOR_OPTIONS: ':::{}',
 				ASH_DESKTOP_UI_ONLY: '1',
+				HOME: root,
+				APPDATA: appData,
+				XDG_CONFIG_HOME: appData,
 				ASH_HOME: custom ? home : undefined,
 				ASH_DEV_TEMPORARY_PROFILE: temporary ? '1' : undefined,
 				PYTHON: pythonCommand([]).command,
