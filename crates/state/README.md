@@ -3,6 +3,7 @@
 - 产生 Profile 数据库与索引路径；SQLite 打开参数、文件权限和迁移执行器复用 `ash-sqlite`，既有公开导出保持可用。
 - Issue 浏览缓存按 GitHub 主机、仓库、账号与授权隔离。读取授权由 GitHub 领域核对；存储不选择账号、不保存 token，清理仅影响当前授权的仓库页面。
 - 提供本机输入历史的 SQLite 存储，独立迁移、原子追加与裁剪、稳定游标和文字搜索。
+- `SqliteUsageStore` 在同一数据库的 `profile_model_usage` 表中保存主对话与后台调用的用量。迁移从旧索引和后台用量表一次性导入，无需保留会话标识或正文。查询按完成时间和访问范围筛选。
 - 提供 Thread、Git Turn Changes、Project 与 Memory 的 SQLite 存储；各领域使用独立 migration component，Session tree 仍由 Thread 的 `session_id` 聚合。
 - Memories 使用 profile 下的 `memories.sqlite3`，以 v4 为基线，后续迁移按顺序执行并在同一事务中更新版本。原 `state.sqlite3` 中的 Memories 表保留在原处。
 - 会话列表和单会话刷新从每个 Session 一条的记录读取；记录与 Thread 事件同事务更新，旧数据库升级时从 Thread 目录生成。

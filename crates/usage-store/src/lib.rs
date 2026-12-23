@@ -1,0 +1,47 @@
+//! Profile model usage, independent of conversation history and its retention policy.
+
+mod conversation;
+
+use ash_protocol::SessionAccess;
+use std::fmt;
+
+/// One model invocation, including records with missing usage or model identity.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ModelUsageEvent {
+    pub purpose: ash_protocol::ModelUsagePurpose,
+    pub completed_at_ms: u64,
+    pub provider: Option<ash_protocol::ProviderId>,
+    pub model: Option<ash_protocol::ModelId>,
+    pub usage: Option<ash_protocol::ModelUsage>,
+}
+
+/// A failure to persist or read Profile usage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UsageStoreError(pub String);
+
+impl fmt::Display for UsageStoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "model usage storage error: {}", self.0)
+    }
+}
+
+impl std::error::Error for UsageStoreError {}
+
+/// Profile-scoped accounting for completed calls, including those with no token report.
+/// Access is fixed at invocation time so deleting a Session cannot change visibility.
+pub trait UsageStore: Send + Sync {
+    /// Record a standalone response that has no conversation event.
+    fn record_usage(
+        &self,
+        access: SessionAccess,
+        event: ModelUsageEvent,
+    ) -> Result<(), UsageStoreError>;
+
+    /// Visit each call once in the half-open time range without loading conversations.
+    fn visit_model_usage(
+        &self,
+        range: std::ops::Range<u64>,
+        access: Option<SessionAccess>,
+        visit: &mut dyn FnMut(ModelUsageEvent) -> Result<(), UsageStoreError>,
+    ) -> Result<(), UsageStoreError>;
+}

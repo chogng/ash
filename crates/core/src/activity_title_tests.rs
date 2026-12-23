@@ -89,12 +89,18 @@ fn activity_inference_is_tool_free_and_discards_cancelled_replies() {
         ash_protocol::ModelId::new("title").unwrap(),
     );
     let source = ash_async_utils::CancellationSource::new();
+    let threads = crate::ThreadController::with_store(std::sync::Arc::new(
+        crate::InMemoryThreadStore::default(),
+    ));
+    let thread_id = crate::tests::create_thread(&threads, "activity");
     let generate = || {
         PreparedActivityTitle {
+            thread_id: thread_id.clone(),
             conversation_model: model.clone(),
             input: "{}".into(),
         }
         .generate(
+            &threads,
             &LightweightModelService::new(&TitleModel, model.clone(), None),
             &source.token(),
         )

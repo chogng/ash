@@ -1,5 +1,6 @@
 use super::SqliteThreadStore;
 use super::SqliteTurnChangeStore;
+use super::SqliteUsageStore;
 use super::TurnChangeCommandOutcome;
 use crate::event_store_fixture::prepare_legacy_event_store;
 use ash_core::CreateThreadRequest;
@@ -28,6 +29,7 @@ use ash_thread_store::ThreadEventBatch;
 use ash_thread_store::ThreadStore;
 use ash_thread_store::ThreadStoreError;
 use ash_thread_store::session_from_catalog;
+use ash_usage_store::UsageStore;
 use git_turn_changes::ChangeSetId;
 use git_turn_changes::MessageState;
 use git_turn_changes::TerminalTurnState;
@@ -3009,7 +3011,7 @@ fn history_window_cache_encoding_upgrade_preserves_canonical_events() {
 mod voice_history_tests;
 
 #[test]
-fn model_usage_index_backfills_filters_and_follows_session_deletion() {
+fn model_usage_commits_with_history_and_survives_migration_and_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("usage.sqlite");
     let session = SessionId::new("usage").unwrap();
@@ -3047,49 +3049,176 @@ fn model_usage_index_backfills_filters_and_follows_session_deletion() {
             },
         },
     };
-    store
-        .append_batch(&ThreadEventBatch {
-            history_index: None,
-            history_prefixes: Vec::new(),
-            batch_id: "usage".into(),
-            thread_id: thread.clone(),
-            expected_sequence: 1,
-            catalog: catalog(&session, &thread, 2),
-            events: vec![StoredEvent {
-                event_id: EventId("usage-event".into()),
-                sequence: 2,
-                recorded_at: Timestamp(30),
-                event,
-                ..store.load(&thread).unwrap().remove(0)
-            }],
-        })
-        .unwrap();
-    let read = |store: &SqliteThreadStore, range, kind| {
+    let batch = ThreadEventBatch {
+        history_index: None,
+        history_prefixes: Vec::new(),
+        batch_id: "usage".into(),
+        thread_id: thread.clone(),
+        expected_sequence: 1,
+        catalog: catalog(&session, &thread, 2),
+        events: vec![StoredEvent {
+            event_id: EventId("usage-event".into()),
+            sequence: 2,
+            recorded_at: Timestamp(30),
+            event,
+            ..store.load(&thread).unwrap().remove(0)
+        }],
+    };
+    let read = |range, kind| {
         let mut values = Vec::new();
-        store
+        SqliteUsageStore::open(&path)
+            .unwrap()
             .visit_model_usage(range, kind, &mut |event| {
                 assert_eq!(event.provider.unwrap().as_str(), "test");
                 assert_eq!(event.model.unwrap().as_str(), "resolved");
-                values.push((event.completed_at_ms, event.usage));
+                values.push((event.purpose, event.completed_at_ms, event.usage));
                 Ok(())
             })
             .unwrap();
         values
     };
-    let expected = vec![(20, Some(usage))];
-    assert_eq!(
-        read(&store, 20..21, Some(SessionAccess::Workspace)),
-        expected
-    );
-    assert!(read(&store, 0..20, None).is_empty());
-    assert!(read(&store, 0..40, Some(SessionAccess::Profile)).is_empty());
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TRIGGER reject_append BEFORE INSERT ON thread_events
+         BEGIN SELECT RAISE(ABORT, 'rollback'); END;",
+        )
+        .unwrap();
+    assert!(store.append_batch(&batch).is_err());
+    assert!(read(0..40, None).is_empty());
+    connection
+        .execute_batch("DROP TRIGGER reject_append")
+        .unwrap();
+    store.append_batch(&batch).unwrap();
+    assert!(store.append_batch(&batch).is_err());
+    let mut expected = vec![(
+        ash_protocol::ModelUsagePurpose::Conversation,
+        20,
+        Some(usage),
+    )];
+    assert_eq!(read(20..21, Some(SessionAccess::Workspace)), expected);
+    assert!(read(0..20, None).is_empty());
+    assert!(read(0..40, Some(SessionAccess::Profile)).is_empty());
     drop(store);
-    rusqlite::Connection::open(&path).unwrap().execute_batch(
-        "DROP TRIGGER thread_usage_append; DROP VIEW thread_usage_source; DROP TABLE thread_usage_events;
-         DELETE FROM ash_schema_migrations WHERE component = 'thread-usage-index';"
-    ).unwrap();
-    let store = SqliteThreadStore::open(path).unwrap();
-    assert_eq!(read(&store, 0..40, None), expected);
+
+    // Recreate the old tables around the existing journal, including one unreported response.
+    connection
+        .execute_batch(
+            "DROP TABLE profile_model_usage;
+         UPDATE ash_schema_migrations SET version = 3 WHERE component = 'thread-usage-index';",
+        )
+        .unwrap();
+    for sql in [
+        include_str!("../migrations/thread-usage-index/0001_model_usage.sql"),
+        include_str!("../migrations/thread-usage-index/0002_model_identity.sql"),
+        include_str!("../migrations/thread-usage-index/0003_background_usage.sql"),
+    ] {
+        connection.execute_batch(sql).unwrap();
+    }
+    connection
+        .execute(
+            "INSERT INTO thread_background_usage VALUES (?1, 25, ?2, 'test', 'resolved', NULL)",
+            rusqlite::params![
+                thread.as_str(),
+                serde_json::to_string(&ash_protocol::ModelUsagePurpose::ActivityTitle).unwrap()
+            ],
+        )
+        .unwrap();
+    drop(connection);
+    expected.push((ash_protocol::ModelUsagePurpose::ActivityTitle, 25, None));
+    let store = SqliteThreadStore::open(&path).unwrap();
+    assert_eq!(read(0..40, None), expected);
     store.delete_session(&session).unwrap();
-    assert!(read(&store, 0..40, None).is_empty());
+    assert!(store.list_thread_ids().unwrap().is_empty());
+    drop(store);
+    let _reopened = SqliteThreadStore::open(&path).unwrap();
+    assert_eq!(read(0..40, Some(SessionAccess::Workspace)), expected);
+    assert!(read(0..40, Some(SessionAccess::Profile)).is_empty());
+}
+
+#[test]
+fn profile_usage_can_be_written_and_reopened_without_a_thread_store() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state.sqlite3");
+    let event = ash_usage_store::ModelUsageEvent {
+        completed_at_ms: 42,
+        purpose: ash_protocol::ModelUsagePurpose::ActivityTitle,
+        provider: None,
+        model: None,
+        usage: None,
+    };
+    SqliteUsageStore::open(&path)
+        .unwrap()
+        .record_usage(SessionAccess::Profile, event.clone())
+        .unwrap();
+
+    let mut calls = Vec::new();
+    SqliteUsageStore::open(&path)
+        .unwrap()
+        .visit_model_usage(42..43, Some(SessionAccess::Profile), &mut |call| {
+            calls.push(call);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(calls, [event]);
+}
+
+#[test]
+fn background_usage_preserves_scope_after_deletion_and_counts_late_responses() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("background.sqlite");
+    let session = SessionId::new("background").unwrap();
+    let thread = ThreadId::new("background").unwrap();
+    let event = ash_usage_store::ModelUsageEvent {
+        completed_at_ms: 20,
+        purpose: ash_protocol::ModelUsagePurpose::ThreadTitle,
+        provider: Some(ash_protocol::ProviderId::new("test").unwrap()),
+        model: Some(ash_protocol::ModelId::new("small").unwrap()),
+        usage: Some(ash_protocol::ModelUsage {
+            input_tokens: Some(10),
+            output_tokens: Some(2),
+            ..Default::default()
+        }),
+    };
+    let usage = SqliteUsageStore::open(&path).unwrap();
+    let store = SqliteThreadStore::open(&path).unwrap();
+    append_created_thread(&store, &session, &thread, 1);
+    let mut missing = event.clone();
+    missing.purpose = ash_protocol::ModelUsagePurpose::ThreadRecap;
+    missing.usage = None;
+    for response in [&event, &missing] {
+        usage
+            .record_usage(SessionAccess::Workspace, response.clone())
+            .unwrap();
+    }
+    drop(usage);
+    let usage = SqliteUsageStore::open(path).unwrap();
+    let read = |range, access| {
+        let mut rows = Vec::new();
+        usage
+            .visit_model_usage(range, access, &mut |row| {
+                rows.push(row);
+                Ok(())
+            })
+            .unwrap();
+        rows.sort_by_key(|row| row.purpose);
+        rows
+    };
+    assert_eq!(store.load(&thread).unwrap().len(), 1);
+    assert!(read(0..20, None).is_empty());
+    assert!(read(20..21, Some(SessionAccess::Profile)).is_empty());
+    assert_eq!(
+        read(20..21, Some(SessionAccess::Workspace)),
+        [event.clone(), missing.clone()]
+    );
+    store.delete_session(&session).unwrap();
+    usage
+        .record_usage(SessionAccess::Profile, event.clone())
+        .unwrap();
+    assert_eq!(
+        read(0..40, Some(SessionAccess::Workspace)),
+        [event.clone(), missing]
+    );
+    assert_eq!(read(0..40, Some(SessionAccess::Profile)), [event]);
+    assert_eq!(read(0..40, None).len(), 3);
 }

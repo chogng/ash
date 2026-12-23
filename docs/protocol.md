@@ -83,6 +83,7 @@ Session 订阅没有 Session update gap。它返回当前树视图、各 Thread 
 | `ash-history`             | `ThreadEvent` 的持久记录格式                        |
 | `ash-agent-graph-store`   | Agent 身份、Thread 绑定和委托关系读取契约           |
 | `ash-thread-store`        | Thread 流读取、Session 成员查询、原子追加和冲突校验 |
+| `ash-usage-store`         | Profile 模型用量的记录和按时间、访问范围查询        |
 | `ash-core`                | 命令执行、reducer、恢复与运行状态                   |
 | `ash-state`               | SQLite 实现与迁移                                   |
 | `ash-app-server-protocol` | JSON-RPC DTO、方法注册和生成 schema                 |

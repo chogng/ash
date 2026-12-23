@@ -105,3 +105,33 @@ test('Profile groups model usage across days by provider without counting subset
 	assert.equal(data.output.reported, 8);
 	assert.equal(data.models[0].output.complete, true);
 });
+
+test('Profile groups calls by purpose independently of model, without double counting tokens or calls', () => {
+	const days = yearBoundaries(2026);
+	const group = (tokens: number) => usage(1, tokens - 1, 1, true, 'a', 'shared')[0];
+	const data = profileActivity(days, [
+		[group(70), { ...group(5), purpose: 'activityTitle' }, { ...group(10), purpose: 'threadRecap' }],
+		[{ ...group(5), purpose: 'threadTitle' }, { ...group(10), purpose: 'activityTitle' }],
+		[{ ...group(150), purpose: 'activityTitle' }],
+	], days[1]);
+	assert.deepEqual(data.purposes.map(row => [row.purpose, row.invocations, row.tokens.reported, row.share]), [
+		['conversation', 1, 70, 0.7], ['activityTitle', 2, 15, 0.15],
+		['threadTitle', 1, 5, 0.05], ['threadRecap', 1, 10, 0.1],
+	]);
+	assert.equal(data.models.length, 1);
+	assert.equal(data.models[0].invocations, 5);
+	assert.deepEqual(data.models[0].tokens, { reported: 100, complete: true });
+	assert.deepEqual(data.total.tokens, data.models[0].tokens);
+	assert.deepEqual(data.daily.map(day => day.tokens.reported), [85, 15]);
+	assert.equal(data.weekly[0].tokens.reported, 100);
+});
+
+test('Profile shares use only reported tokens and avoid percentages for missing or zero totals', () => {
+	const days = yearBoundaries(2026);
+	const missing = { ...usage(1, 0, 0, false)[0], purpose: 'threadTitle' as const };
+	const data = profileActivity(days, [[missing, ...usage(2, 5, 3), { ...usage(1, 0, 2, false)[0], purpose: 'threadRecap' }]], days[0]);
+	assert.deepEqual(data.total.tokens, { reported: 10, complete: false });
+	assert.deepEqual(data.purposes.map(row => row.share), [0.8, undefined, 0.2]);
+	assert.equal(profileActivity(days, [usage(1, 0, 0)], days[0]).purposes[0].share, undefined);
+	assert.deepEqual(profileActivity(days, [[]], days[0]).purposes, []);
+});

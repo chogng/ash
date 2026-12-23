@@ -1,4 +1,4 @@
-import type { DailyModelUsage, ModelUsageGroup, ModelUsageTotal } from '../../../../platform/agentHost/common/agent.js';
+import type { DailyModelUsage, ModelUsageGroup, ModelUsagePurpose, ModelUsageTotal } from '../../../../platform/agentHost/common/agent.js';
 
 export type ActivityPeriod = 'daily' | 'weekly' | 'cumulative';
 
@@ -45,6 +45,7 @@ export function profileActivity(boundaries: readonly number[], days: readonly Da
 	const grouped = new Map<string, Pick<ModelUsageGroup, 'provider' | 'model'> & {
 		input: ModelUsageTotal; output: ModelUsageTotal; invocations: number;
 	}>();
+	const byPurpose = new Map<ModelUsagePurpose, { tokens: ModelUsageTotal; invocations: number; }>();
 	let input = zero;
 	let output = zero;
 	let cached = zero;
@@ -62,14 +63,19 @@ export function profileActivity(boundaries: readonly number[], days: readonly Da
 		const start = boundaries[index];
 		if (start > now) break;
 		const point = { start, end: start, tokens: zero, invocations: 0 };
-		for (const { provider, model, usage } of groups) {
+		for (const { provider, model, purpose = 'conversation', usage } of groups) {
 			const key = JSON.stringify([provider, model]);
 			const group = grouped.get(key) ?? { provider, model, input: zero, output: zero, invocations: 0 };
 			group.input = add(group.input, usage.inputTokens);
 			group.output = add(group.output, usage.outputTokens);
 			group.invocations += usage.modelInvocations;
 			grouped.set(key, group);
-			point.tokens = add(point.tokens, add(usage.inputTokens, usage.outputTokens));
+			const tokens = add(usage.inputTokens, usage.outputTokens);
+			const task = byPurpose.get(purpose) ?? { tokens: zero, invocations: 0 };
+			task.tokens = add(task.tokens, tokens);
+			task.invocations += usage.modelInvocations;
+			byPurpose.set(purpose, task);
+			point.tokens = add(point.tokens, tokens);
 			point.invocations += usage.modelInvocations;
 			input = add(input, usage.inputTokens);
 			output = add(output, usage.outputTokens);
@@ -90,11 +96,19 @@ export function profileActivity(boundaries: readonly number[], days: readonly Da
 		}
 	}
 	const models = Array.from(grouped.values(), group => ({ ...group, tokens: add(group.input, group.output) }));
+	const total = cumulative[cumulative.length - 1];
+	const purposes = (['conversation', 'activityTitle', 'threadTitle', 'threadRecap'] as const).flatMap(purpose => {
+		const group = byPurpose.get(purpose);
+		if (!group?.invocations) return [];
+		const share = total.tokens.reported && !isUsageUnreported(group.tokens)
+			? group.tokens.reported / total.tokens.reported : undefined;
+		return [{ purpose, ...group, share }];
+	});
 	models.sort((a, b) => b.tokens.reported - a.tokens.reported || b.invocations - a.invocations
 		|| (a.model ?? '').localeCompare(b.model ?? '') || (a.provider ?? '').localeCompare(b.provider ?? ''));
 	return {
-		offset, months, models,
-		daily, weekly, cumulative, active, longest, total: cumulative[cumulative.length - 1],
+		offset, months, models, purposes,
+		daily, weekly, cumulative, active, longest, total,
 		input, output, cached, cacheWrite, reasoning,
 	};
 }

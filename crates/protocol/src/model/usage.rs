@@ -98,10 +98,36 @@ pub struct ModelUsageSummary {
     pub reasoning_tokens: ModelUsageTotal,
 }
 
-/// One day's calls to a provider and effective model. Older entries can lack either identity.
+/// The task that initiated a model call, independent of the model it selected.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Deserialize,
+    Eq,
+    JsonSchema,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    Serialize,
+    TS,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelUsagePurpose {
+    #[default]
+    Conversation,
+    ActivityTitle,
+    ThreadTitle,
+    ThreadRecap,
+}
+
+/// One day's calls grouped by purpose, provider and effective model.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelUsageGroup {
+    #[serde(default)]
+    pub purpose: ModelUsagePurpose,
     pub provider: Option<crate::ProviderId>,
     pub model: Option<crate::ModelId>,
     pub usage: ModelUsageSummary,

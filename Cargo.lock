@@ -1449,6 +1449,7 @@ dependencies = [
  "ash-tool-catalog",
  "ash-tools",
  "ash-turn-milestones",
+ "ash-usage-store",
  "ash-utils-audio",
  "ash-utils-critical-path",
  "ash-utils-image",
@@ -3595,6 +3596,7 @@ dependencies = [
  "ash-sqlite",
  "ash-teams",
  "ash-thread-store",
+ "ash-usage-store",
  "ash-utils-path",
  "fs2",
  "getrandom 0.2.17",
@@ -3981,6 +3983,13 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "zeroize",
+]
+
+[[package]]
+name = "ash-usage-store"
+version = "0.1.0"
+dependencies = [
+ "ash-protocol",
 ]
 
 [[package]]

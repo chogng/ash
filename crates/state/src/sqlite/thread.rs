@@ -13,13 +13,15 @@ use ash_protocol::SessionId;
 use ash_protocol::SessionSource;
 use ash_protocol::ThreadId;
 use ash_thread_store::AppendBatchResult;
-use ash_thread_store::ModelUsageEvent;
 use ash_thread_store::ThreadCatalogRecord;
 use ash_thread_store::ThreadEventBatch;
 use ash_thread_store::ThreadStore;
 use ash_thread_store::ThreadStoreError;
 use ash_thread_store::session_from_catalog;
 use ash_thread_store::validate_append_batch;
+use ash_usage_store::ModelUsageEvent;
+use ash_usage_store::UsageStore;
+use ash_usage_store::UsageStoreError;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::ToSql;
@@ -60,21 +62,7 @@ impl SqliteThreadStore {
         )
         .run(&mut connection)
         .map_err(storage_error)?;
-        ash_sqlite::Migrator::new(
-            "thread-usage-index",
-            &[
-                ash_sqlite::Migration::sql(
-                    1,
-                    include_str!("../../migrations/thread-usage-index/0001_model_usage.sql"),
-                ),
-                ash_sqlite::Migration::sql(
-                    2,
-                    include_str!("../../migrations/thread-usage-index/0002_model_identity.sql"),
-                ),
-            ],
-        )
-        .run(&mut connection)
-        .map_err(storage_error)?;
+        super::usage::migrate(&mut connection).map_err(storage_error)?;
         super::voice_history::migrate(&mut connection)?;
         let catalog_connection = open(&path).map_err(ThreadStoreError::Storage)?;
         Ok(Self {
@@ -139,6 +127,34 @@ impl SqliteThreadStore {
         self.catalog_connection
             .lock()
             .map_err(|_| ThreadStoreError::Storage("Thread catalog SQLite lock poisoned".into()))
+    }
+}
+
+// A caller holding this database handle can also use the independent usage port.
+impl UsageStore for SqliteThreadStore {
+    fn record_usage(
+        &self,
+        access: ash_protocol::SessionAccess,
+        event: ModelUsageEvent,
+    ) -> Result<(), UsageStoreError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|err| UsageStoreError(err.to_string()))?;
+        super::usage::insert(&connection, access, &event)
+    }
+
+    fn visit_model_usage(
+        &self,
+        range: std::ops::Range<u64>,
+        access: Option<ash_protocol::SessionAccess>,
+        visit: &mut dyn FnMut(ModelUsageEvent) -> Result<(), UsageStoreError>,
+    ) -> Result<(), UsageStoreError> {
+        let connection = self
+            .catalog_connection
+            .lock()
+            .map_err(|err| UsageStoreError(err.to_string()))?;
+        super::usage::visit_range(&connection, range, access, visit)
     }
 }
 
@@ -244,63 +260,6 @@ impl ThreadStore for SqliteThreadStore {
         }
         super::thread_history::write(&transaction, index, actual)?;
         transaction.commit().map_err(storage_error)
-    }
-
-    fn visit_model_usage(
-        &self,
-        range: std::ops::Range<u64>,
-        access: Option<ash_protocol::SessionAccess>,
-        visit: &mut dyn FnMut(ModelUsageEvent) -> Result<(), ThreadStoreError>,
-    ) -> Result<(), ThreadStoreError> {
-        let connection = self.catalog_connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT completed_at_ms, usage_json, provider, model FROM thread_usage_events AS usage
-                 WHERE completed_at_ms >= ?1 AND completed_at_ms < ?2
-                 AND (?3 IS NULL OR EXISTS (
-                    SELECT 1 FROM thread_catalog AS catalog WHERE catalog.thread_id = usage.thread_id
-                    AND json_extract(catalog.record_json, '$.access') = ?3
-                 ))",
-            )
-            .map_err(storage_error)?;
-        let access = access.map(|access| match access {
-            ash_protocol::SessionAccess::Profile => "profile",
-            ash_protocol::SessionAccess::Workspace => "workspace",
-        });
-        let mut rows = statement
-            .query(params![
-                to_sql_integer(range.start).map_err(storage_error)?,
-                to_sql_integer(range.end).map_err(storage_error)?,
-                access
-            ])
-            .map_err(storage_error)?;
-        while let Some(row) = rows.next().map_err(storage_error)? {
-            let time =
-                from_sql_integer(row.get(0).map_err(storage_error)?).map_err(storage_error)?;
-            let json: Option<String> = row.get(1).map_err(storage_error)?;
-            let usage = json
-                .as_deref()
-                .map(serde_json::from_str)
-                .transpose()
-                .map_err(storage_error)?;
-            visit(ModelUsageEvent {
-                completed_at_ms: time,
-                provider: row
-                    .get::<_, Option<String>>(2)
-                    .map_err(storage_error)?
-                    .map(ash_protocol::ProviderId::new)
-                    .transpose()
-                    .map_err(storage_error)?,
-                model: row
-                    .get::<_, Option<String>>(3)
-                    .map_err(storage_error)?
-                    .map(ash_protocol::ModelId::new)
-                    .transpose()
-                    .map_err(storage_error)?,
-                usage,
-            })?;
-        }
-        Ok(())
     }
 
     fn recent_tool_calls(
@@ -1228,6 +1187,13 @@ impl SqliteThreadStore {
             )
             .map_err(storage_error)?;
         for event in &batch.events {
+            if let Some(usage) =
+                ModelUsageEvent::from_conversation_event(&event.event, event.recorded_at.0)
+                    .map_err(storage_error)?
+            {
+                super::usage::insert(transaction, batch.catalog.access, &usage)
+                    .map_err(storage_error)?;
+            }
             let record_digest = super::history::write_record(transaction, event)?;
             super::history::bind_prefix(transaction, event)?;
             transaction

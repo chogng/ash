@@ -258,7 +258,8 @@ if (new URL(location.href).searchParams.has('profileUsage')) {
 					if (!missing && !calls) return [];
 					const provider = missing ? null : day % 3 ? 'openai' : 'anthropic';
 					const model = missing ? null : day % 3 ? 'gpt-5.6' : 'claude-sonnet-4-6';
-					return [{ provider, model, usage: {
+					const purpose = (['conversation', 'activityTitle', 'threadTitle', 'threadRecap'] as const)[day % 4];
+					return [{ provider, model, purpose, usage: {
 						modelInvocations: missing ? 2 : calls, inputTokens: tokens(calls * 1000), outputTokens: tokens(calls * 100),
 						cachedInputTokens: tokens(calls * 200), cacheWriteInputTokens: tokens(calls * 50), reasoningTokens: tokens(calls * 10),
 					} }];

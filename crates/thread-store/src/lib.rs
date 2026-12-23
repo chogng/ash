@@ -14,7 +14,6 @@ pub use recent_tool_calls::RecentToolCall;
 pub use recent_tool_calls::RecentToolCalls;
 pub use recent_tool_calls::RecentToolCallsQuery;
 pub use store::AppendBatchResult;
-pub use store::ModelUsageEvent;
 pub use store::SessionCatalogPage;
 pub use store::SessionCatalogQuery;
 pub use store::ThreadAgentTreeFacts;

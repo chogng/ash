@@ -1239,12 +1239,13 @@ test('Session usage requests retain model identity and incomplete reports throug
 		modelInvocations: 1, inputTokens: { reported: 8, complete: true }, outputTokens: { reported: 0, complete: false },
 		cachedInputTokens: zero, cacheWriteInputTokens: zero, reasoningTokens: zero,
 	};
-	const days = [[{ provider: 'a', model: 'm', usage }, { provider: null, model: null, usage }], []];
+	const days = [[{ provider: 'a', model: 'm', purpose: 'activityTitle', usage }, { provider: null, model: null, usage }], []];
 	const connection = {
 		request: async () => decodeAppServerResult('session/usage', { days }),
 	} as unknown as AppServerProtocolClient;
 	assert.deepEqual(await createAppServerAgentSessionService(connection).readDailyUsage([0, 86_400_000, 172_800_000]), days);
 	assert.throws(() => decodeAppServerResult('session/usage', { days: [[{ provider: 'a', model: 1, usage }]] }));
+	assert.throws(() => decodeAppServerResult('session/usage', { days: [[{ provider: 'a', model: 'm', purpose: 'invalid', usage }]] }));
 });
 
 test('Session resource protection preserves confirmed stops and rejects stale or unconfirmed responses', async () => {

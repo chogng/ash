@@ -2859,6 +2859,7 @@ suite('sessions browser component', () => {
 		const settings = page.getByRole('region', { name: '设置', exact: true });
 		await sessionsSettingsNavigation(settings).getByRole('button', { name: '个人资料', exact: true }).click();
 		const chart = settings.getByRole('slider', { name: 'Token 活动' });
+		await expect(settings.locator('.ash-profile-scope')).toHaveText('统计当前服务器的用量，归档或删除会话后仍保留记录。');
 		await expect(settings.getByText('最近 365 天', { exact: true })).toBeVisible();
 		await expect(chart.locator('.ash-profile-cell')).toHaveCount(365);
 		await expect(chart).toHaveAttribute('aria-valuetext', /12月13日/);
@@ -2875,6 +2876,15 @@ suite('sessions browser component', () => {
 		const previousReads = await reads();
 		const calls = settings.locator('.ash-profile-summary dd').nth(1);
 		const previousCalls = Number((await calls.innerText()).replaceAll(',', ''));
+		const purposes = settings.getByRole('table', { name: '按用途统计' });
+		await expect(purposes.getByRole('columnheader')).toHaveText(['用途', '模型调用次数', 'Token 总量', 'Token 占比']);
+		await expect(purposes.getByRole('rowheader')).toHaveText(['主对话', '活动标题', '会话标题', '会话回顾']);
+		await expect(purposes.locator('tbody td:last-child')).toHaveText([/%/, /%/, /%/, /%/]);
+		await expect(settings.getByText('占比仅按已报告的 Token 计算。', { exact: true })).toBeVisible();
+		const purposeCalls = () => purposes.locator('tbody td:first-of-type').evaluateAll(cells =>
+			cells.reduce((sum, cell) => sum + Number(cell.textContent?.replaceAll(',', '')), 0));
+		expect(await purposeCalls()).toBe(previousCalls);
+		await settings.locator('.ash-profile-purposes').screenshot({ path: info.outputPath('sessions-profile-purposes.png'), scale: 'css' });
 		const models = settings.getByRole('table', { name: '按模型统计' });
 		const rows = models.locator('tbody tr');
 		await expect(rows).toHaveCount(3);
@@ -2888,6 +2898,7 @@ suite('sessions browser component', () => {
 		await expect(calls).toHaveText((previousCalls + 1).toLocaleString('zh-CN'));
 		expect(await reads()).toEqual([...previousReads, 2]);
 		expect(await modelCalls()).toBe(previousCalls + 1);
+		expect(await purposeCalls()).toBe(previousCalls + 1);
 		await expect(chart).toBeFocused();
 		await expect(chart).toHaveAttribute('aria-valuenow', '1');
 		await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -2912,7 +2923,13 @@ suite('sessions browser component', () => {
 		await settings.getByRole('button', { name: '上一年', exact: true }).click();
 		await expect(chart).toHaveAttribute('aria-valuemax', /36[56]/);
 		await expect(rows).toHaveCount(2);
+		const totalTokens = Number((await settings.locator('.ash-profile-summary dd').first().innerText()).replaceAll(',', ''));
+		const purposeTokens = await purposes.locator('tbody td:nth-of-type(2)').evaluateAll(cells =>
+			cells.reduce((sum, cell) => sum + Number(cell.textContent?.replaceAll(',', '')), 0));
+		expect(purposeTokens).toBe(totalTokens);
+		await page.setViewportSize({ width: 1280, height: 1440 });
 		await settings.locator('.ash-profile-usage').screenshot({ path: info.outputPath('sessions-profile-usage.png'), scale: 'css' });
+		await page.setViewportSize({ width: 1280, height: 720 });
 		const cells = chart.locator('.ash-profile-cell');
 		const color = (index: number) => cells.nth(index).evaluate(element => getComputedStyle(element).backgroundColor);
 		for (const theme of ['ash-dark', 'ash-high-contrast-dark', 'ash-light']) {
@@ -2946,6 +2963,8 @@ suite('sessions browser component', () => {
 		expect(await visibleMonths()).toBeLessThan(wideCount);
 		await expect(rows).toHaveCount(3);
 		await expect(models.getByRole('columnheader')).toHaveCount(3);
+		expect(await purposes.evaluate(table => table.getBoundingClientRect().width <= table.parentElement!.clientWidth + 1)).toBe(true);
+		await settings.locator('.ash-profile-purposes').screenshot({ path: info.outputPath('sessions-profile-purposes-narrow.png'), scale: 'css' });
 		expect(await models.evaluate(table => table.getBoundingClientRect().width <= table.parentElement!.clientWidth + 1)).toBe(true);
 		await settings.locator('.ash-profile-models').screenshot({ path: info.outputPath('sessions-profile-models-narrow.png'), scale: 'css' });
 		await page.setViewportSize({ width: 1280, height: 720 });
@@ -2956,6 +2975,7 @@ suite('sessions browser component', () => {
 		await previousYear.click();
 		await expect(settings.locator('.ash-profile-models')).toContainText('这段时间没有模型调用记录。');
 		await expect(models).toHaveCount(0);
+		await expect(purposes).toHaveCount(0);
 	});
 
 	test('notification settings expose scheduled task preferences in Chinese', async () => {
@@ -6177,6 +6197,8 @@ suite('sessions browser component', () => {
 		const draft = list.locator('[data-item^="untitled:"]');
 		const saved = list.locator('[data-row-order-id]').filter({ hasText: 'Task from Host A' });
 		await expect(sessionsWindow).toHaveCSS('font-size', '14px');
+		await expect(sessionsWindow).toHaveCSS('--ash-fontSize-body2', '12px');
+		await expect(sessionsWindow).toHaveCSS('--ash-fontSize-label2', '12px');
 		await expect(draft).toHaveCount(0);
 		await input.getByRole('textbox').focus();
 		await page.keyboard.insertText('Typography draft');
@@ -6265,6 +6287,7 @@ suite('sessions browser component', () => {
 		const categoryTitle = settings.getByRole('heading', { name: chinese ? '布局' : 'Layout', exact: true });
 		await expect(categoryTitle).toHaveCSS('font-size', '15px');
 		await expect(categoryTitle).toHaveCSS('font-weight', '600');
+		await expect(categoryTitle).toHaveCSS('--ash-fontSize-body2', '12px');
 		await expect(sessionsSettingsNavigation(settings).locator('[data-settings-category-id="account"]')).toHaveCount(0);
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toHaveCSS('font-size', '14px');
 		await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:sessions.backgroundColor');

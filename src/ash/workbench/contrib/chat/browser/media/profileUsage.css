@@ -224,37 +224,37 @@
 	color: var(--ash-description-foreground);
 }
 
-.ash-profile-models table {
+:is(.ash-profile-models, .ash-profile-purposes) table {
 	width: 100%;
 	margin-top: var(--ash-spacing-size80);
 	border-collapse: collapse;
 }
 
-.ash-profile-models :is(th, td) {
+:is(.ash-profile-models, .ash-profile-purposes) :is(th, td) {
 	padding-block: var(--ash-spacing-size100);
 	font-weight: var(--ash-fontWeight-regular);
 	overflow-wrap: anywhere;
 	text-align: end;
 }
 
-.ash-profile-models th:first-child {
+:is(.ash-profile-models, .ash-profile-purposes) th:first-child {
 	text-align: start;
 }
 
-.ash-profile-models :is(th, td):not(:first-child) {
+:is(.ash-profile-models, .ash-profile-purposes) :is(th, td):not(:first-child) {
 	padding-inline-start: var(--ash-spacing-size120);
 }
 
-.ash-profile-models tbody tr {
+:is(.ash-profile-models, .ash-profile-purposes) tbody tr {
 	border-top: var(--ash-strokeThickness) solid var(--ash-border);
 }
 
-.ash-profile-models th span {
+:is(.ash-profile-models, .ash-profile-purposes) th span {
 	display: block;
 	font-size: var(--ash-fontSize-label1);
 }
 
-.ash-profile-models :is(thead, th span, p) {
+:is(.ash-profile-models, .ash-profile-purposes) :is(thead, th span, p) {
 	color: var(--ash-description-foreground);
 }
 

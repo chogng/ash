@@ -31,6 +31,9 @@ impl<'a> LightweightModelService<'a> {
 
     pub(crate) fn generate(
         &self,
+        usage: &dyn ash_usage_store::UsageStore,
+        access: ash_protocol::SessionAccess,
+        purpose: ash_protocol::ModelUsagePurpose,
         input: String,
         instructions: &str,
         concise_output_limit: u32,
@@ -70,6 +73,14 @@ impl<'a> LightweightModelService<'a> {
                 .as_deref()
                 .unwrap_or(self.service)
                 .invoke(selection, &request, cancellation)?;
+        // A provider may charge for an incomplete or unusable response too.
+        crate::model_usage::record_background_usage(
+            usage,
+            access,
+            purpose,
+            &self.model,
+            &response,
+        )?;
         if response.stop_reason != StopReason::Completed || cancellation.is_cancelled() {
             return Ok(None);
         }

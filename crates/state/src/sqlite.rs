@@ -34,10 +34,13 @@ pub use teams::SqliteTeamStore;
 pub use thread::SqliteThreadStore;
 pub use thread_completions::ThreadCompletion;
 pub use thread_pull_requests::{ArtifactActionRecord, ArtifactActionRequest};
+pub use usage::SqliteUsageStore;
 
 #[cfg(test)]
 #[path = "sqlite/git_turn_commits_tests.rs"]
 mod git_turn_commits_tests;
 
+#[path = "sqlite/usage.rs"]
+mod usage;
 #[path = "sqlite/voice_history.rs"]
 mod voice_history;

@@ -24,6 +24,10 @@ type Activity = ReturnType<typeof profileActivity> & {
 	readonly days: readonly DailyModelUsage[];
 };
 
+function byPurposeTitle(): string {
+	return localize({ bundle: 'ash.settings', key: 'profile.byPurpose' }, 'Usage by purpose');
+}
+
 function byModelTitle(): string {
 	return localize({ bundle: 'ash.settings', key: 'profile.byModel' }, 'Usage by model');
 }
@@ -42,8 +46,8 @@ export const profileUsageSection: SettingsSectionContribution = {
 		getItems: () => [{
 			kind: 'widget', id: 'profile.usage', title: activityTitle(),
 			description: localize({ bundle: 'ash.settings', key: 'categories.profile.description' }, 'Review token usage and activity across chats and sessions.'),
-			keywords: ['profile', 'usage', 'tokens', 'activity', 'cache', 'reasoning', byModelTitle(), localize({ bundle: 'ash.settings', key: 'categories.profile.label' }, 'Profile')],
-			help: localize({ bundle: 'ash.settings', key: 'profile.help' }, 'View daily, weekly, or cumulative token usage for the last 365 days or a previous calendar year. Striped cells indicate unreported token usage. Input includes cache reads and writes. Output includes reasoning tokens. Focus the chart and use the arrow keys to inspect dates. Home and End move to the first and last dates. Refresh reads the latest usage.'),
+			keywords: ['profile', 'usage', 'tokens', 'activity', 'cache', 'reasoning', 'background', byPurposeTitle(), byModelTitle(), localize({ bundle: 'ash.settings', key: 'categories.profile.label' }, 'Profile')],
+			help: localize({ bundle: 'ash.settings', key: 'profile.help' }, 'View daily, weekly, or cumulative token usage for the last 365 days or a previous calendar year. Totals include conversation calls, activity titles, session titles and recaps. Background calls do not count toward the conversation’s context usage. Striped cells indicate unreported token usage. Input includes cache reads and writes. Output includes reasoning tokens. Focus the chart and use the arrow keys to inspect dates. Home and End move to the first and last dates. Refresh reads the latest usage.'),
 			create: (instantiation, element) => instantiation.createInstance(ProfileUsage, element),
 		}],
 	}),
@@ -57,6 +61,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 	private readonly month = new Intl.DateTimeFormat(getNLSLanguage(), { month: 'short' });
 	private period: ActivityPeriod = 'daily';
 	private readonly number = new Intl.NumberFormat(getNLSLanguage());
+	private readonly percent = new Intl.NumberFormat(getNLSLanguage(), { style: 'percent', maximumFractionDigits: 1 });
 	private readonly date = new Intl.DateTimeFormat(getNLSLanguage(), { month: 'short', day: 'numeric' });
 	private readonly yearLabel: HTMLElement;
 	private readonly previous: Button;
@@ -66,6 +71,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 	private readonly content: HTMLElement;
 	private readonly summary: HTMLElement;
 	private readonly breakdown: HTMLElement;
+	private readonly byPurpose: HTMLElement;
 	private readonly byModel: HTMLElement;
 	private readonly modes = new Map<ActivityPeriod, Button>();
 	private readonly chart: HTMLElement;
@@ -95,6 +101,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 		this.status = h(doc, 'div', { className: 'ash-profile-status', attributes: { role: 'status' } });
 		this.summary = h(doc, 'dl', { className: 'ash-profile-summary' });
 		this.breakdown = h(doc, 'dl', { className: 'ash-profile-breakdown' });
+		this.byPurpose = h(doc, 'div', { className: 'ash-profile-purposes' });
 		this.byModel = h(doc, 'div', { className: 'ash-profile-models' });
 		const modes = h(doc, 'div', { className: 'ash-profile-modes', attributes: { role: 'group', 'aria-label': activityTitle() } });
 		const labels: Record<ActivityPeriod, string> = {
@@ -135,9 +142,9 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 				h(doc, 'div', { className: 'ash-profile-row' }, h(doc, 'h4', activityTitle()), modes),
 				this.chart, this.months),
 			h(doc, 'div', h(doc, 'h4', localize({ bundle: 'ash.settings', key: 'profile.breakdown' }, 'Token breakdown')), this.breakdown),
-			this.byModel);
+			this.byPurpose, this.byModel);
 		domNode.append(h(doc, 'div', { className: 'ash-profile-row' },
-			h(doc, 'span', { className: 'ash-profile-scope' }, localize({ bundle: 'ash.settings', key: 'profile.scope' }, 'Includes saved and archived chats and sessions on this server.')), controls),
+			h(doc, 'span', { className: 'ash-profile-scope' }, localize({ bundle: 'ash.settings', key: 'profile.scope' }, 'Usage on this server includes calls from archived and deleted sessions.')), controls),
 			this.status, this.content);
 		this._register(this.onDidChange(() => this.render()));
 		this.render();
@@ -190,13 +197,20 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 			if (this.year === undefined && !refresh.isScheduled()) refresh.schedule();
 		};
 		live.add(addDisposableListener(getWindow(this.domNode), 'focus', invalidate));
-		live.add(this.sessions.onDidDeleteSession(invalidate));
 		// Background sessions can send catalog changes without a subscribed thread.
 		live.add(this.sessions.onDidChangeSession(event => {
 			if (event.agentTreeChanged) usageChanged();
 		}));
 		live.add(this.chat.onDidUpdateThread(({ update }) => {
-			if (update.type === 'committed' && (update.event.type === 'modelUsageRecorded' || update.event.type === 'modelInvocationRecorded')) usageChanged();
+			if (update.type !== 'committed') return;
+			switch (update.event.type) {
+				case 'modelUsageRecorded':
+				case 'modelInvocationRecorded':
+				case 'threadTitleChanged':
+				case 'threadRecapUpdated':
+				case 'turnCompleted':
+					usageChanged();
+			}
 		}));
 
 		const midnight = live.add(new TimeoutTimer());
@@ -262,8 +276,47 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 			metric(localize({ bundle: 'ash.settings', key: 'profile.output' }, 'Output'), this.format(data.output)),
 			metric(localize({ bundle: 'ash.settings', key: 'profile.reasoning' }, 'Reasoning output'), this.format(data.reasoning), true),
 		);
+		this.renderPurposes(data);
 		this.renderModels(data);
 		this.draw(data);
+	}
+
+	private renderPurposes(data: Activity): void {
+		this.byPurpose.hidden = !data.purposes.length;
+		if (this.byPurpose.hidden) {
+			this.byPurpose.replaceChildren();
+			return;
+		}
+		const doc = this.byPurpose.ownerDocument;
+		const title = byPurposeTitle();
+		const names = {
+			conversation: localize({ bundle: 'ash.settings', key: 'profile.conversation' }, 'Conversation'),
+			activityTitle: localize({ bundle: 'ash.settings', key: 'profile.activityTitle' }, 'Activity titles'),
+			threadTitle: localize({ bundle: 'ash.settings', key: 'profile.threadTitle' }, 'Session titles'),
+			threadRecap: localize({ bundle: 'ash.settings', key: 'profile.threadRecap' }, 'Session recaps'),
+		};
+		const columns = [
+			localize({ bundle: 'ash.settings', key: 'profile.purpose' }, 'Purpose'),
+			localize({ bundle: 'ash.settings', key: 'profile.calls' }, 'Model calls'),
+			localize({ bundle: 'ash.settings', key: 'profile.total' }, 'Total tokens'),
+			localize({ bundle: 'ash.settings', key: 'profile.share' }, 'Token share'),
+		];
+		const rows = data.purposes.map(row => h(doc, 'tr',
+			h(doc, 'th', { attributes: { scope: 'row' } }, names[row.purpose]),
+			h(doc, 'td', this.number.format(row.invocations)),
+			h(doc, 'td', this.format(row.tokens)),
+			h(doc, 'td', row.share === undefined ? '—' : this.percent.format(row.share))));
+		this.byPurpose.replaceChildren(h(doc, 'h4', title), this.usageTable(title, columns, rows));
+		if (!data.total.tokens.complete) {
+			this.byPurpose.append(h(doc, 'p', localize({ bundle: 'ash.settings', key: 'profile.reportedShare' }, 'Percentages use only reported tokens.')));
+		}
+	}
+
+	private usageTable(title: string, columns: string[], rows: HTMLTableRowElement[]): HTMLTableElement {
+		const doc = this.domNode.ownerDocument;
+		return h(doc, 'table', { attributes: { 'aria-label': title } },
+			h(doc, 'thead', h(doc, 'tr', columns.map(label => h(doc, 'th', { attributes: { scope: 'col' } }, label)))),
+			h(doc, 'tbody', rows));
 	}
 
 	private renderModels(data: Activity): void {
@@ -289,9 +342,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 			h(doc, 'td', this.format(row.input)),
 			h(doc, 'td', this.format(row.output)),
 			h(doc, 'td', this.format(row.tokens))));
-		this.byModel.replaceChildren(heading, h(doc, 'table', { attributes: { 'aria-label': title } },
-			h(doc, 'thead', h(doc, 'tr', columns.map(label => h(doc, 'th', { attributes: { scope: 'col' } }, label)))),
-			h(doc, 'tbody', rows)));
+		this.byModel.replaceChildren(heading, this.usageTable(title, columns, rows));
 	}
 
 	private renderMonths(data: Activity): void {
@@ -434,8 +485,11 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 	getAccessibleContent(): string {
 		const data = this.snapshot.value;
 		if (!data || this.content.hidden) return this.status.textContent ?? '';
-		return [this.yearLabel.textContent, this.summary.innerText, this.breakdown.innerText, this.byModel.innerText,
-		this.chart.getAttribute('aria-valuetext'),
-		...data[this.period].filter(point => point.invocations).map(point => this.describe(point))].join('\n');
+		return [
+			this.yearLabel.textContent, this.summary.innerText, this.breakdown.innerText,
+			this.byPurpose.innerText, this.byModel.innerText,
+			this.chart.getAttribute('aria-valuetext'),
+			...data[this.period].filter(point => point.invocations).map(point => this.describe(point)),
+		].join('\n');
 	}
 }

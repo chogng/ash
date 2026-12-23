@@ -217,6 +217,7 @@ pub use model::ModelTokenPricing;
 pub use model::ModelToolOutputLimit;
 pub use model::ModelUsage;
 pub use model::ModelUsageGroup;
+pub use model::ModelUsagePurpose;
 pub use model::ModelUsageSummary;
 pub use model::ModelUsageTotal;
 pub use model::ModelVerbosity;

@@ -3,7 +3,9 @@ use crate::lease::LeaseDirectory;
 use ash_attachments::Attachments;
 use ash_core::ThreadController;
 use ash_core::ThreadStore;
-use ash_state::{SqliteThreadStore, StateRuntime};
+use ash_state::SqliteThreadStore;
+use ash_state::SqliteUsageStore;
+use ash_state::StateRuntime;
 use attachment_store::FileAttachmentStore;
 use core_api::WriterLease;
 use std::collections::BTreeSet;
@@ -18,6 +20,7 @@ use std::sync::Arc;
 pub struct LocalStateRepository {
     database_path: PathBuf,
     thread_store: Arc<SqliteThreadStore>,
+    usage_store: Arc<SqliteUsageStore>,
     writer_lease: Arc<LeaseDirectory>,
     attachments: Arc<Attachments>,
 }
@@ -30,6 +33,10 @@ impl LocalStateRepository {
             .map_err(|error| core_api::CoreError::Journal(error.to_string()))?;
         Ok(Self {
             thread_store: Arc::new(SqliteThreadStore::open(&database_path)?),
+            usage_store: Arc::new(
+                SqliteUsageStore::open(&database_path)
+                    .map_err(|error| core_api::CoreError::Journal(error.to_string()))?,
+            ),
             writer_lease: Arc::new(LeaseDirectory::open(state.writer_leases_root())?),
             attachments: Arc::new(Attachments::new(Arc::new(image_store))),
             database_path,
@@ -67,9 +74,10 @@ impl LocalStateRepository {
     ) -> Result<Arc<ThreadController>, LocalStateError> {
         let thread_store: Arc<dyn ThreadStore> = self.thread_store.clone();
         let thread_lease: Arc<dyn WriterLease<ash_protocol::ThreadId>> = self.writer_lease.clone();
-        let mut threads = ThreadController::with_store_lease_and_attachments(
+        let mut threads = ThreadController::with_stores(
             thread_store,
-            thread_lease,
+            self.usage_store.clone(),
+            Some(thread_lease),
             attachments,
         );
         if let Some(diagnostics) = diagnostics {

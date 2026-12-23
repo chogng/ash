@@ -112,7 +112,7 @@ fn automatic_test_activation() -> ash_protocol::FrozenSkillActivation {
     }
 }
 
-fn create_thread(controller: &ThreadController, title: &str) -> ThreadId {
+pub(super) fn create_thread(controller: &ThreadController, title: &str) -> ThreadId {
     let thread_id = ThreadId::new(format!(
         "thread_{}",
         NEXT_THREAD.fetch_add(1, Ordering::Relaxed)
@@ -1001,7 +1001,12 @@ fn failed_writes_do_not_expose_uncommitted_projection_changes() {
     let store = Arc::new(ToggleStore {
         reject_writes: AtomicBool::new(false),
     });
-    let threads = ThreadController::with_store(store.clone());
+    let threads = ThreadController::with_stores(
+        store.clone(),
+        Arc::new(InMemoryThreadStore::default()),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    );
     let thread = create_thread(&threads, "test");
     store.reject_writes.store(true, Ordering::Relaxed);
 
@@ -1215,7 +1220,12 @@ fn failed_checkpoint_commit_does_not_expose_an_uncommitted_summary() {
     let store = Arc::new(ToggleStore {
         reject_writes: AtomicBool::new(false),
     });
-    let threads = ThreadController::with_store(store.clone());
+    let threads = ThreadController::with_stores(
+        store.clone(),
+        Arc::new(InMemoryThreadStore::default()),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    );
     let thread = create_thread(&threads, "checkpoint-failure");
     let turn = start_turn(&threads, &thread, "checkpoint-failure-turn");
     threads
@@ -1275,7 +1285,12 @@ fn failed_thread_creation_does_not_register_a_projection() {
     let store = Arc::new(ToggleStore {
         reject_writes: AtomicBool::new(true),
     });
-    let threads = ThreadController::with_store(store);
+    let threads = ThreadController::with_stores(
+        store,
+        Arc::new(InMemoryThreadStore::default()),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    );
     let thread_id = ThreadId::new("failed").expect("test ID is non-empty");
 
     assert!(
@@ -1297,7 +1312,12 @@ fn failed_thread_creation_does_not_register_a_projection() {
 #[test]
 fn one_thread_durable_commit_does_not_block_another_thread() {
     let store = Arc::new(PerThreadBlockingStore::default());
-    let threads = Arc::new(ThreadController::with_store(store.clone()));
+    let threads = Arc::new(ThreadController::with_stores(
+        store.clone(),
+        store.inner.clone(),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    ));
     let blocked_thread = create_thread(&threads, "blocked");
     let independent_thread = create_thread(&threads, "independent");
     store.block_next_append_for(blocked_thread.clone());
@@ -3825,7 +3845,12 @@ fn thread_history_replay_uses_bounded_ranges_and_a_fixed_tail() {
     *store.on_range.lock().unwrap() = Some(Box::new(move || {
         advancing.archive_thread(&advancing_id).unwrap();
     }));
-    let reader = ThreadController::with_store(store.clone());
+    let reader = ThreadController::with_stores(
+        store.clone(),
+        store.inner.clone(),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    );
     assert_eq!(
         reader.thread_updates_after(&thread_id, 1).unwrap(),
         expected
@@ -3851,7 +3876,12 @@ fn thread_history_replay_uses_bounded_ranges_and_a_fixed_tail() {
 #[test]
 fn thread_history_window_selects_before_cloning_the_execution_snapshot() {
     let store = Arc::new(PerThreadBlockingStore::default());
-    let writer = ThreadController::with_store(store.clone());
+    let writer = ThreadController::with_stores(
+        store.clone(),
+        store.inner.clone(),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    );
     let thread_id = create_thread(&writer, "History window");
     for index in 0..5 {
         let turn = start_turn(&writer, &thread_id, &format!("history-{index}"));
@@ -3862,7 +3892,12 @@ fn thread_history_window_selects_before_cloning_the_execution_snapshot() {
     let expected =
         core_api::ThreadView::from(writer.read_thread(&thread_id).unwrap()).public_thread();
     store.full_reads.store(0, Ordering::Relaxed);
-    let reader = ThreadController::with_store(store.clone());
+    let reader = ThreadController::with_stores(
+        store.clone(),
+        store.inner.clone(),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    );
     let page = reader
         .read_thread_history(
             &thread_id,
@@ -4472,7 +4507,12 @@ fn voice_write_failure_keeps_the_projection_unchanged_and_retryable() {
     let store = Arc::new(ToggleStore {
         reject_writes: AtomicBool::new(false),
     });
-    let threads = ThreadController::with_store(store.clone());
+    let threads = ThreadController::with_stores(
+        store.clone(),
+        Arc::new(InMemoryThreadStore::default()),
+        None,
+        Arc::new(ash_attachments::Attachments::in_memory()),
+    );
     let thread = create_thread(&threads, "voice");
     let before = threads.read_thread(&thread).unwrap();
     let request = || crate::RecordVoiceTranscriptRequest {
@@ -4595,9 +4635,12 @@ fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_rep
                 .unwrap();
         }
     }
-    let days = threads
-        .daily_model_usage(&[0, day, 2 * day, 3 * day], None)
-        .unwrap();
+    let days = crate::model_usage::daily_model_usage(
+        threads.usage.as_ref(),
+        &[0, day, 2 * day, 3 * day],
+        None,
+    )
+    .unwrap();
     assert_eq!(days[0].len(), 2);
     assert_eq!(days[0][0].provider.as_ref().unwrap().as_str(), "first");
     assert_eq!(days[0][1].provider.as_ref().unwrap().as_str(), "second");
@@ -4612,4 +4655,139 @@ fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_rep
     assert!(!days[1][0].usage.input_tokens.complete);
     assert_eq!(days[1][1].usage.input_tokens.reported, 4);
     assert!(days[2].is_empty());
+}
+
+#[test]
+fn background_usage_counts_responses_without_changing_turn_context_or_journal() {
+    use ash_protocol::ModelUsagePurpose;
+    struct BackgroundModel;
+    impl core_api::ModelService for BackgroundModel {
+        fn invoke(
+            &self,
+            _: core_api::ModelSelection<'_>,
+            _: &ash_protocol::ModelRequest,
+            _: &ash_async_utils::CancellationToken,
+        ) -> Result<ash_protocol::ModelResponse, CoreError> {
+            Ok(ash_protocol::ModelResponse {
+                output: vec![],
+                stop_reason: ash_protocol::StopReason::MaxOutputTokens,
+                usage: Some(ModelUsage {
+                    input_tokens: Some(10),
+                    output_tokens: Some(3),
+                    cached_input_tokens: Some(4),
+                    reasoning_tokens: Some(2),
+                    ..Default::default()
+                }),
+                billing: Some(ModelResponseBilling {
+                    resolved_model: Some(ModelId::new("actual").unwrap()),
+                    applied_service_tier: None,
+                }),
+            })
+        }
+    }
+    let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
+    let thread = create_thread(&threads, "background");
+    let turn = start_turn(&threads, &thread, "conversation");
+    let model = ModelRef::new(
+        ProviderId::new("test").unwrap(),
+        ModelId::new("actual").unwrap(),
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    threads
+        .record_model_invocation(
+            &thread,
+            &turn,
+            Some(&model),
+            None,
+            ModelBillingScope::Unavailable,
+            Some(ModelUsage {
+                input_tokens: Some(50),
+                output_tokens: Some(5),
+                ..Default::default()
+            }),
+            None,
+            None,
+            now,
+            now,
+            None,
+        )
+        .unwrap();
+    let before = threads.read_thread(&thread).unwrap();
+    let selected = crate::LightweightModelService::new(
+        &BackgroundModel,
+        ModelRef::new(model.provider.clone(), ModelId::new("alias").unwrap()),
+        None,
+    );
+    let purposes = [
+        ModelUsagePurpose::ActivityTitle,
+        ModelUsagePurpose::ThreadTitle,
+        ModelUsagePurpose::ThreadRecap,
+    ];
+    let cancellation = CancellationSource::new();
+    for purpose in purposes {
+        assert!(
+            selected
+                .generate(
+                    threads.usage.as_ref(),
+                    before.access,
+                    purpose,
+                    "input".into(),
+                    "title",
+                    120,
+                    &cancellation.token()
+                )
+                .unwrap()
+                .is_none()
+        );
+    }
+    cancellation.cancel();
+    assert!(
+        selected
+            .generate(
+                threads.usage.as_ref(),
+                before.access,
+                ModelUsagePurpose::ActivityTitle,
+                "input".into(),
+                "title",
+                120,
+                &cancellation.token()
+            )
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(threads.read_thread(&thread).unwrap(), before);
+    let days = crate::model_usage::daily_model_usage(
+        threads.usage.as_ref(),
+        &[now, now + 86_400_000],
+        None,
+    )
+    .unwrap();
+    let groups = &days[0];
+    assert_eq!(groups.len(), 4);
+    assert_eq!(groups[0].purpose, ModelUsagePurpose::Conversation);
+    assert_eq!(groups[0].usage.input_tokens.reported, 50);
+    for (group, purpose) in groups[1..].iter().zip(purposes) {
+        assert_eq!(group.purpose, purpose);
+        assert_eq!(group.model.as_ref(), Some(&model.model));
+        assert_eq!(group.provider.as_ref(), Some(&model.provider));
+        assert_eq!(group.usage.model_invocations, 1);
+        assert_eq!(group.usage.input_tokens.reported, 10);
+        assert_eq!(group.usage.output_tokens.reported, 3);
+        assert_eq!(group.usage.cached_input_tokens.reported, 4);
+        assert_eq!(group.usage.reasoning_tokens.reported, 2);
+    }
+    threads.delete_session_threads(&before.session_id).unwrap();
+    assert!(threads.read_thread(&thread).is_err());
+    assert_eq!(
+        crate::model_usage::daily_model_usage(
+            threads.usage.as_ref(),
+            &[now, now + 86_400_000],
+            Some(before.access)
+        )
+        .unwrap(),
+        days
+    );
 }

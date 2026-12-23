@@ -638,8 +638,11 @@ export interface ModelUsageTotal {
 	readonly complete: boolean;
 }
 
-/** A historical invocation may have no recorded model or provider. */
+export type ModelUsagePurpose = 'conversation' | 'activityTitle' | 'threadTitle' | 'threadRecap';
+
+/** Servers predating background usage only report conversation calls. */
 export interface ModelUsageGroup {
+	readonly purpose?: ModelUsagePurpose;
 	readonly provider: string | null;
 	readonly model: string | null;
 	readonly usage: ModelUsageSummary;

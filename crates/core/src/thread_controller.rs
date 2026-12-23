@@ -77,6 +77,9 @@ use ash_thread_store::ThreadCatalogRecord;
 use ash_thread_store::ThreadStoreError;
 use ash_thread_store::session_from_catalog;
 use ash_thread_store::validate_append_batch;
+use ash_usage_store::ModelUsageEvent;
+use ash_usage_store::UsageStore;
+use ash_usage_store::UsageStoreError;
 use ash_utils_critical_path::CriticalPath;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -450,6 +453,7 @@ pub struct ThreadController {
     time_context: RwLock<Arc<dyn crate::TimeContextProvider>>,
     checkpoint_sources: RwLock<BTreeMap<ThreadId, Weak<dyn crate::MessageCheckpointSource>>>,
     store: Arc<dyn ThreadStore>,
+    pub(crate) usage: Arc<dyn UsageStore>,
     pub(crate) diagnostics: Option<Arc<dyn core_api::ExecutionDiagnostics>>,
     writer_lease: Option<Arc<dyn WriterLease<ThreadId>>>,
     loaded_threads: Arc<loaded_thread::LoadedThreads>,
@@ -612,63 +616,47 @@ impl ThreadController {
         }
         Ok(())
     }
-    pub fn with_store(store: Arc<dyn ThreadStore>) -> Self {
+    /// A single backend can provide both ports while keeping their contracts independent.
+    pub fn with_store<S: ThreadStore + UsageStore + 'static>(store: Arc<S>) -> Self {
         Self::with_store_and_attachments(store, Arc::new(Attachments::in_memory()))
     }
 
-    /// Builds a manager with the canonical image attachment service used before durable writes.
-    pub fn with_store_and_attachments(
-        store: Arc<dyn ThreadStore>,
+    pub fn with_store_and_attachments<S: ThreadStore + UsageStore + 'static>(
+        store: Arc<S>,
         attachments: Arc<Attachments>,
     ) -> Self {
-        let loaded_threads = Arc::new(loaded_thread::LoadedThreads::new(store.clone()));
-        Self {
-            store,
-            diagnostics: None,
-            turn_resources: Mutex::new(BTreeMap::new()),
-            turn_observers: OnceLock::new(),
-            checkpoint_sources: RwLock::new(BTreeMap::new()),
-            time_context: RwLock::new(Arc::new(crate::context::time::NoTimeContext)),
-            writer_lease: None,
-            execution_mailboxes: mailbox::ThreadExecutionMailboxes::new(loaded_threads.clone()),
-            live_interactions: live_interaction::LiveInteractionWaiters::default(),
-            extensions: RwLock::new(ExtensionRegistries::default()),
-            attachments,
-            loaded_threads,
-            agent_spawn_gates: Mutex::new(BTreeMap::new()),
-            goal_creation_observer: OnceLock::new(),
-            next_id: AtomicU64::new(1),
-        }
+        Self::with_stores(store.clone(), store, None, attachments)
     }
 
-    /// Builds a manager that acquires the configured writer lease before each durable
-    /// Thread mutation. Composition roots use this constructor with the storage adapter.
-    pub fn with_store_and_lease(
-        store: Arc<dyn ThreadStore>,
+    pub fn with_store_and_lease<S: ThreadStore + UsageStore + 'static>(
+        store: Arc<S>,
         writer_lease: Arc<dyn WriterLease<ThreadId>>,
     ) -> Self {
-        Self::with_store_lease_and_attachments(
+        Self::with_stores(
+            store.clone(),
             store,
-            writer_lease,
+            Some(writer_lease),
             Arc::new(Attachments::in_memory()),
         )
     }
 
-    /// Builds a leased manager with the attachment service shared by RPC admission and models.
-    pub fn with_store_lease_and_attachments(
+    /// The usage port must read the same Profile that receives committed conversation calls.
+    pub fn with_stores(
         store: Arc<dyn ThreadStore>,
-        writer_lease: Arc<dyn WriterLease<ThreadId>>,
+        usage: Arc<dyn UsageStore>,
+        writer_lease: Option<Arc<dyn WriterLease<ThreadId>>>,
         attachments: Arc<Attachments>,
     ) -> Self {
         let loaded_threads = Arc::new(loaded_thread::LoadedThreads::new(store.clone()));
         Self {
             store,
+            usage,
             diagnostics: None,
             turn_resources: Mutex::new(BTreeMap::new()),
             turn_observers: OnceLock::new(),
             checkpoint_sources: RwLock::new(BTreeMap::new()),
             time_context: RwLock::new(Arc::new(crate::context::time::NoTimeContext)),
-            writer_lease: Some(writer_lease),
+            writer_lease,
             execution_mailboxes: mailbox::ThreadExecutionMailboxes::new(loaded_threads.clone()),
             live_interactions: live_interaction::LiveInteractionWaiters::default(),
             extensions: RwLock::new(ExtensionRegistries::default()),
@@ -3296,53 +3284,6 @@ impl ThreadController {
         }
     }
 
-    /// Groups invocations by completion time in half-open client calendar days.
-    pub(crate) fn daily_model_usage(
-        &self,
-        boundaries: &[u64],
-        access: Option<SessionAccess>,
-    ) -> Result<Vec<Vec<ash_protocol::ModelUsageGroup>>, CoreError> {
-        // Use calendar boundaries supplied by the client, including 23- and 25-hour days.
-        if !(2..=367).contains(&boundaries.len())
-            || boundaries
-                .windows(2)
-                .any(|pair| !(1..=26 * 60 * 60 * 1000).contains(&pair[1].saturating_sub(pair[0])))
-            || boundaries
-                .last()
-                .is_some_and(|end| *end > 8_640_000_000_000_000)
-        {
-            return Err(CoreError::InvalidInput(
-                "invalid usage day boundaries".into(),
-            ));
-        }
-        let mut days = vec![BTreeMap::new(); boundaries.len() - 1];
-        self.store.visit_model_usage(
-            boundaries[0]..boundaries[days.len()],
-            access,
-            &mut |event| {
-                let index = boundaries.partition_point(|start| *start <= event.completed_at_ms) - 1;
-                let group = days[index]
-                    .entry((event.provider, event.model))
-                    .or_default();
-                *group = crate::model_usage::checked_record_usage(group, event.usage.as_ref())
-                    .ok_or_else(|| ThreadStoreError::Storage("model usage overflow".into()))?;
-                Ok(())
-            },
-        )?;
-        Ok(days
-            .into_iter()
-            .map(|day| {
-                day.into_iter()
-                    .map(|((provider, model), usage)| ash_protocol::ModelUsageGroup {
-                        provider,
-                        model,
-                        usage,
-                    })
-                    .collect()
-            })
-            .collect())
-    }
-
     /// Reads a bounded catalog page and repairs damaged rows it encounters.
     pub(crate) fn list_sessions_page(
         &self,
@@ -4909,6 +4850,7 @@ struct InMemoryThreadStoreState {
     prefixes: BTreeMap<String, ash_history::HistoryPrefix>,
     agents: BTreeMap<ash_protocol::AgentId, agent_graph_store::AgentRecord>,
     threads: BTreeMap<ThreadId, Vec<StoredEvent>>,
+    usage: Vec<(SessionAccess, ModelUsageEvent)>,
     catalog: BTreeMap<ThreadId, ThreadCatalogRecord>,
     batch_ids: BTreeSet<String>,
 }
@@ -4956,6 +4898,41 @@ impl InMemoryThreadStore {
             .flatten()
             .cloned()
             .collect()
+    }
+}
+
+impl UsageStore for InMemoryThreadStore {
+    fn record_usage(
+        &self,
+        access: SessionAccess,
+        event: ModelUsageEvent,
+    ) -> Result<(), UsageStoreError> {
+        self.0
+            .lock()
+            .map_err(|_| UsageStoreError("in-memory store lock poisoned".into()))?
+            .usage
+            .push((access, event));
+        Ok(())
+    }
+
+    fn visit_model_usage(
+        &self,
+        range: std::ops::Range<u64>,
+        access: Option<SessionAccess>,
+        visit: &mut dyn FnMut(ModelUsageEvent) -> Result<(), UsageStoreError>,
+    ) -> Result<(), UsageStoreError> {
+        let state = self
+            .0
+            .lock()
+            .map_err(|_| UsageStoreError("in-memory store lock poisoned".into()))?;
+        for (scope, event) in &state.usage {
+            if access.is_none_or(|access| access == *scope)
+                && range.contains(&event.completed_at_ms)
+            {
+                visit(event.clone())?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -5516,13 +5493,16 @@ impl ThreadStore for InMemoryThreadStore {
     }
 }
 
-type StagedPrefixes = BTreeMap<String, ash_history::HistoryPrefix>;
+struct StagedBatch {
+    prefixes: BTreeMap<String, ash_history::HistoryPrefix>,
+    usage: Vec<ModelUsageEvent>,
+}
 
 impl InMemoryThreadStoreState {
     fn prepare_batch(
         &self,
         batch: &ThreadEventBatch,
-    ) -> Result<(AppendBatchResult, StagedPrefixes), ThreadStoreError> {
+    ) -> Result<(AppendBatchResult, StagedBatch), ThreadStoreError> {
         let staged = batch
             .history_prefixes
             .iter()
@@ -5634,10 +5614,25 @@ impl InMemoryThreadStoreState {
                 "event ID already exists".into(),
             ));
         }
-        Ok((result, staged))
+        let usage = batch
+            .events
+            .iter()
+            .filter_map(|stored| {
+                ModelUsageEvent::from_conversation_event(&stored.event, stored.recorded_at.0)
+                    .transpose()
+            })
+            .collect::<Result<_, _>>()
+            .map_err(|error| ThreadStoreError::Storage(error.to_string()))?;
+        Ok((
+            result,
+            StagedBatch {
+                prefixes: staged,
+                usage,
+            },
+        ))
     }
 
-    fn apply_batch(&mut self, batch: &ThreadEventBatch, staged: StagedPrefixes) {
+    fn apply_batch(&mut self, batch: &ThreadEventBatch, staged: StagedBatch) {
         if batch.expected_sequence == 0
             && batch.thread_id.as_str() == batch.catalog.session_id.as_str()
             && let Some(source) = batch.catalog.binding.source_thread_id()
@@ -5662,7 +5657,13 @@ impl InMemoryThreadStoreState {
         if let Some(index) = &batch.history_index {
             update_memory_history_index(&mut self.history_indices, index);
         }
-        self.prefixes.extend(staged);
+        self.prefixes.extend(staged.prefixes);
+        self.usage.extend(
+            staged
+                .usage
+                .into_iter()
+                .map(|event| (batch.catalog.access, event)),
+        );
         self.batch_ids.insert(batch.batch_id.clone());
     }
 }

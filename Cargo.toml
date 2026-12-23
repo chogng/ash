@@ -233,6 +233,7 @@ members = [
     "crates/git-turn-changes",
     "crates/tools",
     "crates/uds",
+    "crates/usage-store",
     "crates/tui",
     "crates/utils/absolute-path",
     "crates/utils/audio",
@@ -692,6 +693,7 @@ git-turn-changes = { path = "crates/git-turn-changes" }
 ash-tools = { path = "crates/tools" }
 ash-tui = { path = "crates/tui" }
 ash-uds = { path = "crates/uds" }
+ash-usage-store = { path = "crates/usage-store" }
 ash-utils-absolute-path = { path = "crates/utils/absolute-path" }
 ash-utils-cache = { path = "crates/utils/cache" }
 ash-utils-critical-path = { path = "crates/utils/critical-path" }

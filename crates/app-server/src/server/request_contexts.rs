@@ -921,7 +921,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
                 source.cancel_with(ash_async_utils::CancellationReason::DeadlineExceeded);
             }
         });
-        let result = request.generate(&selected, &source.token());
+        let result = request.generate(&self.threads, &selected, &source.token());
         timeout.abort();
         let title = result.ok().flatten()?;
         Some(ActivityTitleResult {

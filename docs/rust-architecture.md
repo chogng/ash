@@ -67,6 +67,7 @@ crates/
 ├── apply-patch/          # concrete validated write executor
 ├── history/              # model-history + persisted Thread record domain types
 ├── thread-store/         # Thread persistence port + append/page validation
+├── usage-store/          # Profile model usage persistence port
 ├── context-engine/       # provider-neutral context budget、token measurement 与边界判定
 ├── memories/             # 用户控制的长期 Memory、作用域、读写、引用和存储 port
 ├── core/                 # reducers, coordinators, execution policy and recovery
@@ -251,6 +252,10 @@ ThreadController 只序列化一个 Thread 的执行历史。membership、lineag
 `ash-thread-store` 拥有 storage-neutral Thread Store trait、完整恢复/追加请求、atomic batch
 validator 与错误。Core 依赖 history 类型和该 port，不依赖本地文件实现。Store 细节见
 [`thread-store/README.md`](../crates/thread-store/README.md)。
+
+[`ash-usage-store`](../crates/usage-store/README.md) 定义独立的 Profile 用量接口。
+`ash-state` 的 `SqliteUsageStore` 与 `SqliteThreadStore` 共用 `state.sqlite3`。
+主对话用量与历史事件在同一事务中写入，后台记账和 Profile 查询单独使用 `UsageStore`。
 
 `ash-state` 提供 `SqliteThreadStore`，打开 `state.sqlite3` 并负责：
 

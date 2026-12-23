@@ -103,7 +103,8 @@ App Server 装配     ──► Core / Hooks / 其他能力实现
 ash-core / ash-hooks ──► ash-core-api
 
 ash-core / ash-core-api ──► ash-protocol / ash-thread-store
-ash-state ── implements ──► ash-thread-store
+ash-core ─────────────────► ash-usage-store
+ash-state ── implements ──► ash-thread-store / ash-usage-store
 ```
 
 `ash-core-api` 定义 `AgentRuntime` 完整操作、`InteractionLifecycle` 超时处理和 `ThreadView`
@@ -122,8 +123,8 @@ Thread owner 和当前执行器，不创建第二份状态，也不增加进程�
 
 `ThreadController`、`TurnExecutor`、归约与恢复仍在 Core。`ToolService`、工具授权凭据及
 执行事实继续留在 Core，避免为了拆 crate 而公开原本受限的授权构造方法。
-领域值仍由 `protocol` 拥有，存储接口仍由 `thread-store` 拥有；产品客户端继续通过
-App Server 接入。契约清单见 [`ash-core-api`](../crates/core-api/README.md)。
+`protocol` 定义领域值，`thread-store` 和 `usage-store` 分别定义会话历史和 Profile 用量的存储接口。
+产品客户端通过 App Server 接入。契约清单见 [`ash-core-api`](../crates/core-api/README.md)。
 
 `just dependencies` 检查契约 crate 的间接依赖，并检查 Agent 请求、会话、队列、自动化、
 角色选择与交互计时模块的 Core 实现访问。装配和工具适配代码遵循各自职责。

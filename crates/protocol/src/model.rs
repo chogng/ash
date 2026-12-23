@@ -82,5 +82,6 @@ pub use usage::ModelContextUsageSource;
 pub use usage::ModelInputEstimate;
 pub use usage::ModelUsage;
 pub use usage::ModelUsageGroup;
+pub use usage::ModelUsagePurpose;
 pub use usage::ModelUsageSummary;
 pub use usage::ModelUsageTotal;
