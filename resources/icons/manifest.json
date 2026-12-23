@@ -2325,6 +2325,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "open-in-window",
+      "files": {
+        "20": "20/open-in-window.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "pass-filled",
       "files": {
         "20": "20/pass-filled.svg"

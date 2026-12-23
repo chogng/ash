@@ -91,6 +91,7 @@
 .ash-toolbar .ash-action-view-item.icon > .ash-button {
 	width: var(--ash-button-icon-size);
 	min-width: var(--ash-button-icon-size);
+	justify-content: center;
 	border: 0;
 	padding: 0;
 }

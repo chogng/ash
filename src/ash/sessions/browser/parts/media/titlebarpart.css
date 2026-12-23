@@ -48,6 +48,26 @@
 	-webkit-app-region: no-drag;
 }
 
+.ash-sessions-window .ash-menu.ash-side-pane-layout-menu {
+	.ash-side-pane-move-label {
+		padding-inline: var(--ash-menu-content-inset);
+		line-height: var(--ash-list-rowHeight);
+		color: var(--ash-description-foreground);
+	}
+
+	.ash-toolbar {
+		--ash-actionBar-gap: var(--ash-spacing-size80);
+		--ash-actionBar-toggledBackground: var(
+			--ash-sessions-selectionBackground
+		);
+		padding-inline: var(--ash-spacing-size40);
+	}
+
+	[data-action-id="sessions.layout.move.top"] [data-ash-icon-id] {
+		transform: rotate(180deg);
+	}
+}
+
 .ash-sessions-titlebar-right[hidden] ~ .ash-sessions-titlebar-side-pane {
 	margin-left: auto;
 }
@@ -75,6 +95,16 @@
 
 .ash-sessions-titlebar-left > .ash-sessions-sidebar-band {
 	margin-left: auto;
+}
+
+.ash-sessions-titlebar.editor-leading {
+	.ash-sessions-titlebar-left {
+		order: -2;
+	}
+
+	.ash-sessions-titlebar-editor-region {
+		order: -1;
+	}
 }
 
 .ash-sessions-titlebar-right:not([hidden]) {

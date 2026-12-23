@@ -15,8 +15,10 @@ import { BrowserMenubarControl } from '../../../workbench/browser/parts/titlebar
 import { Menus } from '../menus.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { WindowModeControl } from './titlebar/windowModeControl.js';
+import { SidePaneLayoutActionViewItem } from './titlebar/sidePaneLayoutActionViewItem.js';
+import { MenuItemAction } from '../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { AgentWindowModeContext, SessionsSettingsVisibleContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext, SessionsEditorPageHasConversationContext, SessionsSettingsVisibleContext } from '../../common/contextkeys.js';
 import { observableFromEvent } from '../../../base/common/observable.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { SideBarVisibleContext } from '../../../workbench/common/contextkeys.js';
@@ -271,7 +273,10 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			ariaLabel: localize({ bundle: 'ash', key: 'sessions.layout.sidePane' }, 'Side panel'),
 			presentation: 'inherit-foreground',
 			contextKeyService: contextKeys,
-		}));
+			actionViewItemProvider: (action, options) => action.id === 'sessions.toggleSessionPart' && action instanceof MenuItemAction
+				&& !contextKeys.getValue(SessionsEditorPageHasConversationContext.key)
+				? new SidePaneLayoutActionViewItem(action, options, instantiationService) : undefined,
+		} satisfies IMenuWorkbenchToolBarOptions));
 		this.sidePaneActions.element.classList.add('ash-sessions-titlebar-side-pane', 'ash-titlebar-interactive-region');
 		this._register(layoutActions.onDidChangeMenuItems(() => this.updateRightControlsVisibility()));
 		this.updateRightControlsVisibility();
@@ -292,26 +297,28 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 
 	animateSidebarReveal(): Animation | undefined { return animateSidebarReveal(this.sidebarBand); }
 
-	private measureEditorRegion(left: number, conversationVisible: boolean): number {
+	private measureEditorRegion(boundary: number, leading: boolean, conversationVisible: boolean): number {
 		const row = this.contentDomNode;
 		const ownerWindow = row.ownerDocument.defaultView!;
 		const navigationEnd = this.leftControls.getBoundingClientRect().right;
 		const rightControlsWidth = this.rightControls.getBoundingClientRect().width;
-		if (conversationVisible) {
-			const centerMinimum = parseFloat(ownerWindow.getComputedStyle(this.sessionContent).minWidth) || 0;
-			if (left < navigationEnd + centerMinimum + rightControlsWidth) return 0;
-		}
-		const start = Math.max(left, navigationEnd);
 		const rowInset = parseFloat(ownerWindow.getComputedStyle(row).paddingRight) || 0;
 		const trailingWidth = this.sidePaneActions.element.getBoundingClientRect().width;
-		return Math.max(0, row.getBoundingClientRect().right - start - rowInset - trailingWidth);
+		const end = row.getBoundingClientRect().right - rowInset - trailingWidth;
+		if (conversationVisible) {
+			const centerMinimum = parseFloat(ownerWindow.getComputedStyle(this.sessionContent).minWidth) || 0;
+			const space = leading ? end - boundary : boundary - navigationEnd;
+			if (space < centerMinimum + rightControlsWidth) return 0;
+		}
+		return Math.max(0, leading ? boundary - navigationEnd : end - Math.max(boundary, navigationEnd));
 	}
 
-	public layoutEditorRegion(left: number | undefined, conversationVisible: boolean, tabs: IDimension | undefined, setTabsHost: (host: HTMLElement | undefined) => void): void {
+	public layoutEditorRegion(boundary: number | undefined, leading: boolean, conversationVisible: boolean, tabs: IDimension | undefined, setTabsHost: (host: HTMLElement | undefined) => void): void {
 		this.domNode.classList.toggle('conversation-hidden', !conversationVisible);
-		this.domNode.classList.toggle('has-editor-region', left !== undefined);
+		this.domNode.classList.toggle('has-editor-region', boundary !== undefined);
+		this.domNode.classList.toggle('editor-leading', leading);
 
-		const width = left === undefined ? 0 : this.measureEditorRegion(left, conversationVisible);
+		const width = boundary === undefined ? 0 : this.measureEditorRegion(boundary, leading, conversationVisible);
 		this.domNode.classList.toggle('has-editor-region', width > 0);
 		this.editorRegion.style.flexBasis = `${width}px`;
 

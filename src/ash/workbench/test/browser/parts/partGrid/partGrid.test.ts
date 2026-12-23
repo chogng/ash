@@ -50,7 +50,16 @@ test('PartGrid moves live parts while keeping focus, inner sashes, edge order an
 		}
 		host.layout({ width: 1200, height: 900 });
 		host.showMain();
+		host.setChatVisible(false);
+		assert.equal(main.size.width, 1200);
+		assert.equal(main.size.height, 900);
 		host.setTerminalsVisible(true);
+		host.hideMain();
+		assert.equal(terminal.size.width, 1200);
+		assert.equal(terminal.size.height, 900);
+		host.setChatVisible(true);
+		host.showMain();
+		assert.ok(chat.size.width > 0 && main.size.width < 1200);
 		host.setTerminalPosition(ChatWindowTerminalPosition.UnderEditor);
 		const grid = host.partGrid;
 		const sash = grid.element.querySelector('.ash-chat-window-terminal-split .ash-sash');

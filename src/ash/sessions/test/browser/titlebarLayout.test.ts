@@ -538,8 +538,196 @@ suite('Sessions native titlebar layout', () => {
 			const panel = (await editor.boundingBox())!;
 			await page.mouse.dblclick(panel.x, panel.y + panel.height / 2);
 		};
-		return { page, mode, toggle, editor, expectSplit, dragSplit, resetSplit };
+		const trigger = page.locator('[data-part="titlebar"] [data-action-id="sessions.toggleSessionPart"] button');
+		return { page, mode, toggle, trigger, editor, expectSplit, dragSplit, resetSplit };
 	}
+
+	test('Side panel layout clicks keep the menu closed until the pointer leaves and re-enters', async () => {
+		const { page, toggle, trigger } = await openSidePaneFixture();
+		const chat = page.locator('[data-part="sessions"]');
+		const menu = page.getByRole('menu', { name: 'Side panel' });
+		await toggle.click();
+		await page.clock.install();
+		for (const expanded of [true, false]) {
+			await trigger.click();
+			await expect(chat).toBeVisible({ visible: !expanded });
+			await page.clock.runFor(500);
+			await expect(menu).toBeHidden();
+		}
+		await page.mouse.move(40, 400);
+		await trigger.hover();
+		await expect(menu).toBeVisible();
+		await trigger.click();
+		await expect(chat).toBeHidden();
+		await page.clock.runFor(500);
+		await expect(menu).toBeHidden();
+		await trigger.press('ArrowDown');
+		await expect(menu.getByRole('menuitem', { name: 'Collapse' })).toBeVisible();
+	});
+
+	test('Side panel layout keeps the menu open while hovering its toolbar and honors the hover delay', async () => {
+		const { page, toggle, trigger, editor } = await openSidePaneFixture();
+		const menu = page.getByRole('menu', { name: 'Side panel' });
+		await page.clock.install();
+		await page.clock.pauseAt(new Date());
+		await toggle.click();
+		await page.mouse.move(40, 400);
+		await toggle.hover();
+		await page.clock.runFor(119);
+		await expect(page.getByRole('tooltip')).toHaveCount(0);
+		await page.clock.runFor(1);
+		await expect(page.getByRole('tooltip')).toBeVisible();
+		await page.mouse.move(40, 400);
+		await page.clock.runFor(500);
+		await trigger.hover();
+		await page.clock.runFor(119);
+		await expect(menu).toBeHidden();
+		await page.clock.runFor(1);
+		await expect(menu).toBeVisible();
+		await page.clock.resume();
+		const left = menu.getByRole('button', { name: 'Move to left' });
+		await left.hover();
+		await page.clock.runFor(1000);
+		await expect(menu).toBeVisible();
+		await expect(page.getByRole('tooltip', { name: 'Move to left' })).toBeVisible();
+		await page.screenshot({ path: browser.info.outputPath('side-pane-layout-hover.png') });
+		await menu.getByRole('menuitem', { name: 'Expand' }).hover();
+		await page.clock.runFor(1000);
+		await expect(menu).toBeVisible();
+		await expect(page.getByRole('tooltip')).toHaveCount(0);
+		await page.mouse.move(40, 400);
+		await expect(menu).toBeHidden();
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.hover.delay', 1200));
+		await trigger.hover();
+		await page.clock.runFor(500);
+		await expect(menu).toBeHidden();
+		await page.clock.runFor(750);
+		await expect(menu).toBeVisible();
+		await left.hover();
+		await page.clock.runFor(1300);
+		await expect(page.getByRole('tooltip', { name: 'Move to left' })).toBeVisible();
+		await left.click();
+		await expect(menu).toBeHidden();
+		await expect(page.getByRole('tooltip')).toHaveCount(0);
+		expect((await editor.boundingBox())!.x).toBeLessThan((await page.locator('[data-part="sessions"]').boundingBox())!.x);
+	});
+
+	test('Side panel layout hover moves the live pane, retains both splits and preserves the direct toggle', async () => {
+		const { page, toggle, trigger, editor, dragSplit, expectSplit } = await openSidePaneFixture();
+		const chat = page.locator('[data-part="sessions"]');
+		const menu = page.getByRole('menu', { name: 'Side panel' });
+		const positions = menu.getByRole('toolbar', { name: 'Move to' });
+		const edge = (name: string) => positions.getByRole('button', { name: 'Move to ' + name });
+		await toggle.click();
+		await dragSplit(0.4);
+		await toggle.focus();
+		await trigger.hover();
+		await expect(edge('right')).toHaveAttribute('aria-pressed', 'true');
+		await expect(toggle).toBeFocused();
+		await expect(menu.getByRole('menuitem', { name: 'Move to new window' })).toHaveCount(0);
+		await page.mouse.move(40, 400);
+		await expect(menu).toBeHidden();
+		await trigger.press('ArrowDown');
+		await expect(edge('right')).toBeFocused();
+		await page.keyboard.press('ArrowLeft');
+		await expect(edge('left')).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(menu).toBeHidden();
+		await expectSplit(0.4);
+		expect((await editor.boundingBox())!.x).toBeLessThan((await chat.boundingBox())!.x);
+		await expect.poll(async () => (await page.locator('.ash-sessions-titlebar-session-content').boundingBox())!.x)
+			.toBeCloseTo((await chat.boundingBox())!.x, 0);
+		await trigger.hover();
+		await edge('top').click();
+		await expect.poll(async () => (await editor.boundingBox())!.width).toBe((await chat.boundingBox())!.width);
+		const upper = (await editor.boundingBox())!;
+		expect(upper.y + upper.height).toBe((await chat.boundingBox())!.y);
+		await page.mouse.move(upper.x + 80, upper.y + upper.height);
+		await page.mouse.down();
+		await page.mouse.move(upper.x + 80, upper.y + upper.height - 70, { steps: 5 });
+		await page.mouse.up();
+		const resized = (await editor.boundingBox())!.height;
+		expect(resized).toBeCloseTo(upper.height - 70, 0);
+		await trigger.click({ button: 'right' });
+		await edge('bottom').click();
+		await expect.poll(async () => (await editor.boundingBox())!.y).toBe((await chat.boundingBox())!.height);
+		expect((await editor.boundingBox())!.height).toBeCloseTo(resized - (await page.locator('[data-part="titlebar"]').boundingBox())!.height, 0);
+		await trigger.hover();
+		await menu.getByRole('menuitem', { name: 'Expand' }).click();
+		await expect(chat).toBeHidden();
+		await trigger.hover();
+		await expect(menu.getByRole('menuitem', { name: 'Collapse' })).toBeVisible();
+		await expect(positions.getByRole('button', { pressed: true })).toHaveCount(0);
+		await edge('bottom').click();
+		await expect(chat).toBeVisible();
+		await trigger.click();
+		await expect(chat).toBeHidden();
+		await trigger.press('Control+Shift+Backslash');
+		await expect(chat).toBeVisible();
+		await toggle.click();
+		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
+		await toggle.click();
+		await trigger.press('ArrowDown');
+		await expect(edge('bottom')).toHaveAttribute('aria-pressed', 'true');
+		expect((await editor.boundingBox())!.height).toBeCloseTo(resized - (await page.locator('[data-part="titlebar"]').boundingBox())!.height, 0);
+		await edge('right').click();
+		await expectSplit(0.4);
+		expect((await editor.boundingBox())!.x).toBeGreaterThan((await chat.boundingBox())!.x);
+	});
+
+	test('Side panel layout moves Changes to a new window and returns the tab to Code', async () => {
+		const { page, mode, toggle, editor } = await openSidePaneFixture();
+		await mode.getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await toggle.click();
+		await editor.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: 'Changes', exact: true }).click();
+		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
+		const trigger = page.getByRole('button', { name: 'Maximize Side Panel', exact: true });
+		await trigger.hover();
+		const menu = page.getByRole('menu', { name: 'Side panel' });
+		const move = menu.getByRole('menuitem', { name: 'Move to new window' });
+		await expect(move).toBeVisible();
+		await expect(menu.locator('.ash-menu-keybinding')).toBeVisible();
+		const buttons = menu.getByRole('toolbar', { name: 'Move to' }).getByRole('button');
+		await expect(buttons).toHaveCount(4);
+		for (const button of await buttons.all()) await expectCenteredTitlebarIcon(button);
+		const bounds = (await menu.boundingBox())!;
+		const anchor = (await trigger.boundingBox())!;
+		expect(Math.abs(bounds.x + bounds.width - anchor.x - anchor.width)).toBeLessThanOrEqual(2);
+		expect(bounds.y).toBeGreaterThan(anchor.y + anchor.height);
+		await page.screenshot({ path: browser.info.outputPath('side-pane-layout.png') });
+		const [popup] = await Promise.all([page.waitForEvent('popup'), move.click()]);
+		await expect(popup.locator('.ash-sessions-changes-editor')).toBeVisible();
+		await expect.poll(async () => (await popup.locator('.ash-sessions-changes-editor').boundingBox())!.width)
+			.toBeGreaterThan((await popup.evaluate(() => innerWidth)) * 0.9);
+		await expect(editor).toBeHidden();
+		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
+		await popup.getByRole('button', { name: 'Return to main window', exact: true }).click();
+		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
+		await expect.poll(() => popup.isClosed()).toBe(true);
+	});
+
+	test('Side panel layout stays reachable with a narrow titlebar and keyboard focus in Chinese', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 720, height: 660 });
+		await page.goto('/sessions.html?multiHost&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.getByRole('button', { name: '切换侧面板', exact: true }).click();
+		const trigger = page.getByRole('button', { name: '最大化侧面板', exact: true });
+		const menu = page.getByRole('menu', { name: '侧面板' });
+		for (const theme of ['ash-dark', 'ash-high-contrast-dark']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await trigger.press('ArrowDown');
+			await expect(menu.getByRole('button', { name: '移到右侧' })).toBeFocused();
+			await page.keyboard.press('ArrowDown');
+			await expect(menu.getByRole('menuitem', { name: '展开' })).toBeFocused();
+			await expect(menu).toBeInViewport({ ratio: 1 });
+			await page.screenshot({ path: browser.info.outputPath(theme + '-layout.png') });
+			await page.keyboard.press('Escape');
+			await expect(trigger).toBeFocused();
+			await expect(menu).toBeHidden();
+		}
+	});
 
 	test('Chat and Code share the window split across tools, resizing and reload', async () => {
 		const { page, mode, toggle, editor, expectSplit, dragSplit } = await openSidePaneFixture();

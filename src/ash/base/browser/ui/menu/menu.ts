@@ -27,6 +27,7 @@ import { URI } from '../../../common/uri.js';
 import { ActionBar } from '../actionbar/actionbar.js';
 import { ActionViewItem, SeparatorActionViewItem, type ActionViewItemOptions } from '../actionbar/actionViewItems.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason } from '../contextview/contextview.js';
+import { getHoverDelegate } from '../hover/hoverDelegate.js';
 import { appendIcon } from '../lxicons/lxicon.js';
 import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
 
@@ -413,7 +414,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		if (this.pointerInside || !this.action.enabled) return;
 		this.pointerInside = true;
 		if (this.openImmediatelyOnHover) this.open(false);
-		else this.showScheduler.schedule();
+		else this.showScheduler.schedule(getHoverDelegate().defaultHoverDelay);
 	}
 
 	open(selectFirst = true): void {

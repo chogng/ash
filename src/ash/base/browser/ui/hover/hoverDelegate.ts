@@ -40,6 +40,8 @@ export interface IManagedHover extends IDisposable {
  * service implementation.
  */
 export interface IHoverDelegate {
+	/** Window override for controls that otherwise use their own initial hover delay. */
+	readonly defaultHoverDelay?: number;
 	setupHover(options: HoverDelegateSetupOptions): IManagedHover;
 	setupDelayedHover(target: HTMLElement, hoverOptions: (() => IDelayedHoverOptions) | IDelayedHoverOptions, lifecycleOptions?: IHoverLifecycleOptions): IDisposable;
 }

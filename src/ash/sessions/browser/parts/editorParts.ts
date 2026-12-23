@@ -313,6 +313,12 @@ export class EditorParts extends WorkbenchEditorParts {
 	}
 
 	public get mainWindowGroups(): readonly IEditorGroupView[] { return [...this.hosts.values()].flatMap(part => part.groups); }
+	public get sidePaneGroup(): IEditorGroupView | undefined {
+		if (this.area.hasProductPage) return undefined;
+		const visible = this.documentGroups.filter(group => group.activeInput && this.isGroupVisible(group.id) && this.area.isToolVisible(this.toolForGroup(group.id)));
+		return visible.includes(this.activeGroup) ? this.activeGroup : visible[0];
+	}
+
 	public get titlebarTabsGroup(): IEditorGroupView | undefined {
 		if (this.area.hasProductPage) {
 			if (!this.filesPart.isGroupVisible(this.pageGroupId)) return this.artifactsGroup;

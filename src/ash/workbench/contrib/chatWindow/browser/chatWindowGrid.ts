@@ -22,6 +22,7 @@ export class ChatWindowGrid extends Disposable {
 	private body!: SplitView;
 	private terminalSplit!: SplitView;
 	private stacked = false;
+	private chatVisible = true;
 	private mainVisible = false;
 	private terminalsVisible = false;
 	private _terminalPosition = ChatWindowTerminalPosition.FullWidth;
@@ -38,7 +39,7 @@ export class ChatWindowGrid extends Disposable {
 	get mode(): ChatWindowLayoutMode { return this.stacked ? ChatWindowLayoutMode.Stacked : ChatWindowLayoutMode.SideBySide; }
 	get terminalPosition(): ChatWindowTerminalPosition { return this._terminalPosition; }
 	get inputOnly(): boolean { return this._inputOnly; }
-	get canToggleConversation(): boolean { return this.stacked && this.mainVisible && this.composerHeight > 0; }
+	get canToggleConversation(): boolean { return this.chatVisible && this.stacked && this.mainVisible && this.composerHeight > 0; }
 	private get mainIndex(): number { return this.stacked ? 0 : 1; }
 	private get chatIndex(): number { return 1 - this.mainIndex; }
 	private get collapsedHeight(): number { return Math.max(119, this.composerHeight); }
@@ -97,6 +98,13 @@ export class ChatWindowGrid extends Disposable {
 	showMain(): void { this.setMainVisible(true); }
 	hideMain(): void { this.setMainVisible(false); }
 
+	setChatVisible(visible: boolean): void {
+		if (this.chatVisible === visible) return;
+		this.chatVisible = visible;
+		this.rebuild(this.sizes);
+		this.layoutChanged.fire();
+	}
+
 	private setMainVisible(visible: boolean): void {
 		if (this.mainVisible === visible) return;
 		const sizes = this.sizes;
@@ -139,7 +147,7 @@ export class ChatWindowGrid extends Disposable {
 			const chat = this.partGrid.partCell(this.chat);
 			const main = this.partGrid.partCell(this.main);
 			const terminal = { ...this.partGrid.partCell(this.terminal), minimumHeight: 100 };
-			const dock = !this.stacked && this.mainVisible ? this.terminalPosition : ChatWindowTerminalPosition.FullWidth;
+			const dock = this.chatVisible && !this.stacked && this.mainVisible ? this.terminalPosition : ChatWindowTerminalPosition.FullWidth;
 			const terminalBelow = (cell: IPartGridView) => {
 				const branch = this.partGrid.split(Orientation.VERTICAL, cell, terminal, 'ash-chat-window-terminal-split');
 				this.terminalSplit = branch.split;
@@ -160,6 +168,7 @@ export class ChatWindowGrid extends Disposable {
 				: this.partGrid.split(Orientation.HORIZONTAL, chatCell, mainCell, 'ash-chat-window-body');
 			this.body = body.split;
 			this.body.setViewVisible(this.mainIndex, this.mainVisible);
+			this.body.setViewVisible(this.chatIndex, this.chatVisible);
 			if (this.stacked) {
 				this.body.getSash(0)?.element.setAttribute('aria-label',
 					localize({ bundle: 'ash.workbench', key: 'chatWindow.conversationSash' }, 'Resize Chat'));
@@ -171,7 +180,10 @@ export class ChatWindowGrid extends Disposable {
 				}));
 				this.topology.add(this.body.onDidSashReset(() => this.toggleConversation()));
 			}
-			return dock === ChatWindowTerminalPosition.FullWidth ? terminalBelow(body.cell) : body.cell;
+			if (dock !== ChatWindowTerminalPosition.FullWidth) return body.cell;
+			const result = terminalBelow(body.cell);
+			this.terminalSplit.setViewVisible(0, this.chatVisible || this.mainVisible);
+			return result;
 		});
 		this.updateConversation();
 		if (this.mainVisible && !sizes?.main) this.body.distributeViewSizes();

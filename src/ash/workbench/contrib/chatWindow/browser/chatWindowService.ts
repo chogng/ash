@@ -29,6 +29,8 @@ import { IStorageService, WillSaveStateReason } from '../../../../platform/stora
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ITitlebarPart } from '../../../browser/parts/titlebar/titlebarPart.js';
 import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
+import type { IEditorGroupView } from '../../../browser/parts/editor/editor.js';
+import { basename } from '../../../../base/common/resources.js';
 import type { IResourceEditorInput } from '../../../common/editor.js';
 import { IEditorPartsService } from '../../../browser/parts/editor/editorParts.js';
 import { TerminalEditorInput } from '../../terminal/browser/terminalEditorInput.js';
@@ -111,6 +113,21 @@ export class ChatWindowService extends Disposable implements IChatWindowService 
 				window => window.addChat(chat, content, options?.preserveFocus),
 				() => this.provider === provider && content.isAvailable());
 		});
+	}
+
+	async moveEditorGroup(group: IEditorGroupView, isCurrent: () => boolean): Promise<IChatWindow | undefined> {
+		const active = group.activeInput;
+		if (!active || !isCurrent()) return undefined;
+		const tabs = group.editors;
+		const title = active.label || basename(active.resource);
+		return this.openWindow(title, undefined, async window => {
+			const destination = (input: IResourceEditorInput) => input instanceof TerminalEditorInput ? window.terminalsPart : window.mainPart;
+			await movePartEditors(tabs.map(({ input }) => ({ group, input, target: destination(input).activeGroup })));
+			if (window.isDisposed) return;
+			const target = destination(active);
+			target.activateEditor(active);
+			target.focus();
+		}, () => isCurrent() && group.activeInput === active && tabs.every(tab => group.getEditorIdentifier(tab.instanceId)?.input === tab.input));
 	}
 
 	public getWindow(windowId: number): IChatWindow | undefined {
@@ -307,10 +324,12 @@ class ChatWindow extends Disposable implements IChatWindow {
 			this._register(this.mainPart.onDidChangeEditors(() => {
 				if (this.mainPart.groups.some(group => group.inputs.length)) this.grid.showMain();
 				else this.grid.hideMain();
+				this.updateEditorTitle();
 				this.closeWhenEmpty();
 			}));
 			this._register(this.terminalsPart.onDidChangeEditors(() => {
 				this.grid.setTerminalsVisible(this.terminalsPart.groups.some(group => group.inputs.length));
+				this.updateEditorTitle();
 				this.closeWhenEmpty();
 			}));
 		} catch (error) {
@@ -340,6 +359,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 
 	finishOpening(): boolean {
 		this.opening = false;
+		this.grid.setChatVisible(this.tabs.size > 0);
 		if (this.tabs.size || this.hasEditors()) return true;
 		this.close();
 		return false;
@@ -441,6 +461,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 
 	private updateTabs(): void {
 		const group = this.chatPart.activeGroup;
+		this.grid.setChatVisible(group.inputs.length > 0);
 		this.chats.set(group.inputs.map(input => input.resource), undefined);
 		const active = group.activeInput;
 		if (active instanceof ChatWindowEditorInput) {
@@ -448,8 +469,14 @@ class ChatWindow extends Disposable implements IChatWindow {
 			this.titlebar.setTitle(active.getName());
 		} else {
 			this.chat.set(undefined, undefined);
-			this.titlebar.setTitle(defaultChatWindowTitle());
+			this.updateEditorTitle();
 		}
+	}
+
+	private updateEditorTitle(): void {
+		if (this.tabs.size) return;
+		const input = this.mainPart.activeInput ?? this.terminalsPart.activeInput;
+		this.titlebar.setTitle(input ? input.label || basename(input.resource) : defaultChatWindowTitle());
 	}
 
 	addChat(chat: URI, content: IChatWindowContent, preserveFocus = false): Promise<void> {
@@ -509,7 +536,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 	async focus(): Promise<void> {
 		try { await this.window.focus(); }
 		catch (error) { if (!this.isDisposed) throw error; }
-		if (!this.isDisposed) (this.tabs.size ? this.chatPart : this.mainPart).focus();
+		if (!this.isDisposed) (this.tabs.size ? this.chatPart : this.mainPart.activeInput ? this.mainPart : this.terminalsPart).focus();
 	}
 
 	close(): boolean {

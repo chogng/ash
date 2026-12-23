@@ -7,6 +7,8 @@ import { observeResize } from '../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../base/browser/scheduler.js';
 import type { IPositionedRectangle } from '../../base/browser/geometry.js';
 import {
+	Direction,
+	Sizing,
 	SerializableGrid,
 	type ISerializableView,
 	type SerializedGridDescriptor,
@@ -39,6 +41,7 @@ import {
 	Workbench,
 	type IWorkbenchOptions,
 	type IAgentWorkbenchLayoutService,
+	type SidePanePosition,
 	type SessionsPartVisibilityChangeEvent,
 } from './workbench.js';
 import { SidebarOverlay } from './sidebarOverlay.js';
@@ -217,7 +220,11 @@ function storedEditorWidth(value: number | undefined, fallback: number): number 
 const SESSIONS_LAYOUT_PRIORITY = LayoutPriority.High;
 const sidePaneLastOpenKey = 'sessions.layout.sidePane.lastOpen';
 const sidePaneShareKey = 'sessions.layout.sidePane.share';
+const sidePaneHeightShareKey = 'sessions.layout.sidePane.heightShare';
+const sidePanePositionKey = 'sessions.layout.sidePane.position';
+const paneDirections = { left: Direction.Left, right: Direction.Right, top: Direction.Up, bottom: Direction.Down };
 const defaultSidePaneShare = 0.5;
+const conversationMinimumHeight = 120;
 
 function createSessionsWorkbenchGridDescriptor(
 	views: ReadonlyMap<SessionsPartId, WorkbenchPartView<SessionsPartId>>,
@@ -316,7 +323,8 @@ class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 		private readonly isLayoutDeferred: () => boolean,
 		private readonly compositionChanged: Event<void>,
 		private readonly titlebar: Part & { readonly minimumSidebarWidth?: number; },
-		private readonly onResetRightSash?: () => void,
+		private readonly onResetSash?: () => void,
+		private readonly splitEdge: () => SidePanePosition = () => 'right',
 	) {
 		const isContent = partId === 'sessions' || partId === 'editor' || partId === 'customview';
 		super(partId, part, { snap: partId === 'sidebar', insetTarget: isContent ? 'part' : 'frame' });
@@ -326,7 +334,13 @@ class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 	public override setBoundarySashes(sashes: IBoundarySashes): void {
 		super.setBoundarySashes(sashes);
 		this.sashResetListener?.dispose();
-		this.sashResetListener = this.onResetRightSash && sashes.right?.onDidReset(this.onResetRightSash);
+		this.sashResetListener = this.onResetSash && sashes[this.splitEdge()]?.onDidReset(this.onResetSash);
+	}
+
+	public override get minimumHeight(): number {
+		const edge = this.splitEdge();
+		return this.partId === 'sessions' && (edge === 'top' || edge === 'bottom')
+			? super.minimumHeight + conversationMinimumHeight : super.minimumHeight;
 	}
 
 	public override get minimumWidth(): number {
@@ -398,6 +412,9 @@ export class DesktopWorkbenchLayout
 	private sidePaneWidth: number;
 	private sidePaneShare: number;
 	private sidePaneAvailableWidth = 0;
+	private sidePaneHeightShare: number;
+	private preferredPosition: SidePanePosition;
+	private appliedPosition: SidePanePosition = 'right';
 	private detailsWidth: number;
 	private conversationWidth: number;
 
@@ -447,6 +464,10 @@ export class DesktopWorkbenchLayout
 		const share = storageService.getNumber(sidePaneShareKey, StorageScope.PROFILE)
 			?? storageService.getNumber('sessions.layout.toolShare.files', StorageScope.PROFILE);
 		this.sidePaneShare = share !== undefined && share > 0 && share < 1 ? share : defaultSidePaneShare;
+		const heightShare = storageService.getNumber(sidePaneHeightShareKey, StorageScope.PROFILE);
+		this.sidePaneHeightShare = heightShare !== undefined && heightShare > 0 && heightShare < 1 ? heightShare : defaultSidePaneShare;
+		const position = storageService.get(sidePanePositionKey, StorageScope.PROFILE);
+		this.preferredPosition = position === 'left' || position === 'top' || position === 'bottom' ? position : 'right';
 		this.detailsWidth = state.auxiliarybar.width;
 		this.conversationWidth = storageService.getNumber(
 			'sessions.layout.conversation.width',
@@ -534,7 +555,7 @@ export class DesktopWorkbenchLayout
 			throw new Error('Sessions Parts are already attached');
 		}
 		this.editorParts = editorParts;
-		const resetRightSash: Partial<Record<SessionsPartId, () => void>> = {
+		const resetSash: Partial<Record<SessionsPartId, () => void>> = {
 			sidebar: () => this.resetSidebarWidth(),
 			sessions: () => this.rememberSidePaneSplit('reset'),
 		};
@@ -548,7 +569,8 @@ export class DesktopWorkbenchLayout
 					() => this.partUpdateDepth > 0,
 					this.compositionChanged.event,
 					requiredPart(parts, 'titlebar'),
-					resetRightSash[partId],
+					resetSash[partId],
+					partId === 'sessions' ? () => this.appliedPosition : undefined,
 				),
 			);
 		}
@@ -615,15 +637,18 @@ export class DesktopWorkbenchLayout
 			const conversationVisible = this.isPartVisible('sessions');
 
 			const toolsVisible = editorVisible && !editor.hasProductPage;
-			const group = editorVisible ? editorParts?.titlebarTabsGroup : undefined;
+			// A horizontal divider leaves the window title to the conversation.
+			const column = !conversationVisible || !this.verticalSplit;
+			const group = editorVisible && column ? editorParts?.titlebarTabsGroup : undefined;
 			if (group !== candidate) {
 				candidate = group;
 				candidateLayout.value = group?.onDidChange(() => update.schedule());
 			}
 			const tabs = group?.singleRowTabStripSize;
-			const left = tabs || (toolsVisible && (group || conversationVisible))
-				? editor.domNode.getBoundingClientRect().left : undefined;
-			titlebar.layoutEditorRegion(left, conversationVisible, tabs,
+			const bounds = column && (tabs || (toolsVisible && (group || conversationVisible)))
+				? editor.domNode.getBoundingClientRect() : undefined;
+			const leading = conversationVisible && this.appliedPosition === 'left';
+			titlebar.layoutEditorRegion(leading ? bounds?.right : bounds?.left, leading, conversationVisible, tabs,
 				host => setTabsHost(host ? group : undefined, host));
 		}));
 		this._register(this.onDidLayoutMainContainer(() => update.schedule()));
@@ -713,6 +738,17 @@ export class DesktopWorkbenchLayout
 		const area = this.view('editor').part;
 		if (!(area instanceof EditorArea) || area.hasProductPage || this.primaryPart !== 'sessions'
 			|| !this.isPartVisible('sessions') || !this.isPartVisible('editor')) return;
+		if (this.verticalSplit) {
+			if (source !== 'reset' && this.compactTools) return;
+			const available = this.grid.height - this.titlebarHeight;
+			if (available <= 0) return;
+			const height = this.view('editor').getContentSize(this.getViewSize(this.view('editor'))).height;
+			if (source === 'sash' && height === this.preferredEditorHeight()) return;
+			this.sidePaneHeightShare = source === 'reset' ? defaultSidePaneShare : height / available;
+			this.storageService.store(sidePaneHeightShareKey, this.sidePaneHeightShare, StorageScope.PROFILE, StorageTarget.MACHINE);
+			if (source === 'reset') this.layoutSidePane();
+			return;
+		}
 		const editorWidth = this.getViewSize(this.view('editor')).width;
 		if (source === 'reset') {
 			// Grid has reset the pair, but a minimum width can still prevent an equal split.
@@ -800,10 +836,33 @@ export class DesktopWorkbenchLayout
 		this.layoutSidePane();
 	}
 
+	get sidePanePosition(): SidePanePosition { return this.preferredPosition; }
+
+	setSidePanePosition(position: SidePanePosition): void {
+		if (position === this.preferredPosition || this.primaryPart !== 'sessions' || this.customViewVisible || !this.isSidePaneVisible()) return;
+		this.preferredPosition = position;
+		this.storageService.store(sidePanePositionKey, position, StorageScope.PROFILE, StorageTarget.MACHINE);
+		this.layout(new Dimension(this.grid.width, this.grid.height));
+	}
+
+	private get verticalSplit(): boolean {
+		return this.appliedPosition === 'top' || this.appliedPosition === 'bottom';
+	}
+
+	private preferredEditorHeight(): number {
+		const available = this.grid.height - this.titlebarHeight;
+		return clamp(Math.round(available * this.sidePaneHeightShare), this.view('editor').part.minimumHeight, available - conversationMinimumHeight);
+	}
+
 	private layoutSidePane(): void {
 		const editor = this.view('editor');
 		const conversation = this.view('sessions');
 		if (!(editor.part instanceof EditorArea)) return;
+		if (this.verticalSplit) {
+			const height = this.preferredEditorHeight() + (this.appliedPosition === 'top' ? this.titlebarHeight : 0);
+			if (height !== this.getViewSize(editor).height) this.grid.resizeView(editor, { height });
+			return;
+		}
 		const currentWidth = this.getViewSize(editor).width;
 		if (!editor.part.hasProductPage) {
 			const available = currentWidth + this.getViewSize(conversation).width;
@@ -817,6 +876,9 @@ export class DesktopWorkbenchLayout
 		const centerWidth = (['sessions', 'editor', 'auxiliarybar', 'customview'] as const)
 			.filter(id => this.isPartVisible(id) && !(this.auxiliaryBarDocked && id === 'auxiliarybar'))
 			.reduce((width, id) => width + this.view(id).minimumWidth, 0);
+		if (this.verticalSplit && this.isPartVisible('editor') && this.isPartVisible('sessions')) {
+			return windowWidth - centerWidth + Math.min(this.view('sessions').minimumWidth, this.view('editor').minimumWidth);
+		}
 		return windowWidth - centerWidth;
 	}
 
@@ -882,12 +944,20 @@ export class DesktopWorkbenchLayout
 			: 0;
 		const wasCompact = this.compactTools;
 		const availableHeight = dimension.height - this.titlebarHeight;
-		this.compactTools = eligible && (workspaceWidth < sidebar + details + conversation + area.expandedMinimumWidth
-			|| availableHeight < area.expandedMinimumHeight);
-		const stack = this.compactTools && area.stackedMinimumHeight <= availableHeight
-			&& workspaceWidth >= conversation + area.stackedMinimumWidth;
-		const pairWidth = conversation + (stack ? area.stackedMinimumWidth : area.currentMinimumWidth);
-		const single = this.compactTools && conversation > 0 && workspaceWidth < pairWidth;
+		const edge = this.primaryPart === 'sessions' && !area.hasProductPage && !this.customViewVisible ? this.preferredPosition : 'right';
+		if (this.appliedPosition !== edge) {
+			this.appliedPosition = edge;
+			this.grid.moveView(editorView, Sizing.Split, conversationView, paneDirections[edge]);
+		}
+		const vertical = this.verticalSplit && wanted('sessions') && showEditor;
+		const toolHeight = availableHeight - (vertical ? conversationMinimumHeight : 0);
+		const pair = (width: number) => vertical ? Math.max(conversation, width) : conversation + width;
+		this.compactTools = eligible && (workspaceWidth < sidebar + details + pair(area.expandedMinimumWidth)
+			|| toolHeight < area.expandedMinimumHeight);
+		const stack = this.compactTools && area.stackedMinimumHeight <= toolHeight
+			&& workspaceWidth >= pair(area.stackedMinimumWidth);
+		const pairWidth = pair(stack ? area.stackedMinimumWidth : area.currentMinimumWidth);
+		const single = this.compactTools && conversation > 0 && (workspaceWidth < pairWidth || vertical && toolHeight < area.minimumHeight);
 		if (!single) this.narrowConversation = false;
 		area.setCompact(this.compactTools ? (stack ? 'stack' : 'single') : undefined);
 		if (this.customViewVisible) {
@@ -904,6 +974,12 @@ export class DesktopWorkbenchLayout
 			this.setViewVisible(this.view('sessions'), wanted('sessions') && (!single || this.narrowConversation));
 		}
 		if (!this.customViewVisible) this.setViewVisible(editorView, showEditor && (!single || !this.narrowConversation));
+		// The title bar overlays the upper pane only. The lower pane starts at the sash.
+		const inset = { ...NO_GRID_EDGE_INSETS, top: this.titlebarHeight };
+		const split = vertical && !single;
+		conversationView.setFrameInsets(split && edge === 'top' ? NO_GRID_EDGE_INSETS : inset);
+		editorView.setFrameInsets(split && edge === 'bottom' ? NO_GRID_EDGE_INSETS : inset);
+		this.domNode.classList.toggle('ash-sessions-tools-above', split && edge === 'top');
 		// A body wider than the window must not widen the titlebar above it.
 		conversationView.setConversationOverflow((overflow && this.isPartVisible('editor'))
 			|| (wanted('sessions') && workspaceWidth < conversationView.part.minimumWidth));

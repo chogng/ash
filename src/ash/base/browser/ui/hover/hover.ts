@@ -6,7 +6,7 @@ import { addDisposableListener, getWindow, isHTMLElement, isNode, h } from '../.
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { restoreFocus, trapTabFocus } from '../../focus.js';
 import { getAriaAttribute, setAriaAttribute } from '../aria/aria.js';
-import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
+import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../common/keybindingLabels.js';
 import type { ResolvedKeybinding } from '../../../common/keybindings.js';
 import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
@@ -16,7 +16,7 @@ import { repeatsVisibleLabel } from './hoverDelegate.js';
 export type HoverContentValue = string | HTMLElement | undefined;
 /** A factory's token is cancelled when its content is replaced, hidden or disposed. */
 export type HoverContent = HoverContentValue | ((token: CancellationToken) => HoverContentValue);
-export type HoverDelay = number | ((compact: boolean) => number);
+export type HoverDelay = number | (() => number);
 export type HoverPersistence = 'transient' | 'sticky';
 
 export interface IHoverAppearanceOptions {
@@ -36,7 +36,7 @@ export interface IDelayedHoverOptions {
 }
 
 export interface IHoverLifecycleOptions {
-	/** Declare compact lazy tooltips without running their content factory on pointer entry. */
+	/** Default appearance for lazily resolved content. */
 	readonly appearance?: IHoverAppearanceOptions;
 	readonly commandId?: string;
 	/** Related targets skip the delay when moving between their hovers. */
@@ -69,6 +69,8 @@ export interface HoverOptions {
 	readonly trapFocus?: boolean;
 	/** Accessible name for an interactive, nonmodal hover. */
 	readonly dialogLabel?: string;
+	/** The content owns the menu role, keyboard navigation and initial focus. */
+	readonly menu?: { focus(): void; };
 	/** The coordinating owner can include child hover views in this hover's interaction boundary. */
 	readonly isTargetWithin?: (target: Node) => boolean;
 }
@@ -116,6 +118,7 @@ export class Hover extends Disposable {
 	private keyboardFocusTrapped = false;
 	private readonly trapFocus: boolean;
 	private readonly dialogLabel: string | undefined;
+	private readonly menu: HoverOptions['menu'];
 	private readonly isTargetWithin: ((target: Node) => boolean) | undefined;
 
 	constructor(options: HoverOptions) {
@@ -129,6 +132,7 @@ export class Hover extends Disposable {
 		this.getHoverOptions = options.getHoverOptions;
 		this.trapFocus = options.trapFocus ?? false;
 		this.dialogLabel = options.dialogLabel;
+		this.menu = options.menu;
 		this.isTargetWithin = options.isTargetWithin;
 		this.delayMs = options.delayMs ?? 300;
 		this.persistence = options.persistence ?? 'transient';
@@ -173,7 +177,7 @@ export class Hover extends Disposable {
 			// Focus returning from a dismissed hover or removed overlay must not reopen it.
 			const fromHover = isHTMLElement(event.relatedTarget) &&
 				event.relatedTarget.closest('.ash-hover') !== null;
-			if (this.dialogLabel || this.pointerDown || !event.relatedTarget || fromHover) {
+			if (this.menu || this.dialogLabel || this.pointerDown || !event.relatedTarget || fromHover) {
 				return;
 			}
 			this.scheduleShow('focus');
@@ -271,9 +275,13 @@ export class Hover extends Disposable {
 		const tooltip = h(ownerDocument, 'div');
 		hoverId += 1;
 		tooltip.id = `ash-hover-${hoverId}`;
-		tooltip.className = this.dialogLabel ? 'ash-hover ash-hover-dialog' : 'ash-hover';
-		tooltip.setAttribute('role', this.dialogLabel ? 'dialog' : 'tooltip');
-		if (this.dialogLabel) tooltip.setAttribute('aria-label', this.dialogLabel);
+		if (this.menu) {
+			tooltip.className = 'ash-hover-menu';
+		} else {
+			tooltip.className = this.dialogLabel ? 'ash-hover ash-hover-dialog' : 'ash-hover';
+			tooltip.setAttribute('role', this.dialogLabel ? 'dialog' : 'tooltip');
+			if (this.dialogLabel) tooltip.setAttribute('aria-label', this.dialogLabel);
+		}
 		const hoverOptions = this.getHoverOptions?.();
 		if (!this.renderContent(tooltip, hoverOptions)) {
 			this.contentLifetime.clear();
@@ -284,7 +292,7 @@ export class Hover extends Disposable {
 		this.bindTargetExitListeners();
 		this.bindTooltipListeners(tooltip);
 		this.tooltip = tooltip;
-		if (this.dialogLabel && this.element.getAttribute('aria-haspopup') === 'dialog') {
+		if (this.menu || (this.dialogLabel && this.element.getAttribute('aria-haspopup') === 'dialog')) {
 			this.element.setAttribute('aria-expanded', 'true');
 			this.element.setAttribute('aria-controls', tooltip.id);
 		} else if (!this.dialogLabel) {
@@ -300,7 +308,8 @@ export class Hover extends Disposable {
 			anchorAxisAlignment,
 			anchorPosition,
 			gap: this.gap,
-			presentation: this.dialogLabel ? 'dialog' : 'hover',
+			presentation: this.menu ? 'menu' : this.dialogLabel ? 'dialog' : 'hover',
+			focusRestore: this.menu ? ContextViewFocusRestore.Previous : undefined,
 			isTargetWithin: this.isTargetWithin,
 			onHide: (reason) => this.didHide(reason),
 		});
@@ -316,6 +325,11 @@ export class Hover extends Disposable {
 
 	private focusTooltip(): void {
 		if (!this.tooltip) { return; }
+		if (this.menu) {
+			this.hoverFocused = true;
+			this.menu.focus();
+			return;
+		}
 		if (!this.trapFocus && !this.keyboardFocusTrapped) {
 			this.tooltipListeners.add(trapTabFocus(this.tooltip));
 			this.keyboardFocusTrapped = true;
@@ -383,15 +397,15 @@ export class Hover extends Disposable {
 			}
 			this.scheduleHide();
 		}));
-		this.tooltipListeners.add(addDisposableListener(tooltip, 'focusin', () => {
+		// Menu rows take focus on mouse movement. Only keyboard navigation should pin the menu.
+		this.tooltipListeners.add(addDisposableListener(tooltip, this.menu ? 'keydown' : 'focusin', () => {
 			this.hoverFocused = true;
 			this.hideTimer.clear();
-		}));
+		}, true));
 		this.tooltipListeners.add(addDisposableListener(tooltip, 'focusout', event => {
 			// ContextView hides its DOM before reporting Escape, blurring actions with no next target.
-			if (event.relatedTarget) {
-				this.hoverFocused = this.isInsideHover(event.relatedTarget);
-			}
+			if (this.isInsideHover(event.relatedTarget)) return;
+			if (event.relatedTarget) this.hoverFocused = false;
 			if (isNode(event.relatedTarget) && this.element.contains(event.relatedTarget)) {
 				return;
 			}
@@ -431,7 +445,7 @@ export class Hover extends Disposable {
 		const delayMs = Math.max(
 			0,
 			typeof this.delayMs === 'function'
-				? this.delayMs(this.isCompact(this.content))
+				? this.delayMs()
 				: this.delayMs,
 		);
 		this.showTimer.value = disposableWindowTimeout(
@@ -476,7 +490,7 @@ export class Hover extends Disposable {
 		if (content === undefined || content === '') return false;
 		const keybinding = isText && isCompact ? this.getKeybinding?.() : undefined;
 		if (isText && !keybinding && !this.dialogLabel && repeatsVisibleLabel(this.element, content)) return false;
-		if (!this.dialogLabel) {
+		if (!this.dialogLabel && !this.menu) {
 			setAriaAttribute(container, 'label', keybinding ? `${content} ${getKeybindingLabel(keybinding, KeybindingLabelStyle.Aria)}` : undefined);
 		}
 		if (isText && keybinding) {
@@ -537,7 +551,7 @@ export class Hover extends Disposable {
 		if (!this.contentLifetime.isDisposed) this.contentLifetime.clear();
 		if (!this.tooltipListeners.isDisposed) this.tooltipListeners.clear();
 		this.restoreDescription();
-		if (this.dialogLabel && this.element.getAttribute('aria-haspopup') === 'dialog') {
+		if (this.menu || (this.dialogLabel && this.element.getAttribute('aria-haspopup') === 'dialog')) {
 			this.element.setAttribute('aria-expanded', 'false');
 			this.element.removeAttribute('aria-controls');
 		}

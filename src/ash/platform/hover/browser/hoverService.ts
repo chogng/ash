@@ -1,7 +1,7 @@
 import '../../../base/browser/ui/hover/hover.css';
 import type { HoverDelegateSetupOptions, IHoverDelegate, IManagedHover as IBaseManagedHover } from '../../../base/browser/ui/hover/hoverDelegate.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
-import { Hover, type HoverContent, type IDelayedHoverOptions, type IHoverLifecycleOptions } from '../../../base/browser/ui/hover/hover.js';
+import { Hover, type HoverContent, type HoverOptions, type IDelayedHoverOptions, type IHoverLifecycleOptions } from '../../../base/browser/ui/hover/hover.js';
 import { addDisposableListener, getActiveElement, isElement, isHTMLElement } from '../../../base/browser/dom.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { ContextView, type IContextViewProvider } from '../../../base/browser/ui/contextview/contextview.js';
@@ -30,6 +30,7 @@ export interface HoverSetupOptions extends HoverDelegateSetupOptions {
 	readonly anchor?: HTMLElement;
 	readonly setupKeyboardEvents?: boolean;
 	readonly dialogLabel?: string;
+	readonly menu?: HoverOptions['menu'];
 }
 
 /** Handle returned to callers for updating or explicitly controlling a Hover. */
@@ -59,7 +60,7 @@ let nextHoverServiceId = 0;
 
 interface HoverServiceOptions {
 	readonly lookupKeybinding?: (commandId: string, target: HTMLElement) => ResolvedKeybinding | undefined;
-	readonly defaultTooltipDelay?: number;
+	readonly defaultHoverDelay?: number;
 	/** Adopt native text hints from controls inside the window's container. */
 	readonly manageTitles?: boolean;
 }
@@ -129,7 +130,7 @@ export class HoverService extends Disposable implements IHoverService {
 		const ownerDocument = container.ownerDocument;
 		if (this.options.manageTitles) this.manageTitles(container, listeners);
 		listeners.add(addDisposableListener(ownerDocument, 'pointerdown', (event) => {
-			if (isHTMLElement(event.target) && event.target.closest('.ash-hover')) return;
+			if (isHTMLElement(event.target) && event.target.closest('.ash-hover, .ash-hover-menu')) return;
 			this.pointerHoverSuppressed = true;
 			this.pointerActivationPosition = { x: event.clientX, y: event.clientY };
 			this.hideAllHovers();
@@ -261,7 +262,7 @@ export class HoverService extends Disposable implements IHoverService {
 				appearance: options.appearance,
 				getHoverOptions,
 				getKeybinding: commandId && lookup ? () => lookup(commandId, options.keybindingTarget ?? target) : undefined,
-				delayMs: compact => this.resolveDelay(options.delay, options.groupId, compact),
+				delayMs: () => this.resolveDelay(options.delay, options.groupId),
 				persistence: options.persistence,
 				enabled: () => !this.contextMenuVisible || !!menuScope(),
 				pointerHoverEnabled: () => !this.pointerHoverSuppressed,
@@ -274,6 +275,7 @@ export class HoverService extends Disposable implements IHoverService {
 				setupKeyboardEvents: options.setupKeyboardEvents,
 				trapFocus: options.trapFocus,
 				dialogLabel: options.dialogLabel,
+				menu: options.menu,
 			}),
 			groupId: options.groupId,
 			onDidShow: () => this.didShow(managed),
@@ -354,21 +356,22 @@ export class HoverService extends Disposable implements IHoverService {
 		for (const hover of this.managedHovers) { hover.hide(); }
 	}
 
-	private resolveDelay(delay: HoverSetupOptions['delay'], groupId: string | undefined, compact: boolean): number {
+	get defaultHoverDelay(): number | undefined {
+		return this.options.defaultHoverDelay === undefined ? undefined : this.resolveDelay();
+	}
+
+	private resolveDelay(delay?: HoverSetupOptions['delay'], groupId?: string): number {
 		if (delay === 'instant' || this.shouldSkipDelay(groupId)) return 0;
 		if (typeof delay === 'number') return delay;
-		if (compact && delay === undefined && this.options.defaultTooltipDelay !== undefined) {
-			const setting = this.configurationService.inspect<number>(HoverConfiguration.delay);
+		const key = delay === 'reduced' ? HoverConfiguration.reducedDelay : HoverConfiguration.delay;
+		if (this.options.defaultHoverDelay !== undefined) {
+			const setting = this.configurationService.inspect<number>(key);
 			if (!isConfigured(setting) && setting.memoryValue === undefined && setting.policyValue === undefined) {
-				return this.options.defaultTooltipDelay;
+				return this.options.defaultHoverDelay;
 			}
-			return setting.value ?? this.options.defaultTooltipDelay;
+			return setting.value ?? this.options.defaultHoverDelay;
 		}
-		return this.configurationService.getValue<number>(
-			delay === 'reduced'
-				? HoverConfiguration.reducedDelay
-				: HoverConfiguration.delay,
-		);
+		return this.configurationService.getValue<number>(key);
 	}
 
 	private shouldSkipDelay(groupId: string | undefined): boolean {
@@ -398,9 +401,10 @@ export class HoverService extends Disposable implements IHoverService {
 	}
 
 	private release(hover: ManagedHover): void {
+		// A visible hover already reported its dismissal. Replacing an unseen
+		// toolbar button must not start the group's instant-hover interval.
 		this.managedHovers.delete(hover);
 		this.lastHoverPath = this.lastHoverPath.filter(entry => entry !== hover);
-		this.didHide(hover);
 	}
 }
 

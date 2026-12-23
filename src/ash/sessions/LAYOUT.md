@@ -185,7 +185,7 @@ Artifact detail entries declare `sessionsVisibility: 'visible'` and provide `det
 
 The main workbench grid is non-proportional. Its primary surface absorbs changes in available space. In Artifacts workspaces the editor is primary and the supporting conversation and side panels retain their requested widths.
 
-In Chat and Code, `DesktopWorkbenchLayout` owns one split between the conversation and the side pane. It divides their combined width equally until the user adjusts the divider. Both modes share the saved proportion across tools, sessions and window reloads. Changes to navigation, window size and minimum widths can temporarily constrain the split without replacing the user's preference.
+In Chat and Code, `DesktopWorkbenchLayout` owns one split between the conversation and the side pane. The pane docks on any edge and starts on the right. Both modes share the edge and retain separate width and height proportions across tools, sessions and window reloads. Each split starts at half the available space below the title bar. Changes to navigation, window size and minimum sizes can temporarily constrain the split without replacing the user's preference. The editor's internal tool grid and the file list keep their own layouts.
 
 The shared EditorPart used by Sessions retains user-established proportions even when a narrower composition temporarily clamps leaves to their minimum widths. The preferred widths are restored when the available area grows again.
 
@@ -288,7 +288,7 @@ Explicit session and chat open actions dismiss the active custom view. Reactive 
 
 ## Part lifecycle
 
-The Workbench chat-window service registers each popup's chat, editor and terminal parts with the editor-group coordinator. The Sessions provider resolves tab resources against retained views. `SessionsGridContent` owns those views and their grid placeholders. `BaseLayoutController` restores the main window’s editor working set. EditorParts keeps popup groups independently. Returning a popup selects its active chat, waits for the destination working set, then moves its editors and live terminal tabs. Desktop startup restores chat resources and editor working sets from workspace storage after the session catalog is ready.
+The Workbench chat-window service registers each popup's chat, editor and terminal parts with the editor-group coordinator. A side pane can transfer its active editor group to a popup without moving the conversation. The popup gives its full area to the editors and terminals until a chat opens. The Sessions provider resolves tab resources against retained views. `SessionsGridContent` owns those views and their grid placeholders. `BaseLayoutController` restores the main window’s editor working set. EditorParts keeps popup groups independently. Returning a popup selects its active chat when present, waits for the destination working set, then moves its editors and live terminal tabs. Desktop startup restores chat resources and editor working sets from workspace storage after the session catalog is ready.
 
 The workbench:
 

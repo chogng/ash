@@ -4,6 +4,7 @@ import type { IObservable } from '../../../../base/common/observable.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
+import type { IEditorGroupView } from '../../../browser/parts/editor/editor.js';
 import type { AuxiliaryWindowOpenOptions, IAuxiliaryWindow } from '../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import type { ChatWindowLayoutMode, ChatWindowTerminalPosition } from '../common/chatWindowLayout.js';
 
@@ -73,6 +74,8 @@ export interface IChatWindowService {
 	registerProvider(provider: IChatWindowProvider): IDisposable;
 	/** Opens a window for the chat, or focuses the window that already shows it. */
 	open(chat: URI, options?: IChatWindowOpenOptions): Promise<IChatWindow | undefined>;
+	/** Transfers the group's live tabs without detaching the conversation. */
+	moveEditorGroup(group: IEditorGroupView, isCurrent: () => boolean): Promise<IChatWindow | undefined>;
 	readonly activeWindow: IChatWindow | undefined;
 	readonly hasWindowsToRestore: boolean;
 	openNewChat(window: IChatWindow): Promise<void>;

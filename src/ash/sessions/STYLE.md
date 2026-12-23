@@ -279,9 +279,11 @@ Agent Window 与 IDE 共用通知组件的结构和交互。窗口专属的 toas
 
 ### Tooltip
 
-先按[提示与快捷键](../../../.agents/skills/design-system/patterns/inline-actions.design.md#提示与快捷键)判断是否需要浮层。普通提示优先使用按钮的 `setTitle`、动作的 `tooltip` 或 `IHoverService`。延迟生成纯文本时声明 `appearance.compact`，以便在执行内容函数前确定延迟。窗口在指针进入或键盘聚焦时接管共享控件的原生 `title`，已注册的 Hover 优先。嵌入页面的 `iframe` 标题保留为可访问名称。
+先按[提示与快捷键](../../../.agents/skills/design-system/patterns/inline-actions.design.md#提示与快捷键)判断是否需要浮层。普通提示优先使用按钮的 `setTitle`、动作的 `tooltip` 或 `IHoverService`。窗口在指针进入或键盘聚焦时接管共享控件的原生 `title`，已注册的 Hover 优先。嵌入页面的 `iframe` 标题保留为可访问名称。
 
-紧凑提示默认延迟 120ms，同组连续悬停跳过等待。显式延迟和用户设置优先。Tooltip 隐藏箭头，浅色、深色与高对比度默认黑底白字，高对比度边框为白色。纯文字提示默认使用[紧凑提示圆角](#圆角与边界)和较浅的阴影，字号 12px，行高 18px，上下内边距 2px，左右内边距 8px。带排版的简短提示可通过 `appearance.compact` 启用相同样式。富文本和预览卡片保留独立浮层圆角和各自的排版。
+普通提示、富内容浮层、悬停菜单和首次展开的子菜单共用窗口默认延迟 120 ms。显式延迟和用户设置优先。同组提示连续悬停、已展开的同级子菜单切换、点击和键盘打开菜单均跳过等待。
+
+Tooltip 隐藏箭头，浅色、深色与高对比度默认黑底白字，高对比度边框为白色。纯文字提示默认使用[紧凑提示圆角](#圆角与边界)和较浅的阴影，字号 12px，行高 18px，上下内边距 2px，左右内边距 8px。带排版的简短提示可通过 `appearance.compact` 启用相同样式。富文本和预览卡片保留独立浮层圆角和各自的排版。
 
 窗口样式映射 `sessions.tooltip.background`、`sessions.tooltip.foreground` 和 `sessions.tooltip.border`。Tooltip 挂载在窗口根节点，选择器按浮层归属匹配。
 

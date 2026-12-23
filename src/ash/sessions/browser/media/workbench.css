@@ -182,6 +182,10 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 	pointer-events: none;
 }
 
+.ash-sessions-tools-above .ash-workbench-sessions::after {
+	display: none;
+}
+
 /* Keep the provisional Grid measurable while the first entry restores. */
 .ash-sessions-window.restoring-entry > .ash-sessions-workbench-layout {
 	visibility: hidden;

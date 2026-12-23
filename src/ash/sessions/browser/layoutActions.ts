@@ -3,6 +3,7 @@ import type { ServicesAccessor } from '../../platform/instantiation/common/insta
 import { localize2 } from '../../nls.js';
 import { KeyCode, KeyMod } from '../../base/common/keyCodes.js';
 import { KeybindingWeight } from '../../platform/keybinding/common/keybindingsRegistry.js';
+import { EditorContextKeys } from '../../editor/common/editorContextKeys.js';
 import { TerminalContextKeys } from '../../workbench/contrib/terminal/common/terminalContextKey.js';
 import { Lxicon } from '../../base/common/lxicons.js';
 import { MenusRegistry, Action2, registerAction2 } from '../../platform/actions/common/actions.js';
@@ -12,6 +13,7 @@ import {
 	SideBarVisibleContext,
 	SessionsCodeEditorContext,
 	IsSessionsWindowContext,
+	IsAuxiliaryWindowContext,
 } from '../../workbench/common/contextkeys.js';
 import { IAgentWorkbenchLayoutService } from './workbench.js';
 import { IEditorPartsService } from '../../workbench/browser/parts/editor/editorParts.js';
@@ -57,6 +59,12 @@ registerAction2(class ToggleSessionPartAction extends Action2 {
 		const restoreSplitView = localize2('sessions.layout.restoreSplitView', 'Restore split view');
 		super({
 			id: 'sessions.toggleSessionPart',
+			keybinding: {
+				primary: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Backslash,
+				weight: KeybindingWeight.WorkbenchContrib,
+				when: ContextKeyExpr.and(conversationToggle, SessionsEditorPageHasConversationContext.isEqualTo(false),
+					ContextKeyExpr.not(IsAuxiliaryWindowContext.key), ContextKeyExpr.not(EditorContextKeys.editorTextFocus.key)),
+			},
 			title: localize2('sessions.layout.maximizeEditor', 'Maximize editor'),
 			icon: Lxicon.maximize,
 			toggled: {

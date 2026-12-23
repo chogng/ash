@@ -134,7 +134,10 @@ export class ContextView
 
 	static getHoverScope(target: HTMLElement): ContextView | undefined {
 		return findLast(visibleContextViews.get(target.ownerDocument) ?? [], view =>
-			(view.options?.blockOutsidePointer || (view.options?.presentation === 'dialog' && view.contains(target))) &&
+			// A pending hint elsewhere must not replace a menu that now owns keyboard focus.
+			(view.options?.blockOutsidePointer ||
+				(view.options?.presentation === 'menu' && isAncestorOfActiveElement(view.element)) ||
+				(view.options?.presentation === 'dialog' && view.contains(target))) &&
 			!isTargetInAnotherModal(target, view.element));
 	}
 

@@ -1,4 +1,6 @@
 import { HoverPosition } from '../../../../base/browser/ui/hover/hoverWidget.js';
+import { setHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
+import { SubmenuAction } from '../../../../base/common/actions.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { suite, test } from 'mocha';
@@ -139,6 +141,43 @@ test('managed hovers respect the open menu boundary and share its lifetime', () 
 	assert.equal(container.querySelector('[role="tooltip"]')?.textContent, 'Outside hint');
 });
 
+test('a managed menu owns its focus and keeps nested action hints alive until dismissal', () => {
+	const trigger = h(document, 'button');
+	const action = h(document, 'button');
+	const menu = h(document, 'div', { attributes: { role: 'menu' } }, action);
+	const container = requiredElement<HTMLElement>('main');
+	container.append(trigger);
+	try {
+		using configuration = new InMemoryConfigurationService();
+		using views = new BrowserContextViewService(container);
+		using menus = new TestContextMenuService();
+		using service = new HoverService(configuration, views, menus);
+		using popup = service.setupHover({ target: trigger, content: menu, menu: { focus: () => action.focus() } });
+		using hint = service.setupHover({ target: action, content: 'Move left' });
+		trigger.focus();
+		popup.show();
+		assert.ok(menu.closest('.ash-context-view-menu'));
+		assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+		assert.equal(trigger.hasAttribute('aria-describedby'), false);
+		assert.equal(document.activeElement, trigger);
+		popup.show(true);
+		assert.equal(document.activeElement, action);
+		using outside = service.showHover({ target: requiredElement<HTMLButtonElement>('#second'), content: 'Outside' });
+		assert.ok(!outside.visible && popup.visible);
+		hint.show();
+		assert.ok(hint.visible && popup.visible);
+		action.dispatchEvent(new environment.window.MouseEvent('pointerdown', { bubbles: true }));
+		assert.ok(popup.visible);
+		hint.show();
+		popup.hide();
+		assert.ok(!hint.visible && !menu.isConnected);
+		assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+		assert.equal(trigger.hasAttribute('aria-controls'), false);
+	} finally {
+		trigger.remove();
+	}
+});
+
 test('only opted-in menu items show hints while a dropdown is open', () => {
 	const container = requiredElement<HTMLElement>('main');
 	const trigger = requiredElement<HTMLButtonElement>('#first');
@@ -242,7 +281,7 @@ test('HoverService adopts dynamic titles on demand and releases them after point
 		using configuration = new InMemoryConfigurationService();
 		using views = new BrowserContextViewService(container);
 		using menus = new TestContextMenuService();
-		using service = new HoverService(configuration, views, menus, { manageTitles: true, defaultTooltipDelay: 120 });
+		using service = new HoverService(configuration, views, menus, { manageTitles: true, defaultHoverDelay: 120 });
 		const enter = () => {
 			icon.dispatchEvent(new environment.window.MouseEvent('pointerover', { bubbles: true }));
 			target.dispatchEvent(new environment.window.MouseEvent('pointerenter'));
@@ -301,7 +340,7 @@ test('HoverService keeps title adoption scoped and defers to explicit previews',
 			over(button);
 			assert.equal(row.title, 'Row');
 		}
-		using service = new HoverService(configuration, views, menus, { manageTitles: true, defaultTooltipDelay: 120 });
+		using service = new HoverService(configuration, views, menus, { manageTitles: true, defaultHoverDelay: 120 });
 		using preview = service.setupHover({ target: button, content: h(document, 'div', 'Preview'), delay: 300 });
 		over(frame);
 		assert.equal(frame.title, 'Preview frame');
@@ -344,13 +383,13 @@ test('HoverService releases auxiliary window titles and listeners on close', () 
 	}
 });
 
-test('HoverService applies the window tooltip delay only to compact hints without a configured delay', async () => {
+test('HoverService shares the window delay across text and rich content unless configured', async () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		using configuration = new InMemoryConfigurationService();
 		using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
 		using menus = new TestContextMenuService();
-		using service = new HoverService(configuration, views, menus, { defaultTooltipDelay: 120 });
+		using service = new HoverService(configuration, views, menus, { defaultHoverDelay: 120 });
 		const target = requiredElement<HTMLButtonElement>('#first');
 		const enter = () => target.dispatchEvent(new environment.window.MouseEvent('pointerenter'));
 		const leave = () => target.dispatchEvent(new environment.window.MouseEvent('pointerleave'));
@@ -369,8 +408,7 @@ test('HoverService applies the window tooltip delay only to compact hints withou
 
 		hover.update(h(document, 'span', 'Preview'));
 		enter();
-		const standard = configuration.getValue<number>(HoverConfiguration.delay);
-		mock.timers.tick(standard - 1);
+		mock.timers.tick(119);
 		assert.equal(hover.visible, false);
 		mock.timers.tick(1);
 		assert.equal(hover.visible, true);
@@ -388,6 +426,48 @@ test('HoverService applies the window tooltip delay only to compact hints withou
 	}
 });
 
+test('HoverService shares the window delay with first submenu expansion and switches siblings immediately', async () => {
+	const { Menu, unthemedMenuStyles } = await import('../../../../base/browser/ui/menu/menu.js');
+	mock.timers.enable({ apis: ['setTimeout'] });
+	const container = h(document, 'div');
+	document.body.append(container);
+	try {
+		using configuration = new InMemoryConfigurationService();
+		using views = new BrowserContextViewService(container);
+		using menus = new TestContextMenuService();
+		using service = new HoverService(configuration, views, menus, { defaultHoverDelay: 120 });
+		using delegate = setHoverDelegate(service);
+		using menu = new Menu(container, [
+			new SubmenuAction('first', 'First', []),
+			new SubmenuAction('second', 'Second', []),
+		], {}, unthemedMenuStyles);
+		const first = menu.getContainer().querySelector<HTMLButtonElement>('[data-action-id="first"] button')!;
+		const second = menu.getContainer().querySelector<HTMLButtonElement>('[data-action-id="second"] button')!;
+		const move = (button: HTMLButtonElement) => {
+			button.parentElement!.dispatchEvent(new environment.window.MouseEvent('mouseenter'));
+			button.dispatchEvent(new environment.window.MouseEvent('mousemove', { bubbles: true, clientY: button === first ? 10 : 40 }));
+		};
+		move(first);
+		mock.timers.tick(119);
+		assert.equal(first.getAttribute('aria-expanded'), 'false');
+		mock.timers.tick(1);
+		assert.equal(first.getAttribute('aria-expanded'), 'true');
+		first.parentElement!.dispatchEvent(new environment.window.MouseEvent('mouseleave'));
+		move(second);
+		assert.equal(second.getAttribute('aria-expanded'), 'true');
+		menu.closeSubmenus();
+		await configuration.updateValue(HoverConfiguration.delay, 350);
+		move(first);
+		mock.timers.tick(349);
+		assert.equal(first.getAttribute('aria-expanded'), 'false');
+		mock.timers.tick(1);
+		assert.equal(first.getAttribute('aria-expanded'), 'true');
+	} finally {
+		container.remove();
+		mock.timers.reset();
+	}
+});
+
 test('HoverService uses an explicit initial delay and skips it between grouped targets', () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
@@ -397,6 +477,7 @@ test('HoverService uses an explicit initial delay and skips it between grouped t
 		using service = new HoverService(configuration, contextViews, contextMenus);
 		const firstTarget = requiredElement<HTMLButtonElement>('#first');
 		const secondTarget = requiredElement<HTMLButtonElement>('#second');
+		service.setupHover({ target: firstTarget, content: 'Replaced before showing', groupId: 'test.items' }).dispose();
 		using first = service.setupHover({ target: firstTarget, content: 'First hint', delay: 300, groupId: 'test.items' });
 		using second = service.setupHover({ target: secondTarget, content: 'Second hint', delay: 300, groupId: 'test.items' });
 

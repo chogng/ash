@@ -155,6 +155,7 @@ test('opens a local Chat conversation before the backend session request settles
 		_serviceBrand: undefined,
 		registerProvider: () => toDisposable(() => { }),
 		open: async () => { throw new Error('Unexpected chat window'); },
+		moveEditorGroup: async () => { throw new Error('Unexpected editor window'); },
 		getWindow: () => undefined,
 		activeWindow: undefined,
 		hasWindowsToRestore: false,
