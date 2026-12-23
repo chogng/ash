@@ -860,7 +860,7 @@ const emptySessionView: IView = {
 	layout() { },
 };
 const sessionGrid = resources.add(new SessionGridLayout(sessionHost, emptySessionView, loadSessionGridLayout(storage)));
-resources.add(bindSessionGridLayoutStorage(storage, sessionGrid));
+resources.add(bindSessionGridLayoutStorage(storage, sessionGrid, { willShutdown: false }));
 sessionGrid.layout(1000, 400);
 let sessionIds: readonly string[] = [];
 let activeSessionId = '';

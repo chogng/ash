@@ -4,7 +4,8 @@ import { LayoutPriority } from '../../../../base/browser/ui/splitview/splitview.
 import type { Event } from '../../../../base/common/event.js';
 import { combinedDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { isRecord } from '../../../../base/common/types.js';
-import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
+import { StorageScope, StorageTarget, WillSaveStateReason, type IStorageService } from '../../../../platform/storage/common/storage.js';
+import type { ILifecycleService } from '../../../services/lifecycle/common/lifecycle.js';
 
 const layoutStorageKey = 'sessions.gridState';
 const legacyLayoutStorageKeys = ['sessions.gridState.code', 'sessions.gridState.chat'] as const;
@@ -52,10 +53,14 @@ function readSessionGridLayout(storage: IStorageService): ISessionGridRestoreSta
 export function bindSessionGridLayoutStorage(storage: IStorageService, layout: {
 	readonly onDidChangeLayout: Event<SessionGridNode>;
 	serialize(): SessionGridNode | undefined;
-}): IDisposable {
+}, lifecycle: Pick<ILifecycleService, 'willShutdown'>): IDisposable {
 	return combinedDisposable(
-		layout.onDidChangeLayout(state => saveSessionGridLayout(storage, state)),
-		storage.onWillSaveState(() => {
+		layout.onDidChangeLayout(state => {
+			if (!lifecycle.willShutdown) saveSessionGridLayout(storage, state);
+		}),
+		storage.onWillSaveState(({ reason }) => {
+			// Page hide and teardown can resize the grid after the final storage flush.
+			if (lifecycle.willShutdown && reason !== WillSaveStateReason.SHUTDOWN) return;
 			const state = layout.serialize();
 			if (state) saveSessionGridLayout(storage, state);
 		}),

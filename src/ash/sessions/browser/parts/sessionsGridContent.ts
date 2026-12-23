@@ -12,6 +12,7 @@ import type { ChatContextAttachment } from '../../../workbench/services/chat/com
 import './media/sessionsPart.css';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
+import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISessionsPartContent, ISessionsPartContentHost } from '../../../workbench/browser/parts/sessions/sessionsPartContent.js';
@@ -96,6 +97,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		private readonly options: SessionsGridContentOptions,
 		@IInstantiationService services: IInstantiationService,
 		@IStorageService storageService: IStorageService,
+		@ILifecycleService lifecycle: ILifecycleService,
 		@IChatWindowService private readonly chatWindows: IChatWindowService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ISessionsManagementService private readonly sessionService: ISessionsManagementService,
@@ -165,7 +167,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			),
 		);
 		this.grid = this._register(new SessionGridLayout(this.content, this.empty, loadSessionGridLayout(storageService)));
-		this._register(bindSessionGridLayoutStorage(storageService, this.grid));
+		this._register(bindSessionGridLayoutStorage(storageService, this.grid, lifecycle));
 		this._register(this.chatWindows.registerProvider(new SessionsChatWindowProvider(
 			this.entries, view => view.currentSelection, view => this.getChatWindowContent(view),
 			async resource => {
