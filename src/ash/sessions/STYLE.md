@@ -49,7 +49,7 @@
 | 浮动活动栏                                       | 20px          |
 | 浮动与顶部导航、标题栏、模式切换和输入区主要操作 | 20px，large   |
 | 菜单、列表行内动作、正文操作、附件与资源条目     | 20px，large   |
-| 紧凑操作与行内元数据                             | 16px，base    |
+| 消息与回复的纯图标动作、紧凑操作与行内元数据     | 16px，base    |
 | 状态和辅助图标                                   | 12px，compact |
 
 - 控件按上表选择显示尺寸。图稿、线宽、字重和光学尺寸遵循 [Agent Window 图标规范](../../../.agents/skills/svg-icon-font/references/agent-window.md)。

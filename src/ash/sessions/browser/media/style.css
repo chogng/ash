@@ -1144,6 +1144,16 @@
 	--ash-button-icon-size: var(--ash-toolbar-actionSize);
 }
 
+.ash-sessions-window
+	.ash-chat-message-actions
+	.ash-action-view-item.icon
+	.ash-icon-label-icon
+	> .ash-icon {
+	width: 1em;
+	height: 1em;
+	font-size: var(--ash-lxiconFontSize);
+}
+
 .ash-sessions-window .ash-chat-message-actions > .ash-button.icon-only,
 .ash-sessions-window
 	:is(.ash-simple-find-actions, .ash-simple-find-options)

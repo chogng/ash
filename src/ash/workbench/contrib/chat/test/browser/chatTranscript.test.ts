@@ -815,6 +815,24 @@ suite('chatTranscript browser component', () => {
 		});
 	}
 
+	test('Agent Window message and response actions center 16px icons in 24px buttons', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&sessionsCopyFeedback');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.prepareRequestEditing(false, 'Create a CSV file'));
+		await page.locator('#app-chat').evaluate(chat => chat.classList.add('ash-sessions-window'));
+		for (const id of ['presentation-entry', 'following-answer']) {
+			const toolbar = page.locator(`[data-item-id="${id}"]`).getByRole('toolbar');
+			await expect(toolbar.getByRole('button', { name: 'Copy message', exact: true })).toBeVisible();
+			for (const button of await toolbar.getByRole('button').all()) {
+				const icon = button.locator('.ash-icon:visible');
+				await expect(icon).toHaveCSS('font-size', '16px');
+				const bounds = (await button.boundingBox())!;
+				expect(bounds).toMatchObject({ width: 24, height: 24 });
+				expect(await icon.boundingBox()).toEqual({ x: bounds.x + 4, y: bounds.y + 4, width: 16, height: 16 });
+			}
+		}
+	});
+
 	test('A long request keeps its bubble position when its actions give way to the editor', async function () {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?richInput&sessions');

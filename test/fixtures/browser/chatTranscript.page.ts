@@ -99,6 +99,7 @@ import { AccessibleViewService } from '../../../src/ash/workbench/contrib/access
 import '../../../src/ash/workbench/contrib/chat/browser/chat.contribution.js';
 import '../../../src/ash/base/browser/ui/styles.css';
 import '../../../src/ash/base/browser/markdownRenderer.css';
+import '../../../src/ash/sessions/browser/media/style.css';
 import '../../../src/ash/sessions/contrib/chat/browser/media/chatInput.css';
 import '../../../src/ash/editor/browser/coreCommands.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
