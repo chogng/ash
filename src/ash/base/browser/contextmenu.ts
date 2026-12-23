@@ -77,7 +77,7 @@ export interface IContextMenuDelegate {
 	/** Space between the trigger and a browser-rendered menu. */
 	readonly gap?: number;
 	readonly layer?: number;
-	readonly openSubmenusImmediatelyOnHover?: boolean;
+	readonly submenuHoverDelay?: number;
 }
 
 /**

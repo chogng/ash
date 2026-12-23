@@ -5,6 +5,10 @@ import type { IDisposable } from '../../../common/lifecycle.js';
 import { toDisposable } from '../../../common/lifecycle.js';
 import { CancellationToken } from '../../../common/cancellation.js';
 
+/** A pause ends the crossing early. Continuous movement cannot extend it indefinitely. */
+export const HoverHideDelay = 80;
+export const HoverPointerGracePeriod = 200;
+
 /** Base-owned inputs understood by any managed Hover implementation. */
 export interface HoverDelegateSetupOptions {
 	readonly target: HTMLElement;
@@ -44,6 +48,8 @@ export interface IManagedHover extends IDisposable {
 export interface IHoverDelegate {
 	/** Window override for controls that otherwise use their own initial hover delay. */
 	readonly defaultHoverDelay?: number;
+	/** Keep an expanded submenu while the pointer travels toward it across other rows. */
+	readonly submenuPointerIntent?: boolean;
 	setupHover(options: HoverDelegateSetupOptions): IManagedHover;
 	setupDelayedHover(target: HTMLElement, hoverOptions: (() => IDelayedHoverOptions) | IDelayedHoverOptions, lifecycleOptions?: IHoverLifecycleOptions): IDisposable;
 }

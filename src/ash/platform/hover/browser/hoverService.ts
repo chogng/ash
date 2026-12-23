@@ -61,6 +61,8 @@ let nextHoverServiceId = 0;
 interface HoverServiceOptions {
 	readonly lookupKeybinding?: (commandId: string, target: HTMLElement) => ResolvedKeybinding | undefined;
 	readonly defaultHoverDelay?: number;
+	readonly defaultMenuHoverDelay?: number;
+	readonly submenuPointerIntent?: boolean;
 	/** Adopt native text hints from controls inside the window's container. */
 	readonly manageTitles?: boolean;
 }
@@ -262,7 +264,7 @@ export class HoverService extends Disposable implements IHoverService {
 				appearance: options.appearance,
 				getHoverOptions,
 				getKeybinding: keybinding ? () => keybinding : commandId && lookup ? () => lookup(commandId, options.keybindingTarget ?? target) : undefined,
-				delayMs: () => this.resolveDelay(options.delay, options.groupId),
+				delayMs: () => this.resolveDelay(options.delay, options.groupId, options.menu && this.options.defaultMenuHoverDelay),
 				persistence: options.persistence,
 				enabled: () => !this.contextMenuVisible || !!menuScope(),
 				pointerHoverEnabled: () => !this.pointerHoverSuppressed,
@@ -360,16 +362,20 @@ export class HoverService extends Disposable implements IHoverService {
 		return this.options.defaultHoverDelay === undefined ? undefined : this.resolveDelay();
 	}
 
-	private resolveDelay(delay?: HoverSetupOptions['delay'], groupId?: string): number {
+	get submenuPointerIntent(): boolean | undefined {
+		return this.options.submenuPointerIntent;
+	}
+
+	private resolveDelay(delay?: HoverSetupOptions['delay'], groupId?: string, fallback = this.options.defaultHoverDelay): number {
 		if (delay === 'instant' || this.shouldSkipDelay(groupId)) return 0;
 		if (typeof delay === 'number') return delay;
 		const key = delay === 'reduced' ? HoverConfiguration.reducedDelay : HoverConfiguration.delay;
-		if (this.options.defaultHoverDelay !== undefined) {
+		if (fallback !== undefined) {
 			const setting = this.configurationService.inspect<number>(key);
 			if (!isConfigured(setting) && setting.memoryValue === undefined && setting.policyValue === undefined) {
-				return this.options.defaultHoverDelay;
+				return fallback;
 			}
-			return setting.value ?? this.options.defaultHoverDelay;
+			return setting.value ?? fallback;
 		}
 		return this.configurationService.getValue<number>(key);
 	}

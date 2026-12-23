@@ -1,8 +1,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { addDisposableListener, computeScreenAwareSize, Dimension, getActiveDocument, getActiveElement, getDocument, getDomNodePagePosition, getShadowRoot, getWindow, h, isEditableElement, isElement, isHTMLElement, isNode, stopEvent, svg } from '../../browser/dom.js';
+import { addDisposableListener, computeScreenAwareSize, Dimension, getActiveDocument, getActiveElement, getDocument, getDomNodePagePosition, getShadowRoot, getWindow, h, isEditableElement, isElement, isHTMLElement, isNode, SafeTriangle, stopEvent, svg } from '../../browser/dom.js';
 import { getWindowById, getWindowId, registerWindow } from '../../browser/window.js';
+
+test('SafeTriangle includes the path to the popup in all directions and stops at the far edge', () => {
+	const { window } = new JSDOM();
+	try {
+		const popup = window.document.createElement('div');
+		popup.getBoundingClientRect = () => new window.DOMRect(10.5, 10, 10, 10);
+		for (const [x, y, insideX, insideY, outsideX, outsideY] of [
+			[0, 15, 5.25, 17.5, 5, 19],
+			[31, 15, 26, 15, 26, 10],
+			[15, 0, 15, 5, 19, 5],
+			[15, 30, 15, 25, 10, 25],
+			[0, 0, 5, 5, 10, 2],
+		] as const) {
+			const area = new SafeTriangle(x, y, popup);
+			assert.ok(area.contains(insideX, insideY));
+			assert.ok(area.contains(15, 15));
+			assert.ok(!area.contains(outsideX, outsideY));
+			assert.ok(!area.contains(32, 32));
+		}
+	} finally {
+		window.close();
+	}
+});
 
 test('disposable DOM listeners detach deterministically', () => {
 	const target = new EventTarget();

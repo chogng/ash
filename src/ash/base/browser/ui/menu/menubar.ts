@@ -260,7 +260,7 @@ export class MenuBar extends Disposable {
 			enableMnemonics: this.options.enableMnemonics,
 			expandDirection: this.options.compactMode,
 			ariaLabel: index === MenuBar.OVERFLOW_INDEX ? this.options.ariaLabel : cleanMnemonic(this.menus[index]!.label),
-			openSubmenusImmediatelyOnHover: index === MenuBar.OVERFLOW_INDEX,
+			submenuHoverDelay: index === MenuBar.OVERFLOW_INDEX ? 0 : undefined,
 		}, this.menuStyle));
 		this.activeIndex = index;
 		this.activeMenu = menu;

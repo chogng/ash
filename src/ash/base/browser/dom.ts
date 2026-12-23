@@ -54,6 +54,32 @@ export interface IDomNodePagePosition extends IDimension {
 	readonly top: number;
 }
 
+/** The corridor from a pointer position to a popup, in viewport coordinates. */
+export class SafeTriangle {
+	private readonly bounds: DOMRect;
+
+	constructor(private readonly originX: number, private readonly originY: number, target: HTMLElement) {
+		this.bounds = target.getBoundingClientRect();
+	}
+
+	contains(x: number, y: number): boolean {
+		const { left, right, top, bottom } = this.bounds;
+		if (left >= right || top >= bottom) return false;
+		// Continue the ray through the sample. Both axes must intersect the
+		// popup at the same distance, at or beyond the sample (scale >= 1).
+		const dx = x - this.originX;
+		const dy = y - this.originY;
+		if (!dx && !dy) return true;
+		if (dx === 0 && (x < left || x > right)) return false;
+		if (dy === 0 && (y < top || y > bottom)) return false;
+		const nearX = dx ? ((dx > 0 ? left : right) - this.originX) / dx : 0;
+		const farX = dx ? ((dx > 0 ? right : left) - this.originX) / dx : Infinity;
+		const nearY = dy ? ((dy > 0 ? top : bottom) - this.originY) / dy : 0;
+		const farY = dy ? ((dy > 0 ? bottom : top) - this.originY) / dy : Infinity;
+		return Math.max(1, nearX, nearY) <= Math.min(farX, farY);
+	}
+}
+
 export function getClientArea(element: HTMLElement, defaultValue?: Dimension, fallbackElement?: HTMLElement): Dimension {
 	const targetWindow = getWindow(element);
 	if (element !== targetWindow.document.body) return new Dimension(element.clientWidth, element.clientHeight);

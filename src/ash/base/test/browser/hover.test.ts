@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { h } from '../../browser/dom.js';
@@ -21,6 +22,44 @@ Object.defineProperty(environment.window.Element.prototype, 'scrollTo', {
 
 const { ContextView } = await import('../../browser/ui/contextview/contextview.js');
 const { Hover } = await import('../../browser/ui/hover/hover.js');
+
+test('a hover menu allows diagonal travel across the gap but a pause outside dismisses it', () => {
+	mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+	const target = h(document, 'button');
+	document.body.append(target);
+	target.getBoundingClientRect = () => rectangle(200, 10, 30, 30);
+	const move = (x: number, y: number) => document.body.dispatchEvent(new environment.window.MouseEvent('pointermove', { bubbles: true, clientX: x, clientY: y }));
+	try {
+		using hover = new Hover({ target, content: h(document, 'div'), menu: { focus() { } } });
+		const leave = () => {
+			hover.show();
+			hover.domNode!.getBoundingClientRect = () => rectangle(20, 46, 210, 150);
+			target.dispatchEvent(new environment.window.MouseEvent('pointerleave', { clientX: 200, clientY: 40 }));
+			move(200, 40);
+			mock.timers.tick(60);
+			move(155, 43);
+			mock.timers.tick(60);
+			assert.ok(hover.visible);
+		};
+		leave();
+		hover.domNode!.dispatchEvent(new environment.window.MouseEvent('pointerenter'));
+		mock.timers.tick(300);
+		assert.ok(hover.visible);
+		hover.hide();
+		leave();
+		mock.timers.tick(20);
+		assert.equal(hover.visible, false);
+		leave();
+		move(135, 44);
+		mock.timers.tick(60);
+		move(115, 45);
+		mock.timers.tick(20);
+		assert.equal(hover.visible, false);
+	} finally {
+		target.remove();
+		mock.timers.reset();
+	}
+});
 
 test('Hover replaces native title with managed accessible content', () => {
 	const container = requiredElement<HTMLElement>('main');

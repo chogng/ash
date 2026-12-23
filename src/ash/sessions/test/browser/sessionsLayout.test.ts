@@ -1727,7 +1727,8 @@ suite('sessions browser component', () => {
 		await expect(menu).toBeFocused();
 		expect(await highlighted()).toEqual([]);
 		await openIde.hover();
-		await expect(openIde).toBeFocused();
+		await expect(menu).toBeFocused();
+		await expect(menu.locator('.focused > button')).toHaveAccessibleName('Open IDE');
 		expect(await highlighted()).toEqual(['Open IDE']);
 		await page.keyboard.press('ArrowUp');
 		await expect(menu.getByRole('menuitem', { name: 'API Keys', exact: true })).toBeFocused();
@@ -4730,6 +4731,35 @@ suite('sessions browser component', () => {
 		await expect(collapsed).toHaveCount(0);
 		await expect(toggleFiles).toBeFocused();
 		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
+	});
+
+	test('Changes More Actions keeps the file position submenu during diagonal travel across other commands', async () => {
+		const { page } = browserTests;
+		const { more } = await openChangesWithFiles(page);
+		await more.click();
+		const menu = page.getByRole('menu').filter({ hasText: 'File List Position' });
+		const trigger = menu.getByRole('menuitem', { name: 'File List Position' });
+		await trigger.hover();
+		const destination = page.locator('[data-action-id^="ash.sessions.changes.fileListPosition."] button').last();
+		await expect(destination).toBeVisible();
+		const row = (await trigger.boundingBox())!;
+		const item = (await destination.boundingBox())!;
+		const startX = row.x + row.width / 2;
+		const startY = row.y + row.height / 2;
+		const endX = item.x < row.x ? item.x + item.width - 6 : item.x + 6;
+		const endY = item.y + item.height / 2;
+		await page.clock.install();
+		await page.clock.pauseAt(new Date());
+		for (const step of [0.3, 0.55, 0.8]) {
+			await page.mouse.move(startX + (endX - startX) * step, startY + (endY - startY) * step);
+			await page.clock.runFor(40);
+			await expect(menu.locator('.focused')).toContainText('File List Position');
+			await expect(menu).toBeFocused();
+		}
+		await page.mouse.move(endX, endY);
+		await page.clock.runFor(300);
+		await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		await expect(destination).toBeFocused();
 	});
 
 	test('Changes More Actions switches submenus without moving focus through intermediate rows', async () => {

@@ -13,21 +13,21 @@ import type { IKeybindingLabelStyles } from '../keybindinglabel/keybindinglabel.
 import { getActionForAltMode, type IAction, type IActionRunner, Separator, SubmenuAction } from '../../../common/actions.js';
 import { RunOnceScheduler } from '../../../common/async.js';
 import { onUnexpectedError } from '../../../common/errors.js';
-import { addDisposableListener, isNode, h, ModifierKeyEmitter, getActiveElement, getWindow } from '../../dom.js';
+import { addDisposableListener, isNode, h, ModifierKeyEmitter, getActiveElement, getWindow, SafeTriangle } from '../../dom.js';
 import { isModifierKey } from '../../keyboardEvent.js';
 import { Keybinding, logicalKey, matchesResolvedChord, resolveKeybinding, ResolvedKeybinding } from '../../../common/keybindings.js';
 import { isMacintosh } from '../../../common/platform.js';
 import { MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { Scrollable } from '../../../common/scrollable.js';
 import { observeResize } from '../../observer.js';
-import { scheduleAtNextAnimationFrame } from '../../scheduler.js';
+import { disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../scheduler.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import type { Icon } from '../../../common/icon.js';
 import { URI } from '../../../common/uri.js';
 import { ActionBar } from '../actionbar/actionbar.js';
 import { ActionViewItem, SeparatorActionViewItem, type ActionViewItemOptions } from '../actionbar/actionViewItems.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason } from '../contextview/contextview.js';
-import { getHoverDelegate } from '../hover/hoverDelegate.js';
+import { getHoverDelegate, HoverHideDelay, HoverPointerGracePeriod } from '../hover/hoverDelegate.js';
 import { appendIcon } from '../lxicons/lxicon.js';
 import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
 
@@ -55,7 +55,6 @@ export interface MenuActionViewItemOptions extends ActionViewItemOptions {
 	/** Controls the visual checkmark while retaining the checked state for assistive technology. */
 	readonly checkmark?: 'visible' | 'hidden';
 	readonly onWillOpenSubmenu?: (item: ActionViewItem) => void;
-	readonly openSubmenusImmediatelyOnHover?: boolean;
 }
 
 interface MenuItemHostOptions extends MenuActionViewItemOptions {
@@ -316,7 +315,6 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		| ((action: IAction) => ResolvedKeybinding | undefined)
 		| undefined;
 	private readonly onWillOpenSubmenu: ((item: ActionViewItem) => void) | undefined;
-	private readonly openImmediatelyOnHover: boolean;
 	private readonly showScheduler = this._register(new RunOnceScheduler(() => {
 		if (this.pointerInside) this.open(false);
 	}, 250));
@@ -342,7 +340,6 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		this.contextViewContainer = options.contextViewContainer;
 		this.getKeyBinding = options.getKeyBinding;
 		this.onWillOpenSubmenu = options.onWillOpenSubmenu;
-		this.openImmediatelyOnHover = options.openSubmenusImmediatelyOnHover ?? false;
 	}
 
 	override render(container: HTMLElement): void {
@@ -410,16 +407,21 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		this.open();
 	}
 
-	updatePointerFocus(onTrigger: boolean): void {
+	updatePointerFocus(onTrigger: boolean, delay?: number): void {
 		if (onTrigger) this.hideScheduler.cancel();
-		else if (!this.hideScheduler.isScheduled()) this.hideScheduler.schedule();
+		else if (delay !== undefined || !this.hideScheduler.isScheduled()) this.hideScheduler.schedule(delay);
+	}
+
+	getOpenSubmenuElement(): HTMLElement | undefined {
+		return this.isExpanded ? this.contextView?.element : undefined;
 	}
 
 	private openFromPointer(): void {
 		if (this.pointerInside || !this.action.enabled) return;
 		this.pointerInside = true;
-		if (this.openImmediatelyOnHover) this.open(false);
-		else this.showScheduler.schedule(getHoverDelegate().defaultHoverDelay);
+		const delay = this.options.submenuOptions?.submenuHoverDelay;
+		if (delay === 0) this.open(false);
+		else this.showScheduler.schedule(delay ?? getHoverDelegate().defaultHoverDelay);
 	}
 
 	open(selectFirst = true): void {
@@ -439,7 +441,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 				context: this.actionContext,
 				ariaLabel: cleanMnemonic(this.action.label),
 				className: this.options.submenuOptions?.submenuClassName,
-				openSubmenusImmediatelyOnHover: undefined,
+				submenuHoverDelay: undefined,
 				submenuContextView: undefined,
 				submenuIds: new Set([...(this.options.submenuOptions?.submenuIds ?? []), this.action.id]),
 				onDidSelect: () => {
@@ -638,8 +640,8 @@ export interface IMenuOptions {
 	readonly getIcon?: (action: IAction) => Icon | URI | undefined;
 	readonly enableMnemonics?: boolean;
 	readonly useEventAsContext?: boolean;
-	/** Applies only to submenu actions in this menu, not nested menus they create. */
-	readonly openSubmenusImmediatelyOnHover?: boolean;
+	/** Milliseconds to wait on this level. Zero opens immediately on pointer movement. */
+	readonly submenuHoverDelay?: number;
 	readonly contextViewContainer?: HTMLElement | ShadowRoot;
 	readonly onDidSelect?: () => void;
 	readonly getKeyBinding?: (
@@ -672,6 +674,8 @@ interface MenuEntry {
 export class Menu extends ActionBar {
 	private focusedEntry: MenuEntry | undefined;
 	private lastPointerPosition: { x: number; y: number; } | undefined;
+	private readonly submenuPointerIntent = getHoverDelegate().submenuPointerIntent;
+	private readonly pendingHover = this._register(new MutableDisposable());
 	private readonly scroll = this._register(new Scrollable({
 		forceIntegerValues: false, smoothScrollDuration: 0,
 		scheduleAtNextAnimationFrame: callback => scheduleAtNextAnimationFrame(this.domNode.ownerDocument.defaultView!, callback),
@@ -682,7 +686,6 @@ export class Menu extends ActionBar {
 
 	constructor(container: HTMLElement, actions: readonly IAction[], private readonly options: IMenuOptions, private readonly styles: IMenuStyles) {
 		super(container, { ariaRole: 'menu', orientation: 'vertical', actionRunner: options.actionRunner });
-		const ownerDocument = container.ownerDocument;
 		const element = this.domNode;
 		element.classList.add('ash-menu');
 		element.classList.toggle('ash-menu-content-width', options.width === 'content');
@@ -741,6 +744,7 @@ export class Menu extends ActionBar {
 			if (isNode(event.relatedTarget) && this.contains(event.relatedTarget)) return;
 			this.setFocusedEntry(undefined);
 		}));
+		if (this.submenuPointerIntent) this.trackSubmenuPointer();
 		this._register(addDisposableListener(element, 'mouseover', (event) => {
 			this.lastPointerPosition = { x: event.clientX, y: event.clientY };
 		}));
@@ -752,20 +756,7 @@ export class Menu extends ActionBar {
 			// Showing a menu under a resting pointer must not select an action.
 			if (!moved) return;
 			element.classList.add('pointer-navigation');
-			const entry = this.findEntry(event.target);
-			const active = getActiveElement(ownerDocument);
-			if (active === element && entry?.action.enabled && entry === this.focusedEntry) return;
-			// A pointer-opened menu already owns focus. Moving DOM focus on every
-			// crossed row synchronously flushes styles and runs window focus handlers.
-			this.setFocusedEntry(entry?.action.enabled ? entry : undefined, active !== element);
-			if (!entry?.action.enabled) return;
-			// Only this parent's still-visible submenu keeps a cascade continuous.
-			const expanded = this.submenus.find(item => item.isExpanded);
-			if (expanded && expanded !== entry.item && entry.item instanceof SubmenuMenuActionViewItem) {
-				entry.item.open(false);
-			} else if (active === element) {
-				expanded?.updatePointerFocus(expanded === entry.item);
-			}
+			this.hoverEntry(this.findEntry(event.target));
 		}));
 		this._register(addDisposableListener(element, 'mouseout', (event) => {
 			if (isNode(event.relatedTarget) && this.contains(event.relatedTarget)) return;
@@ -778,6 +769,68 @@ export class Menu extends ActionBar {
 			}
 		}, true));
 
+	}
+
+	private hoverEntry(entry: MenuEntry | undefined): void {
+		const active = getActiveElement(this.domNode.ownerDocument);
+		const changed = entry !== this.focusedEntry;
+		if (!changed && entry?.action.enabled && active === this.domNode) return;
+		// Keep DOM focus on the menu during pointer navigation.
+		this.setFocusedEntry(entry?.action.enabled ? entry : undefined, active !== this.domNode);
+		if (!entry?.action.enabled) return;
+		const expanded = this.submenus.find(item => item.isExpanded);
+		if (expanded && expanded !== entry.item && entry.item instanceof SubmenuMenuActionViewItem) {
+			entry.item.open(false);
+		} else if (active === this.domNode || this.submenuPointerIntent && changed) {
+			expanded?.updatePointerFocus(expanded === entry.item, this.submenuPointerIntent ? HoverHideDelay : undefined);
+		}
+	}
+
+	/** Decide before the crossed row can start its own timer or take focus. */
+	private trackSubmenuPointer(): void {
+		const element = this.domNode;
+		let origin: { x: number; y: number; } | undefined;
+		let lastX = 0;
+		let travel: { readonly area: SafeTriangle; readonly until: number; } | undefined;
+		const reset = (event?: MouseEvent) => {
+			origin = event && { x: event.clientX, y: event.clientY };
+			lastX = origin?.x ?? 0;
+			travel = undefined;
+			this.pendingHover.clear();
+		};
+		this._register(addDisposableListener(element, 'mouseleave', () => reset()));
+		this._register(addDisposableListener(element, 'pointerdown', reset, true));
+		this._register(addDisposableListener(element, 'keydown', () => reset(), true));
+		this._register(addDisposableListener(element, 'mousemove', event => {
+			const entry = this.focusedEntry;
+			const target = event.target;
+			if (!origin || !(entry?.item instanceof SubmenuMenuActionViewItem) ||
+				!isNode(target) || entry.container.contains(target)) {
+				reset(event);
+				return;
+			}
+			const trigger = entry.item;
+			const popup = trigger.getOpenSubmenuElement();
+			if (!popup || (event.clientX - lastX) * (event.clientX - origin.x) <= 0) {
+				reset(event);
+				return;
+			}
+			// Measure the popup just once for a crossing, even across several rows.
+			const now = Date.now();
+			if (!travel || !this.pendingHover.value) {
+				travel = { area: new SafeTriangle(origin.x, origin.y, popup), until: now + HoverPointerGracePeriod };
+			}
+			if (now >= travel.until || !travel.area.contains(event.clientX, event.clientY)) {
+				reset(event);
+				return;
+			}
+			lastX = event.clientX;
+			event.stopPropagation();
+			this.pendingHover.value = disposableWindowTimeout(getWindow(element), () => {
+				reset();
+				if (trigger.isExpanded && element.contains(target)) this.hoverEntry(this.findEntry(target));
+			}, Math.min(HoverHideDelay, travel.until - now));
+		}, true));
 	}
 
 	protected override handleNavigation(event: KeyboardEvent): void {
@@ -941,7 +994,6 @@ export class Menu extends ActionBar {
 			inlineActions: this.options.getInlineActions?.(action),
 			getIcon: this.options.getIcon,
 			onDidSelect: this.options.onDidSelect,
-			openSubmenusImmediatelyOnHover: this.options.openSubmenusImmediatelyOnHover,
 			submenuLayer: (this.options.layer ?? 20) + 1,
 			contextViewContainer: this.options.contextViewContainer,
 			keybinding: this.options.getKeyBinding?.(action),
@@ -978,6 +1030,7 @@ export class Menu extends ActionBar {
 	}
 
 	closeSubmenus(except?: ActionViewItem): void {
+		this.pendingHover.clear();
 		for (const submenu of this.submenus) {
 			if (submenu !== except) submenu.close();
 		}

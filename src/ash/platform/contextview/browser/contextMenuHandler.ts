@@ -143,7 +143,7 @@ export class ContextMenuHandler extends Disposable {
 			tabLeavesSubmenu: delegate.tabLeavesSubmenu,
 			buttonStyles: defaultButtonStyles,
 			keybindingLabelStyles: defaultKeybindingLabelStyles,
-			openSubmenusImmediatelyOnHover: delegate.openSubmenusImmediatelyOnHover,
+			submenuHoverDelay: delegate.submenuHoverDelay,
 			contextViewContainer: container,
 			layer: delegate.layer ?? 10,
 			className: delegate.getMenuClassName?.(),

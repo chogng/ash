@@ -1155,6 +1155,8 @@ export abstract class Workbench extends Disposable {
 		const hoverService = this._register(new HoverService(configurationService, contextViews, contextMenus, {
 			manageTitles: true,
 			defaultHoverDelay: 120,
+			defaultMenuHoverDelay: 300,
+			submenuPointerIntent: true,
 			lookupKeybinding: (commandId, target) => keybindings.lookupKeybinding(commandId, contextKeys.getContextKeyService(target)),
 		}));
 		const auxiliaryHovers = this._register(new DisposableMap<number, DisposableStore>());

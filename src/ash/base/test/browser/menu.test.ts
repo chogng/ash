@@ -5,6 +5,7 @@ import { teardown, test } from 'mocha';
 import { JSDOM } from 'jsdom';
 // Load browser module lifetimes before per-test disposable tracking and temporary windows.
 import '../../browser/ui/menu/menu.js';
+import { getHoverDelegate, setHoverDelegate } from '../../browser/ui/hover/hoverDelegate.js';
 import { getWindows } from '../../browser/window.js';
 import type { IAction } from '../../common/actions.js';
 import { installEditorTestDom } from '../../../editor/test/browser/editorTestGlobals.js';
@@ -131,10 +132,7 @@ test('Menu renders action badges as trailing metadata', async () => {
 
 test('Menu items keep accessible names without installing action tooltips', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const [{ Menu, unthemedMenuStyles }, { setHoverDelegate }] = await Promise.all([
-		import('../../browser/ui/menu/menu.js'),
-		import('../../browser/ui/hover/hoverDelegate.js'),
-	]);
+	const { Menu, unthemedMenuStyles } = await import('../../browser/ui/menu/menu.js');
 	using hoverDelegate = setHoverDelegate({
 		setupDelayedHover() { throw new Error('Unexpected delayed hover registration'); },
 		setupHover(): never {
@@ -343,6 +341,75 @@ test('Menu delays first expansion and switches only while a sibling remains expa
 	}
 });
 
+for (const direction of [1, -1]) {
+	test(`Menu protects diagonal travel into a ${direction > 0 ? 'right' : 'left'} submenu and yields to deliberate navigation`, async () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		using globals = installEditorTestDom(dom, ['Node']);
+		using delegate = setHoverDelegate({ ...getHoverDelegate(), submenuPointerIntent: true, defaultHoverDelay: 120 });
+		const { SubmenuAction } = await import('../../common/actions.js');
+		const { Menu, unthemedMenuStyles } = await import('../../browser/ui/menu/menu.js');
+		const { document, MouseEvent, DOMRect, KeyboardEvent } = dom.window;
+		const leaf = { id: 'leaf', enabled: true, label: 'Leaf', tooltip: '', run() { } };
+		mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+		try {
+			using menu = new Menu(document.body, [new SubmenuAction('a', 'A', [leaf]), new SubmenuAction('b', 'B', [leaf]), leaf], {}, unthemedMenuStyles);
+			const root = menu.getContainer();
+			const a = root.querySelector<HTMLButtonElement>('[data-action-id="a"] button')!;
+			const b = root.querySelector<HTMLButtonElement>('[data-action-id="b"] button')!;
+			const other = root.querySelector<HTMLButtonElement>('[data-action-id="leaf"] button')!;
+			const move = (button: HTMLButtonElement, offset: number, y: number) => {
+				const movement = new MouseEvent('mousemove', { bubbles: true, clientX: 200 + direction * offset, clientY: y });
+				Object.defineProperty(movement, 'movementX', { value: direction });
+				button.dispatchEvent(movement);
+			};
+			menu.focus(false);
+			move(a, 0, 10);
+			mock.timers.tick(120);
+			const popup = document.querySelector<HTMLElement>('.ash-context-view-menu:not([hidden])')!;
+			popup.getBoundingClientRect = () => new DOMRect(direction > 0 ? 300 : 0, 0, 100, 200);
+			a.parentElement!.dispatchEvent(new MouseEvent('mouseleave'));
+			move(b, 30, 35);
+			assert.equal(root.querySelector('.focused button'), a);
+			assert.equal(a.getAttribute('aria-expanded'), 'true');
+			root.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: popup }));
+			mock.timers.tick(300);
+			assert.equal(a.getAttribute('aria-expanded'), 'true');
+
+			move(a, 0, 10);
+			move(b, 60, 35);
+			assert.equal(a.getAttribute('aria-expanded'), 'true');
+			move(b, 40, 35);
+			assert.equal(b.getAttribute('aria-expanded'), 'true');
+			move(a, 40, 10);
+			assert.equal(a.getAttribute('aria-expanded'), 'true');
+
+			move(a, 0, 10);
+			for (const x of [30, 45, 60, 75]) {
+				move(b, x, 35);
+				mock.timers.tick(x === 75 ? 19 : 60);
+				assert.equal(a.getAttribute('aria-expanded'), 'true');
+			}
+			mock.timers.tick(1);
+			assert.equal(b.getAttribute('aria-expanded'), 'true');
+			move(a, 75, 10);
+			assert.equal(a.getAttribute('aria-expanded'), 'true');
+			move(other, 75, 65);
+			mock.timers.tick(80);
+			assert.equal(a.getAttribute('aria-expanded'), 'false');
+			menu.trigger(0);
+			move(a, 0, 10);
+			move(b, 40, 35);
+			a.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+			mock.timers.tick(300);
+			assert.equal(document.activeElement, other);
+			assert.equal(b.getAttribute('aria-expanded'), 'false');
+		} finally {
+			mock.timers.reset();
+			dom.window.close();
+		}
+	});
+}
+
 test('Menu opens immediate root submenus only on movement without changing nested hover delay', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	mock.timers.enable({ apis: ['setTimeout'] });
@@ -375,7 +442,7 @@ test('Menu opens immediate root submenus only on movement without changing neste
 		]),
 		new SubmenuAction('second', 'Second', []),
 	], {
-		openSubmenusImmediatelyOnHover: true
+		submenuHoverDelay: 0
 	}, unthemedMenuStyles);
 	const first = menu.getContainer().querySelector<HTMLButtonElement>('[data-action-id="first"] button')!;
 	const second = menu.getContainer().querySelector<HTMLButtonElement>('[data-action-id="second"] button')!;

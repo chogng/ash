@@ -75,7 +75,7 @@ export class ChatInputAttachMenu extends Disposable {
 				ariaLabel: localize('chat.attach.menuLabel', 'Add content or context'),
 				iconPlacement: 'leading-with-trailing-check',
 				getKeyBinding: action => action.id === 'upload' && options.showUploadKeybinding !== false ? uploadKeybinding : undefined,
-				openSubmenusImmediatelyOnHover: true,
+				submenuHoverDelay: 0,
 				tabLeavesSubmenu: true,
 				gap: 6,
 				layer: 20,

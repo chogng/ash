@@ -2,7 +2,7 @@ import './hover.css';
 import { Emitter } from '../../../common/event.js';
 import { cancelOnDispose, type CancellationToken } from '../../../common/cancellation.js';
 import { Disposable, MutableDisposable, DisposableStore, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
-import { addDisposableListener, getWindow, isHTMLElement, isNode, h } from '../../dom.js';
+import { addDisposableListener, getWindow, isHTMLElement, isNode, h, SafeTriangle } from '../../dom.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { restoreFocus, trapTabFocus } from '../../focus.js';
 import { getAriaAttribute, setAriaAttribute } from '../aria/aria.js';
@@ -11,7 +11,7 @@ import { getKeybindingLabel, KeybindingLabelStyle } from '../../../common/keybin
 import type { ResolvedKeybinding } from '../../../common/keybindings.js';
 import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
 import { HoverPosition } from './hoverWidget.js';
-import { repeatsVisibleLabel } from './hoverDelegate.js';
+import { HoverHideDelay, HoverPointerGracePeriod, repeatsVisibleLabel } from './hoverDelegate.js';
 
 export type HoverContentValue = string | HTMLElement | undefined;
 /** A factory's token is cancelled when its content is replaced, hidden or disposed. */
@@ -113,6 +113,7 @@ export class Hover extends Disposable {
 	private readonly targetExitListeners = this._register(new MutableDisposable<DisposableStore>());
 	private hoverFocused = false;
 	private pointerInHover = false;
+	private travel: { readonly area: SafeTriangle; readonly until: number; } | undefined;
 	private pointerLocked = false;
 	private hideOnKeyDown = true;
 	private keyboardFocusTrapped = false;
@@ -160,7 +161,9 @@ export class Hover extends Disposable {
 			}
 		}));
 
-		this._register(addDisposableListener(target, 'pointerenter', () => {
+		this._register(addDisposableListener(target, 'pointerenter', event => {
+			if (this.menu && event.pointerType === 'touch') return;
+			this.travel = undefined;
 			this.pointerOver = true;
 			this.bindTargetExitListeners();
 			this.hideTimer.clear();
@@ -197,6 +200,14 @@ export class Hover extends Disposable {
 		if (this.targetExitListeners.value) return;
 		const listeners = new DisposableStore();
 		this.targetExitListeners.value = listeners;
+		if (this.menu) {
+			// Let the pointer settle before a menu covers adjacent controls.
+			listeners.add(addDisposableListener(this.element, 'pointermove', event => {
+				if (!this.pointerOver || !this.showTimer.value || event.movementX ** 2 + event.movementY ** 2 < 2) return;
+				this.showTimer.clear();
+				this.scheduleShow('pointer');
+			}));
+		}
 		for (const type of ['pointerup', 'pointercancel'] as const) {
 			listeners.add(addDisposableListener(this.element, type, () => {
 				this.pointerDown = false;
@@ -207,7 +218,12 @@ export class Hover extends Disposable {
 			this.pointerOver = false;
 			this.pointerDown = false;
 			this.releaseTargetExitListeners();
-			if (!this.isInsideHover(event.relatedTarget)) this.scheduleHide();
+			if (!this.isInsideHover(event.relatedTarget)) {
+				if (this.tooltip && this.menu && !this.hoverFocused) {
+					this.travel = { area: new SafeTriangle(event.clientX, event.clientY, this.tooltip), until: Date.now() + HoverPointerGracePeriod };
+				}
+				this.scheduleHide();
+			}
 		}));
 		listeners.add(addDisposableListener(this.element, 'focusout', event => {
 			this.targetFocused = false;
@@ -387,6 +403,7 @@ export class Hover extends Disposable {
 		this.tooltipListeners.clear();
 		if (this.trapFocus) this.tooltipListeners.add(trapTabFocus(tooltip));
 		this.tooltipListeners.add(addDisposableListener(tooltip, 'pointerenter', () => {
+			this.travel = undefined;
 			this.pointerInHover = true;
 			this.hideTimer.clear();
 		}));
@@ -424,14 +441,21 @@ export class Hover extends Disposable {
 	}
 
 	private handlePointerMove(event: PointerEvent, tooltip: HTMLDivElement): void {
-		const targetBounds = this.element.getBoundingClientRect();
-		const tooltipBounds = tooltip.getBoundingClientRect();
-		this.pointerInHover = this.isInsideHover(event.target) ||
-			isPointInHoverRegion(event.clientX, event.clientY, targetBounds, tooltipBounds);
+		this.pointerInHover = this.isInsideHover(event.target) || (isNode(event.target) && this.element.contains(event.target)) ||
+			isPointInHoverRegion(event.clientX, event.clientY, this.element.getBoundingClientRect(), tooltip.getBoundingClientRect());
 		if (this.persistence === 'sticky' || this.hoverFocused || this.pointerLocked) { return; }
-		if (this.pointerInHover || (isNode(event.target) && this.element.contains(event.target))) {
+		if (this.pointerInHover) {
 			this.hideTimer.clear();
+		} else if (this.travel && this.travel.area.contains(event.clientX, event.clientY)) {
+			const remaining = this.travel.until - Date.now();
+			if (remaining > 0) {
+				this.hideTimer.clear();
+				this.scheduleHide(Math.min(HoverHideDelay, remaining));
+			} else {
+				this.hide();
+			}
 		} else {
+			this.travel = undefined;
 			this.scheduleHide();
 		}
 	}
@@ -459,7 +483,7 @@ export class Hover extends Disposable {
 		);
 	}
 
-	private scheduleHide(): void {
+	private scheduleHide(delay = HoverHideDelay): void {
 		this.showTimer.clear();
 		if (
 			this.persistence === 'sticky' ||
@@ -474,7 +498,7 @@ export class Hover extends Disposable {
 				this.hideTimer.clear();
 				this.hide();
 			},
-			80,
+			delay,
 		);
 	}
 
@@ -542,6 +566,7 @@ export class Hover extends Disposable {
 		const wasVisible = this._visible;
 		const returnFocus = reason === ContextViewHideReason.Escape && this.hoverFocused;
 		this._visible = false;
+		this.travel = undefined;
 		this.hoverFocused = false;
 		this.pointerInHover = false;
 		this.pointerLocked = false;

@@ -580,13 +580,27 @@ suite('Sessions native titlebar layout', () => {
 		await page.mouse.move(40, 400);
 		await page.clock.runFor(500);
 		await trigger.hover();
-		await page.clock.runFor(119);
+		await page.clock.runFor(200);
+		await expect(menu).toBeHidden();
+		const anchor = (await trigger.boundingBox())!;
+		await page.mouse.move(anchor.x + 4, anchor.y + anchor.height / 2);
+		await page.clock.runFor(299);
 		await expect(menu).toBeHidden();
 		await page.clock.runFor(1);
 		await expect(menu).toBeVisible();
-		await page.clock.resume();
+		const popup = (await menu.boundingBox())!;
+		const gap = popup.y - anchor.y - anchor.height;
+		expect(gap).toBeGreaterThan(0);
+		// Move toward the far end of the toolbar, outside the trigger's horizontal span.
+		for (const step of [0.1, 0.4, 0.7]) {
+			await page.mouse.move(anchor.x - 50 * step, popup.y - gap * (1 - step));
+			await page.clock.runFor(40);
+		}
+		await expect(menu).toBeVisible();
 		const left = menu.getByRole('button', { name: 'Move to left' });
-		await left.hover();
+		const button = (await left.boundingBox())!;
+		await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+		await page.clock.resume();
 		await page.clock.runFor(1000);
 		await expect(menu).toBeVisible();
 		await expect(page.getByRole('tooltip', { name: 'Move to left' })).toBeVisible();
