@@ -50,14 +50,14 @@
 
 .ash-sessions-chat-input
 	.ash-chat-input-toolbars
-	.ash-chat-input-send-action:enabled {
+	.ash-chat-input-send-action.ash-button-quiet:enabled {
 	color: var(--ash-foreground);
 	background: transparent;
 }
 
 .ash-sessions-chat-input
 	.ash-chat-input-toolbars
-	.ash-chat-input-send-action:enabled:hover {
+	.ash-chat-input-send-action.ash-button-quiet:enabled:hover {
 	background: var(--ash-button-hoverBackground);
 }
 

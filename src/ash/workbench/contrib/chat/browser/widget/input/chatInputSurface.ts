@@ -1,6 +1,6 @@
 import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
 import type { ActionViewItemProvider } from '../../../../../../base/browser/ui/actionbar/actionbar.js';
-import { ButtonActionViewItem } from '../../../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { setAriaAttribute } from '../../../../../../base/browser/ui/aria/aria.js';
 import type { IAction } from '../../../../../../base/common/actions.js';
 import type { IObservable } from '../../../../../../base/common/observable.js';
@@ -136,8 +136,8 @@ export class ChatInputAction implements IAction {
 }
 
 export class ChatInputButtonViewItem extends ButtonActionViewItem {
-	constructor(private readonly inputAction: ChatInputAction) {
-		super(inputAction, { buttonStyles: defaultButtonStyles });
+	constructor(private readonly inputAction: ChatInputAction, options?: ActionViewItemOptions) {
+		super(inputAction, { buttonStyles: defaultButtonStyles, ...options });
 	}
 
 	override render(container: HTMLElement): void {

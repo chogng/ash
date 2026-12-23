@@ -173,6 +173,7 @@ export class ReplyChatInputFactory {
 			attachMenuHost: { mode: 'chat' },
 			layout: 'compact',
 			modelPickerPosition: 'inline',
+			separateSendButton: true,
 			alwaysExpanded: observeSessionsChatInputExpanded(this.configuration),
 			agentPicker: 'hidden', renderSecondaryToolbar: false, draftStorage: 'host',
 		});

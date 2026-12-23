@@ -7,6 +7,44 @@ import type { } from '../../../github/test/browser/fixtures/sessionGitHub.page.j
 suite('Sessions input stack browser layout', () => {
 	const browserTests = useBrowserTests();
 
+	test('Chat appends Send after voice controls only while the draft has content', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true }).click();
+		const form = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container');
+		const editor = form.getByRole('textbox');
+		const voice = form.getByRole('button', { name: 'Voice chat', exact: true });
+		const send = form.locator('.ash-chat-input-send-action');
+		await editor.focus();
+		await expect(send).toHaveCount(0);
+		await page.keyboard.insertText(' ');
+		await expect(voice).toBeVisible();
+		const emptyVoiceBox = await voice.boundingBox();
+		await expect(send).toHaveCount(0);
+		await page.keyboard.insertText('1');
+		await expect(editor).toBeFocused();
+		await expect(send).toHaveAccessibleName('Send');
+		await expect(send.locator('[data-ash-icon-id="arrow-up"]')).toBeVisible();
+		await expect(send).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		const [micBox, voiceBox, sendBox] = await Promise.all([form.locator('.ash-chat-input-mic'), voice, send].map(control => control.boundingBox()));
+		expect(voiceBox!.x).toBeGreaterThanOrEqual(micBox!.x + micBox!.width);
+		expect(sendBox!.x).toBeGreaterThanOrEqual(voiceBox!.x + voiceBox!.width);
+		expect(sendBox!.x).toBe(emptyVoiceBox!.x);
+		expect(sendBox!.y).toBe(voiceBox!.y);
+		expect(sendBox!.width).toBe(sendBox!.height);
+		await editor.press('Backspace');
+		await expect(send).toHaveCount(0);
+		expect(await voice.boundingBox()).toEqual(emptyVoiceBox);
+
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('agents.voice.showButton', false));
+		await expect(voice).toHaveCount(0);
+		await expect(send).toHaveCount(0);
+		await page.keyboard.insertText('2');
+		await expect(send).toBeVisible();
+		await expect(voice).toHaveCount(0);
+	});
+
 	test('New project in the draft picker runs the Agent Window creation command', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatInput.html?compact&agentScreenshot&draftProject');
