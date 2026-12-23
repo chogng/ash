@@ -4732,6 +4732,36 @@ suite('sessions browser component', () => {
 		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
 	});
 
+	test('Changes More Actions switches submenus without moving focus through intermediate rows', async () => {
+		const { page } = browserTests;
+		const { more } = await openChangesWithFiles(page);
+		await more.click();
+		const menu = page.getByRole('menu').filter({ hasText: 'File List Position' });
+		const trigger = menu.locator('.ash-submenu-trigger').filter({ hasText: 'File List Position' });
+		const idleBackground = await trigger.evaluate(button => getComputedStyle(button).backgroundColor);
+		await menu.getByText('File List Position', { exact: true }).hover();
+		await expect(page.getByRole('menu').getByText('Right', { exact: true })).toBeVisible();
+		await expect(trigger).not.toHaveCSS('background-color', idleBackground);
+		const divider = (await menu.locator('.ash-action-view-item-separator').first().boundingBox())!;
+		await page.mouse.move(divider.x + divider.width / 2, divider.y + divider.height / 2);
+		await expect(trigger).toHaveCSS('background-color', idleBackground);
+		await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		const siblings = await menu.locator('.ash-submenu-trigger').filter({ hasNotText: 'File List Position' }).all();
+		expect(siblings.length).toBeGreaterThan(0);
+		for (const target of [...siblings, trigger]) {
+			await menu.getByText('Collapse All Files', { exact: true }).hover();
+			await expect(menu.locator('.focused')).toContainText('Collapse All Files');
+			await target.hover();
+			await expect(target).toHaveAttribute('aria-expanded', 'true');
+			await expect(menu.locator('.focused > [aria-expanded="true"]')).toHaveCount(1);
+			await expect(page.getByRole('menu')).toHaveCount(2);
+			await expect(menu).toBeFocused();
+		}
+		await page.keyboard.press('ArrowDown');
+		await expect(menu.locator('.focused')).toContainText('Find in Changes');
+		await expect(page.getByRole('menu')).toHaveCount(1);
+	});
+
 	test('Changes More Actions exposes file navigation, comparison settings and reload', async function () {
 		const { page } = browserTests;
 		const { header, comparison, more, toggleFiles } = await openChangesWithFiles(page);
@@ -4756,7 +4786,7 @@ suite('sessions browser component', () => {
 			await menu.getByText(label, { exact: true }).click();
 		};
 		await choose('Side by Side');
-		await expect(comparison.locator('.stanza-diff-editor').first()).not.toHaveClass(/inline-view/);
+		await expect(comparison.locator('.stanza-diff-editor, .ash-diff-review-preview').first()).not.toHaveClass(/\binline(?:-view)?\b/);
 		await more.click();
 		await expect(page.getByRole('menuitemcheckbox', { name: 'Side by Side', exact: true })).toBeChecked();
 		const whitespace = page.getByRole('menuitemcheckbox', { name: 'Hide Whitespace Changes', exact: true });

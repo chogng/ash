@@ -410,6 +410,11 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		this.open();
 	}
 
+	updatePointerFocus(onTrigger: boolean): void {
+		if (onTrigger) this.hideScheduler.cancel();
+		else if (!this.hideScheduler.isScheduled()) this.hideScheduler.schedule();
+	}
+
 	private openFromPointer(): void {
 		if (this.pointerInside || !this.action.enabled) return;
 		this.pointerInside = true;
@@ -466,12 +471,12 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 			if (!this.options.submenuOptions?.submenuContextView && !this.contextViewContainer && overlayHost && this.contextView.element.parentNode !== overlayHost) {
 				overlayHost.appendChild(this.contextView.element);
 			}
-			this.onWillOpenSubmenu?.(this);
 			const content = this.menu.getContainer();
 			const rowSelector = ':scope > .ash-action-view-item > :is(.ash-button, .ash-input-box)';
 			const alignBottom = this.options.submenuOptions?.submenuVerticalAlignment === 'bottom';
 			// The anchor is the row, so the host's gap includes its menu inset.
 			const gap = parseFloat(getWindow(content).getComputedStyle(this.button.element).getPropertyValue('--ash-menu-submenu-gap'));
+			this.onWillOpenSubmenu?.(this);
 			const shown = this.contextView.show({
 				anchor: this.button.element,
 				content,
@@ -748,11 +753,18 @@ export class Menu extends ActionBar {
 			if (!moved) return;
 			element.classList.add('pointer-navigation');
 			const entry = this.findEntry(event.target);
-			this.setFocusedEntry(entry?.action.enabled ? entry : undefined, true);
+			const active = getActiveElement(ownerDocument);
+			if (active === element && entry?.action.enabled && entry === this.focusedEntry) return;
+			// A pointer-opened menu already owns focus. Moving DOM focus on every
+			// crossed row synchronously flushes styles and runs window focus handlers.
+			this.setFocusedEntry(entry?.action.enabled ? entry : undefined, active !== element);
+			if (!entry?.action.enabled) return;
 			// Only this parent's still-visible submenu keeps a cascade continuous.
-			if (entry?.action.enabled && entry.item instanceof SubmenuMenuActionViewItem
-				&& this.submenus.some(sibling => sibling !== entry.item && sibling.isExpanded)) {
+			const expanded = this.submenus.find(item => item.isExpanded);
+			if (expanded && expanded !== entry.item && entry.item instanceof SubmenuMenuActionViewItem) {
 				entry.item.open(false);
+			} else if (active === element) {
+				expanded?.updatePointerFocus(expanded === entry.item);
 			}
 		}));
 		this._register(addDisposableListener(element, 'mouseout', (event) => {
@@ -772,11 +784,13 @@ export class Menu extends ActionBar {
 		const element = this.domNode;
 		const ownerDocument = element.ownerDocument;
 		if (event.isComposing || event.defaultPrevented || isModifierKey(event)) return;
+		// Resume keyboard navigation at the row under the pointer.
+		const entry = event.target === element ? this.focusedEntry : this.findEntry(event.target);
+		if (event.target === element && entry?.action.enabled) entry.item.focus();
 		element.classList.remove('pointer-navigation');
 		let handled = true;
 		switch (event.key) {
 			case 'Tab': {
-				const entry = this.findEntry(event.target);
 				if (entry?.container.classList.contains('has-inline-actions')) {
 					const controls = [...entry.container.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
 					const current = controls.indexOf(getActiveElement(ownerDocument) as HTMLButtonElement);
@@ -794,7 +808,7 @@ export class Menu extends ActionBar {
 				break;
 			case 'Enter':
 			case ' ':
-				this.activate(this.findEntry(event.target), event);
+				this.activate(entry, event);
 				break;
 			case 'ArrowDown':
 			case 'ArrowUp':
@@ -938,7 +952,7 @@ export class Menu extends ActionBar {
 			onWillOpenSubmenu: (submenu) => {
 				this.syncScroll();
 				this.closeSubmenus(submenu);
-				this.setFocusedEntry(this.entries.find((entry) => entry.item === submenu), true);
+				this.setFocusedEntry(this.entries.find((entry) => entry.item === submenu), getActiveElement(this.domNode.ownerDocument) !== this.domNode);
 			},
 		};
 		const item = this.options.actionViewItemProvider?.(action, itemOptions) ?? createMenuActionViewItem(action, itemOptions);

@@ -751,9 +751,9 @@
 	}
 }
 
-/* Keep the parent row highlighted while navigating its submenu. */
+/* Keep the parent highlighted in its submenu, but don't flash it when crossing a divider. */
 .ash-sessions-window
-	.ash-menu:not(:has(> .focused))
+	.ash-menu:not(:has(> .focused), .pointer-navigation:hover)
 	> .ash-action-view-item
 	> .ash-submenu-trigger[aria-expanded="true"] {
 	color: var(
