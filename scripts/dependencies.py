@@ -114,6 +114,22 @@ def boundary_errors(root: Path, metadata: dict) -> list[str]:
     terminal = set(read_source_layout()["terminalCrates"])
     server_packages = {"ash-app-server", "ash-app-server-runtime"}
     host_adapters = {"ash-build-identity", "ash-app-server-diff", "ash-sleep"}
+    execution_packages = {
+        "ash-agent",
+        "ash-agent-environment",
+        "ash-core",
+        "ash-core-api",
+        "ash-exec-server",
+        "ash-file-access",
+        "ash-file-system",
+        "ash-hooks",
+        "ash-sandboxing",
+        "ash-shell-command",
+        "ash-state",
+        "ash-terminal",
+        "ash-tools",
+        "ash-utils-process",
+    }
     retrieval_packages = {
         "ash-codebase",
         "ash-codebase-store",
@@ -152,6 +168,7 @@ def boundary_errors(root: Path, metadata: dict) -> list[str]:
                         start == "ash-app-server-runtime"
                         and dependency in host_adapters
                     )
+                    or (start in execution_packages and dependency == "ash-projects")
                     or (
                         start in retrieval_packages
                         and dependency in {"ash-search", "ash-model-provider"}

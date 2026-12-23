@@ -6,7 +6,7 @@ tools:
       Creates an independent child Agent Thread for one bounded task and returns immediately. The child has isolated
       history and receives only its frozen role, delegated task, active Skills, and allowed tool names. When the
       user addresses an agent with a leading @mention, use the matching agentMention attachment as target data for
-      this task. Use its exact agent or project_id and member_id. Collect the result with wait_agent and answer in
+      this task. Use its exact agent or member_id. Collect the result with wait_agent and answer in
       the current conversation.
   send_agent_message:
     input_schema: send_agent_message

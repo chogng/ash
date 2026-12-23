@@ -7,7 +7,7 @@ use ash_protocol::CommandId;
 use ash_protocol::SymphonyProjectId;
 
 fn open(path: &std::path::Path) -> Catalog {
-    let store = ash_state::SqliteProjectStore::open(path).unwrap();
+    let store = ash_projects::SqliteProjectStore::open(path).unwrap();
     Catalog(std::sync::Arc::new(ash_projects::ProjectCoordinator::new(
         std::sync::Arc::new(store),
     )))
@@ -130,7 +130,7 @@ fn replays_name_only_creation_from_a_legacy_receipt() {
     ).unwrap();
 
     let database = root.path().join("projects.db");
-    let store = ash_state::SqliteProjectStore::open(&database).unwrap();
+    let store = ash_projects::SqliteProjectStore::open(&database).unwrap();
     for _ in 0..2 {
         store
             .import_once("symphony", |tx, existing| {
@@ -190,7 +190,7 @@ fn import_preserves_both_projects_and_moves_jobs_on_id_collision() {
         [body],
     )
     .unwrap();
-    let store = ash_state::SqliteProjectStore::open(&database).unwrap();
+    let store = ash_projects::SqliteProjectStore::open(&database).unwrap();
     store
         .import_once("symphony", |tx, existing| {
             super::import_legacy(&path, tx, existing).map_err(|e| e.to_string())

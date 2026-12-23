@@ -11,6 +11,9 @@ name = "ash_projects"
 path = "src/lib.rs"
 
 [dependencies]
+ash-sqlite.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
 url.workspace = true
 serde = { workspace = true }
 thiserror = { workspace = true }
@@ -19,6 +22,7 @@ ash-file-access = { workspace = true }
 ash-protocol = { workspace = true }
 
 [dev-dependencies]
+tempfile.workspace = true
 pretty_assertions = { workspace = true }
 
 [lints]

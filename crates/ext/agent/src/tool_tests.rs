@@ -62,6 +62,24 @@ fn spawn_agent_uses_a_flat_strict_role_schema() {
         .unwrap();
     let agent = &definition.parameters["properties"]["agent"];
 
+    assert_eq!(
+        definition.parameters["required"],
+        json!([
+            "task",
+            "name",
+            "agent",
+            "context",
+            "team_run_id",
+            "member_id"
+        ])
+    );
+    assert_eq!(
+        definition.parameters["properties"]
+            .as_object()
+            .unwrap()
+            .len(),
+        6
+    );
     assert_eq!(agent["type"], "object");
     assert!(agent.get("anyOf").is_none());
     assert_eq!(agent["required"], json!(["type", "name", "source"]));
@@ -69,6 +87,20 @@ fn spawn_agent_uses_a_flat_strict_role_schema() {
         agent["properties"]["source"]["required"],
         json!(["type", "id"])
     );
+}
+
+#[test]
+fn delegation_replay_reads_only_the_durable_team_binding() {
+    let historical = json!({
+        "task": "Review",
+        "team_run_id": "run",
+        "member_id": "reviewer",
+        "retired_field": "old"
+    });
+    assert!(decode_arguments::<SpawnArguments>(&historical).is_err());
+    let binding: TeamBinding = decode_arguments(&historical).unwrap();
+    assert_eq!(binding.team_run_id.unwrap().as_str(), "run");
+    assert_eq!(binding.member_id.unwrap().as_str(), "reviewer");
 }
 
 #[test]

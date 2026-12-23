@@ -14,8 +14,6 @@ mod handoff;
 mod history;
 #[path = "sqlite/memories.rs"]
 mod memories;
-#[path = "sqlite/projects.rs"]
-mod projects;
 #[path = "sqlite/teams.rs"]
 mod teams;
 #[path = "sqlite/thread.rs"]
@@ -32,7 +30,6 @@ pub use git_turn_changes::SqliteTurnChangeStore;
 pub use git_turn_changes::TurnChangeCommandOutcome;
 pub use handoff::HistoryImport;
 pub use memories::SqliteMemoryStore;
-pub use projects::SqliteProjectStore;
 pub use teams::SqliteTeamStore;
 pub use thread::SqliteThreadStore;
 pub use thread_completions::ThreadCompletion;

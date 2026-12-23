@@ -2533,7 +2533,7 @@ fn deleting_a_project_stops_only_its_jobs_and_fences_late_work_across_restart() 
     let store = Store::open(&path).unwrap();
     let catalog = Catalog(std::sync::Arc::new(ash_projects::ProjectCoordinator::new(
         std::sync::Arc::new(
-            ash_state::SqliteProjectStore::open(&path)
+            ash_projects::SqliteProjectStore::open(&path)
                 .unwrap()
                 .with_delete_hook(crate::retire_shared_project),
         ),

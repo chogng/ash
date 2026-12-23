@@ -33,7 +33,7 @@ function delegationReply(messages: readonly FixtureMessage[]) {
 	const text = content(messages[index]!);
 	const attachment = text.split('\n').find(line => line.includes(marker) && line.startsWith('{'))!;
 	const { target } = JSON.parse(JSON.parse(attachment).content) as {
-		target: { agent?: { name: string; }; project_id?: string; member_id?: string; };
+		target: { agent?: { name: string; }; member_id?: string; };
 	};
 	const name = target.agent?.name ?? target.member_id!;
 	const call = (id: string, tool: string, args: unknown) => ({

@@ -7,6 +7,7 @@ use crate::ProjectStore;
 use crate::ProjectStoreError;
 use crate::ProjectStoreOutcome;
 use ash_protocol::ProjectId;
+use ash_protocol::SessionId;
 use std::sync::Arc;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -42,6 +43,22 @@ impl ProjectCoordinator {
             .into_iter()
             .filter(|project| project.status != ProjectStatus::Deleted)
             .collect())
+    }
+
+    /// Only an active owner can supply context or authorize a session member.
+    pub fn active_for_session(&self, session: &SessionId) -> Result<Option<Project>, ProjectError> {
+        let Some(project) = self
+            .store
+            .find_by_session(session)
+            .map_err(map_store_error)?
+        else {
+            return Ok(None);
+        };
+        project.validate()?;
+        if !project.session_ids.contains(session) {
+            return Err(ProjectError::Storage("Invalid session ownership".into()));
+        }
+        Ok(project.is_active().then_some(project))
     }
 
     pub fn read(&self, project_id: &ProjectId) -> Result<Project, ProjectError> {

@@ -295,22 +295,18 @@ impl MemoryScopes {
         if access == SessionAccess::Workspace {
             scopes.push(MemoryScope::Profile);
         }
-        if let Some(projects) = &self.projects {
-            for project in projects
-                .list()
+        if let Some(projects) = &self.projects
+            && let Some(project) = projects
+                .active_for_session(session_id)
                 .map_err(|error| MemoryError::Storage(error.to_string()))?
-            {
-                if !project.is_active() || !project.session_ids.contains(session_id) {
-                    continue;
-                }
-                match access {
-                    SessionAccess::Profile => scopes.push(MemoryScope::ChatProject {
-                        project_id: project.project_id,
-                    }),
-                    SessionAccess::Workspace => scopes.push(MemoryScope::Project {
-                        project_id: project.project_id,
-                    }),
-                }
+        {
+            match access {
+                SessionAccess::Profile => scopes.push(MemoryScope::ChatProject {
+                    project_id: project.project_id,
+                }),
+                SessionAccess::Workspace => scopes.push(MemoryScope::Project {
+                    project_id: project.project_id,
+                }),
             }
         }
         if access == SessionAccess::Profile {

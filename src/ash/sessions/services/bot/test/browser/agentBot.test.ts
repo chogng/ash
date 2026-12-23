@@ -31,5 +31,5 @@ test('delegation context carries the exact role or project member selected by th
 	assert.ok(agentDelegationContext(user).content.includes(JSON.stringify({ agent: user.role })));
 	const member = { agentId: 'member', name: 'Engineer', responsibility: 'Check style', role: workspace.role };
 	const context = agentDelegationContext({ kind: 'member', projectId: 'project', projectName: 'Example', member });
-	assert.ok(context.content.includes(JSON.stringify({ project_id: 'project', member_id: 'member' })));
+	assert.ok(context.content.includes(JSON.stringify({ member_id: 'member' })));
 });

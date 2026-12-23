@@ -410,7 +410,7 @@ pub(crate) struct EnvironmentRuntimeControl {
     tools: Arc<EnvironmentToolRuntime>,
     threads: Arc<ThreadController>,
     multi_agent: Arc<MultiAgentCoordinator>,
-    project_agents: Arc<std::sync::OnceLock<Arc<dyn agent::ProjectAgentResolver>>>,
+    session_members: Arc<std::sync::OnceLock<Arc<dyn agent::SessionMemberResolver>>>,
     team_memberships: Arc<std::sync::OnceLock<Arc<ash_teams::TeamCoordinator>>>,
     model_instructions: Arc<ash_models_manager::ModelInstructionCatalog>,
     turn_backend: Arc<dyn ash_core::TurnExecutionBackend>,
@@ -570,7 +570,7 @@ impl EnvironmentRuntimeControl {
             local,
             &self.multi_agent,
             &self.team_memberships,
-            &self.project_agents,
+            &self.session_members,
             &self.model_instructions,
             &self.threads,
             self.hooks.clone(),
@@ -723,7 +723,7 @@ impl EnvironmentRuntimeControl {
             local,
             &self.multi_agent,
             &self.team_memberships,
-            &self.project_agents,
+            &self.session_members,
             &self.model_instructions,
             &self.threads,
             self.hooks.clone(),
@@ -1882,7 +1882,7 @@ impl AppServer {
                 tools: Arc::clone(&host.tools),
                 threads: self.threads.clone(),
                 multi_agent: Arc::clone(&self.multi_agent),
-                project_agents: Arc::clone(&self.project_agents),
+                session_members: Arc::clone(&self.session_members),
                 team_memberships: Arc::clone(&self.team_memberships),
                 model_instructions: Arc::clone(&self.model_instructions),
                 turn_backend: self.turn_backend.clone(),
@@ -3201,7 +3201,7 @@ impl AppServer {
             local,
             &self.multi_agent,
             &self.team_memberships,
-            &self.project_agents,
+            &self.session_members,
             &self.model_instructions,
             &self.threads,
             host.hooks.clone(),
@@ -4495,7 +4495,7 @@ fn append_multi_agent_tools(
     local: crate::local_tools::LocalToolComposition,
     coordinator: &Arc<MultiAgentCoordinator>,
     teams: &Arc<std::sync::OnceLock<Arc<ash_teams::TeamCoordinator>>>,
-    project_agents: &Arc<std::sync::OnceLock<Arc<dyn agent::ProjectAgentResolver>>>,
+    session_members: &Arc<std::sync::OnceLock<Arc<dyn agent::SessionMemberResolver>>>,
     model_instructions: &Arc<ash_models_manager::ModelInstructionCatalog>,
     threads: &Arc<ThreadController>,
     hooks: Arc<dyn core_api::HookService>,
@@ -4532,7 +4532,7 @@ fn append_multi_agent_tools(
     )
     .with_model_instructions(Arc::clone(model_instructions))
     .with_teams(Arc::clone(teams))
-    .with_project_agents(Arc::clone(project_agents));
+    .with_session_members(Arc::clone(session_members));
     if let Some(customizations) = customizations {
         multi_agent = multi_agent.with_dir_contributions(customizations.clone());
     }

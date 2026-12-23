@@ -22,7 +22,6 @@ serde-saphyr.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-ash-state.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -229,6 +229,29 @@ class DependencyTests(unittest.TestCase):
                         ),
                     )
 
+    def test_execution_cannot_import_project_catalog_through_storage(self):
+        agent = self.package(
+            "ash-agent", "crates/ext/agent", deps=[{"name": "ash-state", "kind": None}]
+        )
+        state = self.package(
+            "ash-state", "crates/state", deps=[{"name": "ash-projects", "kind": None}]
+        )
+        projects = self.package("ash-projects", "crates/projects")
+        server = self.package(
+            "ash-app-server-runtime",
+            "crates/app-server",
+            deps=[{"name": "ash-projects", "kind": None}],
+        )
+        self.assertCountEqual(
+            dependencies.boundary_errors(
+                self.root, self.metadata(agent, state, projects, server)
+            ),
+            [
+                "forbidden dependency path: ash-state -> ash-projects",
+                "forbidden dependency path: ash-agent -> ash-state -> ash-projects",
+            ],
+        )
+
     def test_retrieval_contracts_cannot_pull_in_search_or_provider_runtimes(self):
         for name in (
             "ash-codebase",

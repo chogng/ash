@@ -22,7 +22,7 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
         ash_state::SqliteMemoryStore::open(&path).unwrap(),
     )));
     let projects = Arc::new(ProjectCoordinator::new(Arc::new(
-        ash_state::SqliteProjectStore::open(&path).unwrap(),
+        ash_projects::SqliteProjectStore::open(&path).unwrap(),
     )));
     let dirs = Arc::new(DirGrants::default());
     let threads = Arc::new(ash_core::ThreadController::with_store(Arc::new(

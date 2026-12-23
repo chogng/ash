@@ -29,7 +29,7 @@ export function resolveAgentBotMention(
 
 export function agentDelegationContext(bot: AgentBot): ResolvedChatContext {
 	const target = bot.kind === 'member'
-		? { project_id: bot.projectId, member_id: bot.member.agentId }
+		? { member_id: bot.member.agentId }
 		: { agent: bot.role };
 	return {
 		name: localize('sessions.projectBots.delegateTo', 'Delegate to {0}', agentBotHandle(bot)),

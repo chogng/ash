@@ -1,18 +1,17 @@
-use super::connection::from_sql_integer;
-use super::connection::to_sql_integer;
-use crate::SqliteDurability;
-use crate::open_sqlite_database;
-use ash_projects::Project;
-use ash_projects::ProjectCommand;
-use ash_projects::ProjectCommandRequest;
-use ash_projects::ProjectCommit;
-use ash_projects::ProjectStore;
-use ash_projects::ProjectStoreError;
-use ash_projects::ProjectStoreOutcome;
+use crate::Project;
+use crate::ProjectCommand;
+use crate::ProjectCommandRequest;
+use crate::ProjectCommit;
+use crate::ProjectStore;
+use crate::ProjectStoreError;
+use crate::ProjectStoreOutcome;
 use ash_protocol::CommandId;
 use ash_protocol::ProjectId;
+use ash_protocol::SessionId;
 use ash_sqlite::Migration;
 use ash_sqlite::Migrator;
+use ash_sqlite::SqliteDurability;
+use ash_sqlite::open_sqlite_database;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::TransactionBehavior;
@@ -26,9 +25,26 @@ const MIGRATOR: Migrator<'_> = Migrator::new(
     "projects",
     &[Migration::sql(
         1,
-        include_str!("../../migrations/projects/0001_projects.sql"),
+        include_str!("../migrations/0001_projects.sql"),
     )],
 );
+
+// Catalog versions 2 and 3 were retired. Track the derived index separately.
+const SESSION_OWNERS: Migrator<'_> = Migrator::new(
+    "project-session-owners",
+    &[Migration::sql(
+        1,
+        include_str!("../migrations/session-owners/0001_session_owners.sql"),
+    )],
+);
+
+fn to_sql_integer(value: u64) -> Result<i64, String> {
+    i64::try_from(value).map_err(|_| "Project revision exceeds SQLite integer range".into())
+}
+
+fn from_sql_integer(value: i64) -> Result<u64, String> {
+    u64::try_from(value).map_err(|_| "Negative project revision".into())
+}
 
 type DeleteHook = fn(&Connection, &ProjectId) -> Result<(), String>;
 
@@ -51,6 +67,9 @@ impl SqliteProjectStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage_error)?;
         repair_legacy_memberships(&transaction)?;
+        SESSION_OWNERS
+            .run_in_transaction(&transaction)
+            .map_err(ProjectStoreError::Storage)?;
         transaction.commit().map_err(storage_error)?;
         Ok(Self {
             path,
@@ -126,6 +145,33 @@ impl ProjectStore for SqliteProjectStore {
     fn list(&self) -> Result<Vec<Project>, ProjectStoreError> {
         let connection = self.connection()?;
         read_projects(&connection)
+    }
+
+    fn find_by_session(&self, session: &SessionId) -> Result<Option<Project>, ProjectStoreError> {
+        let connection = self.connection()?;
+        let row = connection
+            .query_row(
+                "SELECT project_id, revision, record_json FROM project_session_owners
+                 JOIN projects USING (project_id) WHERE session_id = ?1",
+                [session.as_str()],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(storage_error)?;
+        row.map(|(id, revision, record)| {
+            deserialize_project(
+                &ProjectId::new(id).map_err(storage_error)?,
+                revision,
+                &record,
+            )
+        })
+        .transpose()
     }
 
     fn load(&self, project_id: &ProjectId) -> Result<Project, ProjectStoreError> {
@@ -299,31 +345,29 @@ fn transfer_membership(
     connection: &Connection,
     commit: &ProjectCommit,
 ) -> Result<Vec<Project>, ProjectStoreError> {
-    let (path, id) = match &commit.request.command {
-        ProjectCommand::LinkSession { session_id } => ("$.sessionIds", session_id.as_str()),
-        ProjectCommand::LinkExternalConversation { conversation_id } => {
-            ("$.externalConversationIds", conversation_id.as_str())
-        }
+    let (query, id) = match &commit.request.command {
+        ProjectCommand::LinkSession { session_id } => (
+            "SELECT project_id, revision, record_json FROM project_session_owners
+             JOIN projects USING (project_id) WHERE project_id <> ?1 AND session_id = ?2",
+            session_id.as_str(),
+        ),
+        ProjectCommand::LinkExternalConversation { conversation_id } => (
+            "SELECT project_id, revision, record_json FROM projects
+             WHERE project_id <> ?1 AND EXISTS
+             (SELECT 1 FROM json_each(record_json, '$.externalConversationIds') WHERE value = ?2)",
+            conversation_id.as_str(),
+        ),
         _ => return Ok(Vec::new()),
     };
-    let mut statement = connection
-        .prepare(
-            "SELECT project_id, revision, record_json FROM projects
-         WHERE project_id <> ?1 AND EXISTS
-         (SELECT 1 FROM json_each(record_json, ?2) WHERE value = ?3)",
-        )
-        .map_err(storage_error)?;
+    let mut statement = connection.prepare(query).map_err(storage_error)?;
     let rows = statement
-        .query_map(
-            params![commit.result.project_id.as_str(), path, id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            },
-        )
+        .query_map(params![commit.result.project_id.as_str(), id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
         .map_err(storage_error)?;
     let mut owners = Vec::new();
     for row in rows {

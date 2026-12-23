@@ -30,6 +30,19 @@ impl ProjectStore for MemoryStore {
         Ok(self.projects.lock().unwrap().values().cloned().collect())
     }
 
+    fn find_by_session(
+        &self,
+        session: &SessionId,
+    ) -> Result<Option<super::Project>, ProjectStoreError> {
+        Ok(self
+            .projects
+            .lock()
+            .unwrap()
+            .values()
+            .find(|p| p.session_ids.contains(session))
+            .cloned())
+    }
+
     fn load(&self, project_id: &ProjectId) -> Result<super::Project, ProjectStoreError> {
         self.projects
             .lock()

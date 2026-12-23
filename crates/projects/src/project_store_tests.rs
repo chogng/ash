@@ -1,11 +1,11 @@
 use super::SqliteProjectStore;
-use ash_projects::ProjectCommand;
-use ash_projects::ProjectCommandDisposition;
-use ash_projects::ProjectCommandRequest;
-use ash_projects::ProjectCoordinator;
-use ash_projects::ProjectMaterial;
-use ash_projects::ProjectScope;
-use ash_projects::ProjectStore;
+use crate::ProjectCommand;
+use crate::ProjectCommandDisposition;
+use crate::ProjectCommandRequest;
+use crate::ProjectCoordinator;
+use crate::ProjectMaterial;
+use crate::ProjectScope;
+use crate::ProjectStore;
 use ash_protocol::CommandId;
 use ash_protocol::ProjectId;
 use ash_protocol::SessionId;
@@ -185,7 +185,7 @@ fn sqlite_project_deletion_survives_reopen_and_replays_its_receipt() {
     assert!(reopened.list().unwrap().is_empty());
     assert!(matches!(
         reopened.read(&create.project_id),
-        Err(ash_projects::ProjectError::NotFound(_))
+        Err(crate::ProjectError::NotFound(_))
     ));
     assert_eq!(
         reopened.apply(deletion).unwrap().disposition,
@@ -206,6 +206,8 @@ fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
     };
     projects.apply(a.clone()).unwrap();
     projects.apply(b.clone()).unwrap();
+    let session = SessionId::new("session").unwrap();
+    assert!(projects.active_for_session(&session).unwrap().is_none());
     for (index, command) in [
         ProjectCommand::LinkSession {
             session_id: SessionId::new("session").unwrap(),
@@ -229,6 +231,12 @@ fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
         let before = projects.read(&a.project_id).unwrap();
         assert!(projects.apply(link("stale", &b, 0)).is_err());
         assert_eq!(projects.read(&a.project_id).unwrap(), before);
+        if index == 0 {
+            assert_eq!(
+                projects.active_for_session(&session).unwrap().as_ref(),
+                Some(&before)
+            );
+        }
         let moved = projects.apply(link("move", &b, 1 + index as u64)).unwrap();
         let previous = projects.read(&a.project_id).unwrap();
         assert_eq!(previous.revision, before.revision + 1);
@@ -236,9 +244,17 @@ fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
         assert_eq!(moved.previous_owners, vec![previous.clone()]);
         assert!(projects.apply(original).unwrap().previous_owners.is_empty());
         assert_eq!(projects.read(&a.project_id).unwrap(), previous);
+        assert_eq!(
+            projects.active_for_session(&session).unwrap(),
+            Some(moved.project)
+        );
     }
     let reopened = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
     let destination = reopened.read(&b.project_id).unwrap();
+    assert_eq!(
+        reopened.active_for_session(&session).unwrap().as_ref(),
+        Some(&destination)
+    );
     assert_eq!(destination.session_ids.len(), 1);
     assert_eq!(destination.external_conversation_ids.len(), 1);
 }
@@ -247,28 +263,49 @@ fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
 fn legacy_duplicate_memberships_are_repaired_once() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
-    let projects = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
     let a = create_request();
     let b = ProjectCommandRequest {
         project_id: ProjectId::new("project-b").unwrap(),
         command_id: CommandId::new("create-b").unwrap(),
         ..create_request()
     };
-    projects.apply(a.clone()).unwrap();
-    projects.apply(b.clone()).unwrap();
-    drop(projects);
-    Connection::open(&path)
-        .unwrap()
-        .execute(
-            "UPDATE projects SET record_json=json_set(record_json, '$.createdAtMs', 1,
-        '$.sessionIds', json_array('same'), '$.externalConversationIds', json_array('external'))",
-            [],
-        )
-        .unwrap();
+    // Build a pre-index catalog, where duplicate links were possible.
+    let mut connection = Connection::open(&path).unwrap();
+    ash_sqlite::Migrator::new(
+        "projects",
+        &[ash_sqlite::Migration::sql(
+            1,
+            include_str!("../migrations/0001_projects.sql"),
+        )],
+    )
+    .run(&mut connection)
+    .unwrap();
+    for request in [a.clone(), b.clone()] {
+        let mut project = crate::reducer::apply(None, &request, 1).unwrap();
+        project.session_ids.insert(SessionId::new("same").unwrap());
+        project.external_conversation_ids.insert("external".into());
+        connection
+            .execute(
+                "INSERT INTO projects VALUES (?1, 1, ?2)",
+                rusqlite::params![
+                    project.project_id.as_str(),
+                    serde_json::to_string(&project).unwrap()
+                ],
+            )
+            .unwrap();
+    }
+    drop(connection);
     for _ in 0..2 {
         let reopened = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
         let owner = reopened.read(&a.project_id).unwrap();
         let other = reopened.read(&b.project_id).unwrap();
+        assert_eq!(
+            reopened
+                .active_for_session(&SessionId::new("same").unwrap())
+                .unwrap()
+                .as_ref(),
+            Some(&owner)
+        );
         assert_eq!(owner.revision, 1);
         assert_eq!(owner.session_ids.len(), 1);
         assert_eq!(owner.external_conversation_ids.len(), 1);

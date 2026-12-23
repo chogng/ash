@@ -2,6 +2,7 @@ use crate::Project;
 use crate::ProjectCommandRequest;
 use ash_protocol::CommandId;
 use ash_protocol::ProjectId;
+use ash_protocol::SessionId;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -22,6 +23,8 @@ pub enum ProjectStoreOutcome {
 /// Commits membership transfers and their command receipt atomically.
 pub trait ProjectStore: Send + Sync {
     fn list(&self) -> Result<Vec<Project>, ProjectStoreError>;
+
+    fn find_by_session(&self, session: &SessionId) -> Result<Option<Project>, ProjectStoreError>;
 
     fn load(&self, project_id: &ProjectId) -> Result<Project, ProjectStoreError>;
 

@@ -66,7 +66,7 @@ pub struct MultiAgentToolService {
     action_policy_revision: ActionPolicyRevision,
     customizations: Option<Arc<dyn crate::AgentCatalogProvider>>,
     model_instructions: Arc<models_manager::ModelInstructionCatalog>,
-    project_agents: Option<Arc<OnceLock<Arc<dyn crate::ProjectAgentResolver>>>>,
+    session_members: Option<Arc<OnceLock<Arc<dyn crate::SessionMemberResolver>>>>,
     teams: Option<Arc<OnceLock<Arc<ash_teams::TeamCoordinator>>>>,
 }
 
@@ -92,7 +92,7 @@ impl MultiAgentToolService {
             customizations: None,
             model_instructions: models_manager::ModelInstructionCatalog::built_in(),
             teams: None,
-            project_agents: None,
+            session_members: None,
         }
     }
 
@@ -112,11 +112,11 @@ impl MultiAgentToolService {
         self
     }
 
-    pub fn with_project_agents(
+    pub fn with_session_members(
         mut self,
-        resolver: Arc<OnceLock<Arc<dyn crate::ProjectAgentResolver>>>,
+        resolver: Arc<OnceLock<Arc<dyn crate::SessionMemberResolver>>>,
     ) -> Self {
-        self.project_agents = Some(resolver);
+        self.session_members = Some(resolver);
         self
     }
 
@@ -141,20 +141,21 @@ impl MultiAgentToolService {
             SPAWN_AGENT_TOOL_NAME => {
                 let delegation_id = DelegationId::new(format!("tool:{}", call.id))
                     .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
-                let mut arguments: SpawnArguments = decode_arguments(&call.arguments)?;
                 // Core already bound this Tool Call's arguments durably. A retry must not
                 // reselect its role or model from catalogs that may have changed meanwhile.
                 let parent = self.threads.read_thread(identity.thread_id())?;
-                let spawned = if parent.delegations.contains_key(&delegation_id) {
-                    self.coordinator
-                        .resume_delegation(identity.thread_id(), &delegation_id)?
+                let (spawned, binding) = if parent.delegations.contains_key(&delegation_id) {
+                    // Historical calls may include fields removed from the current schema.
+                    let binding: TeamBinding = decode_arguments(&call.arguments)?;
+                    (
+                        self.coordinator
+                            .resume_delegation(identity.thread_id(), &delegation_id)?,
+                        binding,
+                    )
                 } else {
-                    let team_member = match (
-                        &arguments.team_run_id,
-                        &arguments.project_id,
-                        &arguments.member_id,
-                    ) {
-                        (Some(run_id), None, Some(member_id)) => {
+                    let mut arguments: SpawnArguments = decode_arguments(&call.arguments)?;
+                    let team_member = match (&arguments.team_run_id, &arguments.member_id) {
+                        (Some(run_id), Some(member_id)) => {
                             let teams = self
                                 .teams
                                 .as_ref()
@@ -184,29 +185,27 @@ impl MultiAgentToolService {
                             arguments.agent = member.role.clone();
                             Some(member)
                         }
-                        (None, Some(project), Some(member_id)) => {
+                        (None, Some(member_id)) => {
                             let resolver = self
-                                .project_agents
+                                .session_members
                                 .as_ref()
                                 .and_then(|value| value.get())
                                 .ok_or_else(|| {
-                                    CoreError::Execution("Project Agents are unavailable".into())
+                                    CoreError::Execution("Session members are unavailable".into())
                                 })?;
-                            let member =
-                                resolver.member(project, identity.session_id(), member_id)?;
+                            let member = resolver.member(identity.session_id(), member_id)?;
                             arguments.agent = member.role.clone();
                             Some(member)
                         }
-                        (None, None, None) => None,
+                        (None, None) => None,
                         _ => {
                             return Err(CoreError::InvalidInput(
-                                "member_id requires exactly one of project_id or team_run_id"
-                                    .into(),
+                                "team_run_id requires member_id".into(),
                             ));
                         }
                     };
                     let selection = self.resolve_agent(&arguments, facts)?;
-                    self.coordinator.spawn(SpawnAgentRequest {
+                    let spawned = self.coordinator.spawn(SpawnAgentRequest {
                         agent_id: team_member.as_ref().map(|member| member.agent_id.clone()),
                         delegation_id: delegation_id.clone(),
                         session_id: identity.session_id().clone(),
@@ -247,10 +246,16 @@ impl MultiAgentToolService {
                             policy_revision: identity.policy_revision().into(),
                         },
                         capability_scope: selection.capability_scope,
-                    })?
+                    })?;
+                    (
+                        spawned,
+                        TeamBinding {
+                            team_run_id: arguments.team_run_id,
+                            member_id: arguments.member_id,
+                        },
+                    )
                 };
-                if let (Some(run_id), Some(member)) = (&arguments.team_run_id, &arguments.member_id)
-                {
+                if let (Some(run_id), Some(member)) = (&binding.team_run_id, &binding.member_id) {
                     let teams = self
                         .teams
                         .as_ref()
@@ -635,6 +640,12 @@ impl ToolService for MultiAgentToolService {
 }
 
 #[derive(Deserialize)]
+struct TeamBinding {
+    team_run_id: Option<TeamRunId>,
+    member_id: Option<AgentId>,
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SpawnArguments {
     task: String,
@@ -642,7 +653,6 @@ struct SpawnArguments {
     #[serde(default)]
     agent: protocol::AgentRoleSelection,
     context: Option<SpawnContextArguments>,
-    project_id: Option<protocol::ProjectId>,
     team_run_id: Option<TeamRunId>,
     member_id: Option<AgentId>,
 }
@@ -991,20 +1001,16 @@ fn spawn_definition() -> ToolDefinition {
                     "required": ["mode", "count", "sources"],
                     "additionalProperties": false
                 },
-                "project_id": {
-                    "type": ["string", "null"],
-                    "description": "For an explicitly addressed Project member, the owning Code Project of the caller session."
-                },
                 "team_run_id": {
                     "type": ["string", "null"],
                     "description": "For a Team task, the stable run ID whose member snapshot authorizes this delegation."
                 },
                 "member_id": {
                     "type": ["string", "null"],
-                    "description": "The Agent ID of a member in project_id or team_run_id. The Team fixes this member's role."
+                    "description": "The Agent ID from the addressed session member or the specified team run. The host fixes the role."
                 }
             },
-            "required": ["task", "name", "agent", "context", "project_id", "team_run_id", "member_id"],
+            "required": ["task", "name", "agent", "context", "team_run_id", "member_id"],
             "additionalProperties": false
         }),
     )

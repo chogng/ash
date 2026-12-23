@@ -345,7 +345,7 @@ fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
     );
     let reopened =
         ash_symphony::project_catalog::Catalog(Arc::new(ash_projects::ProjectCoordinator::new(
-            Arc::new(ash_state::SqliteProjectStore::open(&database).unwrap()),
+            Arc::new(ash_projects::SqliteProjectStore::open(&database).unwrap()),
         )));
     let persisted = reopened.list().unwrap().pop().unwrap();
     assert_eq!(persisted.details.name, "Updated");
@@ -809,6 +809,66 @@ fn project_materials_round_trip_without_granting_file_access() {
         removed["result"]["project"]["materials"],
         serde_json::json!([])
     );
+}
+
+#[test]
+fn session_members_follow_the_active_project_and_reject_stale_targets() {
+    let fixture = Fixture::new();
+    let session = fixture.start_root("member-session").session_id;
+    let server = fixture
+        .server
+        .with_local_teams(&fixture.directory.path().join("state.sqlite3"))
+        .unwrap();
+    let mut host = server.product_host_connection();
+    initialize(&server, &mut host);
+    let mut id = 1;
+    let mut rpc = |method, params| {
+        id += 1;
+        let response = call(&server, &mut host, id, method, params);
+        assert!(response["result"].is_object(), "{response}");
+        response["result"]["project"].clone()
+    };
+    let resolver = server.session_members.get().unwrap();
+    let mut previous = None;
+    for name in ["first", "second"] {
+        rpc(
+            "project/create",
+            serde_json::json!({
+                "commandId":name, "projectId":name, "name":name, "description":"", "scope":"code"
+            }),
+        );
+        let project = rpc(
+            "project/team/ensure",
+            serde_json::json!({
+                "projectId":name, "coordinatorResponsibility":"Coordinate"
+            }),
+        );
+        let team_id =
+            ash_protocol::TeamId::new(project["defaultTeamId"].as_str().unwrap()).unwrap();
+        let team = server.teams.as_ref().unwrap().read(&team_id).unwrap();
+        let member = team.coordinator_id;
+        assert!(resolver.member(&session, &member).is_err());
+        rpc(
+            "project/session/link",
+            serde_json::json!({
+                "commandId":format!("link-{name}"), "projectId":name,
+                "expectedRevision":project["revision"], "sessionId":session
+            }),
+        );
+        assert_eq!(resolver.member(&session, &member).unwrap().agent_id, member);
+        if let Some(old) = previous {
+            assert!(resolver.member(&session, &old).is_err());
+            let stale = ash_protocol::ProjectId::new("first").unwrap();
+            assert!(
+                server
+                    .project_agents()
+                    .unwrap()
+                    .resolve(Some(&stale), &session, &member)
+                    .is_err()
+            );
+        }
+        previous = Some(member);
+    }
 }
 
 #[test]

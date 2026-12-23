@@ -858,10 +858,9 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         use ash_app_server_protocol::protocol::error::AppServerErrorName;
         let unauthorized = || super::RpcError::new(-32073, AppServerErrorName::PermissionRequired);
         let member = self
-            .project_agents
-            .get()
+            .project_agents()
             .ok_or_else(unauthorized)?
-            .member(project_id, session_id, member_id)
+            .resolve(Some(project_id), session_id, member_id)
             .map_err(|_| unauthorized())?;
         self.resolve_root_agent(&member.role).map_err(|error| {
             let mut response = super::core_error(error.clone());

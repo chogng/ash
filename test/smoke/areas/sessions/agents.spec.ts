@@ -188,7 +188,7 @@ const teamTest = test.extend<{ teamModel: { url: string; prompts: string[]; }; }
 				type: 'function_call', id: 'item-team-test', call_id: 'team-test', name: 'spawn_agent',
 				arguments: JSON.stringify({
 					task: 'Check the synthetic boundary case.', name: null, agent: { type: 'default', name: null, source: null },
-					context: null, project_id: null, team_run_id: run[1], member_id: engineer[1],
+					context: null, team_run_id: run[1], member_id: engineer[1],
 				}),
 			} : {
 				type: 'message', id: 'team-answer', role: 'assistant', phase: 'final_answer',

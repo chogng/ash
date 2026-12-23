@@ -28,8 +28,8 @@ pub use ash_sqlite::open_sqlite_database;
 pub use dir_index::{ClearOutcome, DirIndexKind, DirIndexLease, StateRuntime};
 pub use sqlite::{
     ArtifactActionRecord, ArtifactActionRequest, HistoryImport, SqliteEnvironmentStore,
-    SqliteMemoryStore, SqliteProjectStore, SqliteTeamStore, SqliteThreadStore,
-    SqliteTurnChangeStore, ThreadCompletion, TurnChangeCommandOutcome,
+    SqliteMemoryStore, SqliteTeamStore, SqliteThreadStore, SqliteTurnChangeStore, ThreadCompletion,
+    TurnChangeCommandOutcome,
 };
 
 #[cfg(test)]
@@ -45,10 +45,6 @@ mod graph_tests;
 #[cfg(test)]
 #[path = "history_tests.rs"]
 mod history_tests;
-
-#[cfg(test)]
-#[path = "project_store_tests.rs"]
-mod project_store_tests;
 
 #[cfg(test)]
 #[path = "memory_store_tests.rs"]

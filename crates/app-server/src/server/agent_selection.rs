@@ -131,21 +131,35 @@ pub(super) fn user_role_mutation_error(error: UserRoleMutationError) -> RpcError
     }
 }
 
-struct ProjectAgents {
+pub(super) struct ProjectAgents {
     projects: std::sync::Arc<ash_projects::ProjectCoordinator>,
     teams: std::sync::Arc<ash_teams::TeamCoordinator>,
 }
 
-impl agent::ProjectAgentResolver for ProjectAgents {
+impl agent::SessionMemberResolver for ProjectAgents {
     fn member(
         &self,
-        project: &ash_protocol::ProjectId,
         session: &ash_protocol::SessionId,
         member: &ash_protocol::AgentId,
     ) -> Result<ash_teams::TeamMember, CoreError> {
-        let unavailable = || CoreError::Policy("The Agent is unavailable in this Project".into());
-        let project = self.projects.read(project).map_err(|_| unavailable())?;
-        if !project.is_active() || !project.session_ids.contains(session) {
+        self.resolve(None, session, member)
+    }
+}
+
+impl ProjectAgents {
+    pub(super) fn resolve(
+        &self,
+        expected: Option<&ash_protocol::ProjectId>,
+        session: &ash_protocol::SessionId,
+        member: &ash_protocol::AgentId,
+    ) -> Result<ash_teams::TeamMember, CoreError> {
+        let unavailable = || CoreError::Policy("The Agent is unavailable in this session".into());
+        let project = self
+            .projects
+            .active_for_session(session)
+            .map_err(|_| unavailable())?
+            .ok_or_else(unavailable)?;
+        if expected.is_some_and(|id| id != &project.project_id) {
             return Err(unavailable());
         }
         let team = self
@@ -160,13 +174,17 @@ impl agent::ProjectAgentResolver for ProjectAgents {
 }
 
 impl super::AppServer {
-    pub(super) fn bind_project_agents(&self) -> Result<(), String> {
-        if let (Some(projects), Some(teams)) = (&self.projects, &self.teams) {
-            self.project_agents
-                .set(std::sync::Arc::new(ProjectAgents {
-                    projects: projects.clone(),
-                    teams: teams.clone(),
-                }))
+    pub(super) fn project_agents(&self) -> Option<ProjectAgents> {
+        Some(ProjectAgents {
+            projects: self.projects.clone()?,
+            teams: self.teams.clone()?,
+        })
+    }
+
+    pub(super) fn bind_session_members(&self) -> Result<(), String> {
+        if let Some(resolver) = self.project_agents() {
+            self.session_members
+                .set(std::sync::Arc::new(resolver))
                 .map_err(|_| "Project Agents already initialized".to_string())?;
         }
         Ok(())

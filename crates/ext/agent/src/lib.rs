@@ -25,11 +25,10 @@ pub trait AgentCatalogProvider: Send + Sync {
     ) -> Vec<std::sync::Arc<instructions::InstructionCatalogSnapshot>>;
 }
 
-/// Resolves a current project member only for sessions belonging to its active Code project.
-pub trait ProjectAgentResolver: Send + Sync {
+/// Resolves a member authorized for the caller session at delegation time.
+pub trait SessionMemberResolver: Send + Sync {
     fn member(
         &self,
-        project: &protocol::ProjectId,
         session: &protocol::SessionId,
         member: &protocol::AgentId,
     ) -> Result<ash_teams::TeamMember, core_api::CoreError>;

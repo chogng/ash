@@ -460,7 +460,7 @@ pub struct AppServer {
     history_store: Option<Arc<ash_state::SqliteThreadStore>>,
     projects: Option<Arc<ash_projects::ProjectCoordinator>>,
     teams: Option<Arc<ash_teams::TeamCoordinator>>,
-    project_agents: Arc<OnceLock<Arc<dyn agent::ProjectAgentResolver>>>,
+    session_members: Arc<OnceLock<Arc<dyn agent::SessionMemberResolver>>>,
     team_memberships: Arc<OnceLock<Arc<ash_teams::TeamCoordinator>>>,
     automation_processor: automation_operations::AutomationRequestProcessor,
     message_history_processor: message_history_processor::MessageHistoryRequestProcessor,
@@ -1632,7 +1632,7 @@ impl AppServer {
             history_store: None,
             projects: None,
             teams: None,
-            project_agents: Arc::new(OnceLock::new()),
+            session_members: Arc::new(OnceLock::new()),
             team_memberships: Arc::new(OnceLock::new()),
             automation_processor: automation_operations::AutomationRequestProcessor::new(
                 Arc::clone(&updates),
@@ -1800,7 +1800,7 @@ impl AppServer {
         database_path: &std::path::Path,
     ) -> Result<Self, String> {
         let store: Arc<dyn ash_projects::ProjectStore> = Arc::new(
-            ash_state::SqliteProjectStore::open(database_path)
+            ash_projects::SqliteProjectStore::open(database_path)
                 .map_err(|error| error.to_string())?
                 .with_delete_hook(ash_symphony::retire_shared_project),
         );
@@ -1812,7 +1812,7 @@ impl AppServer {
         projects: Arc<ash_projects::ProjectCoordinator>,
     ) -> Result<Self, String> {
         self.projects = Some(projects);
-        self.bind_project_agents()?;
+        self.bind_session_members()?;
         self.with_context_extensions()
     }
 
@@ -1832,7 +1832,7 @@ impl AppServer {
             .set(teams.clone())
             .map_err(|_| "Team coordinator is already initialized".to_string())?;
         self.teams = Some(teams);
-        self.bind_project_agents()?;
+        self.bind_session_members()?;
         Ok(self)
     }
 

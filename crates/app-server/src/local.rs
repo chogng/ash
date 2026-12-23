@@ -974,7 +974,7 @@ impl LocalProfileStores {
         mode: SessionStateMode,
     ) -> Result<Self, OpenAppServerError> {
         let path = state.database_path();
-        let project_store = ash_state::SqliteProjectStore::open(path)
+        let project_store = ash_projects::SqliteProjectStore::open(path)
             .map_err(open_error)?
             .with_delete_hook(ash_symphony::retire_shared_project);
         let legacy = path.with_file_name("symphony-catalog.sqlite3");

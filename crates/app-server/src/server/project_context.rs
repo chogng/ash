@@ -17,43 +17,35 @@ impl ContextContributor for ProjectContext {
         request: &ContextSourceRequest<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Vec<ContextEvidence>, ExtensionError> {
-        let mut evidence = Vec::new();
-        let mut remaining = 16 * 1024;
-        let projects = self
+        cancellation
+            .check()
+            .map_err(|signal| ExtensionError::new(signal.reason().to_string()))?;
+        let Some(project) = self
             .0
-            .list()
-            .map_err(|error| ExtensionError::new(error.to_string()))?;
-        for project in projects {
-            cancellation
-                .check()
-                .map_err(|signal| ExtensionError::new(signal.reason().to_string()))?;
-            if !project.is_active() || !project.session_ids.contains(request.session_id) {
-                continue;
-            }
-            let mut body = project.description.trim().to_owned();
-            for material in &project.materials {
-                if body.len() >= remaining {
-                    break;
-                }
-                if let ProjectMaterial::Text { name, content, .. } = material {
-                    body.push_str(&format!("\n\n{name}\n{content}"));
-                }
-            }
-            if body.is_empty() {
-                continue;
-            }
-            body.truncate(body.floor_char_boundary(remaining));
-            remaining -= body.len();
-            evidence.push(ContextEvidence {
-                source: "projects".into(),
-                reference: format!("project:{}", project.project_id),
-                revision: project.revision.to_string(),
-                body,
-            });
-            if remaining < 4 {
+            .active_for_session(request.session_id)
+            .map_err(|error| ExtensionError::new(error.to_string()))?
+        else {
+            return Ok(Vec::new());
+        };
+        let limit = 16 * 1024;
+        let mut body = project.description.trim().to_owned();
+        for material in &project.materials {
+            if body.len() >= limit {
                 break;
             }
+            if let ProjectMaterial::Text { name, content, .. } = material {
+                body.push_str(&format!("\n\n{name}\n{content}"));
+            }
         }
-        Ok(evidence)
+        if body.is_empty() {
+            return Ok(Vec::new());
+        }
+        body.truncate(body.floor_char_boundary(limit));
+        Ok(vec![ContextEvidence {
+            source: "projects".into(),
+            reference: format!("project:{}", project.project_id),
+            revision: project.revision.to_string(),
+            body,
+        }])
     }
 }

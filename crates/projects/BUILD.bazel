@@ -3,4 +3,5 @@ load("//:defs.bzl", "ash_rust_crate")
 ash_rust_crate(
     name = "projects",
     crate_name = "ash_projects",
+    data = glob(["migrations/**/*.sql"]),
 )
