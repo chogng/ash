@@ -50,8 +50,9 @@ impl AppServer {
             return Ok(Assignment::Individual);
         }
         let project = self
-            .symphony_projects
-            .as_ref()
+            .projects
+            .clone()
+            .map(ash_symphony::project_catalog::Catalog)
             .ok_or("Symphony project catalog is unavailable")?
             .read(project_id)
             .map_err(|error| error.to_string())?;
@@ -217,7 +218,10 @@ impl AppServer {
             return Ok(Review::Detached);
         }
         if let Some(project) = &job.project_id
-            && let Some(catalog) = &self.symphony_projects
+            && let Some(catalog) = self
+                .projects
+                .clone()
+                .map(ash_symphony::project_catalog::Catalog)
             && catalog.read(project).map_err(|e| e.to_string())?.archived
         {
             return Ok(Review::Detached);

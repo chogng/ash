@@ -184,7 +184,7 @@
     "projects.delete": "删除",
     "projects.deleteConfirm": "删除项目“{0}”？",
     "projects.deleteContentsDetail": "这会永久删除项目、其中的聊天和说明，以及仅存于该项目中的文件。",
-    "projects.deleteDetail": "将移除此项目及其资料引用。聊天、Code 会话和原始文件将保留。",
+    "projects.deleteDetail": "删除项目会移除资料引用和交响曲的本地 Issue，并停止调度。聊天、Code 会话、GitHub Issue 和原始文件会保留。",
     "projects.search": "搜索项目",
     "projects.sort": "项目排序",
     "projects.noMatches": "没有匹配的项目。",

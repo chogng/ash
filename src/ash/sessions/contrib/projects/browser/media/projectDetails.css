@@ -1,0 +1,51 @@
+.ash-project-details-form {
+	gap: var(--ash-spacing-size160);
+}
+
+.ash-project-details-form .ash-sessions-form-field {
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-sessions-form .ash-project-details-description-input {
+	min-block-size: calc(3lh + 2 * var(--ash-spacing-size60));
+}
+
+.ash-sessions-form-field-heading,
+.ash-project-repository-row {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-sessions-form-field-heading > .ash-button {
+	color: var(--ash-description-foreground);
+}
+
+.ash-project-repository-row > .ash-input-box {
+	flex: 1;
+	min-width: 0;
+}
+
+.ash-sessions-form .ash-project-details-folders {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ash-project-details-folders:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-project-details-folders > li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-project-details-folders > li > span {
+	min-width: 0;
+	user-select: text;
+}

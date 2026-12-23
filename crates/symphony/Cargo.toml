@@ -10,6 +10,7 @@ doctest = false
 
 [dependencies]
 ash-protocol.workspace = true
+ash-projects.workspace = true
 ash-async-utils = { workspace = true, features = ["wait"] }
 liquid.workspace = true
 chrono.workspace = true
@@ -19,9 +20,9 @@ serde.workspace = true
 serde_json.workspace = true
 serde-saphyr.workspace = true
 thiserror.workspace = true
-url.workspace = true
 
 [dev-dependencies]
+ash-state.workspace = true
 tempfile.workspace = true
 
 [lints]

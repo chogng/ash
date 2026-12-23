@@ -252,7 +252,6 @@
     "sessions.archive.projects": "项目",
     "sessions.archive.restoreProject": "恢复",
     "sessions.archive.restoreNamedProject": "恢复项目 {0}",
-    "sessions.archive.symphonyProjects": "交响曲项目",
     "sessions.archive.projectsLoadFailed": "无法加载已归档项目。",
     "sessions.archive.projectsLoading": "正在加载已归档项目…",
     "sessions.archive.projectsEmpty": "暂无已归档项目",

@@ -51,10 +51,9 @@ export function sortedProjects(projects: readonly SymphonyProject[], { pinned, s
 
 export interface SymphonyViewState extends SymphonySnapshot {
 	readonly projects: readonly SymphonyProject[];
-	readonly archivedProjects: readonly SymphonyProjectRecord[];
 	readonly project: SymphonyProject | undefined;
 	readonly loaded: boolean;
-	readonly canCreateProject: boolean;
+	readonly canManageScope: boolean;
 	readonly selected: string | undefined;
 	readonly description: string;
 	readonly messages: readonly SymphonyMessage[];
@@ -80,11 +79,8 @@ export interface ISymphonyService {
 	setProjectSortOrder(order: SymphonyProjectSortOrder): void;
 	setProjectPinned(id: string, pinned: boolean): void;
 	selectProject(id: string | undefined): void;
-	createProject(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord | undefined>;
+	setIncluded(project: Pick<SymphonyProjectRecord, 'id' | 'revision'>, included: boolean): Promise<boolean>;
 	editProject(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<boolean>;
-	deleteProject(project: SymphonyProjectRecord): Promise<boolean>;
-	archiveProject(project: SymphonyProjectRecord): Promise<boolean>;
-	restoreProject(project: SymphonyProjectRecord): Promise<boolean>;
 	select(id: string): void;
 	readIssue(target: SymphonyIssueTarget, token: CancellationToken): Promise<SymphonyIssueEditor>;
 	updateIssue(target: SymphonyIssueTarget, expectedRevision: string, change: SymphonyIssueUpdate): Promise<boolean>;
@@ -226,7 +222,7 @@ function projectBoards(workflows: readonly SymphonyWorkflow[], catalog: readonly
 
 /** Window-local presentation cache. Core owns messages/usage and Symphony owns scheduling. */
 export class SymphonyService extends Disposable implements ISymphonyService {
-	private readonly view = observableValue<SymphonyViewState>(this, { workflows: [], conversations: [], projects: [], archivedProjects: [], project: undefined, loaded: false, canCreateProject: false, selected: undefined, description: '', messages: [], loading: false, error: undefined });
+	private readonly view = observableValue<SymphonyViewState>(this, { workflows: [], conversations: [], projects: [], project: undefined, loaded: false, canManageScope: false, selected: undefined, description: '', messages: [], loading: false, error: undefined });
 	public readonly sidebarPreferences = observableValue<SymphonySidebarPreferences>(this, { sortOrder: 'updated', pinned: [] });
 	public readonly state = this.view;
 	private readonly displayProject = this.view.map(state => state.project?.projectRecord);
@@ -327,7 +323,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		if (!backend) { this.view.set({ ...this.view.get(), error: localize('symphony.unavailable', 'Connect Ash to an App Server with Symphony support to schedule tasks.') }); return; }
 		let generation = this.selectionGeneration;
 		try {
-			// The scheduler polls every second. Refresh the separate project catalog on notifications.
+			// The scheduler polls every second. Refresh the scheduling scope on notifications.
 			const projectCatalog = backend.projects;
 			const catalog = projectCatalog ? this.catalog ??= projectCatalog.list() : undefined;
 			// An in-flight read can still contain the result of the previous pull.
@@ -337,16 +333,15 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 			this.finishPulls(pulls, snapshot.workflows);
 			const previous = this.view.get();
 			const projects = projectBoards(snapshot.workflows, summaries?.filter(project => !project.archived) ?? []);
-			const archivedProjects = summaries?.filter(project => project.archived) ?? [];
-			const canCreateProject = summaries !== undefined;
+			const canManageScope = summaries !== undefined;
 			// An empty selection is the catalog. Only restore a saved board when first gaining access.
-			const projectId = previous.canCreateProject ? previous.project?.projectRecord.id : this.storage.get(projectSelectionKey, StorageScope.WORKSPACE);
+			const projectId = previous.canManageScope ? previous.project?.projectRecord.id : this.storage.get(projectSelectionKey, StorageScope.WORKSPACE);
 			const project = projects.find(project => project.projectRecord.id === projectId);
-			if (canCreateProject && !project && projectId && this.storage.get(projectSelectionKey, StorageScope.WORKSPACE) === projectId) {
+			if (canManageScope && !project && projectId && this.storage.get(projectSelectionKey, StorageScope.WORKSPACE) === projectId) {
 				this.storage.store(projectSelectionKey, undefined, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 			}
 			const preferred = previous.loaded ? previous.selected : this.storage.get(issueSelectionKey, StorageScope.WORKSPACE);
-			this.updateSelection({ ...previous, ...snapshot, projects, archivedProjects, loaded: true, canCreateProject, error: this.commandError }, project, preferred);
+			this.updateSelection({ ...previous, ...snapshot, projects, loaded: true, canManageScope, error: this.commandError }, project, preferred);
 			const { selected } = this.view.get();
 			generation = this.selectionGeneration;
 			const feed = selected ? await backend.messages(selected) : undefined;
@@ -403,16 +398,13 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	}
 	public get projectCatalog(): ISymphonyProjectCatalog | undefined { return this.backend?.projects; }
 
-	public async createProject(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord | undefined> {
+	public async setIncluded(project: Pick<SymphonyProjectRecord, 'id' | 'revision'>, included: boolean): Promise<boolean> {
 		const projects = this.projectCatalog;
-		if (!projects) return;
-		let created: SymphonyProjectRecord | undefined;
-		await this.mutate(async () => {
-			created = await projects.create(id, details);
+		if (!projects) return false;
+		return this.mutate(async () => {
+			await projects.setIncluded(project, included);
 			this.catalog = undefined;
 		});
-		if (created) this.selectProject('project:' + created.id);
-		return created;
 	}
 
 	public async editProject(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<boolean> {
@@ -420,35 +412,6 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		if (!projects) return false;
 		return this.mutate(async () => {
 			await projects.edit(project, details);
-			this.catalog = undefined;
-		});
-	}
-
-	public async deleteProject(project: SymphonyProjectRecord): Promise<boolean> {
-		const projects = this.projectCatalog;
-		if (!projects) return false;
-		return this.mutate(async () => {
-			await projects.delete(project);
-			this.catalog = undefined;
-			this.setProjectPinned('project:' + project.id, false);
-			this.storage.remove(displayKeyPrefix + project.id, StorageScope.PROFILE);
-		});
-	}
-
-	public async archiveProject(project: SymphonyProjectRecord): Promise<boolean> {
-		const projects = this.projectCatalog;
-		if (!projects) return false;
-		return this.mutate(async () => {
-			await projects.archive(project);
-			this.catalog = undefined;
-		});
-	}
-
-	public async restoreProject(project: SymphonyProjectRecord): Promise<boolean> {
-		const projects = this.projectCatalog;
-		if (!projects) return false;
-		return this.mutate(async () => {
-			await projects.restore(project);
 			this.catalog = undefined;
 		});
 	}

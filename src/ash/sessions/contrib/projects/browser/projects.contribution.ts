@@ -2,7 +2,7 @@ import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../browser/menus.js';
-import { ActivityBarItemContext } from '../../../common/contextkeys.js';
+import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { localize, localize2 } from '../../../../nls.js';
 import {
 	AccessibleContentProvider,
@@ -15,14 +15,15 @@ import {
 	Extensions,
 	type IConfigurationRegistry,
 } from '../../../../platform/configuration/common/configurationRegistry.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { projectFileActions } from './projectFileActions.js';
 import { projectMenuKeys, sidebarProjectActions, unpinProjectAction, type SidebarProjectAction } from './projectMenuActions.js';
-import { openProjectsCommand } from './projectsViewActions.js';
+import { openProjectsCommand, revealProjectsEditor } from './projectsViewActions.js';
 import { CREATE_PROJECT_COMMAND, ProjectCatalogCanCreateContext, ProjectCatalogCommands, ProjectSortContext, projectSortOrders, SidebarProjectPinStateContext } from './projectsActions.js';
 import { ProjectsEditor } from './projectsEditor.js';
 import { IProjectsViewService, ProjectsViewService } from './projectsViewService.js';
@@ -46,8 +47,16 @@ registerEditorPane({
 
 CommandsRegistry.register(CREATE_PROJECT_COMMAND, createProject);
 
+const createFromCatalog = 'sessions.projects.createFromCatalog';
+CommandsRegistry.register(createFromCatalog, async accessor => {
+	const context = accessor.get(IContextKeyService);
+	const mode = context.getValue(AgentWindowModeContext.key);
+	const editor = await revealProjectsEditor(accessor.get(IEditorPart), accessor.get(ICommandService));
+	if (context.getValue(AgentWindowModeContext.key) === mode) editor?.createProject();
+});
+
 MenusRegistry.appendMenuItem(Menus.ActivityBarItemToolbar, {
-	command: { id: CREATE_PROJECT_COMMAND, title: localize2('projects.newProject', 'New project'), icon: Lxicon.add },
+	command: { id: createFromCatalog, title: localize2('projects.newProject', 'New project'), icon: Lxicon.add },
 	group: 'navigation',
 	when: ActivityBarItemContext.isEqualTo(openProjectsCommand),
 });
@@ -80,7 +89,7 @@ function registerProjectMenu(menuId: MenuId, keys: readonly SidebarProjectAction
 	}
 }
 
-const cardActions = ['pin', 'unpin', 'copy', 'edit', 'archive', 'remove'] as const;
+const cardActions = ['pin', 'unpin', 'copy', 'edit', 'schedule', 'unschedule', 'archive', 'remove'] as const;
 registerProjectMenu(Menus.ProjectItemToolbar, cardActions);
 registerProjectMenu(Menus.ProjectCardContext, cardActions);
 registerProjectMenu(Menus.ProjectTitleContext, ['rename', 'edit', 'archive', 'remove']);
@@ -115,9 +124,10 @@ MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
 	submenu: Menus.ProjectSort, title: localize2('projects.sort', 'Sort projects'), icon: Lxicon.sort,
 	group: 'navigation', order: 2,
 });
-MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
+for (const scheduling of [false, true]) MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
+	when: scheduling ? ContextKeyExpr.has('sessions.activity.symphonySelected') : ContextKeyExpr.not('sessions.activity.symphonySelected'),
 	command: {
-		id: ProjectCatalogCommands.create, title: localize2('projects.newProject', 'New project'),
+		id: ProjectCatalogCommands.create, title: scheduling ? localize2('symphony.addProject', 'Add project') : localize2('projects.newProject', 'New project'),
 		precondition: ProjectCatalogCanCreateContext.isEqualTo(true),
 	},
 	group: 'navigation', order: 3,

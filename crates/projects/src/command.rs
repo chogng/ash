@@ -13,6 +13,10 @@ use std::path::PathBuf;
 #[serde(rename_all = "camelCase", tag = "type")]
 pub enum ProjectCommand {
     Create {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        repository_urls: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        issue_team_id: Option<ash_protocol::TeamId>,
         name: String,
         description: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -24,7 +28,25 @@ pub enum ProjectCommand {
         #[serde(default)]
         materials: Vec<ProjectMaterial>,
     },
+    Rename {
+        name: String,
+    },
+    SetDefaultDisplay {
+        display: ash_protocol::SymphonyDisplayOptions,
+    },
+    AddFolder {
+        folder: PathBuf,
+    },
+    Configure {
+        name: String,
+        description: String,
+        repository_urls: Vec<String>,
+        folders: Vec<PathBuf>,
+        issue_team_id: Option<ash_protocol::TeamId>,
+    },
     UpdateDetails {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repository_urls: Option<Vec<String>>,
         name: String,
         description: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

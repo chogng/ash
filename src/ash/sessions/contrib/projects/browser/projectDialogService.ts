@@ -5,7 +5,10 @@ import { autorun, type IReader } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IMemoriesService } from '../../../../platform/memories/common/memoriesService.js';
-import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { basename } from '../../../../base/common/resources.js';
+import { ProjectDetailsDialog } from './projectDetailsDialog.js';
+import { IProjectsViewService } from './projectsViewService.js';
+import { IProjectService, type ProjectMaterial, type Project } from '../../../../platform/projects/common/projectService.js';
 import { ProjectBotsDialog } from '../../projectRoster/browser/projectBotsDialog.js';
 import type { CatalogProjectCreator } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { ChatProjectDialog } from './chatProjectDialog.js';
@@ -25,6 +28,7 @@ export interface IProjectDialogService {
 	showProjectMemories(owner: HTMLElement, target: ProjectMemoryTarget, isCurrent: (reader?: IReader) => boolean, restoreFocus: () => void): void;
 	showAddTextDialog(owner: HTMLElement, restoreFocus: () => void, save: (title: string, content: string) => Promise<void>): void;
 	showTextPreview(owner: HTMLElement, title: string, read: (signal: AbortSignal) => Promise<string>, isCurrent: (reader?: IReader) => boolean, restoreFocus: () => void): void;
+	showCatalogProjectDialog(owner: HTMLElement, initial?: Project): Promise<void>;
 	showCodeProjectDialog(owner: HTMLElement, edit?: CodeProjectEdit, isCurrent?: () => boolean): Promise<CreatedCodeProject | undefined>;
 	showCodeProjectBotsDialog(owner: HTMLElement, target: CodeProjectEdit): Promise<void>;
 	close(owner: HTMLElement): void;
@@ -81,6 +85,31 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 	showTextPreview(owner: HTMLElement, title: string, read: (signal: AbortSignal) => Promise<string>, isCurrent: (reader?: IReader) => boolean, restoreFocus: () => void): void {
 		void this.open(owner, store => this.instantiation.createInstance(ProjectMaterialTextDialog).showPreview(owner, store, title, read, isCurrent),
 			restoreFocus, isCurrent).catch(onUnexpectedError);
+	}
+
+	async showCatalogProjectDialog(owner: HTMLElement, initial?: Project): Promise<void> {
+		await this.open(owner, store => {
+			const view = this.instantiation.get(IProjectsViewService);
+			return store.add(this.instantiation.createInstance(ProjectDetailsDialog)).open(owner, {
+				save: async (id, details) => {
+					const materials: ProjectMaterial[] = details.sourceFolders.map(resource => ({
+						kind: 'folder', name: basename(resource) || resource.fsPath, resource,
+					}));
+					if (initial) {
+						const retained = initial.materials.filter(item => item.kind !== 'folder');
+						await this.projects.update(initial, details.name, details.description, [...retained, ...materials], undefined, details.repositoryUrls);
+						await view.reload();
+						return true;
+					}
+					await this.projects.create(id, details.name, details.description, materials, 'code', undefined, details.repositoryUrls);
+					await view.reload();
+					return true;
+				},
+			}, initial && {
+				id: initial.id, name: initial.name, description: initial.description, repositoryUrls: initial.repositoryUrls ?? [],
+				sourceFolders: initial.materials.flatMap(item => item.kind === 'folder' ? [item.resource] : []),
+			});
+		});
 	}
 
 	showCodeProjectDialog(owner: HTMLElement, edit?: CodeProjectEdit, isCurrent?: () => boolean): Promise<CreatedCodeProject | undefined> {

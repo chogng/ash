@@ -17,13 +17,13 @@ import { CODE_NAVIGATION_CONTAINER_ID, SessionsView } from '../../sessions/brows
 import { ProjectsEditor } from './projectsEditor.js';
 import { IProjectsViewService } from './projectsViewService.js';
 
-const ProjectsInChatContext = ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code');
 const showProjectsCommand = 'sessions.show.projects';
 
 CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
 	accessor.get(IAgentWindowService).openEntry(
 		{
 			id: 'projects',
+			agentWindowMode: 'current',
 			activityContext: 'sessions.activity.projectsSelected',
 			content: 'editor',
 			showEditorTabs: false,
@@ -83,7 +83,7 @@ class OpenProjects extends Action2 {
 			title: localize2({ bundle: 'ash', key: 'sessions.activity.projects' }, 'Projects'),
 			icon: Lxicon.projects,
 			toggled: { condition: ContextKeyExpr.has('sessions.activity.projectsSelected'), icon: Lxicon.projectsFilled },
-			menu: { id: Menus.ActivityBar, group: 'navigation', order: 30, when: ProjectsInChatContext },
+			menu: { id: Menus.ActivityBar, group: 'navigation', order: 30 },
 		});
 	}
 
@@ -98,7 +98,6 @@ class OpenProjects extends Action2 {
 		const projects = accessor.get(IProjectsViewService);
 		const commands = accessor.get(ICommandService);
 		if (projectId === undefined) {
-			if (source !== 'search' && accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;
 			const { selectedId, conversationProjectId } = projects.state.get();
 			if (selectedId !== undefined || conversationProjectId !== undefined) projects.showProjects();
 		} else {

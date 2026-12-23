@@ -30,7 +30,7 @@ export interface ProjectsState {
 	readonly message: string | undefined;
 }
 
-/** Chat Projects navigation and view state; IProjectService owns the durable catalog. */
+/** Shared Projects navigation and view state; IProjectService owns the durable catalog. */
 export interface IProjectsViewService {
 	readonly state: IObservable<ProjectsState>;
 	setSortOrder(sortOrder: ProjectSortOrder): void;

@@ -16,24 +16,14 @@ use ash_teams::TeamStatus;
 use sha2::Digest;
 use sha2::Sha256;
 
-pub(super) enum Kind {
-    Code,
-    Symphony,
-}
-
-/// Shared Team operations for independently owned project catalogs.
+/// Project-owned Bot roster shared by conversations and scheduled work.
 pub(super) struct Roster {
-    namespace: &'static str,
     digest: String,
 }
 
 impl Roster {
-    pub(super) fn new(kind: Kind, id: &str) -> Self {
+    pub(super) fn new(id: &str) -> Self {
         Self {
-            namespace: match kind {
-                Kind::Code => "project",
-                Kind::Symphony => "symphony-project",
-            },
             digest: format!("{:x}", Sha256::digest(id.as_bytes())),
         }
     }
@@ -164,6 +154,6 @@ impl Roster {
     }
 
     fn id(&self, role: &str) -> String {
-        format!("{}-{role}:{}", self.namespace, self.digest)
+        format!("project-{role}:{}", self.digest)
     }
 }

@@ -141,7 +141,7 @@ test('New Chat opens a draft without selecting a page in the activity bar', asyn
 	services.registerInstance(IStorageService, storage);
 	const registry = new CommandRegistry();
 	let created = 0;
-	using create = registry.register('sessions.createProject', () => { created++; });
+	using create = registry.register('sessions.projects.createFromCatalog', () => { created++; });
 	using menuServices = registerMenus(services, registry);
 	using executed = services.get(ICommandService).onWillExecuteCommand(event => { if (event.commandId === 'sessions.newSession') { executedActions.push('chat'); } else if (event.commandId.startsWith('sessions.open.')) { executedActions.push(event.commandId.slice('sessions.open.'.length)); } });
 	const bar = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
@@ -313,7 +313,7 @@ test('sidebar order and visibility are scoped to each mode and restored in a new
 	const labels = () => [...bar.domNode.querySelectorAll('.ash-sessions-activity-item')].map(button => button.textContent);
 	assert.deepEqual(labels(), ['New Chat', 'Customize', 'Search', 'Artifacts', 'More']);
 	contexts.setContext('sessions.agentWindowMode', 'code');
-	assert.deepEqual(labels(), ['New Session', 'Discussions', 'Search', 'Customize', 'More']);
+	assert.deepEqual(labels(), ['New Session', 'Discussions', 'Search', 'Projects', 'Customize', 'More']);
 	const newSession = bar.domNode.querySelector<HTMLButtonElement>('button.ash-sessions-activity-item')!;
 	newSession.click();
 	assert.equal(newSession.getAttribute('aria-current'), null);

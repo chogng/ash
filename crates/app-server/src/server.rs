@@ -465,7 +465,6 @@ pub struct AppServer {
     automation_processor: automation_operations::AutomationRequestProcessor,
     message_history_processor: message_history_processor::MessageHistoryRequestProcessor,
     symphony: Option<Arc<ash_symphony::Store>>,
-    symphony_projects: Option<Arc<ash_symphony::project_catalog::Catalog>>,
     pub(crate) updates: Arc<UpdateBroker>,
 }
 
@@ -1224,8 +1223,11 @@ impl AppServer {
 
     fn symphony_project_processor(&self) -> symphony_projects::SymphonyProjectProcessor<'_> {
         symphony_projects::SymphonyProjectProcessor {
-            catalog: self.symphony_projects.as_deref(),
             store: self.symphony.as_deref(),
+            catalog: self
+                .projects
+                .clone()
+                .map(ash_symphony::project_catalog::Catalog),
             teams: self.teams.as_deref(),
             updates: &self.updates,
         }
@@ -1638,7 +1640,6 @@ impl AppServer {
             message_history_processor:
                 message_history_processor::MessageHistoryRequestProcessor::default(),
             symphony: None,
-            symphony_projects: None,
             updates,
         }
     }
@@ -1800,7 +1801,8 @@ impl AppServer {
     ) -> Result<Self, String> {
         let store: Arc<dyn ash_projects::ProjectStore> = Arc::new(
             ash_state::SqliteProjectStore::open(database_path)
-                .map_err(|error| error.to_string())?,
+                .map_err(|error| error.to_string())?
+                .with_delete_hook(ash_symphony::retire_shared_project),
         );
         self.with_projects(Arc::new(ash_projects::ProjectCoordinator::new(store)))
     }
@@ -6025,14 +6027,6 @@ impl AppServer {
         store: std::sync::Arc<ash_symphony::Store>,
     ) -> Self {
         self.symphony = Some(store);
-        self
-    }
-
-    pub(crate) fn with_symphony_projects(
-        mut self,
-        projects: Arc<ash_symphony::project_catalog::Catalog>,
-    ) -> Self {
-        self.symphony_projects = Some(projects);
         self
     }
 }

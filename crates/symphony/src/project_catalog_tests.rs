@@ -6,6 +6,13 @@ use super::ProjectDetails;
 use ash_protocol::CommandId;
 use ash_protocol::SymphonyProjectId;
 
+fn open(path: &std::path::Path) -> Catalog {
+    let store = ash_state::SqliteProjectStore::open(path).unwrap();
+    Catalog(std::sync::Arc::new(ash_projects::ProjectCoordinator::new(
+        std::sync::Arc::new(store),
+    )))
+}
+
 #[test]
 fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
     let root = tempfile::tempdir().unwrap();
@@ -16,7 +23,7 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
     let archive = CommandId::new("archive").unwrap();
     let restore = CommandId::new("restore").unwrap();
     let delete = CommandId::new("delete").unwrap();
-    let catalog = Catalog::open(&database).unwrap();
+    let catalog = open(&database);
     assert!(catalog.list().unwrap().is_empty());
     let folders = vec![root.path().join("one"), root.path().join("two")];
     let repositories = vec![
@@ -33,7 +40,7 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
     let mutation = catalog
         .apply(&id, &create, 0, Command::Create(details.clone()))
         .unwrap();
-    let Mutation::Committed(created) = mutation else {
+    let Mutation::Committed(created, _) = mutation else {
         panic!("a new project must commit");
     };
     assert_eq!(created.details.name, "Delivery");
@@ -54,7 +61,7 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
         .unwrap();
     drop(catalog);
 
-    let catalog = Catalog::open(&database).unwrap();
+    let catalog = open(&database);
     let project = catalog.read(&id).unwrap();
     assert_eq!(project.details.description, "Coordinate deliveries.");
     assert_eq!(
@@ -75,7 +82,7 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
         catalog.apply(&id, &delete, created.revision, Command::Delete),
         Err(Error::Conflict)
     ));
-    let Mutation::Committed(project) = catalog
+    let Mutation::Committed(project, _) = catalog
         .apply(&id, &restore, project.revision, Command::Restore)
         .unwrap()
     else {
@@ -84,7 +91,7 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
     assert!(!project.archived);
     assert_eq!(project.id, id);
     assert!(
-        matches!(catalog.apply(&id, &delete, project.revision, Command::Delete), Ok(Mutation::Committed(project)) if project.deleted)
+        matches!(catalog.apply(&id, &delete, project.revision, Command::Delete), Ok(Mutation::Committed(project, _)) if project.deleted)
     );
     assert!(
         matches!(catalog.apply(&id, &delete, project.revision, Command::Delete), Ok(Mutation::Replayed(project)) if project.deleted)
@@ -98,7 +105,11 @@ fn catalog_persists_project_revisions_and_replays_commands_after_reopen() {
 
 #[test]
 fn replays_name_only_creation_from_a_legacy_receipt() {
-    let catalog = Catalog::open(std::path::Path::new(":memory:")).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("legacy.sqlite3");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE symphony_projects (project_id TEXT PRIMARY KEY, body TEXT);
+        CREATE TABLE symphony_project_commands(command_id TEXT PRIMARY KEY, request TEXT, response TEXT);").unwrap();
     let details = ProjectDetails {
         name: "Delivery".into(),
         issue_team_id: None,
@@ -108,15 +119,92 @@ fn replays_name_only_creation_from_a_legacy_receipt() {
     };
     let body = r#"{"id":"delivery","name":"Delivery","revision":1,"created_at_ms":0,"updated_at_ms":0,"source_folders":[],"default_team_id":null,"deleted":false}"#;
     let request = r#"["delivery",0,{"Create":{"name":"Delivery"}}]"#;
-    catalog.connection.lock().unwrap().execute(
+    db.execute(
+        "INSERT INTO symphony_projects VALUES ('delivery',?1)",
+        [body],
+    )
+    .unwrap();
+    db.execute(
         "INSERT INTO symphony_project_commands(command_id, request, response) VALUES ('create', ?1, ?2)",
         [request, body],
     ).unwrap();
 
+    let database = root.path().join("projects.db");
+    let store = ash_state::SqliteProjectStore::open(&database).unwrap();
+    for _ in 0..2 {
+        store
+            .import_once("symphony", |tx, existing| {
+                super::import_legacy(&path, tx, existing).map_err(|e| e.to_string())
+            })
+            .unwrap();
+    }
+    let catalog = open(&database);
+    assert_eq!(catalog.list().unwrap().len(), 1);
     let id = SymphonyProjectId::new("delivery").unwrap();
     let create = CommandId::new("create").unwrap();
     assert!(
         matches!(catalog.apply(&id, &create, 0, Command::Create(details.clone())),
         Ok(Mutation::Replayed(project)) if project.details == details && !project.archived)
+    );
+}
+
+#[test]
+fn import_preserves_both_projects_and_moves_jobs_on_id_collision() {
+    let root = tempfile::tempdir().unwrap();
+    let database = root.path().join("profile.db");
+    let catalog = open(&database);
+    let scheduler = crate::Store::open(&database).unwrap();
+    let id = SymphonyProjectId::new("delivery").unwrap();
+    let job = scheduler
+        .submit(
+            "queued",
+            Some(&id),
+            root.path(),
+            ash_protocol::SymphonyTemplate::Maintenance,
+            "Task",
+            "",
+            ash_protocol::SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    catalog
+        .apply(
+            &id,
+            &CommandId::new("original").unwrap(),
+            0,
+            Command::Create(ProjectDetails {
+                name: "Original".into(),
+                description: String::new(),
+                issue_team_id: None,
+                repository_urls: vec![],
+                source_folders: vec![],
+            }),
+        )
+        .unwrap();
+    let path = root.path().join("legacy.db");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE symphony_projects (project_id TEXT PRIMARY KEY, body TEXT);
+        CREATE TABLE symphony_project_commands(command_id TEXT PRIMARY KEY, request TEXT, response TEXT);").unwrap();
+    let body = r#"{"id":"delivery","name":"Imported","revision":3,"created_at_ms":1,"updated_at_ms":2,"source_folders":[],"default_team_id":"legacy","deleted":false}"#;
+    db.execute(
+        "INSERT INTO symphony_projects VALUES ('delivery',?1)",
+        [body],
+    )
+    .unwrap();
+    let store = ash_state::SqliteProjectStore::open(&database).unwrap();
+    store
+        .import_once("symphony", |tx, existing| {
+            super::import_legacy(&path, tx, existing).map_err(|e| e.to_string())
+        })
+        .unwrap();
+    assert_eq!(catalog.list().unwrap().len(), 2);
+    assert_eq!(catalog.read(&id).unwrap().details.name, "Original");
+    let owner = scheduler.job(&job).unwrap().project_id.unwrap();
+    assert_ne!(owner, id);
+    let migrated = catalog.read(&owner).unwrap();
+    assert_eq!(migrated.revision, 3);
+    assert_eq!(migrated.default_team_id.unwrap().as_str(), "legacy");
+    assert_eq!(
+        scheduler.project_scope().unwrap(),
+        [owner.to_string()].into()
     );
 }

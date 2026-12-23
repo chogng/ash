@@ -345,7 +345,7 @@ Ash JS 扩展在等待时以 `dormant` 返回，无 incarnation、输出或 prov
 | `symphony/messages`     | 当前对话最近的用户与助手消息                                                                                                                    |
 | `symphony/changed`      | 无载荷的失效通知；客户端先订阅，再重新读取快照                                                                                                  |
 
-`symphonyProjects.version = 9` 支持发布和编辑项目关联的 GitHub Issue。`symphony/project/update` 接受 `{ type: "setDefaultDisplay", display }`。
+`symphonyProjects.version = 10` 与 Projects 共用项目记录。`symphony/project/list` 返回调度范围内的项目。`symphony/project/update` 的 `{ type: "setIncluded", included }` 只修改调度范围，保留项目和任务。该版本支持发布和编辑项目关联的 GitHub Issue。`symphony/project/update` 接受 `{ type: "setDefaultDisplay", display }`。
 项目的 `defaultDisplay` 由同一 profile 的窗口共享，独立于项目详情编辑和个人显示偏好。
 行和列不能使用相同的非空分组，显示属性不能重复。更新校验项目修订号，提交后发送 `symphony/changed`。
 

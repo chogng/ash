@@ -72,6 +72,8 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
             "create",
             0,
             ash_projects::ProjectCommand::Create {
+                repository_urls: Vec::new(),
+                issue_team_id: None,
                 scope: Some(ash_projects::ProjectScope::Chat),
                 icon: None,
                 color: None,

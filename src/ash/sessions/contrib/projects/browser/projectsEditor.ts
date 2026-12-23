@@ -28,6 +28,7 @@ import { ProjectChatInput } from './projectChatInput.js';
 import { IProjectDialogService } from './projectDialogService.js';
 import { ProjectMaterials } from './projectMaterials.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { ITitlebarBreadcrumbsService } from '../../titlebarBreadcrumbs/browser/titlebarBreadcrumbsService.js';
 import { projectBreadcrumbs } from './projectBreadcrumbs.js';
@@ -298,6 +299,10 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	}
 
 	public showProjectDialog(edit?: ChatProjectEdit, restoreFocus?: () => boolean): void {
+		if (this.contextKeys.getValue(AgentWindowModeContext.key) === 'code' && (!edit || ('project' in edit && !edit.instructionsOnly))) {
+			void this.projectDialogs.showCatalogProjectDialog(this.domNode, edit?.project).catch(error => this.showError(String(error)));
+			return;
+		}
 		const instructionsProject = edit && 'instructionsOnly' in edit && edit.instructionsOnly
 			? this.body.querySelector<HTMLElement>('[data-project-detail]')?.dataset.projectDetail
 			: undefined;

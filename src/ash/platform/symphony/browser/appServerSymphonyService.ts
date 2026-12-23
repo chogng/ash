@@ -18,10 +18,10 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		super();
 		this.catalog = new AppServerSymphonyProjects(client);
 		this._register(client.onStateChange(state => { if (state === 'ready') { this.changed.fire(); } }));
-		this._register(client.onNotification(notification => { if (notification.method === 'symphony/changed') { this.changed.fire(); } }));
+		this._register(client.onNotification(notification => { if (notification.method === 'symphony/changed' || notification.method === 'project/changed') { this.changed.fire(); } }));
 	}
 	public get projects(): ISymphonyProjectCatalog | undefined {
-		return this.client.capabilities?.contracts.symphonyProjects?.version === 9 ? this.catalog : undefined;
+		return this.client.capabilities?.contracts.symphonyProjects?.version === 10 ? this.catalog : undefined;
 	}
 	public async read(): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/read'], {}).catch(explain)); }
 	public async submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation> {
@@ -85,18 +85,15 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 class AppServerSymphonyProjects implements ISymphonyProjectCatalog {
 	constructor(private readonly client: AppServerProtocolClient) { }
 
+	async setIncluded(project: Pick<SymphonyProjectRecord, 'id' | 'revision'>, included: boolean): Promise<void> {
+		await this.update(project, { type: 'setIncluded', included });
+	}
 	async list(): Promise<readonly SymphonyProjectRecord[]> {
 		const { projects } = await this.client.request(APP_SERVER_METHODS['symphony/project/list'], { includeArchived: true }).catch(explainProject);
 		return projects.map(projectFromDto);
 	}
 	async read(id: string): Promise<SymphonyProjectRecord> {
 		return projectFromDto(await this.client.request(APP_SERVER_METHODS['symphony/project/read'], { projectId: id }).catch(explainProject));
-	}
-	async create(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord> {
-		const { project } = await this.client.request(APP_SERVER_METHODS['symphony/project/create'], {
-			commandId: id, projectId: id, ...projectDetailsToDto(details),
-		}).catch(explainProject);
-		return projectFromDto(project);
 	}
 	edit(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord> {
 		return this.update(project, { type: 'edit', ...projectDetailsToDto(details) });
@@ -107,31 +104,11 @@ class AppServerSymphonyProjects implements ISymphonyProjectCatalog {
 	addSourceFolder(project: SymphonyProjectRecord, folder: URI): Promise<SymphonyProjectRecord> {
 		return this.update(project, { type: 'addSourceFolder', folder: folder.toString() });
 	}
-	private async update(project: SymphonyProjectRecord, change: SymphonyProjectChange): Promise<SymphonyProjectRecord> {
+	private async update(project: Pick<SymphonyProjectRecord, 'id' | 'revision'>, change: SymphonyProjectChange): Promise<SymphonyProjectRecord> {
 		const result = await this.client.request(APP_SERVER_METHODS['symphony/project/update'], {
 			commandId: generateUuid(), projectId: project.id, expectedRevision: project.revision, change,
 		}).catch(explainProject);
 		return projectFromDto(result.project);
-	}
-	async delete(project: SymphonyProjectRecord): Promise<void> {
-		await this.client.request(APP_SERVER_METHODS['symphony/project/delete'], {
-			commandId: generateUuid(), projectId: project.id, expectedRevision: project.revision,
-		}).catch(explainProject);
-	}
-	archive(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord> {
-		return this.update(project, { type: 'archive' });
-	}
-	restore(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord> {
-		return this.update(project, { type: 'restore' });
-	}
-	async ensureDefaultTeam(projectId: string, coordinatorResponsibility: string): Promise<SymphonyProjectRecord> {
-		const { project } = await this.client.request(APP_SERVER_METHODS['symphony/project/team/ensure'], { projectId, coordinatorResponsibility }).catch(explainProject);
-		return projectFromDto(project);
-	}
-	async removeBot(projectId: string, memberId: string, expectedTeamRevision: number, coordinatorResponsibility: string): Promise<void> {
-		await this.client.request(APP_SERVER_METHODS['symphony/project/bots/remove'], {
-			commandId: generateUuid(), projectId, memberId, expectedTeamRevision, coordinatorResponsibility,
-		}).catch(explainProject);
 	}
 }
 

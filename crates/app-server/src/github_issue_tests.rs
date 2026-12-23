@@ -1886,13 +1886,14 @@ fn symphony_publishes_once_to_a_bound_repository_and_deletes_only_local_state() 
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     let store = Arc::new(ash_symphony::Store::open(&root.join("schedule.db")).unwrap());
-    let catalog = ash_symphony::project_catalog::Catalog::open(&root.join("projects.db")).unwrap();
+
     let http = Arc::new(RepositoryHttp::default());
     let server = server()
         .with_local_teams(&root.join("teams.db"))
         .unwrap()
         .with_symphony_store(store.clone())
-        .with_symphony_projects(Arc::new(catalog))
+        .with_local_projects(&root.join("schedule.db"))
+        .unwrap()
         .with_github_http(repository_credentials(), http.clone())
         .unwrap();
     let mut connection = server.product_host_connection();
@@ -2027,15 +2028,15 @@ fn symphony_issue_edits_check_the_current_grant_permissions_and_revision() {
     use serde_json::json;
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(ash_symphony::Store::open(&root.path().join("schedule.db")).unwrap());
-    let catalog =
-        ash_symphony::project_catalog::Catalog::open(&root.path().join("projects.db")).unwrap();
+
     let http = Arc::new(RepositoryHttp::default());
     let credentials = repository_credentials();
     let server = server()
         .with_local_teams(&root.path().join("teams.db"))
         .unwrap()
         .with_symphony_store(store.clone())
-        .with_symphony_projects(Arc::new(catalog))
+        .with_local_projects(&root.path().join("schedule.db"))
+        .unwrap()
         .with_github_http(credentials.clone(), http.clone())
         .unwrap();
     let mut connection = server.product_host_connection();

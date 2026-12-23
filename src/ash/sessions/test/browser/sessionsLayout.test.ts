@@ -1231,9 +1231,9 @@ suite('sessions browser component', () => {
 		await discussions.locator('.ash-sidebar-drag').dragTo(dialog.locator('[data-action-id="sessions.search"]'), { targetPosition: { x: 10, y: 3 } });
 		await page.keyboard.press('Escape');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await expect(items).toHaveText(['New Session', 'Discussions', 'Search', 'Customize', 'More']);
+		await expect(items).toHaveText(['New Session', 'Discussions', 'Search', 'Projects', 'Customize', 'More']);
 		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
-		await expect(items).toHaveText(['New Session', 'Discussions', 'Search', 'Customize', 'More']);
+		await expect(items).toHaveText(['New Session', 'Discussions', 'Search', 'Projects', 'Customize', 'More']);
 		await navigation.getByRole('button', { name: 'Discussions' }).click();
 		await page.getByRole('button', { name: 'Discussion Space', exact: true }).click();
 		await expect(page.locator('[data-part="editor"] .ash-collab-content')).toBeVisible();
@@ -1241,7 +1241,7 @@ suite('sessions browser component', () => {
 		await expect(dialog.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await dialog.getByRole('button', { name: 'Restore Default Layout' }).click();
 		await page.keyboard.press('Escape');
-		await expect(items).toHaveText(['New Session', 'Search', 'Discussions', 'Customize', 'More']);
+		await expect(items).toHaveText(['New Session', 'Search', 'Discussions', 'Projects', 'Customize', 'More']);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
 		await expect(items).toHaveText(['New Chat', 'Search', 'Customize', 'Artifacts', 'More']);
 		await navigation.getByRole('button', { name: 'Search', exact: true }).press('Shift+F10');
@@ -1252,7 +1252,7 @@ suite('sessions browser component', () => {
 		await dialog.getByRole('button', { name: 'Discussions', exact: true }).click();
 		await expect(dialog).toBeHidden();
 		await expect(page.locator('[data-part="editor"] .ash-contacts-directory')).toBeVisible();
-		await expect(items).toHaveText(['New Session', 'Search', 'Discussions', 'Customize', 'More']);
+		await expect(items).toHaveText(['New Session', 'Search', 'Discussions', 'Projects', 'Customize', 'More']);
 	});
 
 	test('More can restore the sidebar after every optional item is unpinned', async () => {

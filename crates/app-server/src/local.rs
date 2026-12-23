@@ -928,7 +928,6 @@ pub struct LocalProfileRuntime {
     automation: Arc<ash_automation::AutomationStore>,
     message_history: Arc<ash_state::SqliteMessageHistory>,
     symphony: Arc<ash_symphony::Store>,
-    symphony_projects: Arc<ash_symphony::project_catalog::Catalog>,
     profile_root: PathBuf,
     pub(crate) terminal_host: Option<PathBuf>,
     state: Arc<ash_state::StateRuntime>,
@@ -975,6 +974,18 @@ impl LocalProfileStores {
         mode: SessionStateMode,
     ) -> Result<Self, OpenAppServerError> {
         let path = state.database_path();
+        let project_store = ash_state::SqliteProjectStore::open(path)
+            .map_err(open_error)?
+            .with_delete_hook(ash_symphony::retire_shared_project);
+        let legacy = path.with_file_name("symphony-catalog.sqlite3");
+        if matches!(mode, SessionStateMode::Durable) && legacy.try_exists().map_err(open_error)? {
+            project_store
+                .import_once("symphony", |tx, existing| {
+                    ash_symphony::project_catalog::import_legacy(&legacy, tx, existing)
+                        .map_err(|error| error.to_string())
+                })
+                .map_err(open_error)?;
+        }
         let memories_path = state.memories_database_path();
         let memories = match ash_state::SqliteMemoryStore::open(memories_path) {
             Ok(store) => Some(Arc::new(memories::Memories::new(Arc::new(store)))),
@@ -994,7 +1005,7 @@ impl LocalProfileStores {
                 ash_debug_manager::DebugWorkspaceStore::open(path).map_err(open_error)?,
             ),
             projects: Arc::new(ash_projects::ProjectCoordinator::new(Arc::new(
-                ash_state::SqliteProjectStore::open(path).map_err(open_error)?,
+                project_store,
             ))),
             teams: Arc::new(ash_teams::TeamCoordinator::new(Arc::new(
                 ash_state::SqliteTeamStore::open(path).map_err(open_error)?,
@@ -1208,12 +1219,6 @@ impl LocalProfileRuntime {
                 ash_automation::AutomationStore::open(&database_path).map_err(open_error)?,
             ),
             symphony: Arc::new(ash_symphony::Store::open(&database_path).map_err(open_error)?),
-            symphony_projects: Arc::new(
-                ash_symphony::project_catalog::Catalog::open(
-                    &database_path.with_file_name("symphony-catalog.sqlite3"),
-                )
-                .map_err(open_error)?,
-            ),
             queue: Arc::new(queue::QueueStore::open(&database_path).map_err(open_error)?),
             stores: Arc::new(LocalProfileStores::open(&state, SessionStateMode::Durable)?),
             state,
@@ -2464,9 +2469,7 @@ pub fn open_app_server_with_codebase_providers(
         server = server.with_message_history_store(profile.message_history.clone());
         server.session_runtimes = Some(profile.session_runtimes.clone());
         server = server.with_automation_store(profile.automation_store());
-        server = server
-            .with_symphony_store(profile.symphony_store())
-            .with_symphony_projects(profile.symphony_projects.clone());
+        server = server.with_symphony_store(profile.symphony_store());
     } else {
         server = server.with_message_history_store(Arc::new(
             ash_state::SqliteMessageHistory::open(

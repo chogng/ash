@@ -65,8 +65,8 @@ export class SymphonyLabelPicker extends Disposable {
 		super();
 		const document = form.ownerDocument;
 		const title = localize('symphony.repositoryLabels', 'Repository labels');
-		this.container = h(document, 'div', { className: 'ash-symphony-field ash-symphony-label-picker', attributes: { role: 'group', 'aria-label': title } });
-		const header = h(document, 'div', { className: 'ash-symphony-field-header' }, h(document, 'span', {}, title));
+		this.container = h(document, 'div', { className: 'ash-sessions-form-field ash-symphony-label-picker', attributes: { role: 'group', 'aria-label': title } });
+		const header = h(document, 'div', { className: 'ash-sessions-form-field-header' }, h(document, 'span', {}, title));
 		this.refresh = this._register(new Button(header, {
 			...defaultButtonStyles, presentation: 'secondary', label: localize('symphony.fetchLabels', 'Fetch labels'),
 			onClick: () => this.fetch(),

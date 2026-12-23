@@ -22,6 +22,7 @@ fn project_root_picker_preselects_the_current_workspace() {
     std::fs::create_dir(&a).unwrap();
     std::fs::create_dir(&b).unwrap();
     let project = ProjectDto {
+        repository_urls: None,
         primary_folder: None,
         default_team_id: None,
         created_at_ms: Some(1),
@@ -45,7 +46,7 @@ fn project_root_picker_preselects_the_current_workspace() {
     assert!(matches!(
         picker.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         ListSelectionOutcome::Activate(RootSelectionAction::Switch { path, current: true })
-            if path == b
+            if path.canonicalize().unwrap() == b
     ));
 
     // Navigating to the last item selects the add folder action

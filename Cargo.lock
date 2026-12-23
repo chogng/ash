@@ -3100,6 +3100,7 @@ dependencies = [
  "pretty_assertions",
  "serde",
  "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]
@@ -3641,7 +3642,9 @@ name = "ash-symphony"
 version = "0.1.0"
 dependencies = [
  "ash-async-utils",
+ "ash-projects",
  "ash-protocol",
+ "ash-state",
  "chrono",
  "liquid",
  "rusqlite",
@@ -3651,7 +3654,6 @@ dependencies = [
  "shell-words",
  "tempfile",
  "thiserror 2.0.21",
- "url",
 ]
 
 [[package]]

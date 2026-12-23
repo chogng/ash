@@ -153,7 +153,7 @@ const workflow = {
 const projectRecord = { id: 'fixture', name: 'fixture', description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: [URI.file(workflow.directory)] };
 const project = { id: 'project:fixture', projectRecord, directory: workflow.directory, workflows: [workflow] };
 const symphonyState = observableValue<SymphonyViewState>('layout fixture', {
-	workflows: [workflow], projects: [project], archivedProjects: [], project, conversations: [], loaded: true, canCreateProject: false,
+	workflows: [workflow], projects: [project], project, conversations: [], loaded: true, canManageScope: false,
 	selected: undefined, description: '', messages: [], loading: false, error: undefined,
 });
 const symphony: ISymphonyService = {
@@ -168,8 +168,7 @@ const symphony: ISymphonyService = {
 	refresh: async () => { },
 	setProjectSortOrder: () => { }, setProjectPinned: () => { },
 	selectProject: id => symphonyState.set({ ...symphonyState.get(), project: id === project.id ? project : undefined }),
-	createProject: async () => undefined,
-	editProject: async () => false, archiveProject: async () => false, deleteProject: async () => false, restoreProject: async () => false,
+	setIncluded: async () => false, editProject: async () => false,
 	select: () => { }, submit: async () => false, publish: async () => false,
 	readIssue: async () => { throw new Error('Issue editing is outside this fixture'); }, updateIssue: async () => false,
 	control: async () => { }, enable: async () => false, pull: async () => false,

@@ -312,7 +312,7 @@ export async function confirmProjectDelete(dialogs: IDialogService, title: strin
 		message: localize('projects.deleteConfirm', 'Delete project "{0}"?', title),
 		detail: removesContents
 			? localize('projects.deleteContentsDetail', 'This permanently deletes the project, its chats and instructions, and files stored only in the project.')
-			: localize('projects.deleteDetail', 'The project and its material references will be removed. Chats, Code sessions and source files will be kept.'),
+			: localize('projects.deleteDetail', 'Deleting the project removes its material references and local Symphony issues, and stops scheduled work. Chats, Code sessions, GitHub issues and source files will be kept.'),
 		primaryButton: localize('projects.delete', 'Delete'),
 		destructive: true,
 	});

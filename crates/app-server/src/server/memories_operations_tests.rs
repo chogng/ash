@@ -91,6 +91,8 @@ fn project_memory_from_message_keeps_verified_source_and_user_ownership() {
             "create-project",
             0,
             ash_projects::ProjectCommand::Create {
+                repository_urls: Vec::new(),
+                issue_team_id: None,
                 scope: Some(ash_projects::ProjectScope::Code),
                 icon: None,
                 color: None,

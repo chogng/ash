@@ -42,6 +42,7 @@ fn sqlite_projects_persist_records_and_original_command_results() {
             project_id: create.project_id.clone(),
             expected_revision: 1,
             command: ProjectCommand::UpdateDetails {
+                repository_urls: None,
                 primary_folder: None,
                 name: "Renamed".into(),
                 description: "still the same weak associations".into(),
@@ -153,6 +154,8 @@ fn create_request() -> ProjectCommandRequest {
         project_id: ProjectId::new("project-a").unwrap(),
         expected_revision: 0,
         command: ProjectCommand::Create {
+            repository_urls: Vec::new(),
+            issue_team_id: None,
             icon: None,
             color: None,
             scope: Some(ProjectScope::Code),

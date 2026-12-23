@@ -21,6 +21,7 @@ pub use store::Store;
 pub use store::SyncCheckpoint;
 pub use store::SyncError;
 pub use store::SyncInput;
+pub use store::retire_shared_project;
 pub use workflow::Issue;
 pub use workflow::Tracker;
 pub use workflow::Workflow;

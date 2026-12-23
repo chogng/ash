@@ -88,7 +88,7 @@ export async function duplicateProject(services: ServicesAccessor, sourceId: str
 	const materialFiles = materials.some(item => item.kind === 'file') ? services.getOptional(IProjectMaterialFileService) : undefined;
 	using originals = materialFiles?.copies(`local:${source.id}`);
 	using copies = materialFiles?.copies(`local:${id}`);
-	let copy = await projects.create(id, name, source.description, materials, 'chat', { icon: source.icon, color: source.color });
+	let copy = await projects.create(id, name, source.description, materials, 'chat', { icon: source.icon, color: source.color }, source.repositoryUrls);
 	try {
 		if (source.primaryFolder && !extUriBiasedIgnorePathCase.isEqual(copy.primaryFolder, source.primaryFolder)) {
 			copy = await projects.update(copy, name, source.description, materials, source.primaryFolder);

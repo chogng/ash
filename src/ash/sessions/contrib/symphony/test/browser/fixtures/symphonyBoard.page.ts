@@ -65,14 +65,14 @@ if (field === 'new' || field === 'content' || field === 'labels' || field === 'a
 		listAssignees: async () => ['alice', 'bob'],
 	};
 	type Dependencies = ConstructorParameters<typeof SymphonyDialogs>;
-	const host: Pick<Dependencies[6], 'setWindowDimmed'> = { setWindowDimmed: async () => { } };
+	const host: Pick<Dependencies[4], 'setWindowDimmed'> = { setWindowDimmed: async () => { } };
 	let attempts = 0;
 	const files: Pick<Dependencies[1], 'showOpenDialog'> = {
 		showOpenDialog: async () => ++attempts === 1 ? undefined : [URI.file('/chosen')],
 	};
 	const dialogs = resources.add(new SymphonyDialogs(
 		symphony as ISymphonyService, files as Dependencies[1], github as IGitHubService, {} as Dependencies[3],
-		{} as Dependencies[4], {} as Dependencies[5], host as Dependencies[6],
+		host as Dependencies[4],
 	));
 	if (field === 'new') void dialogs.newIssue(document.body, {
 		...projectRecord, sourceFolders: params.has('unbound') ? [] : [URI.file('/workspace')], repositoryUrls: params.has('github') ? ['https://github.com/team/repo'] : [],

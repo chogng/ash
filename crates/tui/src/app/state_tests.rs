@@ -3920,6 +3920,7 @@ fn project_folder_picker_switches_only_to_a_non_current_root_without_a_draft() {
             .unwrap()
     };
     let project = ProjectDto {
+        repository_urls: None,
         primary_folder: None,
         default_team_id: None,
         created_at_ms: Some(1),
@@ -3965,7 +3966,7 @@ fn project_folder_picker_switches_only_to_a_non_current_root_without_a_draft() {
     app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
     assert!(matches!(
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-        Some(AppCommand::Dirs(crate::dirs::Command::MoveSession { path })) if path == other
+        Some(AppCommand::Dirs(crate::dirs::Command::MoveSession { path })) if path.canonicalize().unwrap() == other
     ));
     assert!(app.command_panel().is_none());
 
@@ -3977,7 +3978,7 @@ fn project_folder_picker_switches_only_to_a_non_current_root_without_a_draft() {
     app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
     assert!(matches!(
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-        Some(AppCommand::Dirs(crate::dirs::Command::MoveSession { path })) if path == other
+        Some(AppCommand::Dirs(crate::dirs::Command::MoveSession { path })) if path.canonicalize().unwrap() == other
     ));
     assert_eq!(app.input(), "keep this draft");
     assert!(app.command_panel().is_none());
@@ -4001,6 +4002,7 @@ fn project_folder_picker_opens_add_root_when_add_item_is_selected() {
             .unwrap()
     };
     let project = ProjectDto {
+        repository_urls: None,
         primary_folder: None,
         default_team_id: None,
         created_at_ms: Some(1),

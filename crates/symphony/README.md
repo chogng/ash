@@ -75,12 +75,16 @@ never start work. No review poll writes to GitHub or grants merge permissions.
 
 ## Issue inputs
 
-Symphony owns its project catalog in `symphony-catalog.sqlite3` and exposes it
-through its own `symphony/project/*` records and commands. A new catalog starts
-empty. Creating a project requires only a name. Its optional description,
-repository URLs and source folders are saved with the project. Saving a URL
-does not clone a repository. Creating an issue or pulling GitHub issues
-can add a source folder.
+Projects owns project records, revisions, repository URLs, folders and Bot rosters.
+Symphony stores the IDs selected for scheduling. Existing workflows and issues
+include their owning projects by default. Projects can add or remove a project
+from Symphony without deleting its issues or changing its automation settings.
+Removal suspends new dispatch and polling. In-flight work can finish.
+
+The first durable profile open imports the retired Symphony catalog and its
+command receipts. An ID collision assigns the imported record a fresh ID and
+updates scheduler references in the same transaction. The original file stays
+untouched.
 
 An issue submitted or pulled by a project keeps its project ID, even if two
 projects share a working directory. A GitHub source accepts refreshes from

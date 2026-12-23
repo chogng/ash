@@ -47,7 +47,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 		const store = this.watching.value = new DisposableStore();
 		let previous = this.symphony.state.get();
 		store.add(this.symphony.state.onDidChange(state => {
-			const changed = previous.loaded !== state.loaded || previous.error !== state.error || previous.canCreateProject !== state.canCreateProject
+			const changed = previous.loaded !== state.loaded || previous.error !== state.error || previous.canManageScope !== state.canManageScope
 				|| !structuralEquals(previous.issueSettings, state.issueSettings);
 			previous = state;
 			if (changed) this.changed.fire();
@@ -55,7 +55,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 		if (this.group === 'dispatch') {
 			store.add(this.teams.teams.onDidChange(() => this.changed.fire()));
 			void this.teams.refresh().catch(() => {
-				if (!store.isDisposed && this.symphony.state.get().canCreateProject) this.notifications.error(localize('symphony.teamsUnavailable', 'Could not refresh teams.'));
+				if (!store.isDisposed && this.symphony.state.get().canManageScope) this.notifications.error(localize('symphony.teamsUnavailable', 'Could not refresh teams.'));
 			});
 		}
 		store.add(this.symphony.watch());
@@ -70,7 +70,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 	get fields(): readonly ManagementFormField[] {
 		const state = this.symphony.state.get();
 		const settings = state.issueSettings;
-		const enabled = !!settings && state.canCreateProject;
+		const enabled = !!settings && state.canManageScope;
 		const toggle = (type: 'autoSync' | 'autoFetchLabels' | 'autoDispatch' | 'useIssueWorktrees' | 'independentReview' | 'mergeAfterTests' | 'confirmBeforeMerge', label: string, description?: string): ManagementFormField => ({
 			id: type, nodeId: 'sessions.symphony.' + type, kind: 'boolean', label, description,
 			enabled: enabled && (type !== 'confirmBeforeMerge' || !!settings?.mergeAfterTests),
@@ -98,7 +98,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 				const interval = settings?.intervalMinutes;
 				const status = !this.symphony.available ? localize('symphony.backendUnavailable', 'This host does not support the built-in Symphony scheduler.')
 					: state.error ?? (!state.loaded ? localize('symphony.loadingSettings', 'Loading issue settings…')
-						: !state.canCreateProject ? localize('symphony.projectsUnavailable', 'Symphony projects are unavailable on this connection.') : '');
+						: !state.canManageScope ? localize('symphony.projectsUnavailable', 'Symphony projects are unavailable on this connection.') : '');
 				return [
 					toggle('autoSync', localize('symphony.autoSync', 'Automatic sync'), localize('symphony.syncHint', 'Check GitHub for changes at the selected interval. Saving an issue sends changes immediately, even when automatic sync is off.')),
 					{

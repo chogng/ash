@@ -11,7 +11,7 @@ import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { projectMenuKeys, sidebarProjectActions } from '../../projects/browser/projectMenuActions.js';
 import { symphonyIcon } from './symphonyDisplay.js';
-import { InSymphonyContext, SymphonyCanCreateProjectContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
+import { InSymphonyContext, SymphonyCanManageScopeContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
 import { ISymphonyService, SymphonyNavigationId, SymphonyMonitorResource, SymphonyProjectsViewId } from './symphonyService.js';
 import { SymphonyMonitorEditor, type SymphonyProjectsView } from './symphonyViews.js';
 
@@ -67,20 +67,20 @@ registerAction2(class extends Action2 {
 	override run(accessor: ServicesAccessor): void { getSymphonyEditor(accessor)?.backToProjects(); }
 });
 
-registerAction2(class CreateSymphonyProject extends Action2 {
+registerAction2(class AddSymphonyProject extends Action2 {
 	constructor() {
 		super({
-			id: SymphonyProjectCommands.create, title: localize2('symphony.newProject', 'New project'), category: title,
+			id: SymphonyProjectCommands.add, title: localize2('symphony.addProject', 'Add project'), category: title,
 			icon: Lxicon.add, f1: true, precondition: InSymphonyContext,
-			menu: { id: Menus.SymphonyProjectsToolbar, group: 'navigation', order: 2, when: SymphonyCanCreateProjectContext.isEqualTo(true) },
+			menu: { id: Menus.SymphonyProjectsToolbar, group: 'navigation', order: 2, when: SymphonyCanManageScopeContext.isEqualTo(true) },
 		});
 	}
 	override async run(accessor: ServicesAccessor): Promise<void> {
 		const editor = getSymphonyEditor(accessor);
 		const symphony = accessor.get(ISymphonyService);
-		if (!editor || !symphony.state.get().canCreateProject) return;
+		if (!editor || !symphony.state.get().canManageScope) return;
 		const view = getSymphonyView(accessor);
-		if (await editor.showCreateProject()) {
+		if (await editor.addProject()) {
 			const current = symphony.state.get().project;
 			if (current) view?.revealProject(current.id);
 		}
@@ -122,7 +122,7 @@ MenusRegistry.appendMenuItem(Menus.SymphonyProjectRowToolbar, {
 });
 
 const symphonyProjectActions = sidebarProjectActions.filter(action =>
-	action.key === 'pin' || action.key === 'unpin' || action.key === 'edit' || action.key === 'archive' || action.key === 'remove');
+	action.key === 'pin' || action.key === 'unpin' || action.key === 'unschedule');
 for (const { key, title, group, order, ...appearance } of symphonyProjectActions) {
 	const when = key === 'pin' || key === 'unpin' ? SymphonyProjectPinnedContext.isEqualTo(key === 'unpin') : undefined;
 	registerAction2(class SymphonyProjectAction extends Action2 {

@@ -252,6 +252,7 @@ where
     } else {
         client
             .create_project(ProjectCreateParams {
+                repository_urls: None,
                 icon: None,
                 color: None,
                 materials: Vec::new(),

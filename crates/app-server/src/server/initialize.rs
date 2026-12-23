@@ -357,10 +357,13 @@ impl AppServer {
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 4 },
             );
         }
-        if self.symphony_projects.is_some() && connection.allows_product_host_capabilities() {
+        if self.projects.is_some()
+            && self.symphony.is_some()
+            && connection.allows_product_host_capabilities()
+        {
             capabilities.contracts.insert(
                 "symphonyProjects".into(),
-                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 9 },
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 10 },
             );
         }
         if self

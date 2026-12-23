@@ -1,0 +1,47 @@
+.ash-sessions-form-field,
+.ash-sessions-form {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.ash-sessions-form-field {
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-sessions-form {
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-sessions-form p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.ash-sessions-form-error {
+	color: var(--ash-error-foreground);
+	white-space: pre-wrap;
+}
+
+.ash-sessions-form-error:empty {
+	position: absolute;
+}
+
+.ash-sessions-form > [hidden] {
+	display: none;
+}
+
+.ash-sessions-form > .ash-button {
+	align-self: flex-start;
+}
+
+.ash-sessions-form textarea {
+	min-height: 5rem;
+}
+
+.ash-sessions-form-field-header {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	justify-content: space-between;
+}

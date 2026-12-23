@@ -38,19 +38,14 @@ export interface SymphonyProjectRecord extends SymphonyProjectDetails {
 	readonly archived: boolean;
 }
 
-/** The profile's Symphony catalog is independent of the Workbench project catalog. */
+/** Scheduling projection of shared Projects. Listing returns only the current scheduling scope. */
 export interface ISymphonyProjectCatalog {
+	setIncluded(project: Pick<SymphonyProjectRecord, 'id' | 'revision'>, included: boolean): Promise<void>;
 	list(): Promise<readonly SymphonyProjectRecord[]>;
 	read(id: string): Promise<SymphonyProjectRecord>;
-	create(id: string, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord>;
 	edit(project: SymphonyProjectRecord, details: SymphonyProjectDetails): Promise<SymphonyProjectRecord>;
 	setDefaultDisplay(project: SymphonyProjectRecord, display: SymphonyDisplayOptions): Promise<SymphonyProjectRecord>;
 	addSourceFolder(project: SymphonyProjectRecord, folder: URI): Promise<SymphonyProjectRecord>;
-	delete(project: SymphonyProjectRecord): Promise<void>;
-	archive(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord>;
-	restore(project: SymphonyProjectRecord): Promise<SymphonyProjectRecord>;
-	ensureDefaultTeam(projectId: string, coordinatorResponsibility: string): Promise<SymphonyProjectRecord>;
-	removeBot(projectId: string, memberId: string, expectedTeamRevision: number, coordinatorResponsibility: string): Promise<void>;
 }
 
 export type SymphonyStatus = 'pending' | 'starting' | 'running' | 'blocked' | 'retrying' | 'stopping' | 'paused' | 'completed';

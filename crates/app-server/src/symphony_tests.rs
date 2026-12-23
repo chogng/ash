@@ -13,12 +13,17 @@ use std::time::Instant;
 fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creation() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
-    let store = Arc::new(Store::open(&profile.path().join("schedule.db")).unwrap());
-    let catalog =
-        ash_symphony::project_catalog::Catalog::open(&profile.path().join("projects.db")).unwrap();
-    let server = super::directory_test_server(profile.path(), root.path())
-        .with_symphony_store(store)
-        .with_symphony_projects(Arc::new(catalog));
+    let store = Arc::new(
+        Store::open(
+            ash_state::StateRuntime::open(profile.path())
+                .unwrap()
+                .database_path(),
+        )
+        .unwrap(),
+    );
+
+    let server =
+        super::directory_test_server(profile.path(), root.path()).with_symphony_store(store);
     let mut first = server.product_host_connection();
     let mut second = server.product_host_connection();
     let mut limited = server.connection();
@@ -320,7 +325,14 @@ fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
             "initial",
         ],
     );
-    let store = Arc::new(Store::open(&profile.path().join("schedule.db")).unwrap());
+    let store = Arc::new(
+        Store::open(
+            ash_state::StateRuntime::open(profile.path())
+                .unwrap()
+                .database_path(),
+        )
+        .unwrap(),
+    );
     let server = super::directory_test_server(profile.path(), root.path())
         .with_symphony_store(Arc::clone(&store));
     let manager =
@@ -400,12 +412,17 @@ fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
 fn symphony_dispatch_uses_one_team_run_and_keeps_the_original_members_on_retry() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
-    let store = Arc::new(Store::open(&profile.path().join("schedule.db")).unwrap());
-    let catalog =
-        ash_symphony::project_catalog::Catalog::open(&profile.path().join("projects.db")).unwrap();
+    let store = Arc::new(
+        Store::open(
+            ash_state::StateRuntime::open(profile.path())
+                .unwrap()
+                .database_path(),
+        )
+        .unwrap(),
+    );
+
     let server = super::directory_test_server(profile.path(), root.path())
-        .with_symphony_store(Arc::clone(&store))
-        .with_symphony_projects(Arc::new(catalog));
+        .with_symphony_store(Arc::clone(&store));
     let mut connection = server.product_host_connection();
     super::initialize_directory_test_connection(&server, &mut connection);
     let mut id = 1;
@@ -597,13 +614,18 @@ fn symphony_project_delete_interrupts_an_accepted_turn_before_forgetting_it() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
     let model = Arc::new(super::AppServerSteeringModel::default());
-    let store = Arc::new(Store::open(&profile.path().join("schedule.db")).unwrap());
-    let catalog =
-        ash_symphony::project_catalog::Catalog::open(&profile.path().join("projects.db")).unwrap();
+    let store = Arc::new(
+        Store::open(
+            ash_state::StateRuntime::open(profile.path())
+                .unwrap()
+                .database_path(),
+        )
+        .unwrap(),
+    );
+
     let server =
         super::directory_test_server_with_model(profile.path(), root.path(), model.clone())
-            .with_symphony_store(store.clone())
-            .with_symphony_projects(Arc::new(catalog));
+            .with_symphony_store(store.clone());
     // Keep the test on a single Core turn with no team or worktree provisioning.
     store
         .update_issue_settings(

@@ -77,6 +77,8 @@ fn project_times_preserve_creation_and_follow_committed_updates() {
         "create-project-time",
         0,
         ProjectCommand::Create {
+            repository_urls: Vec::new(),
+            issue_team_id: None,
             icon: None,
             color: None,
             scope: None,
@@ -92,6 +94,7 @@ fn project_times_preserve_creation_and_follow_committed_updates() {
         "update-project-time",
         1,
         ProjectCommand::UpdateDetails {
+            repository_urls: None,
             primary_folder: None,
             name: "Renamed".into(),
             description: String::new(),
@@ -114,6 +117,8 @@ fn project_commands_are_revision_checked_and_retry_safe() {
         "create-project",
         0,
         ProjectCommand::Create {
+            repository_urls: Vec::new(),
+            issue_team_id: None,
             icon: None,
             color: None,
             scope: None,
@@ -140,6 +145,7 @@ fn project_commands_are_revision_checked_and_retry_safe() {
             "stale-project-update",
             0,
             ProjectCommand::UpdateDetails {
+                repository_urls: None,
                 primary_folder: None,
                 name: "stale".into(),
                 description: String::new(),
@@ -161,6 +167,8 @@ fn project_roots_and_associations_remain_organizational_facts() {
             "create-project-associations",
             0,
             ProjectCommand::Create {
+                repository_urls: Vec::new(),
+                issue_team_id: None,
                 icon: None,
                 color: None,
                 scope: None,
@@ -231,6 +239,8 @@ fn deletion_is_retry_safe_hides_the_catalog_and_prevents_restoration() {
             "delete-create",
             0,
             ProjectCommand::Create {
+                repository_urls: Vec::new(),
+                issue_team_id: None,
                 icon: None,
                 color: None,
                 scope: None,
@@ -308,6 +318,8 @@ fn materials_are_versioned_references_and_invalid_updates_are_atomic() {
             "create-material-project",
             0,
             ProjectCommand::Create {
+                repository_urls: Vec::new(),
+                issue_team_id: None,
                 icon: None,
                 color: None,
                 scope: None,
@@ -323,6 +335,7 @@ fn materials_are_versioned_references_and_invalid_updates_are_atomic() {
         "duplicate-material",
         1,
         ProjectCommand::UpdateDetails {
+            repository_urls: None,
             primary_folder: None,
             name: created.name.clone(),
             description: created.description.clone(),
@@ -336,6 +349,7 @@ fn materials_are_versioned_references_and_invalid_updates_are_atomic() {
             "rename-material-project",
             1,
             ProjectCommand::UpdateDetails {
+                repository_urls: None,
                 primary_folder: None,
                 name: "Research notes".into(),
                 description: created.description,
@@ -350,6 +364,7 @@ fn materials_are_versioned_references_and_invalid_updates_are_atomic() {
             "remove-material",
             2,
             ProjectCommand::UpdateDetails {
+                repository_urls: None,
                 primary_folder: None,
                 name: renamed.name,
                 description: renamed.description,
@@ -385,6 +400,8 @@ fn check_primary_folder(scope: Option<super::ProjectScope>) {
             "create-code-project",
             0,
             ProjectCommand::Create {
+                repository_urls: Vec::new(),
+                issue_team_id: None,
                 icon: None,
                 color: None,
                 scope,
@@ -401,6 +418,7 @@ fn check_primary_folder(scope: Option<super::ProjectScope>) {
             id,
             revision,
             ProjectCommand::UpdateDetails {
+                repository_urls: None,
                 name: created.name.clone(),
                 description: String::new(),
                 materials,

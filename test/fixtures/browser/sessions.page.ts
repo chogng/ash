@@ -527,12 +527,13 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			: [];
 		projects.set(id, { id, name: 'Code project', description: '', materials, primaryFolder: materials[0]?.resource, revision: 1, archived: false, sessionCount: 0, sessionIds: [] });
 	}
-	if (codeProjectCreation) {
+	const catalogCreation = new URL(location.href).searchParams.has('catalogCreation');
+	if (codeProjectCreation || catalogCreation) {
 		const { FileDialogService } = await import('../../../src/ash/workbench/services/dialogs/browser/fileDialogService.js');
 		let folder = 0;
 		const title = new URL(location.href).searchParams.get('locale') === 'zh-CN' ? '选择文件夹' : 'Choose a folder';
 		FileDialogService.prototype.showOpenDialog = async options => {
-			if (options.title !== title || options.canSelectFiles || !options.canSelectFolders || options.availableFileSystems?.join() !== 'file') {
+			if (options.title !== (catalogCreation ? 'Choose folders' : title) || options.canSelectFiles || !options.canSelectFolders || options.availableFileSystems?.join() !== 'file') {
 				throw new Error('Expected a local folder picker');
 			}
 			const name = ['first', 'second'][folder] ?? `folder-${folder + 1}`;
@@ -540,8 +541,22 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			return [URI.file(`/workspace/${name}`)];
 		};
 	}
+	const scheduled = new Set<string>();
 	globalThis.ashWebWorkbenchHost = { api: {
 		...globalThis.ashWebWorkbenchHost.api,
+		...(catalogCreation && { symphony: {
+			onDidChange: projectChanges.event,
+			read: async () => ({ workflows: [], conversations: [] }),
+			projects: {
+				list: async () => [...projects.values()].filter(project => scheduled.has(project.id)).map(project => ({
+					...project, createdAtMs: 1, updatedAtMs: 1, sourceFolders: [], repositoryUrls: project.repositoryUrls ?? [],
+				})),
+				setIncluded: async ({ id }: Pick<Project, 'id'>, included: boolean) => {
+					if (included) scheduled.add(id); else scheduled.delete(id);
+					projectChanges.fire();
+				},
+			},
+		} as unknown as import('../../../src/ash/platform/symphony/common/symphonyService.js').ISymphonyBackend }),
 		projects: {
 			...disconnectedApi.projects,
 			onDidChange: projectChanges.event,
@@ -551,7 +566,10 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 				if (!project) throw new Error('Project not found');
 				return project;
 			},
-			create: async (id, name, description, materials, scope = 'chat', appearance) => {
+			create: async (id, name, description, materials, scope = 'chat', appearance, repositoryUrls) => {
+				if (catalogCreation && (scope !== 'code' || materials[0]?.kind !== 'folder' || repositoryUrls?.[0] !== 'https://github.com/example/research')) {
+					throw new Error('Expected shared project folders and repository URLs');
+				}
 				if (codeProjectCreation) {
 					if (scope !== 'code' || description || materials.length !== 1 || materials[0]?.kind !== 'folder' || materials[0].resource.path !== '/workspace/second') {
 						throw new Error('Expected only the remaining source folder in the Code project');
@@ -562,7 +580,7 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 					}
 				}
 				const now = Date.now();
-				const project: Project = { id, name, description, materials, ...appearance, revision: 1, archived: false, createdAtMs: now, updatedAtMs: now, sessionCount: 0, sessionIds: [] };
+				const project: Project = { id, name, description, materials, repositoryUrls, ...appearance, revision: 1, archived: false, createdAtMs: now, updatedAtMs: now, sessionCount: 0, sessionIds: [] };
 				projects.set(id, project);
 				projectChanges.fire();
 				return project;

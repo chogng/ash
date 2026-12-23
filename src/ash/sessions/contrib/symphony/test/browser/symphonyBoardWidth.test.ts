@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
+import { URI } from '../../../../../base/common/uri.js';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 
 suite('Symphony board layout', () => {
@@ -37,7 +38,7 @@ suite('Symphony board layout', () => {
 		await expect(title).toHaveValue('Draft');
 		await expect(page.locator('output')).toBeEmpty();
 		await submit.click();
-		await expect(page.locator('output')).toHaveAttribute('data-directory', '/chosen');
+		await expect(page.locator('output')).toHaveAttribute('data-directory', URI.file('/chosen').fsPath);
 		await expect(dialog).toBeHidden();
 	});
 

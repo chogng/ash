@@ -3,16 +3,14 @@ import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import type { SymphonyProjectSortOrder } from './symphonyService.js';
 
 export const SymphonyProjectCommands = {
-	create: 'sessions.symphony.createProject',
+	add: 'sessions.symphony.addProject',
 	sort: 'sessions.symphony.sortProjects',
-	edit: 'sessions.symphony.project.edit',
-	archive: 'sessions.symphony.project.archive',
-	remove: 'sessions.symphony.project.delete',
+	unschedule: 'sessions.symphony.project.unschedule',
 	pin: 'sessions.symphony.pinProject',
 	unpin: 'sessions.symphony.unpinProject',
 } as const;
 
 export const InSymphonyContext = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('code'), ContextKeyExpr.has('sessions.activity.symphonySelected'));
-export const SymphonyCanCreateProjectContext = new RawContextKey<boolean>('symphony.canCreateProject', false);
+export const SymphonyCanManageScopeContext = new RawContextKey<boolean>('symphony.canManageScope', false);
 export const SymphonyProjectSortContext = new RawContextKey<SymphonyProjectSortOrder>('symphony.projectSort', 'updated');
 export const SymphonyProjectPinnedContext = new RawContextKey<boolean>('symphony.projectPinned', false);

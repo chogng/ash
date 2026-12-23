@@ -12,6 +12,8 @@ use std::path::Path;
 
 pub(super) fn project(project: &Project) -> ProjectDto {
     ProjectDto {
+        repository_urls: (!project.repository_urls.is_empty())
+            .then(|| project.repository_urls.clone()),
         project_id: project.project_id.clone(),
         revision: project.revision,
         created_at_ms: project.created_at_ms,

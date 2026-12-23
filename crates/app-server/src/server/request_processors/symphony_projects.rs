@@ -2,7 +2,6 @@ use super::ConnectionState;
 use super::RpcError;
 use super::UpdateBroker;
 use super::decode;
-use super::project_roster::Kind;
 use super::project_roster::Roster;
 use super::result;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
@@ -31,7 +30,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 pub(super) struct SymphonyProjectProcessor<'a> {
-    pub(super) catalog: Option<&'a Catalog>,
+    pub(super) catalog: Option<Catalog>,
     pub(super) store: Option<&'a ash_symphony::Store>,
     pub(super) teams: Option<&'a TeamCoordinator>,
     pub(super) updates: &'a UpdateBroker,
@@ -99,11 +98,21 @@ impl SymphonyProjectProcessor<'_> {
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: SymphonyProjectListParams = decode(params)?;
-        let projects = self
-            .catalog(connection)?
+        let catalog = self.catalog(connection)?;
+        let scope = self
+            .store
+            .map(ash_symphony::Store::project_scope)
+            .transpose()
+            .map_err(super::symphony_operations::error)?;
+        let projects = catalog
             .list()
             .map_err(error)?
             .into_iter()
+            .filter(|project| {
+                scope
+                    .as_ref()
+                    .is_some_and(|ids| ids.contains(project.id.as_str()))
+            })
             .filter(|project| params.include_archived.unwrap_or_default() || !project.archived)
             .map(projection)
             .collect::<Result<_, _>>()?;
@@ -130,18 +139,31 @@ impl SymphonyProjectProcessor<'_> {
     ) -> Result<Value, RpcError> {
         let params: SymphonyProjectCreateParams = decode(params)?;
         self.validate_issue_team(connection, params.issue_team_id.as_ref())?;
-        self.respond(self.catalog(connection)?.apply(
-            &params.project_id,
-            &params.command_id,
-            0,
-            Command::Create(ProjectDetails {
-                name: params.name,
-                issue_team_id: params.issue_team_id,
-                description: params.description.unwrap_or_default(),
-                repository_urls: params.repository_urls.unwrap_or_default(),
-                source_folders: host_folders(params.source_folders.unwrap_or_default())?,
-            }),
-        ))
+        let mutation = self
+            .catalog(connection)?
+            .apply(
+                &params.project_id,
+                &params.command_id,
+                0,
+                Command::Create(ProjectDetails {
+                    name: params.name,
+                    issue_team_id: params.issue_team_id,
+                    description: params.description.unwrap_or_default(),
+                    repository_urls: params.repository_urls.unwrap_or_default(),
+                    source_folders: host_folders(params.source_folders.unwrap_or_default())?,
+                }),
+            )
+            .map_err(error)?;
+        if let Some(store) = self.store {
+            store
+                .set_project_included(
+                    &format!("create-scope:{}", params.command_id),
+                    &params.project_id,
+                    true,
+                )
+                .map_err(super::symphony_operations::error)?;
+        }
+        self.respond(Ok(mutation))
     }
 
     pub(super) fn update(
@@ -151,6 +173,31 @@ impl SymphonyProjectProcessor<'_> {
     ) -> Result<Value, RpcError> {
         let params: SymphonyProjectUpdateParams = decode(params)?;
         let command = match params.change {
+            SymphonyProjectChange::SetIncluded { included } => {
+                let project = self
+                    .catalog(connection)?
+                    .read(&params.project_id)
+                    .map_err(error)?;
+                if project.revision != params.expected_revision || (included && project.archived) {
+                    return Err(error(Error::Conflict));
+                }
+                let store = self.store.ok_or_else(|| {
+                    RpcError::new(-32250, AppServerErrorName::SymphonyUnavailable)
+                })?;
+                let committed = store
+                    .set_project_included(params.command_id.as_str(), &project.id, included)
+                    .map_err(super::symphony_operations::error)?;
+                let disposition = if committed {
+                    self.updates.publish_symphony_changed();
+                    SymphonyProjectMutationDisposition::Committed
+                } else {
+                    SymphonyProjectMutationDisposition::Replayed
+                };
+                return result(&SymphonyProjectMutationResult {
+                    project: projection(project)?,
+                    disposition,
+                });
+            }
             SymphonyProjectChange::Rename { name } => Command::Rename { name },
             SymphonyProjectChange::Edit {
                 name,
@@ -191,11 +238,11 @@ impl SymphonyProjectProcessor<'_> {
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: SymphonyProjectDeleteParams = decode(params)?;
-        self.respond(self.catalog(connection)?.delete(
+        self.respond(self.catalog(connection)?.apply(
             &params.project_id,
             &params.command_id,
             params.expected_revision,
-            self.store,
+            Command::Delete,
         ))
     }
 
@@ -211,7 +258,7 @@ impl SymphonyProjectProcessor<'_> {
         if project.default_team_id.is_some() {
             return self.respond(Ok(Mutation::Replayed(project)));
         }
-        let roster = Roster::new(Kind::Symphony, project.id.as_str());
+        let roster = Roster::new(project.id.as_str());
         let team_id = roster.ensure(
             self.teams()?,
             project.details.name,
@@ -235,7 +282,7 @@ impl SymphonyProjectProcessor<'_> {
         require_teams(connection)?;
         let project = catalog.read(&params.project_id).map_err(error)?;
         if let Some(team_id) = project.default_team_id {
-            Roster::new(Kind::Symphony, project.id.as_str()).remove_member(
+            Roster::new(project.id.as_str()).remove_member(
                 self.teams()?,
                 &team_id,
                 params.member_id,
@@ -247,32 +294,12 @@ impl SymphonyProjectProcessor<'_> {
         result(&())
     }
 
-    pub(super) fn remove_user_bot_from_projects(
-        &self,
-        name: &str,
-        responsibility: &str,
-    ) -> Result<(), RpcError> {
-        let Some(catalog) = self.catalog else {
-            return Ok(());
-        };
-        for project in catalog.list().map_err(error)? {
-            if let Some(team_id) = project.default_team_id {
-                Roster::new(Kind::Symphony, project.id.as_str()).remove_user_definition(
-                    self.teams()?,
-                    &team_id,
-                    name,
-                    responsibility,
-                )?;
-            }
-        }
-        Ok(())
-    }
-
     fn catalog(&self, connection: &ConnectionState) -> Result<&Catalog, RpcError> {
         if !connection.allows_product_host_capabilities() {
             return Err(permission_required());
         }
         self.catalog
+            .as_ref()
             .ok_or_else(|| RpcError::new(-32250, AppServerErrorName::SymphonyUnavailable))
     }
 
@@ -283,7 +310,12 @@ impl SymphonyProjectProcessor<'_> {
 
     fn respond(&self, mutation: Result<Mutation, Error>) -> Result<Value, RpcError> {
         let (project, disposition) = match mutation.map_err(error)? {
-            Mutation::Committed(project) => {
+            Mutation::Committed(project, shared) => {
+                self.updates.publish_project_changed(
+                    ash_app_server_protocol::protocol::projects::ProjectChanged {
+                        project: super::project_projection::project(&shared),
+                    },
+                );
                 self.updates.publish_symphony_changed();
                 (project, SymphonyProjectMutationDisposition::Committed)
             }
@@ -352,7 +384,7 @@ fn error(error: Error) -> RpcError {
         Error::Invalid(_) => (-32253, AppServerErrorName::SymphonyInvalid),
         Error::NotFound => (-32251, AppServerErrorName::SymphonyNotFound),
         Error::Conflict => (-32252, AppServerErrorName::SymphonyConflict),
-        Error::Storage(_) | Error::Record(_) | Error::LockPoisoned => {
+        Error::Storage(_) | Error::Record(_) | Error::Shared(_) => {
             (-32254, AppServerErrorName::SymphonyOperationFailed)
         }
     };

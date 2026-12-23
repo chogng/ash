@@ -2,7 +2,7 @@ import { registerSettingsSection } from '../../../../workbench/contrib/preferenc
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -17,7 +17,6 @@ import { ManagementSnapshot } from '../../../../workbench/services/management/br
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { IAppServerRemoteAgentService } from '../../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { IChatListCatalog, type ArchivedCatalogConversation, type ChatListSource } from '../../chat/browser/chatListModel.js';
-import { ISymphonyService } from '../../symphony/browser/symphonyService.js';
 
 export const archivedChatsSettingsTitle = localize2({ bundle: 'ash.sessions', key: 'sessions.archive.title' }, 'Archived');
 
@@ -47,7 +46,6 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private collection: 'sessions' | 'projects' = 'sessions';
-	private readonly watchingSymphony = this._register(new MutableDisposable());
 	private visible = false;
 	private pending = false;
 	private busy = false;
@@ -69,16 +67,11 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 		@IAppServerRemoteAgentService remote: IAppServerRemoteAgentService,
 		@IChatListCatalog catalog: IChatListCatalog,
 		@IInstantiationService private readonly services: IInstantiationService,
-		@ISymphonyService private readonly symphony: ISymphonyService,
 	) {
 		super();
 		this.projects = this._register(new ArchiveProjects(projectService, remote));
 		this._register(this.projects.onDidChange(() => { if (this.visible) this.updateRows(); }));
 		this._register(sessions.onDidChange(() => { if (this.visible && this.collection === 'sessions') this.updateRows(); }));
-		this._register(autorun(reader => {
-			symphony.state.read(reader);
-			if (this.watchingSymphony.value) this.changed.fire();
-		}));
 		this._register(toDisposable(() => {
 			this.externalRequest?.abort();
 			this.bulkRequest?.abort();
@@ -161,11 +154,6 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 
 	private updateSources(): void {
 		this.projects.setVisible(this.visible);
-		if (this.visible && this.collection === 'projects' && this.symphony.available) {
-			this.watchingSymphony.value ??= this.symphony.watch();
-		} else {
-			this.watchingSymphony.clear();
-		}
 		if (this.visible && this.collection === 'sessions') void this.load();
 		this.resetExternal();
 	}
@@ -180,26 +168,14 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 			nodeId: `archivedProjects.${encodeURIComponent(project.id)}`, label: project.name,
 			actions: [restore(project.name, () => this.projectService.restore(project))],
 		}));
-		if (this.symphony.available) {
-			const group = { id: 'archivedProjects.symphony', label: localize({ bundle: 'ash.sessions', key: 'sessions.archive.symphonyProjects' }, 'Symphony projects') };
-			for (const project of this.symphony.state.get().archivedProjects) {
-				rows.push({
-					nodeId: `archivedProjects.symphony.${encodeURIComponent(project.id)}`, label: project.name, group,
-					actions: [restore(project.name, async () => {
-						if (!await this.symphony.restoreProject(project)) throw new Error('Symphony project could not be restored');
-					})],
-				});
-			}
-		}
 		return rows;
 	}
 
 	private projectStatus(rows: readonly ManagementFormListRow[]): string {
 		if (this.actionError) return this.actionError;
-		const symphony = this.symphony.available ? this.symphony.state.get() : undefined;
 		const projects = this.projects;
-		if (projects.failed || symphony?.error) return localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsLoadFailed' }, 'Could not load archived projects.');
-		if (projects.loading || symphony && !symphony.loaded) return localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsLoading' }, 'Loading archived projects…');
+		if (projects.failed) return localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsLoadFailed' }, 'Could not load archived projects.');
+		if (projects.loading) return localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsLoading' }, 'Loading archived projects…');
 		return rows.length ? '' : localize({ bundle: 'ash.sessions', key: 'sessions.archive.projectsEmpty' }, 'No archived projects');
 	}
 

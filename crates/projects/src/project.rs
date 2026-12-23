@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::Component;
 use std::path::PathBuf;
+use url::Url;
 
 pub const PROJECT_SCHEMA_VERSION: u32 = 2;
 
@@ -61,6 +62,17 @@ pub enum ProjectMaterial {
     },
 }
 
+impl ProjectMaterial {
+    pub fn folder(path: PathBuf) -> Self {
+        let name = path
+            .file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned();
+        Self::Folder { path, name }
+    }
+}
+
 /// Long-lived weak associations for opening multi-root work.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +90,12 @@ pub struct Project {
     pub scope: Option<ProjectScope>,
     pub name: String,
     pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repository_urls: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue_team_id: Option<ash_protocol::TeamId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_display: Option<ash_protocol::SymphonyDisplayOptions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,7 +111,7 @@ pub struct Project {
     #[serde(default)]
     pub materials: Vec<ProjectMaterial>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) primary_folder: Option<PathBuf>,
+    pub primary_folder: Option<PathBuf>,
 }
 
 impl Project {
@@ -104,7 +122,7 @@ impl Project {
             .or_else(|| self.folder_paths().next())
     }
 
-    pub(crate) fn folder_paths(&self) -> impl Iterator<Item = &std::path::Path> {
+    pub fn folder_paths(&self) -> impl Iterator<Item = &std::path::Path> {
         self.materials
             .iter()
             .filter_map(|material| match material {
@@ -197,6 +215,15 @@ impl Project {
             }
             root.validate()?;
         }
+        if self
+            .repository_urls
+            .iter()
+            .any(|url| !is_repository_url(url))
+        {
+            return Err(crate::ProjectError::InvalidInput(
+                "invalid repository URL".into(),
+            ));
+        }
         if self.materials.len() > 1000 {
             return Err(crate::ProjectError::InvalidInput(
                 "too many Project materials".into(),
@@ -280,4 +307,31 @@ pub(crate) fn validate_text(label: &str, value: &str) -> Result<(), crate::Proje
     } else {
         Ok(())
     }
+}
+
+fn is_repository_url(value: &str) -> bool {
+    if value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    // Git also accepts SSH addresses in the form user@host:path.
+    let ssh_url;
+    let url = if value.contains("://") {
+        value
+    } else if let Some((authority, path)) = value.split_once(':')
+        && authority.split_once('@').is_some_and(|(user, host)| {
+            !user.is_empty() && !host.is_empty() && !authority.contains('/')
+        })
+    {
+        ssh_url = format!("ssh://{authority}/{path}");
+        &ssh_url
+    } else {
+        return false;
+    };
+    Url::parse(url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https" | "ssh" | "git")
+            && url.host_str().is_some()
+            && !url.path().trim_matches('/').is_empty()
+            && url.password().is_none()
+            && (url.scheme() == "ssh" || url.username().is_empty())
+    })
 }

@@ -2,7 +2,6 @@ use super::ConnectionState;
 use super::RpcError;
 use super::decode;
 use super::project_projection;
-use super::project_roster::Kind;
 use super::project_roster::Roster;
 use super::result;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
@@ -102,7 +101,7 @@ impl<'a> ProjectRequestProcessor<'a> {
             .as_deref()
             .ok_or_else(|| RpcError::new(-32100, AppServerErrorName::TeamsUnavailable))?;
         // The roster identity also recovers a Team committed before the catalog link.
-        let roster = Roster::new(Kind::Code, params.project_id.as_str());
+        let roster = Roster::new(params.project_id.as_str());
         let team_id = roster.ensure(teams, project.name, params.coordinator_responsibility)?;
         self.apply_project(
             connection,
@@ -138,7 +137,7 @@ impl<'a> ProjectRequestProcessor<'a> {
             return result(&());
         };
         let teams = self.teams.as_deref().ok_or_else(teams_unavailable)?;
-        Roster::new(Kind::Code, params.project_id.as_str()).remove_member(
+        Roster::new(params.project_id.as_str()).remove_member(
             teams,
             &team_id,
             params.member_id,
@@ -163,7 +162,7 @@ impl<'a> ProjectRequestProcessor<'a> {
                 continue;
             };
             let teams = self.teams.as_deref().ok_or_else(teams_unavailable)?;
-            Roster::new(Kind::Code, project.project_id.as_str()).remove_user_definition(
+            Roster::new(project.project_id.as_str()).remove_user_definition(
                 teams,
                 team_id,
                 name,
@@ -227,6 +226,8 @@ impl<'a> ProjectRequestProcessor<'a> {
                 project_id: params.project_id,
                 expected_revision: 0,
                 command: ProjectCommand::Create {
+                    repository_urls: params.repository_urls.unwrap_or_default(),
+                    issue_team_id: None,
                     name: params.name,
                     description: params.description,
                     scope: params.scope.map(project_scope),
@@ -255,6 +256,7 @@ impl<'a> ProjectRequestProcessor<'a> {
                 project_id: params.project_id,
                 expected_revision: params.expected_revision,
                 command: ProjectCommand::UpdateDetails {
+                    repository_urls: params.repository_urls,
                     name: params.name,
                     description: params.description,
                     primary_folder: params.primary_folder.map(project_host_path).transpose()?,

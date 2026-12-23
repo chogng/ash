@@ -30,9 +30,12 @@ const MIGRATOR: Migrator<'_> = Migrator::new(
     )],
 );
 
+type DeleteHook = fn(&Connection, &ProjectId) -> Result<(), String>;
+
 /// SQLite implementation of complete Project records and retry-safe command receipts.
 pub struct SqliteProjectStore {
     path: PathBuf,
+    on_delete: Option<DeleteHook>,
     connection: Mutex<Connection>,
 }
 
@@ -51,8 +54,61 @@ impl SqliteProjectStore {
         transaction.commit().map_err(storage_error)?;
         Ok(Self {
             path,
+            on_delete: None,
             connection: Mutex::new(connection),
         })
+    }
+
+    /// Run dependent cleanup before committing the tombstone and command receipt.
+    pub fn with_delete_hook(mut self, hook: DeleteHook) -> Self {
+        self.on_delete = Some(hook);
+        self
+    }
+
+    /// Import a retired catalog and its receipts exactly once, under the same lock as project writes.
+    pub fn import_once(
+        &self,
+        source: &str,
+        load: impl FnOnce(&Connection, &[Project]) -> Result<(Vec<Project>, Vec<ProjectCommit>), String>,
+    ) -> Result<(), ProjectStoreError> {
+        let mut connection = self.connection()?;
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        tx.execute(
+            "CREATE TABLE IF NOT EXISTS project_imports (source TEXT PRIMARY KEY)",
+            [],
+        )
+        .map_err(storage_error)?;
+        if tx
+            .execute(
+                "INSERT OR IGNORE INTO project_imports VALUES (?1)",
+                [source],
+            )
+            .map_err(storage_error)?
+            == 0
+        {
+            return Ok(());
+        }
+        let (projects, receipts) =
+            load(&tx, &read_projects(&tx)?).map_err(ProjectStoreError::Storage)?;
+        for project in projects {
+            validate_project(&project)?;
+            tx.execute(
+                "INSERT INTO projects (project_id,revision,record_json) VALUES (?1,?2,?3)",
+                params![
+                    project.project_id.as_str(),
+                    to_sql_integer(project.revision).map_err(ProjectStoreError::Storage)?,
+                    serialize(&project)?
+                ],
+            )
+            .map_err(storage_error)?;
+        }
+        for receipt in receipts {
+            validate_commit(&receipt)?;
+            save_receipt(&tx, &receipt)?;
+        }
+        tx.commit().map_err(storage_error)
     }
 
     pub fn path(&self) -> &Path {
@@ -161,26 +217,36 @@ impl ProjectStore for SqliteProjectStore {
                 });
             }
         }
-        transaction
-            .execute(
-                "INSERT INTO project_commands
-                 (command_id, project_id, expected_revision, request_json,
-                  result_revision, result_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    commit.request.command_id.as_str(),
-                    commit.request.project_id.as_str(),
-                    to_sql_integer(commit.request.expected_revision)
-                        .map_err(ProjectStoreError::Storage)?,
-                    serialize(&commit.request)?,
-                    to_sql_integer(commit.result.revision).map_err(ProjectStoreError::Storage)?,
-                    serialize(&commit.result)?,
-                ],
-            )
-            .map_err(storage_error)?;
+        if matches!(commit.request.command, ProjectCommand::Delete)
+            && let Some(hook) = self.on_delete
+        {
+            hook(&transaction, &commit.request.project_id).map_err(ProjectStoreError::Storage)?;
+        }
+        save_receipt(&transaction, commit)?;
         transaction.commit().map_err(storage_error)?;
         Ok(ProjectStoreOutcome::Applied(previous_owners))
     }
+}
+
+fn save_receipt(transaction: &Connection, commit: &ProjectCommit) -> Result<(), ProjectStoreError> {
+    transaction
+        .execute(
+            "INSERT INTO project_commands
+                 (command_id, project_id, expected_revision, request_json,
+                  result_revision, result_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                commit.request.command_id.as_str(),
+                commit.request.project_id.as_str(),
+                to_sql_integer(commit.request.expected_revision)
+                    .map_err(ProjectStoreError::Storage)?,
+                serialize(&commit.request)?,
+                to_sql_integer(commit.result.revision).map_err(ProjectStoreError::Storage)?,
+                serialize(&commit.result)?,
+            ],
+        )
+        .map_err(storage_error)?;
+    Ok(())
 }
 
 fn read_projects(connection: &Connection) -> Result<Vec<Project>, ProjectStoreError> {

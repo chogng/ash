@@ -27,6 +27,8 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
+import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import type { SymphonyConversation, SymphonyControl, SymphonyDisplayOptions, SymphonyIssueEditor } from '../../../../platform/symphony/common/symphonyService.js';
@@ -55,7 +57,7 @@ import { allIssues, inScope, layoutIssues, sourceLabel, type SymphonyIssueView, 
 import { SymphonyDialogs } from './symphonyDialogs.js';
 import { CreateProjectActionViewItem } from '../../projects/browser/views/projectCatalog.js';
 import { issueCountLabels, SymphonyProjectList } from './symphonyProjectList.js';
-import { InSymphonyContext, SymphonyCanCreateProjectContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
+import { InSymphonyContext, SymphonyCanManageScopeContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
 import { ISymphonyService, issueColumn, projectIssueCounts, projectIssues, publishableIssues, pullSources, sortedProjects, sourceName, type SymphonyProject } from './symphonyService.js';
 import './symphony.css';
 
@@ -92,7 +94,7 @@ export class SymphonyProjectsView extends ViewPane {
 		const container = this.contentElement;
 		const context = this._register(contextKeys.createScoped(container));
 		context.createKey('sessionsSymphonyFocused', true);
-		const canCreate = SymphonyCanCreateProjectContext.bindTo(context);
+		const canCreate = SymphonyCanManageScopeContext.bindTo(context);
 		const sortOrder = SymphonyProjectSortContext.bindTo(context);
 		const menuPinned = SymphonyProjectPinnedContext.bindTo(context);
 		const document = container.ownerDocument;
@@ -154,7 +156,7 @@ export class SymphonyProjectsView extends ViewPane {
 			tabNavigation: 'each-action',
 			actionViewItemProvider: (action, options) => {
 				const iconOptions = { ...options, iconOnly: true };
-				if (action.id === SymphonyProjectCommands.create) return new CreateProjectActionViewItem(action, iconOptions);
+				if (action.id === SymphonyProjectCommands.add) return new CreateProjectActionViewItem(action, iconOptions);
 				if (action.id === SymphonyProjectCommands.sort) {
 					return this.sortAction = new DropdownMenuActionViewItem(action,
 						() => getFlatContextMenuActions(menus.getMenuActions(Menus.SymphonyProjectSort, undefined, context)), {
@@ -170,7 +172,7 @@ export class SymphonyProjectsView extends ViewPane {
 		this._register(addDisposableListener(toolbar.element, 'keydown', event => {
 			if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Enter', ' '].includes(event.key)) event.stopPropagation();
 		}));
-		this._register(autorun(reader => { canCreate.set(symphony.state.read(reader).canCreateProject); }));
+		this._register(autorun(reader => { canCreate.set(symphony.state.read(reader).canManageScope); }));
 		this._register(autorun(reader => { sortOrder.set(symphony.sidebarPreferences.read(reader).sortOrder); }));
 		const tree = this.tree = this._register(new WorkbenchObjectTree<ProjectNavigationItem>(navigation, {
 			configurationService: configuration,
@@ -317,40 +319,40 @@ export class SymphonyMonitorEditor extends EditorPane {
 		this.dialogs = this._register(instantiation.createInstance(SymphonyDialogs));
 	}
 
-	public async showCreateProject(): Promise<boolean> {
-		if (!await this.dialogs.newProject(this.projectDialogHost()) || this.isDisposed || !this.visible.get()) return false;
+	public async addProject(): Promise<boolean> {
+		const projects = await this.instantiation.get(IProjectService).list();
+		if (!this.visible.get() || this.isDisposed) return false;
+		const included = new Set(this.symphony.state.get().projects.map(item => item.projectRecord.id));
+		const candidates = projects.filter(project => !project.archived && !included.has(project.id));
+		if (!candidates.length) {
+			await this.instantiation.get(ICommandService).executeCommand('sessions.open.projects');
+			return false;
+		}
+		using resources = new DisposableStore();
+		const picker = resources.add(this.quickInput.createQuickPick<{ label: string; description?: string; id: string; }>());
+		picker.ariaLabel = picker.title = localize('symphony.addProject', 'Add project');
+		picker.items = candidates.map(project => ({ id: project.id, label: project.name, description: project.primaryFolder?.fsPath }));
+		const id = await new Promise<string | undefined>(resolve => {
+			resources.add(picker.onDidAccept(() => { resolve(picker.selectedItems[0]?.id ?? picker.activeItems[0]?.id); picker.hide(); }));
+			resources.add(picker.onDidHide(() => resolve(undefined)));
+			picker.show();
+		});
+		const project = candidates.find(item => item.id === id);
+		if (!project || !this.visible.get() || this.isDisposed || !await this.symphony.setIncluded(project, true)) return false;
+		if (!this.visible.get() || this.isDisposed) return false;
+		this.symphony.selectProject('project:' + project.id);
 		this.newIssue.focus();
 		return true;
 	}
 
-	public async runProjectAction(id: string, action: 'edit' | 'archive' | 'remove' | 'team'): Promise<void> {
-		const catalog = this.symphony.projectCatalog;
+	public async runProjectAction(id: string, action: 'unschedule' | 'team'): Promise<void> {
 		const project = this.symphony.state.get().projects.find(project => project.id === id)?.projectRecord;
-		if (!project || !catalog) return;
-		switch (action) {
-			case 'team':
-			case 'edit': {
-				const record = await catalog.read(project.id);
-				if (this.visible.get() && !record.archived) await this.dialogs.editProject(this.projectDialogHost(), record, action === 'team' ? 'team' : 'name');
-				break;
-			}
-			case 'archive':
-			case 'remove': {
-				const answer = await this.confirmations.confirm(action === 'archive' ? {
-					message: localize('projects.archiveConfirm', 'Archive project "{0}"?', project.name),
-					detail: localize('symphony.archiveProjectDetail', 'You can restore this project from Archived in Settings. Running tasks will continue.'),
-					primaryButton: localize('projects.archive', 'Archive'),
-				} : {
-					message: localize('symphony.deleteProjectConfirm', 'Delete project "{0}"?', project.name),
-					detail: localize('symphony.deleteProjectDetail', 'This permanently deletes the project and its local issues. Running tasks and sync will stop. GitHub issues, repositories and local files will be kept.'),
-					primaryButton: localize('projects.delete', 'Delete'), destructive: true,
-				});
-				if (!answer.confirmed || !this.visible.get()) return;
-				const changed = action === 'archive' ? await this.symphony.archiveProject(project) : await this.symphony.deleteProject(project);
-				if (changed && this.visible.get() && this.domNode.ownerDocument.activeElement === this.domNode.ownerDocument.body) this.focus();
-				break;
-			}
+		if (!project || !this.visible.get()) return;
+		if (action === 'unschedule') {
+			await this.symphony.setIncluded(project, false);
+			return;
 		}
+		await this.dialogs.editIssueTeam(this.projectDialogHost(), project);
 	}
 
 	private projectDialogHost(): HTMLElement { return this.layoutService.getContainer(getWindow(this.domNode)); }
@@ -716,7 +718,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			const { items: filtered, workflows } = layout;
 			const noMatches = issues.length > 0 && !layout.matched;
 			board.update(layout, display, project?.projectRecord.name ?? '', state.selected, requestsFor);
-			const showProjects = state.canCreateProject && !project;
+			const showProjects = state.canManageScope && !project;
 			projectList.element.hidden = !showProjects;
 			this.domNode.classList.toggle('show-projects', showProjects);
 			controls.hidden = !project;
@@ -890,7 +892,7 @@ function metrics(item: SymphonyConversation): string {
 }
 export function symphonyAccessibleContent(service: ISymphonyService, github: IGitHubService, filter?: SymphonyMonitorEditor['viewFilters']): string {
 	const state = service.state.get();
-	if (state.canCreateProject && !state.project) {
+	if (state.canManageScope && !state.project) {
 		const projects = sortedProjects(state.projects, service.sidebarPreferences.get(), filter?.projectQuery);
 		const empty = state.projects.length ? localize('projects.noMatches', 'No matching projects.') : localize('projects.noProjects', 'No projects');
 		const counts = projectIssueCounts(projects, state.conversations);

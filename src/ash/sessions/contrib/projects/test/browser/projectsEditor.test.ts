@@ -9,6 +9,46 @@ suite('Projects toolbar', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
+	test('Code creates a shared project from Projects without switching to Chat', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?projectCreation&catalogCreation');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const modes = page.locator('.ash-window-mode-control');
+		await modes.getByRole('button', { name: 'Code', exact: true }).click();
+		const entry = page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item');
+		const add = page.locator('[data-action-id="sessions.open.projects"] .ash-sessions-activity-actions button');
+		await entry.hover();
+		await add.click();
+		await expect(page.getByRole('dialog', { name: 'New project' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await entry.click();
+		const catalog = page.locator('.ash-projects-view');
+		await catalog.getByRole('button', { name: 'New project', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'New project' });
+		await expect(dialog.getByText(/^(Lead or team|Members|Pin to sidebar)$/)).toHaveCount(0);
+		await dialog.getByLabel('Project name').fill('Shared research');
+		const save = dialog.getByRole('button', { name: 'New project', exact: true });
+		await expect(save).toBeDisabled();
+		await dialog.getByRole('textbox', { name: 'Repository URL 1', exact: true }).fill('https://github.com/example/research');
+		await dialog.getByRole('button', { name: 'Add folders' }).click();
+		await save.click();
+		await expect(dialog).toHaveCount(0);
+		const card = catalog.getByRole('button', { name: 'Shared research', exact: true });
+		await expect(card).toBeVisible();
+		await card.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Add to Symphony' }).click();
+		await card.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Remove from Symphony' }).click();
+		await expect(card).toBeVisible();
+		await expect(page.locator('.ash-sessions-navigation').getByRole('button', { name: 'New Session', exact: true })).toBeVisible();
+		await modes.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await entry.click();
+		await expect(card).toBeVisible();
+		await catalog.getByRole('button', { name: 'New project', exact: true }).click();
+		await expect(page.getByRole('dialog', { name: 'Create a project' })).toBeVisible();
+		await page.keyboard.press('Escape');
+	});
+
 	test('saves a new project name through the card Edit action', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?projectCreation&projectRecents=local');

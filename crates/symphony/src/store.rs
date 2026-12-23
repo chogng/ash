@@ -230,9 +230,16 @@ struct State {
     // Reject late work even when its catalog check raced project deletion.
     #[serde(default)]
     deleted_projects: BTreeSet<String>,
+    // Existing workflow owners participate unless explicitly removed from scheduling.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    project_scope: BTreeMap<String, bool>,
     workflows: BTreeMap<String, Plan>,
     jobs: BTreeMap<String, Job>,
     commands: BTreeMap<String, (String, String)>,
+}
+
+fn excluded(scope: &BTreeMap<String, bool>, id: Option<&SymphonyProjectId>) -> bool {
+    id.is_some_and(|id| scope.get(id.as_str()) == Some(&false))
 }
 
 fn deleted(ids: &BTreeSet<String>, project: Option<&SymphonyProjectId>) -> bool {
@@ -282,7 +289,7 @@ impl State {
     }
 
     fn ensure_live(&self, project: Option<&SymphonyProjectId>) -> Result<(), Error> {
-        if deleted(&self.deleted_projects, project) {
+        if deleted(&self.deleted_projects, project) || excluded(&self.project_scope, project) {
             return Err(Error::NotFound);
         }
         Ok(())
@@ -296,16 +303,71 @@ impl State {
     }
 }
 
-pub(crate) fn retire_project(
+/// Keep active workflow and job ownership intact when a legacy project ID collides.
+pub(crate) fn remap_projects(
+    connection: &Connection,
+    ids: &BTreeMap<String, SymphonyProjectId>,
+) -> Result<(), crate::project_catalog::Error> {
+    if ids.is_empty() || !connection.table_exists(None, "symphony_state")? {
+        return Ok(());
+    }
+    let body: String =
+        connection.query_row("SELECT body FROM symphony_state WHERE id=1", [], |row| {
+            row.get(0)
+        })?;
+    let mut state: State = serde_json::from_str(&body)?;
+    for owner in state
+        .workflows
+        .values_mut()
+        .filter_map(|p| p.project_id.as_mut())
+        .chain(
+            state
+                .jobs
+                .values_mut()
+                .filter_map(|j| j.project_id.as_mut()),
+        )
+    {
+        if let Some(new_id) = ids.get(owner.as_str()) {
+            *owner = new_id.clone();
+        }
+    }
+    for (old, new) in ids {
+        if state.deleted_projects.remove(old) {
+            state.deleted_projects.insert(new.to_string());
+        }
+    }
+    connection.execute(
+        "UPDATE symphony_state SET body=?1 WHERE id=1",
+        [serde_json::to_string(&state)?],
+    )?;
+    Ok(())
+}
+
+/// Called by Projects inside the profile database transaction, before the tombstone commits.
+pub fn retire_shared_project(
+    connection: &Connection,
+    id: &ash_protocol::ProjectId,
+) -> Result<(), String> {
+    if !connection
+        .table_exists(None, "symphony_state")
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(());
+    }
+    let id = SymphonyProjectId::new(id.as_str()).map_err(|e| e.to_string())?;
+    retire_project(connection, &id).map_err(|e| e.to_string())
+}
+
+fn retire_project(
     transaction: &Connection,
     id: &SymphonyProjectId,
 ) -> Result<(), crate::project_catalog::Error> {
-    let body: String = transaction.query_row(
-        "SELECT body FROM scheduler.symphony_state WHERE id=1",
-        [],
-        |row| row.get(0),
-    )?;
+    let body: String =
+        transaction.query_row("SELECT body FROM symphony_state WHERE id=1", [], |row| {
+            row.get(0)
+        })?;
     let mut state: State = serde_json::from_str(&body)?;
+    state.project_scope.remove(id.as_str());
     state.deleted_projects.insert(id.as_str().into());
     let mut sources = BTreeSet::new();
     for (key, plan) in &mut state.workflows {
@@ -344,7 +406,7 @@ pub(crate) fn retire_project(
         state.prune_source(&key);
     }
     transaction.execute(
-        "UPDATE scheduler.symphony_state SET body=?1 WHERE id=1",
+        "UPDATE symphony_state SET body=?1 WHERE id=1",
         [serde_json::to_string(&state)?],
     )?;
     Ok(())
@@ -573,7 +635,8 @@ impl Schedule {
         let mut schedule = Self::default();
         for plan in state.workflows.values() {
             // An active job already forces a tick, even for a paused workflow.
-            if plan.poll_when_idle()
+            if !excluded(&state.project_scope, plan.project_id.as_ref())
+                && plan.poll_when_idle()
                 && let Some(at) = plan.poll_at()
             {
                 schedule.needs_host = true;
@@ -582,6 +645,10 @@ impl Schedule {
         }
         for job in state.jobs.values() {
             if let Some(plan) = state.workflows.get(&job.workflow_id)
+                && !excluded(
+                    &state.project_scope,
+                    job.project_id.as_ref().or(plan.project_id.as_ref()),
+                )
                 && let Some(at) = job.review_due_at(plan, &state.issue_settings)
             {
                 schedule.needs_host = true;
@@ -597,6 +664,10 @@ impl Schedule {
                 SymphonyTaskStatus::Pending | SymphonyTaskStatus::Retrying
             ) && let Some(plan) = state.workflows.get(&job.workflow_id)
                 && plan.enabled
+                && !excluded(
+                    &state.project_scope,
+                    job.project_id.as_ref().or(plan.project_id.as_ref()),
+                )
             {
                 schedule.needs_host = true;
                 if job.desired == SymphonyControl::Run {
@@ -715,21 +786,6 @@ impl Store {
         })
     }
 
-    pub(crate) fn attach(
-        &self,
-        connection: &Connection,
-    ) -> Result<(), crate::project_catalog::Error> {
-        use crate::project_catalog::Error;
-        let db = self.database.lock().map_err(|_| Error::LockPoisoned)?;
-        let path = db
-            .connection
-            .path()
-            .filter(|path| !path.is_empty())
-            .ok_or(Error::Invalid("missing scheduler database"))?;
-        connection.execute("ATTACH DATABASE ?1 AS scheduler", [path])?;
-        Ok(())
-    }
-
     fn read(&self) -> Result<State, Error> {
         let db = self.database.lock().map_err(|_| Error::LockPoisoned)?;
         Self::load(&db.connection)
@@ -771,6 +827,49 @@ impl Store {
             self.changed.notify();
         }
         Ok(result)
+    }
+
+    pub fn project_scope(&self) -> Result<BTreeSet<String>, Error> {
+        let state = self.read()?;
+        let mut ids: BTreeSet<_> = state
+            .workflows
+            .values()
+            .filter_map(|p| p.project_id.as_ref())
+            .chain(state.jobs.values().filter_map(|j| j.project_id.as_ref()))
+            .map(ToString::to_string)
+            .collect();
+        for (id, included) in state.project_scope {
+            if included {
+                ids.insert(id);
+            } else {
+                ids.remove(&id);
+            }
+        }
+        ids.retain(|id| !state.deleted_projects.contains(id));
+        Ok(ids)
+    }
+
+    /// Membership is independent of the workflow's saved automation settings.
+    pub fn set_project_included(
+        &self,
+        command: &str,
+        id: &SymphonyProjectId,
+        included: bool,
+    ) -> Result<bool, Error> {
+        self.mutate(|state| {
+            let fingerprint = project_fingerprint(Some(id), &("scope", included))?;
+            if receipt(state, command, &fingerprint)?.is_some() {
+                return Ok(false);
+            }
+            if deleted(&state.deleted_projects, Some(id)) {
+                return Err(Error::NotFound);
+            }
+            state.project_scope.insert(id.to_string(), included);
+            state
+                .commands
+                .insert(command.into(), (fingerprint, format!("scope:{id}")));
+            Ok(true)
+        })
     }
 
     pub fn update_issue_settings(
@@ -1433,7 +1532,10 @@ impl Store {
             plans: state
                 .workflows
                 .into_iter()
-                .filter(|(_, plan)| !deleted(&state.deleted_projects, plan.project_id.as_ref()))
+                .filter(|(_, plan)| {
+                    !deleted(&state.deleted_projects, plan.project_id.as_ref())
+                        && !excluded(&state.project_scope, plan.project_id.as_ref())
+                })
                 .collect(),
             jobs: state.jobs,
         })
@@ -1469,6 +1571,7 @@ impl Store {
                 || plan.workflow.published_ids != workflow.published_ids
                 || plan.workflow.issue_revision != workflow.issue_revision
                 || deleted(&state.deleted_projects, plan.project_id.as_ref())
+                || excluded(&state.project_scope, plan.project_id.as_ref())
             {
                 return Ok(());
             }
@@ -1740,7 +1843,12 @@ impl Store {
                     .workflows
                     .get(&job.workflow_id)
                     .ok_or(Error::NotFound)?;
-                if !plan.enabled || !plan.workflow.dispatchable(&job.issue) {
+                if excluded(
+                    &state.project_scope,
+                    job.project_id.as_ref().or(plan.project_id.as_ref()),
+                ) || !plan.enabled
+                    || !plan.workflow.dispatchable(&job.issue)
+                {
                     continue;
                 }
                 let occupied = slots.entry(plan.slot_pool()).or_default();
@@ -1789,7 +1897,10 @@ impl Store {
             .workflows
             .get(&job.workflow_id)
             .ok_or(Error::NotFound)?;
-        Ok(job.desired == SymphonyControl::Run
+        Ok(!excluded(
+            &state.project_scope,
+            job.project_id.as_ref().or(plan.project_id.as_ref()),
+        ) && job.desired == SymphonyControl::Run
             && job.rework_key() == original.rework_key()
             && job.review.handled.len() <= state.issue_settings.max_rework_rounds as usize
             && plan.review_interval(&state.issue_settings).is_some())
@@ -1807,7 +1918,10 @@ impl Store {
                 .workflows
                 .get(&job.workflow_id)
                 .ok_or(Error::NotFound)?;
-            if job != original
+            if excluded(
+                &state.project_scope,
+                job.project_id.as_ref().or(plan.project_id.as_ref()),
+            ) || job != original
                 || !job
                     .review_due_at(plan, &state.issue_settings)
                     .is_some_and(|at| at <= now)

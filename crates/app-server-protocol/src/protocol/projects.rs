@@ -61,6 +61,9 @@ pub enum ProjectMaterialDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repository_urls: Option<Vec<String>>,
     pub project_id: ProjectId,
     #[ts(type = "number")]
     pub revision: u64,
@@ -168,6 +171,9 @@ pub struct ProjectReadResult {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectCreateParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repository_urls: Option<Vec<String>>,
     #[serde(default)]
     pub materials: Vec<ProjectMaterialDto>,
     pub command_id: CommandId,
@@ -188,6 +194,9 @@ pub struct ProjectCreateParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectDetailsUpdateParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repository_urls: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub materials: Option<Vec<ProjectMaterialDto>>,

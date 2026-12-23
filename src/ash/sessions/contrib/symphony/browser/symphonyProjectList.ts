@@ -30,14 +30,14 @@ export class SymphonyProjectList extends ProjectCatalog {
 		@ICommandService commands: ICommandService,
 	) {
 		super(parent, instantiation, menus, context, {
-			emptyDescription: localize('symphony.welcomeDescription', 'Create a project to add issues or pull them from GitHub.'),
-			create: () => commands.executeCommand<void>(SymphonyProjectCommands.create),
+			emptyDescription: localize('symphony.welcomeDescription', 'Add a project from Projects to schedule issues.'),
+			create: () => commands.executeCommand<void>(SymphonyProjectCommands.add),
 			sort: order => symphony.setProjectSortOrder(order),
 		});
 		let rendered: { projects: readonly SymphonyProject[]; preferences: SymphonySidebarPreferences; query: string; } | undefined;
 		this._register(autorun(reader => {
 			const state = symphony.state.read(reader);
-			if (!state.canCreateProject || state.project) return;
+			if (!state.canManageScope || state.project) return;
 			this.canCreate.set(!state.loading);
 			const preferences = symphony.sidebarPreferences.read(reader);
 			this.sortOrder.set(preferences.sortOrder);
@@ -65,9 +65,7 @@ export class SymphonyProjectList extends ProjectCatalog {
 						},
 						togglePinned: () => commands.executeCommand<void>(pinned ? SymphonyProjectCommands.unpin : SymphonyProjectCommands.pin, id),
 						actions: () => ({
-							edit: () => commands.executeCommand<void>(SymphonyProjectCommands.edit, id),
-							archive: () => commands.executeCommand<void>(SymphonyProjectCommands.archive, id),
-							remove: () => commands.executeCommand<void>(SymphonyProjectCommands.remove, id),
+							unschedule: () => commands.executeCommand<void>(SymphonyProjectCommands.unschedule, id),
 						}),
 					};
 				});

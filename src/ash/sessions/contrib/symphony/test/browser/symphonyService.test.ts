@@ -87,7 +87,7 @@ suite('Built-in Symphony presentation', () => {
 		assert.equal(issueColumn({ ...finished, stage: 'done' }), 'done');
 	});
 
-	test('creates a Symphony project before the first issue and follows its name and folders across reloads', async () => {
+	test('adds a shared project before the first issue and follows its name and folders across reloads', async () => {
 		const stored = new Map<string, string>();
 		const storage = { keys: () => [], onDidChangeValue: Event.None, get: (key: string) => stored.get(key), store: (key: string, value: string) => stored.set(key, value) } as unknown as IStorageService;
 		using changed = new Emitter<void>();
@@ -98,10 +98,8 @@ suite('Built-in Symphony presentation', () => {
 				reads++;
 				return catalog;
 			},
-			create: async (id, details) => {
-				const project = { ...projectRecord(id, details.name), ...details };
-				catalog = [project];
-				return project;
+			setIncluded: async ({ id }, included) => {
+				catalog = included ? [projectRecord(id, 'Delivery')] : [];
 			},
 		} satisfies Partial<ISymphonyProjectCatalog>;
 		let snapshot: SymphonySnapshot = { workflows: [workflow('standalone', '/standalone')], conversations: [conversation('unassigned', 'standalone')] };
@@ -114,9 +112,10 @@ suite('Built-in Symphony presentation', () => {
 		using service = services.createInstance(SymphonyService);
 		await service.refresh();
 		assert.deepEqual(service.state.get().projects, []);
-		assert.equal(service.state.get().canCreateProject, true);
+		assert.equal(service.state.get().canManageScope, true);
 		assert.equal(service.state.get().selected, undefined);
-		await service.createProject('delivery', { name: 'Delivery', description: '', repositoryUrls: [], sourceFolders: [] });
+		await service.setIncluded({ id: 'delivery', revision: 1 }, true);
+		service.selectProject('project:delivery');
 		assert.equal(service.state.get().project?.projectRecord?.name, 'Delivery');
 		assert.deepEqual(service.state.get().project?.workflows, []);
 		await service.refresh();
@@ -163,14 +162,14 @@ suite('Built-in Symphony presentation', () => {
 		await service.refresh();
 		assert.equal(reads, 0);
 		assert.equal(service.state.get().loaded, true);
-		assert.equal(service.state.get().canCreateProject, false);
+		assert.equal(service.state.get().canManageScope, false);
 		assert.equal(service.state.get().project, undefined);
 		assert.equal(service.state.get().selected, undefined);
 		assert.equal(service.state.get().error, undefined);
 		available = true;
 		changed.fire();
 		await service.refresh();
-		assert.equal(service.state.get().canCreateProject, true);
+		assert.equal(service.state.get().canManageScope, true);
 		assert.equal(service.state.get().error, undefined);
 		assert.equal(reads, 1);
 	});
@@ -395,23 +394,11 @@ suite('Built-in Symphony presentation', () => {
 		const one = projectRecord('one', 'one', first.directory);
 		const two = projectRecord('two', 'two', second.directory);
 		let catalog = [one, two];
-		const updateArchive = async (project: SymphonyProjectRecord, archived: boolean) => {
-			const updated = { ...project, archived, revision: project.revision + 1 };
-			catalog = catalog.map(item => item.id === project.id ? updated : item);
-			return updated;
-		};
 		const api = backend(async () => snapshot, async id => ({ conversation: snapshot.conversations.find(item => item.id === id)!, description: id, messages: [] }), {
 			list: async () => catalog,
 			read: async () => one,
-			archive: project => updateArchive(project, true),
-			restore: project => updateArchive(project, false),
-			delete: async project => {
-				if (!catalog.some(item => item.id === project.id && item.revision === project.revision)) throw new Error('stale revision');
-				catalog = catalog.filter(item => item.id !== project.id);
-				snapshot = {
-					workflows: snapshot.workflows.filter(item => item.projectId !== project.id),
-					conversations: snapshot.conversations.filter(item => item.projectId !== project.id),
-				};
+			setIncluded: async (project, included) => {
+				catalog = included ? [...catalog, one] : catalog.filter(item => item.id !== project.id);
 			},
 		});
 		api.pull = async () => { snapshot = { ...snapshot, workflows: [...snapshot.workflows, github] }; };
@@ -442,31 +429,19 @@ suite('Built-in Symphony presentation', () => {
 		using reopened = new SymphonyService(api, storage, notifications);
 		await reopened.refresh();
 		assert.equal(reopened.state.get().project?.directory, URI.file(first.directory).fsPath);
-		assert.equal(await reopened.archiveProject(one), true);
+		assert.equal(await reopened.setIncluded(one, false), true);
 		assert.equal(reopened.state.get().project, undefined);
 		assert.equal(reopened.state.get().selected, undefined);
-		assert.equal(await reopened.archiveProject(two), true);
+		assert.equal(await reopened.setIncluded(two, false), true);
 		assert.equal(reopened.state.get().project, undefined);
-		assert.equal(reopened.state.get().canCreateProject, true);
+		assert.equal(reopened.state.get().canManageScope, true);
 		assert.deepEqual(projectIssues(reopened.state.get().conversations, reopened.state.get().project), []);
 		assert.deepEqual(reopened.state.get().conversations.map(item => item.id), ['one', 'local', 'two']);
-		assert.deepEqual(reopened.state.get().archivedProjects.map(project => project.id), ['one', 'two']);
-		assert.equal(await reopened.restoreProject(reopened.state.get().archivedProjects[0]), true);
-		assert.equal(reopened.state.get().project, undefined);
+		assert.deepEqual(reopened.state.get().projects, []);
+		assert.equal(await reopened.setIncluded(one, true), true);
 		reopened.selectProject('project:one');
 		assert.equal(reopened.state.get().selected, 'one');
-		assert.deepEqual(reopened.state.get().archivedProjects.map(project => project.id), ['two']);
-		reopened.setProjectPinned('project:one', true);
-		assert.equal(await reopened.deleteProject(one), false, 'stale deletion leaves the project and its pin intact');
-		assert.equal(reopened.state.get().project?.id, 'project:one');
-		assert.ok(stored.has('sessions.symphony.projectPin.project:one'));
-		assert.equal(await reopened.deleteProject(reopened.state.get().project!.projectRecord), true);
-		assert.equal(stored.has('sessions.symphony.projectPin.project:one'), false);
-		assert.equal(reopened.state.get().project, undefined);
-		assert.equal(reopened.state.get().selected, undefined);
-		assert.deepEqual(reopened.state.get().projects, []);
-		assert.deepEqual(reopened.state.get().archivedProjects.map(project => project.id), ['two']);
-		assert.deepEqual(reopened.state.get().conversations.map(item => item.id), ['one', 'two'], 'only owned issues are removed');
+		assert.deepEqual(reopened.state.get().conversations.map(item => item.id), ['one', 'local', 'two']);
 	});
 
 	test('project cards and sidebar keep pinned projects first for each sort order', () => {

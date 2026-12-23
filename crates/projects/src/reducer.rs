@@ -17,6 +17,8 @@ pub(crate) fn apply(
         (
             None,
             ProjectCommand::Create {
+                repository_urls,
+                issue_team_id,
                 name,
                 description,
                 scope,
@@ -42,6 +44,9 @@ pub(crate) fn apply(
                 scope: *scope,
                 name: name.clone(),
                 description: description.clone(),
+                repository_urls: repository_urls.clone(),
+                issue_team_id: issue_team_id.clone(),
+                default_display: None,
                 icon: icon.clone(),
                 color: color.clone(),
                 roots: BTreeMap::new(),
@@ -98,6 +103,9 @@ fn apply_existing(project: &mut Project, command: &ProjectCommand) -> Result<(),
             project.default_team_id = None;
             project.external_conversation_ids.clear();
             project.materials.clear();
+            project.repository_urls.clear();
+            project.issue_team_id = None;
+            project.default_display = None;
             project.primary_folder = None;
             return Ok(());
         }
@@ -115,7 +123,49 @@ fn apply_existing(project: &mut Project, command: &ProjectCommand) -> Result<(),
                 "an archived Project is read-only until restored".into(),
             ));
         }
+        ProjectCommand::Rename { name } => project.name.clone_from(name),
+        ProjectCommand::SetDefaultDisplay { display } => {
+            project.default_display = Some(display.clone())
+        }
+        ProjectCommand::AddFolder { folder } => {
+            if !project.folder_paths().any(|existing| existing == folder) {
+                project
+                    .materials
+                    .push(crate::ProjectMaterial::folder(folder.clone()));
+            }
+        }
+        ProjectCommand::Configure {
+            name,
+            description,
+            repository_urls,
+            folders,
+            issue_team_id,
+        } => {
+            project.name.clone_from(name);
+            project.description.clone_from(description);
+            project.repository_urls.clone_from(repository_urls);
+            project.issue_team_id.clone_from(issue_team_id);
+            // Preserve existing folder labels and the order of other project materials.
+            project
+                .materials
+                .retain(|item| !matches!(item, crate::ProjectMaterial::Folder { path, .. } if !folders.contains(path)));
+            for folder in folders {
+                if !project.folder_paths().any(|existing| existing == folder) {
+                    project
+                        .materials
+                        .push(crate::ProjectMaterial::folder(folder.clone()));
+                }
+            }
+            if project
+                .primary_folder
+                .as_ref()
+                .is_some_and(|p| !project.folder_paths().any(|v| v == p))
+            {
+                project.primary_folder = None;
+            }
+        }
         ProjectCommand::UpdateDetails {
+            repository_urls,
             name,
             description,
             materials,
@@ -124,6 +174,9 @@ fn apply_existing(project: &mut Project, command: &ProjectCommand) -> Result<(),
             validate_text("Project name", name)?;
             project.name = name.clone();
             project.description = description.clone();
+            if let Some(urls) = repository_urls {
+                project.repository_urls.clone_from(urls);
+            }
             if let Some(materials) = materials {
                 project.materials = materials.clone();
             }

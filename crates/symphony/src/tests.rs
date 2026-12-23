@@ -2491,6 +2491,36 @@ fn ambiguous_publication_never_reposts_or_falls_back_to_a_local_issue() {
 }
 
 #[test]
+fn project_scope_retains_jobs_and_stops_new_dispatch_across_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("scheduler.db");
+    let store = Store::open(&path).unwrap();
+    let id = ash_protocol::SymphonyProjectId::new("first").unwrap();
+    assert!(store.project_scope().unwrap().is_empty());
+    let job = store
+        .submit(
+            "new",
+            Some(&id),
+            root.path(),
+            SymphonyTemplate::Maintenance,
+            "Task",
+            "",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    assert!(store.project_scope().unwrap().contains("first"));
+    assert!(store.set_project_included("remove", &id, false).unwrap());
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    assert!(store.project_scope().unwrap().is_empty());
+    assert!(store.reserve(1).unwrap().is_empty());
+    assert!(store.job(&job).is_ok());
+    assert!(store.set_project_included("add", &id, true).unwrap());
+    assert!(!store.set_project_included("remove", &id, false).unwrap());
+    assert_eq!(store.reserve(2).unwrap()[0].id, job);
+}
+
+#[test]
 fn deleting_a_project_stops_only_its_jobs_and_fences_late_work_across_restart() {
     use crate::project_catalog::Catalog;
     use crate::project_catalog::Command;
@@ -2501,7 +2531,13 @@ fn deleting_a_project_stops_only_its_jobs_and_fences_late_work_across_restart() 
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("scheduler.db");
     let store = Store::open(&path).unwrap();
-    let catalog = Catalog::open(&root.path().join("projects.db")).unwrap();
+    let catalog = Catalog(std::sync::Arc::new(ash_projects::ProjectCoordinator::new(
+        std::sync::Arc::new(
+            ash_state::SqliteProjectStore::open(&path)
+                .unwrap()
+                .with_delete_hook(crate::retire_shared_project),
+        ),
+    )));
     let first = SymphonyProjectId::new("first").unwrap();
     let second = SymphonyProjectId::new("second").unwrap();
     catalog
@@ -2558,9 +2594,9 @@ fn deleting_a_project_stops_only_its_jobs_and_fences_late_work_across_restart() 
         .find(|job| !job.issue.local)
         .unwrap();
     let delete = CommandId::new("delete").unwrap();
-    assert!(catalog.delete(&first, &delete, 0, Some(&store)).is_err());
+    assert!(catalog.apply(&first, &delete, 0, Command::Delete).is_err());
     assert_eq!(store.board().unwrap().jobs.len(), 4);
-    catalog.delete(&first, &delete, 1, Some(&store)).unwrap();
+    catalog.apply(&first, &delete, 1, Command::Delete).unwrap();
     drop(store);
     let store = Store::open(&path).unwrap();
     let board = store.board().unwrap();

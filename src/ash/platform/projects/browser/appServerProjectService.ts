@@ -49,11 +49,11 @@ export class AppServerProjectService implements IProjectService {
 		catch (error) { throw projectError(error); }
 	}
 
-	public async create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], scope?: ProjectScope, appearance?: ProjectAppearance): Promise<Project> {
+	public async create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], scope?: ProjectScope, appearance?: ProjectAppearance, repositoryUrls?: readonly string[]): Promise<Project> {
 		try {
 			return fromDto((await appServerRequest(this.connection, 'project/create', {
 				commandId: id, projectId: id, name, description, materials: toMaterials(materials), scope,
-				icon: appearance?.icon, color: appearance?.color,
+				icon: appearance?.icon, color: appearance?.color, repositoryUrls: repositoryUrls && [...repositoryUrls],
 			})).project);
 		} catch (error) { throw projectError(error); }
 	}
@@ -105,11 +105,11 @@ export class AppServerProjectService implements IProjectService {
 		} catch (error) { throw projectError(error); }
 	}
 
-	public async update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[], primaryFolder?: URI): Promise<Project> {
+	public async update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[], primaryFolder?: URI, repositoryUrls?: readonly string[]): Promise<Project> {
 		try {
 			return fromDto((await appServerRequest(this.connection, 'project/details/update', {
 				commandId: generateUuid(), projectId: project.id, expectedRevision: project.revision, name, description,
-				materials: toMaterials(materials), primaryFolder: primaryFolder?.toString(),
+				materials: toMaterials(materials), repositoryUrls: repositoryUrls && [...repositoryUrls], primaryFolder: primaryFolder?.toString(),
 			})).project);
 		} catch (error) { throw projectError(error); }
 	}
@@ -148,7 +148,7 @@ function fromDto(project: ProjectDto): Project {
 		id: project.projectId, revision: project.revision, name: project.name, archived: project.status === 'archived',
 		createdAtMs: project.createdAtMs, updatedAtMs: project.updatedAtMs,
 		icon: project.icon, color: project.color,
-		description: project.description, sessionIds: project.sessionIds, externalConversationIds: project.externalConversationIds,
+		description: project.description, repositoryUrls: project.repositoryUrls, sessionIds: project.sessionIds, externalConversationIds: project.externalConversationIds,
 		defaultTeamId: project.defaultTeamId,
 		sessionCount: project.sessionIds.length + (project.externalConversationIds?.length ?? 0),
 		roots: project.roots.map(root => URI.parse(root.path)),

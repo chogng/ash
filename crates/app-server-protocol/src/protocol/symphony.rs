@@ -230,6 +230,9 @@ pub struct SymphonyProjectCreateParams {
     deny_unknown_fields
 )]
 pub enum SymphonyProjectChange {
+    SetIncluded {
+        included: bool,
+    },
     Rename {
         name: String,
     },

@@ -33,6 +33,7 @@ export interface ProjectSummary extends ProjectAppearance {
 
 export interface Project extends ProjectSummary {
 	readonly description: string;
+	readonly repositoryUrls?: readonly string[];
 	readonly roots?: readonly URI[];
 	readonly materials: readonly ProjectMaterial[];
 	readonly sessionIds: readonly string[];
@@ -55,14 +56,14 @@ export interface IProjectService {
 	read(id: string): Promise<Project>;
 	ensureDefaultTeam?(projectId: string, coordinatorResponsibility: string): Promise<Project>;
 	removeBot?(projectId: string, memberId: string, expectedTeamRevision: number, coordinatorResponsibility: string): Promise<void>;
-	create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], scope?: ProjectScope, appearance?: ProjectAppearance): Promise<Project>;
+	create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], scope?: ProjectScope, appearance?: ProjectAppearance, repositoryUrls?: readonly string[]): Promise<Project>;
 	/** Adds a saved Session using the current project revision. */
 	addSession(project: Project, sessionId: string): Promise<Project>;
 	/** Changes one project membership. Other memberships of the Session are independent. */
 	moveSession(sessionId: string, fromProjectId: string | undefined, toProjectId: string | undefined): Promise<void>;
 	/** Organizes an account-scoped provider conversation without creating an Ash Thread. */
 	moveExternalConversation(conversationId: string, fromProjectId: string | undefined, toProjectId: string | undefined): Promise<void>;
-	update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[], primaryFolder?: URI): Promise<Project>;
+	update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[], primaryFolder?: URI, repositoryUrls?: readonly string[]): Promise<Project>;
 	/** Returns the saved project and its revision for subsequent edits. */
 	setAppearance(project: ProjectSummary, field: 'icon' | 'color', value: string | undefined): Promise<Project>;
 	archive(project: ProjectSummary): Promise<Project>;

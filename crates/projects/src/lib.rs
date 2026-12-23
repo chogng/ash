@@ -13,6 +13,7 @@ pub use coordinator::ProjectCommandDisposition;
 pub use coordinator::ProjectCommandResult;
 pub use coordinator::ProjectCoordinator;
 pub use error::ProjectError;
+pub use project::PROJECT_SCHEMA_VERSION;
 pub use project::Project;
 pub use project::ProjectMaterial;
 pub use project::ProjectRoot;

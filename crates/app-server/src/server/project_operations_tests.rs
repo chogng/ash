@@ -97,18 +97,66 @@ fn shared_catalog_includes_both_origins_and_preserves_legacy_filters() {
 }
 
 #[test]
-fn symphony_project_catalog_and_teams_are_independent_of_code_projects() {
+fn scheduling_scope_reuses_projects_without_deleting_their_records() {
+    let fixture = Fixture::new();
+    let path = fixture.directory.path().join("state.sqlite3");
+    let scheduler = Arc::new(ash_symphony::Store::open(&path).unwrap());
+    let server = fixture.server.with_symphony_store(scheduler.clone());
+    let mut host = server.product_host_connection();
+    initialize(&server, &mut host);
+    let mut rpc = |id, method: &str, params| call(&server, &mut host, id, method, params);
+    let urls = serde_json::json!(["https://github.com/team/shared"]);
+    let created = rpc(
+        2,
+        "project/create",
+        serde_json::json!({"commandId":"create","projectId":"shared","name":"Shared","description":"","repositoryUrls":urls}),
+    );
+    assert_eq!(
+        created["result"]["project"]["repositoryUrls"], urls,
+        "{created}"
+    );
+    let scope = |id, included| serde_json::json!({"commandId":id,"projectId":"shared","expectedRevision":1,"change":{"type":"setIncluded","included":included}});
+    assert_eq!(
+        rpc(3, "symphony/project/list", serde_json::json!({}))["result"]["projects"],
+        serde_json::json!([])
+    );
+    let added = rpc(4, "symphony/project/update", scope("add", true));
+    assert_eq!(added["result"]["project"]["projectId"], "shared", "{added}");
+    let listed = rpc(5, "symphony/project/list", serde_json::json!({}));
+    assert_eq!(listed["result"]["projects"][0]["repositoryUrls"], urls);
+    rpc(6, "symphony/project/update", scope("remove", false));
+    assert_eq!(
+        rpc(7, "symphony/project/list", serde_json::json!({}))["result"]["projects"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        rpc(8, "project/read", serde_json::json!({"projectId":"shared"}))["result"]["project"],
+        created["result"]["project"]
+    );
+    rpc(9, "symphony/project/update", scope("again", true));
+    let deleted = rpc(
+        10,
+        "project/delete",
+        serde_json::json!({"commandId":"delete","projectId":"shared","expectedRevision":1}),
+    );
+    assert_eq!(
+        deleted["result"]["project"]["status"], "deleted",
+        "{deleted}"
+    );
+    assert!(scheduler.project_scope().unwrap().is_empty());
+}
+
+#[test]
+fn symphony_uses_shared_projects_and_teams() {
     let fixture = Fixture::new();
     let root = fixture.directory.path();
-    let catalog = Arc::new(
-        ash_symphony::project_catalog::Catalog::open(&root.join("symphony-catalog.sqlite3"))
-            .unwrap(),
-    );
     let server = fixture
         .server
+        .with_symphony_store(Arc::new(
+            ash_symphony::Store::open(&root.join("state.sqlite3")).unwrap(),
+        ))
         .with_local_teams(&root.join("state.sqlite3"))
-        .unwrap()
-        .with_symphony_projects(catalog);
+        .unwrap();
     let mut host = server.product_host_connection();
     initialize(&server, &mut host);
     let mut rpc = |id, method: &str, params| call(&server, &mut host, id, method, params);
@@ -119,28 +167,24 @@ fn symphony_project_catalog_and_teams_are_independent_of_code_projects() {
     let code = rpc(2, "project/create", create.clone());
     let denied = rpc(3, "symphony/project/create", create);
     assert_eq!(denied["error"]["message"], "InvalidParams");
-    let empty = rpc(4, "symphony/project/list", serde_json::json!({}));
-    assert_eq!(empty["result"]["projects"], serde_json::json!([]));
-    let symphony = rpc(
-        5,
-        "symphony/project/create",
-        serde_json::json!({
-            "commandId": "create-delivery", "projectId": "delivery", "name": "Delivery",
-        }),
+    rpc(
+        19,
+        "symphony/project/update",
+        serde_json::json!({"commandId":"include-delivery", "projectId":"delivery","expectedRevision":1,"change":{"type":"setIncluded","included":true}}),
+    );
+    let listed = rpc(4, "symphony/project/list", serde_json::json!({}));
+    assert_eq!(
+        listed["result"]["projects"][0]["name"], "Delivery",
+        "{listed}"
     );
     assert_eq!(code["result"]["project"]["name"], "Delivery", "{code}");
-    assert_eq!(
-        symphony["result"]["project"]["name"], "Delivery",
-        "{symphony}"
-    );
-
     let ensure =
         serde_json::json!({"projectId": "delivery", "coordinatorResponsibility": "Handle work"});
     let code = rpc(6, "project/team/ensure", ensure.clone())["result"]["project"].clone();
     let symphony = rpc(7, "symphony/project/team/ensure", ensure)["result"]["project"].clone();
     assert!(code["defaultTeamId"].is_string());
     assert!(symphony["defaultTeamId"].is_string());
-    assert_ne!(code["defaultTeamId"], symphony["defaultTeamId"]);
+    assert_eq!(code["defaultTeamId"], symphony["defaultTeamId"]);
 
     let updated = rpc(
         8,
@@ -158,8 +202,8 @@ fn symphony_project_catalog_and_teams_are_independent_of_code_projects() {
             9,
             "project/read",
             serde_json::json!({"projectId": "delivery"})
-        )["result"]["project"],
-        code
+        )["result"]["project"]["name"],
+        "Orchestration"
     );
 
     let archived = rpc(10, "symphony/project/update", serde_json::json!({
@@ -210,17 +254,18 @@ fn symphony_project_catalog_and_teams_are_independent_of_code_projects() {
             18,
             "project/read",
             serde_json::json!({"projectId": "delivery"})
-        )["result"]["project"],
-        code
+        )["error"]["message"],
+        "ProjectNotFound"
     );
 }
 
 #[test]
 fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
     let fixture = Fixture::new();
-    let database = fixture.directory.path().join("symphony-catalog.sqlite3");
-    let catalog = ash_symphony::project_catalog::Catalog::open(&database).unwrap();
-    let server = fixture.server.with_symphony_projects(Arc::new(catalog));
+    let database = fixture.directory.path().join("state.sqlite3");
+    let server = fixture
+        .server
+        .with_symphony_store(Arc::new(ash_symphony::Store::open(&database).unwrap()));
     let mut writer = server.product_host_connection();
     let mut reader = server.product_host_connection();
     initialize(&server, &mut writer);
@@ -268,8 +313,9 @@ fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
     assert_eq!(project["name"], "Review");
     assert_eq!(project["defaultDisplay"], display);
     let changed = notifications.drain_values();
-    assert_eq!(changed.len(), 1);
-    assert_eq!(changed[0]["method"], "symphony/changed");
+    assert_eq!(changed.len(), 2);
+    assert_eq!(changed[0]["method"], "project/changed");
+    assert_eq!(changed[1]["method"], "symphony/changed");
     let listed = call(
         &server,
         &mut reader,
@@ -297,7 +343,10 @@ fn symphony_display_defaults_are_validated_and_shared_between_hosts() {
         edited["result"]["project"]["defaultDisplay"], display,
         "{edited}"
     );
-    let reopened = ash_symphony::project_catalog::Catalog::open(&database).unwrap();
+    let reopened =
+        ash_symphony::project_catalog::Catalog(Arc::new(ash_projects::ProjectCoordinator::new(
+            Arc::new(ash_state::SqliteProjectStore::open(&database).unwrap()),
+        )));
     let persisted = reopened.list().unwrap().pop().unwrap();
     assert_eq!(persisted.details.name, "Updated");
     assert_eq!(serde_json::json!(persisted.default_display), display);
