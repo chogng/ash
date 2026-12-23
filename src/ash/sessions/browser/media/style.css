@@ -23,6 +23,7 @@
 	--ash-sessions-sidebar-row-inset: var(--ash-spacing-size80);
 	--ash-sessions-sidebar-item-inset: var(--ash-spacing-size20);
 	--ash-toolbar-actionSize: var(--ash-spacing-size280);
+	--ash-sessions-inline-action-size: var(--ash-spacing-size240);
 	--ash-menu-divider-gap: var(--ash-spacing-size40);
 	--ash-sessions-soft-shadow: 0 2px 8px
 		color-mix(in srgb, var(--ash-sessions-inputShadow) 30%, transparent);
@@ -360,7 +361,6 @@
 	.ash-tab-label
 	.ash-icon-label-icon
 	> .ash-icon,
-.ash-sessions-window .ash-button .ash-icon-label-icon > .ash-icon,
 .ash-sessions-window .ash-action-label-icon > .ash-icon,
 .ash-sessions-window
 	:is(
@@ -373,6 +373,15 @@
 	width: var(--ash-lxiconFontSize-large);
 	height: var(--ash-lxiconFontSize-large);
 	font-size: var(--ash-lxiconFontSize-large);
+}
+
+.ash-sessions-window .ash-button .ash-icon-label-icon > .ash-icon {
+	width: 1em;
+	height: 1em;
+	font-size: var(
+		--ash-button-icon-font-size,
+		var(--ash-lxiconFontSize-large)
+	);
 }
 
 .ash-sessions-window .ash-chat-code-reference-icon > span {
@@ -1126,35 +1135,20 @@
 	border-radius: var(--ash-cornerRadius-medium);
 }
 
-.ash-sessions-window
-	:is(
-		.ash-chat-message-actions,
-		.ash-chat-code-block-card > .ash-chat-code-block-toolbar,
-		.ash-simple-find-row
-	) {
-	--ash-toolbar-actionSize: var(--ash-spacing-size240);
+@media (pointer: coarse) {
+	.ash-sessions-window {
+		--ash-sessions-inline-action-size: 44px;
+	}
 }
 
-.ash-sessions-window
-	:is(
-		.ash-chat-message-actions,
-		.ash-simple-find-actions,
-		.ash-simple-find-options
-	) {
+.ash-sessions-window .ash-simple-find-row {
+	--ash-toolbar-actionSize: var(--ash-sessions-inline-action-size);
+}
+
+.ash-sessions-window :is(.ash-simple-find-actions, .ash-simple-find-options) {
 	--ash-button-icon-size: var(--ash-toolbar-actionSize);
 }
 
-.ash-sessions-window
-	.ash-chat-message-actions
-	.ash-action-view-item.icon
-	.ash-icon-label-icon
-	> .ash-icon {
-	width: 1em;
-	height: 1em;
-	font-size: var(--ash-lxiconFontSize);
-}
-
-.ash-sessions-window .ash-chat-message-actions > .ash-button.icon-only,
 .ash-sessions-window
 	:is(.ash-simple-find-actions, .ash-simple-find-options)
 	> .ash-button.icon-only {
@@ -1164,17 +1158,6 @@
 	block-size: var(--ash-button-icon-size);
 	min-block-size: var(--ash-button-icon-size);
 	padding: 0;
-}
-
-@media (pointer: coarse) {
-	.ash-sessions-window
-		:is(
-			.ash-chat-message-actions,
-			.ash-chat-code-block-card > .ash-chat-code-block-toolbar,
-			.ash-simple-find-row
-		) {
-		--ash-toolbar-actionSize: 44px;
-	}
 }
 
 :where(.ash-sessions-window, .ash-sessions-directory-permission-dialog)

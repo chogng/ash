@@ -78,6 +78,28 @@
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 
+.ash-sessions-window .ash-chat-message-actions,
+.ash-sessions-window .ash-chat-code-block-card > .ash-chat-code-block-toolbar {
+	--ash-toolbar-actionSize: var(--ash-sessions-inline-action-size);
+}
+
+.ash-sessions-window .ash-chat-message-actions {
+	--ash-button-icon-size: var(--ash-toolbar-actionSize);
+}
+
+.ash-sessions-window .ash-chat-message-actions > .ash-toolbar {
+	--ash-toolbar-icon-font-size: var(--ash-lxiconFontSize);
+}
+
+.ash-sessions-window .ash-chat-message-actions > .ash-button.icon-only {
+	box-sizing: border-box;
+	inline-size: var(--ash-button-icon-size);
+	min-inline-size: var(--ash-button-icon-size);
+	block-size: var(--ash-button-icon-size);
+	min-block-size: var(--ash-button-icon-size);
+	padding: 0;
+}
+
 .ash-sessions-window
 	:is(.ash-chat-item-reasoning, .ash-native-chat-item-reasoning),
 .ash-chat-item.ash-chat-grouped-tools,

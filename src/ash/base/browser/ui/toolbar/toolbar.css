@@ -85,6 +85,7 @@
 /* Center the glyph in the fixed hit area without shrinking its content box. */
 .ash-toolbar .ash-action-view-item.icon {
 	--ash-button-icon-size: var(--ash-toolbar-actionSize);
+	--ash-button-icon-font-size: var(--ash-toolbar-icon-font-size);
 }
 
 .ash-toolbar .ash-action-view-item.icon > .ash-button {

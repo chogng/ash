@@ -815,22 +815,29 @@ suite('chatTranscript browser component', () => {
 		});
 	}
 
-	test('Agent Window message and response actions center 16px icons in 24px buttons', async () => {
-		const { page } = browserTests;
-		await page.goto('/chatTranscript.html?sessions&sessionsCopyFeedback');
-		await page.evaluate(() => window.ashChatTranscriptIntegration.prepareRequestEditing(false, 'Create a CSV file'));
-		await page.locator('#app-chat').evaluate(chat => chat.classList.add('ash-sessions-window'));
-		for (const id of ['presentation-entry', 'following-answer']) {
-			const toolbar = page.locator(`[data-item-id="${id}"]`).getByRole('toolbar');
-			await expect(toolbar.getByRole('button', { name: 'Copy message', exact: true })).toBeVisible();
-			for (const button of await toolbar.getByRole('button').all()) {
-				const icon = button.locator('.ash-icon:visible');
-				await expect(icon).toHaveCSS('font-size', '16px');
-				const bounds = (await button.boundingBox())!;
-				expect(bounds).toMatchObject({ width: 24, height: 24 });
-				expect(await icon.boundingBox()).toEqual({ x: bounds.x + 4, y: bounds.y + 4, width: 16, height: 16 });
+	for (const size of [24, 44]) suite(`Agent Window message and response actions with ${size}px targets`, () => {
+		browserTests.use({ hasTouch: size === 44 });
+		for (const mode of ['Chat', 'Code']) test(`${mode} centers 16px icons`, async () => {
+			const { page } = browserTests;
+			await page.goto('/chatTranscript.html?sessions&sessionsCopyFeedback');
+			await page.evaluate(native => window.ashChatTranscriptIntegration.prepareRequestEditing(native, 'Create a CSV file'), mode === 'Chat');
+			await page.locator('#app-chat').evaluate(chat => chat.classList.add('ash-sessions-window'));
+			for (const id of ['presentation-entry', 'following-answer']) {
+				const toolbar = page.locator(`[data-item-id="${id}"]`).getByRole('toolbar');
+				const copy = toolbar.getByRole('button', { name: 'Copy message', exact: true });
+				await expect(copy).toBeVisible();
+				for (const button of await toolbar.getByRole('button').all()) {
+					const icon = button.locator('.ash-icon:visible');
+					await expect(icon).toHaveCSS('font-size', '16px');
+					const bounds = (await button.boundingBox())!;
+					expect(bounds).toMatchObject({ width: size, height: size });
+					const inset = (size - 16) / 2;
+					expect(await icon.boundingBox()).toEqual({ x: bounds.x + inset, y: bounds.y + inset, width: 16, height: 16 });
+				}
+				await copy.press('Enter');
+				await expect(copy.locator('[data-ash-icon-id="check"]')).toHaveCSS('font-size', '16px');
 			}
-		}
+		});
 	});
 
 	test('A long request keeps its bubble position when its actions give way to the editor', async function () {

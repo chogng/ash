@@ -5188,8 +5188,9 @@ suite('sessions browser component', () => {
 			const menuIcons = page.locator('.ash-menu .ash-icon');
 			expect(await menuIcons.count()).toBeGreaterThan(0);
 			for (const icon of await menuIcons.all()) {
-				await expect(icon).toHaveCSS('font-size', '20px');
-				await expect(icon).toHaveCSS('width', '20px');
+				const size = await icon.getAttribute('data-ash-icon-id') === 'menu-submenu' ? '16px' : '20px';
+				await expect(icon).toHaveCSS('font-size', size);
+				await expect(icon).toHaveCSS('width', size);
 			}
 			await page.keyboard.press('Escape');
 			await expect(accounts).toBeFocused();
