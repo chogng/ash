@@ -1,3 +1,4 @@
+import { sidebarFooterActions } from '../../../browser/parts/sidebarFooter.js';
 import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
 import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import { observeResize } from '../../../../base/browser/observer.js';
@@ -12,6 +13,7 @@ import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDis
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
@@ -62,6 +64,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IContextViewService private readonly contextViews: IContextViewService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
+		@IStorageService private readonly storage: IStorageService,
 	) {
 		super();
 		const sidebarVisible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sidebar'));
@@ -144,13 +147,13 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 
 	private show(view: InboxView = 'attention', focusId?: string): void {
 		const trigger = this.button;
-		if (!trigger) return;
 		if (this.panel) this.contextViews.hide();
-		const button = trigger.element;
-		const footer = button.closest('.ash-sessions-sidebar-footer');
+		// Show Inbox remains available from the command palette when its button is hidden.
+		const button = trigger?.element;
+		const footer = button?.closest('.ash-sessions-sidebar-footer') ?? this.layout.mainContainer.querySelector('[data-part="sidebar"]');
 		if (!footer) return;
-		const inRail = footer.parentElement?.classList.contains('side') === true;
-		const panel = h(button.ownerDocument, 'section', { className: 'ash-sessions-inbox' });
+		const inRail = !!button && footer.parentElement?.classList.contains('side') === true;
+		const panel = h(footer.ownerDocument, 'section', { className: 'ash-sessions-inbox' });
 		panel.classList.toggle('ash-sessions-inbox-rail', inRail);
 		panel.setAttribute('role', 'dialog');
 		panel.setAttribute('aria-label', viewTitles[view]);
@@ -171,7 +174,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			resizeFrame.value = scheduleAtNextAnimationFrame(getWindow(footer), updateWidth);
 		}) : undefined;
 		this.panel = panel;
-		trigger.focus();
+		trigger?.focus();
 		if (this.contextViews.show({
 			// Center across the sidebar while keeping the vertical anchor on the button.
 			anchor: inRail ? button : {
@@ -179,9 +182,9 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 					const { left, width } = footer.getBoundingClientRect();
 					return left + width / 2;
 				},
-				get top() { return button.getBoundingClientRect().top; },
+				get top() { return button?.getBoundingClientRect().top ?? footer.getBoundingClientRect().bottom; },
 				width: 0,
-				get height() { return button.getBoundingClientRect().height; },
+				get height() { return button?.getBoundingClientRect().height ?? 0; },
 			},
 			anchorPosition: inRail ? AnchorPosition.Below : AnchorPosition.Above,
 			anchorAlignment: inRail ? AnchorAlignment.Right : AnchorAlignment.Center,
@@ -189,19 +192,19 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			content: panel,
 			presentation: 'dialog',
 			focusRestore: ContextViewFocusRestore.Previous,
-			isTargetWithin: target => button.contains(target),
+			isTargetWithin: target => button?.contains(target) ?? false,
 			onHide: () => {
 				context.dispose();
 				resize?.dispose();
 				resizeFrame.dispose();
 				this.panel = undefined;
 				this.renderedItems = [];
-				trigger.toggleClassName('active', false);
-				button.setAttribute('aria-expanded', 'false');
+				trigger?.toggleClassName('active', false);
+				button?.setAttribute('aria-expanded', 'false');
 			},
 		})) {
-			trigger.toggleClassName('active', true);
-			button.setAttribute('aria-expanded', 'true');
+			trigger?.toggleClassName('active', true);
+			button?.setAttribute('aria-expanded', 'true');
 			const focused = focusId === undefined ? undefined : rows[items.findIndex(item => item.id === focusId)];
 			(focused ?? rows[0] ?? panel).focus();
 		}
@@ -284,6 +287,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 				id: view, label: viewTitles[view], tooltip: '', enabled: this.getItems(view).length > 0,
 				run: () => this.show(view),
 			})),
+			new Separator(), ...sidebarFooterActions(this.storage),
 		]);
 	}
 

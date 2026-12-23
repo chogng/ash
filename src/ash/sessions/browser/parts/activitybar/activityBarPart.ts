@@ -1,3 +1,4 @@
+import { isSidebarFooterToggle, sidebarFooterActions } from '../sidebarFooter.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './media/activityBarPart.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
@@ -247,7 +248,7 @@ export class ActivityBar extends Disposable {
 				: event.target as HTMLElement,
 			getActions: () => this.getContextMenuActions(event.target as Element),
 			iconPlacement: 'trailing',
-			getCheckedActionsRepresentation: () => 'radio',
+			getCheckedActionsRepresentation: action => isSidebarFooterToggle(action) ? 'checkbox' : 'radio',
 			autoSelectFirstItem: event.type === 'keydown',
 		});
 	}
@@ -261,6 +262,7 @@ export class ActivityBar extends Disposable {
 		return Separator.join(
 			...groups.map(([, actions]) => [...actions]),
 			[...this.getUnpinActions(target)], [...this.getOrderActions(target)],
+			sidebarFooterActions(this.storage),
 			[{
 				id: CUSTOMIZE_SIDEBAR_COMMAND_ID, label: localize('sessions.sidebar.customize', 'Customize Sidebar…'), tooltip: '', enabled: true,
 				run: () => this.instantiation.get(ICommandService).executeCommand(CUSTOMIZE_SIDEBAR_COMMAND_ID)

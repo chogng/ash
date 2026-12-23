@@ -1,3 +1,4 @@
+import { accountsVisible } from '../../../browser/parts/sidebarFooter.js';
 import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
@@ -28,7 +29,7 @@ registerAction2(class extends Action2 {
 		super({
 			id: accountsActionId,
 			title: localize2('workbench.accounts', 'Accounts'),
-			menu: { id: Menus.SidebarFooter, group: 'navigation', order: 10 },
+			menu: { id: Menus.SidebarFooter, when: accountsVisible, group: 'navigation', order: 10 },
 		});
 	}
 

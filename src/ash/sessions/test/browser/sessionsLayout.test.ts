@@ -1207,6 +1207,35 @@ suite('sessions browser component', () => {
 		await expect(dialog.getByRole('button', { name: 'Restore Default Layout' })).toBeInViewport();
 	});
 
+	test('sidebar footer visibility survives remount and both actions can be restored from navigation', async () => {
+		const { page } = browserTests;
+		const footer = page.locator('.ash-sessions-sidebar-footer');
+		const accounts = footer.getByRole('button', { name: 'Accounts', exact: true });
+		const inbox = footer.getByRole('button', { name: /^Inbox/ });
+		const search = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Search', exact: true });
+		const toggle = async (name: string, checked: boolean) => {
+			const item = page.getByRole('menuitemcheckbox', { name, exact: true });
+			await expect(item).toHaveAttribute('aria-checked', String(checked));
+			await item.click();
+		};
+		await accounts.click({ button: 'right' });
+		await toggle('Accounts', true);
+		await expect(accounts).toHaveCount(0);
+		await inbox.press('Shift+F10');
+		await toggle('Inbox', true);
+		await expect(footer).toBeHidden();
+		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
+		await expect(footer).toBeHidden();
+		await search.press('Shift+F10');
+		await toggle('Inbox', false);
+		await expect(inbox).toBeVisible();
+		await expect(accounts).toHaveCount(0);
+		await search.click({ button: 'right' });
+		await toggle('Accounts', false);
+		await expect(accounts).toBeVisible();
+		await expect(inbox).toBeVisible();
+	});
+
 	test('customizes sidebar order and pins independently in Chat and Code', async () => {
 		const { page } = browserTests;
 		const navigation = page.locator('.ash-sessions-navigation');

@@ -1,3 +1,4 @@
+import { inboxVisible } from '../../../browser/parts/sidebarFooter.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -26,7 +27,7 @@ registerAction2(class extends Action2 {
 			shortTitle: localize2({ bundle: 'ash.sessions', key: 'sessions.inbox.title' }, 'Inbox'),
 			f1: true,
 			menu: [
-				{ id: Menus.SidebarFooter, group: 'navigation', order: 20 },
+				{ id: Menus.SidebarFooter, when: inboxVisible, group: 'navigation', order: 20 },
 			],
 		});
 	}

@@ -1,3 +1,4 @@
+import { bindSidebarFooterVisibility } from './sidebarFooter.js';
 import { IActivityService } from '../../../workbench/services/activity/common/activity.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import './media/sidebarPart.css';
@@ -66,6 +67,7 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		const footer = h(container.ownerDocument, 'div', { className: 'ash-sessions-sidebar-footer' });
 		const footerContext = this._register(contextKeys.createScoped(footer));
 		footerContext.createKey('sessionsActivityBarFocused', true);
+		this._register(bindSidebarFooterVisibility(footerContext, storage));
 		const footerToolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, footer, Menus.SidebarFooter, {
 			ariaLabel: localize('sessions.sidebarFooter', 'Sidebar actions'),
 			tabNavigation: 'each-action',

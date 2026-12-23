@@ -150,7 +150,11 @@ Contributions register localized titles, icons and commands in `Menus.ActivityBa
 items follow the entry context published by the Sessions entry service. Focusing a conversation inside Code keeps Code selected.
 `SidebarPart` places a `MenuWorkbenchToolBar` backed by `Menus.SidebarFooter`.
 Feature owners register custom action views with the window's
-`IActionViewItemService`. Accounts and Inbox stay in the sidebar footer.
+`IActionViewItemService`. Accounts and Inbox appear in the sidebar footer by default.
+The profile stores their visibility separately in `workbench.activity.showAccounts`
+and `workbench.activity.showInbox`, shared by Chat and Code. The navigation
+context menu can restore either button even when the footer is empty.
+Show Inbox remains available from the command palette.
 Navigation is a single list at the top of the sidebar. New Chat or New Session
 always comes first. More stays last and opens Customize Sidebar for the
 remaining items. The profile stores their order
