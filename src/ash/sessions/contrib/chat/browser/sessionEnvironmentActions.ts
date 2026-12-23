@@ -8,7 +8,7 @@ import type { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ChecksWidget } from '../../github/browser/checksWidget.js';
 import { CreatePullRequestRailAction } from '../../github/browser/createPullRequestContextView.js';
-import { ISessionGitActionsService } from '../../../services/sessions/browser/sessionGitActionsService.js';
+import { ISessionGitActionsService } from '../../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
 
 /** Composes repository actions and PR checks for the visible Code conversation. */
 export class SessionEnvironmentActions extends Disposable {

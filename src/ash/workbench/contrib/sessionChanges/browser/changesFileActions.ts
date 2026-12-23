@@ -13,13 +13,13 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { INativeHostService } from '../../../../workbench/common/services.js';
-import { IChatAttachmentResolveService } from '../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
-import { IChatSideChatService } from '../../../../workbench/contrib/chat/common/chatSideChatService.js';
-import { LocalChatSessionUri } from '../../../../workbench/contrib/chat/common/model/chatUri.js';
-import type { MultiDiffEditorInputItem } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
-import { IChangesViewService } from '../../../../workbench/contrib/sessions/common/changesViewService.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
+import { INativeHostService } from '../../../common/services.js';
+import { IChatAttachmentResolveService } from '../../chat/browser/attachments/chatAttachmentResolveService.js';
+import { IChatSideChatService } from '../../chat/common/chatSideChatService.js';
+import { LocalChatSessionUri } from '../../chat/common/model/chatUri.js';
+import type { MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
+import { IChangesViewService } from '../../sessions/common/changesViewService.js';
+import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { getChangePath } from './changesFileList.js';
 
 interface FileActionsTarget {

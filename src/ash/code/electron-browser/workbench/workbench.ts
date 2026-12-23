@@ -33,7 +33,7 @@ try {
 		await import('../../../sessions/contrib/openAgentsWindow/electron-browser/openAgentsWindow.contribution.js');
 		await import('../../../sessions/browser/workbenchChat.contribution.js');
 		await import('../../../sessions/contrib/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js');
-		await import('../../../sessions/contrib/changes/browser/changesMultiDiffSourceResolver.js');
+		await import('../../../workbench/contrib/sessionChanges/browser/changesMultiDiffSource.contribution.js');
 		performance.mark('ash.desktop.contributions-ready');
 	};
 	const [{ main }] = await Promise.all([desktopMain, nativeLocalizationReady]);

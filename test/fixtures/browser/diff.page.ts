@@ -112,12 +112,12 @@ async function createGitMultiDiffEditorInput(_fixture: typeof titleGit, scope: s
 function wireReplacer(this: Record<string, unknown>, key: string, value: unknown): unknown { return this[key] instanceof URI ? this[key].toString() : value; }
 import { MultiDiffEditor } from '../../../src/ash/workbench/contrib/multiDiffEditor/browser/multiDiffEditor.js';
 import { TextResourceEditor, CODE_EDITOR_ID } from '../../../src/ash/workbench/browser/parts/editor/textResourceEditor.js';
-import { SessionChangesEditorInput } from '../../../src/ash/sessions/contrib/changes/browser/sessionChangesEditorInput.js';
+import { SessionChangesEditorInput } from '../../../src/ash/workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 import { EditorInputSerializers } from '../../../src/ash/workbench/services/editor/common/editorInputSerializer.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
 import { constObservable } from '../../../src/ash/base/common/observable.js';
 import { ISessionChangesService } from '../../../src/ash/workbench/services/sessions/common/sessionChangesService.js';
-import { SessionChangesService } from '../../../src/ash/sessions/contrib/changes/browser/sessionChangesService.js';
+import { SessionChangesService } from '../../../src/ash/workbench/contrib/sessionChanges/browser/sessionChangesService.js';
 import { ISessionsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsService.js';
 import { IChangesViewService } from '../../../src/ash/workbench/contrib/sessions/common/changesViewService.js';
 import { ChangesViewService } from '../../../src/ash/workbench/contrib/sessionChanges/browser/changesViewService.js';
@@ -137,7 +137,7 @@ import { IViewsService } from '../../../src/ash/workbench/services/views/common/
 import { IChatService } from '../../../src/ash/workbench/services/chat/common/chatService.js';
 import type { TurnChangeSetSummary } from '../../../src/ash/platform/agentHost/common/agentTurnChanges.js';
 import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
-import { CHANGESET_REVIEW_ACTION_ID, SessionChangesEditor } from '../../../src/ash/sessions/contrib/changes/browser/sessionChangesEditor.js';
+import { CHANGESET_REVIEW_ACTION_ID, SessionChangesEditor } from '../../../src/ash/workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 
 // Display language is fixed before constructing widgets, as it is at product startup.
 if (new URLSearchParams(location.search).get('locale') === 'zh-CN') {
@@ -145,11 +145,7 @@ if (new URLSearchParams(location.search).get('locale') === 'zh-CN') {
 	setNlsMessages(catalog.locale, catalog.bundles);
 }
 // Actions capture their translated titles when registered, after language setup.
-await import('../../../src/ash/sessions/contrib/changes/browser/changesActions.js');
-await import('../../../src/ash/sessions/contrib/changes/browser/changesetReviewActions.js');
-
-await import('../../../src/ash/sessions/contrib/changes/browser/changesActions.js');
-await import('../../../src/ash/sessions/contrib/changes/browser/changesetReviewActions.js');
+await import('../../../src/ash/workbench/contrib/sessionChanges/browser/changesEditorActions.js');
 
 const resources = new DisposableStore();
 const uriIdentityServices = resources.add(new TestUriIdentityServices());

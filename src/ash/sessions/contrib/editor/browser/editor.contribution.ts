@@ -1,4 +1,5 @@
 import '../../../../workbench/browser/parts/partGrid/partGridActions.js';
+import { NewSearchTabAction } from './addTabActions.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { runWithBufferedEvents } from '../../../../base/common/event.js';
@@ -21,6 +22,8 @@ import { Menus } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { SessionsGridContent } from '../../../browser/parts/sessionsGridContent.js';
 import { SessionsCategories } from '../../../../workbench/contrib/sessions/common/categories.js';
+
+registerAction2(NewSearchTabAction);
 
 export const createSessionsEditorEmptyState: NonNullable<IEditorGroupViewOptions['createEmptyState']> =
 	(context, instantiation) => instantiation.createInstance(EmptyEditorGroupAddTab, context, Menus.EditorAddTab);

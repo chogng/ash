@@ -10,7 +10,7 @@ import '../../../../../../editor/contrib/diffEditorBreadcrumbs/browser/contribut
 import '../../../../../../workbench/contrib/comments/browser/comments.contribution.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING, type CommentThreadStyle } from '../../../../../../workbench/contrib/comments/common/commentsConfiguration.js';
 import '../../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.contribution.js';
-import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../../browser/sessionChangesEditor.js';
+import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import type { ReviewComparisonEditor } from '../../../../codeReview/browser/reviewComparisonEditor.js';
 import { reviewComparisonScheme } from '../../../../codeReview/browser/reviewComparisonInput.js';
 import { CodeReviewService, ICodeReviewService } from '../../../../codeReview/browser/codeReviewService.js';
@@ -34,14 +34,14 @@ import { IChangesViewService } from '../../../../../../workbench/contrib/session
 import { ILogService, NullLoggerService } from '../../../../../../platform/log/common/log.js';
 import { ChangesViewService } from '../../../../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
 import { ISessionChangesService } from '../../../../../../workbench/services/sessions/common/sessionChangesService.js';
-import { SessionChangesService } from '../../../browser/sessionChangesService.js';
+import { SessionChangesService } from '../../../../../../workbench/contrib/sessionChanges/browser/sessionChangesService.js';
 import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorGroupsService } from '../../../../../../workbench/services/editor/common/editorGroupsService.js';
 import { IEditorPart } from '../../../../../../workbench/browser/parts/editor/editorPart.js';
 import { ActiveEditorContext, SessionsCodeEditorContext } from '../../../../../../workbench/common/contextkeys.js';
 import { Menus } from '../../../../../browser/menus.js';
 import type { IResourceEditorInput } from '../../../../../../workbench/common/editor.js';
-import { SessionChangesEditorInput } from '../../../browser/sessionChangesEditorInput.js';
+import { SessionChangesEditorInput } from '../../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 import { IDecorationsService } from '../../../../../../workbench/services/decorations/common/decorations.js';
 import { DecorationsService } from '../../../../../../workbench/services/decorations/browser/decorationsService.js';
 import { Event, Emitter } from '../../../../../../base/common/event.js';
@@ -61,7 +61,7 @@ import { IQuickInputService } from '../../../../../../platform/quickinput/common
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { IAccessibleViewService } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { ISessionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { ChangesViewPane } from '../../../browser/changesView.js';
+import { ChangesViewPane } from '../../../../../../workbench/contrib/sessionChanges/browser/changesView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
 import { setNlsMessages } from '../../../../../../nls.js';
@@ -91,7 +91,7 @@ import { ICustomViewService } from '../../../../../../workbench/contrib/sessions
 import { SessionInfoRail } from '../../../../../browser/parts/sessionInfoRail.js';
 import type { ChatWidgetModel } from '../../../../../browser/chatWidgetModel.js';
 import { SessionEnvironmentActions } from '../../../../chat/browser/sessionEnvironmentActions.js';
-import { ISessionGitActionsService, SessionGitActionsService } from '../../../../../services/sessions/browser/sessionGitActionsService.js';
+import { ISessionGitActionsService, SessionGitActionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
 import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import { TestWorkspaceService } from '../../../../../../workbench/services/configuration/test/common/testServices.js';
 import { ISCMService } from '../../../../../../workbench/contrib/scm/common/scm.js';

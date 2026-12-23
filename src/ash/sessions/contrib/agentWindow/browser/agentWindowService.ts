@@ -39,9 +39,10 @@ import { ISessionEditorWorkingSetService, isConversationWorkingSet } from '../..
 import { refreshDockedEditors, registerHideEditorToolAction, showDocumentEditor } from '../../../browser/parts/editorPartActions.js';
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
 import { registerFilesEditorActions } from '../../files/browser/filesEditorActions.js';
-import { retargetSessionChangesEditors } from '../../changes/browser/sessionChangesEditorInput.js';
+import { retargetSessionChangesEditors } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { registerChangesEditorActions, registerChangesEditorTitleActions } from '../../changes/browser/changesActions.js';
+import { registerEditorTabActions } from '../../editor/browser/addTabActions.js';
+import { registerChangesEditorTitleActions } from '../../changes/browser/changesActions.js';
 import { registerSessionsModalEditorActions } from '../../editor/browser/editor.contribution.js';
 import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { isSessionTerminal, registerSessionsTerminalTitleActions } from '../../terminal/browser/sessionsTerminalContribution.js';
@@ -396,12 +397,12 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			if (!this.isDocumentContent) await this.openEntry(documentEntry);
 			await this.workingSets.whenSettled();
 		}));
-		this._register(registerChangesEditorActions(editorParts, layout, contextKeys, this.documentContent, runCode));
+		this._register(registerEditorTabActions(editorParts, layout, contextKeys, this.documentContent, runOperation, () => this.openChatFiles(), runCode));
 		this._register(registerChangesEditorTitleActions(editor));
 		this._register(registerSessionsTerminalTitleActions(editor, contextKeys, configuration));
 		this._register(registerSessionsModalEditorActions(editorParts, () => this.isDocumentContent));
 		this._register(registerHideEditorToolAction(editorParts, layout, contextKeys, this.documentContent, runOperation));
-		this._register(registerFilesEditorActions(editorParts, layout, contextKeys, configuration, this.documentContent, runOperation, runCode, showEditor, () => this.openChatFiles()));
+		this._register(registerFilesEditorActions(editorParts, layout, contextKeys, configuration, this.documentContent, runCode, showEditor));
 		this._register(registerSidePaneToggleAction(() => {
 			const entry = this.activeEntry.get();
 			if (!contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;

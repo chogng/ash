@@ -12,7 +12,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
-import { getDraftChangesTarget } from '../../changes/browser/gitComparisonEditorInput.js';
+import { getDraftChangesTarget } from '../../../../workbench/contrib/sessionChanges/browser/gitComparisonEditorInput.js';
 
 /** The environment card presents the uncommitted files in this draft's selected checkout. */
 export class DraftWorkspaceChanges extends Disposable {

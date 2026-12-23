@@ -16,7 +16,7 @@ import { Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../changes/browser/sessionChangesEditor.js';
+import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import { CodeReviewService, ICodeReviewService } from './codeReviewService.js';
 
 registerSingleton(ICodeReviewService, CodeReviewService, InstantiationType.Delayed);

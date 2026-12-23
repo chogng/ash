@@ -19,9 +19,9 @@ import { LocalChatSessionUri } from '../../../../../workbench/contrib/chat/commo
 import type { IChatListItem } from '../../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import type { ChatWidgetModel } from '../../../../browser/chatWidgetModel.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { SessionChangesService } from '../../browser/sessionChangesService.js';
+import { SessionChangesService } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesService.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
-import { SessionChangesEditorInput } from '../../browser/sessionChangesEditorInput.js';
+import { SessionChangesEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { createSessionFileChange, matchesSessionFileChange, SessionChangesetOperationScope, SessionChangesetOperationStatus } from '../../../../../workbench/services/sessions/common/session.js';

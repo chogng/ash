@@ -1,6 +1,6 @@
 import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { SessionArtifactLifecycle } from './sessionArtifactLifecycle.js';
-import { ISessionGitActionsService, SessionGitActionsService } from '../../../services/sessions/browser/sessionGitActionsService.js';
+import { ISessionGitActionsService, SessionGitActionsService } from '../../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';

@@ -2,8 +2,8 @@ import { isMacintosh } from '../../../../../base/common/platform.js';
 import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
-import { createChangesFileActions } from '../../browser/changesFileActions.js';
-import { createGitComparisonEditorInput } from '../../browser/gitComparisonEditorInput.js';
+import { createChangesFileActions } from '../../../../../workbench/contrib/sessionChanges/browser/changesFileActions.js';
+import { createGitComparisonEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/gitComparisonEditorInput.js';
 import { createTestEditorServices, registerTestComponentServices } from '../../../../../workbench/test/common/testEditorServices.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import { registerCodeEditorServices } from '../../../../../editor/test/browser/testCodeEditor.js';
@@ -27,11 +27,11 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import type { GitSessionComparisonSnapshot } from '../../../../../platform/git/common/localGitService.js';
-import { ChangesCanPreviewCommitContext, SessionChangesEditor } from '../../browser/sessionChangesEditor.js';
+import { ChangesCanPreviewCommitContext, SessionChangesEditor } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import { URI } from '../../../../../base/common/uri.js';
 import '../../browser/changes.contribution.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
-import { SessionChangesService } from '../../browser/sessionChangesService.js';
+import { SessionChangesService } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesService.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { emptyEditorServiceState } from '../../../../../workbench/test/common/testEditorService.js';
 import { IDecorationsService, type IDecorationsProvider } from '../../../../../workbench/services/decorations/common/decorations.js';
@@ -46,7 +46,7 @@ import { IDiffService } from '../../../../../workbench/services/diff/common/diff
 import { IMultiDiffSourceResolverService, MultiDiffSourceResolverService } from '../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffSourceResolverService.js';
 import { constObservable } from '../../../../../base/common/observable.js';
 import { createSessionFileChange } from '../../../../../workbench/services/sessions/common/session.js';
-import { SessionChangesEditorInput } from '../../browser/sessionChangesEditorInput.js';
+import { SessionChangesEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 import { resetNlsResolver, setNlsMessages, setNlsResolver } from '../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 

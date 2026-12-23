@@ -7,7 +7,7 @@ import { DIFF_EDITOR_ID } from '../../../../workbench/common/editor/diffEditorIn
 import { MULTI_DIFF_EDITOR_ID } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { SESSIONS_DIFF_VIEW_MODE } from '../../../services/configuration/common/editorConfiguration.js';
-import { SessionChangesEditor } from '../../changes/browser/sessionChangesEditor.js';
+import { SessionChangesEditor } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 
 /** Diff commands change the Agents Window preference through its configuration owner. */
 export class SessionsDiffEditorCommandsService extends DiffEditorCommandsService {

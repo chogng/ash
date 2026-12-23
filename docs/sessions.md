@@ -141,21 +141,23 @@ Provider 缺失时 probe 返回不可用，操作失败，不创建本地执行�
 
 路径相对 `contrib/`。目录保持按组件分组。
 
-| 文件                                                  | 唯一职责与本地调用方                                                                                | 处理结果                                                                       |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `files/browser/files.contribution.ts`                 | 装配 Sessions 视图目录，注册聚焦、折叠及远程下载动作；main entry 加载，文件下载使用共享 FileService | 保留；容器标识沿用已有公开入口，与上游归属一致                                 |
-| `files/browser/filesView.ts`                          | 适配共享 Explorer 视图的标题动作、空文件夹提示；Files contribution 创建视图                         | 保留；文件树和资源打开继续由 Workbench Explorer / EditorService 负责           |
-| `files/browser/media/filesView.css`                   | Files 本地 DOM 和空视图布局、token 样式                                                             | 保留；不增加全局布局或复制上游样式                                             |
-| `changes/common/changes.ts`                           | Changes 容器和视图标识；注册入口、Details 协调器及无障碍提供者消费                                  | 已从注册入口移入，不含 DOM 或注册副作用；现有 ID 值不变                        |
-| `changes/browser/changes.contribution.ts`             | 装配视图容器、Changes 编辑器及无障碍注册；main entry 加载                                           | 已移出共享标识和无障碍内容逻辑                                                 |
-| `changes/browser/changesView.ts`                      | 当前可见列表的行、选择、焦点和异步请求生命周期；通过 ChatService 读取不可变 Turn 账本并执行预览操作 | 保留视图状态归属；隐藏时停止刷新、使迟到请求和动作失效，重新显示后读取当前会话 |
-| `changes/browser/sessionChangesEditor.ts`             | 输入所指会话的比较编辑器、子 pane、AbortController、视图状态与显隐生命周期                          | 保留；已具备隐藏失效及重新显示刷新行为，测试继续覆盖                           |
-| `changes/browser/sessionChangesEditorInput.ts`        | 编辑器资源身份、展示元数据、能力及序列化；标签协调器创建，EditorService 持有                        | 保留；不缓存账本或持有第二套会话选择状态                                       |
-| `changes/browser/sessionsChangesAccessibilityHelp.ts` | 定义列表和编辑器的 Help / Accessible View 提供者；注册入口统一注册                                  | 已移入既有四个提供者的内容和焦点恢复逻辑，读取 live pane，不保存内容副本       |
-| `changes/browser/media/changesView.css`               | 变更列表本地 DOM 的排版、路径省略和状态文本样式                                                     | 保留                                                                           |
-| `changes/browser/media/sessionChangesEditor.css`      | Changes 比较宿主的尺寸及溢出边界                                                                    | 保留                                                                           |
+| 文件                                                                           | 唯一职责与本地调用方                                                                                | 处理结果                                                                       |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `files/browser/files.contribution.ts`                                          | 装配 Sessions 视图目录，注册聚焦、折叠及远程下载动作；main entry 加载，文件下载使用共享 FileService | 保留；容器标识沿用已有公开入口，与上游归属一致                                 |
+| `files/browser/filesView.ts`                                                   | 适配共享 Explorer 视图的标题动作、空文件夹提示；Files contribution 创建视图                         | 保留；文件树和资源打开继续由 Workbench Explorer / EditorService 负责           |
+| `files/browser/media/filesView.css`                                            | Files 本地 DOM 和空视图布局、token 样式                                                             | 保留；不增加全局布局或复制上游样式                                             |
+| `workbench/contrib/sessions/common/changes.ts`                                 | Changes 容器和视图标识；注册入口、Details 协调器及无障碍提供者消费                                  | 已从注册入口移入，不含 DOM 或注册副作用；现有 ID 值不变                        |
+| `changes/browser/changes.contribution.ts`                                      | 加载 Changes 共享实现和窗口命令                                                                     | 由 Sessions 入口加载                                                           |
+| `changes/browser/changesView.contribution.ts`                                  | 注册辅助栏容器和视图                                                                                | 仅在 Agent Window 的 Code 模式显示                                             |
+| `workbench/contrib/sessionChanges/browser/sessionChanges.contribution.ts`      | 注册服务、编辑器、编辑器命令和无障碍提供者                                                          | 由 Sessions 的 Changes 入口加载                                                |
+| `workbench/contrib/sessionChanges/browser/changesView.ts`                      | 当前可见列表的行、选择、焦点和异步请求生命周期；通过 ChatService 读取不可变 Turn 账本并执行预览操作 | 保留视图状态归属；隐藏时停止刷新、使迟到请求和动作失效，重新显示后读取当前会话 |
+| `workbench/contrib/sessionChanges/browser/sessionChangesEditor.ts`             | 输入所指会话的比较编辑器、子 pane、AbortController、视图状态与显隐生命周期                          | 保留；已具备隐藏失效及重新显示刷新行为，测试继续覆盖                           |
+| `workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.ts`        | 编辑器资源身份、展示元数据、能力及序列化；标签协调器创建，EditorService 持有                        | 保留；不缓存账本或持有第二套会话选择状态                                       |
+| `workbench/contrib/sessionChanges/browser/sessionsChangesAccessibilityHelp.ts` | 定义列表和编辑器的 Help / Accessible View 提供者；注册入口统一注册                                  | 已移入既有四个提供者的内容和焦点恢复逻辑，读取 live pane，不保存内容副本       |
+| `workbench/contrib/sessionChanges/browser/media/changesView.css`               | 变更列表本地 DOM 的排版、路径省略和状态文本样式                                                     | 保留                                                                           |
+| `workbench/contrib/sessionChanges/browser/media/sessionChangesEditor.css`      | Changes 比较宿主的尺寸及溢出边界                                                                    | 保留                                                                           |
 
-账本和提交操作通过 `workbench/services/chat/common/chatService.ts` 的领域契约执行。列表快照和编辑器显示内容由各自的 UI 管理。Agent Window 和 IDE 共用 `workbench/contrib/sessionChanges/browser/turnMultiDiffSource.ts` 读取和校验回合变更，各自注册命令和比较源。
+账本和提交操作通过 `workbench/services/chat/common/chatService.ts` 的领域契约执行。列表快照和编辑器显示内容由各自的 UI 管理。Agent Window 和 IDE 共用 `workbench/contrib/sessionChanges/browser/turnMultiDiffSource.ts` 读取和校验回合变更，通过同一个 `changesMultiDiffSource.contribution.ts` 注册比较源。
 
 ### 已接通的 Changes 能力
 

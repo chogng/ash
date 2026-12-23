@@ -5,7 +5,7 @@ import { Range } from '../../../../editor/common/core/range.js';
 import type { IDocumentDiffItem } from '../../../../editor/browser/widget/multiDiffEditor/model.js';
 import { localize } from '../../../../nls.js';
 import type { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
-import type { MultiDiffEditor } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.js';
+import type { MultiDiffEditor } from '../../multiDiffEditor/browser/multiDiffEditor.js';
 
 interface ChangeMatch extends IQuickPickItem {
 	readonly item: IDocumentDiffItem;

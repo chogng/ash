@@ -5,8 +5,8 @@ import { IChangesViewService } from '../../../workbench/contrib/sessions/common/
 import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { ChangesViewService } from '../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
 import { ISessionChangesService } from '../../../workbench/services/sessions/common/sessionChangesService.js';
-import { SessionChangesService } from '../../contrib/changes/browser/sessionChangesService.js';
-import { SessionChangesEditorInput } from '../../contrib/changes/browser/sessionChangesEditorInput.js';
+import { SessionChangesService } from '../../../workbench/contrib/sessionChanges/browser/sessionChangesService.js';
+import { SessionChangesEditorInput } from '../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorGroupsService } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { IDecorationsService } from '../../../workbench/services/decorations/common/decorations.js';
@@ -48,8 +48,8 @@ import { IEditorService, type EditorOpenOptions } from '../../../workbench/servi
 import { isDiffEditorInput } from '../../../workbench/common/editor/diffEditorInput.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
-import { ChangesViewPane } from '../../contrib/changes/browser/changesView.js';
-import { ISessionGitActionsService, SessionGitActionsService } from '../../services/sessions/browser/sessionGitActionsService.js';
+import { ChangesViewPane } from '../../../workbench/contrib/sessionChanges/browser/changesView.js';
+import { ISessionGitActionsService, SessionGitActionsService } from '../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
 import { localize, setNlsMessages, resetNlsResolver } from '../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput } from '../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';

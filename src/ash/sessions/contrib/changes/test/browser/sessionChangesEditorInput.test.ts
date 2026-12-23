@@ -4,7 +4,7 @@ import { constObservable } from '../../../../../base/common/observable.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { EditorInputSerializers } from '../../../../../workbench/services/editor/common/editorInputSerializer.js';
 import type { ISessionChangeset } from '../../../../../workbench/services/sessions/common/session.js';
-import { SessionChangesEditorInput } from '../../browser/sessionChangesEditorInput.js';
+import { SessionChangesEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 
 suite('Session Changes editor restoration', () => {
 	test('restores the capture choice and opaque conversation identity through JSON', () => {

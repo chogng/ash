@@ -50,7 +50,7 @@ import { ISessionsConversationService } from '../../../../services/sessions/comm
 import { SessionsEditorPageHasConversationContext } from '../../../../common/contextkeys.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { AgentWindowService, documentEntry } from '../../browser/agentWindowService.js';
-import { SessionChangesEditorInput } from '../../../changes/browser/sessionChangesEditorInput.js';
+import { SessionChangesEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 import type { IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { ASH_CHAT_SOURCE, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
 
@@ -1422,7 +1422,9 @@ class EntryFixture extends Disposable {
 			openFiles: async () => { fixture.filesDetailsOpen = true; fixture.focused = 'files'; },
 			isGroupVisible: (id: string) => this.groupVisibility.get(id) ?? true,
 			filesPart: { isEditorVisible: false, onDidChangeDetailsVisibility: Event.None, setEditorVisible() { }, hideDetails() { fixture.filesDetailsOpen = false; }, toggleDetails() { fixture.filesDetailsOpen = !fixture.filesDetailsOpen; }, showDetails() { fixture.filesDetailsOpen = true; }, auxiliaryBar: { focus() { fixture.focused = 'files'; } }, fileGroups: [documentGroup] },
-			artifactsGroup, artifactsPart: { saveWorkingSet: () => ({}) }, isProductGroup: (id: string) => id === pageGroup.id || id === artifactsGroup.id,
+			artifactsGroup,
+			artifactsPart: { saveWorkingSet: (id: string) => ({ id, groups: [], activeGroupIndex: 0 }) },
+			isProductGroup: (id: string) => id === pageGroup.id || id === artifactsGroup.id,
 			pageGroupId: pageGroup.id, groups, mainWindowGroups: groups, get activeGroup() { return activeGroup; },
 			onDidChangeEditors: this.editorChanged.event,
 			onDidRevealActiveEditor: this.revealActiveEditor.event,

@@ -1,4 +1,3 @@
-import { IsNewChatSessionContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
@@ -9,18 +8,16 @@ import type { IConfigurationService } from '../../../../platform/configuration/c
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { ActiveEditorContext, EditorAreaVisibleContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { MULTI_DIFF_EDITOR_ID } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
-import { NEW_FILE_TAB_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
-import { Menus, SessionActivityBarVisibleContext } from '../../../browser/menus.js';
+import { Menus } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SessionsConfiguration, type SessionsDetailsPosition } from '../../../common/configuration.js';
-import { ChatConversationPageContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext } from '../../../common/contextkeys.js';
-import { SessionChangesEditor } from '../../changes/browser/sessionChangesEditor.js';
-import { registerEditorAddTabAction } from '../../editor/browser/addTabActions.js';
+import { SessionsEditorToolContext } from '../../../common/contextkeys.js';
+import { SessionChangesEditor } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
+import { filesVisibleContext, openFilesTab } from '../../editor/browser/addTabActions.js';
 
 const editorVisibleContext = new RawContextKey<boolean>('sessions.editorContentVisible', false);
 const detailsVisibleContext = new RawContextKey<boolean>('sessions.detailsVisible', false);
-const filesVisibleContext = new RawContextKey<boolean>('sessions.filesVisible', false);
 const supportedDetailsContext = new RawContextKey<boolean>('sessions.supportedDetails', false);
 const filesTool = SessionsEditorToolContext.isEqualTo('files');
 
@@ -30,32 +27,11 @@ export function registerFilesEditorActions(
 	contextKeys: IContextKeyService,
 	configuration: IConfigurationService,
 	documentContent: IObservable<boolean>,
-	runOperation: (operation: () => Promise<void>) => Promise<void>,
 	runCode: (operation: () => Promise<void>) => Promise<void> | false,
 	showDocumentEditor: () => Promise<void>,
-	openChatFiles: () => Promise<void>,
 ): IDisposable {
 	const codeWhen = SessionsCodeEditorContext.isEqualTo(true);
-	const chatTools = ChatConversationPageContext.isEqualTo(true);
-	const openFiles = async (argument?: unknown): Promise<void> => {
-		await editor.openFiles(editor.resolveAddTabTarget(argument));
-		layout.showPart('editor');
-	};
-	const title = localize2({ bundle: 'ash', key: 'sessions.layout.openFiles' }, 'Files');
-	const filesWhen = ContextKeyExpr.or(codeWhen, chatTools)!;
 	const disposables = new DisposableStore();
-	disposables.add(registerEditorAddTabAction({ id: NEW_FILE_TAB_COMMAND_ID, title, icon: Lxicon.folder }, title, filesWhen, 0, async (_accessor, argument) => {
-		const inCode = documentContent.get();
-		const mode = inCode ? codeWhen : chatTools;
-		if (!contextKeys.contextMatchesRules(mode)) return;
-		if (inCode) {
-			await runCode(() => openFiles(argument));
-		} else {
-			await runOperation(async () => {
-				if (contextKeys.contextMatchesRules(mode)) await openChatFiles();
-			});
-		}
-	}));
 	const editorVisible = editorVisibleContext.bindTo(contextKeys);
 	const detailsVisible = detailsVisibleContext.bindTo(contextKeys);
 	const fileEditorsVisible = filesVisibleContext.bindTo(contextKeys);
@@ -89,7 +65,7 @@ export function registerFilesEditorActions(
 		else layout.focus();
 	};
 	const toggleDetails = async (): Promise<void> => {
-		if (!editor.fileEditorsVisible) return openFiles();
+		if (!editor.fileEditorsVisible) return openFilesTab(editor, layout);
 		editor.filesPart.toggleDetails();
 		if (editor.filesDetailsOpen) layout.showPart('editor');
 		focus();
@@ -103,7 +79,7 @@ export function registerFilesEditorActions(
 		['ash.sessions.toggleDetails', toggleDetails],
 		['ash.sessions.toggleFiles', async () => {
 			if (!layout.isPartVisible('editor') || editor.activeGroup.activeInput?.resource.scheme !== 'ash-sessions-files' || !await editor.toggleFileEditors()) {
-				return openFiles();
+				return openFilesTab(editor, layout);
 			}
 			if (!editor.documentGroups.some(group => editor.isGroupVisible(group.id))) layout.hidePart('editor');
 			layout.focus();
@@ -188,23 +164,6 @@ export function registerFilesEditorActions(
 					when: codeWhen,
 					group: 'navigation',
 					order: 100,
-				},
-			},
-			{
-				id: Menus.SessionActivityBar,
-				item: {
-					command: {
-						id: 'ash.sessions.toggleFiles',
-						title: localize2({ bundle: 'ash', key: 'sessions.layout.toggleFiles' }, 'Toggle files'),
-						icon: Lxicon.folder,
-						toggled: filesVisibleContext.isEqualTo(true),
-					},
-					when: ContextKeyExpr.and(codeWhen, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.or(
-						IsNewChatSessionContext.isEqualTo(false),
-						NewSessionHasUsableWorkspaceContext.isEqualTo(true),
-					)),
-					group: 'navigation',
-					order: 5,
 				},
 			},
 			{

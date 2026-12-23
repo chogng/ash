@@ -48,8 +48,8 @@ import { TestNotificationService } from '../../../../../../../test/fixtures/brow
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../services/storage/browser/storageService.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
-import { ChangesViewPane } from '../../../../../sessions/contrib/changes/browser/changesView.js';
-import { SessionGitActionsService } from '../../../../../sessions/services/sessions/browser/sessionGitActionsService.js';
+import { ChangesViewPane } from '../../../../contrib/sessionChanges/browser/changesView.js';
+import { SessionGitActionsService } from '../../../../contrib/sessions/browser/sessionGitActionsService.js';
 import { SessionsWorkspaceFolderLabelService } from '../../../../contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
 import { ISessionsService } from '../../../../contrib/sessions/browser/sessionsService.js';
 import { IChatService } from '../../../../services/chat/common/chatService.js';

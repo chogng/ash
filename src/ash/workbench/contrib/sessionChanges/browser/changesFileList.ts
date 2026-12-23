@@ -1,8 +1,8 @@
 import { localize } from '../../../../nls.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { type IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
-import type { MultiDiffEditorInputItem } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
-import type { MultiDiffFileListPosition } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorWithFileListWidget.js';
+import type { MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
+import type { MultiDiffFileListPosition } from '../../multiDiffEditor/browser/multiDiffEditorWithFileListWidget.js';
 
 export const ChangesFileListPosition = new RawContextKey<MultiDiffFileListPosition>('sessions.changes.fileListPosition', 'automatic');
 export const ChangesSeparateFiles = new RawContextKey<boolean>('sessions.changes.separateFiles', false);

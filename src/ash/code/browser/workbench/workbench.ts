@@ -36,7 +36,7 @@ try {
 	await import('../../../sessions/services/configuration/common/editorConfiguration.js');
 	await import('../../../sessions/common/theme.js');
 	await import('../../../sessions/browser/workbenchChat.contribution.js');
-	await import('../../../sessions/contrib/changes/browser/changesMultiDiffSourceResolver.js');
+	await import('../../../workbench/contrib/sessionChanges/browser/changesMultiDiffSource.contribution.js');
 	const entryUrl = new URL(window.location.href);
 	const extensionsRequest = new URLSearchParams(entryUrl.hash.slice(1)).get(IDE_EXTENSIONS_FRAGMENT);
 	if (extensionsRequest !== null) {

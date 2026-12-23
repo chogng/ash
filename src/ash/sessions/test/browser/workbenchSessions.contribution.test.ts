@@ -73,7 +73,7 @@ for (const [name, value] of Object.entries({
 await import('../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js');
 await import('../../browser/workbenchChat.contribution.js');
 registerChatChangesActions();
-await import('../../contrib/changes/browser/changesMultiDiffSourceResolver.js');
+await import('../../../workbench/contrib/sessionChanges/browser/changesMultiDiffSource.contribution.js');
 const { SESSIONS_FILES_CONTAINER_ID } = await import('../../contrib/files/browser/files.contribution.js');
 
 function createReviewServices(profileId: string): InstantiationService {

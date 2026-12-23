@@ -8,7 +8,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import type { IEditorGroupView } from '../../../../../workbench/browser/parts/editor/editor.js';
 import type { IResourceEditorInput } from '../../../../../workbench/common/editor.js';
 import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { retargetSessionChangesEditors, SessionChangesEditorInput } from '../../browser/sessionChangesEditorInput.js';
+import { retargetSessionChangesEditors, SessionChangesEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 
 suite('Retained Changes tabs', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();

@@ -22,7 +22,7 @@ import { IEditorPart } from '../../../../../workbench/browser/parts/editor/edito
 import { CODE_EDITOR_ID } from '../../../../../workbench/browser/parts/editor/textResourceEditor.js';
 import { ToggleFileListAction } from '../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorActions.js';
 import { MULTI_DIFF_EDITOR_ID } from '../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
-import { ActiveEditorContext, AppServerAvailableContext, EditorAreaVisibleContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../../workbench/common/contextkeys.js';
+import { ActiveEditorContext, AppServerAvailableContext, EditorAreaVisibleContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext, WorkspaceFolderCountContext } from '../../../../../workbench/common/contextkeys.js';
 import { IChatAttachmentResolveService } from '../../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
 import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../../workbench/contrib/files/browser/fileConstants.js';
 import { EmptyFileEditorInput } from '../../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -45,7 +45,8 @@ import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../../common/sessionCommands
 import type { EditorParts } from '../../../../browser/parts/editorParts.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import type { IAgentWorkbenchLayoutService } from '../../../../browser/workbench.js';
-import { registerChangesEditorActions, registerChangesEditorTitleActions } from '../../../changes/browser/changesActions.js';
+import { registerEditorTabActions } from '../../browser/addTabActions.js';
+import { registerChangesEditorTitleActions } from '../../../changes/browser/changesActions.js';
 import { registerSessionsTerminalTitleActions } from '../../../terminal/browser/sessionsTerminalContribution.js';
 import { EditorTitleMenuBridgeContribution, registerAddFileAsContextAction, registerSessionsModalEditorActions } from '../../browser/editor.contribution.js';
 
@@ -189,9 +190,9 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	const registerEntryActions = () => {
 		const registrations = new DisposableStore();
 		registrations.add(registerHideEditorToolAction(editor, layout, contextKeys, documentContent, runOperation));
-		registrations.add(registerFilesEditorActions(editor, layout, contextKeys, configuration, documentContent, runOperation, runCode,
-			() => showDocumentEditor(editor, layout, async () => { }), async () => { effects.push('chat files'); }));
-		registrations.add(registerChangesEditorActions(editor, layout, contextKeys, documentContent, runCode));
+		registrations.add(registerFilesEditorActions(editor, layout, contextKeys, configuration, documentContent, runCode,
+			() => showDocumentEditor(editor, layout, async () => { })));
+		registrations.add(registerEditorTabActions(editor, layout, contextKeys, documentContent, runOperation, async () => { effects.push('chat files'); }, runCode));
 		registrations.add(registerChangesEditorTitleActions(editor));
 		registrations.add(registerSessionsTerminalTitleActions(editor, contextKeys, configuration));
 		registrations.add(registerSessionsModalEditorActions(editor, () => documentContent.get()));
@@ -258,7 +259,11 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	editorTool.set('files');
 	const titleState = () => layoutTitleActions().map(action => [action.label, action.enabled, action.checked]);
 	assert.deepEqual(titleState(), [['Toggle File Tree', true, false], ['File Tree Position', true, undefined], ['Show editor', true, undefined]]);
+	const workspaceFolders = WorkspaceFolderCountContext.bindTo(contextKeys);
 	assert.deepEqual(addTabLabels(), ['Files', 'Changes']);
+	workspaceFolders.set(1);
+	assert.deepEqual(addTabLabels(), ['Files', 'Changes', 'Search']);
+	workspaceFolders.reset();
 	const appServerAvailable = AppServerAvailableContext.bindTo(contextKeys);
 	appServerAvailable.set(true);
 	assert.deepEqual(addTabLabels(), ['Files', 'Changes', 'Terminal']);

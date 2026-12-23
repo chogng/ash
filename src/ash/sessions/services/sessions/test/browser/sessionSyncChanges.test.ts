@@ -10,7 +10,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { SessionGitActionsService } from '../../browser/sessionGitActionsService.js';
+import { SessionGitActionsService } from '../../../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
 
 suite('Session Git actions', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();

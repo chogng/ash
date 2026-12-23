@@ -1,9 +1,8 @@
 import { localize, localize2 } from '../../../../nls.js';
 import '../../../../workbench/contrib/searchEditor/browser/searchEditor.contribution.js';
 import { OpenNewEditorCommandId } from '../../../../workbench/contrib/searchEditor/browser/constants.js';
-import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { ExplorerFolderContext, VIEW_ID } from '../../../../workbench/contrib/files/common/files.js';
-import { ResourceSchemeContext, SessionsCodeEditorContext, SideBarVisibleContext, WorkspaceFolderCountContext } from '../../../../workbench/common/contextkeys.js';
+import { ResourceSchemeContext, SideBarVisibleContext } from '../../../../workbench/common/contextkeys.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -28,38 +27,19 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../common/contextkeys.js';
 import { Menus } from '../../../browser/menus.js';
-import type { EditorParts } from '../../../browser/parts/editorParts.js';
+import { canSearchFiles, NEW_SEARCH_TAB_COMMAND_ID } from '../../editor/browser/addTabActions.js';
 import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { ISessionsSearchService, SessionsSearchService } from './searchService.js';
 
 registerSingleton(ISessionsSearchService, SessionsSearchService, InstantiationType.Delayed);
 
-const canSearchFiles = ContextKeyExpr.and(SessionsCodeEditorContext.isEqualTo(true), ContextKeyExpr.notEquals(WorkspaceFolderCountContext.key, 0));
-const openSearchEditor = 'ash.sessions.openSearchEditor';
-registerAction2(class OpenSearchEditorAction extends Action2 {
-	constructor() {
-		super({
-			id: openSearchEditor,
-			title: localize2('sessions.search.title', 'Search'),
-			icon: Lxicon.search,
-			precondition: canSearchFiles,
-			menu: { id: Menus.EditorAddTab, when: canSearchFiles, group: 'navigation', order: 2.5 },
-		});
-	}
-
-	override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
-		if (!accessor.get(IContextKeyService).contextMatchesRules(canSearchFiles)) return;
-		const editor = accessor.get(IEditorPart) as EditorParts;
-		await accessor.get(ICommandService).executeCommand(OpenNewEditorCommandId, editor.resolveAddTabTarget(context));
-	}
-});
 MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 	command: { id: 'workbench.action.quickOpen', title: localize2('workbench.editor.goToFile', 'Go to File') },
 	when: ContextKeyExpr.and(canSearchFiles, SessionsEditorToolContext.isEqualTo('files'), ContextKeyExpr.notEquals(ResourceSchemeContext.key, EmptyFileEditorInput.SCHEME)),
 	group: '1_view',
 });
 KeybindingsRegistry.registerKeybindingRule({
-	command: openSearchEditor,
+	command: NEW_SEARCH_TAB_COMMAND_ID,
 	keybinding: Keybinding.single(logicalKey('f', { primaryKey: true, shiftKey: true })),
 	when: canSearchFiles,
 });

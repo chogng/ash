@@ -1,4 +1,4 @@
-.ash-session-changes-editor {
+.ash-sessions-changes-editor {
 	position: relative;
 	width: 100%;
 	height: 100%;
@@ -7,16 +7,47 @@
 	overflow: hidden;
 }
 
-.ash-session-changes-editor .ash-multi-diff-file-list .ash-tree {
+.ash-sessions-changes-editor .ash-multi-diff-file-list .ash-tree {
 	--ash-list-row-inset-start: var(--ash-spacing-size60);
 	--ash-list-row-inset-end: var(--ash-spacing-size60);
 	--ash-list-row-padding-start: var(--ash-spacing-size40);
 	--ash-list-row-radius: var(--ash-cornerRadius-medium);
 }
 
-.ash-session-changes-editor
+.ash-sessions-changes-editor
 	.ash-multi-diff-file-list
-	.ash-tree[data-file-list-mode="list"]
+	.ash-tree[data-file-list-mode="list"]:not([data-grouped])
 	.ash-tree-twistie {
 	display: none;
+}
+
+.ash-sessions-changes-editor
+	.stanza-multi-diff-editor-header
+	> .stanza-multi-diff-editor-file-actions.ash-fade-actions {
+	--ash-fade-override: none;
+	position: relative;
+	background: transparent;
+	opacity: 1;
+	pointer-events: auto;
+	gap: var(--ash-spacing-size20);
+}
+
+.ash-sessions-changes-editor .ash-changes-stats {
+	margin-inline: 0 var(--ash-spacing-size40);
+}
+
+.ash-sessions-changes-editor
+	.ash-change-reviewed
+	.stanza-multi-diff-editor-header-toggle {
+	color: var(--ash-descriptionForeground);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.ash-sessions-changes-editor
+		.stanza-multi-diff-editor-header:not(:hover, :focus-within)
+		.ash-toolbar:not(.ash-toolbar-menu-visible)
+		> .ash-action-view-item:not(:first-child) {
+		opacity: 0;
+		pointer-events: none;
+	}
 }

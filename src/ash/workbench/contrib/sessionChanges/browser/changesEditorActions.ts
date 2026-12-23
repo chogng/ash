@@ -8,7 +8,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerDiffEditorViewMenu } from '../../../browser/parts/editor/diffEditorCommands.js';
 import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
-import { ActiveEditorContext, ResourceContext } from '../../../common/contextkeys.js';
+import { ActiveEditorContext, ResourceContext, SessionsCodeEditorContext } from '../../../common/contextkeys.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { sessionWorkspaceUri, SessionChangesetOperationStatus } from '../../../services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
@@ -17,7 +17,7 @@ import { isCancellationError } from '../../../../base/common/errors.js';
 import { IChangesViewService } from '../../sessions/common/changesViewService.js';
 import { CHANGESET_REVIEW_ACTION_ID, ChangesScopeContext, SessionChangesEditor } from './sessionChangesEditor.js';
 
-registerDiffEditorViewMenu(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID));
+registerDiffEditorViewMenu(ContextKeyExpr.and(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID), ContextKeyExpr.not(SessionsCodeEditorContext.key))!);
 
 const captureFile = ContextKeyExpr.and(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID), ContextKeyExpr.not('sessions.changesGitFile'));
 
@@ -133,7 +133,7 @@ class PreviewChangesetFileAction extends Action2 {
 
 registerAction2(PreviewChangesetFileAction);
 
-class ChangesetReviewAction extends Action2 {
+export class ChangesetReviewAction extends Action2 {
 	constructor() {
 		super({
 			id: CHANGESET_REVIEW_ACTION_ID, title: localize2('sessions.changes.viewed', 'Viewed'),

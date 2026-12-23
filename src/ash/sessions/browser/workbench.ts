@@ -22,8 +22,6 @@ import { IAgentSessionActionsService, IAgentSessionsService } from '../../workbe
 import { SessionActionsService } from './sessionActionsService.js';
 import { IChatListCatalog } from '../contrib/chat/browser/chatListModel.js';
 import { ChatHistoryModel } from './chatHistoryModel.js';
-import { Menus, SessionActivityBarVisibleContext } from './menus.js';
-import { Lxicon } from '../../base/common/lxicons.js';
 import { StatusbarService } from '../../workbench/browser/parts/statusbar/statusbarPart.js';
 import { ILanguageServerStatusService } from '../../workbench/services/language/common/languageServerStatusService.js';
 import { IProjectService } from '../../platform/projects/common/projectService.js';
@@ -191,8 +189,7 @@ import { ViewContainerLocation } from '../../workbench/common/views.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { ILanguageService } from '../../editor/common/languages/language.js';
 import { LanguageService } from '../../editor/common/services/languageService.js';
-import { localize, localize2 } from '../../nls.js';
-import { BrowserViewUri } from '../../platform/browserView/common/browserViewUri.js';
+import { localize } from '../../nls.js';
 import { IBrowserViewWorkbenchService } from '../../workbench/contrib/browserView/common/browserView.js';
 import { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { MenusRegistry, MenuId } from '../../platform/actions/common/actions.js';
@@ -216,9 +213,8 @@ import '../../workbench/services/textresourceProperties/common/textResourcePrope
 import { NativeChatPaneFactory } from '../contrib/chat/browser/nativeChatPaneFactory.js';
 import { ISessionsConversationService } from '../services/sessions/common/sessionsConversation.js';
 import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/browser/chatTipService.js';
-import { ChatConversationPageContext, ConversationCoveredContext, SessionBrowserTabsAvailableContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../common/contextkeys.js';
-import { NEW_BROWSER_TAB_COMMAND_ID } from '../contrib/editor/browser/addTabActions.js';
-import { openChatBrowserTab } from '../contrib/browserView/browser/sessionBrowserView.js';
+import { ConversationCoveredContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../common/contextkeys.js';
+import { registerBrowserTabActions } from '../contrib/editor/browser/addTabActions.js';
 import { IAccessibilityService } from '../../platform/accessibility/common/accessibility.js';
 import { AccessibilityService } from '../../platform/accessibility/browser/accessibilityService.js';
 import { NativeAccessibilityService } from '../../workbench/services/accessibility/electron-browser/accessibilityService.js';
@@ -530,7 +526,7 @@ export abstract class Workbench extends Disposable {
 		const { auxiliarybar, customViewPart } = this.createViewParts(services, options, sidebar, editor, serviceContributionReady);
 
 		this.createWorkbenchLayout(services, editor, { titlebar, sidebar, auxiliarybar, customview: customViewPart });
-		if (browsers) this.registerBrowserTool(services, editor, browsers);
+		if (browsers) this._register(registerBrowserTabActions(services, editor, browsers));
 		this.registerWorkbenchListeners(services, editor, titlebar, customViewPart);
 
 		const { contributions, terminalContribution } = this.startContributions(services, options, editor);
@@ -1676,70 +1672,6 @@ export abstract class Workbench extends Disposable {
 			auxiliaryBarVisible.reset();
 			editorAreaVisible.reset();
 		}));
-	}
-
-	private registerBrowserTool(
-		services: InstantiationService,
-		editor: EditorParts,
-		browsers: IBrowserViewWorkbenchService,
-	): void {
-		const contextKeys = services.get(IContextKeyService);
-		const editors = services.get(IEditorService);
-		const layout = services.get(ILayoutService) as IAgentWorkbenchLayoutService;
-		const openBlankBrowser = () => browsers.createBrowserView({ initialUrl: 'about:blank', owner: { type: 'user' } });
-		const browserVisible = contextKeys.createKey<boolean>('sessions.browserVisible', false);
-		const updateBrowserContext = (): void => browserVisible.set(layout.isPartVisible('editor') && editors.visibleEditors.some(input => input.resource.scheme === BrowserViewUri.scheme));
-		this._register(toDisposable(() => browserVisible.reset()));
-		this._register(editor.onDidChangeEditors(updateBrowserContext));
-		this._register(layout.onDidChangePartVisibility(updateBrowserContext));
-		this._register(CommandsRegistry.register('ash.sessions.toggleBrowser', async () => {
-			if (contextKeys.getValue(SessionsCodeEditorContext.key) !== true) return;
-			if (!await editor.toggleToolEditors(input => input.resource.scheme === BrowserViewUri.scheme)) {
-				await openBlankBrowser();
-			}
-			updateBrowserContext();
-		}));
-		this._register(CommandsRegistry.register(NEW_BROWSER_TAB_COMMAND_ID, async (_accessor, address?: unknown) => {
-			const initialUrl = typeof address === 'string' ? address : 'about:blank';
-			if (contextKeys.getValue(SessionsCodeEditorContext.key) === true) {
-				await browsers.createBrowserView({ initialUrl, owner: { type: 'user' } }, undefined, { target: editor.resolveAddTabTarget(address) });
-				return true;
-			}
-			if (contextKeys.getValue(ChatConversationPageContext.key) !== true) return false;
-			return openChatBrowserTab(initialUrl, services.get(IAgentWindowService), browsers, editors);
-		}));
-		const browserTool = {
-			command: {
-				id: 'ash.sessions.toggleBrowser', title: localize2('sessions.cards.toggleBrowser', 'Toggle browser pane'),
-				icon: Lxicon.browserExplore, toggled: ContextKeyExpr.equals('sessions.browserVisible', true),
-			},
-			when: SessionsCodeEditorContext.isEqualTo(true),
-			group: 'navigation', order: 4.5,
-		};
-		const newBrowser = {
-			id: NEW_BROWSER_TAB_COMMAND_ID,
-			title: localize2({ bundle: 'ash.workbench', key: 'browser.newTabCommand' }, 'Browser: New Tab'),
-			shortTitle: localize2({ bundle: 'ash.workbench', key: 'browser.title' }, 'Browser'),
-			icon: Lxicon.browserExplore,
-		};
-		this._register(MenusRegistry.appendMenuItems([
-			{ id: MenuId.CommandPalette, item: browserTool },
-			{
-				id: Menus.EditorAddTab,
-				item: {
-					...browserTool,
-					command: newBrowser,
-					when: ContextKeyExpr.or(browserTool.when, ContextKeyExpr.and(ChatConversationPageContext.isEqualTo(true), SessionBrowserTabsAvailableContext.isEqualTo(true))),
-				},
-			},
-			{
-				id: Menus.SessionActivityBar,
-				item: {
-					...browserTool,
-					when: ContextKeyExpr.and(browserTool.when, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.not(IsNewChatSessionContext.key)),
-				},
-			},
-		]));
 	}
 
 	private registerWorkbenchListeners(
