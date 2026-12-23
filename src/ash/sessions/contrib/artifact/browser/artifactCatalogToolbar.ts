@@ -16,7 +16,7 @@ import { ToolbarSearchActionViewItem } from '../../../browser/ui/toolbarSearchAc
 
 const commands = {
 	search: { id: 'sessions.artifacts.search', title: localize2('sessions.artifacts.search', 'Search artifacts'), icon: Lxicon.search },
-	sort: { id: 'sessions.artifacts.sortAndFilter', title: localize2('sessions.artifacts.sortAndFilter', 'Sort and filter'), icon: Lxicon.sort },
+	sort: { id: 'sessions.artifacts.sortAndFilter', title: localize2('sessions.artifacts.sortAndFilter', 'Sort and filter'), icon: Lxicon.listFilter },
 	grid: { id: 'sessions.artifacts.layoutGrid', title: localize2('sessions.artifacts.layoutGrid', 'Grid view'), icon: Lxicon.layoutGrid },
 	list: { id: 'sessions.artifacts.layoutList', title: localize2('sessions.artifacts.layoutList', 'List view'), icon: Lxicon.listUnordered },
 };

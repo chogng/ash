@@ -821,9 +821,15 @@ suite('sessions browser component', () => {
 		const createTiles = creator.locator('.ash-new-artifact');
 		await expect(grid).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
 		await expect(list).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
-		await expect(sort.locator('[data-ash-icon-id="sort"]')).toBeVisible();
-		await expect(grid.locator('[data-ash-icon-id="layout-grid"]')).toBeVisible();
-		await expect(list.locator('[data-ash-icon-id="list-unordered"]')).toBeVisible();
+		await expect(sort.locator('[data-ash-icon-id="list-filter"]')).toBeVisible();
+		const foreground = await views.evaluate(node => getComputedStyle(node).color);
+		for (const [button, id] of [[grid, 'layout-grid'], [list, 'list-unordered']] as const) {
+			expect(await button.boundingBox()).toMatchObject({ width: 28, height: 28 });
+			const icon = button.locator(`[data-ash-icon-id="${id}"]`);
+			await expect(icon).toBeVisible();
+			await expect(icon).toHaveCSS('font-size', '20px');
+			await expect(icon).toHaveCSS('color', foreground);
+		}
 		await expect(list).toHaveAttribute('aria-pressed', 'false');
 		await grid.hover();
 		await expect(page.getByRole('tooltip')).toHaveText('网格视图');

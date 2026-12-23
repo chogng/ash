@@ -345,10 +345,9 @@
 	border: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
 }
 
-.ash-artifacts-actions
-	.ash-segmented-control-icon
-	> .ash-segmented-control-option {
-	width: var(--ash-spacing-size320);
+.ash-artifacts-actions .ash-segmented-control-icon {
+	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
+	--ash-description-foreground: var(--ash-foreground);
 }
 .ash-artifacts-sort {
 	position: relative;
