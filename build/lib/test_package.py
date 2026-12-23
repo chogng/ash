@@ -285,6 +285,10 @@ class PackageTests(unittest.TestCase):
                     (output / "bin" / spec.js_extension_host_name).exists()
                 )
                 self.assertTrue((output / "bin" / spec.code_mode_host_name).is_file())
+                self.assertEqual(
+                    (output / "ash-resources/tgrep/managed-policy.json").read_bytes(),
+                    (REPOSITORY_ROOT / "crates/tgrep/managed-policy.json").read_bytes(),
+                )
                 self.assertTrue(
                     system_signing_artifacts(output, spec)["pdfWorker"].is_file()
                 )

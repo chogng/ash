@@ -27,6 +27,7 @@ from build.lib.package_binaries import build_binaries
 from build.lib.package import (
     EXTENSION_HOST_RESOURCES,
     LAYOUT,
+    TGREP_POLICY,
     build_package_directory,
     load_protocol_metadata,
 )
@@ -229,6 +230,7 @@ def package_sources(root: Path) -> list[Path]:
     # unrelated product entrypoints invalidate the shared development package.
     sources = [
         root / "build/lib/package-layout.json",
+        root / TGREP_POLICY,
         root / "build/prepare.py",
         root / "Cargo.toml",
     ]

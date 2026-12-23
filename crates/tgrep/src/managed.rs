@@ -112,23 +112,6 @@ impl ManagementError {
     }
 }
 
-const QUEUE_ITEMS: usize = 64;
-// Each truncation needs a durable journal entry and macOS must verify the
-// remaining prefix again. Let one step use the rest of the pass's byte budget.
-const COLLECTION_PASS_BYTES: u64 = 16 * 1024 * 1024;
-
-pub(super) fn policy() -> Value {
-    json!({"schema":2,"storage":"managed","retention":{"mode":"bounded","target_bytes":2147483648u64},
-        "advancement":{"mode":"fixed"},
-        "work":{"max_views":64,"max_leases":256,"workers":2,"queue_items":QUEUE_ITEMS,
-            "staging_bytes":1073741824u64,"private_work_bytes":1073741824u64,
-            "sort_buffer_bytes":8388608,"blob_bytes":67108864,"operation_timeout_ms":600000,
-            "page_objects":128,"max_cursors":16,"cursor_lifetime_ms":30000,"max_receipts":4096,"metadata_bytes":134217728},
-        "collection":{"schedule":{"mode":"periodic","interval_ms":60000},"on_pressure":true,
-            "checkpoint_grace_ms":300000,"generation_grace_ms":3600000,"max_duration_ms":200,
-            "max_examined":128,"max_removed":16,"max_delete_bytes":COLLECTION_PASS_BYTES,
-            "chunk_bytes":COLLECTION_PASS_BYTES,"max_pages":16,"retry_ms":1000}})
-}
 fn token() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let time = std::time::SystemTime::now()
@@ -177,8 +160,7 @@ struct QueryPin {
 }
 
 fn managed_allocation(hello: &Value) -> Result<u64, Error> {
-    if hello["storage_schema"] != 2
-        || hello["storage"] != "managed"
+    if hello["storage"] != "managed"
         || hello["profile"] != super::profile()
         || ![
             "versioned-views",
@@ -207,6 +189,7 @@ fn managed_allocation(hello: &Value) -> Result<u64, Error> {
 pub(super) struct Session {
     process: Arc<process::Server>,
     root: PathBuf,
+    queue_items: usize,
     journal: PathBuf,
     bootstrap: String,
     claim: Mutex<Option<Value>>,
@@ -242,6 +225,11 @@ impl Session {
         let session = Arc::new(Self {
             process,
             root: root.into(),
+            // Without a hint limit, refresh the whole view.
+            queue_items: hello["policy"]["policy"]["work"]["queue_items"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or_default(),
             journal,
             bootstrap,
             claim: Mutex::new(None),
@@ -721,7 +709,7 @@ impl Session {
         let pin = self.lookup(cancellation, deadline)?;
         // Managed invalidation bounds hint count by its work queue. A larger Ash batch
         // becomes one full invalidation rather than failing every subsequent query.
-        let full = changed.is_empty() || changed.len() > QUEUE_ITEMS;
+        let full = changed.is_empty() || changed.len() > self.queue_items;
         let changed = if full { &[][..] } else { changed };
         let response=self.process.rpc("views.invalidate",json!({"view":pin["view"],"expected_version":pin["version"],"owner":self.owner()?,"changed":changed,"full":full}),cancellation,deadline)?;
         let epoch = response["input_epoch"]

@@ -1,0 +1,43 @@
+{
+  "schema": 2,
+  "storage": "managed",
+  "retention": {
+    "mode": "bounded",
+    "target_bytes": 2147483648
+  },
+  "advancement": {
+    "mode": "fixed"
+  },
+  "work": {
+    "max_views": 64,
+    "max_leases": 256,
+    "workers": 2,
+    "queue_items": 64,
+    "staging_bytes": 1073741824,
+    "private_work_bytes": 1073741824,
+    "sort_buffer_bytes": 8388608,
+    "blob_bytes": 67108864,
+    "operation_timeout_ms": 600000,
+    "page_objects": 128,
+    "max_cursors": 16,
+    "cursor_lifetime_ms": 30000,
+    "max_receipts": 4096,
+    "metadata_bytes": 134217728
+  },
+  "collection": {
+    "schedule": {
+      "mode": "periodic",
+      "interval_ms": 60000
+    },
+    "on_pressure": true,
+    "checkpoint_grace_ms": 300000,
+    "generation_grace_ms": 3600000,
+    "max_duration_ms": 200,
+    "max_examined": 128,
+    "max_removed": 16,
+    "max_delete_bytes": 16777216,
+    "chunk_bytes": 16777216,
+    "max_pages": 16,
+    "retry_ms": 1000
+  }
+}

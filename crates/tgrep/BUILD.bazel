@@ -3,5 +3,8 @@ load("//:defs.bzl", "ash_rust_crate")
 ash_rust_crate(
     name = "tgrep",
     crate_name = "tgrep",
-    data = ["//third_party/tgrep:runtime-lock.json"],
+    data = [
+        "managed-policy.json",
+        "//third_party/tgrep:runtime-lock.json",
+    ],
 )

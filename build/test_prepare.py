@@ -24,6 +24,7 @@ class PrepareTests(unittest.TestCase):
             root = Path(temporary)
             for relative in (
                 "Cargo.toml",
+                "crates/tgrep/managed-policy.json",
                 "resources/extension-host/host.mjs",
                 "build/source-layout.json",
                 "build/download/artifacts.py",
@@ -52,6 +53,11 @@ class PrepareTests(unittest.TestCase):
             self.assertEqual(
                 first, prepare.package_input_digest(prepare.package_sources(root), {})
             )
+            (root / "crates/tgrep/managed-policy.json").write_text("updated policy")
+            self.assertNotEqual(
+                first, prepare.package_input_digest(prepare.package_sources(root), {})
+            )
+            (root / "crates/tgrep/managed-policy.json").write_text("first")
             (root / "resources/extension-host/node.mjs").write_text("updated host")
             self.assertNotEqual(
                 first, prepare.package_input_digest(prepare.package_sources(root), {})

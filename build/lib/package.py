@@ -38,6 +38,7 @@ LAYOUT = json.loads(
 )
 LAYOUT_VERSION = LAYOUT["layoutVersion"]
 METADATA_FILE = "ash-package.json"
+TGREP_POLICY = Path("crates/tgrep/managed-policy.json")
 EXTENSION_HOST_RESOURCES = (
     ("resources/extension-host/node.mjs", "node.mjs"),
     ("resources/extension-host/development.mjs", "development.mjs"),
@@ -369,6 +370,7 @@ def assemble_package(staging: Path, inputs: dict) -> None:
     copy_executable(
         Path(tgrep["executable"]), tgrep_dir / ("tgrep" + suffix), is_windows
     )
+    shutil.copyfile(source_root / TGREP_POLICY, tgrep_dir / TGREP_POLICY.name)
     # The standard host uses the same product Node runtime as other installed scripts.
     extension_host = resources / "extension-host"
     extension_host.mkdir()
@@ -645,6 +647,9 @@ def validate_package_directory(package: Path, spec: TargetSpec) -> None:
         raise RuntimeError(
             "Package build identity does not match its complete file manifest"
         )
+    policy = package / "ash-resources/tgrep" / TGREP_POLICY.name
+    if policy.is_symlink() or not policy.is_file():
+        raise RuntimeError(f"Missing tgrep policy: {policy}")
     for _, name in EXTENSION_HOST_RESOURCES:
         script = package / "ash-resources/extension-host" / name
         if script.is_symlink() or not script.is_file():

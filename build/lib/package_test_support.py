@@ -12,7 +12,12 @@ from pathlib import Path
 from build.lib.targets import target_spec
 from build.lib.bubblewrap import BubblewrapResolution
 from build.lib.executable import ExecutableResolution
-from build.lib.package import EXTENSION_HOST_RESOURCES, LAYOUT, build_package_directory
+from build.lib.package import (
+    EXTENSION_HOST_RESOURCES,
+    LAYOUT,
+    TGREP_POLICY,
+    build_package_directory,
+)
 from build.lib.node import NodeResolution
 from build.lib.version import read_workspace_version
 from build.protocol.artifacts import (
@@ -110,6 +115,7 @@ def create_package_sources(root: Path) -> Path:
     pdfium_lock.parent.mkdir(parents=True)
     pdfium_lock.write_text(json.dumps(pdfium), encoding="utf-8")
     for source in (
+        TGREP_POLICY,
         "livekit-server/runtime.json",
         "crates/livekit-client/src/protocol.rs",
         "crates/realtime-voice/src/recognizer.rs",

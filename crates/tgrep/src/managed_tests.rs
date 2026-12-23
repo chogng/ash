@@ -108,7 +108,8 @@ fn client(session: &SearchSession) -> &Arc<Session> {
 
 #[test]
 fn managed_handshake_requires_current_allocation_and_capabilities() {
-    let (_root, _index, session) = fixture();
+    let (_root, index, session) = fixture();
+    assert!(!index.path().join("managed-policy.json").exists());
     let mut hello = client(&session)
         .process
         .rpc(
@@ -118,6 +119,8 @@ fn managed_handshake_requires_current_allocation_and_capabilities() {
             Instant::now() + super::super::TIMEOUT,
         )
         .unwrap();
+    let policy: Value = serde_json::from_str(include_str!("../managed-policy.json")).unwrap();
+    assert_eq!(hello["policy"]["policy"], policy);
     hello["allocation"]["version"] = json!(42);
     assert_eq!(managed_allocation(&hello).unwrap(), 42);
     hello["allocation"]["version"] = Value::Null;
@@ -141,8 +144,6 @@ fn managed_search_keeps_filenames_and_acknowledged_edits_on_one_registration() {
         )
         .unwrap();
     assert_eq!(hello["storage"], "managed");
-    assert_eq!(hello["policy"]["policy"]["retention"]["mode"], "bounded");
-    assert_eq!(hello["policy"]["policy"]["advancement"]["mode"], "fixed");
     assert_eq!(
         session.file_fuzzy("source", 10, &token).unwrap().matches[0].path,
         Path::new("source.rs")
@@ -301,7 +302,7 @@ fn operation(client: &Session, method: &str, request: Value) -> Value {
 #[test]
 fn managed_collection_preserves_other_views_then_reclaims_an_obsolete_base() {
     let (root, index, session) = fixture();
-    collect_obsolete_base(root, index, session, COLLECTION_PASS_BYTES);
+    collect_obsolete_base(root, index, session, 16 * 1024 * 1024);
 }
 
 #[test]

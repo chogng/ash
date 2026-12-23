@@ -7,6 +7,7 @@ use super::check;
 use super::failed;
 use super::startup_poll;
 use ash_async_utils::CancellationToken;
+use ash_install_context::InstallContext;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
@@ -327,8 +328,13 @@ impl Server {
         let marker = if identity.revision.is_some() {
             command.arg("--shared").arg("--shared-storage").arg(index);
             if runtime == Runtime::Managed {
-                let policy = index.join("managed-policy.json");
-                std::fs::write(&policy, serde_json::to_vec(&super::managed::policy())?)?;
+                let installation = InstallContext::current();
+                let policy = match installation.package_layout() {
+                    Some(layout) => layout
+                        .resources_directory()
+                        .join("tgrep/managed-policy.json"),
+                    None => Path::new(env!("CARGO_MANIFEST_DIR")).join("managed-policy.json"),
+                };
                 command
                     .arg("--shared-policy")
                     .arg(policy)

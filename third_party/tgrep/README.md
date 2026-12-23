@@ -3,6 +3,8 @@
 Ash bundles [tgrep](https://github.com/microsoft/tgrep) for file and content search.
 [`ash-tgrep`](../../crates/tgrep) manages processes, worktree leases and versioned index directories.
 The engine owns indexing, file watching and queries.
+For Git worktrees, Ash passes the [managed policy](../../crates/tgrep/managed-policy.json)
+packaged alongside tgrep directly to `--shared-policy`.
 
 [`runtime-lock.json`](runtime-lock.json) defines the Ash runtime version, upstream commit, targets and checksums.
 The [build script](../../build/lib/tgrep.py) verifies the inputs, applies [the patch](ash-runtime.patch) and builds with `cargo --locked`.
