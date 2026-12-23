@@ -4779,8 +4779,8 @@ suite('sessions browser component', () => {
 		const siblings = await menu.locator('.ash-submenu-trigger').filter({ hasNotText: 'File List Position' }).all();
 		expect(siblings.length).toBeGreaterThan(0);
 		for (const target of [...siblings, trigger]) {
-			await menu.getByText('Collapse All Files', { exact: true }).hover();
-			await expect(menu.locator('.focused')).toContainText('Collapse All Files');
+			await menu.getByText('Find in Changes', { exact: true }).hover();
+			await expect(menu.locator('.focused')).toContainText('Find in Changes');
 			await target.hover();
 			await expect(target).toHaveAttribute('aria-expanded', 'true');
 			await expect(menu.locator('.focused > [aria-expanded="true"]')).toHaveCount(1);
@@ -4797,12 +4797,14 @@ suite('sessions browser component', () => {
 		const { header, comparison, more, toggleFiles } = await openChangesWithFiles(page);
 		await more.click();
 		const menu = page.getByRole('menu');
-		for (const label of ['Go to File', 'Show File List', 'File List Position', 'Find in Changes', 'Collapse All Files', 'Expand All Files', 'Side by Side', 'Word Wrap', 'Hide Whitespace Changes', 'More Settings', 'Reload']) {
+		await expect(menu.getByText(/^(Collapse|Expand) All Files$/)).toHaveCount(0);
+		await expect(menu.getByText('Show File List', { exact: true })).toHaveCount(0);
+		for (const label of ['Go to File', 'File List Position', 'Find in Changes', 'Side by Side', 'Word Wrap', 'Hide Whitespace Changes', 'More Settings', 'Reload']) {
 			await expect(menu.getByText(label, { exact: true })).toBeVisible();
 		}
 		const expectAlignedShortcuts = async () => {
 			const edges = await menu.locator('.ash-menu-keybinding').evaluateAll(labels => labels.map(label => label.getBoundingClientRect().right));
-			expect(edges).toHaveLength(3);
+			expect(edges).toHaveLength(2);
 			expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1);
 		};
 		await expectAlignedShortcuts();
@@ -4838,13 +4840,14 @@ suite('sessions browser component', () => {
 		await menu.getByText('More Settings', { exact: true }).hover();
 		await expect(highlight).not.toBeChecked();
 		await menu.getByText('Group Files by Folder', { exact: true }).click();
-		await choose('Show File List');
+		const toggleSelector = '[data-action-id="ash.sessions.changes.showFileList"] button';
+		const toggleList = header.locator(toggleSelector);
+		await toggleList.click();
 		const list = page.locator('.ash-sessions-changes-editor .ash-multi-diff-file-list');
 		await expect(list).toBeVisible();
-		const toggleSelector = '[data-action-id="ash.sessions.changes.showFileList"] button';
 		await expect(page.locator('[data-part="titlebar"]').locator(toggleSelector)).toHaveCount(0);
-		const toggleList = header.locator(toggleSelector);
 		await expect(toggleList).toBeVisible();
+		await comparison.hover();
 		await toggleList.hover();
 		await expect(page.getByRole('tooltip')).toHaveAccessibleName(/Toggle File List.*Shift.*Y/i);
 		await more.click();
@@ -4864,11 +4867,11 @@ suite('sessions browser component', () => {
 		await menu.getByText('File List Position', { exact: true }).hover();
 		await menu.getByText('Top', { exact: true }).click();
 		await expect.poll(async () => (await list.boundingBox())!.y < (await comparison.boundingBox())!.y).toBe(true);
-		await choose('Collapse All Files');
+		await toggleFiles.click();
 		const first = comparison.locator('.stanza-multi-diff-editor-section').first();
 		await expect(first).toHaveClass(/collapsed/);
 		await expect(toggleFiles).toHaveAccessibleName('Expand All Files');
-		await choose('Expand All Files');
+		await toggleFiles.click();
 		await expect(first).not.toHaveClass(/collapsed/);
 		await expect(toggleFiles).toHaveAccessibleName('Collapse All Files');
 		await choose('Find in Changes');

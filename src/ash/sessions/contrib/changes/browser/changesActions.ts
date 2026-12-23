@@ -55,7 +55,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 	const showFileListId = 'ash.sessions.changes.showFileList';
 	add({
 		id: showFileListId, title: localize2('sessions.changes.showFileList', 'Show File List'),
-		menu: menu('2_files', 1), toggled: ChangesShowFileList.isEqualTo(true), keybinding: shortcut('y', true),
+		toggled: ChangesShowFileList.isEqualTo(true), keybinding: shortcut('y', true),
 	}, accessor => toggleMultiDiffEditorFileList(accessor.get(IStorageService)));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		submenu: listPositionMenu, title: localize2('sessions.changes.fileListPosition', 'File List Position'),
@@ -80,11 +80,11 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 	const expandAllTitle = localize2('sessions.changes.expandAllFiles', 'Expand All Files');
 	add({
 		id: 'ash.sessions.changes.collapseAll', title: collapseAllTitle,
-		menu: menu('3_search', 2), precondition: hasFiles,
+		precondition: hasFiles,
 	}, inPane(pane => pane.collapseAll()));
 	add({
 		id: 'ash.sessions.changes.expandAll', title: expandAllTitle,
-		menu: menu('3_search', 3), precondition: hasFiles,
+		precondition: hasFiles,
 	}, inPane(pane => pane.expandAll()));
 	add({
 		id: 'ash.sessions.changes.sideBySide', title: localize2({ bundle: 'ash.workbench', key: 'diffView.sideBySide' }, 'Side by Side'),
