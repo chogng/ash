@@ -299,7 +299,7 @@ export const WorkbenchConfiguration = Object.freeze({
 		setting: {
 			valueType: 'select',
 			get title() { return localize('workbench.editor.tabStyle.title', 'Editor Tab Style'); },
-			get description() { return localize('workbench.editor.tabStyle.description', 'Choose full-height connected tabs or separate rounded tabs. Applies in the Agents window and in editor windows when {0} is on.', '`#workbench.experimental.modernUI#`'); },
+			get description() { return localize('workbench.editor.tabStyle.description', 'Choose full-height connected tabs or separate rounded tabs. Applies in editor windows when {0} is on.', '`#workbench.experimental.modernUI#`'); },
 			get options() {
 				return [
 					{ value: 'connected', label: localize('workbench.editor.tabStyle.connected', 'Connected') },

@@ -57,7 +57,7 @@ export const Menus = {
 	EditorAddTab: new MenuId('SessionsEditorTabsBarAddTab'),
 	SessionsEditorHeaderPrimary: new MenuId('SessionsEditorHeaderPrimary'),
 	SessionsEditorHeaderLayout: new MenuId('SessionsEditorHeaderLayout'),
-	DetailsToggle: new MenuId('SessionsDetailsToggle'),
+	DetailsPosition: new MenuId('SessionsDetailsPosition'),
 	SessionsChangesScope: new MenuId('SessionsChangesScope'),
 	SessionsTerminalSplit: new MenuId('SessionsTerminalSplit'),
 	SessionsEditorTitle: new MenuId('SessionsEditorTitle'),

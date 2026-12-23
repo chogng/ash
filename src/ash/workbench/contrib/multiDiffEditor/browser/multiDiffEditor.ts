@@ -58,7 +58,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IResourceLabelService, type IResourceLabel } from '../../../browser/labels.js';
 import { WorkbenchConfiguration } from '../../../common/configuration.js';
 import { getMultiDiffEditorFileListViewMode, isMultiDiffEditorFileListEnabled, MultiDiffEditorFileIsBinaryContext, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, MultiDiffEditorFileListViewModeContext, onDidChangeMultiDiffEditorFileList, type MultiDiffEditorFileListViewMode } from '../common/multiDiffEditor.js';
-import { type IMultiDiffFileListPresentation, MultiDiffEditorWithFileListWidget } from './multiDiffEditorWithFileListWidget.js';
+import { type IMultiDiffFileListPresentation, MultiDiffEditorWithFileListWidget, renderStatistics } from './multiDiffEditorWithFileListWidget.js';
 
 export const MultiDiffEditorAllCollapsed = new RawContextKey<boolean>('multiDiffEditorAllCollapsed', false);
 export const MultiDiffEditorHideUnchangedRegions = new RawContextKey<boolean>('multiDiffEditorHideUnchangedRegions', true);
@@ -69,6 +69,7 @@ export interface MultiDiffEditorOptions {
 	readonly activeEditorId?: string;
 	readonly showFileListStatistics?: boolean;
 	readonly viewMode?: 'inline' | 'sideBySide';
+	readonly compactFileHeader?: boolean;
 	readonly createFileActions?: (container: HTMLElement, item: MultiDiffEditorInputItem) => IDisposable;
 	readonly attachEditor?: (item: MultiDiffEditorInputItem, editor: DiffEditorWidget) => IDisposable | undefined;
 	readonly lineHeight?: number;
@@ -250,6 +251,10 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 	public setViewMode(mode: 'inline' | 'sideBySide'): void {
 		this.session.value?.editor?.setViewMode(mode === 'sideBySide', false, 0);
 	}
+	public showWholeFile(item: MultiDiffEditorInputItem): void {
+		this.session.value?.editor?.showWholeFile(multiDiffEditorItemKey(item));
+	}
+
 	public setFileCollapsed(item: MultiDiffEditorInputItem, collapsed: boolean): void {
 		this.session.value?.editor?.setItemCollapsed(multiDiffEditorItemKey(item), collapsed);
 	}
@@ -457,6 +462,7 @@ class MultiDiffEditorSession extends Disposable {
 				layoutStyle: !isSessionsWindow && configuration.getValue<boolean>(WorkbenchConfiguration.modernUI) ? 'modern' : 'flat',
 				...this.getEditorOptions(),
 				workbenchUIElementFactory: {
+					compactFileHeader: options.compactFileHeader,
 					createResourceLabel: (container: HTMLElement, item: IDocumentDiffItem) => {
 						const input = this.inputsById.get(item.id);
 						if (!input) throw new RangeError(`Unknown multi-diff item '${item.id}'`);
@@ -488,6 +494,15 @@ class MultiDiffEditorSession extends Disposable {
 					createItemActions: (container: HTMLElement, item: IDocumentDiffItem) => {
 						const input = this.inputsById.get(item.id);
 						if (!input) throw new RangeError(`Unknown multi-diff item '${item.id}'`);
+						if (options.compactFileHeader && options.createFileActions) {
+							const resources = new DisposableStore();
+							const stats = h(container.ownerDocument, 'span');
+							container.append(stats);
+							const listener = renderStatistics(stats, input, item);
+							if (listener) resources.add(listener);
+							resources.add(options.createFileActions(container, input));
+							return resources;
+						}
 						const actions = this.createFileActions(container, item, input);
 						if (!options.createFileActions) return actions;
 						const resources = new DisposableStore();

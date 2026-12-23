@@ -29,6 +29,7 @@ export class ProjectAppearancePicker extends Disposable {
 			label, title: label, icon: defaultIcon, iconOnly: true, presentation: 'secondary',
 			onClick: () => this.show(label),
 		}));
+		triggerContainer.prepend(this.button.element);
 		this.button.element.classList.add('ash-project-appearance-trigger');
 		this.button.element.setAttribute('aria-haspopup', 'dialog');
 		this.button.element.setAttribute('aria-expanded', 'false');

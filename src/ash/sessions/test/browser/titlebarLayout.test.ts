@@ -239,7 +239,6 @@ suite('Sessions native titlebar layout', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(async () => {
-			await window.ashSessionsIntegration.updateConfiguration('workbench.experimental.modernUIEditorTabStyle', 'pill');
 			await window.ashSessionsIntegration.openTerminalTab!();
 		});
 		const titlebar = page.locator('[data-part="titlebar"]');
@@ -314,6 +313,8 @@ suite('Sessions native titlebar layout', () => {
 		const setColors = (colors: Record<string, string>) => page.evaluate(colors =>
 			window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', colors), colors);
 		await expect(active).toBeVisible();
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.experimental.modernUIEditorTabStyle', 'connected'));
+		await expect(active).toHaveCSS('border-radius', '8px');
 		const original = await active.evaluate(tab => getComputedStyle(tab).backgroundColor);
 		const bounds = await active.boundingBox();
 		const shared = { 'modernTab.activeBackground': '#234567', 'modernTab.activeForeground': '#f1f2f3' };
@@ -934,6 +935,7 @@ suite('Sessions native titlebar layout', () => {
 
 		const pinnedTab = editor.locator('.ash-sticky-editor-tabs-row').getByRole('tab', file);
 		await expect(pinnedTab).toBeFocused();
+		await expect(editor.locator('.ash-editor-tab-strip .ash-tab-list-inset:visible')).toHaveCount(2);
 		await expect(editor.locator('.ash-ordinary-editor-tabs-row').getByRole('tab', { name: 'Untitled-2', exact: true })).toBeVisible();
 		await expect(editor.getByRole('button', { name: 'Add Tab', exact: true })).toBeVisible();
 		await expect(titlebar.getByRole('tab')).toHaveCount(0);

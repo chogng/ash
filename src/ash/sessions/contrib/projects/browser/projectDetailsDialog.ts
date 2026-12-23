@@ -13,8 +13,7 @@ import { localize } from '../../../../nls.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { createProjectFormDialog } from './projectFormDialog.js';
-import { maxProjectNameLength } from './projectName.js';
+import { createProjectFormDialog, createProjectNameInput } from './projectFormDialog.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { SessionsFormDialogs } from '../../../browser/ui/sessionsFormDialogs.js';
 import './media/projectDetails.css';
@@ -43,18 +42,13 @@ export class ProjectDetailsDialog extends SessionsFormDialogs {
 			const document = form.ownerDocument;
 			form.classList.add('ash-project-details-form');
 			const nameLabel = h(document, 'label', {}, localize('symphony.projectName', 'Project name'));
-			const name = h(document, 'input', {
-				properties: {
-					type: 'text', maxLength: maxProjectNameLength, value: initial?.name ?? '',
-					placeholder: localize('projects.namePlaceholder', 'Name your project'),
-				},
-			});
-			name.id = generateUuid();
-			nameLabel.htmlFor = name.id;
-			const leadingIcon = h(document, 'span');
+			const nameGroup = h(document, 'div', { className: 'ash-sessions-form-field ash-projects-form' }, nameLabel);
+			form.append(nameGroup);
+			const nameBox = resources.add(createProjectNameInput(nameGroup, nameLabel, initial?.name ?? ''));
+			const name = nameBox.inputElement;
+			const leadingIcon = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
 			appendIcon(Lxicon.kanban, leadingIcon);
-			const nameField = h(document, 'div', { className: 'ash-project-name ash-text-field' }, leadingIcon, name);
-			form.append(h(document, 'div', { className: 'ash-sessions-form-field ash-projects-form' }, nameLabel, nameField));
+			nameBox.element.prepend(leadingIcon);
 			const description = resources.add(new InputBox<true>(this.field(form, localize('symphony.projectDescription', 'Project description')), {
 				inputBoxStyles: defaultInputBoxStyles, flexibleHeight: true, multiline: { sizing: 'fixed' }, presentation: 'form',
 			}));
@@ -121,7 +115,7 @@ export class ProjectDetailsDialog extends SessionsFormDialogs {
 					run: () => target.save(id, details()),
 				},
 				onBusyChange: (busy, browsing) => {
-					name.disabled = busy;
+					nameBox.enabled = !busy;
 					description.enabled = !busy;
 					repositories.setEnabled(!busy);
 					browse.enabled = !busy || browsing;

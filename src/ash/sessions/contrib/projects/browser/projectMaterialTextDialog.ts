@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -69,14 +70,16 @@ export class ProjectMaterialTextDialog {
 
 	async showEditor(container: HTMLElement, store: DisposableStore, save: (title: string, content: string) => Promise<void>): Promise<void> {
 		const document = container.ownerDocument;
-		const title = h(document, 'input', {
-			className: 'ash-text-field',
-			properties: { type: 'text', required: true, maxLength: 200, placeholder: localize('projects.textTitlePlaceholder', 'Name your content') },
-		});
+		const titleLabel = h(document, 'label', {}, localize('projects.textTitle', 'Title'));
+		const title = store.add(new InputBox(titleLabel, {
+			presentation: 'form', placeholder: localize('projects.textTitlePlaceholder', 'Name your content'),
+		}));
+		title.inputElement.required = true;
+		title.inputElement.maxLength = 200;
 		const content = store.add(this.instantiation.createInstance(ProjectTextInput, container));
 		const feedback = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });
 		const form = h(document, 'form', { className: 'ash-projects-form' },
-			h(document, 'label', {}, localize('projects.textTitle', 'Title'), title),
+			titleLabel,
 			content.element,
 			feedback);
 		const dialog = store.add(createProjectFormDialog(container, localize('projects.addTextContent', 'Add text content'), form, {
@@ -96,7 +99,7 @@ export class ProjectMaterialTextDialog {
 			submit.enabled = !tooLong && !!title.value.trim() && !!text.trim();
 		};
 		updateSubmit();
-		store.add(addDisposableListener(form, 'input', updateSubmit));
+		store.add(title.onDidChange(updateSubmit));
 		store.add(content.onDidChange(updateSubmit));
 		store.add(addDisposableListener(form, 'submit', async event => {
 			event.preventDefault();

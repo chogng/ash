@@ -504,6 +504,15 @@ suite('Projects toolbar', () => {
 
 			await create.press('Enter');
 			await name.fill('Local research');
+			const instructions = dialog.getByRole('textbox', { name: chinese ? '指令' : 'Instructions', exact: true });
+			await instructions.fill('a'.repeat(20001));
+			await expect(instructions).toHaveAttribute('aria-invalid', 'true');
+			await expect(dialog.getByRole('button', { name: chinese ? '创建' : 'Create', exact: true })).toBeDisabled();
+			await instructions.fill('First line');
+			await instructions.press('Enter');
+			await page.keyboard.insertText('第二行');
+			await expect(instructions).toHaveValue('First line\n第二行');
+			await expect(instructions).not.toHaveAttribute('aria-invalid', 'true');
 			await appearance.click();
 			await expect(blue).toHaveAttribute('aria-pressed', 'false');
 			const search = picker.getByRole('combobox', { name: chinese ? '搜索图标' : 'Search icons' });
@@ -856,7 +865,12 @@ suite('Projects toolbar', () => {
 			const lateBaseStyles = await page.addStyleTag({ path: 'src/ash/base/browser/ui/dialog/dialog.css' });
 			const name = dialog.locator('.ash-project-name');
 			await expect(name).toHaveCSS('height', '28px');
-			const instructions = dialog.locator('.ash-project-instructions-editor');
+			const instructions = dialog.locator('.ash-input-box-instructions');
+			const textarea = instructions.locator('textarea');
+			await expect(name).toHaveClass(/ash-input-box-form/);
+			await expect(textarea).toHaveAccessibleName(locale === 'zh-CN' ? '指令' : 'Instructions');
+			await expect(textarea).toHaveCSS('height', '136px');
+			await expect(textarea).toHaveCSS('resize', 'none');
 			await close.focus();
 			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
@@ -889,10 +903,13 @@ suite('Projects toolbar', () => {
 				}
 				const fill = await name.evaluate(element => getComputedStyle(element).backgroundColor);
 				await expect(instructions).toHaveCSS('background-color', fill);
-				await expect(instructions.locator('.stanza-editor')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await expect(textarea).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 				await expect(name).toHaveCSS('border-radius', '8px');
 				await expect(instructions).toHaveCSS('border-radius', '8px');
-				await instructions.locator('.stanza-editor').getByRole('textbox').focus();
+				await expect(textarea).toHaveCSS('font-size', await input.evaluate(element => getComputedStyle(element).fontSize));
+				await expect(textarea).toHaveCSS('font-family', await input.evaluate(element => getComputedStyle(element).fontFamily));
+				await input.press('Tab');
+				await expect(textarea).toBeFocused();
 				await expect(instructions).toHaveCSS('outline-style', 'solid');
 				if (!theme.includes('high-contrast')) await expect(instructions).toHaveCSS('box-shadow', /0px 0px 6px 1px/u);
 				await close.focus();

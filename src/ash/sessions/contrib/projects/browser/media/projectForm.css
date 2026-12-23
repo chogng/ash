@@ -34,12 +34,8 @@
 	line-height: 1.5;
 }
 
-.ash-project-instructions-dialog {
-	--ash-instructions-height: clamp(136px, 40dvh, 320px);
-}
-
-.ash-project-instructions-editor .stanza-editor-placeholder-text {
-	white-space: normal;
+.ash-project-instructions-dialog .ash-input-box-instructions {
+	--ash-multiline-min-height: clamp(136px, 40dvh, 320px);
 }
 
 .ash-project-text-source {
@@ -169,8 +165,6 @@
 .ash-project-name {
 	display: flex;
 	align-items: stretch;
-	border-radius: var(--ash-cornerRadius-large);
-	background: var(--ash-input-background);
 }
 
 .ash-project-name > :is(span, .ash-project-appearance-trigger) {
@@ -192,9 +186,7 @@
 }
 
 .ash-project-name > input {
-	border: 0;
-	border-radius: 0;
-	background: transparent;
+	min-inline-size: 0;
 }
 
 .ash-project-location,

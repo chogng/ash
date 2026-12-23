@@ -984,10 +984,6 @@ export class SessionsPreferences extends Disposable {
 			settings: [
 				defaults.get(SessionsConfiguration.showSessionActivityBar),
 				defaults.get(WorkbenchConfiguration.modernUIDensity),
-				{
-					...defaults.get(WorkbenchConfiguration.modernUIEditorTabStyle),
-					description: localize('sessions.settings.tabStyle.description', 'Choose full-height connected tabs or separate rounded tabs.'),
-				},
 				...(environment.runtime === 'electron' ? [
 					defaults.get(WorkbenchConfiguration.modernUIFrostedGlass),
 					defaults.get(WorkbenchConfiguration.modernUIFrostedGlassOpacity),

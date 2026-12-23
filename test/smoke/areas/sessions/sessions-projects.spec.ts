@@ -1024,7 +1024,7 @@ test(
 		await dialog
 			.getByRole('textbox', { name: 'What are you working on?', exact: true })
 			.fill('Project edit fixture');
-		await new Editor(dialog).waitForEditorFocus();
+		await dialog.getByRole('textbox', { name: 'Instructions', exact: true }).focus();
 		await page.keyboard.insertText('Keep the project goals when renaming.');
 		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
@@ -1242,7 +1242,7 @@ test('Sessions Projects persists instructions through a real backend and reopene
 	await page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'New project', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'Create a project' });
 	await dialog.getByRole('textbox', { name: 'What are you working on?' }).fill('Research workspace');
-	await new Editor(dialog).waitForEditorFocus();
+	await dialog.getByRole('textbox', { name: 'Instructions', exact: true }).focus();
 	await page.keyboard.insertText('Collect images, papers and working documents.');
 	await page.screenshot({ path: testInfo.outputPath('projects-create.png') });
 	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
@@ -1268,11 +1268,11 @@ test('Sessions Projects persists instructions through a real backend and reopene
 	const editInstructions = projects.getByRole('button', { name: 'Edit instructions', exact: true });
 	await editInstructions.press('Enter');
 	const edit = page.getByRole('dialog', { name: 'Set project instructions', exact: true });
-	const instructions = new Editor(edit);
-	await instructions.waitForEditorContents(contents => contents === 'Collect images, papers and working documents.');
-	await expect(instructions.input).toBeFocused();
+	const instructions = edit.getByRole('textbox', { name: 'Instructions', exact: true });
+	await expect(instructions).toHaveValue('Collect images, papers and working documents.');
+	await expect(instructions).toBeFocused();
 	await page.screenshot({ path: testInfo.outputPath('projects-instructions.png') });
-	await instructions.input.press('ControlOrMeta+a');
+	await instructions.press('ControlOrMeta+a');
 	await page.keyboard.insertText('Organize the final evidence.');
 	await edit.getByRole('button', { name: 'Save instructions', exact: true }).click();
 	await expect(editInstructions).toBeFocused();
@@ -1347,7 +1347,7 @@ test('Sessions Projects card actions persist pins, merge gallery edits, archive 
 		await edit.getByRole('button', { name: 'Save changes', exact: true }).click();
 		await expect(edit.getByRole('button', { name: 'Reload and merge', exact: true })).toBeFocused();
 		await edit.getByRole('button', { name: 'Reload and merge', exact: true }).click();
-		await new Editor(edit).waitForEditorContents(contents => contents === 'Goals from another window');
+		await expect(edit.getByRole('textbox', { name: 'Instructions', exact: true })).toHaveValue('Goals from another window');
 		await edit.getByRole('button', { name: 'Save changes', exact: true }).click();
 		await expect(edit).toHaveCount(0);
 		await expect(rowFor('Revised review plan')).toBeVisible();
@@ -1586,7 +1586,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await page.getByRole('menuitem', { name: copy.edit, exact: true }).click();
 			const dialog = page.getByRole('dialog', { name: copy.edit });
 			const name = dialog.getByRole('textbox', { name: copy.name });
-			const goals = new Editor(dialog);
+			const goals = dialog.getByRole('textbox', { name: locale === 'zh-CN' ? '指令' : 'Instructions', exact: true });
 			await name.fill('My draft name');
 			await application.evaluate(({ dialog }, directory) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] }); }, directory);
 			await dialog.getByRole('button', { name: copy.folder, exact: true }).click();
@@ -1596,10 +1596,10 @@ for (const locale of ['en', 'zh-CN']) {
 			await expect(dialog.getByRole('button', { name: copy.reload })).toBeFocused();
 			await expect(name).toHaveValue('My draft name');
 			await dialog.getByRole('button', { name: copy.reload }).press('Enter');
-			await goals.waitForEditorContents(contents => contents === remote.description);
+			await expect(goals).toHaveValue(remote.description);
 			await expect(name).toHaveValue('My draft name');
 			await expect(dialog.getByRole('combobox')).toHaveCount(0);
-			await goals.input.press('ControlOrMeta+a');
+			await goals.press('ControlOrMeta+a');
 			await page.keyboard.insertText('My draft goals');
 			const newer = (await client.request(APP_SERVER_METHODS['project/details/update'], { commandId: randomUUID(), projectId, expectedRevision: remote.revision, name: 'Name from another window', description: 'Newer saved goals', materials: remote.materials })).project;
 			await dialog.getByRole('button', { name: copy.save }).click();
@@ -1609,12 +1609,12 @@ for (const locale of ['en', 'zh-CN']) {
 			await expect(choices.first()).toBeFocused();
 			await expect(dialog.getByRole('button', { name: copy.save })).toBeDisabled();
 			await choices.first().selectOption({ label: copy.saved });
-			await goals.input.press('ControlOrMeta+a');
+			await goals.press('ControlOrMeta+a');
 			await page.keyboard.insertText('My revised draft goals');
 			await choices.last().selectOption({ label: copy.saved });
 			await choices.last().selectOption({ label: copy.draft });
 			await expect(name).toHaveValue(newer.name);
-			await goals.waitForEditorContents(contents => contents === 'My revised draft goals');
+			await expect(goals).toHaveValue('My revised draft goals');
 			await page.screenshot({ path: testInfo.outputPath(`projects-conflict-${locale}.png`) });
 			await dialog.getByRole('button', { name: copy.save }).click();
 			await expect(dialog).toHaveCount(0);

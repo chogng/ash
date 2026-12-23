@@ -29,25 +29,28 @@ export class WorkbenchTabsControl<T> extends Disposable {
 	private connectedTab: HTMLElement | undefined;
 	private connected = false;
 	private touchesContent = true;
-	private readonly layoutScheduler: AnimationFrameScheduler;
+	private readonly layoutScheduler?: AnimationFrameScheduler;
 
 	constructor(
 		private readonly container: HTMLElement,
 		options: TabListOptions<T>,
 		@IConfigurationService private readonly configuration: IConfigurationService,
-		@IContextKeyService private readonly contexts: IContextKeyService,
+		@IContextKeyService contexts: IContextKeyService,
 	) {
 		super();
 		container.classList.add('ash-workbench-tabs-control');
-		this.tabList = this._register(new TabList(container, options));
-		this.layoutScheduler = this._register(new AnimationFrameScheduler(container.ownerDocument.defaultView!, () => this.updateClipping()));
-		this.updatePresentation();
+		const sessions = contexts.getValue(IsSessionsWindowContext.key) === true;
+		this.tabList = this._register(new TabList(container, sessions ? { ...options, presentation: 'inset' } : options));
+		if (!sessions) {
+			this.layoutScheduler = this._register(new AnimationFrameScheduler(container.ownerDocument.defaultView!, () => this.updateClipping()));
+			this._register(this.tabList.onDidScroll(() => this.layout()));
+			this._register(observeResize(this.tabList.scrollableElement, () => this.layout()));
+			this.updatePresentation();
+		}
 		this.updateSizing();
 		this.updateScrollbar();
-		this._register(this.tabList.onDidScroll(() => this.layout()));
-		this._register(observeResize(this.tabList.scrollableElement, () => this.layout()));
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(WorkbenchConfiguration.modernUI) || event.affectsConfiguration(WorkbenchConfiguration.modernUIEditorTabStyle)) {
+			if (!sessions && (event.affectsConfiguration(WorkbenchConfiguration.modernUI) || event.affectsConfiguration(WorkbenchConfiguration.modernUIEditorTabStyle))) {
 				this.updatePresentation();
 			}
 			if (event.affectsConfiguration(EditorTabSizingConfiguration) || event.affectsConfiguration(EditorTabSizingFixedMinWidthConfiguration) || event.affectsConfiguration(EditorTabSizingFixedMaxWidthConfiguration)) {
@@ -61,10 +64,8 @@ export class WorkbenchTabsControl<T> extends Disposable {
 
 	setTabs(tabs: readonly TabListItem<T>[], activeId: string | undefined, selectedIds?: ReadonlySet<string>): void {
 		this.tabList.setTabs(tabs, activeId, selectedIds);
-		clearConnectedTabClipping(this.connectedTab, this.tabList.element);
-		this.connectedTab = this.tabList.element.querySelector<HTMLElement>('.ash-tab.checked') ?? undefined;
 		this.tabList.element.hidden = tabs.length === 0;
-		this.layout();
+		if (this.connected) this.refreshConnectedTab();
 	}
 
 	/** Preserves a host action's input modality when an overlay returns focus to a tab. */
@@ -74,20 +75,28 @@ export class WorkbenchTabsControl<T> extends Disposable {
 
 	/** Only the bottom row of a stacked title can connect to the content surface. */
 	setConnectedToContent(touchesContent: boolean): void {
-		if (this.touchesContent === touchesContent) return;
+		if (!this.layoutScheduler || this.touchesContent === touchesContent) return;
 		this.touchesContent = touchesContent;
 		this.updatePresentation();
 	}
 
 	private updatePresentation(): void {
-		const modern = this.contexts.getValue(IsSessionsWindowContext.key) === true
-			|| this.configuration.getValue<boolean>(WorkbenchConfiguration.modernUI) === true;
-		const style = this.configuration.getValue<ModernUIEditorTabStyle>(WorkbenchConfiguration.modernUIEditorTabStyle);
-		const inset = modern && style === 'pill';
+		const style = this.configuration.getValue<boolean>(WorkbenchConfiguration.modernUI)
+			? this.configuration.getValue<ModernUIEditorTabStyle>(WorkbenchConfiguration.modernUIEditorTabStyle)
+			: undefined;
+		const inset = style === 'pill';
 		this.container.classList.toggle('ash-flush-editor-tabs', !inset);
 		this.tabList.setPresentation(inset ? 'inset' : 'flush');
-		this.connected = modern && style === 'connected' && this.touchesContent;
+		const connected = style === 'connected' && this.touchesContent;
+		if (this.connected === connected) return;
+		this.connected = connected;
 		this.container.classList.toggle(CONNECTED_EDITOR_TABS_CLASS, this.connected);
+		this.refreshConnectedTab();
+	}
+
+	private refreshConnectedTab(): void {
+		clearConnectedTabClipping(this.connectedTab, this.tabList.element);
+		this.connectedTab = this.connected ? this.tabList.element.querySelector<HTMLElement>('.ash-tab.checked') ?? undefined : undefined;
 		this.layout();
 	}
 
@@ -110,15 +119,12 @@ export class WorkbenchTabsControl<T> extends Disposable {
 
 	/** Recompute geometry after a host updates custom label content. */
 	layout(): void {
-		this.layoutScheduler.schedule();
+		if (this.connectedTab) this.layoutScheduler?.schedule();
 	}
 
 	private updateClipping(): void {
 		const tab = this.connectedTab;
-		if (!tab || !this.connected) {
-			clearConnectedTabClipping(tab, this.tabList.element);
-			return;
-		}
+		if (!tab) return;
 		const viewport = this.tabList.scrollableElement;
 		const { scrollLeft, clientWidth } = viewport;
 		const bounds = tab.getBoundingClientRect();

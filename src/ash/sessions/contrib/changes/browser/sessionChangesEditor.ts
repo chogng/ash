@@ -1,3 +1,4 @@
+import { createChangesFileActions } from './changesFileActions.js';
 import { observeWindowActivity, WindowActivity } from '../../../../workbench/services/userActivity/browser/domActivityTracker.js';
 import { getMultiDiffEditorFileListViewMode, isMultiDiffEditorFileListEnabled, onDidChangeMultiDiffEditorFileList } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
 import { ChangesFileListPosition, ChangesGroupByFolder, ChangesSeparateFiles, ChangesShowFileList, getChangeCategory, getChangePath, getFileListPosition } from './changesFileList.js';
@@ -8,6 +9,7 @@ import type { IResourceEditorInput } from '../../../../workbench/common/editor.j
 import { Dimension, h, addDisposableListener, type IDimension } from '../../../../base/browser/dom.js';
 import './media/sessionChangesEditor.css';
 import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { structuralEquals } from '../../../../base/common/equals.js';
 import { extUri, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
 import { IChatService, createThreadChangeFileResource } from '../../../../workbench/services/chat/common/chatService.js';
@@ -29,7 +31,7 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { ISessionChangesService, type SessionCommitCandidate } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
-import { createGitComparisonEditorInput } from './gitComparisonEditorInput.js';
+import { createGitComparisonEditorInput, getDraftChangesTarget } from './gitComparisonEditorInput.js';
 import { getChangesViewMode, getCapturedTurnIds, type IChangesThreadFileItem } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { chatExecutionWorkspace, matchesSessionFileChange, type ISessionFileChange, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -86,6 +88,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	private readonly hasWorkspace;
 	private readonly canPreviewCommit;
 	private commitCandidates: readonly SessionCommitCandidate[] = [];
+	private draftTarget: ReturnType<typeof getDraftChangesTarget>;
 	private gitComparison: GitComparison | undefined;
 
 	constructor(
@@ -114,7 +117,14 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 					this.updateFileListPreferences();
 				}
 			}));
-			this._register(instantiation.get(ISessionsService).onDidChange(() => this.updateWorkspaceContext()));
+			this._register(instantiation.get(ISessionsService).onDidChange(() => {
+				this.updateWorkspaceContext();
+				if (this.visible && this.input && !structuralEquals(this.draftTarget, this.getDraftTarget(this.input.resource))) {
+					this.clearComparison();
+					this.viewState = undefined;
+					void this.refresh();
+				}
+			}));
 		}
 		this._register(chat.onDidUpdateTurnChanges(event => {
 			if (!this.gitComparison && this.input?.resource.path === `/${event.sessionId}` && new URLSearchParams(this.input.resource.query).get('thread') === event.threadId) {
@@ -181,7 +191,8 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		}
 		this.input = input;
 		const selection = input instanceof SessionChangesEditorInput ? input.changesetSelection : undefined;
-		this.scopeContext.set(this.gitComparison?.comparison.kind ?? (selection && (selection.kind !== 'id' || selection.id) ? 'turn' : 'all'));
+		const scope = input.resource.path.startsWith('/draft/') ? 'uncommitted' : selection && (selection.kind !== 'id' || selection.id) ? 'turn' : 'all';
+		this.scopeContext.set(this.gitComparison?.comparison.kind ?? scope);
 		this.updateWorkspaceContext();
 		const inputRequest = ++this.inputRequest;
 		let loading = this.refresh(signal);
@@ -208,6 +219,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	public override clearInput(): void {
 		this.inputRequest++;
 		this.input = undefined;
+		this.draftTarget = undefined;
 		this.hasWorkspace.reset();
 		this.scopeRequest.clear();
 		this.gitComparison = undefined;
@@ -255,6 +267,12 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			this.clearComparison();
 			this.setCommitCandidates([]);
 		}
+	}
+
+	private getDraftTarget(resource: URI): ReturnType<typeof getDraftChangesTarget> {
+		if (!resource.path.startsWith('/draft/')) return undefined;
+		const id = resource.path.slice('/draft/'.length);
+		return getDraftChangesTarget(this.sessions.untitledSessions.find(candidate => candidate.untitledSessionId === id));
 	}
 
 	private updateWorkspaceContext(): void {
@@ -486,7 +504,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		const input = this.input;
 		const item = this.findComparisonItem(resource);
 		const signal = this.pending.value?.signal;
-		if (this.gitComparison || !this.visible || !input || !comparison || !item || !signal) { return undefined; }
+		if (this.gitComparison || !this.visible || !input || this.draftTarget || !comparison || !item || !signal) { return undefined; }
 		// A cumulative comparison may start in an earlier Turn; its modified side identifies the capture being reviewed.
 		const currentResource = item.modified.resource;
 		if (currentResource.scheme === 'ash-thread-change') {
@@ -543,7 +561,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		this.changesService.setChangesCount(resource, 0);
 		const message = this.gitComparison?.comparison.kind === 'branch'
 			? localize('sessions.changes.noBranchChanges', 'There are no changes between these branches.')
-			: this.gitComparison ? localize('sessions.changes.noUncommittedChanges', 'There are no uncommitted changes.')
+			: this.gitComparison || this.draftTarget ? localize('sessions.changes.noUncommittedChanges', 'There are no uncommitted changes.')
 				: localize('sessions.changes.empty', 'No changes in this session.');
 		if (this.messageDomNode.textContent !== message) this.messageDomNode.textContent = message;
 		this.messageDomNode.hidden = false;
@@ -562,7 +580,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	}
 
 	private async updateCommitCandidates(input: IResourceEditorInput, comparison: MultiDiffEditorInput, signal: AbortSignal): Promise<void> {
-		if (!this.options.showFileList || this.gitComparison) return;
+		if (!this.options.showFileList || this.gitComparison || this.draftTarget) return;
 		const sessionResource = new SessionChangesEditorInput(input.resource).sessionResource;
 		// A capture lookup failure only affects commit eligibility. The loaded comparison is still readable.
 		const candidates = await this.changesService.resolveCommitCandidates(sessionResource, comparison.items.map(item => item.modified.resource), signal).catch(() => []);
@@ -584,14 +602,14 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		this.messageDomNode.hidden = !!this.comparisonInput;
 		if (!background) this.changesService.setChangesCount(input.resource, undefined);
 		const threadId = new URLSearchParams(input.resource.query).get('thread');
-		if (!threadId) {
+		const session = threadId ? this.sessions.sessions.find(session => input.resource.path === `/${session.sessionId}`) : undefined;
+		const draft = this.draftTarget = this.getDraftTarget(input.resource);
+		if (!draft && !session) {
+			this.clearComparison();
+			this.domNode.setAttribute('aria-busy', 'false');
 			this.messageDomNode.textContent = '';
 			this.messageDomNode.hidden = true;
 			this.layout(this.dimension);
-			return;
-		}
-		const session = this.sessions.sessions.find(session => input.resource.path === `/${session.sessionId}`);
-		if (!session) {
 			return;
 		}
 		if (!background) {
@@ -610,7 +628,17 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			const selected = input instanceof SessionChangesEditorInput ? input.changesetSelection : undefined;
 			const gitComparison = this.gitComparison;
 			let comparison: MultiDiffEditorInput;
-			if (gitComparison) {
+			if (draft) {
+				const provider = this.instantiation.get(ISessionProviderScopeService).getProviderScope(draft.providerId);
+				const result = await provider.services.host.localGit.readWorktreeChanges(draft.workspace.root, 'diff', controller.signal);
+				provider.assertCurrent();
+				if (result.kind !== 'diff') throw new TypeError('Expected Git worktree files');
+				const root = sessionWorkspaceUri(draft.workspace);
+				const source = URI.from({ scheme: 'ash-worktree-git-diff', authority: root.authority, path: root.path });
+				comparison = createGitComparisonEditorInput(source, root, result.files, localize('sessions.changes.uncommittedChanges', 'Uncommitted Changes'));
+			} else if (!session || !threadId) {
+				return;
+			} else if (gitComparison) {
 				comparison = await this.loadGitComparison(input.resource, gitComparison, controller.signal);
 			} else if (selected?.kind === 'transient' || selected?.kind === 'turn') {
 				const read = <T>(promise: Promise<T>) => raceCancellationError(promise, controller.signal);
@@ -664,6 +692,20 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 				this.comparison = this._register(this.instantiation.createInstance(MultiDiffEditor, {
 					activeEditorId: this.id,
 					showFileListStatistics: this.options.showFileList,
+					compactFileHeader: true,
+					createFileActions: (container: HTMLElement, item: MultiDiffEditorInputItem) => {
+						const resource = this.input!.resource;
+						const thread = new URLSearchParams(resource.query).get('thread');
+						const owner = thread && this.sessions.sessions.find(candidate => resource.path === '/' + candidate.sessionId);
+						const workspace = owner && chatExecutionWorkspace(owner, owner.chats.find(chat => chat.threadId === thread));
+						return createChangesFileActions(this.instantiation, container, item, {
+							root: workspace ? sessionWorkspaceUri(workspace) : undefined,
+							session: owner && thread ? { id: owner.sessionId, thread } : undefined,
+							showWholeFile: () => this.comparison?.showWholeFile(item),
+							setCollapsed: collapsed => this.comparison?.setFileCollapsed(item, collapsed),
+							canReview: async () => !!(await this.getFileChange(item.modified.resource, { review: true })),
+						});
+					},
 				}));
 				if (this.options.showFileList) this.updateFileListPreferences();
 				this.comparison.create(this.domNode);

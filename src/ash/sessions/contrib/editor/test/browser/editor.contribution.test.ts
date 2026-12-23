@@ -10,7 +10,7 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, observableValue } from '../../../../../base/common/observable.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { isMenuItem, MenuId, MenuItemAction, MenusRegistry, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
+import { isMenuItem, MenuId, MenuItemAction, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
@@ -20,6 +20,8 @@ import { ContextKeyService, IContextKeyService } from '../../../../../platform/c
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { CODE_EDITOR_ID } from '../../../../../workbench/browser/parts/editor/textResourceEditor.js';
+import { ToggleFileListAction } from '../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorActions.js';
+import { MULTI_DIFF_EDITOR_ID } from '../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
 import { ActiveEditorContext, AppServerAvailableContext, EditorAreaVisibleContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../../workbench/common/contextkeys.js';
 import { IChatAttachmentResolveService } from '../../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
 import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../../workbench/contrib/files/browser/fileConstants.js';
@@ -204,13 +206,14 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	using activity = menus.createMenu(Menus.SessionActivityBar);
 	const changesAction = () => activity.getActions().flatMap(([, actions]) => actions).find(action => action.id === 'ash.sessions.toggleChanges')!;
 	const headerActions = () => headerLayout.getActions().flatMap(([, actions]) => actions);
-	const detailsSplitButtonId = `submenu.${Menus.DetailsToggle.id}`;
+	const detailsPositionId = `submenu.${Menus.DetailsPosition.id}`;
 	const detailsButton = () => desktopTitle.getActions()
 		.find(([group]) => group === 'navigation')?.[1]
-		.find(action => action.id === detailsSplitButtonId);
+		.find(action => action.id === 'ash.sessions.toggleDetails');
+	const layoutTitleActions = () => desktopTitle.getActions().find(([group]) => group === '9_layout')?.[1] ?? [];
 	const detailsActions = () => {
-		const button = detailsButton();
-		assert.ok(button instanceof SubmenuItemAction);
+		const button = layoutTitleActions().find(action => action.id === detailsPositionId);
+		assert.ok(button instanceof SubmenuItemAction && !button.item.isSplitButton);
 		return button.actions.filter(action => action instanceof MenuItemAction);
 	};
 	assert.equal(CommandsRegistry.getCommand('ash.sessions.maximizeTool'), undefined);
@@ -219,8 +222,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	areaVisible.set(false);
 	assert.deepEqual(desktopTitle.getActions(), []);
 	areaVisible.set(true);
-	assert.deepEqual(detailsActions().map(action => action.id), ['ash.sessions.toggleDetails',
-		...['top', 'bottom', 'left', 'right', 'floating'].map(position => `ash.sessions.detailsPosition.${position}`)]);
+	assert.deepEqual(detailsActions().map(action => action.id), ['top', 'bottom', 'left', 'right', 'floating'].map(position => `ash.sessions.detailsPosition.${position}`));
 	assert.equal(detailsActions().find(action => action.id === 'ash.sessions.detailsPosition.right')?.checked, true);
 	await commands.executeCommand('ash.sessions.detailsPosition.left');
 	assert.equal(detailsActions().find(action => action.id === 'ash.sessions.detailsPosition.left')?.checked, true);
@@ -228,7 +230,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	assert.deepEqual(headerActions().map(action => action.id), ['ash.sessions.hideTool']);
 	const desktopIds = () => desktopTitle.getActions().flatMap(([, actions]) => actions).map(action => action.id);
 	assert.deepEqual(desktopTitle.getActions().find(([group]) => group === '9_layout')?.[1].map(action => action.id),
-		['ash.sessions.toggleDetails', 'ash.sessions.showEditor']);
+		['ash.sessions.toggleDetails', detailsPositionId, 'ash.sessions.showEditor']);
 	assert.ok(!MenusRegistry.getMenuItems(MenuId.EditorTitle).some(item => 'command' in item && item.command.id === 'ash.sessions.toggleDetails'));
 	ActiveEditorContext.bindTo(contextKeys).set('ash.sessions.changesEditor');
 	ResourceSchemeContext.bindTo(contextKeys).set('ash-session-changes');
@@ -254,9 +256,8 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	ActiveEditorContext.bindTo(contextKeys).reset();
 	ResourceSchemeContext.bindTo(contextKeys).reset();
 	editorTool.set('files');
-	const layoutTitleActions = () => desktopTitle.getActions().find(([group]) => group === '9_layout')?.[1] ?? [];
 	const titleState = () => layoutTitleActions().map(action => [action.label, action.enabled, action.checked]);
-	assert.deepEqual(titleState(), [['Toggle details', true, false], ['Show editor', true, undefined]]);
+	assert.deepEqual(titleState(), [['Toggle File Tree', true, false], ['File Tree Position', true, undefined], ['Show editor', true, undefined]]);
 	assert.deepEqual(addTabLabels(), ['Files', 'Changes']);
 	const appServerAvailable = AppServerAvailableContext.bindTo(contextKeys);
 	appServerAvailable.set(true);
@@ -277,25 +278,41 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	].sort());
 
 	await commands.executeCommand('ash.sessions.showEditor');
-	assert.deepEqual(titleState(), [['Toggle details', true, true], ['Hide editor', true, undefined]]);
+	assert.deepEqual(titleState(), [['Toggle File Tree', true, true], ['File Tree Position', true, undefined], ['Hide editor', true, undefined]]);
 	const resourceScheme = ResourceSchemeContext.bindTo(contextKeys);
 	for (const scheme of [EmptyFileEditorInput.SCHEME, 'file', 'ash-remote']) {
 		resourceScheme.set(scheme);
 		assert.ok(detailsButton());
-		assert.ok(!headerActions().some(action => action.id === detailsSplitButtonId));
+		assert.ok(!headerActions().some(action => action.id === detailsPositionId));
 	}
 	await commands.executeCommand('ash.sessions.hideEditor');
 	assert.ok(detailsButton());
-	assert.ok(!headerActions().some(action => action.id === detailsSplitButtonId));
+	assert.ok(!headerActions().some(action => action.id === detailsPositionId));
 	await commands.executeCommand('ash.sessions.showEditor');
 	ActiveEditorContext.bindTo(contextKeys).set('ash.sessions.changesEditor');
 	ResourceSchemeContext.bindTo(contextKeys).set('ash-session-changes');
-	assert.ok(!desktopIds().includes(detailsSplitButtonId));
-	assert.ok(!headerActions().some(action => action.id === detailsSplitButtonId));
+	assert.ok(!desktopIds().includes(detailsPositionId));
+	assert.equal(desktopTitle.getActions().flatMap(([, actions]) => actions).filter(action => action.label === 'File List Position').length, 1);
+	assert.ok(!headerActions().some(action => action.id === detailsPositionId));
 	assert.ok(!desktopIds().includes('ash.sessions.toggleDetails'));
 	assert.ok(!desktopIds().includes('ash.sessions.hideEditor'));
 	assert.ok(!headerActions().some(action => action.id === 'ash.sessions.toggleChangesFileList'));
-	assert.equal(headerActions().find(action => action.id === 'multiDiffEditor.toggleFileList')?.checked, true);
+	{
+		using bridge = new EditorTitleMenuBridgeContribution();
+		using fileList = registerAction2(ToggleFileListAction);
+		const listButtons = () => [...headerActions(), ...(desktopTitle.getActions().find(([group]) => group === 'navigation')?.[1] ?? [])]
+			.filter(action => action.id === 'multiDiffEditor.toggleFileList' || action.id === 'ash.sessions.toggleDetails');
+		assert.deepEqual(listButtons().map(action => action.id), ['multiDiffEditor.toggleFileList']);
+		assert.equal(listButtons()[0].checked, true);
+		ActiveEditorContext.bindTo(contextKeys).set(MULTI_DIFF_EDITOR_ID);
+		resourceScheme.set('ash-multi-diff');
+		assert.deepEqual(listButtons().map(action => action.id), ['multiDiffEditor.toggleFileList']);
+		assert.deepEqual(layoutTitleActions(), []);
+		ActiveEditorContext.bindTo(contextKeys).reset();
+		resourceScheme.set('file');
+		assert.deepEqual(listButtons().map(action => action.id), ['ash.sessions.toggleDetails']);
+		assert.equal(listButtons()[0].icon, Lxicon.folders);
+	}
 	editorTool.set('terminal');
 	assert.ok(!desktopIds().includes('ash.sessions.toggleDetails'));
 	assert.ok(!desktopIds().includes('ash.sessions.hideEditor'));
@@ -353,7 +370,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	layoutChanged.fire();
 	documentContent.set(false, undefined);
 	assert.deepEqual(headerActions(), []);
-	assert.ok(!desktopIds().includes(detailsSplitButtonId));
+	assert.ok(!desktopIds().includes(detailsPositionId));
 	contextKeys.setContext('sessions.chatConversationPage', true);
 	assert.deepEqual(headerActions().map(action => action.id), ['ash.sessions.hideTool']);
 	contextKeys.setContext('sessions.editorHasMultipleTools', false);
@@ -391,10 +408,10 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		setNlsResolver((bundle, key, original) => catalog.bundles[bundle]?.[key] ?? original);
 		documentContent.set(true, undefined);
 		using translated = registerEntryActions();
-		assert.deepEqual(titleState().map(([label]) => label), ['切换详情', '显示编辑器']);
-		assert.equal(detailsButton()?.label, '详情位置');
+		assert.deepEqual(titleState().map(([label]) => label), ['切换文件树', '文件树位置', '显示编辑器']);
+		assert.equal(detailsButton()?.label, '切换文件树');
 		assert.deepEqual(headerActions().map(action => action.label), ['隐藏工具区域']);
-		assert.deepEqual(detailsActions().map(action => action.label), ['切换详情', '编辑器上方', '编辑器下方', '左侧', '右侧', '浮动']);
+		assert.deepEqual(detailsActions().map(action => action.label), ['编辑器上方', '编辑器下方', '左侧', '右侧', '浮动']);
 		appServerAvailable.set(true);
 		assert.deepEqual(addTabLabels(), ['文件', '变更', '终端']);
 		appServerAvailable.reset();

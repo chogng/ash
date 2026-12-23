@@ -315,9 +315,23 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		return this.items.find(item => item.id === this.viewModel.activeItemId) ?? this.items[0];
 	}
 
-	private getHideUnchangedRegionsOptions(): HideUnchangedRegionsOptions {
+	private wholeFiles = new WeakSet<IDocumentDiffItem>();
+
+	public showWholeFile(itemId: string): void {
+		const index = this.items.findIndex(item => item.id === itemId);
+		const item = this.items[index];
+		if (!item) return;
+		this.wholeFiles.add(item);
+		if (item.model) this.rowLayouts.delete(item.model);
+		this.measuredHeights.delete(itemId);
+		this.sections.get(index)?.editor?.setHideUnchangedRegionsOptions(this.getHideUnchangedRegionsOptions(item));
+		this.setItemCollapsed(itemId, false);
+		this.refreshLayout();
+	}
+
+	private getHideUnchangedRegionsOptions(item?: IDocumentDiffItem): HideUnchangedRegionsOptions {
 		return {
-			enabled: this.hideUnchangedRegionsEnabled,
+			enabled: this.hideUnchangedRegionsEnabled && !(item && this.wholeFiles.has(item)),
 			contextLineCount: this.configuration.getValue('diffEditor.hideUnchangedRegions.contextLineCount'),
 			minimumLineCount: this.configuration.getValue('diffEditor.hideUnchangedRegions.minimumLineCount'),
 			revealLineCount: this.configuration.getValue('diffEditor.hideUnchangedRegions.revealLineCount'),
@@ -339,6 +353,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 	}
 
 	private updateHideUnchangedRegions(): void {
+		this.wholeFiles = new WeakSet();
 		const options = this.getHideUnchangedRegionsOptions();
 		for (const section of this.sections.values()) {
 			section.editor?.setHideUnchangedRegionsOptions(options);
@@ -656,7 +671,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 			let rows = model ? this.rowLayouts.get(model) : undefined;
 			if (!rows && model && !collapsed) {
 				rows = this.usePreview
-					? computeDiffPreviewLayout(model, this.lineHeight, this.getHideUnchangedRegionsOptions(), this.expandedPreviewRegions.get(model) ?? new Set())
+					? computeDiffPreviewLayout(model, this.lineHeight, this.getHideUnchangedRegionsOptions(item), this.expandedPreviewRegions.get(model) ?? new Set())
 					: computeDiffRowLayout(model, this.lineHeight, wrapping);
 				this.rowLayouts.set(model, rows);
 			}
@@ -739,7 +754,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 					const restoresCursor = [state.original, state.modified].some(state => state?.cursorState.some(cursor =>
 						cursor.position.lineNumber !== 1 || cursor.position.column !== 1
 						|| cursor.selectionStart.lineNumber !== 1 || cursor.selectionStart.column !== 1));
-					const hiddenRegions = this.getHideUnchangedRegionsOptions();
+					const hiddenRegions = this.getHideUnchangedRegionsOptions(item);
 					section.mount(this.acquireEditor({
 						container: section.editorHostDomNode,
 						dimension,

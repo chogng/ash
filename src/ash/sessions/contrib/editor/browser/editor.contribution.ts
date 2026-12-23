@@ -4,6 +4,7 @@ import { isCancellationError } from '../../../../base/common/errors.js';
 import { runWithBufferedEvents } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
+import { URI } from '../../../../base/common/uri.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenusRegistry, MenuId, isMenuItem, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -112,8 +113,10 @@ export function registerAddFileAsContextAction(sessions: Pick<SessionsGridConten
 		}
 
 		override async run(accessor: ServicesAccessor, ...args: readonly unknown[]): Promise<void> {
-			const { groupedEditors } = resolveCommandsContext(args, accessor.get(IEditorGroupsService));
-			const inputs = groupedEditors.flatMap(({ editors }) => editors).filter(input => schemes.has(input.resource.scheme));
+			const inputs = args[0] instanceof URI
+				? (schemes.has(args[0].scheme) ? [{ resource: args[0] }] : [])
+				: resolveCommandsContext(args, accessor.get(IEditorGroupsService)).groupedEditors
+					.flatMap(({ editors }) => editors).filter(input => schemes.has(input.resource.scheme));
 			if (!inputs.length) return;
 			const resolver = accessor.get(IChatAttachmentResolveService);
 			const accepted = await sessions.acquireContext(async signal => {

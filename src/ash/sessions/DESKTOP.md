@@ -24,7 +24,7 @@ Toolbar selected states derive from the owning editor group, navigation or infor
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
 | Toggle Terminal / Browser            | Hide or restore the tool Part and its retained groups. Reopening reuses the retained input and pane.                                    |
 | Toggle Files                         | Hide or restore the file editor groups and their Part-owned Details together, retaining documents and leaving other tool Parts visible. |
-| Toggle details                       | Show or hide the Files Part navigation.                                                                                                 |
+| Toggle File Tree                     | Show or hide the Files Part navigation.                                                                                                 |
 | Open a file                          | Reveal its editor through IEditorService in the current session's groups.                                                               |
 | Hide editor / Show editor            | Hide or restore document content beside Files while retaining its navigation.                                                           |
 | Drag an inline group title           | Move or merge groups within the tool Part. Alt-drag moves the complete tool workspace in the outer Grid.                                |

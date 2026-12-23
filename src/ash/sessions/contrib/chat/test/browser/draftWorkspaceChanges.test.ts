@@ -5,10 +5,11 @@ import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import type { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
+import type { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
+import type { URI } from '../../../../../base/common/uri.js';
 import { DraftWorkspaceChanges } from '../../browser/draftWorkspaceChanges.js';
 
-test('quiet drafts cancel summary reads, refresh once on reveal and preserve an explicit diff', async () => {
+test('quiet drafts cancel summary reads, refresh once on reveal and reuse the draft Changes editor', async () => {
 	const dom = new JSDOM('', { pretendToBeVisual: true });
 	const doc = dom.window.document;
 	const visibility = (value: string) => {
@@ -26,8 +27,10 @@ test('quiet drafts cancel summary reads, refresh once on reveal and preserve an 
 	const scopes = { getProviderScope: () => ({ services: { host: { localGit } }, assertCurrent() { } }) };
 	mock.timers.enable({ apis: ['setTimeout', 'Date'] });
 	try {
+		const opens: unknown[] = [];
+		const editors = { openChangesEditor: async (resource: URI, options: unknown) => opens.push([resource.toString(), options]) };
 		using changes = new DraftWorkspaceChanges(doc.body, doc.createElement('button'),
-			scopes as unknown as ISessionProviderScopeService, {} as IEditorService, {} as INotificationService);
+			scopes as unknown as ISessionProviderScopeService, editors as unknown as ISessionChangesService, {} as INotificationService);
 		changes.update({
 			untitledSessionId: 'draft', projectId: 'project', title: '', model: undefined, agent: undefined,
 			workspace: { type: 'local', root: '/project' },
@@ -46,12 +49,12 @@ test('quiet drafts cancel summary reads, refresh once on reveal and preserve an 
 		const button = doc.querySelector('button')!;
 		assert.equal(button.hidden, false);
 		button.click();
+		await Promise.resolve();
+		button.click();
 		visibility('hidden');
 		mock.timers.tick(60_000);
-		assert.deepEqual(reads.map(read => read.kind), ['summary', 'summary', 'diff']);
-		assert.equal(reads[2].signal.aborted, false);
-		await reads[2].reply.complete({ kind: 'diff', files: [] });
-		assert.equal(button.hidden, true);
+		assert.deepEqual(reads.map(read => read.kind), ['summary', 'summary']);
+		assert.deepEqual(opens, Array(2).fill(['ash-session:/draft/draft', { revealIfOpened: true, forceReload: true }]));
 	} finally {
 		mock.timers.reset();
 		dom.window.close();

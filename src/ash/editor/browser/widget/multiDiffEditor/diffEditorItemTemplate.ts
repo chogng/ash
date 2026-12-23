@@ -83,10 +83,10 @@ export class DiffEditorItemTemplate extends Disposable {
 		this.toggleDomNode.setAttribute('aria-keyshortcuts', 'ArrowDown ArrowUp Home End');
 		const collapsedIconDomNode = h(ownerDocument, 'span');
 		collapsedIconDomNode.className = 'stanza-multi-diff-editor-chevron collapsed-icon';
-		appendIcon(Lxicon.chevronRight, collapsedIconDomNode);
+		appendIcon(workbenchUIElementFactory?.compactFileHeader ? Lxicon.chevronRightCompact : Lxicon.chevronRight, collapsedIconDomNode);
 		const expandedIconDomNode = h(ownerDocument, 'span');
 		expandedIconDomNode.className = 'stanza-multi-diff-editor-chevron expanded-icon';
-		appendIcon(Lxicon.chevronDown, expandedIconDomNode);
+		appendIcon(workbenchUIElementFactory?.compactFileHeader ? Lxicon.chevronDownCompact : Lxicon.chevronDown, expandedIconDomNode);
 		const titleDomNode = h(ownerDocument, 'span');
 		titleDomNode.className = 'stanza-multi-diff-editor-title';
 		if (workbenchUIElementFactory?.createResourceLabel) {
@@ -105,7 +105,7 @@ export class DiffEditorItemTemplate extends Disposable {
 			const actionsDomNode = h(ownerDocument, 'div');
 			actionsDomNode.className = 'stanza-multi-diff-editor-file-actions ash-fade-actions';
 			headerDomNode.append(actionsDomNode);
-			if (onOpenEditor) {
+			if (onOpenEditor && !workbenchUIElementFactory?.compactFileHeader) {
 				const open = h(ownerDocument, 'button');
 				open.type = 'button';
 				open.className = 'ash-diff-review-open';

@@ -362,7 +362,7 @@ test('Code keeps Files open until its tab closes', async ({ application, target,
 	const group = () => editor().locator('[data-editor-tool="files"] .ash-editor-group:visible');
 	const header = () => group().locator('.ash-editor-group-header');
 	const expectFilesBelowToolbar = async (): Promise<void> => {
-		await expect(header().getByRole('button', { name: 'Details Position', exact: true })).toBeVisible();
+		await expect(header().getByRole('button', { name: 'Toggle File Tree', exact: true })).toBeVisible();
 		await expect(files()).toBeVisible();
 		await expect.poll(async () => {
 			const [bounds, toolbar, tree, separator] = await Promise.all([
@@ -724,7 +724,7 @@ test('The empty Code editor area opens Files and Browser through their own actio
 	const picker = new QuickAccess(page);
 	await empty.getByRole('button', { name: 'Files', exact: true }).click();
 	await expect(files).toHaveAttribute('aria-selected', 'true');
-	await expect(header.getByRole('button', { name: 'Details Position', exact: true })).toBeVisible();
+	await expect(header.getByRole('button', { name: 'Toggle File Tree', exact: true })).toBeVisible();
 	await expect(empty).toHaveCount(0);
 	const fileActions = page.locator('.ash-empty-file-editor-actions:visible');
 	const openFile = fileActions.getByRole('button', { name: 'Search Session Files', exact: true });

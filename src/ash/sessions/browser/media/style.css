@@ -922,8 +922,8 @@
 	}
 }
 
-.ash-sessions-window .ash-sessions-editor-field.ash-input-box-instructions {
-	block-size: var(--ash-instructions-height, var(--ash-multiline-min-height));
+.ash-sessions-window .ash-input-box-instructions > textarea {
+	padding-block: var(--ash-spacing-size120);
 }
 
 .ash-sessions-window .ash-sessions-composer-field {

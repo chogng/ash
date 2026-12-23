@@ -20,3 +20,34 @@
 	.ash-tree-twistie {
 	display: none;
 }
+
+.ash-sessions-changes-editor
+	.stanza-multi-diff-editor-header
+	> .stanza-multi-diff-editor-file-actions.ash-fade-actions {
+	--ash-fade-override: none;
+	position: relative;
+	background: transparent;
+	opacity: 1;
+	pointer-events: auto;
+	gap: var(--ash-spacing-size20);
+}
+
+.ash-sessions-changes-editor .ash-changes-stats {
+	margin-inline: 0 var(--ash-spacing-size40);
+}
+
+.ash-sessions-changes-editor
+	.ash-change-reviewed
+	.stanza-multi-diff-editor-header-toggle {
+	color: var(--ash-descriptionForeground);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.ash-sessions-changes-editor
+		.stanza-multi-diff-editor-header:not(:hover, :focus-within)
+		.ash-toolbar:not(.ash-toolbar-menu-visible)
+		> .ash-action-view-item:not(:first-child) {
+		opacity: 0;
+		pointer-events: none;
+	}
+}

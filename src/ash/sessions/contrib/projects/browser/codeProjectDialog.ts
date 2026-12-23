@@ -21,9 +21,8 @@ import { ISessionFolderAuthorizationService } from '../../../services/workspace/
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
-import { maxProjectNameLength } from './projectName.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { createProjectFormDialog } from './projectFormDialog.js';
+import { createProjectFormDialog, createProjectNameInput } from './projectFormDialog.js';
 
 export const CodeProjectEditingFocused = new RawContextKey<boolean>('sessionsCodeProjectEditingFocused', false);
 
@@ -58,15 +57,10 @@ export class CodeProjectDialog {
 		}
 		const document = container.ownerDocument;
 		const nameLabel = localize('projects.nameLabel', 'What are you working on?');
-		const name = h(document, 'input', {
-			attributes: { 'aria-label': nameLabel },
-			properties: { type: 'text', maxLength: maxProjectNameLength, placeholder: nameLabel, value: base?.name ?? '' },
-		});
-		const nameField = h(document, 'div', { className: 'ash-project-name ash-text-field' });
-		const appearance = store.add(new ProjectAppearancePicker(container, nameField, Lxicon.folder, base));
-		nameField.append(name);
+		const form = h(document, 'form', { className: 'ash-projects-form' });
+		const name = store.add(createProjectNameInput(form, nameLabel, base?.name ?? ''));
+		const appearance = store.add(new ProjectAppearancePicker(container, name.element, Lxicon.folder, base));
 		const feedback = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });
-		const form = h(document, 'form', { className: 'ash-projects-form' }, nameField);
 		if (editing) CodeProjectEditingFocused.bindTo(store.add(this.contextKeys.createScoped(form))).set(true);
 		const id = generateUuid();
 		const initialMaterials = base?.materials.filter(material => material.kind === 'folder') ?? [];
@@ -209,12 +203,13 @@ export class CodeProjectDialog {
 		function updateSubmit(): void {
 			submit.enabled = !!projectName() && !picking;
 		}
-		store.add(addDisposableListener(name, 'input', updateSubmit));
+		store.add(name.onDidChange(updateSubmit));
 		store.add(addDisposableListener(form, 'submit', async event => {
 			event.preventDefault();
 			const title = projectName();
 			if (picking || dialog.formBusy || !title) return;
-			dialog.formBusy = name.disabled = source.disabled = true;
+			dialog.formBusy = source.disabled = true;
+			name.enabled = false;
 			appearance.enabled = false;
 			feedback.textContent = '';
 			updateSubmit();
@@ -260,7 +255,8 @@ export class CodeProjectDialog {
 				if (!store.isDisposed && !isCancellationError(error)) feedback.textContent = toErrorMessage(error);
 			} finally {
 				if (!store.isDisposed && !dialog.isDisposed) {
-					dialog.formBusy = name.disabled = source.disabled = false;
+					dialog.formBusy = source.disabled = false;
+					name.enabled = true;
 					appearance.enabled = true;
 					updateSubmit();
 					if (form.isConnected) name.focus();

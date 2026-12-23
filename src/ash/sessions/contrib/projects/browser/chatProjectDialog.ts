@@ -1,6 +1,7 @@
-import { addDisposableListener, getActiveElement, getWindow, h } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -9,14 +10,6 @@ import { autorun, type IReader } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { basename } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { EditorCoreCommandId } from '../../../../editor/browser/coreCommands.js';
-import { EditorContributionInstantiation } from '../../../../editor/browser/editorExtensions.js';
-import { CodeEditorWidget } from '../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
-import { TextModelChangeReason } from '../../../../editor/common/core/textChange.js';
-import { ILanguageService } from '../../../../editor/common/languages/language.js';
-import { EndOfLinePreference } from '../../../../editor/common/model.js';
-import { IModelService } from '../../../../editor/common/services/model.js';
-import { PlaceholderTextContribution } from '../../../../editor/contrib/placeholderText/browser/placeholderTextContribution.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -24,7 +17,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import type { IMemoriesService } from '../../../../platform/memories/common/memoriesService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial } from '../../../../platform/projects/common/projectService.js';
-import { defaultButtonStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { OPEN_MEMORIES_COMMAND_ID } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
 import { IChatListCatalog, IChatWorkspaceListModel } from '../../chat/browser/chatListModel.js';
@@ -33,9 +26,9 @@ import { ProjectMemoryDialog } from './projectMemoryDialog.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import type { ChatProjectEdit, CreatedLocalProject } from './projectsActions.js';
 import { IProjectsViewService } from './projectsViewService.js';
-import { maxProjectNameLength, projectNameLabel } from './projectName.js';
+import { projectNameLabel } from './projectName.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { createProjectFormDialog } from './projectFormDialog.js';
+import { createProjectFormDialog, createProjectNameInput } from './projectFormDialog.js';
 
 function projectMemoryOptions() {
 	return [
@@ -56,8 +49,6 @@ export class ChatProjectDialog {
 		@IChatListCatalog private readonly catalog: IChatListCatalog,
 		@INotificationService private readonly notifications: INotificationService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@IModelService private readonly models: IModelService,
-		@ILanguageService private readonly languages: ILanguageService,
 		@ICommandService private readonly commands: ICommandService,
 	) { }
 
@@ -142,50 +133,43 @@ export class ChatProjectDialog {
 		const nameLabel = h(document, 'label', {}, appearanceEdit
 			? projectNameLabel()
 			: localize('projects.nameLabel', 'What are you working on?'));
-		const name = h(document, 'input', {
-			properties: {
-				type: 'text',
-				value: project?.name ?? conversation?.details.name ?? appearanceEdit?.title ?? '',
-				readOnly: !!appearanceEdit,
-				required: true,
-				maxLength: maxProjectNameLength,
-				placeholder: localize('projects.namePlaceholder', 'Name your project'),
-			},
-		});
-		name.id = generateUuid();
-		nameLabel.htmlFor = name.id;
-		const nameField = h(document, 'div', { className: 'ash-project-name ash-text-field' });
+		const nameGroup = h(document, 'div', { className: 'ash-project-form-field' }, nameLabel);
+		const nameBox = store.add(createProjectNameInput(nameGroup, nameLabel,
+			project?.name ?? conversation?.details.name ?? appearanceEdit?.title ?? '', !!appearanceEdit));
+		const name = nameBox.inputElement;
+		name.required = true;
 		const appearance = !instructionsOnly && (!edit || savedAppearance)
-			? store.add(new ProjectAppearancePicker(container, nameField, Lxicon.projects, savedAppearance))
+			? store.add(new ProjectAppearancePicker(container, nameBox.element, Lxicon.projects, savedAppearance))
 			: undefined;
 		const appearanceChanged = () => appearance?.appearance.icon !== savedAppearance?.icon || appearance?.appearance.color !== savedAppearance?.color;
 		if (!appearance) {
 			const leadingIcon = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
 			appendIcon(Lxicon.projects, leadingIcon);
-			nameField.append(leadingIcon);
+			nameBox.element.prepend(leadingIcon);
 		}
-		nameField.append(name);
-		const nameGroup = h(document, 'div', { className: 'ash-project-form-field' },
-			nameLabel, nameField);
 		const instructionsLabel = localize('projects.instructions', 'Instructions');
 		const instructionsTitle = h(document, 'label', {}, instructionsLabel);
-		const instructionsViewport = h(document, 'div', { className: 'ash-sessions-editor-viewport' });
-		const instructionsHost = h(document, 'div', { className: 'ash-project-instructions-editor ash-text-field ash-sessions-editor-field ash-input-box-instructions' }, instructionsViewport);
+		const instructionsField = h(document, 'div', { className: 'ash-project-form-field' },
+			instructionsOnly ? undefined : instructionsTitle);
+		const instructions = store.add(new InputBox(instructionsField, {
+			presentation: 'form', inputBoxStyles: defaultInputBoxStyles,
+			flexibleHeight: true, multiline: { sizing: 'fixed', variant: 'instructions' },
+			ariaLabel: instructionsLabel,
+			placeholder: localize('projects.instructionsPlaceholder', 'For example, use concise explanations and include examples where helpful.'),
+		}));
+		const instructionsInput = instructions.inputElement;
+		instructionsInput.id = generateUuid();
+		instructionsTitle.htmlFor = instructionsInput.id;
 		const instructionsError = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });
 		instructionsError.id = generateUuid();
-		const instructionsField = h(document, 'div', { className: 'ash-project-form-field' },
-			instructionsOnly ? undefined : instructionsTitle, instructionsHost, instructionsError);
-		const instructionsModel = store.add(this.models.createModel(
-			project?.description ?? conversation?.details.description ?? '',
-			this.languages.createById('markdown'), undefined, true,
-		));
-		const instructionsValue = () => instructionsModel.getValue(EndOfLinePreference.LF);
-		const instructionsTooLong = () => instructionsModel.getValueLength(EndOfLinePreference.LF) > 20000;
+		instructionsField.append(instructionsError);
+		instructions.value = project?.description ?? conversation?.details.description ?? '';
+		const instructionsTooLong = () => instructions.value.length > 20000;
 		const initialName = name.value;
-		const initialDescription = instructionsValue();
+		const initialDescription = instructions.value;
 		let materials = [...(project?.materials ?? [])];
 		let base = project;
-		const instructionsChanged = () => instructionsValue() !== (base?.description ?? initialDescription).replace(/\r\n?/g, '\n');
+		const instructionsChanged = () => instructions.value !== (base?.description ?? initialDescription).replace(/\r\n?/g, '\n');
 		let needsMerge = false;
 		const unresolved = new Set<'name' | 'instructions'>();
 		const mergeControls = store.add(new DisposableStore());
@@ -299,40 +283,12 @@ export class ChatProjectDialog {
 				this.instantiation.getOptional(IHostService),
 			),
 		);
-		const style = getWindow(container).getComputedStyle(container);
-		const fontSize = Number.parseFloat(style.fontSize);
-		const instructionsEditor = appearanceEdit ? undefined : store.add(this.instantiation.createInstance(CodeEditorWidget, {
-			container: instructionsViewport,
-			model: instructionsModel,
-			presentation: 'embedded',
-			ariaLabel: instructionsLabel,
-			placeholder: localize('projects.instructionsPlaceholder', 'For example, use concise explanations and include examples where helpful.'),
-			fontFamily: style.fontFamily,
-			fontSize,
-			lineHeight: Math.round(fontSize * 1.5),
-			automaticLayout: true,
-			tabFocusMode: true,
-			multiCursorLimit: 1,
-			lineDecorationsWidth: 0,
-			folding: false,
-			glyphMargin: false,
-			overviewRulerLanes: 0,
-			wordWrap: 'on',
-			scrollBeyondLastLine: false,
-			padding: { top: 12, bottom: 12 },
-			contributionIds: [EditorCoreCommandId.selectAll, 'editor.contrib.codeServices'],
-			contributions: [{ id: PlaceholderTextContribution.ID, ctor: PlaceholderTextContribution, instantiation: EditorContributionInstantiation.Eager }],
-		}));
-		const instructionsInput = instructionsEditor?.controller.textArea ?? instructionsEditor?.controller.element;
-		if (instructionsInput) {
-			instructionsInput.id = generateUuid();
-			instructionsTitle.htmlFor = instructionsInput.id;
-			instructionsInput.setAttribute('aria-describedby', intro ? `${intro.id} ${instructionsError.id}` : instructionsError.id);
-		}
+		instructionsInput.setAttribute('aria-describedby', intro ? `${intro.id} ${instructionsError.id}` : instructionsError.id);
 		const setInstructionsReadOnly = (readOnly: boolean) => {
-			instructionsEditor?.updateOptions({ readOnly, domReadOnly: readOnly, tabIndex: readOnly ? -1 : 0 });
+			instructions.readOnly = readOnly;
+			instructionsInput.tabIndex = readOnly ? -1 : 0;
 		};
-		const focusDraft = () => (instructionsOnly ? instructionsEditor : name)?.focus();
+		const focusDraft = () => (instructionsOnly ? instructions : nameBox).focus();
 		// The shared dropdown and hover stay inside the dialog's top layer.
 		const sourceChoice = catalogCreators.length ? store.add(new SelectBox(sourceControls, {
 			options: [
@@ -383,14 +339,14 @@ export class ChatProjectDialog {
 			const message = tooLong ? localize('projects.textTooLong', 'Keep the content to 20,000 characters or fewer.') : '';
 			if (instructionsError.textContent !== message) {
 				instructionsError.textContent = message;
-				if (tooLong) instructionsInput?.setAttribute('aria-invalid', 'true');
-				else instructionsInput?.removeAttribute('aria-invalid');
+				if (tooLong) instructionsInput.setAttribute('aria-invalid', 'true');
+				else instructionsInput.removeAttribute('aria-invalid');
 			}
 			submit.enabled = !name.disabled && !tooLong && !needsMerge && unresolved.size === 0 &&
 				(instructionsOnly ? instructionsChanged() : !!name.value.trim());
 		};
-		store.add(addDisposableListener(name, 'input', updateSubmit));
-		store.add(instructionsModel.onDidChangeContent(updateSubmit));
+		store.add(nameBox.onDidChange(updateSubmit));
+		store.add(instructions.onDidChange(updateSubmit));
 		updateSubmit();
 		const offerMerge = (): boolean => {
 			const latest = this.chatProjects.state.get().projects.find(item => item.id === base?.id);
@@ -413,11 +369,9 @@ export class ChatProjectDialog {
 			saved: string,
 			label: string,
 		): void => {
-			const read = field === 'name' ? () => name.value : instructionsValue;
-			const write = (value: string) => {
-				if (field === 'name') name.value = value;
-				else instructionsModel.setValue(value);
-			};
+			const fieldBox = field === 'name' ? nameBox : instructions;
+			const read = () => fieldBox.value;
+			const write = (value: string) => { fieldBox.value = value; };
 			let draft = read();
 			const value = instructionsOnly ? draft : draft.trim();
 			const normalize = (text: string) => field === 'instructions' ? text.replace(/\r\n?/g, '\n') : text;
@@ -464,12 +418,7 @@ export class ChatProjectDialog {
 				unresolved.delete(field);
 				updateSubmit();
 			};
-			mergeControls.add(field === 'name'
-				? addDisposableListener(name, 'input', keepEditedDraft)
-				: instructionsModel.onDidChangeContent(event => {
-					// Switching the merge choice replaces the model without changing the stored draft.
-					if (event.reason !== TextModelChangeReason.Reset) keepEditedDraft();
-				}));
+			mergeControls.add(addDisposableListener(fieldBox.inputElement, 'input', keepEditedDraft));
 			mergeControls.add(
 				addDisposableListener(choice, 'change', () => {
 					if (!choice.value) {
@@ -487,7 +436,7 @@ export class ChatProjectDialog {
 				return;
 			}
 			reload.enabled = false;
-			name.disabled = true;
+			nameBox.enabled = false;
 			setInstructionsReadOnly(true);
 			folder.enabled = false;
 			locationRow.inert = true;
@@ -545,7 +494,7 @@ export class ChatProjectDialog {
 					);
 			}
 			reload.enabled = true;
-			name.disabled = false;
+			nameBox.enabled = true;
 			setInstructionsReadOnly(false);
 			folder.enabled = true;
 			locationRow.inert = false;
@@ -581,7 +530,7 @@ export class ChatProjectDialog {
 				}
 				dialog.formBusy = true;
 				feedback.textContent = '';
-				name.disabled = true;
+				nameBox.enabled = false;
 				setInstructionsReadOnly(true);
 				folder.enabled = false;
 				locationRow.inert = true;
@@ -590,8 +539,8 @@ export class ChatProjectDialog {
 				if (memoryChoice) memoryChoice.enabled = false;
 				if (appearance) appearance.enabled = false;
 				const details = instructionsOnly
-					? { name: name.value, description: instructionsValue() }
-					: { name: name.value.trim(), description: instructionsValue().trim(), memoryMode: memoryMode() };
+					? { name: name.value, description: instructions.value }
+					: { name: name.value.trim(), description: instructions.value.trim(), memoryMode: memoryMode() };
 				let creationWarning: string | undefined;
 				const save = async (): Promise<boolean> => {
 					try {
@@ -635,7 +584,7 @@ export class ChatProjectDialog {
 						const message = this.chatProjects.state.get().message;
 						if (!conversation && !remote && message && !feedback.textContent) feedback.textContent = message;
 						dialog.formBusy = false;
-						name.disabled = false;
+						nameBox.enabled = true;
 						setInstructionsReadOnly(false);
 						folder.enabled = true;
 						locationRow.inert = false;

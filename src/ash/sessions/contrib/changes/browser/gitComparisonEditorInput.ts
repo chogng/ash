@@ -3,6 +3,17 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import type { GitComparisonFile } from '../../../../platform/git/common/localGitService.js';
 import { createMultiDiffEditorInput, type MultiDiffEditorInput } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
+import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
+import { hasSelectedCodeWorkspace } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
+
+export function getDraftChangesTarget(draft: IUntitledChatSession | undefined) {
+	const source = draft?.workspace;
+	if (!draft || !hasSelectedCodeWorkspace(draft) || !source || (source.type !== 'local' && source.type !== 'ssh' && source.type !== 'remote')) return undefined;
+	const workspace = buildAgentHostSessionWorkspace(source);
+	return workspace ? { draftId: draft.untitledSessionId, providerId: draft.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID, workspace } : undefined;
+}
 
 /** Presents a Git snapshot with file links resolved against its authorized checkout. */
 export function createGitComparisonEditorInput(source: URI, root: URI, files: readonly GitComparisonFile[], label: string): MultiDiffEditorInput {

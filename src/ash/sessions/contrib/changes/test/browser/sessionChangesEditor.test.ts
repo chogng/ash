@@ -1,3 +1,9 @@
+import { isMacintosh } from '../../../../../base/common/platform.js';
+import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
+import { SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
+import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
+import { createChangesFileActions } from '../../browser/changesFileActions.js';
+import { createGitComparisonEditorInput } from '../../browser/gitComparisonEditorInput.js';
 import { createTestEditorServices, registerTestComponentServices } from '../../../../../workbench/test/common/testEditorServices.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import { registerCodeEditorServices } from '../../../../../editor/test/browser/testCodeEditor.js';
@@ -215,6 +221,92 @@ function createComparisonServices(configuration: IConfigurationService, document
 	return services;
 }
 
+test('Changes header shares its menu and tracks viewed files by worktree revision', async () => {
+	const dom = new JSDOM('<!doctype html><body><header><div></div></header></body>');
+	using domOwner = toDisposable(() => dom.window.close());
+	using configuration = new InMemoryConfigurationService();
+	using fixture = createComparisonServices(configuration, dom.window.document);
+	using services = fixture.createChild();
+	const menus: (readonly IAction[])[] = [];
+	services.registerInstance(IContextMenuService, {
+		showContextMenu: (delegate: IContextMenuDelegate) => menus.push(delegate.getActions()),
+	} as unknown as IContextMenuService);
+	const container = dom.window.document.querySelector('div')!;
+	const collapsed: boolean[] = [];
+	const mount = (text: string) => {
+		const item = createGitComparisonEditorInput(URI.parse('ash-worktree-git-diff:/project'), URI.file('/project'), [{
+			path: 'dir/file.ts', originalPath: null, original: { kind: 'missing' }, modified: { kind: 'text', text },
+		}], 'Changes').items[0]!;
+		return createChangesFileActions(services, container, item, {
+			canReview: async () => false, setCollapsed: value => collapsed.push(value), showWholeFile: () => { },
+		});
+	};
+	const first = mount('one');
+	const toolbar = container.querySelector('[role="toolbar"]')!;
+	assert.equal(toolbar.getAttribute('aria-label'), 'dir/file.ts actions');
+	const [mark, go, more] = toolbar.querySelectorAll('button');
+	assert.equal(go!.getAttribute('aria-label'), 'Go to File');
+	mark!.click();
+	assert.equal(mark!.getAttribute('aria-label'), 'Mark as unviewed');
+	more!.click();
+	container.parentElement!.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true }));
+	assert.equal(menus.length, 2);
+	for (const menu of menus) {
+		assert.deepEqual(menu.map(action => action.label), ['Attach as context', 'Ask in side chat', 'Copy', '', 'Show whole file', 'Mark as unviewed', '', 'Open file', 'Open in', isMacintosh ? 'Show in Finder' : 'Show in Explorer']);
+		assert.deepEqual((menu[2] as SubmenuAction).actions.map(action => action.label), ['Absolute path', 'Relative path', 'Filename']);
+	}
+	await menus[0]![5]!.run();
+	assert.deepEqual(collapsed, [true, false]);
+	mark!.click();
+	first.dispose();
+	container.replaceChildren();
+	using second = mount('two');
+	assert.equal(container.querySelector('button')!.getAttribute('aria-label'), 'Mark as viewed');
+});
+
+test('draft Changes reloads the selected worktree without opening a separate diff editor', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using domOwner = toDisposable(() => dom.window.close());
+	using configuration = new InMemoryConfigurationService();
+	using fixture = createComparisonServices(configuration, dom.window.document);
+	using services = fixture.createChild();
+	const root = URI.file('/project').fsPath;
+	using changed = new Emitter<void>();
+	const draft = { untitledSessionId: 'draft', projectId: 'project', workspace: { type: 'local', root } };
+	services.registerInstance(ISessionsManagementService, { untitledSessions: [draft] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsService, { onDidChange: changed.event } as unknown as ISessionsService);
+	services.registerInstance(ISessionChangesService, { setChangesCount() { } } as unknown as ISessionChangesService);
+	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
+	services.registerInstance(IChatService, { onDidUpdateThread: Event.None, onDidUpdateTurnChanges: Event.None, onDidBecomeReady: Event.None } as unknown as IChatService);
+	const reads: string[] = [];
+	const localGit = {
+		async readWorktreeChanges(path: string, query: string) {
+			assert.equal(query, 'diff');
+			reads.push(path);
+			const files = reads.length === 1 ? [{ path: 'draft.ts', original: { kind: 'missing' }, modified: { kind: 'text', text: 'edit' } }] : [];
+			return { kind: 'diff', files };
+		},
+	};
+	services.registerInstance(ISessionProviderScopeService, {
+		getProviderScope: () => ({ assertCurrent() { }, services: { host: { localGit } } }),
+	} as unknown as ISessionProviderScopeService);
+	using pane = services.createInstance(SessionChangesEditor, { showFileList: true });
+	pane.create(dom.window.document.body);
+	pane.setVisible(true);
+	await pane.setInput(new SessionChangesEditorInput(URI.parse('ash-session:/draft/draft')), new AbortController().signal);
+	assert.match(pane.getAccessibleContent(), /draft\.ts[\s\S]*edit/u);
+	assert.equal(services.get(IContextKeyService).getValue('sessions.changes.scope'), 'uncommitted');
+	changed.fire();
+	assert.deepEqual(reads, [root]);
+	const other = URI.file('/other').fsPath;
+	draft.workspace.root = other;
+	changed.fire();
+	assert.doesNotMatch(pane.getAccessibleContent(), /draft\.ts/u);
+	await pane.reload();
+	assert.deepEqual(reads, [root, other, other]);
+	assert.equal(pane.getAccessibleContent(), 'There are no uncommitted changes.');
+});
+
 test('Git Changes keeps all files and reads preview omissions in Simplified Chinese', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using domOwner = toDisposable(() => dom.window.close());
@@ -287,7 +379,7 @@ test('the default Changes editor reviews the backend checkpoint, resolves exact 
 		], warnings: []
 	};
 	const counts: (number | undefined)[] = [];
-	services.registerInstance(ISessionsManagementService, { sessions: [{ sessionId: 'session' }] } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsManagementService, { sessions: [{ sessionId: 'session', chats: [] }] } as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionChangesService, { setChangesCount: (_resource: URI, count: number | undefined) => counts.push(count) } as unknown as ISessionChangesService);
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 	services.registerInstance(IChatService, {
@@ -304,6 +396,10 @@ test('the default Changes editor reviews the backend checkpoint, resolves exact 
 	pane.setVisible(true);
 	await pane.setInput({ resource: URI.parse('ash-session-changes:/session?thread=thread') }, new AbortController().signal);
 	assert.equal(counts.at(-1), 3, pane.getAccessibleContent());
+	const header = dom.window.document.querySelector('.stanza-multi-diff-editor-header')!;
+	assert.ok(header.querySelector('.ash-icon-chevron-right-compact'));
+	assert.equal(header.querySelector('.ash-changes-stats')?.textContent, '+1');
+	assert.deepEqual(Array.from(header.querySelectorAll('.stanza-multi-diff-editor-file-actions button'), button => button.getAttribute('aria-label')), ['Mark as viewed', 'Go to File', 'More']);
 	assert.match(pane.getAccessibleContent(), /After:\nrepo\/main\.ts[\s\S]*After:\nrepo\/repo\/main\.ts[\s\S]*After:\nother\/main\.ts/u);
 	const nested = createThreadChangeFileResource('session', 'thread', summary.revision, 'repo', 'repo/main.ts');
 	const change = await pane.getFileChange(nested.with({ query: `${nested.query}&side=before` }), { review: true });

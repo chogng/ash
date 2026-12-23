@@ -7,13 +7,15 @@ import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actio
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { EditorAreaVisibleContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { ActiveEditorContext, EditorAreaVisibleContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { MULTI_DIFF_EDITOR_ID } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { Menus, SessionActivityBarVisibleContext } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SessionsConfiguration, type SessionsDetailsPosition } from '../../../common/configuration.js';
 import { ChatConversationPageContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext } from '../../../common/contextkeys.js';
+import { SessionChangesEditor } from '../../changes/browser/sessionChangesEditor.js';
 import { registerEditorAddTabAction } from '../../editor/browser/addTabActions.js';
 
 const editorVisibleContext = new RawContextKey<boolean>('sessions.editorContentVisible', false);
@@ -123,7 +125,7 @@ export function registerFilesEditorActions(
 	const editorHidden = ContextKeyExpr.and(codeWhen, editorVisibleContext.isEqualTo(false));
 	const toggleDetailsCommand = {
 		id: 'ash.sessions.toggleDetails',
-		title: localize2({ bundle: 'ash', key: 'sessions.layout.toggleDetails' }, 'Toggle details'),
+		title: localize2({ bundle: 'ash', key: 'sessions.layout.toggleDetails' }, 'Toggle File Tree'),
 		toggled: detailsVisibleContext.isEqualTo(true),
 		precondition: supportedDetailsContext.isEqualTo(true),
 	};
@@ -142,7 +144,7 @@ export function registerFilesEditorActions(
 	for (const [order, [position, title]] of positions.entries()) {
 		const id = `ash.sessions.detailsPosition.${position}`;
 		disposables.add(CommandsRegistry.register(id, () => run(() => configuration.updateValue(SessionsConfiguration.detailsPosition, position))));
-		disposables.add(MenusRegistry.appendMenuItem(Menus.DetailsToggle, {
+		disposables.add(MenusRegistry.appendMenuItem(Menus.DetailsPosition, {
 			command: { id, title, toggled: ContextKeyExpr.equals(`config.${SessionsConfiguration.detailsPosition}`, position) },
 			group: '2_organize',
 			order,
@@ -157,21 +159,19 @@ export function registerFilesEditorActions(
 		title: localize2({ bundle: 'ash', key: 'sessions.layout.showEditor' }, 'Show editor'),
 	};
 	// Hidden Files groups retain their headers. Keep their menus empty until the area opens.
-	const filesHeader = ContextKeyExpr.and(filesTool, EditorAreaVisibleContext.isEqualTo(true));
+	const filesHeader = ContextKeyExpr.and(
+		filesTool,
+		EditorAreaVisibleContext.isEqualTo(true),
+		ContextKeyExpr.notEquals(ActiveEditorContext.key, SessionChangesEditor.ID),
+		ContextKeyExpr.notEquals(ActiveEditorContext.key, MULTI_DIFF_EDITOR_ID),
+	);
 	const detailsWhen = ContextKeyExpr.and(codeWhen, filesHeader);
 	disposables.add(
 		MenusRegistry.appendMenuItems([
 			{
-				id: Menus.DetailsToggle,
-				item: { command: { ...toggleDetailsCommand, icon: Lxicon.listUnordered }, group: 'navigation' },
-			},
-			{
 				id: Menus.SessionsEditorTitle,
 				item: {
-					submenu: Menus.DetailsToggle,
-					title: localize2('sessions.layout.detailsPosition', 'Details Position'),
-					icon: Lxicon.listUnordered,
-					isSplitButton: { excludePrimaryActionFromDropdown: true, highlightChecked: true },
+					command: { ...toggleDetailsCommand, icon: Lxicon.folders },
 					when: detailsWhen,
 					group: 'navigation',
 					order: 101,
@@ -210,7 +210,17 @@ export function registerFilesEditorActions(
 			{
 				id: Menus.SessionsEditorTitle,
 				item: {
-					command: { ...toggleDetailsCommand, icon: Lxicon.listUnordered },
+					command: { ...toggleDetailsCommand, icon: Lxicon.folders },
+					when: detailsWhen,
+					group: '9_layout',
+					order: 89,
+				},
+			},
+			{
+				id: Menus.SessionsEditorTitle,
+				item: {
+					submenu: Menus.DetailsPosition,
+					title: localize2('sessions.layout.detailsPosition', 'File Tree Position'),
 					when: detailsWhen,
 					group: '9_layout',
 					order: 90,

@@ -3,6 +3,7 @@ import { type IDocumentDiffItem } from './model.js';
 
 /** Supplies themed resource labels and actions without an editor dependency on Workbench modules. */
 export interface IWorkbenchUIElementFactory {
+	readonly compactFileHeader?: boolean;
 	createResourceLabel?(container: HTMLElement, item: IDocumentDiffItem): IDisposable;
 	createItemActions(container: HTMLElement, item: IDocumentDiffItem): IDisposable;
 }

@@ -54,8 +54,11 @@
 }
 
 .ash-sessions-activity-bottom .ash-sessions-avatar {
-	inline-size: var(--ash-icon-label-icon-slot-size);
-	block-size: var(--ash-icon-label-icon-slot-size);
+	inline-size: var(--ash-spacing-size200);
+	block-size: var(--ash-spacing-size200);
+	margin-inline: calc(
+		(var(--ash-icon-label-icon-slot-size) - var(--ash-spacing-size200)) / 2
+	);
 }
 
 .ash-sessions-activity-bottom .ash-sessions-avatar:not(.has-initial) {

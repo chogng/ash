@@ -4373,7 +4373,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	await preferences.openSettings({ query: `@id:${WorkbenchConfiguration.modernUIEditorTabStyle}` });
 	const styleBeforeNavigation = configuration.getValue(WorkbenchConfiguration.modernUI);
 	const tabStyleRow = root.querySelector<HTMLElement>(`[data-settings-item-id="${WorkbenchConfiguration.modernUIEditorTabStyle}"]`)!;
-	assert.match(tabStyleRow.textContent ?? '', /Applies in the Agents window and in editor windows when Modern UI is on/);
+	assert.match(tabStyleRow.textContent ?? '', /Applies in editor windows when Modern UI is on/);
 	const styleLink = tabStyleRow.querySelector<HTMLElement>('.ash-link')!;
 	assert.equal(styleLink.textContent, 'Modern UI');
 	styleLink.focus();
@@ -5039,7 +5039,7 @@ test('Chinese editor tab styles link to Modern UI and retain keyboard focus acro
 		onRevealSetting: key => reveals.push(key),
 	}));
 	root.append(widget.domNode);
-	assert.match(widget.domNode.textContent ?? '', /适用于智能体窗口以及开启现代界面的编辑器窗口/);
+	assert.match(widget.domNode.textContent ?? '', /适用于开启现代界面的编辑器窗口/);
 	assert.doesNotMatch(widget.domNode.textContent ?? '', /`#|#`/);
 	const link = widget.domNode.querySelector<HTMLElement>('.ash-link')!;
 	assert.equal(link.textContent, '现代界面');
