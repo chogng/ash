@@ -95,7 +95,7 @@ test('an omitted comparison keeps its explanation and read-only state after reop
 
 test('restores file list paths and line statistics independently of decorated diff labels', () => {
 	const fileList = {
-		path: 'src/nested/file.ts', originalPath: 'old/file.ts', group: { id: 'repository', label: 'Repository 1' }, statistics: { additions: 2, deletions: 0 },
+		path: 'src/nested/file.ts', originalPath: 'old/file.ts', status: 'renamed' as const, group: { id: 'repository', label: 'Repository 1' }, statistics: { additions: 2, deletions: 0 },
 	};
 	const input = createMultiDiffEditorInput(URI.parse('ash-multi-diff:/grouped'), [{
 		label: 'Repository: src/nested/file.ts (mode 100644 → 100755)',
@@ -105,6 +105,9 @@ test('restores file list paths and line statistics independently of decorated di
 	const restored = EditorInputSerializers.deserialize(serialized);
 	assert.ok(isMultiDiffEditorInput(restored));
 	assert.deepEqual(restored.items[0].fileList, fileList);
+	serialized.value.items[0].fileList.status = 'invalid';
+	assert.throws(() => EditorInputSerializers.deserialize(serialized), /Invalid multi-diff file list entry/u);
+	delete serialized.value.items[0].fileList.status;
 	serialized.value.items[0].fileList.statistics.deletions = -1;
 	assert.throws(() => EditorInputSerializers.deserialize(serialized), /Invalid multi-diff file list entry/u);
 	delete serialized.value.items[0].fileList.statistics;

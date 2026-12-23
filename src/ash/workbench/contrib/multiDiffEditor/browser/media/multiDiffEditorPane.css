@@ -67,6 +67,36 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.ash-multi-diff-file-list-status {
+	/* Line counts can arrive after the rest of the row. */
+	order: 1;
+	flex: 0 0 var(--ash-spacing-size160);
+	align-self: center;
+	text-align: center;
+	color: var(--ash-charts-blue);
+	font-size: var(--ash-fontSize-body2);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-multi-diff-file-list-status[data-status="added"] {
+	color: var(--ash-charts-green);
+}
+
+.ash-multi-diff-file-list-status[data-status="deleted"] {
+	color: var(--ash-charts-red);
+}
+
+.ash-multi-diff-file-list
+	.ash-tree-selection-active:focus
+	.selected
+	:is(
+		.ash-multi-diff-file-list-status,
+		.ash-changes-stats-added,
+		.ash-changes-stats-removed
+	) {
+	color: inherit;
+}
+
 .stanza-multi-diff-editor-toolbar {
 	display: flex;
 	box-sizing: border-box;

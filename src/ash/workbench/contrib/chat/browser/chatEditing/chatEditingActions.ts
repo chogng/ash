@@ -249,6 +249,7 @@ export async function readThreadChangesComparison(chat: IChatService, sessionId:
 				fileList: {
 					path: file.path,
 					originalPath: file.previousPath,
+					status: file.kind === 'typeChanged' ? 'modified' : file.kind,
 					statistics: contents.binary ? undefined : { additions: file.additions, deletions: file.deletions },
 					...(summary.repositories.length > 1 ? {
 						group: { id: JSON.stringify([repository.repositoryId]), label: localize('sessions.changes.repository', 'Repository {0}', index + 1) },

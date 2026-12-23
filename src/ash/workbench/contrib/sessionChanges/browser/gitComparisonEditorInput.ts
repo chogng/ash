@@ -2,7 +2,7 @@ import { hash } from '../../../../base/common/hash.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import type { GitComparisonFile } from '../../../../platform/git/common/localGitService.js';
-import { createMultiDiffEditorInput, type MultiDiffEditorInput } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
+import { createMultiDiffEditorInput, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
 import { buildAgentHostSessionWorkspace } from '../../sessions/common/agentHostSessionWorkspace.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../sessions/common/agentHostSessionsProvider.js';
 import { hasSelectedCodeWorkspace } from '../../sessions/common/sessionsManagement.js';
@@ -15,9 +15,18 @@ export function getDraftChangesTarget(draft: IUntitledChatSession | undefined) {
 	return workspace ? { draftId: draft.untitledSessionId, providerId: draft.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID, workspace } : undefined;
 }
 
+function gitFileStatus(file: GitComparisonFile) {
+	if (file.originalPath && file.originalPath !== file.path) return 'renamed';
+	// An omitted preview can have two missing sides, regardless of the actual change.
+	if (file.omission) return undefined;
+	if (file.original.kind === 'missing') return 'added';
+	if (file.modified.kind === 'missing') return 'deleted';
+	return 'modified';
+}
+
 /** Presents a Git snapshot with file links resolved against its authorized checkout. */
 export function createGitComparisonEditorInput(source: URI, root: URI, files: readonly GitComparisonFile[], label: string): MultiDiffEditorInput {
-	const items = files.map(file => {
+	const items = files.map((file): MultiDiffEditorInputItem => {
 		const originalPath = file.originalPath ?? file.path;
 		const modifiedResource = URI.joinPath(root, file.path);
 		const unavailableMessage = file.omission === 'fileSizeLimit'
@@ -30,7 +39,7 @@ export function createGitComparisonEditorInput(source: URI, root: URI, files: re
 		return {
 			id: file.path,
 			label: file.originalPath ? `${file.originalPath} → ${file.path}` : file.path,
-			fileList: { path: file.path, originalPath: file.originalPath ?? undefined },
+			fileList: { path: file.path, originalPath: file.originalPath ?? undefined, status: gitFileStatus(file) },
 			binary: file.original.kind === 'binary' || file.modified.kind === 'binary',
 			unavailableMessage,
 			contextKeys: { 'sessions.changesGitFile': true },

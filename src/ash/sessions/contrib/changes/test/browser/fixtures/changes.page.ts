@@ -3,13 +3,16 @@ import { SessionsWorkspaceFolderLabelService } from '../../../../../../workbench
 import { IWorkspaceFolderLabelService } from '../../../../../../workbench/services/workspaces/common/workspaceFolderLabelService.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
 import { ILanguageFeaturesService } from '../../../../../../editor/common/services/languageFeatures.js';
-import { setIconResolver } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
+import { appendIcon, setIconResolver } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
+import { Lxicon } from '../../../../../../base/common/lxicons.js';
+import { IResourceIconRenderer } from '../../../../../../workbench/browser/labels.js';
 import { getIconDefinition } from '../../../../../../platform/theme/common/iconRegistry.js';
 import '../../../../../../editor/browser/widget/diffEditor/registrations.contribution.js';
 import '../../../../../../editor/contrib/diffEditorBreadcrumbs/browser/contribution.js';
 import '../../../../../../workbench/contrib/comments/browser/comments.contribution.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING, type CommentThreadStyle } from '../../../../../../workbench/contrib/comments/common/commentsConfiguration.js';
 import '../../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.contribution.js';
+import { setMultiDiffEditorFileListViewMode, toggleMultiDiffEditorFileList } from '../../../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
 import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import type { ReviewComparisonEditor } from '../../../../codeReview/browser/reviewComparisonEditor.js';
 import { reviewComparisonScheme } from '../../../../codeReview/browser/reviewComparisonInput.js';
@@ -658,4 +661,38 @@ window.ashChangesIntegration = {
 	autoMergeCalls: () => autoMergeCalls,
 	notifications: () => notifications,
 };
+if (fixtureParams.has('fileList')) {
+	view.setVisible(false);
+	container.hidden = true;
+	await import('../../../../../browser/media/style.css');
+	document.body.classList.add('ash-sessions-window');
+	setIconResolver(document, getIconDefinition);
+	services.registerInstance(IResourceIconRenderer, {
+		onDidChangeResourceIcons: Event.None,
+		getFileIconTheme: () => ({ hasFileIcons: true, hasFolderIcons: false, hidesExplorerArrows: false }),
+		renderFileIcon: (_resource, container) => { appendIcon(Lxicon.file, container); },
+	});
+	ledger = [{ ...details, files: [
+		details.files[0]!,
+		{ path: 'new.ts', kind: 'added', binary: false, additions: 17, deletions: 0 },
+		{ path: 'old.ts', kind: 'deleted', binary: false, additions: 0, deletions: 124 },
+	] }];
+	const editorServices = resources.add(createTestEditorServices(configuration, services));
+	registerCodeEditorServices(editorServices);
+	editorServices.registerSingleton(IDiffService, () => editorServices.createInstance(DiffService));
+	editorServices.registerInstance(IDialogService, { error: async (message: string) => { throw new Error(message); } } as unknown as IDialogService);
+	const storage = editorServices.get(IStorageService);
+	toggleMultiDiffEditorFileList(storage);
+	const grouped = fixtureParams.has('tree');
+	if (grouped) setMultiDiffEditorFileListViewMode(storage, 'tree');
+	const changes = resources.add(editorServices.createInstance(SessionChangesEditor, { showFileList: true }));
+	const host = document.createElement('div');
+	const height = grouped ? 100 : 550;
+	host.style.cssText = `width:480px;height:${height}px`;
+	document.body.append(host);
+	changes.create(host);
+	changes.setVisible(true);
+	changes.layout({ width: 480, height });
+	await changes.setInput(new SessionChangesEditorInput(URI.parse(`ash-session:/${sessionId}?thread=${threadId}`)), new AbortController().signal);
+}
 document.body.dataset.ready = 'true';

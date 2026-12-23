@@ -1,4 +1,4 @@
-import { createChangesFileActions } from './changesFileActions.js';
+import { createChangesFileActions, createChangesFileListActions } from './changesFileActions.js';
 import { observeWindowActivity, WindowActivity } from '../../../services/userActivity/browser/domActivityTracker.js';
 import { getMultiDiffEditorFileListViewMode, isMultiDiffEditorFileListEnabled, onDidChangeMultiDiffEditorFileList } from '../../multiDiffEditor/common/multiDiffEditor.js';
 import { ChangesFileListPosition, ChangesGroupByFolder, ChangesSeparateFiles, ChangesShowFileList, getChangeCategory, getChangePath, getFileListPosition } from './changesFileList.js';
@@ -690,9 +690,16 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 				return;
 			}
 			if (!this.comparison) {
+				const reviewTarget = (item: MultiDiffEditorInputItem) => ({
+					setCollapsed: (collapsed: boolean) => this.comparison?.setFileCollapsed(item, collapsed),
+					canReview: async () => !!(await this.getFileChange(item.modified.resource, { review: true })),
+				});
 				this.comparison = this._register(this.instantiation.createInstance(MultiDiffEditor, {
 					activeEditorId: this.id,
 					showFileListStatistics: this.options.showFileList,
+					createFileListActions: this.options.showFileList
+						? (row: HTMLElement, item: MultiDiffEditorInputItem) => createChangesFileListActions(this.instantiation, row, item, reviewTarget(item))
+						: undefined,
 					compactFileHeader: true,
 					createFileActions: (container: HTMLElement, item: MultiDiffEditorInputItem) => {
 						const resource = this.input!.resource;
@@ -703,8 +710,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 							root: workspace ? sessionWorkspaceUri(workspace) : undefined,
 							session: owner && thread ? { id: owner.sessionId, thread } : undefined,
 							showWholeFile: () => this.comparison?.showWholeFile(item),
-							setCollapsed: collapsed => this.comparison?.setFileCollapsed(item, collapsed),
-							canReview: async () => !!(await this.getFileChange(item.modified.resource, { review: true })),
+							...reviewTarget(item),
 						});
 					},
 				}));

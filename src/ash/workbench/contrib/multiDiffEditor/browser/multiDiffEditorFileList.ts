@@ -6,10 +6,18 @@ import { posix } from '../../../../base/common/path.js';
 import { ResourceTree, type IResourceNode } from '../../../../base/common/resourceTree.js';
 import { dirname } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
+import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { FileKind } from '../../../../platform/files/common/files.js';
 import { WorkbenchObjectTree, type WorkbenchObjectTreeOptions } from '../../../../platform/list/browser/listService.js';
 import { IResourceLabelService } from '../../../browser/labels.js';
+
+const fileStatuses = {
+	added: { letter: 'A', get label() { return localize('multiDiff.added', 'Added'); } },
+	deleted: { letter: 'D', get label() { return localize('multiDiff.deleted', 'Deleted'); } },
+	modified: { letter: 'M', get label() { return localize('multiDiff.modified', 'Modified'); } },
+	renamed: { letter: 'R', get label() { return localize('multiDiff.renamed', 'Renamed'); } },
+};
 
 export interface IMultiDiffEditorFileListItem {
 	readonly type: 'file';
@@ -17,6 +25,7 @@ export interface IMultiDiffEditorFileListItem {
 	readonly path: string;
 	readonly resource: URI;
 	readonly label?: string;
+	readonly status?: keyof typeof fileStatuses;
 }
 
 interface IChangedFilesFolder {
@@ -111,9 +120,24 @@ export class MultiDiffEditorFileList<T extends IMultiDiffEditorFileListItem> ext
 					}, {
 						title: element.label ?? element.path,
 						fileKind: FileKind.File,
+						reserveIconSpace: element.status ? true : undefined,
 					});
 					const details = options.renderDetails?.(row, element);
 					if (details) lifetime.add(details);
+					// Only the focused file's action belongs in the tree's Tab sequence.
+					const action = row.querySelector('button');
+					if (action) {
+						const updateTabIndex = () => { action.tabIndex = this.tree.focus?.id === element.id ? 0 : -1; };
+						updateTabIndex();
+						lifetime.add(this.tree.onDidChangeFocus(updateTabIndex));
+					}
+					if (element.status) {
+						const { letter, label } = fileStatuses[element.status];
+						row.append(h(row.ownerDocument, 'span', {
+							className: 'ash-multi-diff-file-list-status',
+							attributes: { 'data-status': element.status, role: 'img', 'aria-label': label, title: label },
+						}, letter));
+					}
 				} else {
 					label.setResource({ resource: element.resource!, name: element.name }, { title: element.resource!.path.slice(1), fileKind: FileKind.Directory });
 				}

@@ -4,6 +4,94 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 
 suite('changes browser component', () => {
 	const browserTests = useBrowserTests();
+	test('Changed Files keeps rounded rows and insets at both ends of a scrolling tree', async () => {
+		const { page } = browserTests;
+		await page.goto('/changes.html?fileList&tree');
+		const list = page.locator('.ash-multi-diff-file-list');
+		const tree = list.getByRole('tree', { name: 'Changed Files' });
+		const rows = tree.getByRole('treeitem');
+		await expect(tree).toHaveAttribute('data-file-list-mode', 'tree');
+		const bounds = (await list.boundingBox())!;
+		await rows.first().hover();
+		await expect(rows.first()).toHaveCSS('border-radius', '6px');
+		expect(await rows.first().boundingBox()).toEqual({
+			x: bounds.x + 6, y: bounds.y + 4, width: bounds.width - 12, height: 28,
+		});
+		expect((await rows.nth(1).boundingBox())!.y).toBe(bounds.y + 4 + 28);
+		await tree.press('End');
+		await expect.poll(async () => (await rows.last().boundingBox())!.y + 28).toBe(bounds.y + bounds.height - 4);
+		await expect(rows.last()).toHaveAttribute('aria-selected', 'true');
+		await expect(rows.last()).toHaveCSS('border-radius', '6px');
+	});
+
+	test('Changed Files keeps status aligned and toggles Viewed without selecting the file', async () => {
+		const { page } = browserTests;
+		await page.goto('/changes.html?fileList');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const tree = page.getByRole('tree', { name: 'Changed Files' });
+		const rows = tree.getByRole('treeitem');
+		const statuses = tree.locator('.ash-multi-diff-file-list-status');
+		await expect(statuses).toHaveText(['M', 'A', 'D']);
+		await expect(rows.first()).toHaveCSS('height', '28px');
+		await expect(tree.locator('.ash-multi-diff-file-list-stats')).toHaveText(['+3−2', '+17', '−124']);
+		await rows.nth(1).locator('.ash-multi-diff-file-list-label').click();
+		for (const theme of ['dark', 'light', 'contrast']) {
+			await page.evaluate(name => window.ashChangesIntegration.theme(name), theme);
+			const selectionColor = await rows.nth(1).evaluate(row => getComputedStyle(row).color);
+			await expect(statuses.nth(1)).toHaveCSS('color', selectionColor);
+			await expect(rows.nth(1).locator('.ash-changes-stats-added')).toHaveCSS('color', selectionColor);
+			const edges = await statuses.evaluateAll(elements => elements.map(element => {
+				const status = element.getBoundingClientRect();
+				const row = element.parentElement!;
+				const stats = row.querySelector('.ash-multi-diff-file-list-stats')!.getBoundingClientRect();
+				return [status.right, stats.right <= status.left, status.right <= row.getBoundingClientRect().right];
+			}));
+			expect(edges).toEqual(Array(3).fill([edges[0]![0], true, true]));
+		}
+		const first = rows.first();
+		const icon = first.locator('.ash-multi-diff-file-list-label .ash-icon-label-icon');
+		const button = first.getByRole('button', { name: /Mark as (un)?viewed/ });
+		const header = page.locator('.stanza-multi-diff-editor-section').first();
+		const name = first.locator('.ash-icon-label-text').first();
+		const before = await name.boundingBox();
+		await expect(icon).toBeVisible();
+		const headerIcon = header.getByRole('button', { name: 'Mark as viewed' }).locator('.ash-icon');
+		await expect(headerIcon).toHaveCSS('font-size', '20px');
+		expect(await headerIcon.boundingBox()).toMatchObject({ width: 20, height: 20 });
+		const slot = await icon.boundingBox();
+		expect(slot).toMatchObject({ width: 20, height: 20 });
+		expect(await icon.locator('.ash-icon-file').boundingBox()).toEqual(slot);
+		await expect(icon.locator('.ash-icon-file')).toHaveCSS('font-size', '20px');
+		await name.hover();
+		await button.hover();
+		await expect(icon).toBeHidden();
+		await expect(button.locator('.ash-icon-pass')).toBeVisible();
+		expect(await button.locator('.ash-icon-pass').boundingBox()).toEqual(slot);
+		await expect(button.locator('.ash-icon-pass')).toHaveCSS('font-size', '20px');
+		await button.click();
+		await rows.nth(1).hover();
+		await expect(button).toHaveAttribute('aria-pressed', 'true');
+		await expect(button.locator('.ash-icon-pass-filled')).toBeVisible();
+		expect(await button.locator('.ash-icon-pass-filled').boundingBox()).toEqual(slot);
+		expect(await header.getByRole('button', { name: 'Mark as unviewed' }).locator('.ash-icon').boundingBox()).toMatchObject({ width: 20, height: 20 });
+		await expect(header).toHaveClass(/collapsed/);
+		await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+		expect(await name.boundingBox()).toEqual(before);
+		await header.getByRole('button', { name: 'Mark as unviewed' }).click();
+		await expect(icon).toBeVisible();
+		await expect(header).not.toHaveClass(/collapsed/);
+		await tree.focus();
+		await page.keyboard.press('ArrowUp');
+		await page.keyboard.press('Tab');
+		await expect(button).toBeFocused();
+		await expect(icon).toBeHidden();
+		await page.keyboard.press('Space');
+		await expect(header).toHaveClass(/collapsed/);
+		await expect(button).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(header).not.toHaveClass(/collapsed/);
+	});
+
 	test('commit preview selects captured files before asking for a message', async () => {
 		const { page } = browserTests;
 		await page.goto('/changes.html?commitPreview&multiple');

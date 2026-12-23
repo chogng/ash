@@ -91,6 +91,7 @@ async function readComposedTurnFiles(chatService: IChatService, captures: readon
 			const existing = composed.get(identity);
 			if (existing) {
 				existing.modified = turnSnapshotSide(change.modifiedUri, contents.after, existing.modified.label);
+				existing.deleted = change.file.kind === 'deleted';
 				existing.binary ||= contents.binary;
 				existing.composed = true;
 				existing.latestSummary = snapshot.summary;
@@ -98,6 +99,7 @@ async function readComposedTurnFiles(chatService: IChatService, captures: readon
 			}
 			composed.set(identity, {
 				file: change.file,
+				deleted: change.file.kind === 'deleted',
 				binary: contents.binary,
 				composed: false,
 				original: turnSnapshotSide(change.originalUri, contents.before, `${basename(change.file.previousPath ?? change.file.path)} (Before)`),
@@ -125,6 +127,7 @@ export async function createTurnChangesSelectionInput(
 			label: change.file.previousPath ? `${change.file.previousPath} → ${change.file.path}` : change.file.path, binary: contents.binary,
 			fileList: {
 				path: change.file.path, originalPath: change.file.previousPath,
+				status: change.file.kind === 'typeChanged' ? 'modified' : change.file.kind,
 				group: turnFileListGroup(repositories, change.summary.repositoryId),
 				statistics: contents.binary ? undefined : { additions: change.file.additions, deletions: change.file.deletions },
 			},
@@ -207,6 +210,7 @@ function captureChanged(): Error {
 
 interface ComposedTurnFile {
 	readonly file: TurnChangeFile;
+	deleted: boolean;
 	binary: boolean;
 	composed: boolean;
 	readonly original: ReturnType<typeof turnSnapshotSide>;
@@ -228,6 +232,7 @@ function turnFileInput(file: ComposedTurnFile): MultiDiffEditorInputItem {
 		fileList: {
 			path: file.file.path,
 			originalPath: file.file.previousPath,
+			status: file.deleted ? 'deleted' : file.file.kind === 'added' || file.file.kind === 'renamed' ? file.file.kind : 'modified',
 			statistics: file.binary || file.composed ? undefined : { additions: file.file.additions, deletions: file.file.deletions },
 		},
 		original: file.original,

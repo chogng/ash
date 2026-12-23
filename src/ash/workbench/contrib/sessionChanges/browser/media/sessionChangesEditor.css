@@ -7,11 +7,64 @@
 	overflow: hidden;
 }
 
-.ash-sessions-changes-editor .ash-multi-diff-file-list .ash-tree {
-	--ash-list-row-inset-start: var(--ash-spacing-size60);
-	--ash-list-row-inset-end: var(--ash-spacing-size60);
-	--ash-list-row-padding-start: var(--ash-spacing-size40);
-	--ash-list-row-radius: var(--ash-cornerRadius-medium);
+.ash-sessions-changes-editor .ash-multi-diff-file-list {
+	display: flex;
+	box-sizing: border-box;
+	flex-direction: column;
+	padding-block: var(--ash-spacing-size40);
+
+	& .ash-tree {
+		--ash-list-rowHeight: var(--ash-spacing-size280);
+		--ash-list-row-inset-start: var(--ash-spacing-size60);
+		--ash-list-row-inset-end: var(--ash-spacing-size60);
+		--ash-list-row-padding-start: var(--ash-spacing-size40);
+		--ash-list-row-radius: var(--ash-cornerRadius-medium);
+	}
+
+	& .ash-tree-row {
+		height: var(--ash-list-rowHeight);
+	}
+}
+
+.ash-sessions-changes-editor .ash-multi-diff-file-list-row {
+	--ash-icon-label-icon-slot-size: var(
+		--ash-icon-font-size,
+		var(--ash-lxiconFontSize)
+	);
+	position: relative;
+	align-items: center;
+
+	& .ash-icon-label-icon.is-reserved,
+	& .ash-icon-label-icon > .ash-icon {
+		width: var(--ash-icon-label-icon-slot-size);
+		height: var(--ash-icon-label-icon-slot-size);
+	}
+}
+
+.ash-sessions-changes-editor
+	.ash-multi-diff-file-list-row
+	.ash-change-viewed-action {
+	position: absolute;
+	inset-inline-start: 0;
+	min-width: 0;
+	min-height: 0;
+	width: var(--ash-icon-label-icon-slot-size);
+	height: 100%;
+	padding: 0;
+	border: none;
+	color: inherit;
+}
+
+.ash-change-viewed-action:not(:hover, :focus-visible, .checked) {
+	opacity: 0;
+}
+
+.ash-multi-diff-file-list-row:has(
+		> .ash-change-viewed-action:is(:hover, :focus-visible, .checked)
+	)
+	> .ash-multi-diff-file-list-label
+	.ash-icon-label-icon {
+	visibility: hidden;
 }
 
 .ash-sessions-changes-editor
@@ -32,14 +85,26 @@
 	gap: var(--ash-spacing-size20);
 }
 
-.ash-sessions-changes-editor .ash-changes-stats {
+.ash-sessions-changes-editor
+	.stanza-multi-diff-editor-section.collapsed
+	.stanza-multi-diff-editor-header {
+	border-bottom: none;
+}
+
+.ash-sessions-changes-editor
+	.stanza-multi-diff-editor-header
+	.ash-changes-stats {
 	margin-inline: 0 var(--ash-spacing-size40);
+}
+
+.ash-sessions-changes-editor .ash-multi-diff-file-list-stats {
+	margin-inline-end: var(--ash-spacing-size40);
 }
 
 .ash-sessions-changes-editor
 	.ash-change-reviewed
 	.stanza-multi-diff-editor-header-toggle {
-	color: var(--ash-descriptionForeground);
+	color: var(--ash-description-foreground);
 }
 
 @media (hover: hover) and (pointer: fine) {

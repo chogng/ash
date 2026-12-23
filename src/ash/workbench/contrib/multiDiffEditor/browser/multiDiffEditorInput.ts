@@ -83,6 +83,7 @@ export interface MultiDiffEditorInputItem {
 	readonly fileList?: {
 		readonly path: string;
 		readonly originalPath?: string;
+		readonly status?: 'added' | 'deleted' | 'modified' | 'renamed';
 		readonly group?: { readonly id: string; readonly label: string; };
 		readonly statistics?: { readonly additions: number; readonly deletions: number; };
 	};
@@ -170,6 +171,7 @@ function isMultiDiffEditorInputItem(value: unknown): value is MultiDiffEditorInp
 function isFileListEntry(value: unknown): value is NonNullable<MultiDiffEditorInputItem['fileList']> {
 	if (typeof value !== 'object' || value === null || !('path' in value) || !isRelativeFilePath(value.path)) return false;
 	if ('originalPath' in value && value.originalPath !== undefined && !isRelativeFilePath(value.originalPath)) return false;
+	if ('status' in value && value.status !== undefined && value.status !== 'added' && value.status !== 'deleted' && value.status !== 'modified' && value.status !== 'renamed') return false;
 	if ('statistics' in value && value.statistics !== undefined && !isLineStatistics(value.statistics)) return false;
 	if (!('group' in value) || value.group === undefined) return true;
 	const group = value.group;
@@ -192,6 +194,7 @@ function requireFileListEntry(value: unknown): NonNullable<MultiDiffEditorInputI
 	return Object.freeze({
 		path: value.path,
 		...(value.originalPath === undefined ? {} : { originalPath: value.originalPath }),
+		...(value.status === undefined ? {} : { status: value.status }),
 		...(value.group ? { group: Object.freeze({ id: value.group.id, label: value.group.label }) } : {}),
 		...(value.statistics ? { statistics: Object.freeze({ additions: value.statistics.additions, deletions: value.statistics.deletions }) } : {}),
 	});

@@ -22,21 +22,19 @@ import { IChangesViewService } from '../../sessions/common/changesViewService.js
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { getChangePath } from './changesFileList.js';
 
-interface FileActionsTarget {
-	readonly root?: URI;
-	readonly session?: { id: string; thread: string; };
-	showWholeFile(): void;
+interface ReviewTarget {
 	setCollapsed(collapsed: boolean): void;
 	canReview(): Promise<boolean>;
 }
 
-export function createChangesFileActions(services: IInstantiationService, container: HTMLElement, item: MultiDiffEditorInputItem, target: FileActionsTarget): DisposableStore {
-	const store = new DisposableStore();
-	const header = container.parentElement!;
-	const path = getChangePath(item);
+interface FileActionsTarget extends ReviewTarget {
+	readonly root?: URI;
+	readonly session?: { id: string; thread: string; };
+	showWholeFile(): void;
+}
+
+function createMarkViewedAction(store: DisposableStore, services: IInstantiationService, item: MultiDiffEditorInputItem, target: ReviewTarget, header?: HTMLElement): Action {
 	const git = !!item.contextKeys?.['sessions.changesGitFile'];
-	const resource = git ? item.modified.preferredResource : target.root && URI.joinPath(target.root, path);
-	const live = git ? item.goToFile?.resource : resource;
 	const state = services.get(IChangesViewService);
 	const query = new URLSearchParams(item.modified.resource.query);
 	query.delete('side');
@@ -54,13 +52,43 @@ export function createChangesFileActions(services: IInstantiationService, contai
 	const update = () => {
 		const checked = viewed();
 		if (mark.checked === checked) return;
-		header.classList.toggle('ash-change-reviewed', checked);
+		header?.classList.toggle('ash-change-reviewed', checked);
 		mark.checked = checked;
 		mark.label = mark.tooltip = label();
-		mark.icon = checked ? Lxicon.check : Lxicon.circle;
+		mark.icon = header ? (checked ? Lxicon.check : Lxicon.circle) : (checked ? Lxicon.passFilled : Lxicon.pass);
 	};
 	update();
 	store.add(state.reviewedFilesObs.onDidChange(update));
+	return mark;
+}
+
+class FileListReviewActionViewItem extends ButtonActionViewItem {
+	override render(row: HTMLElement): void {
+		super.render(row);
+		// Activating the icon must not open the diff or change the tree selection.
+		this._register(addDisposableListener(this.button.element, 'click', event => event.stopPropagation()));
+		this._register(addDisposableListener(this.button.element, 'dblclick', event => event.stopPropagation()));
+		this._register(addDisposableListener(this.button.element, 'keydown', event => event.stopPropagation()));
+	}
+}
+
+export function createChangesFileListActions(services: IInstantiationService, row: HTMLElement, item: MultiDiffEditorInputItem, target: ReviewTarget): DisposableStore {
+	const store = new DisposableStore();
+	const mark = createMarkViewedAction(store, services, item, target);
+	if (mark.enabled) {
+		store.add(new FileListReviewActionViewItem(mark, { iconOnly: true, buttonClassName: 'ash-change-viewed-action' })).render(row);
+	}
+	return store;
+}
+
+export function createChangesFileActions(services: IInstantiationService, container: HTMLElement, item: MultiDiffEditorInputItem, target: FileActionsTarget): DisposableStore {
+	const store = new DisposableStore();
+	const header = container.parentElement!;
+	const path = getChangePath(item);
+	const git = !!item.contextKeys?.['sessions.changesGitFile'];
+	const resource = git ? item.modified.preferredResource : target.root && URI.joinPath(target.root, path);
+	const live = git ? item.goToFile?.resource : resource;
+	const mark = createMarkViewedAction(store, services, item, target, header);
 	const open = async () => {
 		if (live) await services.get(IEditorService).openEditor({ resource: live }, { pinned: true, revealIfOpened: true });
 	};
@@ -97,7 +125,7 @@ export function createChangesFileActions(services: IInstantiationService, contai
 			]),
 		], [
 			action('whole', localize('sessions.changes.whole', 'Show whole file'), target.showWholeFile, !item.binary && !item.unavailableMessage),
-			action('mark', label(), toggle, mark.enabled),
+			action('mark', mark.label, () => mark.run(), mark.enabled),
 		], [
 			action('open', localize('sessions.changes.openRowFile', 'Open file'), open, !!live),
 			new SubmenuAction('changes.openIn', localize('sessions.changes.openIn', 'Open in'), [

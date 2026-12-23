@@ -221,6 +221,20 @@ function createComparisonServices(configuration: IConfigurationService, document
 	return services;
 }
 
+test('Git file status uses snapshot presence even for empty and binary files', () => {
+	const missing = { kind: 'missing' } as const;
+	const empty = { kind: 'text', text: '' } as const;
+	const binary = { kind: 'binary' } as const;
+	const input = createGitComparisonEditorInput(URI.parse('ash-worktree-git-diff:/project'), URI.file('/project'), [
+		{ path: 'new', originalPath: null, original: missing, modified: empty },
+		{ path: 'old', originalPath: null, original: binary, modified: missing },
+		{ path: 'edit', originalPath: null, original: empty, modified: { kind: 'text', text: 'one' } },
+		{ path: 'renamed', originalPath: 'before', original: binary, modified: binary },
+		{ path: 'large', originalPath: null, original: missing, modified: missing, omission: 'fileSizeLimit' },
+	], 'Changes');
+	assert.deepEqual(input.items.map(item => item.fileList?.status), ['added', 'deleted', 'modified', 'renamed', undefined]);
+});
+
 test('Changes header shares its menu and tracks viewed files by worktree revision', async () => {
 	const dom = new JSDOM('<!doctype html><body><header><div></div></header></body>');
 	using domOwner = toDisposable(() => dom.window.close());

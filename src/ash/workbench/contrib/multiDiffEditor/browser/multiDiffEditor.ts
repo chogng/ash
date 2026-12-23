@@ -68,6 +68,7 @@ export interface MultiDiffEditorOptions {
 	/** A composed editor retains its own menu identity while reusing this comparison widget. */
 	readonly activeEditorId?: string;
 	readonly showFileListStatistics?: boolean;
+	readonly createFileListActions?: (row: HTMLElement, item: MultiDiffEditorInputItem) => IDisposable;
 	readonly viewMode?: 'inline' | 'sideBySide';
 	readonly compactFileHeader?: boolean;
 	readonly createFileActions?: (container: HTMLElement, item: MultiDiffEditorInputItem) => IDisposable;
@@ -512,8 +513,19 @@ class MultiDiffEditorSession extends Disposable {
 					},
 				},
 			}));
+			const renderDetails = (row: HTMLElement, input: MultiDiffEditorInputItem) => {
+				const resources = new DisposableStore();
+				if (options.showFileListStatistics) {
+					const comparison = this.model.items.find(item => item.id === multiDiffEditorItemKey(input));
+					const listener = renderStatistics(row, input, comparison);
+					if (listener) resources.add(listener);
+				}
+				if (options.createFileListActions) resources.add(options.createFileListActions(row, input));
+				return resources;
+			};
 			this.comparison = this._register(instantiationService.createInstance(MultiDiffEditorWithFileListWidget,
-				comparisonContainer, this.editorDomNode, this.editor, options.showFileListStatistics ? this.model : undefined));
+				comparisonContainer, this.editorDomNode, this.editor,
+				options.showFileListStatistics || options.createFileListActions ? renderDetails : undefined));
 			this.comparison.setItems(paneInput.items);
 			this.createToolbar();
 			this.updateEmptyState();

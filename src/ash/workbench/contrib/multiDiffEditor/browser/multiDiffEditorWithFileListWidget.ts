@@ -6,7 +6,7 @@ import { Disposable, DisposableStore, MutableDisposable, type IDisposable } from
 import { basename, dirname, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { MultiDiffEditorWidget } from '../../../../editor/browser/widget/multiDiffEditor/multiDiffEditorWidget.js';
-import type { IDocumentDiffItem, IMultiDiffEditorModel } from '../../../../editor/browser/widget/multiDiffEditor/model.js';
+import type { IDocumentDiffItem } from '../../../../editor/browser/widget/multiDiffEditor/model.js';
 import type { DiffModelState } from '../../../../editor/common/diff/diffModel.js';
 import { localize } from '../../../../nls.js';
 import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -48,7 +48,7 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 		private readonly container: HTMLElement,
 		private readonly diffContainer: HTMLElement,
 		private readonly editor: MultiDiffEditorWidget,
-		private readonly statisticsModel: IMultiDiffEditorModel | undefined,
+		private readonly renderDetails: ((row: HTMLElement, item: MultiDiffEditorInputItem) => IDisposable | void) | undefined,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IMenuService private readonly menus: IMenuService,
@@ -142,7 +142,7 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 				if (!repository || !category) return repository ?? category;
 				return { id: JSON.stringify([repository.id, category.id]), label: repository.label + ' / ' + category.label };
 			},
-			renderDetails: this.statisticsModel && ((row: HTMLElement, file: IMultiDiffFile) => renderStatistics(row, file.item, this.statisticsModel?.items.find(item => item.id === file.id))),
+			renderDetails: (row: HTMLElement, file: IMultiDiffFile) => this.renderDetails?.(row, file.item),
 		});
 		const resources = new DisposableStore();
 		this.fileList.value = Object.assign(resources, { list: resources.add(list) });
@@ -194,7 +194,11 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 			const relative = root && extUriBiasedIgnorePathCase.isEqualOrParent(pathResource, root)
 				? pathResource.path.split('/').slice(root.path.replace(/\/+$/u, '').split('/').length).join('/') : undefined;
 			const path = item.fileList?.path ?? (relative || basename(resource));
-			return { type: 'file', id: multiDiffEditorItemKey(item), item, resource, path, label: this.viewMode === 'tree' || item.label === path ? undefined : item.label };
+			return {
+				type: 'file', id: multiDiffEditorItemKey(item), item, resource, path,
+				status: this.presentation ? item.fileList?.status : undefined,
+				label: this.viewMode === 'tree' || item.label === path ? undefined : item.label,
+			};
 		}), this.viewMode, !!this.presentation?.category);
 	}
 }
