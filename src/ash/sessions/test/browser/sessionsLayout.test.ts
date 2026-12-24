@@ -2742,7 +2742,7 @@ suite('sessions browser component', () => {
 		const preferredName = settings.getByRole('textbox', { name: '称呼', exact: true });
 		const greet = settings.getByRole('switch', { name: '在欢迎语中显示称呼' });
 		const photo = settings.getByRole('button', { name: '更换头像' });
-		const dialog = page.getByRole('dialog', { name: '选择头像' });
+		const dialog = page.getByRole('dialog', { name: '选择头像', exact: true });
 		const upload = page.getByRole('menuitem', { name: '上传照片' });
 		const choose = page.getByRole('menuitem', { name: '选择头像' });
 		await openProfile();
@@ -5410,12 +5410,16 @@ suite('sessions browser component', () => {
 			await expect(inline).toHaveCSS('font-size', '20px');
 			await expect(page.getByRole('note').locator('.ash-icon')).toHaveCSS('font-size', '20px');
 			await accounts.press('Enter');
-			const menuIcons = page.locator('.ash-menu .ash-icon');
-			expect(await menuIcons.count()).toBeGreaterThan(0);
-			for (const icon of await menuIcons.all()) {
-				const size = await icon.getAttribute('data-ash-icon-id') === 'menu-submenu' ? '16px' : '20px';
-				await expect(icon).toHaveCSS('font-size', size);
-				await expect(icon).toHaveCSS('width', size);
+			const menu = page.getByRole('menu');
+			for (const [icons, size] of [
+				[menu.locator('.ash-icon:not(.ash-submenu-indicator > .ash-icon)'), '20px'],
+				[menu.locator('.ash-submenu-indicator > .ash-icon'), '16px'],
+			] as const) {
+				await expect(icons.first()).toBeVisible();
+				for (const icon of await icons.all()) {
+					await expect(icon).toHaveCSS('font-size', size);
+					await expect(icon).toHaveCSS('width', size);
+				}
 			}
 			await page.keyboard.press('Escape');
 			await expect(accounts).toBeFocused();

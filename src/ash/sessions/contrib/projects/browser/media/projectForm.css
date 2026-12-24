@@ -302,6 +302,11 @@
 }
 
 .ash-code-project-folder-panel {
+	/* Align with the borderless name field's icon column inside the panel border. */
+	--folder-icon-inset: calc(
+		(var(--ash-spacing-size360) - var(--ash-lxiconFontSize-large)) / 2 -
+			var(--ash-spacing-size40) - var(--ash-strokeThickness)
+	);
 	display: flex;
 	flex-direction: column;
 	box-sizing: border-box;
@@ -317,8 +322,7 @@
 	padding-block: var(--ash-spacing-size40);
 	padding-inline-end: var(--ash-spacing-size100);
 	padding-inline-start: calc(
-		(var(--ash-spacing-size360) - var(--ash-lxiconFontSize-large)) / 2 -
-			var(--ash-spacing-size40) - var(--ash-strokeThickness)
+		var(--folder-icon-inset) - var(--ash-strokeThickness)
 	);
 }
 
@@ -364,11 +368,7 @@
 	align-items: center;
 	/* Keep separator strokes outside the shared row height. */
 	box-sizing: content-box;
-	/* Center the folder icons on the name field's icon column. */
-	padding-inline-start: calc(
-		(var(--ash-spacing-size360) - var(--ash-lxiconFontSize-large)) / 2 -
-			var(--ash-spacing-size40)
-	);
+	padding-inline-start: var(--folder-icon-inset);
 }
 
 .ash-code-project-folder-list > li,
