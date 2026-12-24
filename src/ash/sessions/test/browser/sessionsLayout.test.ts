@@ -2741,7 +2741,7 @@ suite('sessions browser component', () => {
 		const preferredName = settings.getByRole('textbox', { name: '称呼', exact: true });
 		const greet = settings.getByRole('switch', { name: '在欢迎语中显示称呼' });
 		const photo = settings.getByRole('button', { name: '更换头像' });
-		const dialog = page.getByRole('dialog', { name: '更换头像' });
+		const dialog = page.getByRole('dialog', { name: '选择头像' });
 		const upload = page.getByRole('menuitem', { name: '上传照片' });
 		const choose = page.getByRole('menuitem', { name: '选择头像' });
 		await openProfile();
