@@ -21,11 +21,6 @@
 	gap: 0;
 }
 
-/* Keep the composer readable when the outer Grid narrows its slot. */
-.ash-sessions-conversation-overflow .ash-sessions-chat-view {
-	min-width: 320px;
-}
-
 .ash-sessions-chat-view {
 	display: flex;
 	min-width: 0;

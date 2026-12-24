@@ -310,11 +310,8 @@ export interface SessionsWorkbenchLayoutOptions {
 	readonly auxiliaryWindows?: IAuxiliaryWindowService;
 }
 
-const conversationSlotMinimumWidth = 100;
-
 /** Adapts retained Workbench Parts to the window Grid. */
 class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
-	private conversationCanOverflow = false;
 	private sashResetListener: IDisposable | undefined;
 	constructor(
 		partId: SessionsPartId,
@@ -345,8 +342,6 @@ class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 
 	public override get minimumWidth(): number {
 		if (this.partId === 'sidebar') return Math.max(super.minimumWidth, this.titlebar.minimumSidebarWidth ?? 0);
-		// The conversation minimum describes its entire slot; its inner view can clip at the readable width.
-		if (this.partId === 'sessions') return this.conversationCanOverflow ? conversationSlotMinimumWidth : this.part.minimumWidth;
 		if (this.partId !== 'editor') {
 			return super.minimumWidth;
 		}
@@ -358,11 +353,6 @@ class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 			? Event.any(super.onDidChange, this.compositionChanged) : super.onDidChange;
 	}
 
-	public setConversationOverflow(enabled: boolean): void {
-		if (this.conversationCanOverflow === enabled) return;
-		this.conversationCanOverflow = enabled;
-		this.part.domNode.classList.toggle('ash-sessions-conversation-overflow', enabled);
-	}
 	public get priority(): LayoutPriority {
 		return this.partId === 'customview' ||
 			(this.partId === 'sessions' && !this.isEditorPrimary()) ||
@@ -937,12 +927,7 @@ export class DesktopWorkbenchLayout
 			|| this.contextKeys.getValue(SessionsCodeEditorContext.key) === true;
 		const showEditor = wanted('editor') && (area.hasContent || toolPane || this.primaryPart === 'editor' || !wanted('sessions'));
 		const eligible = !this.customViewVisible && showEditor && (area.hasTools || toolPane);
-		// Product editors also borrow width from their companion conversation so
-		// opening navigation does not immediately hide it again beside a document.
-		const overflow = showEditor && (this.primaryPart === 'editor' || eligible && conversationView.part instanceof SessionsPart);
-		const conversation = wanted('sessions')
-			? overflow ? conversationSlotMinimumWidth : conversationView.part.minimumWidth
-			: 0;
+		const conversation = wanted('sessions') ? conversationView.minimumWidth : 0;
 		const wasCompact = this.compactTools;
 		const availableHeight = dimension.height - this.titlebarHeight;
 		const edge = this.primaryPart === 'sessions' && !area.hasProductPage && !this.customViewVisible ? this.preferredPosition : 'right';
@@ -981,9 +966,6 @@ export class DesktopWorkbenchLayout
 		conversationView.setFrameInsets(split && edge === 'top' ? NO_GRID_EDGE_INSETS : inset);
 		editorView.setFrameInsets(split && edge === 'bottom' ? NO_GRID_EDGE_INSETS : inset);
 		this.domNode.classList.toggle('ash-sessions-tools-above', split && edge === 'top');
-		// A body wider than the window must not widen the titlebar above it.
-		conversationView.setConversationOverflow((overflow && this.isPartVisible('editor'))
-			|| (wanted('sessions') && workspaceWidth < conversationView.part.minimumWidth));
 	}
 
 	/** Part changes share one geometry commit when several Parts change together. */

@@ -27,7 +27,7 @@ export class SessionsPart<TContent extends ISessionsPartContent> extends Part {
 	}
 
 	override get minimumWidth(): number {
-		return 400;
+		return 300;
 	}
 
 	override layout(dimension: IDimension): void {

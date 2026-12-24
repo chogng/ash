@@ -4194,6 +4194,29 @@ suite('sessions browser component', () => {
 		await page.screenshot({ path: info.outputPath(`bots-tree-${locale}.png`) });
 	});
 
+	test('Code keeps the draft inside the session at minimum width beside Contacts', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1200, height: 800 });
+		await page.goto('/sessions.html?multiHost&emptyEditorArea&botsInbox&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('[data-action-id="sessions.newSession"] button').click();
+		await expect(page.locator('.ash-chat-input-part:visible')).toBeVisible();
+		await page.getByRole('button', { name: 'Toggle Side Panel', exact: true }).click();
+		const contacts = page.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: 'Contacts', exact: true });
+		await expect(contacts).toBeEnabled();
+		await contacts.click();
+		await expect(page.locator('.ash-contacts-editor')).toBeVisible();
+		await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
+		await page.setViewportSize({ width: 600, height: 800 });
+		await expect(page.locator('.ash-contacts-editor')).toBeVisible();
+		const sessions = page.locator('[data-part="sessions"]');
+		await expect.poll(async () => (await sessions.boundingBox())!.width).toBe(300);
+		const bounds = (await sessions.boundingBox())!;
+		const composer = sessions.locator('.ash-chat-input-part:visible');
+		await expect.poll(() => composer.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(bounds.x + bounds.width);
+	});
+
 	test('Discussions opens Contacts from the Code side panel without replacing the active session', async () => {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?multiHost&emptyEditorArea&botsInbox&locale=zh-CN');

@@ -919,7 +919,7 @@ test('Sessions layout temporarily hides the sidebar when the conversation needs 
 	}
 });
 
-test('Document splits keep navigation expandable when the conversation must yield width', () => {
+test('Document splits preserve the conversation minimum before docking navigation', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const parts = createParts(dom.window.document);
 	using services = registerTestComponentServices(createTestEditorServices(undefined, undefined, dom.window.document), dom.window.document);
@@ -940,12 +940,15 @@ test('Document splits keep navigation expandable when the conversation must yiel
 		layout.hidePart('sidebar');
 		layout.layout(new Dimension(925, 900));
 		layout.showPart('sidebar');
+		assert.equal(layout.isPartVisible('sidebar'), false);
+		assert.ok(layout.getPartSize('sessions').width >= parts.get('sessions')!.minimumWidth);
+		layout.layout(new Dimension(950, 900));
 		assert.equal(layout.isPartVisible('sidebar'), true);
 		assert.equal(layout.isPartVisible('sessions'), true);
 		assert.equal(layout.isPartVisible('editor'), true);
 		assert.ok(layout.getPartSize('sidebar').width >= 330);
-		assert.ok(layout.getPartSize('sessions').width < parts.get('sessions')!.minimumWidth);
-		assert.equal(['sidebar', 'sessions', 'editor'].reduce((width, id) => width + layout.getPartSize(id).width, 0), 925);
+		assert.equal(layout.getPartSize('sessions').width, parts.get('sessions')!.minimumWidth);
+		assert.equal(['sidebar', 'sessions', 'editor'].reduce((width, id) => width + layout.getPartSize(id).width, 0), 950);
 		layout.hidePart('sidebar');
 		assert.equal(layout.isPartVisible('sidebar'), false);
 		layout.showPart('sidebar');

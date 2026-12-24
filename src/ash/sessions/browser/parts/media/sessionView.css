@@ -38,8 +38,7 @@
 	height: auto;
 }
 
-.ash-session-pane > .ash-sessions-chat-content:has(> .empty),
-.ash-session-pane > .ash-sessions-chat-content > .empty {
+.ash-session-pane > .ash-sessions-chat-content:has(> .empty) {
 	flex: 1 0 auto;
 }
 
