@@ -7,15 +7,7 @@
 	width: 100%;
 }
 
-.ash-select-box .ash-dropdown-indicator > .ash-icon,
-.ash-select-box-option-check > .ash-icon {
-	width: var(--ash-lxiconFontSize);
-	height: var(--ash-lxiconFontSize);
-}
-
 .ash-select-box-compact-indicator .ash-dropdown-indicator > .ash-icon {
-	width: var(--ash-lxiconFontSize-compact);
-	height: var(--ash-lxiconFontSize-compact);
 	font-size: var(--ash-lxiconFontSize-compact);
 }
 

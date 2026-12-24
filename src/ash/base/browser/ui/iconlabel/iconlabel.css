@@ -11,6 +11,7 @@
 }
 
 .ash-icon-label-icon {
+	--ash-icon-paint-size: var(--ash-icon-label-icon-slot-size, inherit);
 	display: var(--ash-icon-label-icon-display, inline-flex);
 	flex: 0 0 auto;
 	width: var(--ash-icon-label-icon-slot-size, auto);
@@ -24,11 +25,10 @@
 }
 
 .ash-icon-label-icon.is-reserved {
-	width: 16px;
-	height: 16px;
+	width: var(--ash-icon-label-icon-slot-size, 16px);
+	height: var(--ash-icon-label-icon-slot-size, 16px);
 }
 
-.ash-icon-label-icon .ash-icon,
 .ash-icon-label-image {
 	width: 16px;
 	height: 16px;
@@ -107,8 +107,6 @@
 	justify-content: center;
 }
 .ash-icon-label-inline-icon .ash-icon {
-	width: 1em;
-	height: 1em;
 	font-size: inherit;
 }
 .ash-icon-label-inline-icon.default-color {

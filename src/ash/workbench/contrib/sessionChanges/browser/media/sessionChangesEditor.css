@@ -34,12 +34,6 @@
 		var(--ash-lxiconFontSize)
 	);
 	align-items: center;
-
-	& .ash-icon-label-icon.is-reserved,
-	& .ash-icon-label-icon > .ash-icon {
-		width: var(--ash-icon-label-icon-slot-size);
-		height: var(--ash-icon-label-icon-slot-size);
-	}
 }
 
 .ash-change-icon-slot {

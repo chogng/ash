@@ -159,11 +159,6 @@
 	background: var(--ash-toolbar-hoverBackground);
 }
 
-.ash-settings-menu-field .ash-dropdown-menu-indicator > .ash-icon {
-	width: var(--ash-lxiconFontSize);
-	height: var(--ash-lxiconFontSize);
-}
-
 .ash-settings-section > h5 {
 	margin: 0;
 	overflow-wrap: anywhere;

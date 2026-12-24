@@ -208,14 +208,13 @@ function suggestionStyles(icons: ReadonlyMap<string, FileIconDefinition>, normal
 		if (!iconId) return;
 		const icon = icons.get(iconId)!;
 		styles.push(`${selector}{font-size:0;min-width:16px;inline-size:16px;}`);
-		const common = 'display:inline-block;width:16px;height:16px;vertical-align:middle;';
 		// The wrapper hides fallback text at 0px; theme percentages still scale the UI font.
 		const glyphFont = icon.productIcon
-			? `font:var(--ash-icon-font-style, normal) var(--ash-icon-font-weight, 400) var(--ash-lxiconFontSize)/16px var(--ash-icon-font-family, ${cssString(icon.fontFamily)});`
-			: `font-family:${cssString(icon.fontFamily)};font-size:calc(var(--ash-fontSize-body1) * ${parseFloat(icon.fontSize) / 100});font-weight:${icon.fontWeight};font-style:${icon.fontStyle};line-height:16px;`;
+			? `font:var(--ash-icon-font-style, normal) var(--ash-icon-font-weight, 400) var(--ash-lxiconFontSize) var(--ash-icon-font-family, ${cssString(icon.fontFamily)});`
+			: `font-family:${cssString(icon.fontFamily)};font-size:calc(var(--ash-fontSize-body1) * ${parseFloat(icon.fontSize) / 100});font-weight:${icon.fontWeight};font-style:${icon.fontStyle};`;
 		styles.push(icon.image
-			? `${selector}::before{${common}content:"";background:url(${cssString(icon.image)}) center/contain no-repeat;}`
-			: `${selector}::before{${common}content:${cssString(icon.character)};${icon.color ? `color:${icon.color};` : ''}${glyphFont}}`);
+			? `${selector}::before{content:"";background:url(${cssString(icon.image)}) center/contain no-repeat;}`
+			: `${selector}::before{content:${cssString(icon.character)};${icon.color ? `color:${icon.color};` : ''}${glyphFont}}`);
 		if (icon.mask) {
 			styles.push(`${selector}{position:relative;} ${selector}::after{position:absolute;inset:0;content:"";background:currentColor;mask:url(${cssString(icon.mask)}) center/contain no-repeat;}`);
 		} else if (hasMasks) {

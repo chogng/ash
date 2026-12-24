@@ -68,12 +68,6 @@
 	white-space: nowrap;
 }
 
-.ash-chat-view-title-chevron.ash-icon {
-	width: var(--ash-lxiconFontSize);
-	height: var(--ash-lxiconFontSize);
-	flex: 0 0 auto;
-}
-
 .ash-chat-title-actions {
 	display: flex;
 	height: 100%;

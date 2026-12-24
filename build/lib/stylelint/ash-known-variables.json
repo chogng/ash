@@ -527,6 +527,7 @@
 		"--ash-icon-label-suffix-icon-color",
 		"--ash-icon-label-text-overflow",
 		"--ash-icon-label-white-space",
+		"--ash-icon-paint-size",
 		"--ash-icon-select-selected-border",
 		"--ash-input-box-action-inset",
 		"--ash-input-style-input-background",

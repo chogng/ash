@@ -489,11 +489,6 @@
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-scm-graph-hover-author > .ash-icon {
-	width: var(--ash-lxiconFontSize);
-	height: var(--ash-lxiconFontSize);
-}
-
 .ash-scm-graph-hover-author,
 .ash-scm-graph-hover-subject,
 .ash-scm-graph-hover-message {

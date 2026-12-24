@@ -91,6 +91,7 @@
 }
 
 .ash-checkbox > input:checked + .ash-checkbox-checkmark {
+	--ash-icon-paint-size: var(--ash-lxiconFontSize);
 	visibility: visible;
 }
 

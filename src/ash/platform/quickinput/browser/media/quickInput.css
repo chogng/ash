@@ -310,7 +310,6 @@
 .ash-quick-pick-row-content > .ash-themed-file-icon {
 	flex: 0 0 var(--ash-lxiconFontSize);
 	height: var(--ash-lxiconFontSize);
-	line-height: var(--ash-lxiconFontSize);
 }
 
 .ash-quick-pick-list:not(.ash-quick-pick-list-menu)
@@ -540,6 +539,7 @@
 }
 
 .ash-quick-pick-row-action.icon-only {
+	--ash-icon-paint-size: var(--ash-toolbar-actionSize);
 	display: grid;
 	order: 2;
 	flex: 0 0 auto;
@@ -557,11 +557,6 @@
 
 .ash-quick-pick-row-action.icon-only:not(:disabled):hover {
 	background: var(--ash-toolbar-hoverBackground);
-}
-
-.ash-quick-pick-row-action.icon-only .ash-icon {
-	width: var(--ash-lxiconFontSize);
-	height: var(--ash-lxiconFontSize);
 }
 
 .ash-quick-pick-list .ash-list-row:hover .ash-quick-pick-row-action.icon-only,

@@ -1,3 +1,34 @@
+/* A theme can request a font larger than the slot (Seti uses 150%).
+   Center the full advance and line box within the space reserved by the host. */
+.ash-file-icon,
+.ash-themed-file-icon,
+.ash-themed-file-icon::before {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: var(
+		--ash-icon-label-icon-slot-size,
+		var(--ash-lxiconFontSize, 16px)
+	);
+}
+
+/* The generated icon's host uses font-size: 0 to hide the fallback label.
+   Apply paint containment only to the element that draws the glyph. */
+.ash-file-icon,
+.ash-themed-file-icon::before {
+	contain: paint;
+	overflow-clip-margin: 1em;
+}
+
+.ash-file-icon {
+	background-position: center;
+}
+
+.ash-themed-file-icon::before {
+	width: 1lh;
+	height: 1lh;
+}
+
 .ash-masked-file-icon {
 	position: relative;
 }
@@ -12,7 +43,6 @@
 }
 
 .ash-folder-icon-states > :is(.ash-folder-icon-closed, .ash-folder-icon-open) {
-	display: block;
 	inline-size: 100%;
 	block-size: 100%;
 }
@@ -23,5 +53,5 @@
 }
 
 .ash-tree-row.expanded .ash-folder-icon-states > .ash-folder-icon-open {
-	display: block;
+	display: inline-flex;
 }

@@ -32,7 +32,8 @@
 
 .ash-statusbar-item.icon-only:not(.compact-left):not(.compact-right)
 	> .ash-statusbar-item-label {
-	width: 24px;
+	--ash-icon-paint-size: var(--ash-spacing-size240, 24px);
+	width: var(--ash-icon-paint-size);
 	justify-content: center;
 	padding: 0;
 }
@@ -59,14 +60,6 @@
 
 .ash-statusbar-item.compact-left.compact-right > .ash-statusbar-item-label {
 	padding: 0 4px;
-}
-
-.ash-statusbar-item-label > .ash-icon,
-.ash-statusbar-item-segment > .ash-icon {
-	display: block;
-	width: 16px;
-	height: 16px;
-	flex: 0 0 16px;
 }
 
 .ash-statusbar-item-segment {

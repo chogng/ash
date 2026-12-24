@@ -317,8 +317,7 @@ export class WorkbenchThemeService extends Disposable implements IWorkbenchTheme
 		if (theme === this.fileIconTheme) { return; }
 		this.fileIconTheme = theme;
 		if (this.iconStyles) {
-			// Font advances can exceed the reserved icon width; keep their origin at the slot's left edge.
-			this.iconStyles.textContent = theme ? theme.styleSheetContent + '\n.ash-file-icon{display:block;font-style:normal;font-weight:normal;line-height:16px;}' : '';
+			this.iconStyles.textContent = theme?.styleSheetContent ?? '';
 		}
 		this.fileIconThemeChange.fire(this.getFileIconTheme());
 		this.resourceIconChange.fire();

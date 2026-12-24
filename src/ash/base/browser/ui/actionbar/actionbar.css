@@ -33,18 +33,16 @@
 	cursor: pointer;
 }
 .ash-action-label-icon {
+	--ash-icon-paint-size: var(
+		--ash-icon-font-size,
+		var(--ash-lxiconFontSize, 16px)
+	);
 	display: inline-flex;
-	width: 16px;
-	height: var(--ash-lxiconFontSize);
-	flex: 0 0 16px;
+	width: var(--ash-icon-paint-size);
+	height: var(--ash-icon-paint-size);
+	flex: none;
 	align-items: center;
 	justify-content: center;
-	line-height: 0;
-}
-.ash-action-label-icon > .ash-icon {
-	display: block;
-	width: 16px;
-	height: 16px;
 }
 .ash-action-label-text {
 	overflow: hidden;

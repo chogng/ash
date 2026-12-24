@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
+import { expectIconLayout } from '../../../../../test/unit/browser/iconAlignment.js';
 
 suite('Menu browser behavior', () => {
 	const browser = useBrowserTests();
@@ -168,7 +169,7 @@ suite('Menu browser behavior', () => {
 		await browser.page.evaluate(() => window.ashMenuTest.update());
 		await expect(icon).toBeHidden();
 		const check = browser.page.locator('[data-action-id="primary"] .ash-menu-trailing-slot > [data-ash-icon-id="check"]');
-		await expect(check).toBeVisible();
+		await expectIconLayout(check);
 		await browser.page.keyboard.down('Alt');
 		await expect(check).toBeHidden();
 		await browser.page.keyboard.up('Alt');

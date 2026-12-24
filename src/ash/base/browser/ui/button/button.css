@@ -6,6 +6,7 @@
 
 .ash-button {
 	--ash-button-icon-size: inherit;
+	--ash-icon-paint-size: var(--ash-button-icon-size);
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;

@@ -156,25 +156,31 @@
 	box-shadow: inset 0 4px 4px -4px
 		var(--ash-menu-style-scrollbar-shadow, var(--ash-scrollbar-shadow));
 }
+.ash-menu-leading-slot,
+.ash-menu-trailing-slot,
+.ash-submenu-indicator {
+	--ash-icon-paint-size: var(
+		--ash-menu-trailing-icon-size,
+		var(--ash-lxiconFontSize, 16px)
+	);
+}
+
 .ash-menu-leading-slot {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 16px;
-	height: 16px;
-	flex: 0 0 16px;
+	width: var(--ash-icon-paint-size);
+	height: var(--ash-icon-paint-size);
+	flex: none;
 }
-/* A hidden check must not reserve space beside the action icon. */
 :is(.ash-menu-leading-slot, .ash-menu-trailing-slot) > .ash-icon-check {
-	display: none;
 	color: var(--ash-menu-check-foreground, currentColor);
 }
+/* Hide only the inactive glyph so the visible one keeps its own layout. */
 .ash-menu
-	.ash-button.checked
+	.ash-button:not(.checked)
 	> :is(.ash-menu-leading-check, .ash-menu-trailing-check)
-	> .ash-icon {
-	display: block;
-}
+	> .ash-icon-check,
 .ash-menu
 	.ash-button.checked
 	> :is(.ash-menu-leading-check, .ash-menu-trailing-check)
@@ -287,11 +293,6 @@
 	margin-inline-start: auto;
 }
 .ash-menu .ash-submenu-indicator > .ash-icon {
-	width: var(--ash-menu-submenu-icon-size, var(--ash-lxiconFontSize-compact));
-	height: var(
-		--ash-menu-submenu-icon-size,
-		var(--ash-lxiconFontSize-compact)
-	);
 	font-size: var(
 		--ash-menu-submenu-icon-size,
 		var(--ash-lxiconFontSize-compact)

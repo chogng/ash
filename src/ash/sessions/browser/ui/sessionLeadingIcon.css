@@ -50,5 +50,5 @@
 	.ash-button:is(:hover, :focus-visible)
 	> .ash-session-leading-graphic
 	> .ash-session-leading-edit-icon:only-child {
-	display: inline-grid;
+	display: inline-flex;
 }

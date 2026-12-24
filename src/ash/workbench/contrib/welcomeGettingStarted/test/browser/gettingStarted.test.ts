@@ -5,6 +5,7 @@ import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } fr
 import { expectIconFontLoaded } from '../../../../../../../test/automation/iconFonts.js';
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import { expectIconLayout } from '../../../../../../../test/unit/browser/iconAlignment.js';
 import { createTestComponentServices } from '../../../../test/common/testEditorServices.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
@@ -429,6 +430,7 @@ suite('gettingStarted browser component', () => {
 			const open = row.locator('.ash-getting-started-recent-content');
 			const actions = row.locator('.ash-getting-started-recent-actions');
 			const remove = row.getByRole('button', { name: 'Remove alpha from Recents', exact: true });
+			await expectIconLayout(remove.locator('.ash-action-label-icon > .ash-icon'));
 			await expect(actions).toHaveCSS('opacity', '0');
 			const before = await open.boundingBox();
 			expect(before!.height).toBe(22);

@@ -26,6 +26,10 @@ suite('quickAccess browser component', () => {
 			expect(todo.font).toContain('ash-file-icon-');
 			expect(todo.size).toBe('19.5px');
 			expect([todo.width, todo.height]).toEqual([16, 16]);
+			// A block host positions ::before on the picker's taller text line.
+			await expect(iconFor('TODO.md')).toHaveCSS('display', 'flex');
+			await expect(iconFor('TODO.md')).toHaveCSS('align-items', 'center');
+			await expect(iconFor('TODO.md')).toHaveCSS('justify-content', 'center');
 			await expect(iconFor('TODO.md')).toHaveAttribute('aria-hidden', 'true');
 			await expect(input).toBeFocused();
 			await input.fill('main');

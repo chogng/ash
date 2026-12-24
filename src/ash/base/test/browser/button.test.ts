@@ -5,6 +5,7 @@ import { Button, ButtonWithDropdown } from '../../browser/ui/button/button.js';
 import type { IContextMenuDelegate } from '../../browser/contextmenu.js';
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
+import { expectCenteredIcon } from '../../../../../test/unit/browser/iconAlignment.js';
 import { setHoverDelegate, type IManagedHover } from '../../browser/ui/hover/hoverDelegate.js';
 import { Lxicon } from '../../common/lxicons.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
@@ -199,6 +200,21 @@ suite('Split button rendering', () => {
 	setup(async () => {
 		await browser.page.goto('/button.html');
 		await expect(browser.page.locator('body')).toHaveAttribute('data-ready', 'true');
+	});
+
+	suite('Fractional-density toolbar', () => {
+		browser.use({ deviceScaleFactor: 1.25 });
+
+		test('the IDE glyph stays centered as the toolbar size and position change', async () => {
+			const toolbar = browser.page.locator('#labelled-toolbar');
+			const button = toolbar.getByRole('button', { name: 'Close', exact: true });
+			for (const size of [22, 24, 28, 32]) {
+				await toolbar.evaluate((element, size) => element.style.setProperty('--ash-toolbar-actionSize', size + 'px'), size);
+				await expect(button).toHaveCSS('width', size + 'px');
+				await expect(button.locator('.ash-icon')).toHaveCSS('font-size', '16px');
+				await expectCenteredIcon(button, 1);
+			}
+		});
 	});
 
 	test('uses the compact radius only for square 24px actions in an opted-in host', async () => {

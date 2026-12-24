@@ -1,10 +1,19 @@
 import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
+import { expectIconLayout } from '../../../../../test/unit/browser/iconAlignment.js';
 import { NotificationsPosition } from '../../../workbench/common/notifications.js';
 
 suite('Sessions notification presentation', () => {
 	const browser = useBrowserTests();
+
+	test('the status bar centers the window-sized notification bell', async () => {
+		const { page } = browser;
+		await page.goto('/sessionsNotifications.html');
+		const bell = page.locator('.ash-statusbar-item-label > .ash-icon-bell');
+		await expect(bell).toHaveCSS('font-size', '20px');
+		await expectIconLayout(bell);
+	});
 
 	test('severity icons are filled on toasts and outlined in history', async () => {
 		const { page } = browser;

@@ -58,6 +58,7 @@
 
 .ash-banner-icon,
 .ash-banner-close {
+	--ash-icon-paint-size: var(--ash-toolbar-actionSize);
 	display: flex;
 	width: var(--ash-toolbar-actionSize);
 	height: var(--ash-toolbar-actionSize);
@@ -67,9 +68,7 @@
 	flex-shrink: 0;
 }
 
-.ash-banner-icon img,
-.ash-banner-icon .ash-icon,
-.ash-banner-close .ash-icon {
+.ash-banner-icon img {
 	width: var(--ash-lxiconFontSize);
 	height: var(--ash-lxiconFontSize);
 }

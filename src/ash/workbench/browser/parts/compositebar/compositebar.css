@@ -34,11 +34,6 @@
 	color: var(--ash-compositeBar-inactiveForeground);
 }
 
-.ash-composite-bar-overflow > .ash-composite-bar-action .ash-icon {
-	width: 16px;
-	height: 16px;
-}
-
 .ash-composite-bar-overflow .ash-icon-label-container {
 	display: none;
 }
@@ -116,11 +111,6 @@
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
 	pointer-events: none;
-}
-
-.ash-composite-bar-action .ash-icon {
-	width: 16px;
-	height: 16px;
 }
 
 .ash-composite-bar-icon .ash-composite-bar-badge {

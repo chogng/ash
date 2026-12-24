@@ -98,8 +98,6 @@
 	> .ash-checkbox-checkmark {
 		width: var(--ash-spacing-size200);
 		height: var(--ash-spacing-size200);
-		/* Give the border and glyph the same pixel-snapped paint origin. */
-		contain: paint;
 	}
 
 	> input {
@@ -108,26 +106,10 @@
 
 	> .ash-checkbox-checkmark {
 		font-size: var(--ash-lxiconFontSize);
-
-		/* Center the line at paint time so zoom can leave half a pixel above it. */
-		&::before {
-			height: 100%;
-			transform: translateY(calc((100% - 1lh) / 2));
-		}
 	}
 
-	/* A 25px box around a 20px glyph needs 2.5 device pixels on each side.
-	   Rasterize the checked glyph before scaling so text snapping preserves that inset. */
-	@media not ((resolution: 1dppx) or (resolution: 2dppx) or (resolution: 3dppx)) {
-		> input:checked + .ash-checkbox-checkmark::before {
-			width: 100%;
-			font-size: 4em;
-			font-variation-settings: "opsz"
-				calc(var(--ash-lxiconFontSize) / 1px);
-			transform-origin: 0 0;
-			transform: translate(50%, 50%) scale(0.25) translate(-0.5em, -0.5em);
-			will-change: transform;
-		}
+	> input:checked + .ash-checkbox-checkmark {
+		--ash-icon-paint-size: var(--ash-spacing-size200);
 	}
 }
 
@@ -389,51 +371,15 @@
 	gap: var(--ash-spacing-size60);
 }
 
-.ash-sessions-window .ash-editor-tab-strip .ash-tab-label .ash-icon-label-icon,
-.ash-sessions-window
-	.ash-editor-tab-strip
-	.ash-tab-label
-	.ash-icon-label-icon
-	> .ash-icon,
-.ash-sessions-window .ash-action-label-icon > .ash-icon,
-.ash-sessions-window
-	:is(
-		.ash-menu-leading-check,
-		.ash-menu-trailing-check,
-		.ash-select-box-option-check,
-		.ash-menu-action-icon
-	)
-	> .ash-icon {
-	width: var(--ash-lxiconFontSize-large);
-	height: var(--ash-lxiconFontSize-large);
-	font-size: var(--ash-lxiconFontSize-large);
+.ash-sessions-window .ash-editor-tab-strip .ash-tab-label .ash-icon-label-icon {
+	--ash-icon-label-icon-slot-size: var(--ash-lxiconFontSize-large);
 }
 
 .ash-sessions-window .ash-button .ash-icon-label-icon > .ash-icon {
-	width: 1em;
-	height: 1em;
 	font-size: var(
 		--ash-button-icon-font-size,
 		var(--ash-lxiconFontSize-large)
 	);
-}
-
-/* A 20px glyph in a 24px button leaves 2.5 device pixels per side at 125%
-   and 3.5 at 175%. Rasterize at double density to preserve those half-pixel
-   insets without changing the button or glyph size. */
-@media not ((resolution: 1dppx) or (resolution: 2dppx) or (resolution: 3dppx)) {
-	.ash-sessions-window .ash-button {
-		container-name: ash-icon-button;
-	}
-
-	@container ash-icon-button style(--ash-button-icon-size: var(--ash-spacing-size240)) {
-		.ash-icon-label-icon
-			> .ash-icon-default-font:not(.ash-icon-layered)::before {
-			font-size: 2em;
-			transform: scale(0.5);
-			will-change: transform;
-		}
-	}
 }
 
 .ash-sessions-window .ash-chat-code-reference-icon > span {
@@ -456,16 +402,7 @@
 	height: 1em;
 }
 
-.ash-sessions-window .ash-action-label-icon,
-.ash-sessions-window .ash-menu-leading-slot {
-	width: var(--ash-lxiconFontSize-large);
-	height: var(--ash-lxiconFontSize-large);
-	flex-basis: var(--ash-lxiconFontSize-large);
-}
-
 .ash-sessions-window .ash-button > .ash-dropdown-menu-indicator > .ash-icon {
-	width: var(--ash-lxiconFontSize-compact);
-	height: var(--ash-lxiconFontSize-compact);
 	font-size: var(--ash-lxiconFontSize-compact);
 }
 
@@ -1217,6 +1154,12 @@
 	.ash-session-changes-editor
 	.ash-multi-diff-file-list-status {
 	font-size: inherit;
+}
+
+.ash-sessions-window
+	.ash-multi-diff-resource
+	.ash-icon-label-icon.ash-file-icon {
+	--ash-icon-label-icon-slot-size: var(--ash-icon-font-size);
 }
 
 .ash-sessions-window

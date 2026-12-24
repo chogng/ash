@@ -14,6 +14,13 @@
 	font-display: block;
 }
 
+/* A square control can supply its painted side independently of the glyph size. */
+@property --ash-icon-paint-size {
+	syntax: "<length>";
+	inherits: true;
+	initial-value: 0px;
+}
+
 .ash-icon {
 	display: inline-flex;
 	width: 1em;
@@ -49,6 +56,43 @@
 .ash-icon-font-layer {
 	position: absolute;
 	inset: 0;
+}
+
+/* Chromium can truncate the text origin while rounding the surrounding box.
+   Give ordinary glyphs a snapped paint origin without promoting a layer per row. */
+.ash-icon-default-font::before,
+.ash-icon-default-font .ash-icon-font-layer::before {
+	display: block;
+	contain: paint;
+	overflow-clip-margin: 1em;
+}
+
+@media not ((resolution: 1dppx) or (resolution: 2dppx) or (resolution: 3dppx) or (resolution: 4dppx)) {
+	:where(.ash-icon-default-font) {
+		position: relative;
+	}
+
+	@container style(--ash-icon-paint-size) {
+		.ash-icon-default-font:not(.ash-icon-layered) {
+			overflow: clip;
+		}
+
+		/* Snap the same origin as the control, then center the glyph at paint
+		   time. A 20px glyph at 125% has 2.5px insets in a 24px control and
+		   5px in a 28px control. Both keep the original layout and optical size. */
+		.ash-icon-default-font::before,
+		.ash-icon-default-font .ash-icon-font-layer::before {
+			contain: none;
+			position: absolute;
+			inset: calc((100% - var(--ash-icon-paint-size)) / 2);
+			font-size: 2em;
+			line-height: 1;
+			text-align: left;
+			transform-origin: 0 0;
+			transform: translate(50%, 50%) scale(0.5) translate(-0.5em, -0.5em);
+			will-change: transform;
+		}
+	}
 }
 
 /* Keep the original glyph at rest, including the microphone's overlapping cradle and stem. */

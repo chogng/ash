@@ -109,6 +109,7 @@
 }
 
 .stanza-editor-find-button {
+	--ash-icon-paint-size: var(--ash-toolbar-actionSize);
 	box-sizing: border-box;
 	display: inline-flex;
 	flex: none;
@@ -123,11 +124,6 @@
 	background: transparent;
 	border: var(--ash-strokeThickness) solid transparent;
 	border-radius: var(--ash-cornerRadius-small);
-}
-
-.stanza-editor-find-button .ash-icon {
-	width: var(--ash-lxiconFontSize);
-	height: var(--ash-lxiconFontSize);
 }
 
 .stanza-editor-find-button:hover,

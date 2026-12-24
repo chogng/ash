@@ -9,6 +9,7 @@ import { StorageTarget } from '../../../platform/storage/common/storage.js';
 import { chatCreationKinds } from '../../../workbench/services/sessions/common/session.js';
 import { suite, test, setup, teardown } from 'mocha';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
+import { expectCenteredIcon, expectIconLayout } from '../../../../../test/unit/browser/iconAlignment.js';
 
 suite('sessions browser component', () => {
 	const browserTests = useBrowserTests();
@@ -3451,7 +3452,7 @@ suite('sessions browser component', () => {
 			const transparent = 'rgba(0, 0, 0, 0)';
 			await expect(location).toHaveCSS('background-color', transparent);
 			await expect(location).toHaveCSS('border-color', transparent);
-			await expect(location.locator('.ash-dropdown-indicator')).toBeVisible();
+			await expectIconLayout(location.locator('.ash-dropdown-indicator > .ash-icon'));
 			const value = location.locator('.ash-dropdown-label');
 			const bounds = await value.boundingBox();
 			await location.hover();
@@ -4759,6 +4760,25 @@ suite('sessions browser component', () => {
 		await expect(bar).toHaveAttribute('aria-busy', 'false');
 		await more.click();
 		await expect(page.getByRole('menuitem', { name: 'Preview commit…' })).toHaveCount(0);
+	});
+
+	for (const scale of [1.2, 1.25, 1.5, 1.75]) suite(`Agent Window icons at ${scale * 100}%`, () => {
+		browserTests.use({ deviceScaleFactor: scale });
+
+		test('the toolbar and the labeled sidebar keep their painted glyphs centered', async () => {
+			const { page } = browserTests;
+			const { toggleFiles, more } = await openChangesWithFiles(page);
+			await expect(toggleFiles).toHaveCSS('width', '28px');
+			const add = page.getByRole('button', { name: 'New Session', exact: true }).locator('.ash-icon-label-icon');
+			await expect(add).toHaveCSS('width', '24px');
+			await expectActivityGlyph(toggleFiles.locator('.ash-icon-collapse-files'), 20);
+			await expectCenteredIcon(add);
+			await expectCenteredIcon(more);
+			for (const offset of [0, 1, 2, 3]) await expectCenteredIcon(toggleFiles, offset);
+			await toggleFiles.press('Enter');
+			await expectActivityGlyph(toggleFiles.locator('.ash-icon-expand-files'), 20);
+			await expectCenteredIcon(toggleFiles);
+		});
 	});
 
 	test('Changes toolbar follows file folding and keeps keyboard focus on the next action', async () => {

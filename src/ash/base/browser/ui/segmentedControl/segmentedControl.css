@@ -95,6 +95,7 @@
 }
 
 .ash-segmented-control-icon > .ash-segmented-control-option {
+	--ash-icon-paint-size: var(--ash-spacing-size280);
 	min-width: 0;
 	width: var(--ash-spacing-size280);
 	height: var(--ash-spacing-size280);
