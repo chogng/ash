@@ -96,6 +96,13 @@
 	cursor: default;
 }
 
+.ash-profile-usage summary {
+	cursor: pointer;
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-profile-usage summary:focus-visible,
 .ash-profile-chart:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: var(--ash-spacing-size40);
@@ -224,37 +231,43 @@
 	color: var(--ash-description-foreground);
 }
 
-:is(.ash-profile-models, .ash-profile-purposes) table {
+:is(.ash-profile-models, .ash-profile-purposes, .ash-profile-sessions) table {
 	width: 100%;
 	margin-top: var(--ash-spacing-size80);
 	border-collapse: collapse;
 }
 
-:is(.ash-profile-models, .ash-profile-purposes) :is(th, td) {
+:is(.ash-profile-models, .ash-profile-purposes, .ash-profile-sessions)
+	:is(th, td) {
 	padding-block: var(--ash-spacing-size100);
 	font-weight: var(--ash-fontWeight-regular);
 	overflow-wrap: anywhere;
 	text-align: end;
 }
 
-:is(.ash-profile-models, .ash-profile-purposes) th:first-child {
+:is(.ash-profile-models, .ash-profile-purposes, .ash-profile-sessions)
+	th:first-child {
 	text-align: start;
 }
 
-:is(.ash-profile-models, .ash-profile-purposes) :is(th, td):not(:first-child) {
+:is(.ash-profile-models, .ash-profile-purposes, .ash-profile-sessions)
+	:is(th, td):not(:first-child) {
 	padding-inline-start: var(--ash-spacing-size120);
 }
 
-:is(.ash-profile-models, .ash-profile-purposes) tbody tr {
+:is(.ash-profile-models, .ash-profile-purposes, .ash-profile-sessions)
+	tbody
+	tr {
 	border-top: var(--ash-strokeThickness) solid var(--ash-border);
 }
 
-:is(.ash-profile-models, .ash-profile-purposes) th span {
+:is(.ash-profile-models, .ash-profile-purposes, .ash-profile-sessions) th span {
 	display: block;
 	font-size: var(--ash-fontSize-label1);
 }
 
-:is(.ash-profile-models, .ash-profile-purposes) :is(thead, th span, p) {
+:is(.ash-profile-models, .ash-profile-purposes, .ash-profile-sessions)
+	:is(thead, th span, p) {
 	color: var(--ash-description-foreground);
 }
 

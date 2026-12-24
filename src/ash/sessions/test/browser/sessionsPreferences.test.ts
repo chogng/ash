@@ -460,12 +460,16 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	using commands = new CommandService(services, commandRegistry);
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
+	let confirmClearUsage = false;
+	let clearRequests = 0;
+	let usageDetailsReads = 0;
 	let confirmProviderDeletion = false;
 	let confirmArchiveDeletion = false;
 	const archiveConfirmations: string[] = [];
 	services.registerInstance(IDialogService, {
 		confirm: async options => {
 			assert.equal(options.destructive, true);
+			if (options.message === 'Clear all usage records on this server?') return { confirmed: confirmClearUsage };
 			if (options.message === 'Delete provider Renamed and its saved API key?') return { confirmed: confirmProviderDeletion };
 			archiveConfirmations.push(options.message);
 			return { confirmed: confirmArchiveDeletion };
@@ -565,6 +569,19 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const { TrustedDomainService } = await import('../../../workbench/contrib/url/browser/trustedDomainService.js');
 	services.registerSingleton(ITrustedDomainService, () => services.createInstance(TrustedDomainService));
 	services.registerInstance(IAgentSessionService, {
+		readDailyUsage: async (days: number[]) => days.slice(1).map(() => []),
+		readUsageBySession: async () => {
+			usageDetailsReads++;
+			const tokens = { reported: 3, complete: true };
+			return {
+				canClear: true, sessions: clearRequests ? [] : [{
+					label: { id: '0123456789', createdAtUnixMs: 10, status: 'deleted', deletedAtUnixMs: 20 },
+					usage: { modelInvocations: 1, inputTokens: tokens, outputTokens: tokens },
+					referenceCost: { knownAmounts: [{ currency: 'USD', picoUnits: '100' }], complete: false },
+				}]
+			};
+		},
+		clearProfileUsage: async () => ++clearRequests,
 		onDidChangeSession: Event.None, onDidDeleteSession: Event.None, listAgents: async () => ({ agents: [], diagnostics: [] }),
 		readRoleCatalog: async () => ({ agents: [], diagnostics: [] }),
 		list: async () => ({ sessions: [{ sessionId: 'trace-1', title: 'Review changes', status: 'active', manager: { statusChangedAtUnixMs: 1000 } }] }),
@@ -888,6 +905,23 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	categoryButton('profile').click();
 	assert.equal(categoryButton('profile').getAttribute('aria-current'), 'page');
 	assert.ok(settingsPage()?.querySelector('.ash-profile-usage'));
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(usageDetailsReads, 0);
+	const details = settingsPage()!.querySelector<HTMLDetailsElement>('.ash-profile-usage details')!;
+	details.open = true;
+	details.dispatchEvent(new window.Event('toggle'));
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(details.textContent!, /#23456789Deleted/);
+	assert.match(details.textContent!, /At least USD 0\.0000000001/);
+	const clearButton = [...details.querySelectorAll('button')].find(button => button.textContent === 'Clear all usage records')!;
+	clearButton.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(clearRequests, 0);
+	confirmClearUsage = true;
+	clearButton.click();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(clearRequests, 1);
+	assert.match(details.textContent!, /No model calls recorded/);
 	categoryButton('general').click();
 	assert.equal(categoryButton('worktree'), null, 'unsupported worktree management is not offered as an empty page');
 	assert.ok(categoryButton('archived-chats'));

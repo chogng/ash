@@ -20,6 +20,9 @@ fn legacy_usage_preserves_unknown_identity_and_partial_reports() {
     assert_eq!(
         ModelUsageEvent::from_conversation_event(&event, 45).unwrap(),
         Some(ModelUsageEvent {
+            invocation_id: None,
+            label: None,
+            reference_cost: None,
             completed_at_ms: 45,
             purpose: ModelUsagePurpose::Conversation,
             provider: None,

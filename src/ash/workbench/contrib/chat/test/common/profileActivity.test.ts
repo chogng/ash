@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import type { DailyModelUsage } from '../../../../../platform/agentHost/common/agent.js';
-import { isUsageUnreported, profileActivity, rollingBoundaries, yearBoundaries } from '../../common/profileActivity.js';
+import { isUsageUnreported, profileActivity, referenceAmount, rollingBoundaries, yearBoundaries } from '../../common/profileActivity.js';
 
 function usage(calls: number, input: number, output: number, complete = true, provider: string | null = null, model: string | null = null): DailyModelUsage {
 	if (!calls) return [];
@@ -134,4 +134,10 @@ test('Profile shares use only reported tokens and avoid percentages for missing 
 	assert.deepEqual(data.purposes.map(row => row.share), [0.8, undefined, 0.2]);
 	assert.equal(profileActivity(days, [usage(1, 0, 0)], days[0]).purposes[0].share, undefined);
 	assert.deepEqual(profileActivity(days, [[]], days[0]).purposes, []);
+});
+
+test('Historical reference costs keep sub-cent precision and large integer amounts', () => {
+	assert.equal(referenceAmount('USD', '1'), 'USD 0.000000000001');
+	assert.equal(referenceAmount('CNY', '123456789012345678901234'), 'CNY 123456789012.345678901234');
+	assert.equal(referenceAmount('USD', '0'), 'USD 0.00');
 });

@@ -216,8 +216,8 @@ fn upgrade_to_v17(
         };
         for session_id in session_ids {
             let session_id = SessionId::new(session_id).map_err(sql_error)?;
-            match super::thread::write_session_catalog(transaction, &session_id) {
-                Ok(()) | Err(ThreadStoreError::CatalogDamaged(_)) => {}
+            match super::thread::rebuild_session_catalog(transaction, &session_id) {
+                Ok(_) | Err(ThreadStoreError::CatalogDamaged(_)) => {}
                 Err(error) => return Err(error.to_string()),
             }
         }

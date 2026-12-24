@@ -19,7 +19,7 @@ import { CancellationError, canceled } from '../../../base/common/errors.js';
 import { throwIfCancelled } from '../../../base/common/cancellation.js';
 import { createAppServerResourceApi, readAppServerResource } from './appServerApi.js';
 import { Event } from '../../../base/common/event.js';
-import type { AgentSession, AgentExecutionNode, SessionListResult, SessionResult, SessionThreadResult } from '../common/agent.js';
+import type { AgentSession, AgentExecutionNode, SessionListResult, SessionResult, SessionThreadResult, SessionUsageReport } from '../common/agent.js';
 import { AppServerRemoteError } from '../common/appServerError.js';
 import { AgentThreadHistoryAnchorError, AgentThreadHistoryConflictError, AgentThreadNotFoundError, AgentWireLogCaptureUnavailableError, AgentQueueConflictError } from '../common/agentService.js';
 import type {
@@ -82,6 +82,8 @@ export function createDisconnectedAgentSessionService(unavailable: UnavailableOp
 		read: () => unavailable('session.read'),
 		readCatalog: () => unavailable('session.readCatalog'),
 		readDailyUsage: () => unavailable('session.readDailyUsage'),
+		readUsageBySession: () => unavailable('session.readUsageBySession'),
+		clearProfileUsage: () => unavailable('session.clearProfileUsage'),
 		list: () => unavailable('session.list'),
 		subscribeCatalog: () => unavailable('session.subscribeCatalog'),
 		unsubscribeCatalog: () => unavailable('session.unsubscribeCatalog'),
@@ -154,6 +156,7 @@ export function createDisconnectedAgentTurnService(unavailable: UnavailableOpera
 export function createAppServerAgentSessionService(connection: AppServerProtocolClient, remoteHost?: string | { readonly authority: string; }): IAgentSessionService {
 	const catalogRequests = new TaskQueue();
 	const catalogOwners = new Set<object>();
+	const usageReports = new WeakMap<SessionUsageReport, number>();
 	let catalogGeneration: number | undefined;
 	const canObserveRuntimeEngineAvailability = () => connection.capabilities?.contracts.sessionRuntimeEngineAvailability?.version === 1;
 	const listCatalog = async (subscribe: boolean, page?: Parameters<IAgentSessionService['list']>[0]): Promise<SessionListResult> => {
@@ -322,6 +325,18 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 				session: result.session ? toAgentSession(result.session, remoteHost) : result.session,
 				...(result.resourceStops ? { resourceStops: result.resourceStops } : {}),
 			};
+		},
+		async readUsageBySession(boundaries) {
+			const generation = connection.generation;
+			const report = await appServerRequest(connection, 'session/usage/bySession', { dayBoundariesUnixMs: [...boundaries] });
+			if (generation !== connection.generation) throw canceled();
+			if (report.canClear) usageReports.set(report, generation);
+			return report;
+		},
+		async clearProfileUsage(report) {
+			if (!usageReports.has(report) || usageReports.get(report) !== connection.generation) throw canceled();
+			const result = await appServerRequest(connection, 'session/usage/clear', {});
+			return result.removedCalls;
 		},
 		async readDailyUsage(dayBoundariesUnixMs) {
 			const { days } = await appServerRequest(connection, 'session/usage', { dayBoundariesUnixMs: [...dayBoundariesUnixMs] });

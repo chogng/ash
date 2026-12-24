@@ -3011,7 +3011,7 @@ fn history_window_cache_encoding_upgrade_preserves_canonical_events() {
 mod voice_history_tests;
 
 #[test]
-fn model_usage_commits_with_history_and_survives_migration_and_deletion() {
+fn model_usage_commits_with_history_and_survives_reopen_and_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("usage.sqlite");
     let session = SessionId::new("usage").unwrap();
@@ -3091,7 +3091,7 @@ fn model_usage_commits_with_history_and_survives_migration_and_deletion() {
         .unwrap();
     store.append_batch(&batch).unwrap();
     assert!(store.append_batch(&batch).is_err());
-    let mut expected = vec![(
+    let expected = vec![(
         ash_protocol::ModelUsagePurpose::Conversation,
         20,
         Some(usage),
@@ -3101,31 +3101,22 @@ fn model_usage_commits_with_history_and_survives_migration_and_deletion() {
     assert!(read(0..40, Some(SessionAccess::Profile)).is_empty());
     drop(store);
 
-    // Recreate the old tables around the existing journal, including one unreported response.
-    connection
-        .execute_batch(
-            "DROP TABLE profile_model_usage;
-         UPDATE ash_schema_migrations SET version = 3 WHERE component = 'thread-usage-index';",
-        )
+    let current = SqliteUsageStore::open(&path).unwrap();
+    let label = current.session_label(&session).unwrap().unwrap();
+    current
+        .visit_model_usage(0..40, None, &mut |row| {
+            assert_eq!(row.label.as_ref(), Some(&label));
+            assert_eq!(row.invocation_id.unwrap().as_str(), "call");
+            assert!(matches!(
+                row.reference_cost,
+                Some(ash_protocol::ModelReferenceCostRecord::Unpriced {
+                    reason: ash_protocol::ModelReferenceCostReason::MissingRate,
+                })
+            ));
+            Ok(())
+        })
         .unwrap();
-    for sql in [
-        include_str!("../migrations/thread-usage-index/0001_model_usage.sql"),
-        include_str!("../migrations/thread-usage-index/0002_model_identity.sql"),
-        include_str!("../migrations/thread-usage-index/0003_background_usage.sql"),
-    ] {
-        connection.execute_batch(sql).unwrap();
-    }
-    connection
-        .execute(
-            "INSERT INTO thread_background_usage VALUES (?1, 25, ?2, 'test', 'resolved', NULL)",
-            rusqlite::params![
-                thread.as_str(),
-                serde_json::to_string(&ash_protocol::ModelUsagePurpose::ActivityTitle).unwrap()
-            ],
-        )
-        .unwrap();
-    drop(connection);
-    expected.push((ash_protocol::ModelUsagePurpose::ActivityTitle, 25, None));
+    drop(current);
     let store = SqliteThreadStore::open(&path).unwrap();
     assert_eq!(read(0..40, None), expected);
     store.delete_session(&session).unwrap();
@@ -3137,10 +3128,45 @@ fn model_usage_commits_with_history_and_survives_migration_and_deletion() {
 }
 
 #[test]
+fn new_ledger_labels_existing_sessions_without_replaying_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite");
+    let session = SessionId::new("existing").unwrap();
+    let thread = ThreadId::new("existing").unwrap();
+    let store = SqliteThreadStore::open(&path).unwrap();
+    append_created_thread(&store, &session, &thread, 1);
+    let history = store.load(&thread).unwrap();
+    drop(store);
+
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "DROP TABLE profile_model_usage;
+         DROP TABLE profile_usage_labels;
+         DELETE FROM ash_schema_migrations WHERE component = 'thread-usage-index';",
+    )
+    .unwrap();
+    drop(db);
+
+    let store = SqliteThreadStore::open(&path).unwrap();
+    assert_eq!(store.load(&thread).unwrap(), history);
+    let label = store.session_label(&session).unwrap().unwrap();
+    assert_eq!(label.created_at_unix_ms, 1);
+    store
+        .visit_model_usage(0..10, None, &mut |_| panic!("unexpected usage"))
+        .unwrap();
+    drop(store);
+    let reopened = SqliteUsageStore::open(&path).unwrap();
+    assert_eq!(reopened.session_label(&session).unwrap(), Some(label));
+}
+
+#[test]
 fn profile_usage_can_be_written_and_reopened_without_a_thread_store() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
     let event = ash_usage_store::ModelUsageEvent {
+        invocation_id: None,
+        label: None,
+        reference_cost: None,
         completed_at_ms: 42,
         purpose: ash_protocol::ModelUsagePurpose::ActivityTitle,
         provider: None,
@@ -3170,6 +3196,9 @@ fn background_usage_preserves_scope_after_deletion_and_counts_late_responses() {
     let session = SessionId::new("background").unwrap();
     let thread = ThreadId::new("background").unwrap();
     let event = ash_usage_store::ModelUsageEvent {
+        invocation_id: None,
+        label: None,
+        reference_cost: None,
         completed_at_ms: 20,
         purpose: ash_protocol::ModelUsagePurpose::ThreadTitle,
         provider: Some(ash_protocol::ProviderId::new("test").unwrap()),
@@ -3221,4 +3250,89 @@ fn background_usage_preserves_scope_after_deletion_and_counts_late_responses() {
     );
     assert_eq!(read(0..40, Some(SessionAccess::Profile)), [event]);
     assert_eq!(read(0..40, None).len(), 3);
+}
+
+#[test]
+fn usage_label_survives_archive_deletion_and_late_responses_until_cleared() {
+    use ash_protocol::ModelUsageSessionStatus::{Active, Archived, Deleted};
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("ledger.sqlite");
+    let session = SessionId::new("private-session").unwrap();
+    let thread = ThreadId::new("private-session").unwrap();
+    let store = SqliteThreadStore::open(&path).unwrap();
+    append_created_thread(&store, &session, &thread, 1);
+    let usage = SqliteUsageStore::open(&path).unwrap();
+    let label = usage.session_label(&session).unwrap().unwrap();
+    assert_eq!(label.created_at_unix_ms, 1);
+    assert_eq!(label.status, Active);
+    assert_ne!(label.id, session.as_str());
+    let mut event = ash_usage_store::ModelUsageEvent {
+        invocation_id: Some(ash_protocol::ModelInvocationId::new("call-1").unwrap()),
+        label: Some(label.clone()),
+        reference_cost: Some(ash_protocol::ModelReferenceCostRecord::Complete {
+            cost: ash_protocol::RatedModelCost {
+                amount: ash_protocol::ModelMoneyAmount {
+                    currency: "USD".into(),
+                    pico_units: "123456".into(),
+                },
+                revision: "original".into(),
+                line_items: vec![],
+            },
+        }),
+        completed_at_ms: 42,
+        purpose: ash_protocol::ModelUsagePurpose::ThreadTitle,
+        provider: None,
+        model: None,
+        usage: None,
+    };
+    for _ in 0..2 {
+        usage
+            .record_usage(SessionAccess::Workspace, event.clone())
+            .unwrap();
+    }
+    let mut record = catalog(&session, &thread, 1);
+    record.thread.status = ThreadStatus::Archived;
+    record.archived_at_unix_ms = Some(2);
+    store.backfill_catalog(&record).unwrap();
+    let archived = usage.session_label(&session).unwrap().unwrap();
+    assert_eq!(archived.status, Archived);
+    assert_eq!(archived.id, label.id);
+    store
+        .backfill_catalog(&catalog(&session, &thread, 1))
+        .unwrap();
+    assert_eq!(usage.session_label(&session).unwrap().unwrap(), label);
+    store.delete_session(&session).unwrap();
+    assert!(usage.session_label(&session).unwrap().is_none());
+    event.invocation_id = Some(ash_protocol::ModelInvocationId::new("call-2").unwrap());
+    usage
+        .record_usage(SessionAccess::Workspace, event.clone())
+        .unwrap();
+    drop(usage);
+    let usage = SqliteUsageStore::open(&path).unwrap();
+    let mut rows = Vec::new();
+    usage
+        .visit_model_usage(0..50, None, &mut |row| {
+            rows.push(row);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        let deleted = row.label.unwrap();
+        assert_eq!(deleted.id, label.id);
+        assert_eq!(deleted.status, Deleted);
+        assert!(deleted.deleted_at_unix_ms.is_some());
+        assert_eq!(row.reference_cost, event.reference_cost);
+    }
+
+    append_created_thread(&store, &session, &thread, 2);
+    let replacement = usage.session_label(&session).unwrap().unwrap();
+    assert_ne!(replacement.id, label.id);
+    assert_eq!(usage.clear_usage().unwrap(), 2);
+    assert_eq!(usage.session_label(&session).unwrap().unwrap(), replacement);
+    assert_eq!(store.load(&thread).unwrap().len(), 1);
+    SqliteUsageStore::open(&path)
+        .unwrap()
+        .visit_model_usage(0..50, None, &mut |_| panic!("cleared call returned"))
+        .unwrap();
 }

@@ -1,6 +1,7 @@
 import type { IAgentSessionService } from '../../../platform/agentHost/common/agentService.js';
-import type { AgentSessionChange, SessionOperationInput, SessionResult } from '../../../platform/agentHost/common/agent.js';
+import type { AgentSessionChange, SessionOperationInput, SessionResult, SessionUsageReport } from '../../../platform/agentHost/common/agent.js';
 import { localize } from '../../../nls.js';
+import { CancellationError } from '../../../base/common/errors.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -8,6 +9,7 @@ import { mapAgentSession, mapAgentExecutionNode, mapAgentThreadRead } from '../.
 
 /** Shared Session commands and notifications use each provider's backend scope. */
 export class SessionsAgentSessionService extends Disposable implements IAgentSessionService {
+	private readonly usageScopes = new WeakMap<SessionUsageReport, ISessionProviderScope>();
 	private readonly listeners = this._register(new DisposableStore());
 	private readonly changed = this._register(new Emitter<AgentSessionChange>());
 	public readonly onDidChangeSession = this.changed.event;
@@ -129,6 +131,20 @@ export class SessionsAgentSessionService extends Disposable implements IAgentSes
 		return this.run(undefined, async scope => {
 			const result = await scope.services.host.session.create(...args);
 			return projectResult(result, scope);
+		});
+	}
+	readUsageBySession(boundaries: readonly number[]): ReturnType<IAgentSessionService['readUsageBySession']> {
+		return this.run(undefined, async scope => {
+			const report = await scope.services.host.session.readUsageBySession(boundaries);
+			this.usageScopes.set(report, scope);
+			return report;
+		});
+	}
+	clearProfileUsage(report: SessionUsageReport): Promise<number> {
+		return this.run(undefined, scope => {
+			// The active provider can change while the confirmation dialog is open.
+			if (scope !== this.usageScopes.get(report)) throw new CancellationError();
+			return scope.services.host.session.clearProfileUsage(report);
 		});
 	}
 	readDailyUsage(dayBoundariesUnixMs: readonly number[]): ReturnType<IAgentSessionService['readDailyUsage']> {

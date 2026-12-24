@@ -650,6 +650,23 @@ export interface ModelUsageGroup {
 
 export type DailyModelUsage = readonly ModelUsageGroup[];
 
+export interface SessionUsageReport {
+	readonly canClear: boolean;
+	readonly sessions: readonly {
+		readonly label: {
+			readonly id: string;
+			readonly createdAtUnixMs: number;
+			readonly status: 'active' | 'archived' | 'deleted';
+			readonly deletedAtUnixMs: number | null;
+		} | null;
+		readonly usage: ModelUsageSummary;
+		readonly referenceCost: {
+			readonly knownAmounts: readonly { readonly currency: string; readonly picoUnits: string; }[];
+			readonly complete: boolean;
+		};
+	}[];
+}
+
 export interface ModelUsageSummary {
 	readonly modelInvocations: number;
 	readonly inputTokens: ModelUsageTotal;

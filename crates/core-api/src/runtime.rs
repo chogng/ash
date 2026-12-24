@@ -250,6 +250,14 @@ pub trait AgentRuntime {
         boundaries: &[u64],
         access: Option<ash_protocol::SessionAccess>,
     ) -> Result<Vec<Vec<ash_protocol::ModelUsageGroup>>, CoreError>;
+    /// Summarize usage in the requested period by retained session label.
+    fn usage_by_session(
+        &self,
+        boundaries: &[u64],
+        access: Option<ash_protocol::SessionAccess>,
+    ) -> Result<Vec<ash_protocol::ModelSessionUsage>, CoreError>;
+    /// Clear the independent Profile ledger, keeping conversation facts intact.
+    fn clear_model_usage(&self) -> Result<u64, CoreError>;
     fn list_sessions_page(
         &self,
         query: &ash_thread_store::SessionCatalogQuery,

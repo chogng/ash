@@ -4732,8 +4732,8 @@ fn background_usage_counts_responses_without_changing_turn_context_or_journal() 
         assert!(
             selected
                 .generate(
-                    threads.usage.as_ref(),
-                    before.access,
+                    &threads,
+                    (&before.session_id, before.access),
                     purpose,
                     "input".into(),
                     "title",
@@ -4748,8 +4748,8 @@ fn background_usage_counts_responses_without_changing_turn_context_or_journal() 
     assert!(
         selected
             .generate(
-                threads.usage.as_ref(),
-                before.access,
+                &threads,
+                (&before.session_id, before.access),
                 ModelUsagePurpose::ActivityTitle,
                 "input".into(),
                 "title",
@@ -4780,8 +4780,33 @@ fn background_usage_counts_responses_without_changing_turn_context_or_journal() 
         assert_eq!(group.usage.cached_input_tokens.reported, 4);
         assert_eq!(group.usage.reasoning_tokens.reported, 2);
     }
+    let by_session = || {
+        crate::model_usage::session_usage(
+            threads.usage.as_ref(),
+            &[now, now + 86_400_000],
+            Some(before.access),
+        )
+        .unwrap()
+    };
+    let report = by_session();
+    assert_eq!(report.len(), 1);
+    assert_eq!(report[0].usage.model_invocations, 4);
+    assert_eq!(report[0].usage.input_tokens.reported, 80);
+    assert!(!report[0].reference_cost.complete);
+    let label = report[0].label.as_ref().unwrap();
+    assert_eq!(label.status, ash_protocol::ModelUsageSessionStatus::Active);
     threads.delete_session_threads(&before.session_id).unwrap();
     assert!(threads.read_thread(&thread).is_err());
+    let deleted = by_session();
+    assert_eq!(deleted.len(), 1);
+    assert_eq!(report[0].usage, deleted[0].usage);
+    let deleted_label = deleted[0].label.as_ref().unwrap();
+    assert_eq!(
+        deleted_label.status,
+        ash_protocol::ModelUsageSessionStatus::Deleted
+    );
+    assert_eq!(deleted_label.id, label.id);
+    assert!(deleted_label.deleted_at_unix_ms.is_some());
     assert_eq!(
         crate::model_usage::daily_model_usage(
             threads.usage.as_ref(),

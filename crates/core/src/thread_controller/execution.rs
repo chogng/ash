@@ -5,7 +5,6 @@ use super::RecordToolExecutionStart;
 use super::ThreadController;
 use crate::CoreError;
 use crate::ThreadCommandResult;
-use ash_model_accounting::RateCard;
 use ash_protocol::FrozenSkillActivation;
 use ash_protocol::ItemId;
 use ash_protocol::ModelBillingScope;
@@ -23,7 +22,6 @@ use ash_protocol::ThreadId;
 use ash_protocol::ThreadItem;
 use ash_protocol::TurnId;
 use ash_protocol::TurnSkillLoad;
-use std::sync::OnceLock;
 
 #[cfg(test)]
 use super::RecordedToolCall;
@@ -139,14 +137,7 @@ impl ThreadController {
         tool_call_id: Option<ash_protocol::ToolCallId>,
         outcome: ModelInvocationOutcome,
     ) -> Result<core_api::ModelInvocationReceipt, CoreError> {
-        static RATE_CARD: OnceLock<Result<RateCard, String>> = OnceLock::new();
-        let rate_card = RATE_CARD
-            .get_or_init(|| {
-                RateCard::bundled_accelerated_public_prices().map_err(|error| error.to_string())
-            })
-            .as_ref()
-            .map_err(|error| CoreError::Execution(format!("model accounting failed: {error}")))?;
-        let priced = rate_card
+        let priced = crate::model_usage::rate_card()?
             .price_invocation(
                 requested_model,
                 response_billing,

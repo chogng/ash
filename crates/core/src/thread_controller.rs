@@ -4392,7 +4392,7 @@ impl ThreadController {
             .transpose()
     }
 
-    fn next_identifier(&self, prefix: &str) -> String {
+    pub(crate) fn next_identifier(&self, prefix: &str) -> String {
         let ordinal = self.next_id.fetch_add(1, Ordering::Relaxed);
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -4851,6 +4851,10 @@ struct InMemoryThreadStoreState {
     agents: BTreeMap<ash_protocol::AgentId, agent_graph_store::AgentRecord>,
     threads: BTreeMap<ThreadId, Vec<StoredEvent>>,
     usage: Vec<(SessionAccess, ModelUsageEvent)>,
+    usage_labels: BTreeMap<SessionId, String>,
+    usage_label_data: BTreeMap<String, ash_protocol::ModelUsageLabel>,
+    usage_invocations: std::collections::BTreeSet<ash_protocol::ModelInvocationId>,
+    next_usage_label: u64,
     catalog: BTreeMap<ThreadId, ThreadCatalogRecord>,
     batch_ids: BTreeSet<String>,
 }
@@ -4901,7 +4905,47 @@ impl InMemoryThreadStore {
     }
 }
 
+impl InMemoryThreadStoreState {
+    fn record_usage(&mut self, access: SessionAccess, event: ModelUsageEvent) {
+        if let Some(id) = &event.invocation_id
+            && !self.usage_invocations.insert(id.clone())
+        {
+            return;
+        }
+        self.usage.push((access, event));
+    }
+}
+
 impl UsageStore for InMemoryThreadStore {
+    fn session_label(
+        &self,
+        session: &SessionId,
+    ) -> Result<Option<ash_protocol::ModelUsageLabel>, UsageStoreError> {
+        let state = self
+            .0
+            .lock()
+            .map_err(|_| UsageStoreError("in-memory store lock poisoned".into()))?;
+        Ok(state
+            .usage_labels
+            .get(session)
+            .and_then(|id| state.usage_label_data.get(id))
+            .cloned())
+    }
+
+    fn clear_usage(&self) -> Result<u64, UsageStoreError> {
+        let mut state = self
+            .0
+            .lock()
+            .map_err(|_| UsageStoreError("in-memory store lock poisoned".into()))?;
+        let removed = state.usage.len() as u64;
+        state.usage.clear();
+        state.usage_invocations.clear();
+        state
+            .usage_label_data
+            .retain(|_, label| label.deleted_at_unix_ms.is_none());
+        Ok(removed)
+    }
+
     fn record_usage(
         &self,
         access: SessionAccess,
@@ -4910,8 +4954,7 @@ impl UsageStore for InMemoryThreadStore {
         self.0
             .lock()
             .map_err(|_| UsageStoreError("in-memory store lock poisoned".into()))?
-            .usage
-            .push((access, event));
+            .record_usage(access, event);
         Ok(())
     }
 
@@ -4929,7 +4972,11 @@ impl UsageStore for InMemoryThreadStore {
             if access.is_none_or(|access| access == *scope)
                 && range.contains(&event.completed_at_ms)
             {
-                visit(event.clone())?;
+                let mut event = event.clone();
+                event.label = event
+                    .label
+                    .and_then(|label| state.usage_label_data.get(&label.id).cloned());
+                visit(event)?;
             }
         }
         Ok(())
@@ -5381,6 +5428,17 @@ impl ThreadStore for InMemoryThreadStore {
             .map_err(|_| ThreadStoreError::Storage("in-memory store lock poisoned".into()))?;
         let before = memory_checkpoints(&state)?;
         state.environment_ids.remove(session_id);
+        if let Some(id) = state.usage_labels.remove(session_id)
+            && let Some(label) = state.usage_label_data.get_mut(&id)
+        {
+            label.status = ash_protocol::ModelUsageSessionStatus::Deleted;
+            label.deleted_at_unix_ms = Some(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64,
+            );
+        }
         let thread_ids = state
             .catalog
             .iter()
@@ -5658,12 +5716,35 @@ impl InMemoryThreadStoreState {
             update_memory_history_index(&mut self.history_indices, index);
         }
         self.prefixes.extend(staged.prefixes);
-        self.usage.extend(
-            staged
-                .usage
-                .into_iter()
-                .map(|event| (batch.catalog.access, event)),
-        );
+        let session = &batch.catalog.session_id;
+        let archived = self
+            .catalog
+            .values()
+            .filter(|record| &record.session_id == session)
+            .all(|record| record.thread.status == ash_protocol::ThreadStatus::Archived);
+        let status = if archived {
+            ash_protocol::ModelUsageSessionStatus::Archived
+        } else {
+            ash_protocol::ModelUsageSessionStatus::Active
+        };
+        let id = self.usage_labels.entry(session.clone()).or_insert_with(|| {
+            self.next_usage_label += 1;
+            format!("{:032x}", self.next_usage_label)
+        });
+        let label = self.usage_label_data.entry(id.clone()).or_insert_with(|| {
+            ash_protocol::ModelUsageLabel {
+                id: id.clone(),
+                created_at_unix_ms: batch.catalog.thread.created_at_unix_ms,
+                status,
+                deleted_at_unix_ms: None,
+            }
+        });
+        label.status = status;
+        let label = label.clone();
+        for mut event in staged.usage {
+            event.label = Some(label.clone());
+            self.record_usage(batch.catalog.access, event);
+        }
         self.batch_ids.insert(batch.batch_id.clone());
     }
 }

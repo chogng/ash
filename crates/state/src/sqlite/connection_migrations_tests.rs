@@ -205,7 +205,7 @@ fn team_and_event_stores_can_install_their_schemas_in_either_order() {
                 ("teams".into(), 1),
                 ("thread-completions".into(), 1),
                 ("thread-history-index".into(), 3),
-                ("thread-usage-index".into(), 4),
+                ("thread-usage-index".into(), 5),
                 ("thread-voice-index".into(), 1),
             ]
         );

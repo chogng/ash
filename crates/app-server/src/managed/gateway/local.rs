@@ -70,6 +70,7 @@ fn replayable(method: Option<ClientMethod>) -> bool {
                 | ClientMethod::SessionThreadSubscribe
                 | ClientMethod::SessionThreadUnsubscribe
                 | ClientMethod::SessionUsage
+                | ClientMethod::SessionUsageBySession
                 | ClientMethod::MessageCheckpoints
                 | ClientMethod::ThreadHistoryState
                 | ClientMethod::SessionDirList

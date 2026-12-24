@@ -4048,6 +4048,12 @@ impl AppServer {
             Some(ClientMethod::AgentToolsRead) => {
                 self.agent_tools_read(connection, &request.params)
             }
+            Some(ClientMethod::SessionUsageBySession) => self
+                .session_processor()
+                .usage_by_session(connection, &request.params),
+            Some(ClientMethod::SessionUsageClear) => self
+                .session_processor()
+                .clear_usage(connection, &request.params),
             Some(ClientMethod::SessionUsage) => self
                 .session_processor()
                 .session_usage(connection, &request.params),

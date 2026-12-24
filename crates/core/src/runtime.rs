@@ -919,6 +919,21 @@ impl AgentRuntime for Runtime<'_> {
         crate::model_usage::daily_model_usage(self.threads.usage.as_ref(), boundaries, access)
     }
 
+    fn usage_by_session(
+        &self,
+        boundaries: &[u64],
+        access: Option<ash_protocol::SessionAccess>,
+    ) -> Result<Vec<ash_protocol::ModelSessionUsage>, CoreError> {
+        crate::model_usage::session_usage(self.threads.usage.as_ref(), boundaries, access)
+    }
+
+    fn clear_model_usage(&self) -> Result<u64, CoreError> {
+        self.threads
+            .usage
+            .clear_usage()
+            .map_err(|err| CoreError::Journal(err.to_string()))
+    }
+
     fn list_sessions_page(
         &self,
         query: &ash_thread_store::SessionCatalogQuery,

@@ -124,6 +124,7 @@ Thread owner 和当前执行器，不创建第二份状态，也不增加进程�
 `ThreadController`、`TurnExecutor`、归约与恢复仍在 Core。`ToolService`、工具授权凭据及
 执行事实继续留在 Core，避免为了拆 crate 而公开原本受限的授权构造方法。
 `protocol` 定义领域值，`thread-store` 和 `usage-store` 分别定义会话历史和 Profile 用量的存储接口。
+会话回放恢复上下文估算基数。Profile 用量按真实调用独立入账，归档和删除会话保留记录，清除用量也不会改动会话。
 产品客户端通过 App Server 接入。契约清单见 [`ash-core-api`](../crates/core-api/README.md)。
 
 `just dependencies` 检查契约 crate 的间接依赖，并检查 Agent 请求、会话、队列、自动化、

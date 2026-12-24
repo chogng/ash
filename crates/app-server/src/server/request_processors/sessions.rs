@@ -935,6 +935,59 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         result(&ash_app_server_protocol::protocol::session::SessionUsageResult { days })
     }
 
+    pub(super) fn usage_by_session(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: ash_app_server_protocol::protocol::session::SessionUsageParams =
+            decode(params)?;
+        let sessions = self
+            .context
+            .agent_runtime()
+            .usage_by_session(
+                &params.day_boundaries_unix_ms,
+                connection
+                    .workspace_sessions_only()
+                    .then_some(ash_protocol::SessionAccess::Workspace),
+            )
+            .map_err(|error| match error {
+                core_api::CoreError::InvalidInput(_) => {
+                    RpcError::new(-32602, AppServerErrorName::InvalidParams)
+                }
+                other => core_error(other),
+            })?;
+        result(
+            &ash_app_server_protocol::protocol::session::SessionUsageBySessionResult {
+                sessions,
+                can_clear: connection.allows_product_host_capabilities()
+                    && !connection.workspace_sessions_only(),
+            },
+        )
+    }
+
+    pub(super) fn clear_usage(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let _: ash_app_server_protocol::protocol::common::EmptyParams = decode(params)?;
+        if connection.workspace_sessions_only() || !connection.allows_product_host_capabilities() {
+            return Err(RpcError::new(
+                -32073,
+                AppServerErrorName::PermissionRequired,
+            ));
+        }
+        let removed_calls = self
+            .context
+            .agent_runtime()
+            .clear_model_usage()
+            .map_err(core_error)?;
+        result(
+            &ash_app_server_protocol::protocol::session::SessionUsageClearResult { removed_calls },
+        )
+    }
+
     pub(super) fn session_list(
         &self,
         connection: &ConnectionState,

@@ -143,3 +143,32 @@ pub struct ModelContextBaseline {
     pub reported_tokens: u32,
     pub transient_tokens: u32,
 }
+
+/// The retained label is independent of the live session identifier and its content.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsageLabel {
+    pub id: String,
+    #[ts(type = "number")]
+    pub created_at_unix_ms: u64,
+    pub status: ModelUsageSessionStatus,
+    #[ts(type = "number | null")]
+    pub deleted_at_unix_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelUsageSessionStatus {
+    Active,
+    Archived,
+    Deleted,
+}
+
+/// Historical calls without a recoverable label share one unassigned group.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelSessionUsage {
+    pub label: Option<ModelUsageLabel>,
+    pub usage: ModelUsageSummary,
+    pub reference_cost: crate::ModelReferenceCostSummary,
+}

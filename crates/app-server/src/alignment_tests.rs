@@ -130,3 +130,48 @@ fn session_usage_returns_one_summary_per_local_day_and_rejects_bad_windows() {
         assert_eq!(query(3 + i as i32, boundaries)["error"]["code"], -32602);
     }
 }
+
+#[test]
+fn only_profile_hosts_can_clear_usage() {
+    let server = server();
+    for (mut connection, name, allowed) in [
+        (server.connection(), "test", false),
+        (server.product_host_connection(), "ash-cli", false),
+        (server.product_host_connection(), "test", true),
+    ] {
+        let init = call(
+            &server,
+            &mut connection,
+            json!({
+                "jsonrpc":"2.0", "id":1, "method":"initialize",
+                "params":{"clientInfo":{"name":name,"version":"1"},"capabilities":{}}
+            }),
+        );
+        assert_eq!(init["result"]["capabilities"]["sessions"], true);
+        let report = call(
+            &server,
+            &mut connection,
+            json!({
+                "jsonrpc":"2.0","id":2,"method":"session/usage/bySession",
+                "params":{"dayBoundariesUnixMs":[0,86400000]}
+            }),
+        );
+        assert_eq!(
+            report["result"],
+            json!({"sessions":[],"canClear":allowed}),
+            "{report}"
+        );
+        let response = call(
+            &server,
+            &mut connection,
+            json!({
+                "jsonrpc":"2.0","id":3,"method":"session/usage/clear","params":{}
+            }),
+        );
+        if allowed {
+            assert_eq!(response["result"], json!({"removedCalls":0}), "{response}");
+        } else {
+            assert_eq!(response["error"]["code"], -32073, "{response}");
+        }
+    }
+}

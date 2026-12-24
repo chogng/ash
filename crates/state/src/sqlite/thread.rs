@@ -132,6 +132,25 @@ impl SqliteThreadStore {
 
 // A caller holding this database handle can also use the independent usage port.
 impl UsageStore for SqliteThreadStore {
+    fn session_label(
+        &self,
+        session: &SessionId,
+    ) -> Result<Option<ash_protocol::ModelUsageLabel>, UsageStoreError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|err| UsageStoreError(err.to_string()))?;
+        super::usage::session_label(&connection, session)
+    }
+
+    fn clear_usage(&self) -> Result<u64, UsageStoreError> {
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|err| UsageStoreError(err.to_string()))?;
+        super::usage::clear(&mut connection)
+    }
+
     fn record_usage(
         &self,
         access: ash_protocol::SessionAccess,
@@ -950,6 +969,7 @@ impl ThreadStore for SqliteThreadStore {
                 [session_id.as_str()],
             )
             .map_err(storage_error)?;
+        super::usage::forget_session(&transaction, session_id).map_err(storage_error)?;
         super::history::collect(&transaction)?;
         transaction.commit().map_err(storage_error)?;
         Ok(thread_ids)
@@ -1187,13 +1207,6 @@ impl SqliteThreadStore {
             )
             .map_err(storage_error)?;
         for event in &batch.events {
-            if let Some(usage) =
-                ModelUsageEvent::from_conversation_event(&event.event, event.recorded_at.0)
-                    .map_err(storage_error)?
-            {
-                super::usage::insert(transaction, batch.catalog.access, &usage)
-                    .map_err(storage_error)?;
-            }
             let record_digest = super::history::write_record(transaction, event)?;
             super::history::bind_prefix(transaction, event)?;
             transaction
@@ -1315,6 +1328,18 @@ impl SqliteThreadStore {
         }
         if session_changed && !session_binding {
             write_session_catalog(transaction, &batch.catalog.session_id)?;
+        }
+        // The first batch can contain both session creation and invocation facts.
+        for event in &batch.events {
+            if let Some(mut usage) =
+                ModelUsageEvent::from_conversation_event(&event.event, event.recorded_at.0)
+                    .map_err(storage_error)?
+            {
+                usage.label = super::usage::session_label(transaction, &batch.catalog.session_id)
+                    .map_err(storage_error)?;
+                super::usage::insert(transaction, batch.catalog.access, &usage)
+                    .map_err(storage_error)?;
+            }
         }
         if moved_from.is_none() {
             super::graph::write_binding(transaction, &batch.catalog)?;
@@ -1553,10 +1578,21 @@ fn verify_session_catalog(
     Ok(session)
 }
 
-pub(super) fn write_session_catalog(
+fn write_session_catalog(
     connection: &Connection,
     session_id: &SessionId,
 ) -> Result<(), ThreadStoreError> {
+    if let Some(session) = rebuild_session_catalog(connection, session_id)? {
+        super::usage::track_session(connection, &session).map_err(storage_error)?;
+    }
+    Ok(())
+}
+
+// Legacy event-store migrations rebuild catalogs before the usage schema is installed.
+pub(super) fn rebuild_session_catalog(
+    connection: &Connection,
+    session_id: &SessionId,
+) -> Result<Option<Session>, ThreadStoreError> {
     let records = query_catalog(
         connection,
         "WHERE catalog.session_id = ?1 ORDER BY catalog.thread_id",
@@ -1569,7 +1605,7 @@ pub(super) fn write_session_catalog(
                 [session_id.as_str()],
             )
             .map_err(storage_error)?;
-        return Ok(());
+        return Ok(None);
     }
     let session = session_from_catalog(records)?;
     let json = serde_json::to_string(&session).map_err(storage_error)?;
@@ -1585,7 +1621,7 @@ pub(super) fn write_session_catalog(
             params![session_id.as_str(), json, digest.as_str()],
         )
         .map_err(storage_error)?;
-    Ok(())
+    Ok(Some(session))
 }
 
 impl SqliteThreadStore {

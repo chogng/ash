@@ -112,3 +112,10 @@ export function profileActivity(boundaries: readonly number[], days: readonly Da
 		input, output, cached, cacheWrite, reasoning,
 	};
 }
+
+/** Preserve the original currency and all significant pico units, even above Number.MAX_SAFE_INTEGER. */
+export function referenceAmount(currency: string, picoUnits: string): string {
+	const digits = picoUnits.padStart(13, '0');
+	const fraction = digits.slice(-12).replace(/0+$/, '').padEnd(2, '0');
+	return currency + ' ' + digits.slice(0, -12) + '.' + fraction;
+}

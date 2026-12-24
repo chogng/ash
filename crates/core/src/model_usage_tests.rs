@@ -32,3 +32,60 @@ fn aggregate_usage_preserves_partial_reports_and_unknown_invocations() {
     assert_eq!(summary.reasoning_tokens.reported, 1);
     assert!(!summary.reasoning_tokens.complete);
 }
+
+#[test]
+fn historical_costs_group_by_currency_and_retain_unknown_calls_until_cleared() {
+    let store = crate::InMemoryThreadStore::default();
+    let amount = |currency: &str, pico_units: &str| ash_protocol::ModelMoneyAmount {
+        currency: currency.into(),
+        pico_units: pico_units.into(),
+    };
+    for (index, cost) in [
+        Some(amount("USD", "9")),
+        Some(amount("CNY", "2")),
+        Some(amount("USD", "10000000000000000000")),
+        None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let event = ash_usage_store::ModelUsageEvent {
+            invocation_id: Some(
+                ash_protocol::ModelInvocationId::new(format!("historical-{index}")).unwrap(),
+            ),
+            label: None,
+            reference_cost: cost.map(|amount| ash_protocol::ModelReferenceCostRecord::Complete {
+                cost: ash_protocol::RatedModelCost {
+                    amount,
+                    revision: "historical".into(),
+                    line_items: Vec::new(),
+                },
+            }),
+            purpose: ash_protocol::ModelUsagePurpose::Conversation,
+            completed_at_ms: 7,
+            provider: None,
+            model: None,
+            usage: None,
+        };
+        store
+            .record_usage(SessionAccess::Profile, event.clone())
+            .unwrap();
+        store.record_usage(SessionAccess::Profile, event).unwrap();
+    }
+    let rows = session_usage(&store, &[0, 10], None).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].label.is_none());
+    assert_eq!(rows[0].usage.model_invocations, 4);
+    assert!(!rows[0].reference_cost.complete);
+    assert_eq!(
+        rows[0].reference_cost.known_amounts,
+        [amount("CNY", "2"), amount("USD", "10000000000000000009"),]
+    );
+    assert!(
+        session_usage(&store, &[0, 10], Some(SessionAccess::Workspace))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(store.clear_usage().unwrap(), 4);
+    assert!(session_usage(&store, &[0, 10], None).unwrap().is_empty());
+}

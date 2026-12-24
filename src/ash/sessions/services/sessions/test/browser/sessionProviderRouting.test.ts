@@ -499,6 +499,16 @@ test('Profile reads only the selected host and discards usage after its removal'
 	};
 	using sessions = new SessionsAgentSessionService(context.scopes);
 	assert.deepEqual(await sessions.readDailyUsage(boundaries), days);
+	let cleared = 0;
+	context.remoteHost.session.readUsageBySession = async () => ({ canClear: true, sessions: [] });
+	context.remoteHost.session.clearProfileUsage = async () => ++cleared;
+	context.primaryHost.session.clearProfileUsage = async () => assert.fail('unexpected primary clear');
+	const report = await sessions.readUsageBySession(boundaries);
+	Object.assign(context.management, { active: undefined });
+	await assert.rejects(sessions.clearProfileUsage(report), isCancellationError);
+	assert.equal(cleared, 0);
+	Object.assign(context.management, { active: { session: { providerId: 'remote' } } });
+	assert.equal(await sessions.clearProfileUsage(report), 1);
 	const pending = sessions.readDailyUsage(boundaries);
 	context.registration.dispose();
 	await assert.rejects(pending, isCancellationError);

@@ -1280,3 +1280,34 @@ test('Session resource protection preserves confirmed stops and rejects stale or
 	value.session.sessionId = 'different';
 	await assert.rejects(sessions.allowHighMemory!(change));
 });
+
+test('Usage reporting decodes deleted labels and keeps clearing separate from reading', async () => {
+	const zero = { reported: 0, complete: false };
+	const usage = { modelInvocations: 1, inputTokens: zero, outputTokens: zero, cachedInputTokens: zero, cacheWriteInputTokens: zero, reasoningTokens: zero };
+	const report = {
+		canClear: true, sessions: [{
+			label: { id: 'opaque', createdAtUnixMs: 1, status: 'deleted', deletedAtUnixMs: 5 },
+			usage, referenceCost: { knownAmounts: [{ currency: 'USD', picoUnits: '45' }], complete: false },
+		}]
+	};
+	const requests: unknown[] = [];
+	let generation = 1;
+	const connection = {
+		get generation() { return generation; },
+		request: async (method: { method: string; }, params: unknown) => {
+			requests.push([method.method, params]);
+			return method.method === 'session/usage/clear' ? decodeAppServerResult('session/usage/clear', { removedCalls: 1 })
+				: decodeAppServerResult('session/usage/bySession', report);
+		},
+	} as unknown as AppServerProtocolClient;
+	const session = createAppServerAgentSessionService(connection);
+	const result = await session.readUsageBySession([0, 86400000]);
+	assert.deepEqual(result, report);
+	assert.deepEqual(requests, [['session/usage/bySession', { dayBoundariesUnixMs: [0, 86400000] }]]);
+	assert.equal(await session.clearProfileUsage(result), 1);
+	assert.deepEqual(requests[1], ['session/usage/clear', {}]);
+	generation++;
+	await assert.rejects(session.clearProfileUsage(result));
+	assert.equal(requests.length, 2);
+	assert.throws(() => decodeAppServerResult('session/usage/bySession', { canClear: true, sessions: [{ ...report.sessions[0], label: { ...report.sessions[0].label, status: 'other' } }] }));
+});

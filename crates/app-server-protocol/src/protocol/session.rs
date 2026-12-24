@@ -722,6 +722,20 @@ pub struct SessionUsageResult {
     pub days: Vec<Vec<ash_protocol::ModelUsageGroup>>,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionUsageBySessionResult {
+    pub sessions: Vec<ash_protocol::ModelSessionUsage>,
+    pub can_clear: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionUsageClearResult {
+    #[ts(type = "number")]
+    pub removed_calls: u64,
+}
+
 /// Omitted or null inclusions are unrestricted; an empty list matches nothing.
 /// Results retain catalog order. Exclusions win over inclusions.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

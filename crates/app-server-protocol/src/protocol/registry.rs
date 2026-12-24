@@ -2605,6 +2605,10 @@ use crate::protocol::session::SessionTraceReadResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionUnsubscribeParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::session::SessionUsageBySessionResult;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::session::SessionUsageClearResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionUsageParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionUsageResult;
@@ -3271,6 +3275,8 @@ use ash_protocol::ModelRetirement;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelServiceTier;
 #[cfg(any(test, feature = "export"))]
+use ash_protocol::ModelSessionUsage;
+#[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelSettings;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelSpeed;
@@ -3282,6 +3288,12 @@ use ash_protocol::ModelToolOutputLimit;
 use ash_protocol::ModelUsage;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelUsageGroup;
+#[cfg(any(test, feature = "export"))]
+use ash_protocol::ModelUsageLabel;
+#[cfg(any(test, feature = "export"))]
+use ash_protocol::ModelUsagePurpose;
+#[cfg(any(test, feature = "export"))]
+use ash_protocol::ModelUsageSessionStatus;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelUsageSummary;
 #[cfg(any(test, feature = "export"))]
@@ -4532,6 +4544,16 @@ client_methods! {
         params: SessionUsageParams,
         response: SessionUsageResult,
         serialization: GlobalSharedRead,
+    },
+    SessionUsageBySession => "session/usage/bySession" {
+        params: SessionUsageParams,
+        response: SessionUsageBySessionResult,
+        serialization: GlobalSharedRead,
+    },
+    SessionUsageClear => "session/usage/clear" {
+        params: EmptyParams,
+        response: SessionUsageClearResult,
+        serialization: GlobalExclusive,
     },
     SessionList => "session/list" {
         params: SessionListParams,
@@ -8007,6 +8029,8 @@ typescript_bindings! {
     SessionListParams,
     SessionUsageParams,
     SessionUsageResult,
+    SessionUsageBySessionResult,
+    SessionUsageClearResult,
     SessionCatalogPageParams,
     ash_protocol::SessionCatalogCursor,
     SessionSubscribeResult,
@@ -8157,6 +8181,10 @@ typescript_bindings! {
     ModelUsageTotal,
     ModelUsageGroup,
     ModelContextBaseline,
+    ModelSessionUsage,
+    ModelUsageLabel,
+    ModelUsageSessionStatus,
+    ModelUsagePurpose,
     ModelUsageSummary,
     ModelBillingEvidence,
     ModelBillingRecord,

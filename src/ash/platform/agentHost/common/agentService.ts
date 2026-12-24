@@ -187,6 +187,10 @@ export interface IAgentSessionService {
 	readCatalog(params: Agent.SessionReadParams): Promise<Agent.SessionCatalogReadResult>;
 	/** Model groups per local calendar day, with an empty array for inactive days. */
 	readDailyUsage(dayBoundariesUnixMs: readonly number[]): Promise<readonly Agent.DailyModelUsage[]>;
+	/** Calls and historical reference costs for each retained session label. */
+	readUsageBySession(dayBoundariesUnixMs: readonly number[]): Promise<Agent.SessionUsageReport>;
+	/** Clear every date on the connection that returned the confirmed report. */
+	clearProfileUsage(report: Agent.SessionUsageReport): Promise<number>;
 	list(query?: Agent.SessionCatalogPage | { readonly includedSessionIds: readonly Agent.SessionId[]; }): Promise<Agent.SessionListResult>;
 	/** Each consumer releases only its own interest in the connection's catalog. */
 	subscribeCatalog(owner: object, page?: Agent.SessionCatalogPage): Promise<Agent.SessionListResult>;

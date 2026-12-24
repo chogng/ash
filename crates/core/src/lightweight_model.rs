@@ -31,8 +31,8 @@ impl<'a> LightweightModelService<'a> {
 
     pub(crate) fn generate(
         &self,
-        usage: &dyn ash_usage_store::UsageStore,
-        access: ash_protocol::SessionAccess,
+        threads: &crate::ThreadController,
+        session: (&ash_protocol::SessionId, ash_protocol::SessionAccess),
         purpose: ash_protocol::ModelUsagePurpose,
         input: String,
         instructions: &str,
@@ -68,19 +68,60 @@ impl<'a> LightweightModelService<'a> {
         });
         let selection = ModelSelection::Session(&self.model);
         let runtime = self.service.snapshot(selection)?;
-        let response =
-            runtime
-                .as_deref()
-                .unwrap_or(self.service)
-                .invoke(selection, &request, cancellation)?;
-        // A provider may charge for an incomplete or unusable response too.
-        crate::model_usage::record_background_usage(
-            usage,
-            access,
-            purpose,
-            &self.model,
-            &response,
-        )?;
+        let service = runtime.as_deref().unwrap_or(self.service);
+        let (session_id, access) = session;
+        let label = threads
+            .usage
+            .session_label(session_id)
+            .map_err(|err| CoreError::Journal(err.to_string()))?;
+        let scope = service.billing_scope(selection)?;
+        let started = crate::model_usage::now_ms()?;
+        let response = service.invoke(selection, &request, cancellation)?;
+        // Charge incomplete or unusable responses too, even after session deletion.
+        let priced = crate::model_usage::rate_card().and_then(|card| {
+            card.price_invocation(
+                Some(&self.model),
+                response.billing.as_ref(),
+                scope,
+                response.usage.as_ref(),
+                started,
+            )
+            .map_err(|err| CoreError::Execution(err.to_string()))
+        });
+        // A pricing failure must not erase a provider's reported usage.
+        let price = priced.as_ref().ok();
+        threads
+            .usage
+            .record_usage(
+                access,
+                ash_usage_store::ModelUsageEvent {
+                    invocation_id: Some(
+                        ash_protocol::ModelInvocationId::new(
+                            threads.next_identifier("model-invocation"),
+                        )
+                        .expect("generated invocation ID"),
+                    ),
+                    label,
+                    reference_cost: price.map(|value| value.reference_cost.clone()),
+                    purpose,
+                    completed_at_ms: crate::model_usage::now_ms()?,
+                    provider: Some(self.model.provider.clone()),
+                    model: Some(
+                        price
+                            .and_then(|value| value.resolved_model.clone())
+                            .or_else(|| {
+                                response
+                                    .billing
+                                    .as_ref()
+                                    .and_then(|billing| billing.resolved_model.clone())
+                            })
+                            .unwrap_or_else(|| self.model.model.clone()),
+                    ),
+                    usage: response.usage.clone(),
+                },
+            )
+            .map_err(|err| CoreError::Journal(err.to_string()))?;
+        priced?;
         if response.stop_reason != StopReason::Completed || cancellation.is_cancelled() {
             return Ok(None);
         }

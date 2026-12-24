@@ -223,7 +223,7 @@ fn migration_indexes_legacy_identity_without_rewriting_history() {
     let legacy = serde_json::to_string(&legacy).unwrap();
     connection.execute_batch("CREATE TABLE legacy_thread_events (thread_id TEXT, sequence INTEGER, event_id TEXT, schema_version INTEGER, envelope_json TEXT);").unwrap();
     connection.execute("INSERT INTO legacy_thread_events SELECT thread_id, sequence, event_id, 15, ?1 FROM thread_events", [&legacy]).unwrap();
-    connection.execute_batch("DROP TABLE profile_model_usage;
+    connection.execute_batch("DROP TABLE profile_model_usage; DROP TABLE profile_usage_labels;
         DELETE FROM ash_schema_migrations WHERE component = 'thread-usage-index';
         DROP TABLE thread_events; ALTER TABLE legacy_thread_events RENAME TO thread_events;
         DROP TABLE thread_history_prefixes; DROP TABLE history_prefix_links; DROP TABLE history_prefix_records; DROP TABLE history_prefixes;

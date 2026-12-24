@@ -8,20 +8,22 @@ import { DisposableStore, MutableDisposable, noneDisposable, type IDisposable } 
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
-import type { DailyModelUsage, ModelUsageTotal } from '../../../../platform/agentHost/common/agent.js';
+import type { DailyModelUsage, ModelUsageTotal, SessionUsageReport } from '../../../../platform/agentHost/common/agent.js';
 import { IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IHoverService, type IManagedHover } from '../../../../platform/hover/browser/hoverService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IChatService } from '../../../services/chat/common/chatService.js';
 import { ManagementSnapshot } from '../../../services/management/browser/managementSections.js';
 import { IAppServerRemoteAgentService } from '../../../services/remote/common/appServerRemoteAgentService.js';
-import { isUsageUnreported, profileActivity, rollingBoundaries, yearBoundaries, type ActivityPeriod, type ActivityPoint } from '../common/profileActivity.js';
+import { isUsageUnreported, profileActivity, referenceAmount, rollingBoundaries, yearBoundaries, type ActivityPeriod, type ActivityPoint } from '../common/profileActivity.js';
 import type { SettingsSectionContribution } from '../../preferences/browser/settingsTreeModels.js';
 import './media/profileUsage.css';
 
 type Activity = ReturnType<typeof profileActivity> & {
 	readonly year: number | undefined;
 	readonly days: readonly DailyModelUsage[];
+	readonly ledger?: SessionUsageReport | null;
 };
 
 function byPurposeTitle(): string {
@@ -30,6 +32,14 @@ function byPurposeTitle(): string {
 
 function byModelTitle(): string {
 	return localize({ bundle: 'ash.settings', key: 'profile.byModel' }, 'Usage by model');
+}
+
+function bySessionTitle(): string {
+	return localize({ bundle: 'ash.settings', key: 'profile.bySession' }, 'Usage by session');
+}
+
+function clearUsageLabel(): string {
+	return localize({ bundle: 'ash.settings', key: 'profile.clearUsage' }, 'Clear all usage records');
 }
 
 function activityTitle(): string {
@@ -46,7 +56,7 @@ export const profileUsageSection: SettingsSectionContribution = {
 		getItems: () => [{
 			kind: 'widget', id: 'profile.usage', title: activityTitle(),
 			description: localize({ bundle: 'ash.settings', key: 'categories.profile.description' }, 'Review token usage and activity across chats and sessions.'),
-			keywords: ['profile', 'usage', 'tokens', 'activity', 'cache', 'reasoning', 'background', byPurposeTitle(), byModelTitle(), localize({ bundle: 'ash.settings', key: 'categories.profile.label' }, 'Profile')],
+			keywords: ['profile', 'usage', 'tokens', 'activity', 'cache', 'reasoning', 'background', byPurposeTitle(), byModelTitle(), bySessionTitle(), clearUsageLabel(), localize({ bundle: 'ash.settings', key: 'categories.profile.label' }, 'Profile')],
 			help: localize({ bundle: 'ash.settings', key: 'profile.help' }, 'View daily, weekly, or cumulative token usage for the last 365 days or a previous calendar year. Totals include conversation calls, activity titles, session titles and recaps. Background calls do not count toward the conversation’s context usage. Striped cells indicate unreported token usage. Input includes cache reads and writes. Output includes reasoning tokens. Focus the chart and use the arrow keys to inspect dates. Home and End move to the first and last dates. Refresh reads the latest usage.'),
 			create: (instantiation, element) => instantiation.createInstance(ProfileUsage, element),
 		}],
@@ -73,6 +83,12 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 	private readonly breakdown: HTMLElement;
 	private readonly byPurpose: HTMLElement;
 	private readonly byModel: HTMLElement;
+	private readonly details: HTMLDetailsElement;
+	private readonly bySession: HTMLElement;
+	private readonly more: Button;
+	private readonly clearUsage: Button;
+	private sessionLimit = 20;
+	private clearing = false;
 	private readonly modes = new Map<ActivityPeriod, Button>();
 	private readonly chart: HTMLElement;
 	private readonly hover = this._register(new MutableDisposable<IManagedHover>());
@@ -82,6 +98,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 	constructor(
 		readonly domNode: HTMLElement,
 		@IHoverService private readonly hoverService: IHoverService,
+		@IDialogService private readonly dialogs: IDialogService,
 		@IAgentSessionService private readonly sessions: IAgentSessionService,
 		@IChatService private readonly chat: IChatService,
 		@IAppServerRemoteAgentService remote: IAppServerRemoteAgentService,
@@ -103,6 +120,25 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 		this.breakdown = h(doc, 'dl', { className: 'ash-profile-breakdown' });
 		this.byPurpose = h(doc, 'div', { className: 'ash-profile-purposes' });
 		this.byModel = h(doc, 'div', { className: 'ash-profile-models' });
+		this.bySession = h(doc, 'div', { className: 'ash-profile-sessions' });
+		const actions = h(doc, 'div', { className: 'ash-profile-row' });
+		this.more = this._register(new Button(actions, {
+			...defaultButtonStyles, presentation: 'quiet',
+			label: localize({ bundle: 'ash.settings', key: 'profile.moreSessions' }, 'Show more sessions'),
+			onClick: () => {
+				this.sessionLimit += 20;
+				this.renderSessions(this.snapshot.value?.ledger);
+			},
+		}));
+		this.clearUsage = this._register(new Button(actions, {
+			...defaultButtonStyles, presentation: 'quiet',
+			label: clearUsageLabel(), onClick: () => void this.confirmClear(),
+		}));
+		this.more.hidden = this.clearUsage.hidden = true;
+		this.details = h(doc, 'details', h(doc, 'summary', bySessionTitle()), this.bySession, actions);
+		this._register(addDisposableListener(this.details, 'toggle', () => {
+			if (this.details.open) void this.refresh();
+		}));
 		const modes = h(doc, 'div', { className: 'ash-profile-modes', attributes: { role: 'group', 'aria-label': activityTitle() } });
 		const labels: Record<ActivityPeriod, string> = {
 			daily: localize({ bundle: 'ash.settings', key: 'profile.daily' }, 'Daily'),
@@ -142,7 +178,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 				h(doc, 'div', { className: 'ash-profile-row' }, h(doc, 'h4', activityTitle()), modes),
 				this.chart, this.months),
 			h(doc, 'div', h(doc, 'h4', localize({ bundle: 'ash.settings', key: 'profile.breakdown' }, 'Token breakdown')), this.breakdown),
-			this.byPurpose, this.byModel);
+			this.byPurpose, this.byModel, this.details);
 		domNode.append(h(doc, 'div', { className: 'ash-profile-row' },
 			h(doc, 'span', { className: 'ash-profile-scope' }, localize({ bundle: 'ash.settings', key: 'profile.scope' }, 'Usage on this server includes calls from archived and deleted sessions.')), controls),
 			this.status, this.content);
@@ -158,9 +194,13 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 		const reuse = year === undefined && previous && previous.year === year
 			&& previous.daily.every((day, index) => day.start === boundaries[index]);
 		const start = reuse ? previous.days.length - 2 : 0;
-		const updated = await this.sessions.readDailyUsage(boundaries.slice(start));
+		const [updated, ledger] = await Promise.all([
+			this.sessions.readDailyUsage(boundaries.slice(start)),
+			// Older hosts can still show the calendar when session reporting is unavailable.
+			this.details.open ? this.sessions.readUsageBySession(boundaries).catch(() => null) : undefined,
+		]);
 		const days = reuse ? [...previous.days.slice(0, start), ...updated] : updated;
-		return { year, days, ...profileActivity(boundaries, days, now.getTime()) };
+		return { year, days, ledger, ...profileActivity(boundaries, days, now.getTime()) };
 	}
 
 	override setVisible(visible: boolean): void {
@@ -199,7 +239,11 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 		live.add(addDisposableListener(getWindow(this.domNode), 'focus', invalidate));
 		// Background sessions can send catalog changes without a subscribed thread.
 		live.add(this.sessions.onDidChangeSession(event => {
-			if (event.agentTreeChanged) usageChanged();
+			if (this.details.open) invalidate();
+			else if (event.agentTreeChanged) usageChanged();
+		}));
+		live.add(this.sessions.onDidDeleteSession(() => {
+			if (this.details.open) invalidate();
 		}));
 		live.add(this.chat.onDidUpdateThread(({ update }) => {
 			if (update.type !== 'committed') return;
@@ -226,6 +270,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 	}
 
 	private changeYear(delta: number): void {
+		this.sessionLimit = 20;
 		this.inspectedDay = undefined;
 		const current = new Date().getFullYear();
 		const year = (this.year ?? current) + delta;
@@ -278,6 +323,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 		);
 		this.renderPurposes(data);
 		this.renderModels(data);
+		this.renderSessions(data.ledger);
 		this.draw(data);
 	}
 
@@ -343,6 +389,75 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 			h(doc, 'td', this.format(row.output)),
 			h(doc, 'td', this.format(row.tokens))));
 		this.byModel.replaceChildren(heading, this.usageTable(title, columns, rows));
+	}
+
+	private renderSessions(report: Activity['ledger']): void {
+		this.more.hidden = !report || report.sessions.length <= this.sessionLimit;
+		this.clearUsage.hidden = !report?.canClear;
+		this.bySession.replaceChildren();
+		const doc = this.bySession.ownerDocument;
+		if (report === null) {
+			this.bySession.append(h(doc, 'p', localize({ bundle: 'ash.settings', key: 'profile.sessionsFailed' }, 'Session usage is unavailable. Refresh to try again.')));
+		}
+		if (!report) return;
+		if (!report.sessions.length) {
+			this.bySession.append(h(doc, 'p', localize({ bundle: 'ash.settings', key: 'profile.empty' }, 'No model calls recorded in this period.')));
+			return;
+		}
+		const columns = [
+			localize({ bundle: 'ash.settings', key: 'profile.session' }, 'Session'),
+			localize({ bundle: 'ash.settings', key: 'profile.calls' }, 'Model calls'),
+			localize({ bundle: 'ash.settings', key: 'profile.total' }, 'Total tokens'),
+			localize({ bundle: 'ash.settings', key: 'profile.cost' }, 'Reference cost'),
+		];
+		const statuses = {
+			active: localize({ bundle: 'ash.settings', key: 'profile.active' }, 'Active'),
+			archived: localize({ bundle: 'ash.settings', key: 'profile.archived' }, 'Archived'),
+			deleted: localize({ bundle: 'ash.settings', key: 'profile.deleted' }, 'Deleted'),
+		};
+		const date = new Intl.DateTimeFormat(getNLSLanguage(), { dateStyle: 'medium' });
+		const rows = report.sessions.slice(0, this.sessionLimit).map(({ label, usage, referenceCost }) => {
+			const name = label ? '#' + label.id.slice(-8) : localize({ bundle: 'ash.settings', key: 'profile.unassigned' }, 'Unassigned');
+			const tokens = {
+				reported: usage.inputTokens.reported + usage.outputTokens.reported,
+				complete: usage.inputTokens.complete && usage.outputTokens.complete,
+			};
+			const amount = referenceCost.knownAmounts.map(a => referenceAmount(a.currency, a.picoUnits)).join(' + ');
+			const cost = !amount ? localize({ bundle: 'ash.settings', key: 'profile.unpriced' }, 'Unpriced')
+				: referenceCost.complete ? amount : localize('chat.usage.atLeast', 'At least {0}', amount);
+			return h(doc, 'tr',
+				h(doc, 'th', { attributes: { scope: 'row' } }, name,
+					label && h(doc, 'span', statuses[label.status] + ' · ' + date.format(label.deletedAtUnixMs ?? label.createdAtUnixMs))),
+				h(doc, 'td', this.number.format(usage.modelInvocations)),
+				h(doc, 'td', this.format(tokens)),
+				h(doc, 'td', cost));
+		});
+		this.bySession.append(this.usageTable(bySessionTitle(), columns, rows),
+			h(doc, 'p', localize({ bundle: 'ash.settings', key: 'profile.costHint' }, 'Reference costs use prices recorded at the time of each call. Actual charges may differ.')));
+	}
+
+	private async confirmClear(): Promise<void> {
+		const report = this.snapshot.value?.ledger;
+		if (!report?.canClear || this.clearing || this.snapshot.kind !== 'ready') return;
+		this.clearing = true;
+		this.clearUsage.enabled = false;
+		try {
+			const result = await this.dialogs.confirm({
+				message: localize({ bundle: 'ash.settings', key: 'profile.clearQuestion' }, 'Clear all usage records on this server?'),
+				detail: localize({ bundle: 'ash.settings', key: 'profile.clearDetail' }, 'This permanently removes Profile usage and reference costs for all dates, including archived and deleted sessions. Chat history and context usage are kept.'),
+				primaryButton: clearUsageLabel(), destructive: true,
+			});
+			if (!result.confirmed || this.isDisposed || !this.live.value || report !== this.snapshot.value?.ledger) return;
+			await this.sessions.clearProfileUsage(report);
+			await this.refresh();
+		} catch {
+			if (report === this.snapshot.value?.ledger) {
+				this.status.textContent = localize({ bundle: 'ash.settings', key: 'profile.clearFailed' }, 'Could not clear usage records. Refresh to check the current totals.');
+			}
+		} finally {
+			this.clearing = false;
+			this.clearUsage.enabled = true;
+		}
 	}
 
 	private renderMonths(data: Activity): void {
@@ -487,7 +602,7 @@ class ProfileUsage extends ManagementSnapshot<Activity> {
 		if (!data || this.content.hidden) return this.status.textContent ?? '';
 		return [
 			this.yearLabel.textContent, this.summary.innerText, this.breakdown.innerText,
-			this.byPurpose.innerText, this.byModel.innerText,
+			this.byPurpose.innerText, this.byModel.innerText, this.details.open ? this.bySession.innerText : '',
 			this.chart.getAttribute('aria-valuetext'),
 			...data[this.period].filter(point => point.invocations).map(point => this.describe(point)),
 		].join('\n');

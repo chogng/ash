@@ -8,6 +8,10 @@ use std::fmt;
 /// One model invocation, including records with missing usage or model identity.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModelUsageEvent {
+    /// Legacy rows have no safe attribution or historical prices.
+    pub invocation_id: Option<ash_protocol::ModelInvocationId>,
+    pub label: Option<ash_protocol::ModelUsageLabel>,
+    pub reference_cost: Option<ash_protocol::ModelReferenceCostRecord>,
     pub purpose: ash_protocol::ModelUsagePurpose,
     pub completed_at_ms: u64,
     pub provider: Option<ash_protocol::ProviderId>,
@@ -30,6 +34,15 @@ impl std::error::Error for UsageStoreError {}
 /// Profile-scoped accounting for completed calls, including those with no token report.
 /// Access is fixed at invocation time so deleting a Session cannot change visibility.
 pub trait UsageStore: Send + Sync {
+    /// Capture the opaque label before a background call can outlive the session.
+    fn session_label(
+        &self,
+        session: &ash_protocol::SessionId,
+    ) -> Result<Option<ash_protocol::ModelUsageLabel>, UsageStoreError>;
+
+    /// Clear the Profile ledger without modifying history, goals or context.
+    fn clear_usage(&self) -> Result<u64, UsageStoreError>;
+
     /// Record a standalone response that has no conversation event.
     fn record_usage(
         &self,

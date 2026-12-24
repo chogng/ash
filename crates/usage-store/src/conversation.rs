@@ -13,6 +13,9 @@ impl ModelUsageEvent {
     ) -> Result<Option<Self>, UsageStoreError> {
         Ok(Some(match event {
             ThreadEvent::ModelInvocationRecorded { record, .. } => Self {
+                invocation_id: Some(record.invocation_id.clone()),
+                label: None,
+                reference_cost: Some(record.reference_cost.clone()),
                 purpose: ModelUsagePurpose::Conversation,
                 completed_at_ms: record.completed_at_unix_ms,
                 provider: record
@@ -28,6 +31,9 @@ impl ModelUsageEvent {
                 usage: record.usage.clone(),
             },
             ThreadEvent::ModelUsageRecorded { usage, .. } => Self {
+                invocation_id: None,
+                label: None,
+                reference_cost: None,
                 purpose: ModelUsagePurpose::Conversation,
                 completed_at_ms: u64::try_from(recorded_at_ms)
                     .map_err(|_| UsageStoreError("invalid usage time".into()))?,
