@@ -220,6 +220,8 @@ pub(crate) struct PluginFileOperation {
     pub(crate) review: ActionReviewRequest,
     pub(crate) read: ResolvedFilePath,
     pub(crate) write: Option<ResolvedFilePath>,
+    /// Present for a create-only operation, including generation without inputs.
+    pub(crate) source_files: Option<Vec<ResolvedFilePath>>,
 }
 
 impl<B: ash_sandboxing::SandboxBackend> PluginFileAccess for LocalToolSuite<B> {
@@ -238,19 +240,41 @@ impl<B: ash_sandboxing::SandboxBackend> PluginFileAccess for LocalToolSuite<B> {
                 })
             })
             .transpose()?;
-        let resolve = |access| {
+        let resolve = |value: &str, existing, access| {
             self.resolve(
-                &path,
-                true,
+                value,
+                existing,
                 identity.map(|id| id.session_id()),
                 identity.map(|id| id.thread_id()),
                 access,
             )
             .map_err(CoreError::Policy)
         };
-        let read = resolve(DirPermission::ReadFiles)?;
+        let source_files = call
+            .arguments
+            .get("source_files")
+            .map(|value| {
+                let sources = value
+                    .as_array()
+                    .filter(|items| items.len() <= 32 && permission == DirPermission::WriteFiles)
+                    .ok_or_else(|| {
+                        CoreError::InvalidInput(
+                            "Only file creation accepts up to 32 source files".into(),
+                        )
+                    })?;
+                sources
+                    .iter()
+                    .map(|source| {
+                        let source_path = string_arg(source, "path")?;
+                        resolve(&source_path, true, DirPermission::ReadFiles)
+                    })
+                    .collect::<Result<Vec<_>, CoreError>>()
+            })
+            .transpose()?;
+        let existing = source_files.is_none();
+        let read = resolve(&path, existing, DirPermission::ReadFiles)?;
         let write = (permission == DirPermission::WriteFiles)
-            .then(|| resolve(DirPermission::WriteFiles))
+            .then(|| resolve(&path, existing, DirPermission::WriteFiles))
             .transpose()?;
         if write.as_ref().is_some_and(|target| {
             target.absolute != read.absolute || target.root.id() != read.root.id()
@@ -259,11 +283,29 @@ impl<B: ash_sandboxing::SandboxBackend> PluginFileAccess for LocalToolSuite<B> {
                 "file grants point to different targets".into(),
             ));
         }
-        let review = self.file_review(call, &path, &read, permission, Some(provider))?;
+        if !existing
+            && read
+                .absolute
+                .try_exists()
+                .map_err(|error| CoreError::Execution(error.to_string()))?
+        {
+            return Err(CoreError::InvalidInput(
+                "Choose a new destination. Existing files cannot be replaced.".into(),
+            ));
+        }
+        let review = self.file_review(
+            call,
+            &path,
+            &read,
+            permission,
+            Some(provider),
+            source_files.as_deref(),
+        )?;
         Ok(PluginFileOperation {
             review,
             read,
             write,
+            source_files,
         })
     }
 }
@@ -1019,7 +1061,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         let resolved = self
             .resolve(path, false, session_id, thread_id, permission)
             .map_err(CoreError::Policy)?;
-        self.file_review(call, path, &resolved, permission, None)
+        self.file_review(call, path, &resolved, permission, None, None)
     }
 
     fn file_review(
@@ -1029,6 +1071,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         resolved: &ResolvedFilePath,
         permission: DirPermission,
         provider: Option<&ActionReviewRequest>,
+        sources: Option<&[ResolvedFilePath]>,
     ) -> Result<ActionReviewRequest, CoreError> {
         let write = permission == DirPermission::WriteFiles;
         let source_id = call.name.as_str();
@@ -1037,6 +1080,14 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         if let Some(provider) = provider {
             identity["provider"] = json!(provider.action().digest().to_string());
             identity["directory"] = json!(resolved.root.id().to_string());
+        }
+        if let Some(sources) = sources {
+            identity["source_files"] = json!(
+                sources
+                    .iter()
+                    .map(|item| (&item.absolute, item.root.id().to_string()))
+                    .collect::<Vec<_>>()
+            );
         }
         let canonical =
             serde_json::to_vec(&identity).map_err(|error| CoreError::Policy(error.to_string()))?;
@@ -1055,6 +1106,14 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         }
         if let Some(provider) = provider {
             capabilities.extend(provider.action().required_capabilities().iter().cloned());
+        }
+        if let Some(sources) = sources {
+            capabilities.extend(sources.iter().map(|item| {
+                Capability::new(
+                    CapabilityKind::FileRead,
+                    item.absolute.display().to_string(),
+                )
+            }));
         }
         let capabilities = CapabilitySet::new(capabilities);
         let review = ActionReviewRequest::new(

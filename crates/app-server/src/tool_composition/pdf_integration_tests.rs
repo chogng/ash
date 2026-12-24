@@ -1,6 +1,6 @@
 //! Cross-repository acceptance test. Run the test executable beside ash-pdf-worker
 //! with ASH_TEST_PDF_PLUGIN pointing at the unpacked marketplace release and
-//! ASH_TEST_NODE pointing at a Node.js executable.
+//! ASH_TEST_NODE pointing at Node.js. For 0.2.0 also supply ASH_TEST_PYTHON (3.13).
 
 use super::*;
 use ash_core_plugins::EditorExtensionPolicy;
@@ -36,37 +36,50 @@ impl Release {
     fn load(root: &Path) -> Self {
         let mut digest = Sha256::new();
         digest.update(b"marketplace-package-v1\0");
-        let files = [
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join("plugin.json")).unwrap()).unwrap();
+        let version = manifest["version"].as_str().unwrap();
+        let mut paths = vec![
             "LICENSE",
             "README.md",
             "mcp.json",
             "plugin.json",
             "server/pdf.mjs",
             "skills/pdf/SKILL.md",
-        ]
-        .into_iter()
-        .map(|path| {
-            let bytes = fs::read(root.join(path)).unwrap();
-            digest.update((path.len() as u64).to_be_bytes());
-            digest.update(path.as_bytes());
-            digest.update((bytes.len() as u64).to_be_bytes());
-            digest.update(&bytes);
-            (path.to_owned(), bytes)
-        })
-        .collect();
+        ];
+        let mut servers = vec!["pdf"];
+        if version == "0.2.0" {
+            paths.extend(["server/files.py", "server/tables.py", "server/ocr.cjs"]);
+            servers.push("pdf-files");
+        }
+        paths.sort_unstable();
+        let files = paths
+            .into_iter()
+            .map(|path| {
+                let bytes = fs::read(root.join(path)).unwrap();
+                digest.update((path.len() as u64).to_be_bytes());
+                digest.update(path.as_bytes());
+                digest.update((bytes.len() as u64).to_be_bytes());
+                digest.update(&bytes);
+                (path.to_owned(), bytes)
+            })
+            .collect();
         Self {
             package: PackageRef {
                 id: "ash.pdf".into(),
-                version: "0.1.0".into(),
+                version: version.into(),
                 digest: format!("sha256:{:x}", digest.finalize()),
             },
-            capabilities: vec![ExtensionPackageCapability {
-                kind: ash_core_plugins::CapabilityKind::Mcp,
-                id: "pdf".into(),
-                path: "mcp.json".into(),
-                runtime: None,
-                language_ids: Vec::new(),
-            }],
+            capabilities: servers
+                .into_iter()
+                .map(|id| ExtensionPackageCapability {
+                    kind: ash_core_plugins::CapabilityKind::Mcp,
+                    id: id.into(),
+                    path: "mcp.json".into(),
+                    runtime: None,
+                    language_ids: Vec::new(),
+                })
+                .collect(),
             files,
         }
     }
@@ -125,7 +138,7 @@ impl ExtensionPackagePayload for Release {
     }
 }
 
-struct Workflow(PathBuf);
+struct Workflow(PathBuf, bool);
 impl core_api::ModelService for Workflow {
     fn invoke(
         &self,
@@ -176,6 +189,58 @@ impl core_api::ModelService for Workflow {
                     "{:?}",
                     results[2]
                 );
+                if !self.1 {
+                    return Ok(command_workflow_response(ResponseItem::Text(
+                        "checked".into(),
+                    )));
+                }
+                (
+                    "mcp_ash_pdf_create",
+                    json!({"path":self.0.with_file_name("new.pdf"),"source_files":[],
+                    "paper":"A4","title":"Report","blocks":[{"kind":"table","rows":[["Name","Value"],["Ash","42"]]}]}),
+                )
+            }
+            4 => {
+                assert!(!results[3].is_error, "{:?}", results[3]);
+                let sources = [self.0.with_file_name("new.pdf"), self.0.clone()].map(|path| {
+                    let digest = format!("{:x}", Sha256::digest(fs::read(&path).unwrap()));
+                    json!({"path":path,"expected_sha256":digest})
+                });
+                (
+                    "mcp_ash_pdf_merge",
+                    json!({"path":self.0.with_file_name("merged.pdf"),"source_files":sources}),
+                )
+            }
+            5 => {
+                assert!(!results[4].is_error, "{:?}", results[4]);
+                (
+                    "mcp_ash_pdf_extract_tables",
+                    json!({"path":self.0.with_file_name("merged.pdf"),"expected_sha256":null,"page":1}),
+                )
+            }
+            6 => {
+                assert!(!results[5].is_error, "{:?}", results[5]);
+                let ContentPart::Text(text) = &results[5].content[0] else {
+                    panic!("expected table")
+                };
+                let value: serde_json::Value = serde_json::from_str(text).unwrap();
+                assert_eq!(value["page_count"], 2);
+                assert_eq!(value["tables"][0]["rows"][1], json!(["Ash", "42"]));
+                (
+                    "mcp_ash_pdf_ocr",
+                    json!({"path":self.0.with_file_name("merged.pdf"),"expected_sha256":value["sha256"],"page":1,"language":"eng"}),
+                )
+            }
+            7 => {
+                assert!(!results[6].is_error, "{:?}", results[6]);
+                let ContentPart::Text(text) = &results[6].content[0] else {
+                    panic!("expected OCR text")
+                };
+                let value: serde_json::Value = serde_json::from_str(text).unwrap();
+                assert!(
+                    value["text"].as_str().unwrap().contains("Report"),
+                    "{value}"
+                );
                 return Ok(command_workflow_response(ResponseItem::Text(
                     "checked".into(),
                 )));
@@ -207,6 +272,8 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
     let path = dir.root().canonical_path().join("example.pdf");
     fs::write(&path, support::fixture(0)).unwrap();
     let release = Release::load(Path::new(&std::env::var_os("ASH_TEST_PDF_PLUGIN").unwrap()));
+    let release_version = release.package.version.clone();
+    let extended = release_version == "0.2.0";
     let node = PathBuf::from(std::env::var_os("ASH_TEST_NODE").unwrap())
         .canonicalize()
         .unwrap();
@@ -225,7 +292,26 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
             .unwrap(),
         )
         .unwrap()
-        .with_mcp_interpreters(move |_| {
+        .with_mcp_interpreters(move |kind| {
+            if matches!(kind, ash_core_plugins::RuntimeKind::Python) {
+                let path = PathBuf::from(std::env::var_os("ASH_TEST_PYTHON")?)
+                    .canonicalize()
+                    .unwrap();
+                let output = std::process::Command::new(&path)
+                    .args([
+                        "-IB",
+                        "-c",
+                        "import platform; print(platform.python_version())",
+                    ])
+                    .output()
+                    .unwrap();
+                return Some(ash_core_plugins::McpInterpreter {
+                    package_root: path.parent().unwrap().parent().unwrap().to_owned(),
+                    path,
+                    version: String::from_utf8(output.stdout).unwrap().trim().to_owned(),
+                    lease: Box::new(()),
+                });
+            }
             Some(ash_core_plugins::McpInterpreter {
                 package_root: node.parent().unwrap().to_owned(),
                 path: node.clone(),
@@ -262,7 +348,12 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
         .unwrap();
         let mut sources = vec![local.clone()];
         if let Some(mcp) = mcp {
-            assert_eq!(mcp.plugin_tools.len(), 2, "{:?}", mcp.status);
+            assert_eq!(
+                mcp.plugin_tools.len(),
+                if extended { 8 } else { 2 },
+                "{:?}",
+                mcp.status
+            );
             write_key.borrow_mut().insert(
                 WRITE.to_owned(),
                 mcp.plugin_tools[WRITE].binding.digest.clone(),
@@ -292,7 +383,7 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
     let installed = manager
         .install(InstallPackageRequest {
             package_id: PACKAGE.into(),
-            version: Some("0.1.0".into()),
+            version: Some(release_version),
         })
         .unwrap();
     let missing_runtime = ExtensionsConnectorCatalog::from_manager_with_runtimes(
@@ -324,7 +415,34 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
             .unwrap()
     };
     let active = compose();
-    assert_eq!(names(&active), [WRITE, READ]);
+    let mut expected = vec![WRITE, READ];
+    if extended {
+        expected.extend([
+            "mcp_ash_pdf_create",
+            "mcp_ash_pdf_merge",
+            "mcp_ash_pdf_extract_tables",
+            "mcp_ash_pdf_ocr",
+            "mcp_ash_pdf_rotate",
+            "mcp_ash_pdf_split",
+        ]);
+        expected.sort_unstable();
+        let target = dir.root().canonical_path().join("target.pdf");
+        let merge = |file: &Path| ToolCall {
+            id: ToolCallId::new("merge").unwrap(),
+            name: ToolName::new("mcp_ash_pdf_merge").unwrap(),
+            arguments: json!({"path":target,"source_files":[{"path":file,"expected_sha256":"1".repeat(64)},{"path":path,"expected_sha256":"2".repeat(64)}]}),
+        };
+        assert!(active.tools.prepare(&merge(&path)).is_ok());
+        assert!(
+            active
+                .tools
+                .prepare(&merge(&root.path().join("policy.json")))
+                .is_err()
+        );
+        fs::write(&target, []).unwrap();
+        assert!(active.tools.prepare(&merge(&path)).is_err());
+    }
+    assert_eq!(names(&active), expected);
     let read = ToolCall {
         id: ToolCallId::new("read").unwrap(),
         name: ToolName::new(READ).unwrap(),
@@ -340,7 +458,8 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
             .unwrap()
     };
     permission(ash_core_plugins::BuiltInToolPermission::Deny);
-    assert_eq!(names(&compose()), [READ]);
+    expected.retain(|&name| name != WRITE);
+    assert_eq!(names(&compose()), expected);
     // Trusting the tool never approves rewriting a specific file.
     permission(ash_core_plugins::BuiltInToolPermission::Allow);
     set(EditorExtensionPolicyAction::Disable);
@@ -390,7 +509,7 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
         .turn_id;
     let executor = ash_core::TurnExecutor::new(
         threads.clone(),
-        Arc::new(Workflow(path.clone())),
+        Arc::new(Workflow(path.clone(), extended)),
         combined.tools.clone(),
         combined.policy,
     );
@@ -432,7 +551,7 @@ fn pdf_marketplace_lifecycle_and_approved_writes() {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert_eq!(approvals, 3);
+    assert_eq!(approvals, if extended { 7 } else { 3 });
     manager
         .uninstall(UninstallPackageRequest {
             installation_id: installed.installation_id,

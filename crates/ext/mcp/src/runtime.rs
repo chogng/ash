@@ -75,12 +75,26 @@ impl McpPreparedCall {
             serde_json::to_value(value)
                 .map_err(|error| core_api::CoreError::Execution(error.to_string()))
         };
-        self.arguments["path"] = path(input)?;
+        let version = if let Some(sources) = self.arguments.get_mut("source_files") {
+            let sources = sources
+                .as_array_mut()
+                .ok_or_else(|| core_api::CoreError::InvalidInput("Invalid file inputs".into()))?;
+            for (index, source) in sources.iter_mut().enumerate() {
+                source["path"] = path(&input.with_file_name(format!("input-{index}")))?;
+            }
+            self.arguments["path"] = path(output.ok_or_else(|| {
+                core_api::CoreError::Policy("Missing file creation slot".into())
+            })?)?;
+            2
+        } else {
+            self.arguments["path"] = path(input)?;
+            1
+        };
         let output = output.map(path).transpose()?;
         self.meta = Some(
             [(
                 "ash/file".into(),
-                serde_json::json!({"version":1, "output":output}),
+                serde_json::json!({"version":version, "output":output}),
             )]
             .into_iter()
             .collect(),

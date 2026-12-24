@@ -680,9 +680,19 @@ slot → `CredentialRef` binding 和 revision。
 
 [宿主](../crates/app-server/src/tool_composition/file_tools.rs) 按会话和目录授权审查原始 `path`，读取最多 64 MiB 的已保存内容。读取可指定 `expected_sha256`，写入必须提供当前摘要并单次确认。宿主通过 `ASH_FILE_RUNTIME` 提供共享运行库入口。调用 `tools/call` 时，宿主将 `path` 替换为临时目录中的 `input`，并在 `_meta["ash/file"]` 中传递 `version: 1` 和 `output`。只读调用的 `output` 为 `null`，写入调用指向临时目录中的 `output` 文件。插件负责处理内容并返回标准 MCP 结果。宿主只在调用成功且授权、审批目标和文件版本仍有效时提交该输出，随后清理临时目录。
 
+### Office 文件预览
+
+Word、Excel 和 PowerPoint 插件分别提供 `mcp_ash_word_render_page`、`mcp_ash_excel_render_page` 和 `mcp_ash_powerpoint_render_page`。三个服务均声明只读文件工具，使用受管 Node 包内的 Office 转换器和宿主的 `pdfium`。无需安装 PDF 插件或启动桌面 Office。
+
+调用方传入已保存文件的 `path`、读取或写入结果的 `expected_sha256`、从 1 开始的 PDF 页码 `page` 和 `size`（`thumbnail` 或 `full`）。宿主审核原路径并提供快照。每次调用在临时目录内重新转换，返回源文件摘要、实际页码、总页数、图片尺寸和 PNG。打印区域、分页和隐藏幻灯片都会影响页码。预览不包含未保存的编辑。
+
+交付 PDF 时，使用[受管命令](design/agent-tool-runtimes.md) `ash:office` 导出到新路径。预览生成的 PDF 只在本次调用中可用。
+
+写入工具传入 `source_files` 数组时，`path` 指向新文件。每项包含原始路径 `path` 和 `expected_sha256`。宿主分别检查目录授权，将源文件与目标绑定到同一次审批，按顺序提供 `input-0`、`input-1` 等快照。最多 32 个输入，合计不超过 64 MiB。空数组用于无源文件的生成操作。此时 `_meta["ash/file"].version` 为 2，传给插件的 `path` 与 `output` 均指向临时输出。提交前重新校验所有输入，只允许创建新文件。省略 `source_files` 时沿用原有的单文件契约。
+
 ### PDF Agent 插件
 
-`ash.pdf@ash` 提供技能和托管 Node.js stdio MCP 服务，不需要额外 npm 包。模型通常看到 `mcp_ash_pdf_read` 和 `mcp_ash_pdf_annotate`。插件定义参数，校验页码和批注，调用共享 PDFium worker，返回文本、结构化批注和可选 PNG。图片过大时，插件会降低渲染分辨率以适应 MCP 输出上限。
+`ash.pdf@ash` 的 Node 服务使用共享 PDFium 读取已保存页面和编辑批注。只读工具 `ocr` 按物理页识别简体中文、英文和中英混排扫描件。插件独立管理 Tesseract WebAssembly 引擎和语言模型，识别在本机完成，不改写原文件。0.2.0 的 `pdf-files` 服务在插件独立的 Python 3.13 环境中提取文本表格、合并、拆分、旋转和生成 PDF。表格提取使用只读快照。其余新增操作都使用新建文件契约。每次拆分输出一个文件，页码从 1 开始，顺序由调用方指定。
 
 预览扩展独立管理未保存的草稿。禁用或卸载 Agent 插件会撤销相应工具的调用权，预览和共享 PDFium 运行库仍可使用。
 

@@ -20,6 +20,7 @@ use ash_execpolicy::ScopeMatcher;
 use ash_file_access::Permission;
 use ash_file_system::FileSystem;
 use ash_file_system::FileWriteCondition;
+use ash_file_system::FileWriteMode;
 use ash_file_system::LocalFileSystem;
 use ash_mcp_extension::McpToolComposition;
 use ash_protocol::ToolCall;
@@ -239,18 +240,43 @@ impl ToolService for Service {
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         let read = target.read;
-        let files = LocalFileSystem::from_authorization(read.authorization.clone());
-        let snapshot = files
-            .read_file_snapshot(&read.relative, MAX_FILE_BYTES)
-            .map_err(execution_error)?;
-        check_revision(
-            &call.arguments["expected_sha256"],
-            &snapshot.content().revision,
-            target.write.is_some(),
-        )?;
         let stage = staging_directory().map_err(execution_error)?;
         let input = stage.path().join("input");
-        std::fs::write(&input, &snapshot.content().bytes).map_err(execution_error)?;
+        let mut snapshots = Vec::new();
+        let mut remaining = MAX_FILE_BYTES;
+        let creating = target.source_files.is_some();
+        let sources = target
+            .source_files
+            .as_deref()
+            .unwrap_or_else(|| std::slice::from_ref(&read));
+        for (index, source) in sources.iter().enumerate() {
+            cancellation
+                .check()
+                .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
+            let files = LocalFileSystem::from_authorization(source.authorization.clone());
+            let snapshot = files
+                .read_file_snapshot(&source.relative, remaining)
+                .map_err(execution_error)?;
+            let (args, slot) = if creating {
+                (
+                    &call.arguments["source_files"][index],
+                    stage.path().join(format!("input-{index}")),
+                )
+            } else {
+                (&call.arguments, input.clone())
+            };
+            check_revision(
+                &args["expected_sha256"],
+                &snapshot.content().revision,
+                target.write.is_some(),
+            )?;
+            let bytes = &snapshot.content().bytes;
+            remaining = remaining
+                .checked_sub(bytes.len())
+                .ok_or_else(|| CoreError::InvalidInput("File inputs exceed 64 MiB".into()))?;
+            std::fs::write(slot, bytes).map_err(execution_error)?;
+            snapshots.push((files, snapshot));
+        }
         let output = target.write.as_ref().map(|_| stage.path().join("output"));
         let result = self.runtime.plugin_tools[call.name.as_str()].execute_file(
             call,
@@ -269,21 +295,31 @@ impl ToolService for Service {
             .as_ref()
             .map(|_| staged_output(stage.path()))
             .transpose()?;
-        files
-            .validate_file_snapshot(&read.relative, &snapshot)
-            .map_err(execution_error)?;
+        for (source, (files, snapshot)) in sources.iter().zip(&snapshots) {
+            files
+                .validate_file_snapshot(&source.relative, snapshot)
+                .map_err(execution_error)?;
+        }
         reviewed_target()?;
         cancellation
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         if let (Some(write), Some(output)) = (target.write, modified) {
+            let condition = if creating {
+                FileWriteCondition::Options {
+                    mode: FileWriteMode::Create,
+                    expected_revision: None,
+                }
+            } else {
+                FileWriteCondition::ExpectedRevision(snapshots[0].1.content().revision.clone())
+            };
             LocalFileSystem::from_authorizations(read.authorization, [write.authorization])
                 .map_err(|error| CoreError::Policy(error.to_string()))?
                 .write_file_with_condition(
                     &write.relative,
                     &output.content().bytes,
                     MAX_FILE_BYTES,
-                    &FileWriteCondition::ExpectedRevision(snapshot.content().revision.clone()),
+                    &condition,
                 )
                 .map_err(execution_error)?;
         }
