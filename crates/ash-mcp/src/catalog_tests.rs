@@ -146,7 +146,7 @@ fn collisions_are_order_independent_and_keep_exact_routes_and_digests() {
 
 #[test]
 fn long_registry_tool_aliases_fit_provider_limits_without_collisions() {
-    let server = McpServerId::new("marketplace:ash.pdf-reading@ash:mcp:pdf").unwrap();
+    let server = McpServerId::new("marketplace:ash.pdf@ash:mcp:pdf").unwrap();
     let prefix = "mcp_ash_pdf_";
     let limit = "x".repeat(64 - prefix.len());
     assert_eq!(

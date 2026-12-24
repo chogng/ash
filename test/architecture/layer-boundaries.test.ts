@@ -29,9 +29,10 @@ test('Base and Platform production imports preserve the layer direction', () => 
 			if (target.startsWith(sourceRoot) && target !== nlsRoot && !target.startsWith(`${baseRoot}${sep}`)) violations.push(`${sourceName(file)} -> ${sourceName(target)}`);
 		}
 	}
+	const higherLayers = ['editor', 'workbench', 'sessions', 'code'].map(layer => join(sourceRoot, layer) + sep);
 	for (const file of productionTypeScriptFiles(join(sourceRoot, 'platform'))) {
 		for (const target of localImports(file)) {
-			if (target.startsWith(join(sourceRoot, 'workbench')) || target.startsWith(join(sourceRoot, 'editor')) || target.startsWith(join(sourceRoot, 'code'))) violations.push(`${sourceName(file)} -> ${sourceName(target)}`);
+			if (higherLayers.some(layer => target.startsWith(layer))) violations.push(`${sourceName(file)} -> ${sourceName(target)}`);
 		}
 	}
 	assert.deepEqual(violations, []);

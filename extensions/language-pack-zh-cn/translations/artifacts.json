@@ -666,7 +666,6 @@
     "sheetTabColor": "工作表标签颜色",
     "sheetProtected": "工作表已受保护",
     "sheetHidden": "工作表已隐藏",
-    "sheetReadOnly": "工作表已受保护。取消保护后可编辑单元格。",
     "worksheets": "工作表",
     "importCsv": "导入 CSV",
     "sheetActions": "工作表操作",
