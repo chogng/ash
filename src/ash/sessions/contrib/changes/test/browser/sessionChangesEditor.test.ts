@@ -148,7 +148,7 @@ test('Changes creates its editor without constructing the standalone Changes vie
 	using pane = services.createInstance(SessionChangesEditor, { showFileList: true });
 	pane.create(dom.window.document.body);
 	pane.layout({ width: 800, height: 600 });
-	assert.ok(dom.window.document.querySelector('.ash-sessions-changes-editor'));
+	assert.ok(dom.window.document.querySelector('.ash-session-changes-editor'));
 });
 
 suite('Changes editor overlapping opens', () => {
@@ -263,7 +263,7 @@ test('a hidden Changes editor ignores a late ledger result and loads fresh conte
 			}
 		}
 		provider.dispose();
-		assert.equal(dom.window.document.activeElement, dom.window.document.querySelector('.ash-sessions-changes-editor'));
+		assert.equal(dom.window.document.activeElement, dom.window.document.querySelector('.ash-session-changes-editor'));
 	}
 	failed = true;
 	ready.fire();

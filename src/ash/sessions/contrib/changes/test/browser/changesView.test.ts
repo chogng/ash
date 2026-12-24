@@ -557,7 +557,7 @@ suite('session Code Review', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashChangesIntegration.openCodeReview());
 		const review = page.locator('#code-review');
-		const changes = page.locator('#existing-changes-editor .ash-sessions-changes-editor');
+		const changes = page.locator('#existing-changes-editor .ash-session-changes-editor');
 		await expect(review.getByRole('region', { name: '代码审查' })).toBeVisible();
 		await expect(changes).toContainText('Reviewed');
 		await expect(changes.getByRole('region', { name: '代码审查' })).toHaveCount(0);

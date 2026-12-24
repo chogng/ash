@@ -296,7 +296,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 							.getByRole('button', { name: 'Open Turn Changes: 1 file, added 1, removed 0', exact: true }).press('Enter');
 					}
 				};
-				const diff = page.locator(agents ? '.ash-sessions-changes-editor:visible .stanza-multi-diff-editor' : '.stanza-multi-diff-editor:visible');
+				const diff = page.locator(agents ? '.ash-session-changes-editor:visible .stanza-multi-diff-editor' : '.stanza-multi-diff-editor:visible');
 				if (agents) {
 					const firstReply = replies.filter({ hasText: 'Request action answer 1' });
 					const changedFiles = firstReply.locator('.ash-chat-changed-files > summary');

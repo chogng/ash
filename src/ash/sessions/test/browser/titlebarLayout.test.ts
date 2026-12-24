@@ -707,7 +707,7 @@ suite('Sessions native titlebar layout', () => {
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 		await toggle.click();
 		await editor.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: 'Changes', exact: true }).click();
-		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
+		await expect(editor.locator('.ash-session-changes-editor')).toBeVisible();
 		const trigger = page.getByRole('button', { name: 'Maximize Side Panel', exact: true });
 		await trigger.hover();
 		const menu = page.getByRole('menu', { name: 'Side panel' });
@@ -723,13 +723,13 @@ suite('Sessions native titlebar layout', () => {
 		expect(bounds.y).toBeGreaterThan(anchor.y + anchor.height);
 		await page.screenshot({ path: browser.info.outputPath('side-pane-layout.png') });
 		const [popup] = await Promise.all([page.waitForEvent('popup'), move.click()]);
-		await expect(popup.locator('.ash-sessions-changes-editor')).toBeVisible();
-		await expect.poll(async () => (await popup.locator('.ash-sessions-changes-editor').boundingBox())!.width)
+		await expect(popup.locator('.ash-session-changes-editor')).toBeVisible();
+		await expect.poll(async () => (await popup.locator('.ash-session-changes-editor').boundingBox())!.width)
 			.toBeGreaterThan((await popup.evaluate(() => innerWidth)) * 0.9);
 		await expect(editor).toBeHidden();
 		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
 		await popup.getByRole('button', { name: 'Return to main window', exact: true }).click();
-		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
+		await expect(editor.locator('.ash-session-changes-editor')).toBeVisible();
 		await expect.poll(() => popup.isClosed()).toBe(true);
 	});
 
@@ -1094,7 +1094,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(open.getByRole('button').and(page.locator(':focus'))).toHaveCount(0);
 		const emptyBounds = await editor.boundingBox();
 		await changes.click();
-		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
+		await expect(editor.locator('.ash-session-changes-editor')).toBeVisible();
 		await expect(open).toBeHidden();
 		expect(await editor.boundingBox()).toEqual(emptyBounds);
 	});
@@ -1216,7 +1216,7 @@ suite('Sessions native titlebar layout', () => {
 		await page.getByRole('menuitem', { name: '变更', exact: true }).press('Enter');
 		await expect(strip.getByRole('tab')).toHaveText(['文件', 'Untitled-1', '搜索编辑器', '更改']);
 		await expect(strip.getByRole('tab', { name: '更改', exact: true })).toHaveAttribute('aria-selected', 'true');
-		await expect(editor.locator('.ash-sessions-changes-editor:visible')).toHaveCount(1);
+		await expect(editor.locator('.ash-session-changes-editor:visible')).toHaveCount(1);
 		await expect(editor.locator('[data-editor-tool]:visible')).toHaveCount(1);
 		await addTab.press('Enter');
 		await page.getByRole('menuitem', { name: '变更', exact: true }).press('Enter');

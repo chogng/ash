@@ -300,7 +300,7 @@ test('Changes shows the selected managed worktree in the file list and diff', { 
 			await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 			await page.locator('[data-action-id="submenu.SessionsChangesScope"] button').click();
 			await page.getByText('Uncommitted Changes', { exact: true }).click();
-			const changes = page.locator('.ash-sessions-changes-editor:visible');
+			const changes = page.locator('.ash-session-changes-editor:visible');
 			await expect(changes.locator('.stanza-multi-diff-editor')).toContainText('checkout ' + session.name);
 			const list = changes.locator('.ash-multi-diff-file-list');
 			if (!await list.isVisible()) {

@@ -4636,7 +4636,7 @@ suite('sessions browser component', () => {
 		await page.getByRole('menuitem', { name: 'Changes', exact: true }).click();
 		await expect(changes).toHaveAttribute('aria-selected', 'true');
 		await expect(files).toHaveAttribute('aria-selected', 'false');
-		await expect(group.locator('.ash-sessions-changes-editor')).toBeVisible();
+		await expect(group.locator('.ash-session-changes-editor')).toBeVisible();
 		await expect(details).toBeHidden();
 		await expect(details.locator('.ash-sessions-files-view')).toBeHidden();
 		expect(await details.evaluate((node, previous) => node === previous, detailsOwner)).toBe(true);
@@ -4656,7 +4656,7 @@ suite('sessions browser component', () => {
 		expect(await editor.boundingBox()).toEqual(editorBounds);
 		await files.click();
 		await expect(editor.locator('.ash-sessions-files-view')).toBeVisible();
-		await expect(group.locator('.ash-sessions-changes-editor')).toBeHidden();
+		await expect(group.locator('.ash-session-changes-editor')).toBeHidden();
 		await expect(runReview).toHaveCount(0);
 		await expect(changes).toBeVisible();
 		expect(await editor.boundingBox()).toEqual(editorBounds);
@@ -4694,7 +4694,7 @@ suite('sessions browser component', () => {
 			return split.x - actions.x - actions.width;
 		}).toBeGreaterThanOrEqual(0);
 		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
-		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
+		await expect(editor.locator('.ash-session-changes-editor')).toBeVisible();
 	});
 
 	async function openChangesWithFiles(page: Page, actions = false) {
@@ -4704,9 +4704,9 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 		await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
-		await expect(page.locator('.ash-sessions-changes-editor')).toBeVisible();
+		await expect(page.locator('.ash-session-changes-editor')).toBeVisible();
 		const header = page.locator('.ash-editor-group-header:visible');
-		const comparison = page.locator('.ash-sessions-changes-editor .stanza-multi-diff-editor');
+		const comparison = page.locator('.ash-session-changes-editor .stanza-multi-diff-editor');
 		await expect(comparison).toBeVisible();
 		const more = header.getByRole('button', { name: 'More Actions', exact: true });
 		const toggleFiles = header.locator('[data-action-id="ash.sessions.changes.toggleCollapseAll"] button');
@@ -4914,7 +4914,7 @@ suite('sessions browser component', () => {
 		const toggleSelector = '[data-action-id="ash.sessions.changes.showFileList"] button';
 		const toggleList = header.locator(toggleSelector);
 		await toggleList.click();
-		const list = page.locator('.ash-sessions-changes-editor .ash-multi-diff-file-list');
+		const list = page.locator('.ash-session-changes-editor .ash-multi-diff-file-list');
 		await expect(list).toBeVisible();
 		await expect.poll(async () => (await list.boundingBox())!.x > (await comparison.boundingBox())!.x).toBe(true);
 		await expect(page.locator('[data-part="titlebar"]').locator(toggleSelector)).toHaveCount(0);
@@ -4951,7 +4951,7 @@ suite('sessions browser component', () => {
 			expect(await centerX(more) - await centerX(toggleFiles)).toBe(moreBounds.x - filesBounds.x);
 		};
 		await page.setViewportSize({ width: 1152, height: 900 });
-		const changesEditor = page.locator('.ash-sessions-changes-editor:visible');
+		const changesEditor = page.locator('.ash-session-changes-editor:visible');
 		await expect.poll(async () => (await changesEditor.boundingBox())!.width).toBeLessThan(480);
 		for (const side of ['Left', 'Right'] as const) {
 			await positionList(side);

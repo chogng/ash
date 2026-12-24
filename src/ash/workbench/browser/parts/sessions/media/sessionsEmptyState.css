@@ -1,4 +1,4 @@
-.ash-sessions-empty-state:not([hidden]) {
+.ash-session-empty-state:not([hidden]) {
 	display: flex;
 	box-sizing: border-box;
 	width: 100%;
@@ -7,7 +7,7 @@
 	overflow: auto;
 }
 
-.ash-sessions-empty-state-content {
+.ash-session-empty-state-content {
 	margin: auto;
 	min-width: 0;
 	max-width: 40ch;
@@ -15,11 +15,11 @@
 	overflow-wrap: anywhere;
 }
 
-.ash-sessions-empty-state-actions {
+.ash-session-empty-state-actions {
 	margin-top: var(--ash-spacing-size120);
 }
 
-.ash-sessions-empty-state-message {
+.ash-session-empty-state-message {
 	color: var(--ash-description-foreground);
 	line-height: 1.5;
 
@@ -29,13 +29,13 @@
 		margin: 0 auto var(--ash-spacing-size120);
 	}
 
-	& > .ash-sessions-empty-state-title {
+	& > .ash-session-empty-state-title {
 		color: var(--ash-foreground);
 		font-size: var(--ash-fontSize-body1);
 		font-weight: var(--ash-fontWeight-regular);
 	}
 
-	& > .ash-sessions-empty-state-description {
+	& > .ash-session-empty-state-description {
 		margin-top: var(--ash-spacing-size40);
 		font-size: 13px;
 	}

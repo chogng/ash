@@ -157,7 +157,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	}
 
 	public override create(parent: HTMLElement): void {
-		this.domNode = h(parent.ownerDocument, 'div', { className: 'ash-sessions-changes-editor' });
+		this.domNode = h(parent.ownerDocument, 'div', { className: 'ash-session-changes-editor' });
 		this.messageDomNode = h(parent.ownerDocument, 'p', { className: 'ash-sessions-editor-message' });
 		this.messageDomNode.setAttribute('role', 'status');
 		this.domNode.tabIndex = 0;

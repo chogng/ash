@@ -340,7 +340,7 @@ focusTest('Code connects tool commands to the shared editor groups', async ({ ap
 	await commands.runCommand('ash.sessions.showEditor');
 	await expect(content).toBeVisible();
 	await commands.runCommand('workbench.agentSessions.action.viewChanges');
-	await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
+	await expect(editor.locator('.ash-session-changes-editor')).toBeVisible();
 	await expect(editor.locator('.ash-editor-group:visible')).toHaveCount(1);
 	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toBeVisible();
 	await expect(page.locator('[data-code-card], .ash-code-editor-card')).toHaveCount(0);
@@ -565,7 +565,7 @@ browserTest('Browser Sessions Code shows Files and Changes and retains the selec
 	await page.locator('[data-action-id="sessions.newSession"] button').click();
 	await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
 	await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
-	const comparison = page.locator('.ash-sessions-changes-editor');
+	const comparison = page.locator('.ash-session-changes-editor');
 	await expect(comparison).toBeVisible();
 	await expect(comparison.getByRole('status')).toHaveCount(0);
 	await comparison.focus();
@@ -804,7 +804,7 @@ test('Files, Changes and a document share one editor group', async ({ target, wo
 	const document = editor.getByRole('tabpanel', { name: 'Untitled-1', exact: true });
 	await expect(document).toBeVisible();
 	await commands.runCommand('workbench.agentSessions.action.viewChanges');
-	const review = editor.locator('.ash-sessions-changes-editor');
+	const review = editor.locator('.ash-session-changes-editor');
 	await expect(review).toBeVisible();
 	await expect(document).toBeHidden();
 	await expect(editor.locator('.ash-editor-group:visible')).toHaveCount(1);
@@ -827,7 +827,7 @@ test('Changes editor places dropdown checks after the labels and exposes review 
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 	const editor = page.locator('[data-editor-tool="files"]');
-	const changesPane = editor.locator('.ash-sessions-changes-editor');
+	const changesPane = editor.locator('.ash-session-changes-editor');
 	await expect(changesPane).toBeVisible();
 	await expect(changesPane.getByRole('status')).toHaveCount(0);
 	await expect(editor.getByRole('button', { name: /预览提交/u })).toHaveCount(0);

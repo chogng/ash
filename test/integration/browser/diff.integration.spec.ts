@@ -417,7 +417,7 @@ for (const locale of ['en', 'zh-CN'] as const) test(`session Changes keeps Viewe
 	await expect(message).toContainText(localized(locale, 'This Turn capture changed while loading.', '此回合的更改在加载期间已更新。'));
 	await expect(page.locator('#session-changes .stanza-multi-diff-editor-section')).toHaveCount(0);
 	expect(await page.evaluate(() => window.ashDiffIntegration.readSessionComparisonState())).toEqual({ hasControl: false, accessibleContent: await message.textContent() });
-	await expect(page.locator('#session-changes .ash-sessions-changes-editor')).toBeFocused();
+	await expect(page.locator('#session-changes .ash-session-changes-editor')).toBeFocused();
 	await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-change'));
 	await expect(message).toBeHidden();
 	await expect(viewed).toHaveAttribute('aria-pressed', 'false');

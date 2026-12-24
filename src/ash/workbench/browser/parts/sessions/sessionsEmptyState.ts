@@ -33,10 +33,10 @@ export class SessionsEmptyState extends Disposable {
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
-		this.container = h(parent.ownerDocument, 'div', { className: 'ash-sessions-empty-state' });
-		this.message = h(parent.ownerDocument, 'div', { className: 'ash-sessions-empty-state-message' });
+		this.container = h(parent.ownerDocument, 'div', { className: 'ash-session-empty-state' });
+		this.message = h(parent.ownerDocument, 'div', { className: 'ash-session-empty-state-message' });
 		this.message.setAttribute('role', 'status');
-		const content = h(parent.ownerDocument, 'div', { className: 'ash-sessions-empty-state-content' }, this.message);
+		const content = h(parent.ownerDocument, 'div', { className: 'ash-session-empty-state-content' }, this.message);
 		this.container.append(content);
 		this.container.hidden = true;
 		parent.append(this.container);
@@ -44,7 +44,7 @@ export class SessionsEmptyState extends Disposable {
 			const { menuId, ariaLabel, contextKeyService } = actions;
 			const createToolbar = () => {
 				if (this.toolbar || !MenusRegistry.getMenuItems(menuId).length) { return; }
-				const host = h(parent.ownerDocument, 'div', { className: 'ash-sessions-empty-state-actions' });
+				const host = h(parent.ownerDocument, 'div', { className: 'ash-session-empty-state-actions' });
 				content.append(host);
 				const toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, host, menuId, {
 					ariaLabel, contextKeyService, orientation: 'vertical',
@@ -82,9 +82,9 @@ export class SessionsEmptyState extends Disposable {
 		const content = this.message;
 		content.replaceChildren();
 		if (icon) { appendIcon(icon, content); }
-		content.append(h(document, 'div', { className: 'ash-sessions-empty-state-title' }, title));
+		content.append(h(document, 'div', { className: 'ash-session-empty-state-title' }, title));
 		if (description) {
-			content.append(h(document, 'div', { className: 'ash-sessions-empty-state-description' }, description));
+			content.append(h(document, 'div', { className: 'ash-session-empty-state-description' }, description));
 		}
 		this.container.hidden = false;
 	}

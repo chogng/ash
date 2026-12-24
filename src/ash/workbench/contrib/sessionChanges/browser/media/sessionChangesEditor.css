@@ -1,4 +1,4 @@
-.ash-sessions-changes-editor {
+.ash-session-changes-editor {
 	position: relative;
 	width: 100%;
 	height: 100%;
@@ -7,7 +7,7 @@
 	overflow: hidden;
 }
 
-.ash-sessions-changes-editor .ash-multi-diff-file-list {
+.ash-session-changes-editor .ash-multi-diff-file-list {
 	display: flex;
 	box-sizing: border-box;
 	flex-direction: column;
@@ -28,7 +28,7 @@
 	}
 }
 
-.ash-sessions-changes-editor .ash-multi-diff-file-list-row {
+.ash-session-changes-editor .ash-multi-diff-file-list-row {
 	--ash-icon-label-icon-slot-size: var(
 		--ash-icon-font-size,
 		var(--ash-lxiconFontSize)
@@ -60,7 +60,7 @@
 	}
 }
 
-.ash-sessions-changes-editor .ash-change-icon-slot .ash-change-viewed-action {
+.ash-session-changes-editor .ash-change-icon-slot .ash-change-viewed-action {
 	min-width: 0;
 	min-height: 0;
 	width: 100%;
@@ -75,19 +75,19 @@
 	opacity: 0;
 }
 
-.ash-sessions-changes-editor
+.ash-session-changes-editor
 	.ash-multi-diff-file-list
 	.ash-tree[data-file-list-mode="list"]:not([data-grouped])
 	.ash-tree-twistie {
 	display: none;
 }
 
-.ash-sessions-changes-editor .stanza-multi-diff-editor-header {
+.ash-session-changes-editor .stanza-multi-diff-editor-header {
 	background-color: var(--ash-multiDiffEditor-background);
 	--ash-multi-diff-header-hover: var(--ash-list-hoverBackground);
 }
 
-.ash-sessions-changes-editor
+.ash-session-changes-editor
 	.stanza-multi-diff-editor-header
 	> .stanza-multi-diff-editor-file-actions.ash-fade-actions {
 	--ash-fade-override: none;
@@ -98,90 +98,64 @@
 	gap: var(--ash-spacing-size20);
 }
 
-.ash-sessions-changes-editor
+.ash-session-changes-editor
 	.stanza-multi-diff-editor-header
 	.ash-changes-stats {
 	margin-inline: 0 var(--ash-spacing-size40);
 }
 
-.ash-sessions-changes-editor .ash-multi-diff-file-list-stats {
+.ash-session-changes-editor .ash-multi-diff-file-list-stats {
 	margin-inline-end: var(--ash-spacing-size40);
 }
 
-.ash-sessions-window
-	.ash-sessions-changes-editor
-	.ash-multi-diff-file-list-status {
-	font-size: inherit;
-}
-
-.ash-sessions-changes-editor
+.ash-session-changes-editor
 	.ash-change-reviewed
 	.stanza-multi-diff-editor-header-toggle {
 	color: var(--ash-description-foreground);
 }
 
-.ash-sessions-changes-editor .stanza-multi-diff-editor-chevron {
+.ash-session-changes-editor .stanza-multi-diff-editor-chevron {
 	--ash-icon-font-size: 16px;
 	align-items: center;
 	justify-content: center;
 }
 
 /* Inline diffs overlay the original line numbers on the modified gutter. */
-.ash-sessions-changes-editor
+.ash-session-changes-editor
 	.inline-view
 	.stanza-diff-editor-side.original
 	.ash-diff-hidden-region {
 	visibility: hidden;
 }
 
-.ash-sessions-changes-editor
+.ash-session-changes-editor
 	.inline-view
 	.stanza-diff-editor-side.modified
 	.ash-diff-hidden-region {
 	z-index: 2;
 }
 
-.ash-sessions-changes-editor .ash-diff-hidden-region-content {
+.ash-session-changes-editor .ash-diff-hidden-region-content {
 	gap: 0;
 	background: transparent;
 	border-radius: var(--ash-cornerRadius-medium);
 }
 
-.ash-sessions-changes-editor .ash-diff-hidden-region-content:hover {
+.ash-session-changes-editor .ash-diff-hidden-region-content:hover {
 	background: var(--ash-toolbar-hoverBackground);
 }
 
 /* Center the icon at the header's 10px inset plus half its 16px chevron. */
-.ash-sessions-changes-editor .ash-diff-hidden-region-disclosure {
+.ash-session-changes-editor .ash-diff-hidden-region-disclosure {
 	flex-basis: 36px;
 }
 
-.ash-sessions-changes-editor
+.ash-session-changes-editor
 	.ash-diff-hidden-region-disclosure
 	> .ash-button:hover {
 	background: transparent;
 }
 
-.ash-sessions-changes-editor .ash-diff-hidden-region > .ash-button::after {
+.ash-session-changes-editor .ash-diff-hidden-region > .ash-button::after {
 	content: none;
-}
-
-.ash-sessions-window .ash-editor-header-primary:has(.ash-changes-picker) {
-	flex-shrink: 1;
-
-	& .ash-changes-picker {
-		min-width: 0;
-		max-width: 32ch;
-		gap: var(--ash-spacing-size40);
-	}
-
-	& .ash-changes-picker > .ash-icon {
-		--ash-icon-font-size: var(--ash-lxiconFontSize-compact);
-		color: var(--ash-description-foreground);
-	}
-
-	& .ash-changes-picker > [hidden],
-	& .ash-changes-stats:empty {
-		display: none;
-	}
 }

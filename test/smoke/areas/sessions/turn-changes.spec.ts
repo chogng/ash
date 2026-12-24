@@ -17,7 +17,7 @@ test.use({ gitRepository: true });
 test('Changes explains the review and commit preview workflow before files arrive', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
-	const changes = page.locator('.ash-sessions-changes-editor:visible');
+	const changes = page.locator('.ash-session-changes-editor:visible');
 	await expect(changes.getByRole('tree')).toHaveCount(0);
 	await changes.focus();
 	await page.keyboard.press('Alt+F1');
@@ -135,7 +135,7 @@ test('Turn file selection commits a reviewed file and keeps another Session sepa
 			await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 		};
 		await open(a.sessionId);
-		const review = page.locator('.ash-sessions-changes-editor .stanza-multi-diff-editor');
+		const review = page.locator('.ash-session-changes-editor .stanza-multi-diff-editor');
 		await expect(review).toBeVisible();
 		const screenshot = testInfo.outputPath('changes-card-review.png');
 		await page.screenshot({ path: screenshot });
@@ -149,7 +149,7 @@ test('Turn file selection commits a reviewed file and keeps another Session sepa
 		await expect(fileHeader).toHaveAttribute('aria-expanded', 'false');
 		await fileHeader.press('Enter');
 		await expect(fileHeader).toHaveAttribute('aria-expanded', 'true');
-		const changes = page.locator('.ash-sessions-changes-editor:visible');
+		const changes = page.locator('.ash-session-changes-editor:visible');
 		const header = page.locator('[data-editor-tool="files"] .ash-editor-group-header:visible');
 		const toggleFiles = page.locator('.ash-sessions-titlebar-editor-region').getByRole('button', { name: 'Toggle Changed Files', exact: true });
 		if (await toggleFiles.getAttribute('aria-pressed') === 'false') await toggleFiles.click();

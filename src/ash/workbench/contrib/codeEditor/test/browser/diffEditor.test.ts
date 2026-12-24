@@ -844,7 +844,7 @@ suite('diff browser component', () => {
 		await openDiffPage(page, locale);
 		await page.evaluate(() => window.ashDiffIntegration.openSessionChanges());
 		await page.evaluate(() => window.ashDiffIntegration.setSessionAvailability('empty'));
-		const message = page.locator('#session-changes .ash-sessions-empty-state');
+		const message = page.locator('#session-changes .ash-session-empty-state');
 		await expect(message).toBeVisible();
 		await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-change', 'transient'));
 		await expect(message).toBeHidden();
@@ -862,7 +862,7 @@ suite('diff browser component', () => {
 		await first.getByRole('button', { name: localized(locale, 'Go to File', '转到文件'), exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionOpenedFiles())).toEqual(['file:///workspace/file-0.ts']);
 		await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-change', 'disabled'));
-		await expect(message.locator('.ash-sessions-empty-state-title')).toHaveText(localized(locale, 'No changes to show', '暂无更改'));
+		await expect(message.locator('.ash-session-empty-state-title')).toHaveText(localized(locale, 'No changes to show', '暂无更改'));
 		expect(errors).toEqual([]);
 	});
 
@@ -896,9 +896,9 @@ suite('diff browser component', () => {
 		const count = () => label.evaluate(element => getComputedStyle(element, '::after').content);
 		await expect.poll(count).toBe('"8"');
 		await page.evaluate(() => window.ashDiffIntegration.setSessionAvailability('empty'));
-		const empty = page.locator('#session-changes .ash-sessions-empty-state');
-		await expect(empty.locator('.ash-sessions-empty-state-title')).toHaveText(localized(locale, 'No changes to show', '暂无更改'));
-		await expect(empty.locator('.ash-sessions-empty-state-description')).toHaveText(localized(locale, 'Changes to this session’s files appear here.', '此会话中的文件更改会显示在这里。'));
+		const empty = page.locator('#session-changes .ash-session-empty-state');
+		await expect(empty.locator('.ash-session-empty-state-title')).toHaveText(localized(locale, 'No changes to show', '暂无更改'));
+		await expect(empty.locator('.ash-session-empty-state-description')).toHaveText(localized(locale, 'Changes to this session’s files appear here.', '此会话中的文件更改会显示在这里。'));
 		await expect(empty.locator('.ash-icon-diff-changes')).toBeVisible();
 		await expect(page.locator('#session-changes .ash-multi-diff-file-list')).toBeHidden();
 		const offset = await empty.evaluate(element => {

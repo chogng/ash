@@ -1193,8 +1193,34 @@
 	}
 }
 
+.ash-sessions-window .ash-editor-header-primary:has(.ash-changes-picker) {
+	flex-shrink: 1;
+
+	& .ash-changes-picker {
+		min-width: 0;
+		max-width: 32ch;
+		gap: var(--ash-spacing-size40);
+	}
+
+	& .ash-changes-picker > .ash-icon {
+		--ash-icon-font-size: var(--ash-lxiconFontSize-compact);
+		color: var(--ash-description-foreground);
+	}
+
+	& .ash-changes-picker > [hidden],
+	& .ash-changes-stats:empty {
+		display: none;
+	}
+}
+
 .ash-sessions-window
-	.ash-sessions-changes-editor
+	.ash-session-changes-editor
+	.ash-multi-diff-file-list-status {
+	font-size: inherit;
+}
+
+.ash-sessions-window
+	.ash-session-changes-editor
 	.stanza-multi-diff-editor-file-actions {
 	--ash-toolbar-actionSize: var(--ash-sessions-inline-action-size);
 	padding-inline-end: var(--ash-spacing-size100);

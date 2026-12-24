@@ -468,7 +468,7 @@ test('Sessions reports browser errors and rejected promises once without rethrow
 		.toEqual(['Error: sessions-runtime-probe exception', 'Error: sessions-runtime-probe rejection']);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
-	await expect(page.locator('.ash-sessions-changes-editor')).toBeVisible();
+	await expect(page.locator('.ash-session-changes-editor')).toBeVisible();
 	expect(messages).toHaveLength(2);
 	expect(runtimeErrors.get(page)).toEqual(messages);
 	runtimeErrors.get(page)!.splice(0);
@@ -560,7 +560,7 @@ test('Sessions can directly dispose and recreate a restored window without captu
 	page,
 }) => {
 	const code = page.getByRole('toolbar', { name: 'Chat and Code', exact: true }).getByRole('button', { name: 'Code', exact: true });
-	const changes = page.locator('[data-editor-tool="files"] .ash-sessions-changes-editor');
+	const changes = page.locator('[data-editor-tool="files"] .ash-session-changes-editor');
 	for (let attempt = 0; attempt < 2; attempt++) {
 		await code.click();
 		await expect(code).toHaveAttribute('aria-pressed', 'true');
