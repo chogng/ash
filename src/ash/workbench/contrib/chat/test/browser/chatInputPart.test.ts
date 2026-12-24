@@ -4317,6 +4317,22 @@ suite('chatInput browser component', () => {
 		});
 	}
 
+	test('result review opens formatted Markdown on click and retains it across collapse', async function () {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?inlineCode');
+		await page.evaluate(() => window.ashChatInputIntegration.showResultReview('# Report'));
+		const review = page.locator('.ash-chat-tool-result-review');
+		const summary = review.getByText('Preview formatted results', { exact: true });
+		const heading = review.getByRole('heading', { name: 'Report', exact: true });
+		await summary.click();
+		await expect(heading).toBeVisible();
+		await summary.click();
+		await expect(heading).toBeHidden();
+		await summary.press('Space');
+		await expect(heading).toBeVisible();
+		await expect(page.getByRole('status', { name: 'Decision' })).toBeEmpty();
+	});
+
 	test('result review previews an explicitly typed Markdown diff before sharing', async function () {
 		const { page } = browserTests;
 		await page.goto('/chatInput.html?inlineCode&locale=zh-CN&theme=hcDark');

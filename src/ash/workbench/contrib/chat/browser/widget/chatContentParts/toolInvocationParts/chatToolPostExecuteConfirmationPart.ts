@@ -3,6 +3,7 @@ import { Button } from '../../../../../../../base/browser/ui/button/button.js';
 import type { AgentResponse, ToolResultReviewRequest } from '../../../../../../../platform/agentHost/common/agent.js';
 import { IInstantiationService } from '../../../../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../../../../platform/theme/browser/defaultStyles.js';
+import { installChatDisclosureListeners } from '../chatDisclosure.js';
 import { localize } from '../../../../../../../nls.js';
 import { ChatToolOutputContentSubPart } from '../chatToolOutputContentSubPart.js';
 import { BaseChatToolInvocationSubPart } from './chatToolInvocationSubPart.js';
@@ -20,6 +21,8 @@ export class ChatToolPostExecuteConfirmationPart extends BaseChatToolInvocationS
 	) {
 		super(h(document, 'section'));
 		this.domNode.className = 'ash-chat-tool-result-review';
+		// The composer lives outside the transcript that normally handles lazy preview expansion.
+		installChatDisclosureListeners(this._store, this.domNode);
 		this.domNode.setAttribute('aria-label', localize('chat.resultReview.title', 'Review {0} results', request.toolName));
 		const reason = h(document, 'p');
 		reason.textContent = request.review.reason;
