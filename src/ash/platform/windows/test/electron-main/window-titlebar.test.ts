@@ -6,7 +6,7 @@ import {
 import {
 	defaultWindowState,
 } from '../../../../platform/window/electron-main/window.js';
-import { resolveContextMenuStyle } from '../../../../platform/window/common/window.js';
+import { resolveContextMenuStyle, SessionsWindowTitlebarHeight } from '../../../../platform/window/common/window.js';
 import {
 	resolveBrowserWindowOptions,
 	WindowControlsOverlay,
@@ -75,7 +75,7 @@ test('window controls use the startup background and contrasting symbols before 
 	}
 });
 
-test('Agents window captions match the taller renderer row', () => {
+test('Agents window captions leave room for the titlebar separator across theme changes', () => {
 	const state = defaultWindowState(WorkbenchState.FOLDER);
 	const webPreferences = { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: '', additionalArguments: [] };
 	const base = { state, webPreferences, isSessionsWindow: true };
@@ -84,12 +84,12 @@ test('Agents window captions match the taller renderer row', () => {
 	for (const platform of ['win32', 'linux'] as const) {
 		const overlay = resolveBrowserWindowOptions({ ...base, platform }).titleBarOverlay;
 		assert.ok(typeof overlay === 'object');
-		assert.equal(overlay.height, 44);
+		assert.equal(overlay.height, SessionsWindowTitlebarHeight - 1);
 		const heights: number[] = [];
 		const controls = new WindowControlsOverlay(({ height }) => heights.push(height), overlay.height);
 		controls.setTheme({ backgroundColor: '#ffffff' });
 		controls.setDimmed(true);
-		assert.deepEqual(heights, [44, 44]);
+		assert.deepEqual(heights, [overlay.height, overlay.height]);
 	}
 });
 

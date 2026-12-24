@@ -85,6 +85,10 @@ test('Agents Window editor preferences are independent of workbench settings', a
 	const SessionsConfigurationService = testConfigurationService(ConfigurationService);
 	using sessions = new SessionsConfigurationService();
 	using workbench = new WorkbenchConfigurationService();
+	assert.equal(sessions.getValue('diffEditor.experimental.reviewPreview'), true);
+	assert.equal(workbench.getValue('diffEditor.experimental.reviewPreview'), false);
+	await sessions.updateValue('diffEditor.experimental.reviewPreview', false);
+	assert.equal(sessions.getValue('diffEditor.experimental.reviewPreview'), false);
 	for (const configuration of [sessions, workbench]) {
 		await configuration.updateValue('diffEditor.renderSideBySide', true);
 		await configuration.updateValue('diffEditor.wordWrap', 'on');

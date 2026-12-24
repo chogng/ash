@@ -15,22 +15,26 @@ import { ISessionsManagementService } from '../../sessions/common/sessionsManage
 import { ISessionChangesService } from '../../../services/sessions/common/sessionChangesService.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { IChangesViewService } from '../../sessions/common/changesViewService.js';
-import { CHANGESET_REVIEW_ACTION_ID, ChangesScopeContext, SessionChangesEditor } from './sessionChangesEditor.js';
+import { CHANGESET_REVIEW_ACTION_ID, OPEN_CHANGED_FILE_ACTION_ID } from '../../sessions/common/changes.js';
+import { ChangesFileContext, ChangesFileHeader } from './changesFileActions.js';
+import { ChangesScopeContext, SessionChangesEditor } from './sessionChangesEditor.js';
 
 registerDiffEditorViewMenu(ContextKeyExpr.and(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID), ContextKeyExpr.not(SessionsCodeEditorContext.key))!);
 
-const captureFile = ContextKeyExpr.and(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID), ContextKeyExpr.not('sessions.changesGitFile'));
+const editorFile = ContextKeyExpr.and(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID), ContextKeyExpr.not(ChangesFileHeader.key));
+const captureFile = ContextKeyExpr.and(editorFile, ContextKeyExpr.not('sessions.changesGitFile'));
 
 class OpenChangedFileAction extends Action2 {
 	constructor() {
 		super({
-			id: 'workbench.agentSessions.changes.openFile', title: localize2('sessions.changes.openFile', 'Open File'),
+			id: OPEN_CHANGED_FILE_ACTION_ID, title: localize2('sessions.changes.openFile', 'Open File'),
 			icon: Lxicon.goToFile,
 			menu: { id: MenuId.MultiDiffEditorFileToolbar, when: captureFile, group: 'navigation', order: 22 },
 		});
 	}
 	public async run(accessor: ServicesAccessor, ...args: unknown[]): Promise<void> {
 		const argument = args[0];
+		if (argument instanceof ChangesFileContext) return argument.open(accessor);
 		const resource = argument instanceof URI ? argument : isRecord(argument) ? argument.resource : undefined;
 		if (!(resource instanceof URI)) { return; }
 		const pane = accessor.get(IEditorPart).activePane;
@@ -109,7 +113,7 @@ class PreviewChangesetFileAction extends Action2 {
 			precondition: ContextKeyExpr.has('sessions.changesCanPreview'),
 			menu: {
 				id: MenuId.MultiDiffEditorFileToolbar,
-				when: ActiveEditorContext.isEqualTo(SessionChangesEditor.ID),
+				when: editorFile,
 				group: 'navigation', order: 30,
 			},
 		});
@@ -140,11 +144,12 @@ export class ChangesetReviewAction extends Action2 {
 			icon: Lxicon.check,
 			precondition: ContextKeyExpr.has('sessions.changesCanReview'),
 			toggled: ContextKeyExpr.in(ResourceContext.key, 'sessions.changesReviewedFiles'),
-			menu: { id: MenuId.MultiDiffEditorFileToolbar, when: ActiveEditorContext.isEqualTo(SessionChangesEditor.ID), group: 'navigation', order: 1 },
+			menu: { id: MenuId.MultiDiffEditorFileToolbar, when: editorFile, group: 'navigation', order: 1 },
 		});
 	}
 	public async run(accessor: ServicesAccessor, ...args: unknown[]): Promise<void> {
 		const argument = args[0];
+		if (argument instanceof ChangesFileContext) return argument.toggleViewed();
 		const resource = argument instanceof URI ? argument : isRecord(argument) ? argument.resource : undefined;
 		if (resource instanceof URI) await updateReviewState(accessor, [resource]);
 	}

@@ -782,7 +782,8 @@ export function resolveWindowTitleBarOptions(
 		options.titleBarOverlay = {
 			color: controlBackground,
 			symbolColor: Color.fromHex(controlBackground).isDarker() ? '#ffffff' : '#000000',
-			height: isSessionsWindow ? SessionsWindowTitlebarHeight : 35,
+			// Leave the renderer's bottom separator visible beneath the native controls.
+			height: isSessionsWindow ? SessionsWindowTitlebarHeight - 1 : 35,
 		};
 	} else if (platform === 'darwin') {
 		options.titleBarStyle = 'hiddenInset';

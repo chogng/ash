@@ -19,6 +19,7 @@ import { ISessionsManagementService } from '../../sessions/common/sessionsManage
 import { createTurnChangesSelectionInput, createTurnMultiDiffEditorInput } from './turnMultiDiffSource.js';
 import { createThreadMultiDiffEditorInput } from '../../chat/browser/chatEditing/chatEditingActions.js';
 import type { MultiDiffEditorInput, MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
+import { CodeEditorConfiguration } from '../../codeEditor/common/editorConfiguration.js';
 import { MultiDiffEditor } from '../../multiDiffEditor/browser/multiDiffEditor.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -32,7 +33,7 @@ import { canceled, isCancellationError } from '../../../../base/common/errors.js
 import { ISessionChangesService, type SessionCommitCandidate } from '../../../services/sessions/common/sessionChangesService.js';
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 import { createGitComparisonEditorInput, getDraftChangesTarget } from './gitComparisonEditorInput.js';
-import { getChangesViewMode, getCapturedTurnIds, type IChangesThreadFileItem } from '../../sessions/common/changes.js';
+import { SESSION_CHANGES_EDITOR_ID, migrateChangesViewMode, getCapturedTurnIds, type IChangesThreadFileItem } from '../../sessions/common/changes.js';
 import { chatExecutionWorkspace, matchesSessionFileChange, type ISessionFileChange, sessionWorkspaceUri } from '../../../services/sessions/common/session.js';
 import { ISessionsService } from '../../sessions/browser/sessionsService.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -61,13 +62,13 @@ interface SessionChangesEditorOptions {
 	readonly showFileList?: boolean;
 }
 
-export const CHANGESET_REVIEW_ACTION_ID = 'changeset.review';
+export { CHANGESET_REVIEW_ACTION_ID } from '../../sessions/common/changes.js';
 
 /** Resolves the selected conversation's changes only while its editor content is visible. */
 export class SessionChangesEditor extends EditorPane implements IEditorPaneWithViewState {
-	public static readonly ID = 'ash.sessions.changesEditor';
+	public static readonly ID = SESSION_CHANGES_EDITOR_ID;
 	public readonly id = SessionChangesEditor.ID;
-	public readonly viewStateTypeId = 'ash.sessions.changesEditor';
+	public readonly viewStateTypeId = SessionChangesEditor.ID;
 	private comparison: MultiDiffEditor | undefined;
 	private domNode!: HTMLDivElement;
 	private messageDomNode!: HTMLParagraphElement;
@@ -82,6 +83,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	private readonly navigation = this._register(new MutableDisposable<DisposableStore>());
 	private readonly scopeRequest = this._register(new MutableDisposable<IDisposable>());
 	private activity = WindowActivity.Active;
+	private nextUncommittedRefresh = 0;
 	private readonly uncommittedWatch = this._register(new MutableDisposable<DisposableStore>());
 	private readonly uncommittedRefresh = this._register(new RunOnceScheduler(() => { void this.refreshUncommitted(); }, 4_000));
 	private readonly scopeContext;
@@ -109,7 +111,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		this.hasWorkspace = ChangesHasWorkspaceContext.bindTo(contextKeys);
 		this.canPreviewCommit = ChangesCanPreviewCommitContext.bindTo(contextKeys);
 		if (options.showFileList) {
-			getChangesViewMode(fileListStorage);
+			migrateChangesViewMode(fileListStorage);
 			this.updateFileListPreferences();
 			this._register(onDidChangeMultiDiffEditorFileList(fileListStorage, () => this.updateFileListPreferences()));
 			this._register(fileListStorage.onDidChangeValue(event => {
@@ -239,8 +241,40 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		super.dispose();
 	}
 
-	public getAccessibleContent(): string {
-		return this.comparisonInput?.items.map(item => item.unavailableMessage
+	private async resolveItem(item: MultiDiffEditorInputItem, signal: AbortSignal): Promise<MultiDiffEditorInputItem> {
+		if (!this.isDeferred(item)) return item;
+		signal.throwIfAborted();
+		const query = new URLSearchParams(item.modified.resource.query);
+		const path = item.fileList!.path;
+		const contents = await raceCancellationError(this.chat.readThreadChangeFile(query.get('session')!, query.get('thread')!,
+			query.get('revision')!, query.get('repository')!, path), signal);
+		signal.throwIfAborted();
+		if (contents.path !== path || contents.binary || contents.truncated) throw new Error(localize('sessions.changes.truncated', 'This change is too large to compare in full.'));
+		return {
+			...item,
+			original: { ...item.original, initialText: contents.before ?? '' },
+			modified: { ...item.modified, initialText: contents.after ?? '' },
+		};
+	}
+
+	private isDeferred(item: MultiDiffEditorInputItem): boolean {
+		return !item.binary && !!item.fileList && item.modified.resource.scheme === 'ash-thread-change' && item.modified.initialText === undefined;
+	}
+
+	/** Only the explicit Accessible View needs every file, including those outside the viewport. */
+	public async readAccessibleContent(signal: AbortSignal): Promise<string | undefined> {
+		const input = this.comparisonInput;
+		if (!input?.items.some(item => this.isDeferred(item))) return undefined;
+		const items: MultiDiffEditorInputItem[] = [];
+		for (const item of input.items) {
+			if (signal.aborted || this.comparisonInput !== input) return undefined;
+			items.push(await this.resolveItem(item, signal));
+		}
+		return this.comparisonInput === input ? this.getAccessibleContent(items) : undefined;
+	}
+
+	public getAccessibleContent(items = this.comparisonInput?.items): string {
+		return items?.map(item => this.isDeferred(item) ? item.label : item.unavailableMessage
 			? `${item.label}\n${item.unavailableMessage}`
 			: localize('sessions.changes.editorComparison', '{0}\nBefore:\n{1}\nAfter:\n{2}', item.label, item.original.initialText ?? '', item.modified.initialText ?? '')).join('\n\n')
 			?? (this.messageDomNode.hidden ? localize('sessions.changes.empty', 'No changes in this session.') : this.messageDomNode.textContent);
@@ -453,25 +487,31 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	private updateUncommittedWatch(): void {
 		this.uncommittedRefresh.cancel();
 		this.uncommittedWatch.clear();
-		const scope = this.gitComparison;
-		if (!this.visible || this.activity >= WindowActivity.Idle || scope?.comparison.kind !== 'uncommitted') return;
+		const root = this.draftTarget ? sessionWorkspaceUri(this.draftTarget.workspace)
+			: this.gitComparison?.comparison.kind === 'uncommitted' ? this.gitComparison.root : undefined;
+		if (!this.visible || this.activity >= WindowActivity.Idle || !root) return;
 		const watch = new DisposableStore();
 		this.uncommittedWatch.value = watch;
-		const root = scope.root;
+		this.nextUncommittedRefresh = 0;
 		if (this.files.hasProvider(root)) watch.add(this.files.watch(root, { recursive: true, excludes: [] }));
 		watch.add(this.files.onDidChangeFiles(({ resources }) => {
-			if (this.domNode.ownerDocument.visibilityState === 'hidden') return;
+			if (this.activity !== WindowActivity.Active || this.domNode.ownerDocument.visibilityState === 'hidden') return;
 			if (!resources || resources.some(resource => extUriBiasedIgnorePathCase.isEqualOrParent(resource, root)
-				|| extUriBiasedIgnorePathCase.isEqualOrParent(root, resource))) this.uncommittedRefresh.schedule(150);
+				|| extUriBiasedIgnorePathCase.isEqualOrParent(root, resource))) {
+				// Refresh isolated saves promptly. Coalesce a burst without postponing
+				// the trailing read indefinitely under continuous writes.
+				this.uncommittedRefresh.schedule(Math.max(0, this.nextUncommittedRefresh - performance.now()));
+			}
 		}));
 	}
 
 	private async refreshUncommitted(): Promise<void> {
 		const watch = this.uncommittedWatch.value;
 		if (!watch) return;
+		this.nextUncommittedRefresh = performance.now() + 150;
 		const pending = this.pending.value;
 		await pending?.completion;
-		if (this.uncommittedWatch.value === watch && this.pending.value === pending) await this.refresh(undefined, true);
+		if (this.activity === WindowActivity.Active && this.uncommittedWatch.value === watch && this.pending.value === pending) await this.refresh(undefined, true);
 	}
 
 	public override layout(dimension: IDimension): void {
@@ -604,7 +644,11 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		if (!background) this.changesService.setChangesCount(input.resource, undefined);
 		const threadId = new URLSearchParams(input.resource.query).get('thread');
 		const session = threadId ? this.sessions.sessions.find(session => input.resource.path === `/${session.sessionId}`) : undefined;
-		const draft = this.draftTarget = this.getDraftTarget(input.resource);
+		const draft = this.getDraftTarget(input.resource);
+		if (!structuralEquals(this.draftTarget, draft)) {
+			this.draftTarget = draft;
+			this.updateUncommittedWatch();
+		}
 		if (!draft && !session) {
 			this.clearComparison();
 			this.domNode.setAttribute('aria-busy', 'false');
@@ -663,7 +707,8 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 					: input.resource.with({ scheme: 'ash-multi-diff', fragment: selected.turnId });
 				comparison = await createTurnChangesSelectionInput(this.chat, resource, label, changes, controller.signal);
 			} else if (!selected?.id) {
-				comparison = await createThreadMultiDiffEditorInput(this.chat, session.sessionId, threadId, undefined, controller.signal, selected?.repositoryId);
+				comparison = await createThreadMultiDiffEditorInput(this.chat, session.sessionId, threadId, undefined, controller.signal, selected?.repositoryId,
+					this.configuration.getValue(CodeEditorConfiguration.diffReviewPreview));
 				comparison = { ...comparison, items: comparison.items.map(item => ({ ...item, contextKeys: { ...item.contextKeys, 'sessions.changesCanReview': true } })) };
 			} else {
 				const changes = await raceCancellationError(this.chat.listTurnChanges(session.sessionId, threadId), controller.signal);
@@ -701,6 +746,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 						? (row: HTMLElement, item: MultiDiffEditorInputItem) => createChangesFileListActions(this.instantiation, row, item, reviewTarget(item))
 						: undefined,
 					compactFileHeader: true,
+					resolveItem: (item: MultiDiffEditorInputItem, signal: AbortSignal) => this.resolveItem(item, signal),
 					createFileActions: (container: HTMLElement, item: MultiDiffEditorInputItem) => {
 						const resource = this.input!.resource;
 						const thread = new URLSearchParams(resource.query).get('thread');
@@ -709,6 +755,11 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 						return createChangesFileActions(this.instantiation, container, item, {
 							root: workspace ? sessionWorkspaceUri(workspace) : undefined,
 							session: owner && thread ? { id: owner.sessionId, thread } : undefined,
+							resolveSnapshot: async side => {
+								const signal = this.pending.value?.signal;
+								if (!signal) throw canceled();
+								return (await this.resolveItem(item, signal))[side];
+							},
 							showWholeFile: () => this.comparison?.showWholeFile(item),
 							...reviewTarget(item),
 						});

@@ -4,7 +4,7 @@ import { getMultiDiffEditorFileListViewMode, MultiDiffEditorFileListAvailableCon
 import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_HIGHLIGHT_WORDS } from '../../../services/configuration/common/editorConfiguration.js';
+import { SESSIONS_DIFF_WORD_WRAP, SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_HIGHLIGHT_WORDS } from '../../../services/configuration/common/editorConfiguration.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ChangesFileListPosition, ChangesGroupByFolder, ChangesSeparateFiles, ChangesShowFileList } from '../../../../workbench/contrib/sessionChanges/browser/changesFileList.js';
@@ -87,13 +87,10 @@ export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposa
 		id: 'ash.sessions.changes.expandAll', title: expandAllTitle,
 		precondition: hasFiles,
 	}, inPane(pane => pane.expandAll()));
-	add({
-		id: 'ash.sessions.changes.sideBySide', title: localize2({ bundle: 'ash.workbench', key: 'diffView.sideBySide' }, 'Side by Side'),
-		menu: menu('4_diff', 1), toggled: ContextKeyExpr.and(ContextKeyExpr.equals('config.diffEditor.renderSideBySide', true), ContextKeyExpr.equals('config.diffEditor.useInlineViewWhenSpaceIsLimited', false)),
-	}, accessor => {
-		const configuration = accessor.get(IConfigurationService);
-		return configuration.updateValue(SESSIONS_DIFF_VIEW_MODE, configuration.getValue(SESSIONS_DIFF_VIEW_MODE) === 'sideBySide' ? 'inline' : 'sideBySide');
-	});
+	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+		submenu: MenuId.DiffEditorViewSubmenu, title: localize2({ bundle: 'ash.workbench', key: 'diffView' }, 'Diff View'),
+		when: changesTool, group: '4_diff', order: 1,
+	}));
 	add({
 		id: 'ash.sessions.changes.toggleWordWrap', title: localize2('sessions.editor.toggleWordWrap', 'Word Wrap'),
 		menu: menu('4_diff', 2), toggled: ContextKeyExpr.equals('config.diffEditor.wordWrap', 'on'),

@@ -3,7 +3,6 @@ import { Disposable, MutableDisposable } from '../../base/common/lifecycle.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { ViewContainerLocation } from '../../workbench/common/views.js';
-import { CHANGES_VIEW_CONTAINER_ID } from '../../workbench/contrib/sessions/common/changes.js';
 import { IPaneCompositePartService } from '../../workbench/services/panecomposite/browser/panecomposite.js';
 import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/partGridGap.js';
 import { DockedAuxiliaryBarController, type DockedAuxiliaryBarLayout } from './dockedAuxiliaryBarController.js';
@@ -56,9 +55,12 @@ export class DesktopDetailPanelCoordinator extends Disposable {
 
 	layout(host: EditorPart, options: Omit<DockedAuxiliaryBarLayout, 'part'>, properties: string | undefined): void {
 		if (this.host !== host) return;
+		// Changes owns its file list. Keep the Files tab's dock preference intact.
+		if (!properties && host.activeGroup.activeInput?.resource.scheme === 'ash-session-changes') {
+			options = { ...options, requestedSize: undefined };
+		}
 		if (options.requestedSize !== undefined) {
-			const target = properties ?? (host.activeGroup.activeInput?.resource.scheme === 'ash-session-changes'
-				? CHANGES_VIEW_CONTAINER_ID : SESSIONS_FILES_CONTAINER_ID);
+			const target = properties ?? SESSIONS_FILES_CONTAINER_ID;
 			if (this.bar.activeCompositeId !== target && this.pending !== target) {
 				this.pending = target;
 				// Selecting the view must not reopen the outer Grid leaf.

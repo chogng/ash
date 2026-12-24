@@ -13,7 +13,9 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { SET_DIFF_VIEW_MODE_AUTOMATIC, SET_DIFF_VIEW_MODE_INLINE, SET_DIFF_VIEW_MODE_SIDE_BY_SIDE, TOGGLE_DIFF_SIDE_BY_SIDE } from '../../../../../workbench/browser/parts/editor/diffEditorCommands.js';
 import { IDiffEditorCommandsService } from '../../../../../workbench/browser/parts/editor/diffEditorCommandsService.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
-import { ActiveEditorContext } from '../../../../../workbench/common/contextkeys.js';
+import { Menus } from '../../../../browser/menus.js';
+import { registerChangesEditorTitleActions } from '../../../changes/browser/changesActions.js';
+import { ActiveEditorContext, SessionsCodeEditorContext } from '../../../../../workbench/common/contextkeys.js';
 import { DIFF_EDITOR_ID } from '../../../../../workbench/common/editor/diffEditorInput.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
 import { testConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
@@ -49,13 +51,17 @@ test('Changes can set the shared diff view without a mounted diff and the single
 	});
 	services.registerInstance(IConfigurationService, configuration);
 
-	const diffView = () => menuService.getMenuActions(MenuId.EditorTitle, { arg: { groupId: changesGroupId } })
+	using titleActions = registerChangesEditorTitleActions(services.get(IEditorPart));
+	const diffView = (menu = MenuId.EditorTitle) => menuService.getMenuActions(menu, { arg: { groupId: changesGroupId } })
 		.flatMap(([, actions]) => actions)
 		.find((action): action is SubmenuItemAction => action instanceof SubmenuItemAction && action.item.submenu === MenuId.DiffEditorViewSubmenu);
 	activeEditor.set(paneId);
 	assert.equal(diffView(), undefined);
 	activeEditor.set(SessionChangesEditor.ID);
-	const actions = diffView()?.actions;
+	assert.ok(diffView());
+	SessionsCodeEditorContext.bindTo(contexts).set(true);
+	assert.equal(diffView(), undefined);
+	const actions = diffView(Menus.SessionsEditorTitle)?.actions;
 	assert.ok(actions);
 	assert.deepEqual(actions.map(action => [action.id, action.enabled]), [
 		[SET_DIFF_VIEW_MODE_INLINE, true],

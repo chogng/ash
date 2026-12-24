@@ -2,7 +2,8 @@ import { localize, localize2 } from '../../../../nls.js';
 import '../../../../workbench/contrib/searchEditor/browser/searchEditor.contribution.js';
 import { OpenNewEditorCommandId } from '../../../../workbench/contrib/searchEditor/browser/constants.js';
 import { ExplorerFolderContext, VIEW_ID } from '../../../../workbench/contrib/files/common/files.js';
-import { ResourceSchemeContext, SideBarVisibleContext } from '../../../../workbench/common/contextkeys.js';
+import { ActiveEditorContext, ResourceSchemeContext, SideBarVisibleContext } from '../../../../workbench/common/contextkeys.js';
+import { SessionChangesEditor } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -35,7 +36,12 @@ registerSingleton(ISessionsSearchService, SessionsSearchService, InstantiationTy
 
 MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 	command: { id: 'workbench.action.quickOpen', title: localize2('workbench.editor.goToFile', 'Go to File') },
-	when: ContextKeyExpr.and(canSearchFiles, SessionsEditorToolContext.isEqualTo('files'), ContextKeyExpr.notEquals(ResourceSchemeContext.key, EmptyFileEditorInput.SCHEME)),
+	when: ContextKeyExpr.and(
+		canSearchFiles,
+		SessionsEditorToolContext.isEqualTo('files'),
+		ContextKeyExpr.notEquals(ActiveEditorContext.key, SessionChangesEditor.ID),
+		ContextKeyExpr.notEquals(ResourceSchemeContext.key, EmptyFileEditorInput.SCHEME),
+	),
 	group: '1_view',
 });
 KeybindingsRegistry.registerKeybindingRule({

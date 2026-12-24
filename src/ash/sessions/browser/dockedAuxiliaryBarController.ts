@@ -2,7 +2,8 @@ import type { IDimension } from '../../base/browser/dom.js';
 import { Orientation, Sash, SashState, type IHorizontalSashLayoutProvider, type IVerticalSashLayoutProvider } from '../../base/browser/ui/sash/sash.js';
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import type { DesktopAuxiliaryBarPart } from './parts/desktopAuxiliaryBarPart.js';
-import { FloatingAuxiliaryBarController } from './floatingAuxiliaryBarController.js';
+import { FloatingDetails } from '../../workbench/browser/floatingDetails.js';
+import { localize } from '../../nls.js';
 import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../../workbench/browser/parts/partGrid/partGridGap.js';
 import type { SessionsDetailsPosition } from '../common/configuration.js';
 
@@ -30,7 +31,7 @@ export interface DockedAuxiliaryBarLayout {
 export class DockedAuxiliaryBarController extends Disposable {
 	static readonly MIN_WIDTH = 220;
 	private static readonly COLLAPSE_WIDTH = 4;
-	private readonly floating = this._register(new MutableDisposable<FloatingAuxiliaryBarController>());
+	private readonly floating = this._register(new MutableDisposable<FloatingDetails>());
 
 	private readonly sideSash: Sash;
 	private readonly horizontalSash: Sash;
@@ -122,7 +123,13 @@ export class DockedAuxiliaryBarController extends Disposable {
 				}
 				this.host.setEditorContentInsets(NO_GRID_EDGE_INSETS);
 				this.host.setEditorContentVisible(true);
-				const overlay = this.floating.value ??= new FloatingAuxiliaryBarController(this.editor, part);
+				const overlay = this.floating.value ??= new FloatingDetails(this.editor, {
+					domNode: part.domNode,
+					minimumWidth: part.minimumWidth,
+					getTitle: () => part.getActiveComposite()?.getTitle() ?? localize('sessions.details.title', 'Details'),
+					onDidChangeTitle: part.onDidCompositeOpen,
+					layout: size => part.layout(size),
+				});
 				part.domNode.classList.add('ash-editor-docked-auxiliarybar');
 				part.domNode.dataset.detailsPosition = 'floating';
 				part.setVisible(true);
@@ -131,7 +138,10 @@ export class DockedAuxiliaryBarController extends Disposable {
 				this.height = size.height;
 				return;
 			}
-			this.floating.clear();
+			if (this.floating.value) {
+				this.floating.clear();
+				this.editor.append(part.domNode);
+			}
 			const available = Math.max(0, bodySize - minimumEditorSize);
 			let size = 0;
 			if (!floating && requestedSize !== undefined) {

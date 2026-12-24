@@ -1,6 +1,4 @@
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
-import { SessionsWorkspaceFolderLabelService } from '../../../../../../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
-import { IWorkspaceFolderLabelService } from '../../../../../../workbench/services/workspaces/common/workspaceFolderLabelService.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
 import { ILanguageFeaturesService } from '../../../../../../editor/common/services/languageFeatures.js';
 import { appendIcon, setIconResolver } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
@@ -12,6 +10,7 @@ import '../../../../../../editor/contrib/diffEditorBreadcrumbs/browser/contribut
 import '../../../../../../workbench/contrib/comments/browser/comments.contribution.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING, type CommentThreadStyle } from '../../../../../../workbench/contrib/comments/common/commentsConfiguration.js';
 import '../../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.contribution.js';
+import '../../../../../../workbench/contrib/sessionChanges/browser/changesEditorActions.js';
 import { setMultiDiffEditorFileListViewMode, toggleMultiDiffEditorFileList } from '../../../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
 import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditor.js';
 import type { ReviewComparisonEditor } from '../../../../codeReview/browser/reviewComparisonEditor.js';
@@ -64,7 +63,6 @@ import { IQuickInputService } from '../../../../../../platform/quickinput/common
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { IAccessibleViewService } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { ISessionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { ChangesViewPane } from '../../../../../../workbench/contrib/sessionChanges/browser/changesView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
 import { setNlsMessages } from '../../../../../../nls.js';
@@ -174,13 +172,12 @@ for (const command of ['git.getRepositoryContexts', 'git.pull', 'git.push', 'git
 }
 services.registerInstance(ICommandService, {
 	executeCommand: async (command: string, ...args: unknown[]) => {
-		if (command === 'sessions.codeReview.run') return CommandsRegistry.getCommand(command)!(services, ...args);
+		if (command === 'sessions.codeReview.run' || command === 'changeset.review' || command === 'workbench.agentSessions.changes.openFile' || command.startsWith('sessions.changes.file.')) return CommandsRegistry.getCommand(command)!(services, ...args);
 		if (command === 'git.getRepositoryContexts') { return [{ id: 'repository', label: 'Session repository', path: '/workspace', root: URI.file('/workspace').toString(), head: { type: 'branch', name: branch, objectId: 'commit', upstream: { name: 'origin/feature', ahead: 2, behind: 1 } }, uncommittedChanges: 3, remotes: [{ name: 'origin', identity: { provider: 'github', host: 'github.com', owner: 'team', repository: 'repo' } }] }]; }
 		gitCalls.push(`${command}:${String(args[0])}`);
 		return undefined;
 	}
 } as unknown as ICommandService);
-let fail = false;
 const details: TurnChangeDetails = {
 	summary: { changeSetId: 'change', sessionId: 'session', threadId: 'thread', turnId: 'turn', repositoryId: 'repository', statistics: { files: 1, additions: 3, deletions: 2 }, captureState: 'sealed', messageState: 'unconfigured', commitState: 'idle', committedPaths: [], dependencies: [], externalDependencyPaths: [], warnings: [], conflictPaths: [], revision: 1 },
 	files: [{ path: 'src/a-long-directory-name/main.ts', kind: 'modified', binary: false, additions: 3, deletions: 2 }],
@@ -190,42 +187,12 @@ function multipleTurns(): readonly TurnChangeDetails[] {
 	return [details, { ...details, summary: { ...details.summary, changeSetId: 'second', turnId: 'second-turn' }, files: [{ ...details.files[0]!, path: 'tests/main.test.ts' }] }];
 }
 if (fixtureParams.has('multiple')) { ledger = multipleTurns(); }
-if (fixtureParams.has('large')) {
-	ledger = [...multipleTurns(), ...Array.from({ length: 98 }, (_, index) => ({
-		...details,
-		summary: { ...details.summary, changeSetId: `change-${index}`, turnId: `turn-${index}` },
-		files: [{ ...details.files[0]!, path: `generated/file-${index}.ts` }],
-	}))];
-}
-const checkoutState = new URL(location.href).searchParams.get('checkout');
-const checkoutAttempts: string[][] = [];
-if (checkoutState === 'blocked' || checkoutState === 'unavailable') {
-	ledger = [{
-		...details,
-		summary: {
-			...details.summary,
-			commitState: checkoutState === 'blocked' ? 'recovering' : 'recoveryUnavailable',
-			commitId: checkoutState === 'blocked' ? 'published-checkout' : undefined,
-			conflictPaths: [details.files[0]!.path],
-		},
-	}];
-}
 const threadUpdates = resources.add(new Emitter<ThreadUpdateEnvelope>());
 const changesUpdates = resources.add(new Emitter<TurnChangesUpdate>());
 let checkpoint: ThreadChangesSummary | undefined;
-const summaryReads: unknown[] = [];
 const changesReads: string[] = [];
-let sessionId = 'session';
-let threadId = 'thread';
-const publishChanges = () => changesUpdates.fire({ sessionId, threadId, changeSets: ledger.map(entry => entry.summary) });
-let pendingLedger: Promise<void> | undefined;
-let finishLedger: (() => void) | undefined;
-let pendingFileFailure: Promise<never> | undefined;
-let failFile: ((error: Error) => void) | undefined;
-let fileReadStarted = false;
-let holdNextLedger: { key: string; missingSecond: boolean; } | undefined;
-const heldLedgers = new Map<string, { resolve(): void; reject(error: Error): void; }>();
-const heldTurns = new Map<string, { wait: Promise<void>; release(): void; }>();
+const sessionId = 'session';
+const threadId = 'thread';
 const reviewForks: Parameters<IAgentThreadService['fork']>[0][] = [];
 const codeReviewRequests: StartReviewOptions[] = [];
 let openedReviewThread: { sessionId: string; threadId: string; } | undefined;
@@ -264,32 +231,12 @@ services.registerInstance(IChatService, {
 	startReview: async (request: StartReviewOptions) => { codeReviewRequests.push(request); },
 	queueTurn: async (request: unknown) => { agentRequests.push({ action: 'queue', request }); },
 	onDidUpdateThread: threadUpdates.event, onDidBecomeReady: Event.None, onDidUpdateTurnChanges: changesUpdates.event,
-	commitTurnChange: async (sessionId: string, threadId: string, commitId: string) => {
-		checkoutAttempts.push([sessionId, threadId, commitId]);
-		ledger = [{
-			...details,
-			summary: {
-				...details.summary, commitState: 'committed', committedPaths: [details.files[0]!.path], revision: 2,
-			},
-		}];
-		publishChanges();
-		return ledger.map(entry => entry.summary);
-	},
 	listTurnChanges: async (sessionId: string, threadId: string) => {
 		changesReads.push('list');
-		const held = holdNextLedger;
-		holdNextLedger = undefined;
-		const entries = held?.missingSecond ? ledger.filter(entry => entry.summary.changeSetId !== 'second') : ledger;
-		const summaries = entries.map(entry => ({ ...entry.summary, sessionId, threadId }));
-		if (held) { await new Promise<void>((resolve, reject) => { heldLedgers.set(held.key, { resolve, reject }); }); }
-		if (pendingLedger) { await pendingLedger; }
-		if (fail) { throw new Error('Repository unavailable'); }
-		return summaries;
+		return ledger.map(entry => ({ ...entry.summary, sessionId, threadId }));
 	},
 	readThreadChanges: async () => {
 		changesReads.push('summary');
-		if (pendingLedger) { await pendingLedger; }
-		if (fail) { throw new Error('Repository unavailable'); }
 		if (checkpoint) { return checkpoint; }
 		if (reviewRepositories) {
 			return { sequence: 7, revision: 'multi-repository', statistics: { files: 2, additions: 6, deletions: 4 },
@@ -300,25 +247,19 @@ services.registerInstance(IChatService, {
 			repositories: [{ repositoryId: 'repository', files: ledger.flatMap(entry => entry.files) }], warnings: [] };
 	},
 	readThreadChangeFile: async (sessionId: string, threadId: string, revision: string, repositoryId: string, path: string) => {
-		summaryReads.push({ sessionId, threadId, revision, repositoryId, path });
-		if (pendingFileFailure) { fileReadStarted = true; return pendingFileFailure; }
 		if (codeReviewMode) return { path, binary: false, truncated: false, before: reviewOriginal, after: reviewCode };
 		return { path: details.files[0]!.path, binary: false, truncated: false, before: 'Before', after: 'After' };
 	},
 	readTurnChange: async (sessionId: string, threadId: string, id: string) => {
 		changesReads.push(id);
 		const entry = ledger.find(entry => entry.summary.changeSetId === id)!;
-		const held = heldTurns.get(id);
-		if (held) { await held.wait; }
 		return { ...entry, summary: { ...entry.summary, sessionId, threadId } };
 	},
 	readTurnChangeFile: async () => {
-		if (pendingFileFailure) { fileReadStarted = true; return pendingFileFailure; }
 		if (reviewRepositories) return { path: details.files[0]!.path, binary: false, truncated: false, before: 'Original\nBefore\nThird', after: reviewCode };
 		return { path: details.files[0]!.path, binary: false, truncated: false, before: 'Before', after: 'After' };
 	},
 } as unknown as IChatService);
-let opened = 0;
 let codeReviewMode = false;
 let reviewOriginal = 'Original\nBefore\nThird';
 let reviewCode = 'Original\nReviewed\nThird';
@@ -340,15 +281,9 @@ async function openCodeReviewInput(input: IResourceEditorInput): Promise<void> {
 	pane.layout({ width: 830, height: 550 });
 	pane.setVisible(true);
 }
-const reviews: { resource: string; changesetId?: string; repositoryId?: string; }[] = [];
 services.registerInstance(IEditorService, {
 	...emptyEditorServiceState, openEditor: async (input: IResourceEditorInput) => {
-		opened++;
 		if (codeReviewMode && input.resource.scheme === reviewComparisonScheme) await openCodeReviewInput(input);
-		if (input instanceof SessionChangesEditorInput) {
-			const selected = input.changesetSelection?.kind === 'id' ? input.changesetSelection : undefined;
-			reviews.push({ resource: input.resource.toString(), changesetId: selected?.id, ...(selected?.repositoryId && { repositoryId: selected.repositoryId }) });
-		}
 	}
 } as unknown as IEditorService);
 services.registerInstance(INotificationService, { info: (message: string) => { notifications.push(message); }, error: (error: unknown) => { notifications.push(String(error)); } } as unknown as INotificationService);
@@ -387,15 +322,7 @@ services.registerInstance(ISessionProviderScopeService, {
 	onDidChange: changed.event, onDidChangeScopes: Event.None, getScopes: () => [scope],
 	getScope: () => scope, getProviderScope: () => scope, createScope: () => services.createChild(),
 });
-services.registerSingleton(IWorkspaceFolderLabelService, () => services.createInstance(SessionsWorkspaceFolderLabelService));
-const container = document.querySelector<HTMLElement>('#changes')!;
-container.style.cssText = 'width: 360px; height: 480px; --ash-spacing-size80: 8px; --ash-fontSize-body1: 14px; --ash-fontSize-body2: 12px; --ash-description-foreground: #666;';
-const viewServices = resources.add(createTestEditorServices(configuration, services));
-const viewOwner = resources.add(new MutableDisposable<ChangesViewPane>());
-let view = viewServices.createInstance(ChangesViewPane, container, { id: 'sessions.changes', title: 'Changes' });
-viewOwner.value = view;
-view.setVisible(true);
-window.addEventListener('pagehide', () => { viewOwner.clear(); resources.dispose(); }, { once: true });
+window.addEventListener('pagehide', () => { resources.dispose(); }, { once: true });
 const counterOwner = resources.add(new MutableDisposable<AnimatedCounterWidget>());
 const counterValue = observableValue<number | undefined>('counter', undefined);
 const counterHost = document.createElement('div');
@@ -433,27 +360,9 @@ declare global {
 			updateCounter(value: number | undefined): void;
 			disposeCounter(): void;
 			reduceMotion(value: 'on' | 'off' | 'auto'): Promise<void>;
-			fail(value: boolean): void;
-			multipleTurns(): void;
 			changesReads(): readonly string[];
-			holdTurn(id: string): void;
-			releaseTurn(id: string): void;
 			checkpoint(value: ThreadChangesSummary): void;
-			summaryReads(): unknown[];
-			revision(value: number): void;
-			visible(value: boolean): void;
-			selectSession(id: string): void;
-			selectThread(id: string): void;
 			updateSessionDirectory(): void;
-			delayRefresh(): void;
-			completeRefresh(): void;
-			holdRefresh(key: string, missingSecond?: boolean): void;
-			releaseRefresh(key: string, failed?: boolean): void;
-			removeSecondTurn(): void;
-			rebuild(): void;
-			delayFileFailure(): void;
-			fileReadStarted(): boolean;
-			rejectFile(): void;
 			agentRequests(): readonly unknown[];
 			runCodeReview(mode: 'code' | 'chat'): Promise<{ label: string | undefined; requests: readonly StartReviewOptions[]; opened: typeof openedReviewThread; comparisonRegistered: boolean; }>;
 			openCodeReview(options?: { multipleRepositories?: boolean; symbols?: boolean; }): Promise<void>;
@@ -464,12 +373,7 @@ declare global {
 			openReviewReply(): Promise<void>;
 			replaceReviewCode(): Promise<void>;
 			activeTurn(value: boolean): void;
-			setLocale(): void;
-			opened(): number;
 			previewCommit(): Promise<void>;
-			checkoutAttempts(): readonly string[][];
-			reviews(): readonly { resource: string; changesetId?: string; repositoryId?: string; }[];
-			content(): string;
 			gitCalls(): readonly string[];
 			created(): readonly unknown[];
 			attached(): readonly unknown[];
@@ -488,7 +392,7 @@ window.ashChangesIntegration = {
 	seedLegacyChecksCollapseState: () => {
 		const storage = services.get(IStorageService);
 		const key = 'changesView.sessionViewState';
-		const current = JSON.parse(storage.get(key, StorageScope.WORKSPACE) ?? '{"version":1,"changesets":[],"details":[],"reviewed":[]}');
+		const current = JSON.parse(storage.get(key, StorageScope.WORKSPACE) ?? '{"version":1,"reviewed":[]}');
 		const sections = [['ash-session-changes:/session?thread=thread', { checks: true }]];
 		storage.store(key, JSON.stringify({ ...current, sections }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	},
@@ -530,8 +434,6 @@ window.ashChangesIntegration = {
 		await import('../../../../codeReview/browser/reviewComparison.contribution.js');
 		codeReviewMode = true;
 		setIconResolver(document, getIconDefinition);
-		view.setVisible(false);
-		container.hidden = true;
 		const panes = document.createElement('div');
 		panes.style.display = 'flex';
 		const changesHost = document.createElement('div');
@@ -594,46 +496,8 @@ window.ashChangesIntegration = {
 	},
 	activeTurn: value => { activeTurn = value; },
 	checkpoint: value => { checkpoint = value; threadUpdates.fire({ sessionId, threadId, durableSequence: value.sequence, update: { type: 'committed', event: { type: 'threadHistoryMoved' } } }); },
-	summaryReads: () => summaryReads,
 	changesReads: () => changesReads,
-	holdTurn: id => {
-		let release!: () => void;
-		const wait = new Promise<void>(resolve => { release = resolve; });
-		heldTurns.set(id, { wait, release });
-	},
-	releaseTurn: id => { heldTurns.get(id)?.release(); heldTurns.delete(id); },
-	multipleTurns: () => {
-		ledger = multipleTurns();
-		publishChanges();
-	},
-	revision: value => { ledger = ledger.map(entry => ({ ...entry, summary: { ...entry.summary, revision: value } })); publishChanges(); },
-	visible: value => view.setVisible(value),
-	selectSession: id => { sessionId = id; changed.fire(); },
-	selectThread: id => { threadId = id; changed.fire(); },
 	updateSessionDirectory: () => { changed.fire(); },
-	delayRefresh: () => { pendingLedger = new Promise<void>(resolve => { finishLedger = resolve; }); publishChanges(); },
-	completeRefresh: () => { finishLedger!(); pendingLedger = undefined; finishLedger = undefined; },
-	holdRefresh: (key, missingSecond = false) => { holdNextLedger = { key, missingSecond }; publishChanges(); },
-	releaseRefresh: (key, failed = false) => {
-		const request = heldLedgers.get(key)!;
-		heldLedgers.delete(key);
-		if (failed) { request.reject(new Error('Delayed catalogue failed')); }
-		else { request.resolve(); }
-	},
-	removeSecondTurn: () => { ledger = [details]; publishChanges(); },
-	rebuild: () => {
-		viewOwner.clear();
-		view = viewServices.createInstance(ChangesViewPane, container, { id: 'sessions.changes', title: 'Changes' });
-		viewOwner.value = view;
-		view.setVisible(true);
-	},
-	delayFileFailure: () => { fileReadStarted = false; pendingFileFailure = new Promise<never>((_resolve, reject) => { failFile = reject; }); },
-	fileReadStarted: () => fileReadStarted,
-	rejectFile: () => { failFile!(new Error('Delayed file read failed')); pendingFileFailure = undefined; failFile = undefined; },
-	fail: value => { fail = value; publishChanges(); },
-	setLocale: () => { setNlsMessages('zh-CN', chineseCatalog.bundles); publishChanges(); },
-	opened: () => opened,
-	checkoutAttempts: () => checkoutAttempts,
 	previewCommit: async () => {
 		const selected = services.get(ISessionsService).activeSelection;
 		if (selected?.kind !== 'session') return;
@@ -649,8 +513,6 @@ window.ashChangesIntegration = {
 		const candidates = await changes.resolveCommitCandidates(sessionResource, files);
 		void changes.previewCommit(sessionResource, candidates, CancellationToken.None);
 	},
-	reviews: () => reviews,
-	content: () => view.getAccessibleContent(),
 	gitCalls: () => gitCalls,
 	created: () => created,
 	attached: () => attached,
@@ -662,8 +524,6 @@ window.ashChangesIntegration = {
 	notifications: () => notifications,
 };
 if (fixtureParams.has('fileList')) {
-	view.setVisible(false);
-	container.hidden = true;
 	await import('../../../../../browser/media/style.css');
 	document.body.classList.add('ash-sessions-window');
 	setIconResolver(document, getIconDefinition);

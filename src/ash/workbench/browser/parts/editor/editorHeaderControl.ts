@@ -112,6 +112,7 @@ export class EditorHeaderControl extends Disposable {
 			actionRow.append(primary);
 			this._register(instantiationService.createInstance(MenuWorkbenchToolBar, primary, viewOptions.menuIds.headerPrimary, {
 				contextMenuProvider: actions.contextMenuProvider,
+				highlightToggledItems: true,
 				ariaLabel: localize({ bundle: 'ash.regions', key: 'editorActions' }, 'Editor actions'),
 				contextKeyService: actions.contextKeyService,
 				menuOptions: group === undefined ? undefined : { arg: { groupId: group } },

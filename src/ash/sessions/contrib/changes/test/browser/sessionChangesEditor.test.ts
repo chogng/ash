@@ -1,3 +1,8 @@
+import { IFileService, type IFileChangeEvent } from '../../../../../platform/files/common/files.js';
+import { IMenuService } from '../../../../../platform/actions/common/actions.js';
+import { MenuService } from '../../../../../platform/actions/common/menuService.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
@@ -171,14 +176,14 @@ test('a hidden Changes editor ignores a late ledger result and loads fresh conte
 		} else {
 			assert.match(provider.provideContent(), /The file list and comparisons share this editor/u);
 			assert.match(provider.provideContent(), /Changes and Files are separate tabs in the same editor group/u);
-			assert.match(provider.provideContent(), /choose Side by Side to switch layouts/u);
+			assert.match(provider.provideContent(), /open Diff View and choose Inline, Side by Side, or Automatic/u);
 			const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN');
 			assert.ok(chinese);
 			setNlsResolver((bundle, key, fallback) => chinese.bundles[bundle]?.[key] ?? fallback);
 			try {
 				assert.match(provider.provideContent(), /如果“全部更改”或回合更改中有可提交的文件，可以使用“预览提交”/u);
 				assert.match(provider.provideContent(), /“更改”和“文件”是同一编辑器组中的两个标签页/u);
-				assert.match(provider.provideContent(), /选择“并排”切换差异布局/u);
+				assert.match(provider.provideContent(), /打开“差异视图”，选择“行内”、“并排”或“自动”/u);
 			} finally {
 				resetNlsResolver();
 			}
@@ -201,9 +206,11 @@ test('a hidden Changes editor ignores a late ledger result and loads fresh conte
 });
 
 
-function createComparisonServices(configuration: IConfigurationService, document: Document): InstantiationService {
+function createComparisonServices(configuration: IConfigurationService, document: Document, openEditor: IEditorService['openEditor'] = async () => assert.fail('Unexpected editor open')): InstantiationService {
 	document.defaultView!.HTMLCanvasElement.prototype.getContext = () => null;
 	const services = createTestEditorServices(configuration, undefined, document);
+	services.registerSingleton(ICommandService, () => new CommandService(services));
+	services.registerSingleton(IMenuService, () => services.createInstance(MenuService));
 	registerCodeEditorServices(services);
 	services.registerInstance(IDiffService, {
 		createComputationService: () => Object.assign(toDisposable(() => { }), {
@@ -215,7 +222,7 @@ function createComparisonServices(configuration: IConfigurationService, document
 	services.registerInstance(IDialogService, { error: async (error: string) => assert.fail(error) } as unknown as IDialogService);
 	services.registerInstance(IEditorService, {
 		...emptyEditorServiceState,
-		openEditor: async () => assert.fail('Unexpected editor open'),
+		openEditor,
 		focusActiveEditor: () => assert.fail('Unexpected editor focus'),
 	});
 	return services;
@@ -239,11 +246,15 @@ test('Changes header shares its menu and tracks viewed files by worktree revisio
 	const dom = new JSDOM('<!doctype html><body><header><div></div></header></body>');
 	using domOwner = toDisposable(() => dom.window.close());
 	using configuration = new InMemoryConfigurationService();
-	using fixture = createComparisonServices(configuration, dom.window.document);
+	const opened: string[] = [];
+	using fixture = createComparisonServices(configuration, dom.window.document, async input => { opened.push(input.resource.toString()); });
 	using services = fixture.createChild();
 	const menus: (readonly IAction[])[] = [];
 	services.registerInstance(IContextMenuService, {
-		showContextMenu: (delegate: IContextMenuDelegate) => menus.push(delegate.getActions()),
+		showContextMenu: (delegate: IContextMenuDelegate) => {
+			menus.push(delegate.getActions());
+			delegate.onHide?.(false);
+		},
 	} as unknown as IContextMenuService);
 	const container = dom.window.document.querySelector('div')!;
 	const collapsed: boolean[] = [];
@@ -258,10 +269,24 @@ test('Changes header shares its menu and tracks viewed files by worktree revisio
 	const first = mount('one');
 	const toolbar = container.querySelector('[role="toolbar"]')!;
 	assert.equal(toolbar.getAttribute('aria-label'), 'dir/file.ts actions');
-	const [mark, go, more] = toolbar.querySelectorAll('button');
+	const mark = () => toolbar.querySelector('button')!;
+	const [, go, more] = toolbar.querySelectorAll('button');
+	assert.equal(more!.getAttribute('aria-label'), 'More Actions');
+	assert.ok(more!.closest('.ash-toolbar-more-actions'));
 	assert.equal(go!.getAttribute('aria-label'), 'Go to File');
-	mark!.click();
-	assert.equal(mark!.getAttribute('aria-label'), 'Mark as unviewed');
+	go!.click();
+	assert.deepEqual(opened, [URI.file('/project/dir/file.ts').toString()]);
+	assert.ok(mark().querySelector('.ash-icon-circle-large'));
+	mark().dispatchEvent(new dom.window.MouseEvent('mouseenter'));
+	assert.ok(mark().querySelector('.ash-icon-pass'));
+	mark().dispatchEvent(new dom.window.MouseEvent('mouseleave'));
+	assert.ok(mark().querySelector('.ash-icon-circle-large'));
+	mark().dispatchEvent(new dom.window.MouseEvent('mouseenter'));
+	mark().click();
+	assert.ok(mark().querySelector('.ash-icon-pass-filled'));
+	mark().dispatchEvent(new dom.window.MouseEvent('mouseleave'));
+	assert.ok(mark().querySelector('.ash-icon-pass-filled'));
+	assert.equal(mark().getAttribute('aria-label'), 'Mark as unviewed');
 	more!.click();
 	container.parentElement!.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true }));
 	assert.equal(menus.length, 2);
@@ -270,8 +295,9 @@ test('Changes header shares its menu and tracks viewed files by worktree revisio
 		assert.deepEqual((menu[2] as SubmenuAction).actions.map(action => action.label), ['Absolute path', 'Relative path', 'Filename']);
 	}
 	await menus[0]![5]!.run();
+	assert.ok(mark().querySelector('.ash-icon-circle-large'));
 	assert.deepEqual(collapsed, [true, false]);
-	mark!.click();
+	mark().click();
 	first.dispose();
 	container.replaceChildren();
 	using second = mount('two');
@@ -284,6 +310,29 @@ test('draft Changes reloads the selected worktree without opening a separate dif
 	using configuration = new InMemoryConfigurationService();
 	using fixture = createComparisonServices(configuration, dom.window.document);
 	using services = fixture.createChild();
+	using events = new Emitter<IFileChangeEvent>();
+	const watched = new Set<string>();
+	services.registerInstance(IFileService, {
+		hasProvider: () => true,
+		onDidChangeFiles: events.event,
+		watch: (resource: URI) => {
+			watched.add(resource.fsPath);
+			return toDisposable(() => watched.delete(resource.fsPath));
+		},
+	} as unknown as IFileService);
+	let statisticsRequests = 0;
+	services.registerInstance(IDiffService, {
+		createComputationService: () => Object.assign(toDisposable(() => { }), {
+			onDidChange: Event.None,
+			computeLineStatistics: async (original: string, modified: string) => {
+				assert.equal(original, '');
+				assert.equal(modified, 'edit');
+				statisticsRequests++;
+				return { additions: 1, deletions: 0 };
+			},
+			computeDiff: async () => assert.fail('Collapsed snapshots must not compute a full diff'),
+		}),
+	});
 	const root = URI.file('/project').fsPath;
 	using changed = new Emitter<void>();
 	const draft = { untitledSessionId: 'draft', projectId: 'project', workspace: { type: 'local', root } };
@@ -297,7 +346,7 @@ test('draft Changes reloads the selected worktree without opening a separate dif
 		async readWorktreeChanges(path: string, query: string) {
 			assert.equal(query, 'diff');
 			reads.push(path);
-			const files = reads.length === 1 ? [{ path: 'draft.ts', original: { kind: 'missing' }, modified: { kind: 'text', text: 'edit' } }] : [];
+			const files = reads.length === 1 ? Array.from({ length: 48 }, (_, index) => ({ path: index ? 'draft' + index + '.ts' : 'draft.ts', original: { kind: 'missing' }, modified: { kind: 'text', text: 'edit' } })) : [];
 			return { kind: 'diff', files };
 		},
 	};
@@ -309,6 +358,24 @@ test('draft Changes reloads the selected worktree without opening a separate dif
 	pane.setVisible(true);
 	await pane.setInput(new SessionChangesEditorInput(URI.parse('ash-session:/draft/draft')), new AbortController().signal);
 	assert.match(pane.getAccessibleContent(), /draft\.ts[\s\S]*edit/u);
+	pane.collapseAll();
+	pane.layout({ width: 460, height: 600 });
+	await new Promise<void>(resolve => setImmediate(resolve));
+	const sections = dom.window.document.querySelectorAll<HTMLElement>('.stanza-multi-diff-editor-section.collapsed');
+	const section = sections[sections.length - 1]!;
+	assert.equal(section.style.height, '36px');
+	assert.equal(section.querySelector('.ash-changes-stats')?.textContent, '+1');
+	assert.equal(section.querySelector('.stanza-multi-diff-editor-incomplete-status')?.textContent, '');
+	assert.ok(sections.length > 1 && sections.length < 48);
+	assert.equal(statisticsRequests, sections.length);
+	assert.equal(dom.window.document.querySelectorAll('.stanza-multi-diff-editor-header .ash-changes-stats').length, sections.length);
+	pane.layout({ width: 460, height: 80 });
+	assert.equal(section.isConnected, false);
+	pane.layout({ width: 460, height: 600 });
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(statisticsRequests, sections.length, 'Remounting a header reuses the snapshot statistics');
+	assert.equal(section.isConnected, true, 'Completed headers return without rebuilding their toolbars');
+	assert.deepEqual([...dom.window.document.querySelectorAll('.stanza-multi-diff-editor-section.collapsed')], [...sections]);
 	assert.equal(services.get(IContextKeyService).getValue('sessions.changes.scope'), 'uncommitted');
 	changed.fire();
 	assert.deepEqual(reads, [root]);
@@ -318,6 +385,17 @@ test('draft Changes reloads the selected worktree without opening a separate dif
 	assert.doesNotMatch(pane.getAccessibleContent(), /draft\.ts/u);
 	await pane.reload();
 	assert.deepEqual(reads, [root, other, other]);
+	assert.deepEqual([...watched], [other]);
+	Object.defineProperty(dom.window.document, 'visibilityState', { value: 'visible' });
+	events.fire({ resources: [URI.file(root)] });
+	await new Promise<void>(resolve => setTimeout(resolve, 0));
+	assert.equal(reads.length, 3);
+	events.fire({ resources: [URI.joinPath(URI.file(other), 'external.ts')] });
+	events.fire({ resources: undefined });
+	await new Promise<void>(resolve => setTimeout(resolve, 0));
+	assert.deepEqual(reads, [root, other, other, other]);
+	pane.setVisible(false);
+	assert.equal(watched.size, 0);
 	assert.equal(pane.getAccessibleContent(), 'There are no uncommitted changes.');
 });
 
@@ -378,13 +456,18 @@ test('Git Changes keeps all files and reads preview omissions in Simplified Chin
 	}
 });
 
-test('the default Changes editor reviews the backend checkpoint, resolves exact file identities and follows undo', async () => {
+test('Changes reviews the backend checkpoint, resolves exact file identities and follows undo', () => checkCheckpoint(false));
+test('Changes preview defers checkpoint file reads until the accessible view requests them', () => checkCheckpoint(true));
+
+async function checkCheckpoint(preview: boolean): Promise<void> {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using domOwner = toDisposable(() => dom.window.close());
 	using configuration = new InMemoryConfigurationService();
 	using fixture = createComparisonServices(configuration, dom.window.document);
 	using services = fixture.createChild();
 	using history = new Emitter<ThreadUpdateEnvelope>();
+	await configuration.updateValue('diffEditor.experimental.reviewPreview', preview);
+	const reads: string[] = [];
 	const file = (path: string) => ({ path, kind: 'modified' as const, binary: false, additions: 1, deletions: 0 });
 	let summary: ThreadChangesSummary = {
 		sequence: 2, revision: 'checkpoint', statistics: { files: 3, additions: 3, deletions: 0 }, repositories: [
@@ -401,6 +484,7 @@ test('the default Changes editor reviews the backend checkpoint, resolves exact 
 		readThreadChanges: async () => summary,
 		readThreadChangeFile: async (_session: string, _thread: string, revision: string, repository: string, path: string) => {
 			assert.equal(revision, summary.revision);
+			reads.push(`${repository}/${path}`);
 			return { path, before: 'baseline', after: `${repository}/${path}`, binary: false, truncated: false };
 		},
 		listTurnChanges: async () => { throw new Error('A checkpoint must not be reconstructed from Turn captures'); },
@@ -413,8 +497,11 @@ test('the default Changes editor reviews the backend checkpoint, resolves exact 
 	const header = dom.window.document.querySelector('.stanza-multi-diff-editor-header')!;
 	assert.ok(header.querySelector('.ash-icon-chevron-right-compact'));
 	assert.equal(header.querySelector('.ash-changes-stats')?.textContent, '+1');
-	assert.deepEqual(Array.from(header.querySelectorAll('.stanza-multi-diff-editor-file-actions button'), button => button.getAttribute('aria-label')), ['Mark as viewed', 'Go to File', 'More']);
-	assert.match(pane.getAccessibleContent(), /After:\nrepo\/main\.ts[\s\S]*After:\nrepo\/repo\/main\.ts[\s\S]*After:\nother\/main\.ts/u);
+	assert.deepEqual(Array.from(header.querySelectorAll('.stanza-multi-diff-editor-file-actions button'), button => button.getAttribute('aria-label')), ['Mark as viewed', 'Go to File', 'More Actions']);
+	assert.equal(reads.length, preview ? 0 : 3);
+	const content = preview ? await pane.readAccessibleContent(new AbortController().signal) : pane.getAccessibleContent();
+	assert.deepEqual(reads, ['repo/main.ts', 'repo/repo/main.ts', 'other/main.ts']);
+	assert.match(content!, /After:\nrepo\/main\.ts[\s\S]*After:\nrepo\/repo\/main\.ts[\s\S]*After:\nother\/main\.ts/u);
 	const nested = createThreadChangeFileResource('session', 'thread', summary.revision, 'repo', 'repo/main.ts');
 	const change = await pane.getFileChange(nested.with({ query: `${nested.query}&side=before` }), { review: true });
 	assert.equal(change?.file.path, 'repo/main.ts');
@@ -426,7 +513,7 @@ test('the default Changes editor reviews the backend checkpoint, resolves exact 
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(counts.at(-1), 0);
 	assert.equal(pane.getAccessibleContent(), 'No changes in this session.');
-});
+}
 
 test('a Turn Changes editor includes every repository capture for that turn and excludes other turns', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');

@@ -1,10 +1,10 @@
-import { createTestEditorServices } from '../../../common/testEditorServices.js';
 import { createDisconnectedRendererApi } from '../../../../browser/rendererApi.js';
 import { CustomViewService } from '../../../../../sessions/services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../../contrib/sessions/browser/customView.js';
 import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ISCMService, ISCMViewService } from '../../../../contrib/scm/common/scm.js';
 import { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
+import { IChatService } from '../../../../services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { SCMService } from '../../../../contrib/scm/common/scmService.js';
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
@@ -22,11 +22,6 @@ import { MenuService } from '../../../../../platform/actions/common/menuService.
 import { createTestMenuToolbarServices } from '../../../../../platform/actions/test/browser/testMenuToolbarServices.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
-import { IChangesViewService } from '../../../../contrib/sessions/common/changesViewService.js';
-import { ChangesViewService } from '../../../../contrib/sessionChanges/browser/changesViewService.js';
-import { IChecksOperationService } from '../../../../../sessions/contrib/github/common/checksOperationService.js';
-import { ChecksOperationService } from '../../../../../sessions/contrib/github/browser/checksOperationService.js';
-import type { ISessionChangesService } from '../../../../services/sessions/common/sessionChangesService.js';
 import '../../../../../base/browser/ui/styles.css';
 import '../../../../browser/media/style.css';
 import { Pane, PaneView } from '../../../../../base/browser/ui/splitview/paneview.js';
@@ -48,12 +43,7 @@ import { TestNotificationService } from '../../../../../../../test/fixtures/brow
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../services/storage/browser/storageService.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
-import { ChangesViewPane } from '../../../../contrib/sessionChanges/browser/changesView.js';
-import { SessionGitActionsService } from '../../../../contrib/sessions/browser/sessionGitActionsService.js';
-import { SessionsWorkspaceFolderLabelService } from '../../../../contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
 import { ISessionsService } from '../../../../contrib/sessions/browser/sessionsService.js';
-import { IChatService } from '../../../../services/chat/common/chatService.js';
-import type { TurnChangeDetails } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { Repl } from '../../../../contrib/debug/browser/repl.js';
@@ -75,9 +65,6 @@ import { EmptyView } from '../../../../contrib/files/browser/views/emptyView.js'
 import { ScmAgentReviewViewPane } from '../../../../contrib/scm/browser/scmAgentReviewViewPane.js';
 import '../../../../contrib/files/browser/media/explorerviewlet.css';
 import '../../../../contrib/scm/browser/media/scm.css';
-import { IGitHubService as ISessionGitHubService } from '../../../../contrib/sessions/browser/github/githubService.js';
-import { IGitHubService as IGitHubApi } from '../../../../../platform/github/common/githubService.js';
-import { IAccountService } from '../../../../../platform/accounts/common/accountService.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -112,38 +99,31 @@ if (params.has('explorerActions')) {
 }
 const configuration = resources.add(new InMemoryConfigurationService());
 const notifications = resources.add(new TestNotificationService());
-const changesServices = resources.add(new InstantiationService());
+const services = resources.add(new InstantiationService());
 const scopeHost = createDisconnectedRendererApi();
 const providerScope: ISessionProviderScope = { providerId: 'fixture', services: { host: scopeHost } as unknown as SessionProviderServices, thread: scopeHost.thread, identity: value => value, backendIdentity: value => value, assertCurrent() { } };
-changesServices.registerInstance(ISessionProviderScopeService, {
+services.registerInstance(ISessionProviderScopeService, {
 	onDidChange: Event.None, onDidChangeScopes: Event.None, getScopes: () => [providerScope],
-	getScope: () => providerScope, getProviderScope: () => providerScope, createScope: () => changesServices.createChild(),
+	getScope: () => providerScope, getProviderScope: () => providerScope, createScope: () => services.createChild(),
 });
-changesServices.registerInstance(IContextKeyService, contextKeys);
-changesServices.registerInstance(IAccessibilityService, resources.add(new AccessibilityService({ root, configurationService: configuration, contextKeyService: contextKeys })));
-changesServices.registerInstance(ISessionGitHubService, { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as ISessionGitHubService);
-changesServices.registerInstance(IGitHubApi, {} as IGitHubApi);
-changesServices.registerInstance(IAccountService, { onDidChangeAccounts: Event.None } as unknown as IAccountService);
-changesServices.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
-changesServices.registerInstance(INotificationService, notifications);
-changesServices.registerInstance(ISessionsService, {
+services.registerInstance(IContextKeyService, contextKeys);
+services.registerInstance(IAccessibilityService, resources.add(new AccessibilityService({ root, configurationService: configuration, contextKeyService: contextKeys })));
+services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
+services.registerInstance(INotificationService, notifications);
+services.registerInstance(ISessionsService, {
 	activeSelection: { kind: 'session', active: { threadId: 'fixture-thread', session: { sessionId: 'fixture', chats: [] } } },
 	onDidChange: Event.None,
 } as unknown as ISessionsService);
-changesServices.registerInstance(IChecksOperationService, resources.add(changesServices.createInstance(ChecksOperationService)));
-changesServices.registerInstance(ICommandService, { executeCommand: async () => [] } as unknown as ICommandService);
-changesServices.registerInstance(IQuickInputService, {} as IQuickInputService);
+services.registerInstance(ICommandService, { executeCommand: async () => [] } as unknown as ICommandService);
+services.registerInstance(IQuickInputService, {} as IQuickInputService);
 const storage = resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'viewpane-layout', flushInterval: 0 }));
 const replServices = resources.add(new InstantiationService());
 replServices.registerInstance(IContextKeyService, contextKeys);
 registerCodeEditorServices(replServices);
 const debugViewModel = resources.add(new ViewModel());
-changesServices.registerInstance(IStorageService, storage);
-changesServices.registerInstance(ILogService, new NullLoggerService());
-changesServices.registerSingleton(ICustomViewService, () => changesServices.createInstance(CustomViewService));
-const changedFilesServices = resources.add(createTestEditorServices(configuration, changesServices));
-const changesViewState = resources.add(changesServices.createInstance(ChangesViewService));
-changesServices.registerInstance(IChangesViewService, changesViewState);
+services.registerInstance(IStorageService, storage);
+services.registerInstance(ILogService, new NullLoggerService());
+services.registerSingleton(ICustomViewService, () => services.createInstance(CustomViewService));
 const commands: string[] = [];
 let watchers = 0;
 const workflow = {
@@ -179,20 +159,8 @@ const editors: IEditorService = {
 	save: async () => { throw new Error('Saving is outside this fixture'); }, saveAll: async () => { throw new Error('Saving is outside this fixture'); },
 };
 const view = params.get('view');
-const changes: TurnChangeDetails = {
-	summary: { changeSetId: 'fixture', sessionId: 'fixture', threadId: 'fixture-thread', turnId: 'turn', repositoryId: 'repo', statistics: { files: 30, additions: 30, deletions: 30 }, captureState: 'sealed', messageState: 'unconfigured', commitState: 'idle', committedPaths: [], dependencies: [], externalDependencyPaths: [], warnings: [], conflictPaths: [], revision: 1 },
-	files: Array.from({ length: 30 }, (_, index) => ({ path: `file-${index}.ts`, kind: 'modified', binary: false, additions: 1, deletions: 1 })),
-};
-changesServices.registerInstance(IChatService, {
-	onDidUpdateTurnChanges: Event.None,
-	onDidUpdateThread: Event.None,
-	onDidBecomeReady: Event.None,
-	listTurnChanges: async () => [changes.summary],
-	readTurnChange: async () => changes,
-	readThreadChanges: async () => ({ sequence: 1, revision: 'fixture', statistics: changes.summary.statistics, repositories: [{ repositoryId: changes.summary.repositoryId, files: changes.files }], warnings: [] }),
-} as unknown as IChatService);
 const workspace = resources.add(new TestWorkspaceService(params.has('emptyWorkspace') ? { id: 'empty' } : { id: 'fixture', uri: URI.file('/fixture') }));
-const menuService = new MenuService(changesServices.get(ICommandService), contextKeys);
+const menuService = new MenuService(services.get(ICommandService), contextKeys);
 const contextMenus = resources.add(new BrowserContextMenuService(
 	menuService, contextKeys,
 	{ lookupKeybinding: () => undefined } as unknown as IKeybindingService,
@@ -225,7 +193,7 @@ function createTimelinePane(): TimelinePane {
 	void configuration.updateValue('timeline.pageSize', params.has('shortPages') ? 1 : 8);
 	const log = resources.add(new NullLoggerService());
 	const contextViews = resources.add(new BrowserContextViewService(root));
-	const scope = resources.add(changesServices.createChild(new ServiceCollection(
+	const scope = resources.add(services.createChild(new ServiceCollection(
 		[IConfigurationService, configuration], [IEditorService, editors],
 		[ISCMService, resources.add(new SCMService())], [IContextViewService, contextViews], [IClipboardService, clipboard],
 		[IFileService, resources.add(new FileService())], [IContextMenuService, contextMenus],
@@ -281,23 +249,24 @@ function createTimelinePane(): TimelinePane {
 	return scope.createInstance(TimelinePane, root, { id: 'fixture.timeline', title: localize('timeline.title', 'Timeline') });
 }
 function createReviewPane(): ScmAgentReviewViewPane {
-	const scope = resources.add(changesServices.createChild());
+	const scope = resources.add(services.createChild());
 	scope.registerInstance(ISCMViewService, { activeRepository: { id: 'fixture', provider: { rootUri: URI.file('/fixture') } }, onDidChangeActiveRepository: Event.None } as unknown as ISCMViewService);
 	scope.registerInstance(IContextMenuService, contextMenus);
 	scope.registerInstance(IAgentSessionService, scopeHost.session);
+	scope.registerInstance(IChatService, {} as IChatService);
 	scope.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 	scope.registerInstance(IConfigurationService, configuration);
 	return scope.createInstance(ScmAgentReviewViewPane, root, { id: 'fixture.review', title: 'Agent Review' });
 }
 function createProblemsPane(): ProblemsViewPane {
-	const scope = resources.add(changesServices.createChild(new ServiceCollection(
+	const scope = resources.add(services.createChild(new ServiceCollection(
 		[IMarkerService, markers], [IEditorService, editors], [IWorkspaceContextService, workspace],
 		[IContextMenuService, contextMenus], [IClipboardService, clipboard],
 	)));
 	return scope.createInstance(ProblemsViewPane, root, { id: 'fixture.problems', title: 'Problems' });
 }
 function createSymphonyPane(): SymphonyProjectsView {
-	const scope = resources.add(createTestMenuToolbarServices(menuService, contextMenus, changesServices));
+	const scope = resources.add(createTestMenuToolbarServices(menuService, contextMenus, services));
 	scope.registerInstance(ISymphonyService, symphony);
 	scope.registerInstance(IConfigurationService, configuration);
 	return scope.createInstance(SymphonyProjectsView, root, { id: 'fixture.symphony', title: localize('symphony.title', 'Symphony') });
@@ -321,16 +290,9 @@ const pane = resources.add(view === 'timeline' ? createTimelinePane() : view ===
 						connection: { kind: 'ssh', generation: 1, authority: 'ssh+fixture', host: 'fixture' }, connectionState: 'connected',
 						onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None,
 					} as unknown as IAppServerRemoteAgentService)
-					: view === 'changes'
-						? new ChangesViewPane(root, { id: 'fixture.changes', title: 'Changes' },
-							changesServices.get(ISessionsService), changesServices.get(IChatService),
-							editors, configuration, contextKeys, notifications,
-							{ getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService, changedFilesServices, changesViewState,
-							{ openChangesEditor: async () => { throw new Error('Opening review editors is outside this layout fixture'); } } as unknown as ISessionChangesService,
-							storage, changesServices.createInstance(SessionsWorkspaceFolderLabelService), resources.add(changesServices.createInstance(SessionGitActionsService)))
-						: view === 'console'
-							? replScope.createInstance(Repl, root, { id: 'fixture.console', title: 'Console' })
-							: createSymphonyPane());
+					: view === 'console'
+						? replScope.createInstance(Repl, root, { id: 'fixture.console', title: 'Console' })
+						: createSymphonyPane());
 const panes = resources.add(new PaneView(root));
 panes.addPane(pane, 180);
 if (view !== 'symphony') {

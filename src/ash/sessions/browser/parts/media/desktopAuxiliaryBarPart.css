@@ -8,43 +8,7 @@
 	display: none;
 }
 
-.ash-sessions-tool-editor .ash-floating-details {
-	position: absolute;
-	z-index: 2;
-	background: var(--ash-editor-background);
-	box-shadow: 0 2px 8px var(--ash-widget-shadow);
-	border-radius: var(--ash-cornerRadius-medium);
-	outline: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-editorGroup-border));
-
-	&.collapsed {
-		max-height: 32px;
-		overflow: hidden;
-	}
-
-	& > .ash-editor-docked-auxiliarybar[data-details-position="floating"] {
-		border-top-width: var(--ash-strokeThickness);
-	}
-
-	& > .ash-floating-details-header {
-		display: flex;
-		align-items: center;
-		height: 32px;
-		padding-inline: 10px 4px;
-		gap: 4px;
-
-		& > button:first-child {
-			flex: 1;
-			background: none;
-			border: none;
-			color: var(--ash-foreground);
-			font: inherit;
-			text-align: start;
-			cursor: grab;
-			touch-action: none;
-			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
-		}
-	}
+.ash-floating-details
+	> .ash-editor-docked-auxiliarybar[data-details-position="floating"] {
+	border-top-width: var(--ash-strokeThickness);
 }

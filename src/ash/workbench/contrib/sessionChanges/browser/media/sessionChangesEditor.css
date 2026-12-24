@@ -17,7 +17,9 @@
 		--ash-list-rowHeight: var(--ash-spacing-size280);
 		--ash-list-row-inset-start: var(--ash-spacing-size60);
 		--ash-list-row-inset-end: var(--ash-spacing-size60);
-		--ash-list-row-padding-start: var(--ash-spacing-size40);
+		--ash-list-row-padding-start: var(--ash-spacing-size60);
+		--ash-list-row-padding-end: var(--ash-list-row-padding-start);
+		--ash-list-row-extra-scrollbar-padding: 0px;
 		--ash-list-row-radius: var(--ash-cornerRadius-medium);
 	}
 
@@ -31,7 +33,6 @@
 		--ash-icon-font-size,
 		var(--ash-lxiconFontSize)
 	);
-	position: relative;
 	align-items: center;
 
 	& .ash-icon-label-icon.is-reserved,
@@ -41,30 +42,37 @@
 	}
 }
 
-.ash-sessions-changes-editor
-	.ash-multi-diff-file-list-row
-	.ash-change-viewed-action {
-	position: absolute;
-	inset-inline-start: 0;
+.ash-change-icon-slot {
+	display: grid;
+	flex: none;
+	place-items: center;
+	margin-inline-end: var(--ash-spacing-size20);
+	width: var(--ash-icon-label-icon-slot-size);
+	height: var(--ash-icon-label-icon-slot-size);
+
+	& > * {
+		grid-area: 1 / 1;
+	}
+
+	&:has(> .ash-change-viewed-action:is(:hover, :focus-visible, .checked))
+		> .ash-icon-label-icon {
+		visibility: hidden;
+	}
+}
+
+.ash-sessions-changes-editor .ash-change-icon-slot .ash-change-viewed-action {
 	min-width: 0;
 	min-height: 0;
-	width: var(--ash-icon-label-icon-slot-size);
+	width: 100%;
 	height: 100%;
 	padding: 0;
 	border: none;
 	color: inherit;
+	background: transparent;
 }
 
 .ash-change-viewed-action:not(:hover, :focus-visible, .checked) {
 	opacity: 0;
-}
-
-.ash-multi-diff-file-list-row:has(
-		> .ash-change-viewed-action:is(:hover, :focus-visible, .checked)
-	)
-	> .ash-multi-diff-file-list-label
-	.ash-icon-label-icon {
-	visibility: hidden;
 }
 
 .ash-sessions-changes-editor
@@ -72,6 +80,11 @@
 	.ash-tree[data-file-list-mode="list"]:not([data-grouped])
 	.ash-tree-twistie {
 	display: none;
+}
+
+.ash-sessions-changes-editor .stanza-multi-diff-editor-header {
+	background-color: var(--ash-multiDiffEditor-background);
+	--ash-multi-diff-header-hover: var(--ash-list-hoverBackground);
 }
 
 .ash-sessions-changes-editor
@@ -101,18 +114,60 @@
 	margin-inline-end: var(--ash-spacing-size40);
 }
 
+.ash-sessions-window
+	.ash-sessions-changes-editor
+	.ash-multi-diff-file-list-status {
+	font-size: inherit;
+}
+
 .ash-sessions-changes-editor
 	.ash-change-reviewed
 	.stanza-multi-diff-editor-header-toggle {
 	color: var(--ash-description-foreground);
 }
 
-@media (hover: hover) and (pointer: fine) {
-	.ash-sessions-changes-editor
-		.stanza-multi-diff-editor-header:not(:hover, :focus-within)
-		.ash-toolbar:not(.ash-toolbar-menu-visible)
-		> .ash-action-view-item:not(:first-child) {
-		opacity: 0;
-		pointer-events: none;
-	}
+.ash-sessions-changes-editor .stanza-multi-diff-editor-chevron {
+	--ash-icon-font-size: 16px;
+	align-items: center;
+	justify-content: center;
+}
+
+/* Inline diffs overlay the original line numbers on the modified gutter. */
+.ash-sessions-changes-editor
+	.inline-view
+	.stanza-diff-editor-side.original
+	.ash-diff-hidden-region {
+	visibility: hidden;
+}
+
+.ash-sessions-changes-editor
+	.inline-view
+	.stanza-diff-editor-side.modified
+	.ash-diff-hidden-region {
+	z-index: 2;
+}
+
+.ash-sessions-changes-editor .ash-diff-hidden-region-content {
+	gap: 0;
+	background: transparent;
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-sessions-changes-editor .ash-diff-hidden-region-content:hover {
+	background: var(--ash-toolbar-hoverBackground);
+}
+
+/* Center the icon at the header's 10px inset plus half its 16px chevron. */
+.ash-sessions-changes-editor .ash-diff-hidden-region-disclosure {
+	flex-basis: 36px;
+}
+
+.ash-sessions-changes-editor
+	.ash-diff-hidden-region-disclosure
+	> .ash-button:hover {
+	background: transparent;
+}
+
+.ash-sessions-changes-editor .ash-diff-hidden-region > .ash-button::after {
+	content: none;
 }

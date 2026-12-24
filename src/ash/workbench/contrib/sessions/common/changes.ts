@@ -4,23 +4,17 @@ import { StorageScope, type IStorageService } from '../../../../platform/storage
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { getMultiDiffEditorFileListViewMode, setMultiDiffEditorFileListViewMode } from '../../multiDiffEditor/common/multiDiffEditor.js';
 
-// Layout and accessibility consumers use identities without loading contribution registrations.
-export const CHANGES_VIEW_CONTAINER_ID = 'workbench.sessions.auxiliaryBar.changesContainer';
-export const CHANGES_VIEW_ID = 'sessions.changes';
+export const SESSION_CHANGES_EDITOR_ID = 'ash.sessions.changesEditor';
+export const CHANGESET_REVIEW_ACTION_ID = 'changeset.review';
+export const OPEN_CHANGED_FILE_ACTION_ID = 'workbench.agentSessions.changes.openFile';
 export const VIEW_SESSION_CHANGES_COMMAND_ID = 'workbench.agentSessions.action.viewChanges';
 export const CreatePullRequestFocusedContext = new RawContextKey<boolean>('sessions.createPullRequestFocused', false);
 
-export const enum ChangesViewMode {
-	List = 'list',
-	Tree = 'tree',
-}
-
-export function getChangesViewMode(storage: IStorageService): ChangesViewMode {
+export function migrateChangesViewMode(storage: IStorageService): void {
 	const shared = getMultiDiffEditorFileListViewMode(storage);
-	if (shared !== undefined) return shared === 'tree' ? ChangesViewMode.Tree : ChangesViewMode.List;
+	if (shared !== undefined) return;
 	const previous = storage.get('sessions.changes.viewMode', StorageScope.PROFILE);
 	if (previous === 'list' || previous === 'tree') setMultiDiffEditorFileListViewMode(storage, previous);
-	return previous === 'tree' ? ChangesViewMode.Tree : ChangesViewMode.List;
 }
 
 /** A Turn can have a separate capture for each repository it changed. */
@@ -50,7 +44,6 @@ export interface IChangesThreadFileItem extends Pick<ISessionFileChange, 'uri' |
 	readonly sessionId: string;
 	readonly threadId: string;
 	readonly repositoryId: string;
-	readonly repositoryLabel?: string;
 	readonly revision: string;
 	readonly file: TurnChangeFile;
 	readonly warnings: readonly string[];

@@ -963,7 +963,6 @@
     "sessions.newSession.pickFolderQuickPick.placeholder": "选择用于启动新会话的文件夹",
     "sessions.newSession.pickFolderQuickPick.help": "从命令面板运行“在文件夹中创建会话”。用方向键和 Enter 选择最近使用的本地文件夹，或选择“打开文件夹”。按 Escape 关闭选择器并返回会话。",
     "sessions.browser.blankHistoryHelp": "在空白浏览器页面上，按 Tab 聚焦“历史记录”，再按 Enter 打开此存储会话的访问记录。",
-    "sessions.workspaceFolderLabel.worktree": "{0}（{1}）",
     "sessions.settings.openFailed": "无法打开首选项：{0}",
     "sessions.shortcuts.settings": "快捷键",
     "sessions.shortcuts.manage": "管理快捷键",

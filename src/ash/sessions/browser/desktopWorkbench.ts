@@ -702,7 +702,8 @@ export class DesktopWorkbenchLayout
 		this.gridHandle.clear();
 		this.grid = SerializableGrid.deserialize(this.domNode,
 			createSessionsWorkbenchGridDescriptor(this.views, dimension, state, this.primaryPart),
-			{ fromJSON: data => this.view(data as SessionsPartId) }, { edgeSnapping: true });
+			{ fromJSON: data => this.view(data as SessionsPartId) },
+			{ edgeSnapping: true, styles: { separatorBorder: 'var(--ash-sessions-sidebar-divider)' } });
 		this.gridHandle.value = this.grid;
 		this.grid.layout(dimension.width, dimension.height);
 		this.restorePartVisibility();
@@ -1338,7 +1339,6 @@ export class DesktopWorkbenchLayout
 		this.mainContainer.style.setProperty('--ash-sessions-sidebar-width', `${sidebarWidth}px`);
 		const trailingWidth = this.trailingWidth;
 		this.mainContainer.style.setProperty('--ash-titlebar-trailing-region-width', `${trailingWidth}px`);
-		this.view('editor').frame.classList.toggle('beside-sessions', this.isPartVisible('sessions'));
 		const titlebar = this.view('titlebar').part;
 		if (titlebar instanceof TitlebarPart) titlebar.setCaptionsOverAuxiliaryBar(trailingWidth > 0);
 		titlebar.layout(this.getPartSize('titlebar'));

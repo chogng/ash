@@ -252,7 +252,7 @@ notification rules, while live titles and status remain in the Sessions service.
 
 ### Changes and the editor area
 
-Code's Changes view continues to read immutable Turn changes from ChatService.
+Code's Changes editor reads immutable Turn changes from ChatService.
 [Workbench Sessions](../workbench/services/sessions/common/sessionChangesService.ts)
 owns the Changes editor contract. The Agent Window implementation resolves captures through ChatService
 and supplies reconstructable tab counts. Saved Changes inputs retain the selected
@@ -260,8 +260,7 @@ capture ID alongside their Session and Thread identity. The shared Multi Diff
 keeps the containing editor's menu identity and applies file reveal options through
 its existing collapse and scroll state. Capture operations bind file paths and
 expected revision before preparing a commit preview.
-Its summary reflects the visible file changes; failed loads clear stale selections
-and offer Retry. Review working tree opens the optional Git provider’s live diff.
+The editor can also show live working-tree changes from the Git provider.
 Session information hosts repository status, branch actions and PR Checks under
 Environment. The Git action service resolves the selected conversation’s
 directory and passes the repository identity to the Git extension. Sync checks
@@ -269,13 +268,10 @@ the branch and remote again between pull and push. Checks owns cancellable,
 paginated CI reads through the GitHub API. Account and Session changes invalidate
 old data, and hiding the rail releases its model.
 
-ChangesViewService owns presentation state. The profile's UI state stores List or
-Tree mode; window-local snapshots retain selection, focus, expanded folders and
-scroll positions independently for each conversation, selected Turn and mode.
-Checks collapse state follows the conversation. Read markers belong to the exact
-Turn revision and remain window-local; they neither change the ledger nor grant
-commit eligibility. Repository tracking and working-tree counts come from the
-optional Git provider, independently of the immutable Turn list.
+The Changes editor uses the shared Multi Diff file list. The profile stores the
+list position and grouping preference. ChangesViewService persists review markers
+for exact file revisions in workspace storage. Markers do not affect commit
+eligibility. Checks collapse state follows the conversation.
 
 The Code editor area retains Terminal, Files, Changes and Browser in a movable
 Grid. EditorParts owns tool placement and restores tab layouts.
@@ -629,8 +625,8 @@ identities keep follow-up messages on the originating host.
 - `contrib/layout/test/browser/desktopLayoutController.test.ts` covers editor restoration ordering, draft materialization and shutdown.
 - `contrib/changes/test/browser/sessionChangesEditor.test.ts` verifies that hidden Changes editors ignore late results and reload content when shown.
 - `test/browser/sessionFileService.test.ts` protects Session directory routing across
-  selection changes, directory moves, and archive. `changesView.test.ts` covers stale
-  responses, keyboard Diff opening, combined review, and truncated content errors.
+  selection changes, directory moves, and archive. `changesView.test.ts` covers cancellation,
+  revision changes and binary files in comparisons.
 - `test/browser/sessions-view-service.test.ts` protects selection ownership,
   multi-session visibility, history, stale references, close behavior, and
   draft materialization.

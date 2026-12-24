@@ -273,17 +273,12 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 	}
 });
 
-test('Changes labels managed worktrees with their source repository and branch', { tag: ['@electron-app-server'] }, async ({ application, target, testWorkspace, workbench, webAppServer }) => {
+test('Changes shows the selected managed worktree in the file list and diff', { tag: ['@electron-app-server'] }, async ({ application, target, testWorkspace, workbench, webAppServer }) => {
 	test.setTimeout(60_000);
 	const root = testWorkspace.directory;
 	const connection = await connectProfile(application, webAppServer, root, workbench.page);
 	try {
 		const { client } = connection;
-		const config = await client.request(APP_SERVER_METHODS['config/read'], {});
-		await client.request(APP_SERVER_METHODS['execPolicy/rule/upsert'], {
-			commandId: 'label-shell-policy', expectedRevision: config.revision,
-			rule: { id: 'label-shell', selector: { type: 'source', source: 'built_in_tool', sourceId: 'shell-command' }, effect: { type: 'allowUnsandboxed' }, justification: 'Writes a synthetic file in each fixture worktree.' },
-		});
 		const sessions = [];
 		for (const name of ['first', 'second']) {
 			const branch = `review/${name}`;
@@ -292,28 +287,26 @@ test('Changes labels managed worktrees with their source repository and branch',
 				executionTarget: { type: 'local', root }, branchName: branch,
 			});
 			const identity = { sessionId: session.sessionId, threadId: session.threads[0]!.threadId };
-			const { thread, directory } = await client.request(APP_SERVER_METHODS['session/thread/read'], identity);
+			const { directory } = await client.request(APP_SERVER_METHODS['session/thread/read'], identity);
 			if (directory?.type !== 'local') throw new Error('Expected a local worktree');
 			expect(directory.root).not.toBe(root);
-			await client.request(APP_SERVER_METHODS['session/request'], {
-				...identity, commandId: `label-write-${name}`,
-				request: {
-					type: 'startShellTurn', threadId: identity.threadId, expectedSequence: thread.sequence, approvalMode: 'bypassPermissions',
-					command: process.platform === 'win32' ? `echo checkout ${name}>main.ts` : `printf 'checkout ${name}\\n' > main.ts`, workingDirectory: '.'
-				},
-			});
-			await expect.poll(async () => (await client.request(APP_SERVER_METHODS['turnChanges/list'], identity)).changeSets[0]?.captureState).toBe('sealed');
-			sessions.push({ ...identity, branch });
+			await writeFile(join(directory.root, 'main.ts'), 'checkout ' + name + '\n');
+			sessions.push({ ...identity, name });
 		}
 
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		for (const session of sessions) {
 			await page.locator(`.ash-sessions-list [data-item="session:${session.sessionId}"] .ash-sessions-list-item`).click();
-			await new QuickAccess(page).runCommand('workbench.sessions.auxiliaryBar.changesContainer');
-			const changes = page.locator('.ash-sessions-changes:visible');
-			await changes.getByRole('combobox', { name: 'Changes view mode' }).selectOption('tree');
-			await expect(changes.getByRole('treeitem', { name: `${basename(root)} (${session.branch})`, exact: true })).toBeVisible();
-			await expect(changes.getByRole('treeitem', { name: /main\.ts/u })).toBeVisible();
+			await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
+			await page.locator('[data-action-id="submenu.SessionsChangesScope"] button').click();
+			await page.getByText('Uncommitted Changes', { exact: true }).click();
+			const changes = page.locator('.ash-sessions-changes-editor:visible');
+			await expect(changes.locator('.stanza-multi-diff-editor')).toContainText('checkout ' + session.name);
+			const list = changes.locator('.ash-multi-diff-file-list');
+			if (!await list.isVisible()) {
+				await page.locator('.ash-editor-group-header:visible .ash-editor-title-actions [data-action-id="multiDiffEditor.toggleFileList"] button').click();
+			}
+			await expect(list.getByText('main.ts', { exact: true })).toBeVisible();
 		}
 	} finally {
 		await connection.close();

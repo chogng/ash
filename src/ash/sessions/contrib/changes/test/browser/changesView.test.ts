@@ -14,6 +14,7 @@ suite('changes browser component', () => {
 		const bounds = (await list.boundingBox())!;
 		await rows.first().hover();
 		await expect(rows.first()).toHaveCSS('border-radius', '6px');
+		await expect(rows.first()).toHaveCSS('padding-inline', '6px');
 		expect(await rows.first().boundingBox()).toEqual({
 			x: bounds.x + 6, y: bounds.y + 4, width: bounds.width - 12, height: 28,
 		});
@@ -22,6 +23,33 @@ suite('changes browser component', () => {
 		await expect.poll(async () => (await rows.last().boundingBox())!.y + 28).toBe(bounds.y + bounds.height - 4);
 		await expect(rows.last()).toHaveAttribute('aria-selected', 'true');
 		await expect(rows.last()).toHaveCSS('border-radius', '6px');
+	});
+
+	test('Changed Files centers the file toolbar and routes actions to the originating header', async () => {
+		const { page } = browserTests;
+		await page.goto('/changes.html?fileList');
+		const headers = page.locator('.stanza-multi-diff-editor-file-actions');
+		const first = headers.first();
+		const buttons = first.getByRole('button');
+		await expect(buttons).toHaveCount(3);
+		const mark = first.getByRole('button', { name: 'Mark as viewed' });
+		await mark.hover();
+		await expect(mark.locator('.ash-icon-pass')).toBeVisible();
+		await mark.click();
+		await expect(first.getByRole('button', { name: 'Mark as unviewed' })).toHaveAttribute('aria-pressed', 'true');
+		await expect(headers.nth(1).getByRole('button', { name: 'Mark as viewed' })).toHaveAttribute('aria-pressed', 'false');
+		for (const button of await buttons.all()) {
+			const bounds = (await button.boundingBox())!;
+			const glyph = button.locator('.ash-button-content .ash-icon');
+			expect(bounds.width).toBe(bounds.height);
+			expect(await glyph.boundingBox()).toEqual({
+				x: bounds.x + (bounds.width - 20) / 2, y: bounds.y + (bounds.height - 20) / 2, width: 20, height: 20,
+			});
+		}
+		await first.getByRole('button', { name: 'More Actions' }).click();
+		await page.getByRole('menu').getByText('Mark as unviewed', { exact: true }).click();
+		await expect(mark).toHaveAttribute('aria-pressed', 'false');
+		await expect(page.locator('.ash-change-viewed-action').first()).toHaveAttribute('aria-pressed', 'false');
 	});
 
 	test('Changed Files keeps status aligned and toggles Viewed without selecting the file', async () => {
@@ -49,21 +77,27 @@ suite('changes browser component', () => {
 			expect(edges).toEqual(Array(3).fill([edges[0]![0], true, true]));
 		}
 		const first = rows.first();
-		const icon = first.locator('.ash-multi-diff-file-list-label .ash-icon-label-icon');
+		const icon = first.locator('.ash-change-icon-slot > .ash-icon-label-icon');
 		const button = first.getByRole('button', { name: /Mark as (un)?viewed/ });
 		const header = page.locator('.stanza-multi-diff-editor-section').first();
-		const name = first.locator('.ash-icon-label-text').first();
+		const name = first.locator('.ash-multi-diff-file-list-label .ash-icon-label-text').first();
 		const before = await name.boundingBox();
 		await expect(icon).toBeVisible();
-		const headerIcon = header.getByRole('button', { name: 'Mark as viewed' }).locator('.ash-icon');
+		const headerIcon = header.locator('.ash-icon-circle-large');
 		await expect(headerIcon).toHaveCSS('font-size', '20px');
 		expect(await headerIcon.boundingBox()).toMatchObject({ width: 20, height: 20 });
-		const slot = await icon.boundingBox();
-		expect(slot).toMatchObject({ width: 20, height: 20 });
+		const row = (await first.boundingBox())!;
+		const slot = await first.locator('.ash-change-icon-slot').boundingBox();
+		expect(slot).toEqual({ x: row.x + 6, y: row.y + 4, width: 20, height: 20 });
+		const status = (await statuses.first().boundingBox())!;
+		expect(status.x + status.width).toBe(row.x + row.width - 6);
+		expect(await icon.boundingBox()).toEqual(slot);
 		expect(await icon.locator('.ash-icon-file').boundingBox()).toEqual(slot);
 		await expect(icon.locator('.ash-icon-file')).toHaveCSS('font-size', '20px');
 		await name.hover();
 		await button.hover();
+		expect(await button.boundingBox()).toEqual(slot);
+		await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(icon).toBeHidden();
 		await expect(button.locator('.ash-icon-pass')).toBeVisible();
 		expect(await button.locator('.ash-icon-pass').boundingBox()).toEqual(slot);
@@ -73,7 +107,7 @@ suite('changes browser component', () => {
 		await expect(button).toHaveAttribute('aria-pressed', 'true');
 		await expect(button.locator('.ash-icon-pass-filled')).toBeVisible();
 		expect(await button.locator('.ash-icon-pass-filled').boundingBox()).toEqual(slot);
-		expect(await header.getByRole('button', { name: 'Mark as unviewed' }).locator('.ash-icon').boundingBox()).toMatchObject({ width: 20, height: 20 });
+		expect(await header.locator('.ash-icon-pass-filled').boundingBox()).toMatchObject({ width: 20, height: 20 });
 		await expect(header).toHaveClass(/collapsed/);
 		await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
 		expect(await name.boundingBox()).toEqual(before);
@@ -95,7 +129,7 @@ suite('changes browser component', () => {
 	test('commit preview selects captured files before asking for a message', async () => {
 		const { page } = browserTests;
 		await page.goto('/changes.html?commitPreview&multiple');
-		await page.locator('body[data-ready="true"]').waitFor();
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashChangesIntegration.previewCommit());
 		const picker = page.getByRole('listbox');
 		await expect(picker.getByRole('option')).toHaveCount(2);
@@ -105,33 +139,11 @@ suite('changes browser component', () => {
 		await page.keyboard.press('Escape');
 	});
 
-	test('blocked checkout explains the conflict in Chinese and retries the original commit by keyboard', async () => {
-		const { page } = browserTests;
-		await page.goto('/changes.html?checkout=blocked&locale=zh-CN');
-		const retry = page.getByRole('button', { name: '重试检出', exact: true });
-		await expect(retry).toBeEnabled();
-		await expect(page.getByRole('status').filter({ hasText: '本地更改阻止了检出' })).toContainText('src/a-long-directory-name/main.ts');
-		await retry.focus();
-		await page.keyboard.press('Enter');
-		await expect(retry).toBeHidden();
-		expect(await page.evaluate(() => window.ashChangesIntegration.checkoutAttempts())).toEqual([['session', 'thread', 'published-checkout']]);
-	});
-
-	test('a missing checkout journal is actionable without offering to republish the files', async () => {
-		const { page } = browserTests;
-		await page.goto('/changes.html?checkout=unavailable');
-		await expect(page.getByRole('status').filter({ hasText: 'recovery log is missing' })).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Retry checkout' })).toBeHidden();
-		await page.getByRole('combobox', { name: 'Changes from Turn' }).selectOption('change');
-		await page.getByRole('treeitem').filter({ hasText: 'main.ts' }).click();
-		await expect(page.getByRole('button', { name: 'Preview selected changes' })).toBeDisabled();
-	});
-
 	for (const direction of ['topToBottom', 'bottomToTop'] as const) test(`Animated counts resize and interrupt in ${direction}`, async function () {
 		const { page } = browserTests;
 
 		await page.goto('/changes.html');
-		await page.locator('body[data-ready="true"]').waitFor();
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(direction => {
 			window.ashChangesIntegration.counter(9, direction);
 		}, direction);
@@ -180,7 +192,7 @@ suite('changes browser component', () => {
 		const errors: string[] = [];
 		page.on('pageerror', error => errors.push(error.message));
 		await page.goto('/changes.html');
-		await page.locator('body[data-ready="true"]').waitFor();
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => {
 			window.ashChangesIntegration.counter(1);
 			window.ashChangesIntegration.updateCounter(99);
@@ -221,424 +233,6 @@ suite('changes browser component', () => {
 			return { connected: element.isConnected, animations: element.getAnimations({ subtree: true }).length, text: element.textContent };
 		});
 		expect(disposed).toEqual({ connected: false, animations: 0, text: '+999' });
-		expect(errors).toEqual([]);
-	});
-
-	for (const locale of ['en', 'zh-CN']) test(`Changes summary shares animated statistics in ${locale}`, async function () {
-		const { page } = browserTests;
-
-		await page.goto(`/changes.html?locale=${locale}`);
-		const summary = page.locator('.ash-sessions-changes-summary');
-		await expect(summary).toHaveText(locale === 'en' ? '1 file +3 −2' : '1 个文件 +3 −2');
-		for (const theme of ['light', 'dark', 'contrast']) {
-			await page.evaluate(theme => window.ashChangesIntegration.theme(theme), theme);
-			const colors = await summary.evaluate(element => {
-				const added = element.querySelector('.ash-changes-stats-added')!;
-				const removed = element.querySelector('.ash-changes-stats-removed')!;
-				const probe = document.createElement('span');
-				element.append(probe);
-				probe.style.color = 'var(--ash-charts-green)';
-				const green = getComputedStyle(probe).color;
-				probe.style.color = 'var(--ash-charts-red)';
-				const red = getComputedStyle(probe).color;
-				probe.remove();
-				return { added: getComputedStyle(added).color, removed: getComputedStyle(removed).color, green, red };
-			});
-			expect(colors.added).toBe(colors.green);
-			expect(colors.removed).toBe(colors.red);
-			expect(colors.added).not.toBe(colors.removed);
-		}
-		await page.evaluate(() => window.ashChangesIntegration.multipleTurns());
-		await expect(summary).toHaveText(locale === 'en' ? '2 files +6 −4' : '2 个文件 +6 −4');
-		await expect.poll(() => summary.locator('.ash-animated-counter-outgoing').count()).toBe(0);
-		expect(await page.evaluate(() => window.ashChangesIntegration.content())).toContain(locale === 'en' ? '2 files +6 −4' : '2 个文件 +6 −4');
-	});
-
-	test('Changes loads only the selected Turn and ignores unrelated session directory updates', async function () {
-		const { page } = browserTests;
-		await page.goto('/changes.html?large=1');
-		const scope = page.getByRole('combobox', { name: 'Changes from Turn' });
-		const summary = page.locator('.ash-sessions-changes-summary');
-		await expect(summary).toContainText('100 files');
-		const reads = () => page.evaluate(() => window.ashChangesIntegration.changesReads());
-		expect(await reads()).toEqual(['list', 'summary']);
-		await page.evaluate(() => window.ashChangesIntegration.updateSessionDirectory());
-		expect(await reads()).toEqual(['list', 'summary']);
-		await scope.selectOption('second');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await expect(page.getByRole('treeitem')).toContainText('main.test.ts');
-		expect(await reads()).toEqual(['list', 'summary', 'second']);
-		await scope.selectOption('');
-		await expect(summary).toContainText('100 files');
-		expect(await reads()).toEqual(['list', 'summary', 'second']);
-	});
-
-	test('Changes keeps the picker focused and ignores a late Turn when choosing another', async function () {
-		const { page } = browserTests;
-		await page.goto('/changes.html?multiple=1');
-		const scope = page.getByRole('combobox', { name: 'Changes from Turn' });
-		await expect(page.getByRole('treeitem')).toHaveCount(2);
-		await page.evaluate(() => window.ashChangesIntegration.holdTurn('change'));
-		await scope.focus();
-		await scope.selectOption('change');
-		await expect(page.getByRole('tree')).toHaveAttribute('aria-busy', 'true');
-		await expect(scope).toBeFocused();
-		await scope.selectOption('second');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await expect(page.getByRole('treeitem')).toContainText('main.test.ts');
-		await page.evaluate(() => window.ashChangesIntegration.releaseTurn('change'));
-		await expect(scope).toHaveValue('second');
-		await expect(scope).toBeFocused();
-		await expect(page.getByRole('treeitem')).toContainText('main.test.ts');
-	});
-
-	for (const locale of ['en', 'zh-CN'] as const) test(`Changes restores per-conversation choices and Viewed after a window reload (${locale})`, async function () {
-		const { page } = browserTests;
-
-		const errors: string[] = [];
-		page.on('pageerror', error => errors.push(error.message));
-		await page.goto(`/changes.html?locale=${locale}&multiple=1`);
-		await expect.poll(async () => ({ ready: await page.locator('body').getAttribute('data-ready'), errors })).toEqual({ ready: 'true', errors: [] });
-		await expect(page.getByRole('treeitem')).toHaveCount(2);
-		const turn = page.getByRole('combobox', { name: locale === 'en' ? 'Changes from Turn' : '选择回合更改' });
-		const reviewed = locale === 'en' ? 'Reviewed' : '已审阅';
-		await turn.selectOption('second');
-		await page.getByRole('treeitem').click();
-		await page.getByRole('button', { name: locale === 'en' ? 'Mark reviewed' : '标记已审阅', exact: true }).click();
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('other'));
-		await expect(turn).toBeEnabled();
-		await turn.selectOption('change');
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('session'));
-		await expect(turn).toHaveValue('second');
-		await page.reload();
-		await expect(turn).toBeEnabled();
-		await expect(turn).toHaveValue('second');
-		await expect(page.getByRole('treeitem')).toHaveAttribute('aria-selected', 'true');
-		await expect(page.getByRole('treeitem')).toContainText(reviewed);
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('other'));
-		await expect(turn).toHaveValue('change');
-		await expect(page.getByRole('treeitem')).not.toContainText(reviewed);
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('session'));
-		await expect(turn).toHaveValue('second');
-		await page.evaluate(() => window.ashChangesIntegration.revision(2));
-		await expect(page.getByRole('treeitem')).not.toContainText(reviewed);
-		expect(errors).toEqual([]);
-	});
-
-	test('Changes restores collapsed folders from workspace state after a window reload', async function () {
-		const { page } = browserTests;
-
-		const errors: string[] = [];
-		page.on('pageerror', error => errors.push(error.message));
-		await page.goto('/changes.html?multiple=1');
-		await expect.poll(async () => ({ ready: await page.locator('body').getAttribute('data-ready'), errors })).toEqual({ ready: 'true', errors: [] });
-		await expect(page.getByRole('treeitem')).toHaveCount(2);
-		await page.getByRole('combobox', { name: 'Changes from Turn' }).selectOption('second');
-		await page.getByRole('combobox', { name: 'Changes view mode' }).selectOption('tree');
-		await page.getByRole('tree').focus();
-		await page.keyboard.press('Home');
-		await page.keyboard.press('ArrowLeft');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await page.reload();
-		await expect(page.getByRole('combobox', { name: 'Changes from Turn' })).toHaveValue('second');
-		await expect(page.getByRole('combobox', { name: 'Changes view mode' })).toHaveValue('tree');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await expect(page.getByRole('treeitem')).toHaveAttribute('aria-expanded', 'false');
-	});
-
-	for (const locale of ['en', 'zh-CN'] as const) test(`Changes keeps each conversation choice and Viewed through racing catalogues and retry (${locale})`, async function () {
-		const { page } = browserTests;
-
-		const errors: string[] = [];
-		page.on('pageerror', error => errors.push(error.message));
-		await page.goto(`/changes.html?locale=${locale}`);
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await page.evaluate(() => window.ashChangesIntegration.multipleTurns());
-		const turn = page.getByRole('combobox', { name: locale === 'en' ? 'Changes from Turn' : '选择回合更改' });
-		const reviewed = locale === 'en' ? 'Reviewed' : '已审阅';
-		await turn.selectOption('second');
-		await page.getByRole('treeitem').click();
-		await page.getByRole('button', { name: locale === 'en' ? 'Mark reviewed' : '标记已审阅', exact: true }).click();
-		await page.evaluate(() => { window.ashChangesIntegration.holdRefresh('old', true); window.ashChangesIntegration.selectSession('other'); });
-		await expect(turn).toBeEnabled();
-		await turn.selectOption('change');
-		await page.evaluate(() => { window.ashChangesIntegration.holdRefresh('other'); window.ashChangesIntegration.selectThread('peer'); });
-		await expect(turn).toBeEnabled();
-		await turn.selectOption('second');
-		await page.evaluate(() => { window.ashChangesIntegration.selectSession('session'); window.ashChangesIntegration.selectThread('thread'); });
-		await expect(turn).toHaveValue('second');
-		await expect(page.getByRole('treeitem')).toContainText(reviewed);
-		await page.evaluate(() => { window.ashChangesIntegration.holdRefresh('concurrent', true); window.ashChangesIntegration.fail(false); });
-		await expect(turn).toBeEnabled();
-		await page.evaluate(() => {
-			window.ashChangesIntegration.releaseRefresh('concurrent');
-			window.ashChangesIntegration.releaseRefresh('other', true);
-			window.ashChangesIntegration.releaseRefresh('old');
-		});
-		await expect(turn).toHaveValue('second');
-		await expect(page.getByRole('treeitem')).toContainText(reviewed);
-		await page.evaluate(() => { window.ashChangesIntegration.holdRefresh('cancelled', true); window.ashChangesIntegration.visible(false); window.ashChangesIntegration.visible(true); });
-		await expect(turn).toBeEnabled();
-		await page.evaluate(() => window.ashChangesIntegration.releaseRefresh('cancelled', true));
-		await expect(turn).toHaveValue('second');
-		await expect(page.getByRole('treeitem')).toContainText(reviewed);
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('other'));
-		await expect(turn).toHaveValue('change');
-		await page.evaluate(() => window.ashChangesIntegration.selectThread('peer'));
-		await expect(turn).toHaveValue('second');
-		expect(await page.evaluate(() => window.ashChangesIntegration.notifications())).toEqual([]);
-		expect(errors).toEqual([]);
-	});
-
-	for (const locale of ['en', 'zh-CN'] as const) test(`Changes restores Turn choice, selection and Viewed after rebuilding its pane (${locale})`, async function () {
-		const { page } = browserTests;
-
-		const errors: string[] = [];
-		page.on('pageerror', error => errors.push(error.message));
-		await page.goto(`/changes.html?locale=${locale}`);
-		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.evaluate(() => window.ashChangesIntegration.multipleTurns());
-		const turn = page.getByRole('combobox', { name: locale === 'en' ? 'Changes from Turn' : '选择回合更改' });
-		const reviewed = locale === 'en' ? 'Reviewed' : '已审阅';
-		await turn.selectOption('second');
-		await page.getByRole('treeitem').click();
-		await page.getByRole('button', { name: locale === 'en' ? 'Mark reviewed' : '标记已审阅', exact: true }).click();
-		await expect(page.getByRole('treeitem')).toContainText(reviewed);
-		await page.evaluate(() => window.ashChangesIntegration.rebuild());
-		await expect(turn).toHaveValue('second');
-		await expect(page.getByRole('treeitem')).toHaveAttribute('aria-selected', 'true');
-		await expect(page.getByRole('treeitem')).toContainText(reviewed);
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('other'));
-		await expect(turn).toHaveValue('');
-		await turn.selectOption('change');
-		await page.evaluate(() => window.ashChangesIntegration.rebuild());
-		await expect(turn).toHaveValue('change');
-		await expect(page.getByRole('treeitem')).not.toContainText(reviewed);
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('session'));
-		await expect(turn).toHaveValue('second');
-		await expect(page.getByRole('treeitem')).toContainText(reviewed);
-		await page.evaluate(() => { window.ashChangesIntegration.delayRefresh(); window.ashChangesIntegration.rebuild(); });
-		await expect(turn).toBeDisabled();
-		await page.evaluate(() => window.ashChangesIntegration.completeRefresh());
-		await expect(turn).toBeEnabled();
-		await expect(turn).toHaveValue('second');
-		await expect(page.getByRole('treeitem')).toContainText(reviewed);
-		await page.evaluate(() => window.ashChangesIntegration.revision(2));
-		await expect(page.getByRole('treeitem')).not.toContainText(reviewed);
-		await page.evaluate(() => window.ashChangesIntegration.rebuild());
-		await expect(turn).toHaveValue('second');
-		await expect(page.getByRole('treeitem')).not.toContainText(reviewed);
-		expect(errors).toEqual([]);
-	});
-
-	for (const transition of ['hide', 'rebuild', 'switch', 'revision'] as const) test(`Changes drops a late comparison failure after ${transition}`, async function () {
-		const { page } = browserTests;
-
-		const errors: string[] = [];
-		page.on('pageerror', error => errors.push(error.message));
-		await page.goto('/changes.html');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await page.evaluate(() => window.ashChangesIntegration.delayFileFailure());
-		await page.getByRole('tree').focus();
-		await page.keyboard.press('ArrowDown');
-		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.fileReadStarted())).toBe(true);
-		await page.evaluate(transition => {
-			if (transition === 'hide') { window.ashChangesIntegration.visible(false); }
-			else if (transition === 'rebuild') { window.ashChangesIntegration.rebuild(); }
-			else if (transition === 'switch') { window.ashChangesIntegration.selectSession('other'); }
-			else { window.ashChangesIntegration.revision(2); }
-			window.ashChangesIntegration.rejectFile();
-		}, transition);
-		if (transition === 'hide') { await page.evaluate(() => window.ashChangesIntegration.visible(true)); }
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		expect(await page.evaluate(() => window.ashChangesIntegration.opened())).toBe(0);
-		await page.getByRole('treeitem').click();
-		await page.keyboard.press('Enter');
-		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.opened())).toBe(1);
-		expect(await page.evaluate(() => window.ashChangesIntegration.notifications())).toEqual([]);
-		expect(errors).toEqual([]);
-	});
-
-	for (const locale of ['en', 'zh-CN'] as const) test(`Changes retains each conversation Turn choice across loading, retry and deletion (${locale})`, async function () {
-		const { page } = browserTests;
-
-		const errors: string[] = [];
-		page.on('pageerror', error => errors.push(error.message));
-		await page.goto(`/changes.html?locale=${locale}`);
-		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.evaluate(() => window.ashChangesIntegration.multipleTurns());
-		const turn = page.getByRole('combobox', { name: locale === 'en' ? 'Changes from Turn' : '选择回合更改' });
-		const tree = page.getByRole('tree');
-		await turn.selectOption('second');
-		await page.evaluate(() => window.ashChangesIntegration.delayRefresh());
-		await expect(turn).toBeDisabled();
-		await expect(turn).toHaveValue('second');
-		await expect(tree).toHaveAttribute('aria-busy', 'true');
-		await page.evaluate(() => window.ashChangesIntegration.completeRefresh());
-		await expect(turn).toBeEnabled();
-		await expect(turn).toHaveValue('second');
-		await page.evaluate(() => window.ashChangesIntegration.fail(true));
-		await expect(page.getByRole('button', { name: locale === 'en' ? 'Retry loading changes' : '重新加载更改' })).toBeVisible();
-		await expect(turn).toBeDisabled();
-		await page.evaluate(() => window.ashChangesIntegration.fail(false));
-		await expect(turn).toBeEnabled();
-		await expect(turn).toHaveValue('second');
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('other'));
-		await expect(turn).toBeEnabled();
-		await expect(turn).toHaveValue('');
-		await turn.selectOption('change');
-		await page.evaluate(() => window.ashChangesIntegration.selectThread('peer'));
-		await expect(turn).toHaveValue('');
-		await turn.selectOption('second');
-		await page.evaluate(() => window.ashChangesIntegration.selectThread('thread'));
-		await expect(turn).toHaveValue('change');
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('session'));
-		await expect(turn).toHaveValue('second');
-		await page.evaluate(() => window.ashChangesIntegration.delayRefresh());
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('other'));
-		await expect(turn).toBeDisabled();
-		await page.evaluate(() => window.ashChangesIntegration.completeRefresh());
-		await expect(turn).toBeEnabled();
-		await expect(turn).toHaveValue('change');
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('session'));
-		await expect(turn).toHaveValue('second');
-		await page.evaluate(() => window.ashChangesIntegration.removeSecondTurn());
-		await expect(turn).toHaveValue('');
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('other'));
-		await expect(turn).toHaveValue('change');
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('session'));
-		await expect(turn).toHaveValue('');
-		expect(errors).toEqual([]);
-	});
-
-	for (const locale of ['en', 'zh-CN'] as const) test(`Changes opens the selected Turn in its canonical editor (${locale})`, async function () {
-		const { page } = browserTests;
-
-		const errors: string[] = [];
-		page.on('pageerror', error => errors.push(error.message));
-		await page.goto(`/changes.html?locale=${locale}`);
-		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.evaluate(() => window.ashChangesIntegration.multipleTurns());
-		const turn = page.getByRole('combobox', { name: locale === 'en' ? 'Changes from Turn' : '选择回合更改' });
-		await turn.selectOption('second');
-		const review = page.getByRole('button', { name: locale === 'en' ? 'Review all changes' : '查看全部更改', exact: true });
-		await review.focus();
-		await page.keyboard.press('Space');
-		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.reviews())).toEqual([{ resource: 'ash-session-changes:/session?thread=thread', changesetId: 'second' }]);
-		await turn.selectOption('');
-		await review.click();
-		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.reviews())).toEqual([
-			{ resource: 'ash-session-changes:/session?thread=thread', changesetId: 'second' },
-			{ resource: 'ash-session-changes:/session?thread=thread', changesetId: undefined },
-		]);
-		expect(errors).toEqual([]);
-	});
-
-	test('Changes filters Turns, restores tree state and binds review markers to revision and conversation', async function () {
-		const { page } = browserTests;
-
-		const errors: string[] = [];
-		page.on('pageerror', error => errors.push(error.message));
-		await page.goto('/changes.html');
-		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.evaluate(() => window.ashChangesIntegration.multipleTurns());
-		await expect(page.getByRole('treeitem')).toHaveCount(2);
-		const mode = page.getByRole('combobox', { name: 'Changes view mode' });
-		const turn = page.getByRole('combobox', { name: 'Changes from Turn' });
-		await turn.selectOption('second');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await page.getByRole('treeitem').click();
-		await page.getByRole('button', { name: 'Mark reviewed', exact: true }).click();
-		await expect(page.getByRole('treeitem')).toContainText('Reviewed');
-		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.content())).toContain('Reviewed');
-		await mode.selectOption('tree');
-		await expect(page.getByRole('treeitem')).toHaveCount(3);
-		const tree = page.getByRole('tree');
-		await tree.focus();
-		await tree.press('Home');
-		await tree.press('ArrowLeft');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await mode.selectOption('list');
-		await expect(page.getByRole('treeitem')).toHaveAttribute('aria-selected', 'true');
-		await mode.selectOption('tree');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await page.evaluate(() => window.ashChangesIntegration.rebuild());
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await page.evaluate(() => window.ashChangesIntegration.visible(false));
-		await page.evaluate(() => window.ashChangesIntegration.visible(true));
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await turn.selectOption('');
-		await expect(page.getByRole('treeitem')).toHaveCount(6);
-		await mode.selectOption('list');
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('other'));
-		await expect(page.getByRole('treeitem').filter({ hasText: 'Reviewed' })).toHaveCount(0);
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('session'));
-		await expect(page.getByRole('treeitem').filter({ hasText: 'Reviewed' })).toHaveCount(0);
-		await page.evaluate(() => window.ashChangesIntegration.revision(2));
-		await expect(page.getByRole('treeitem').filter({ hasText: 'Reviewed' })).toHaveCount(0);
-		await page.setViewportSize({ width: 320, height: 600 });
-		for (const theme of ['light', 'dark', 'hc']) {
-			await page.evaluate(theme => window.ashChangesIntegration.theme(theme), theme);
-			await mode.focus();
-			await mode.press('Tab');
-			await page.keyboard.press('Shift+Tab');
-			await expect(mode).not.toHaveCSS('outline-style', 'none');
-		}
-		expect(errors).toEqual([]);
-	});
-
-	for (const locale of ['en', 'zh-CN'] as const) test(`Conversation Changes follows checkpoint net changes across repositories and history moves (${locale})`, async function () {
-		const { page } = browserTests;
-		const errors: string[] = [];
-		page.on('pageerror', error => errors.push(error.message));
-		await page.goto(`/changes.html?locale=${locale}`);
-		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.evaluate(() => {
-			window.ashChangesIntegration.multipleTurns();
-			window.ashChangesIntegration.checkpoint({ sequence: 8, revision: 'net-empty', statistics: { files: 0, additions: 0, deletions: 0 }, repositories: [], warnings: [] });
-		});
-		const picker = page.getByRole('combobox', { name: locale === 'en' ? 'Changes from Turn' : '选择回合更改' });
-		await expect(picker.locator('option').first()).toHaveText(locale === 'en' ? 'Session Changes' : '会话更改');
-		const repositories = page.getByRole('combobox', { name: locale === 'en' ? 'Choose a session repository' : '选择会话仓库' });
-		await expect(repositories).toBeHidden();
-		await expect(page.getByRole('treeitem')).toHaveCount(0);
-		await expect(page.getByRole('button', { name: locale === 'en' ? 'Review all changes' : '查看全部更改', exact: true })).toBeDisabled();
-		await picker.selectOption('second');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await picker.selectOption('');
-		await expect(page.getByRole('treeitem')).toHaveCount(0);
-		await page.evaluate(() => window.ashChangesIntegration.checkpoint({
-			sequence: 9, revision: 'two-repositories', statistics: { files: 2, additions: 7, deletions: 3 }, repositories: [
-				{ repositoryId: 'first', files: [{ path: 'same.txt', kind: 'modified', binary: false, additions: 4, deletions: 1 }] },
-				{ repositoryId: 'second', files: [{ path: 'same.txt', kind: 'deleted', binary: false, additions: 3, deletions: 2 }] },
-			], warnings: []
-		}));
-		await expect(page.getByRole('treeitem')).toHaveCount(2);
-		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText(locale === 'en' ? '2 files +7 −3' : '2 个文件 +7 −3');
-		await expect(repositories.locator('option').first()).toHaveText(locale === 'en' ? 'All repositories' : '所有仓库');
-		await picker.selectOption('second');
-		await expect(page.getByRole('treeitem')).toContainText('main.test.ts');
-		await repositories.selectOption('second');
-		await expect(picker).toHaveValue('');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText(locale === 'en' ? '1 file +3 −2' : '1 个文件 +3 −2');
-		await page.evaluate(() => window.ashChangesIntegration.rebuild());
-		await expect(repositories).toHaveValue('second');
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await page.getByRole('button', { name: locale === 'en' ? 'Review all changes' : '查看全部更改', exact: true }).click();
-		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.reviews().at(-1)?.repositoryId)).toBe('second');
-		await page.getByRole('treeitem').filter({ hasText: locale === 'en' ? 'Repository 2' : '仓库 2' }).click();
-		await page.getByRole('tree').press('Enter');
-		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.summaryReads())).toContainEqual({ sessionId: 'session', threadId: 'thread', revision: 'two-repositories', repositoryId: 'second', path: 'same.txt' });
-		await page.getByRole('button', { name: locale === 'en' ? 'Mark reviewed' : '标记已审阅', exact: true }).click();
-		await expect(page.getByRole('treeitem').filter({ hasText: locale === 'en' ? 'Reviewed' : '已审阅' })).toHaveCount(1);
-		await page.evaluate(() => window.ashChangesIntegration.rebuild());
-		await expect(page.getByRole('treeitem').filter({ hasText: locale === 'en' ? 'Reviewed' : '已审阅' })).toHaveCount(1);
-		await page.evaluate(() => window.ashChangesIntegration.checkpoint({ sequence: 10, revision: 'rewound', statistics: { files: 1, additions: 1, deletions: 0 }, repositories: [{ repositoryId: 'second', files: [{ path: 'same.txt', kind: 'modified', binary: false, additions: 1, deletions: 0 }] }], warnings: ['Synthetic checkpoint warning'] }));
-		await expect(page.getByRole('treeitem')).toHaveCount(1);
-		await expect(page.getByRole('treeitem')).not.toContainText(locale === 'en' ? 'Reviewed' : '已审阅');
-		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText(locale === 'en' ? '1 file +1 −0' : '1 个文件 +1 −0');
-		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.content())).toContain('Synthetic checkpoint warning');
 		expect(errors).toEqual([]);
 	});
 
@@ -685,46 +279,14 @@ suite('changes browser component', () => {
 		]);
 	});
 
-	test('Changes keeps keyboard selection and last known totals, but clears stale actions on failure', async function () {
+	test('Session information restores Checks and runs branch actions', async function () {
 		const { page } = browserTests;
 
 		const errors: string[] = [];
 		page.on('pageerror', error => errors.push(error.message));
 		await page.goto('/changes.html');
 		await expect.poll(async () => ({ ready: await page.locator('body').getAttribute('data-ready'), errors })).toEqual({ ready: 'true', errors: [] });
-		const tree = page.getByRole('tree', { name: 'Changes' });
-		const file = page.getByRole('treeitem');
-		await expect(file).toHaveCount(1);
-		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText('1 file +3 −2');
-		await expect(page.locator('.ash-sessions-changes-summary')).toHaveCSS('font-size', '12px');
-		await tree.focus();
-		await tree.press('ArrowDown');
-		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.opened())).toBe(1);
-		await expect(page.getByRole('button', { name: 'Preview selected changes' })).toBeDisabled();
-		await page.evaluate(() => window.ashChangesIntegration.fail(false));
-		await expect(file).toHaveAttribute('aria-selected', 'true');
-		await expect(tree).toBeFocused();
-		await page.evaluate(() => window.ashChangesIntegration.fail(true));
-		await expect(file).toHaveCount(0);
-		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText('1 file +3 −2');
-		await expect(page.getByRole('button', { name: 'Review all changes' })).toBeDisabled();
-		await expect(page.getByRole('button', { name: 'Preview selected changes' })).toBeDisabled();
-		await expect(page.getByRole('button', { name: 'Retry loading changes' })).toBeVisible();
-		await page.evaluate(() => window.ashChangesIntegration.rebuild());
-		await expect(page.getByRole('button', { name: 'Retry loading changes' })).toBeVisible();
-		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText('1 file +3 −2');
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('unseen'));
-		await expect(page.getByRole('button', { name: 'Retry loading changes' })).toBeVisible();
-		await expect(page.locator('.ash-sessions-changes-summary')).toBeHidden();
-		await page.evaluate(() => window.ashChangesIntegration.selectSession('session'));
-		await page.evaluate(() => window.ashChangesIntegration.fail(false));
-		await expect(file).toHaveCount(1);
 		await page.setViewportSize({ width: 320, height: 600 });
-		const path = page.locator('.ash-sessions-changes-tree .ash-icon-label');
-		await expect(path.locator('.ash-icon-label-text')).toHaveCSS('text-overflow', 'ellipsis');
-		await expect(path).toHaveAttribute('aria-label', 'src/a-long-directory-name/main.ts');
-		await expect(page.locator('#changes').getByRole('combobox', { name: 'Git branch actions' })).toHaveCount(0);
-		await expect(page.locator('#changes').getByRole('button', { name: 'Checks', exact: true })).toHaveCount(0);
 		await page.evaluate(() => window.ashChangesIntegration.seedLegacyChecksCollapseState());
 		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
 		const rail = page.getByRole('complementary', { name: 'Session information' });
@@ -737,7 +299,7 @@ suite('changes browser component', () => {
 		await expect(page.getByRole('link', { name: 'Tests · Failed · team/repo #7' })).toBeVisible();
 		const build = page.getByRole('link', { name: 'Build · Successful · team/repo #7' });
 		await build.focus();
-		await page.evaluate(() => window.ashChangesIntegration.fail(false));
+		await page.evaluate(() => window.ashChangesIntegration.updateSessionDirectory());
 		await expect(build).toBeFocused();
 		await checks.focus();
 		await checks.press('Enter');
@@ -756,16 +318,6 @@ suite('changes browser component', () => {
 		await branchActions.selectOption('publish');
 		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.gitCalls())).toContain('git.publish:repository');
 		await page.evaluate(() => window.ashChangesIntegration.closeSessionRail());
-		await page.evaluate(() => window.ashChangesIntegration.setLocale());
-		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText('1 个文件 +3 −2');
-		await page.evaluate(() => window.ashChangesIntegration.rebuild());
-		const scope = page.getByRole('combobox', { name: '选择回合更改' });
-		await scope.selectOption('change');
-		await scope.selectOption({ label: '查看工作区更改' });
-		await expect(scope).toHaveValue('change');
-		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.gitCalls())).toEqual([
-			'git.pull:repository', 'git.push:repository', 'git.publish:repository', 'git.openChangesSource:repository',
-		]);
 	});
 
 	test('Session information creates and attaches the edited PR, and cancellation restores keyboard focus', async function () {
@@ -778,7 +330,6 @@ suite('changes browser component', () => {
 		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
 		const rail = page.getByRole('complementary', { name: 'Session information' });
 		const create = rail.getByRole('button', { name: 'Create pull request', exact: true });
-		await expect(page.locator('#changes').getByRole('button', { name: 'Create pull request', exact: true })).toHaveCount(0);
 		await create.focus();
 		await create.press('Enter');
 		const form = page.getByRole('dialog', { name: 'Create pull request' });
@@ -838,8 +389,6 @@ suite('changes browser component', () => {
 
 		await page.goto('/changes.html?locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.getByRole('combobox', { name: '更改视图模式' }).selectOption('tree');
-		await expect(page.getByRole('treeitem')).toHaveCount(4);
 		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
 		const rail = page.getByRole('complementary', { name: '会话信息' });
 		await expect(rail.getByRole('link', { name: 'Tests · 失败 · team/repo #7' })).toBeVisible();
@@ -903,7 +452,7 @@ suite('session Code Review', () => {
 	test('shows localized symbol changes for the focused comparison and clears them when it switches', async function () {
 		const { page } = browserTests;
 		await page.goto('/changes.html?locale=zh-CN');
-		await page.locator('body[data-ready="true"]').waitFor();
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashChangesIntegration.openCodeReview({ symbols: true }));
 		const review = page.locator('#code-review');
 		await expect(review.locator('.ash-session-code-review-diff')).toContainText('added');
@@ -920,7 +469,7 @@ suite('session Code Review', () => {
 	test('keeps Changes independent, batches line drafts and opens the saved comparison from its reply', async function () {
 		const { page } = browserTests;
 		await page.goto('/changes.html?locale=zh-CN');
-		await page.locator('body[data-ready="true"]').waitFor();
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashChangesIntegration.openCodeReview());
 		const review = page.locator('#code-review');
 		const changes = page.locator('#existing-changes-editor .ash-sessions-changes-editor');
@@ -1024,7 +573,7 @@ suite('session Code Review', () => {
 		test(`keeps repository identity for identical paths in the ${scope} comparison`, async function () {
 			const { page } = browserTests;
 			await page.goto('/changes.html');
-			await page.locator('body[data-ready="true"]').waitFor();
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.evaluate(() => window.ashChangesIntegration.openCodeReview({ multipleRepositories: true }));
 			const review = page.locator('#code-review');
 			const lists = () => page.evaluate(() => window.ashChangesIntegration.changesReads().filter(read => read === 'list').length);

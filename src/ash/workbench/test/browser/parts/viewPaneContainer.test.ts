@@ -45,23 +45,6 @@ suite('viewpaneLayout browser component', () => {
 		});
 	}
 
-	test('Sessions Changes retains its tree viewport beside review controls', async function () {
-		const { page } = browserTests;
-
-		const errors: string[] = [];
-		page.on('pageerror', error => errors.push(error.message));
-		await page.goto('/viewpaneLayout.html?view=changes');
-		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		const viewport = page.locator('.ash-sessions-changes-tree .ash-tree');
-		await expect.poll(() => viewport.evaluate(element => element.clientHeight)).toBeGreaterThanOrEqual(120);
-		await expect(page.locator('.ash-sessions-changes').getByRole('status')).toHaveText('30 changed files');
-		await viewport.focus();
-		await viewport.press('End');
-		await expect(viewport.getByRole('treeitem').last()).toBeInViewport({ ratio: 1 });
-		await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-		expect(errors).toEqual([]);
-	});
-
 	test('Debug Console keeps its output and expression reachable after a wrapping error', async function () {
 		const { page } = browserTests;
 

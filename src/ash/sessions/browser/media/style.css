@@ -24,6 +24,7 @@
 	--ash-sessions-sidebar-item-inset: var(--ash-spacing-size20);
 	--ash-toolbar-actionSize: var(--ash-spacing-size280);
 	--ash-sessions-inline-action-size: var(--ash-spacing-size240);
+	--ash-sessions-scrollbar-thumb-size: 6px;
 	--ash-menu-divider-gap: var(--ash-spacing-size40);
 	--ash-sessions-soft-shadow: 0 2px 8px
 		color-mix(in srgb, var(--ash-sessions-inputShadow) 30%, transparent);
@@ -48,6 +49,39 @@
 	--ash-icon-font-family: "Ash UI Variable";
 	--ash-icon-font-size: var(--ash-lxiconFontSize-large);
 	--snapshot-presentation: neutral;
+}
+
+:where(.ash-sessions-window *) {
+	scrollbar-width: thin;
+}
+
+/* Keep the full track available for dragging. */
+.ash-sessions-window .ash-scrollbar-track-vertical > .ash-scrollbar-thumb {
+	max-width: var(--ash-sessions-scrollbar-thumb-size);
+	margin-inline: auto;
+}
+
+.ash-sessions-window .ash-scrollbar-track-horizontal > .ash-scrollbar-thumb {
+	max-height: var(--ash-sessions-scrollbar-thumb-size);
+	margin-block: auto;
+}
+
+.ash-sessions-window .ash-scrollbar-thumb::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+
+.ash-sessions-window
+	.ash-scrollbar-track-vertical
+	> .ash-scrollbar-thumb::after {
+	inset-inline: calc(50% - var(--ash-scrollbar-size) / 2);
+}
+
+.ash-sessions-window
+	.ash-scrollbar-track-horizontal
+	> .ash-scrollbar-thumb::after {
+	inset-block: calc(50% - var(--ash-scrollbar-size) / 2);
 }
 
 .ash-sessions-window
@@ -1139,6 +1173,13 @@
 	.ash-sessions-window {
 		--ash-sessions-inline-action-size: 44px;
 	}
+}
+
+.ash-sessions-window
+	.ash-sessions-changes-editor
+	.stanza-multi-diff-editor-file-actions {
+	--ash-toolbar-actionSize: var(--ash-sessions-inline-action-size);
+	padding-inline-end: var(--ash-spacing-size100);
 }
 
 .ash-sessions-window .ash-simple-find-row {

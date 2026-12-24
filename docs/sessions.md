@@ -133,7 +133,7 @@ Provider 缺失时 probe 返回不可用，操作失败，不创建本地执行�
 | 在 Files 树中打开文件              | Sessions Files contribution → `SessionsExplorerView` → Workbench `ExplorerView` → `IEditorService`              | Files 目录路径集合一致；此结论不代表整个 Explorer API 已审计             |
 | 切换会话                           | SessionsService 更新选择，WorkspaceFolderManagementContribution 投影目录，BaseLayoutController 恢复编辑器工作集 | EditorParts 恢复活动组及工具几何，保留页面组和未保存文件                 |
 | 拖动 Details 分隔线、隐藏编辑器    | `DockedAuxiliaryBarController` 管理停靠尺寸和编辑器边距，`FloatingAuxiliaryBarController` 管理浮动位置和尺寸    | 浮动面板覆盖编辑器内容，停靠面板为编辑器预留空间                         |
-| Changes 展示和提交                 | `SessionChangesEditor` / `ChangesViewPane` → 共享 Chat 服务的 Turn ledger                                       | 保留 Ash 后端账本语义；PR checks、同步和创建 PR 已接入，边界见下方功能表 |
+| Changes 展示和提交                 | `SessionChangesEditor` → 共享 Chat 服务的 Turn ledger                                                           | 保留 Ash 后端账本语义；PR checks、同步和创建 PR 已接入，边界见下方功能表 |
 
 `registerAddTabActions` 的回调契约保留 Ash 既有命令 ID 和窗口生命周期，不伪造上游 `Action2` 类或宣称公开 API 已完全一致；后续 API 对齐须独立核对使用方和生命周期。
 
@@ -141,23 +141,20 @@ Provider 缺失时 probe 返回不可用，操作失败，不创建本地执行�
 
 路径相对 `contrib/`。目录保持按组件分组。
 
-| 文件                                                                           | 唯一职责与本地调用方                                                                                | 处理结果                                                                       |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `files/browser/files.contribution.ts`                                          | 装配 Sessions 视图目录，注册聚焦、折叠及远程下载动作；main entry 加载，文件下载使用共享 FileService | 保留；容器标识沿用已有公开入口，与上游归属一致                                 |
-| `files/browser/filesView.ts`                                                   | 适配共享 Explorer 视图的标题动作、空文件夹提示；Files contribution 创建视图                         | 保留；文件树和资源打开继续由 Workbench Explorer / EditorService 负责           |
-| `files/browser/media/filesView.css`                                            | Files 本地 DOM 和空视图布局、token 样式                                                             | 保留；不增加全局布局或复制上游样式                                             |
-| `workbench/contrib/sessions/common/changes.ts`                                 | Changes 容器和视图标识；注册入口、Details 协调器及无障碍提供者消费                                  | 已从注册入口移入，不含 DOM 或注册副作用；现有 ID 值不变                        |
-| `changes/browser/changes.contribution.ts`                                      | 加载 Changes 共享实现和窗口命令                                                                     | 由 Sessions 入口加载                                                           |
-| `changes/browser/changesView.contribution.ts`                                  | 注册辅助栏容器和视图                                                                                | 仅在 Agent Window 的 Code 模式显示                                             |
-| `workbench/contrib/sessionChanges/browser/sessionChanges.contribution.ts`      | 注册服务、编辑器、编辑器命令和无障碍提供者                                                          | 由 Sessions 的 Changes 入口加载                                                |
-| `workbench/contrib/sessionChanges/browser/changesView.ts`                      | 当前可见列表的行、选择、焦点和异步请求生命周期；通过 ChatService 读取不可变 Turn 账本并执行预览操作 | 保留视图状态归属；隐藏时停止刷新、使迟到请求和动作失效，重新显示后读取当前会话 |
-| `workbench/contrib/sessionChanges/browser/sessionChangesEditor.ts`             | 输入所指会话的比较编辑器、子 pane、AbortController、视图状态与显隐生命周期                          | 保留；已具备隐藏失效及重新显示刷新行为，测试继续覆盖                           |
-| `workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.ts`        | 编辑器资源身份、展示元数据、能力及序列化；标签协调器创建，EditorService 持有                        | 保留；不缓存账本或持有第二套会话选择状态                                       |
-| `workbench/contrib/sessionChanges/browser/sessionsChangesAccessibilityHelp.ts` | 定义列表和编辑器的 Help / Accessible View 提供者；注册入口统一注册                                  | 已移入既有四个提供者的内容和焦点恢复逻辑，读取 live pane，不保存内容副本       |
-| `workbench/contrib/sessionChanges/browser/media/changesView.css`               | 变更列表本地 DOM 的排版、路径省略和状态文本样式                                                     | 保留                                                                           |
-| `workbench/contrib/sessionChanges/browser/media/sessionChangesEditor.css`      | Changes 比较宿主的尺寸及溢出边界                                                                    | 保留                                                                           |
+| 文件                                                                           | 唯一职责与本地调用方                                                                                | 处理结果                                                             |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `files/browser/files.contribution.ts`                                          | 装配 Sessions 视图目录，注册聚焦、折叠及远程下载动作；main entry 加载，文件下载使用共享 FileService | 保留；容器标识沿用已有公开入口，与上游归属一致                       |
+| `files/browser/filesView.ts`                                                   | 适配共享 Explorer 视图的标题动作、空文件夹提示；Files contribution 创建视图                         | 保留；文件树和资源打开继续由 Workbench Explorer / EditorService 负责 |
+| `files/browser/media/filesView.css`                                            | Files 本地 DOM 和空视图布局、token 样式                                                             | 保留；不增加全局布局或复制上游样式                                   |
+| `workbench/contrib/sessions/common/changes.ts`                                 | Changes 命令标识和回合统计                                                                          | 供编辑器和会话命令共用                                               |
+| `changes/browser/changes.contribution.ts`                                      | 加载 Changes 共享实现和窗口命令                                                                     | 由 Sessions 入口加载                                                 |
+| `workbench/contrib/sessionChanges/browser/sessionChanges.contribution.ts`      | 注册服务、编辑器、编辑器命令和无障碍提供者                                                          | 由 Sessions 的 Changes 入口加载                                      |
+| `workbench/contrib/sessionChanges/browser/sessionChangesEditor.ts`             | 输入所指会话的比较编辑器、子 pane、AbortController、视图状态与显隐生命周期                          | 保留；已具备隐藏失效及重新显示刷新行为，测试继续覆盖                 |
+| `workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.ts`        | 编辑器资源身份、展示元数据、能力及序列化；标签协调器创建，EditorService 持有                        | 保留；不缓存账本或持有第二套会话选择状态                             |
+| `workbench/contrib/sessionChanges/browser/sessionsChangesAccessibilityHelp.ts` | 提供编辑器的 Help 和 Accessible View                                                                | 从活动编辑器读取内容并恢复焦点                                       |
+| `workbench/contrib/sessionChanges/browser/media/sessionChangesEditor.css`      | Changes 比较宿主的尺寸及溢出边界                                                                    | 保留                                                                 |
 
-账本和提交操作通过 `workbench/services/chat/common/chatService.ts` 的领域契约执行。列表快照和编辑器显示内容由各自的 UI 管理。Agent Window 和 IDE 共用 `workbench/contrib/sessionChanges/browser/turnMultiDiffSource.ts` 读取和校验回合变更，通过同一个 `changesMultiDiffSource.contribution.ts` 注册比较源。
+账本和提交操作通过 `workbench/services/chat/common/chatService.ts` 的领域契约执行。Agent Window 和 IDE 共用 `workbench/contrib/sessionChanges/browser/turnMultiDiffSource.ts` 读取和校验回合变更，通过同一个 `changesMultiDiffSource.contribution.ts` 注册比较源。
 
 ### 已接通的 Changes 能力
 
@@ -165,10 +162,8 @@ Turn 内容、修订和提交状态继续由 ChatService 与后端账本拥有�
 
 | 用户入口                      | 唯一 owner 与当前行为                                                                                                                                                                                                                          |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 列表、摘要、失败重试          | ChangesViewPane 从账本读取文件；同一会话刷新保留焦点和选择，失败清除旧行，隐藏后忽略迟到结果。                                                                                                                                                 |
-| Turn 筛选、List / Tree        | changesViewRenderer 独立构建按 Turn 和目录分组的树，重复路径可独立选择。changesViewActions 注册显示模式命令，ChangesViewService 保存展示状态。                                                                                                 |
-| 逐文件审阅                    | 标记绑定 Session、Thread、ChangeSet、文件和具体 revision；只保留在当前窗口，修订变化不会继承标记，也不改变提交条件。                                                                                                                           |
-| 视图恢复                      | profile UI state 保存显示模式；窗口内分别保存会话、Turn 筛选和模式的选区、焦点、折叠及滚动快照。Checks 折叠状态按会话恢复。                                                                                                                    |
+| Turn 筛选、List / Tree        | Changes 编辑器选择比较范围，复用 Multi Diff 文件列表。工具栏控制列表显隐，配置文件保存位置和分组偏好。                                                                                                                                         |
+| 逐文件审阅                    | 标记绑定 Session、Thread、ChangeSet、文件和具体 revision；保存在当前工作区，修订变化不会继承标记，也不改变提交条件。                                                                                                                           |
 | Sync / Publish / working tree | Git 命令绑定会话目录下的确切仓库；pull 后重新核对 branch / remote，失败或切换会话阻止后续 push。Git 提供方返回真实 upstream 和未提交计数，命令边界验证非负安全整数；旧提供方缺失的计数不显示为 0。                                             |
 | CI checks                     | 可取消地读取关联开放 PR 当前 head 的全部分页 checks 和 commit statuses，以及纯文本输出和分页注释；GitHub Actions 作业可下载日志、显式重新运行，失败检查可请求当前对话的 Agent 修复。账号／会话改变或隐藏后退休旧请求；不确定提交禁止直接重试。 |
 | 直接创建 PR                   | 准备与写入分离；提交前重核 local head、remote、账号和工作目录。创建后附加到发起会话，附加 / 自动合并失败仅作为已创建结果的警告；不同 published head 不启用自动合并。                                                                           |
@@ -176,7 +171,7 @@ Turn 内容、修订和提交状态继续由 ChatService 与后端账本拥有�
 | PR 表单偏好                   | profile UI state 仅保存 Draft、合并方式和主操作，不保存标题、正文、路径或账号。恢复时受当前仓库能力限制，未支持的合并方式及 Agent 入口不会恢复为有效操作。                                                                                     |
 | Help / Accessible View        | 使用实际表单、树和状态内容，中英文覆盖新增控制。键盘支持树折叠、文件选择、表单焦点循环和取消后的焦点恢复。                                                                                                                                     |
 
-ChangesViewService 当前只拥有上述展示状态及修订绑定的 read marker；它不是上游 provider changeset / isolation / feedback 的聚合服务。`reviewedFilesObs` 由树和无障碍内容消费，没有第二份业务账本。Agent 请求成功只表示任务已提交，不表示 PR 已创建，也不提供后台合并策略。
+ChangesViewService 在工作区内保存与文件修订绑定的审阅标记。Agent 请求成功只表示任务已提交，不表示 PR 已创建，也不提供后台合并策略。
 
 共享 multi-diff 的来源替换会取消旧模型的就绪等待；等待捕获所属代次的取消信号，防止已经释放的模型让编辑器一直停在 pending。SessionChangesEditor 在加载子比较前提供视口，并传递宿主输入取消信号。Turn / commit 源、来源操作和内容标签仍在已确认的共享 Sessions core 中，服务 Code 和 Cowork。
 
@@ -188,7 +183,7 @@ Read annotations 展示纯文本输出及文件行号，沿现有 Changes Access
 
 2026-10-30 在 Windows x64、`a174f34dfd` 上按源码与定向测试收口已接通的提交／会话切换、Changes 审阅与 PR 表单行为。生产链捕获 Session／Thread、仓库和修订，拒绝退休作用域及 A-B-A 切换后的旧请求；表单晚到默认值不覆盖编辑，关闭表单后已派发提交只完成一次，回复丢失保留不确定状态而不重发。相关模型、提交、Changes、PR 和命令回归共 309 项通过，日志为 `.build/todo-code-audit-contracts.log`、`.build/todo-code-audit-workflows.log` 和 `.build/todo-code-audit-final-regressions.log`。验收修正了旧 Chat 标题测试未绑定窗口 Chat enablement、仍将新建入口视为单按钮的问题，并覆盖实际 split button 的新建草稿效果；没有修改产品行为。本轮没有新增上游实窗配对，持续合并及 request metadata 的后端缺口继续保留。
 
-ChangesViewService 只拥有 Turn 展示状态和修订绑定的 read marker。Ash 的 Session／Thread、稳定 EditorInput 与上游 session URI／provider changeset 模型不同；共享 multi-diff 来源和标签保留在 Sessions core，服务 Code 与 Cowork。没有对应 DOM 的 label 样式、没有消费者的 facade 和独立 Part 不创建外壳。持续合并策略仍需后端工作流契约，见 [Sessions TODO](../TODO.md#sessions--todo)。跨客户端审阅、provider changeset、隔离与反馈评论保留在[发展候选（未排期）](../TODO.md#发展候选未排期)，尚未实现，不要求按上游身份模型批量补 API。
+Ash 的 Session／Thread、稳定 EditorInput 与上游 session URI／provider changeset 模型不同；共享 multi-diff 来源和标签保留在 Sessions core，服务 Code 与 Cowork。没有对应 DOM 的 label 样式、没有消费者的 facade 和独立 Part 不创建外壳。持续合并策略仍需后端工作流契约，见 [Sessions TODO](../TODO.md#sessions--todo)。跨客户端审阅、provider changeset、隔离与反馈评论保留在[发展候选（未排期）](../TODO.md#发展候选未排期)，尚未实现，不要求按上游身份模型批量补 API。
 
 扩展宿主注册在 `workbench/api/browser/extensionHost.contribution.ts`，按依赖就绪顺序装配。Sessions 使用窗口唯一 Plugin 实例及 disconnected API；AppTools 复用 Task／Terminal，入口装配 Task、Output 和 Marker registry，各窗口自行选择视图注册表。Sessions 加载标准 editor.all，避免 Diff breadcrumbs 缺少注册；窗口错误与 rejected promise 终止于日志服务，释放时恢复原处理器，防止错误重新抛出形成消息递归。
 

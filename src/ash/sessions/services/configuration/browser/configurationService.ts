@@ -54,7 +54,7 @@ export class ConfigurationService extends WorkspaceService {
 		@ILogService log: ILogService,
 		@IUserDataProfileService profile: IUserDataProfileService,
 	) {
-		super(options, files, log, profile);
+		super({ ...options, defaults: new Map([['diffEditor.experimental.reviewPreview', true]]) }, files, log, profile);
 	}
 
 	public override async getCompleteWorkspace(): Promise<IWorkspace> {

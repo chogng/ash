@@ -1,7 +1,3 @@
-.ash-sessions-auxiliarybar {
-	background: var(--ash-auxiliaryBar-background);
-}
-
 .ash-sessions-auxiliarybar-embedded {
 	overflow: hidden;
 	background: var(--ash-editor-background);

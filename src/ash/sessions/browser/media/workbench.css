@@ -150,18 +150,6 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 	overflow: clip;
 }
 
-.ash-sessions-titlebar-frame::after {
-	position: absolute;
-	inset-block: 0;
-	left: calc(
-		var(--ash-sessions-sidebar-width, 0px) - var(--ash-strokeThickness)
-	);
-	border-left: var(--ash-strokeThickness) solid
-		var(--ash-sessions-sidebar-divider);
-	content: "";
-	pointer-events: none;
-}
-
 /* Page navigation spans the titlebar after the sidebar. A session title spans
    only its own pane, where the Grid has already accounted for the sidebar. */
 .ash-sessions-titlebar-frame:has(
@@ -215,26 +203,13 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 	background: var(--ash-auxiliaryBar-background);
 }
 
-.ash-sessions-content-frame.beside-sessions::after,
-.ash-sessions-auxiliarybar-frame::after {
-	/* Each split has one divider extending through the window chrome. */
-	position: absolute;
-	inset: 0 auto 0 0;
-	border-left: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-editorGroup-border));
-	content: "";
-	pointer-events: none;
-}
-
-.ash-sessions-auxiliarybar-frame::after {
-	border-left-color: var(
-		--ash-sideBar-border,
-		var(--ash-contrastBorder, var(--ash-border))
-	);
+/* The outer SplitView owns the full-height dividers between docked parts. */
+.ash-sessions-workbench-layout > .ash-grid .ash-workbench-sidebar {
+	border-right: 0;
 }
 
 .ash-sessions-auxiliarybar-frame > .ash-sessions-auxiliarybar {
-	border-left-color: transparent;
+	border-left: 0;
 }
 
 .ash-workbench[data-runtime="electron"] .ash-sessions-auxiliarybar-frame {

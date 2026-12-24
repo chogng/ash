@@ -4637,7 +4637,7 @@ suite('sessions browser component', () => {
 		await expect(changes).toHaveAttribute('aria-selected', 'true');
 		await expect(files).toHaveAttribute('aria-selected', 'false');
 		await expect(group.locator('.ash-sessions-changes-editor')).toBeVisible();
-		await expect(details.locator('[data-view-container-id="workbench.sessions.auxiliaryBar.changesContainer"]')).toBeVisible();
+		await expect(details).toBeHidden();
 		await expect(details.locator('.ash-sessions-files-view')).toBeHidden();
 		expect(await details.evaluate((node, previous) => node === previous, detailsOwner)).toBe(true);
 		await expect(group.locator('[data-action-id="submenu.SessionsChangesScope"]')).toBeVisible();
@@ -4797,9 +4797,20 @@ suite('sessions browser component', () => {
 		const { header, comparison, more, toggleFiles } = await openChangesWithFiles(page);
 		await more.click();
 		const menu = page.getByRole('menu');
+		const fileActions = comparison.locator('.stanza-multi-diff-editor-file-actions').first().getByRole('button');
+		await expect(fileActions).toHaveCount(3);
+		for (const button of await fileActions.all()) {
+			await expect(button).toHaveCSS('width', '24px');
+			await expect(button).toHaveCSS('height', '24px');
+		}
+		const centerX = (button: Locator) => button.evaluate(element => {
+			const rect = element.getBoundingClientRect();
+			return rect.x + rect.width / 2;
+		});
+		expect(await centerX(fileActions.last())).toBe(await centerX(more));
 		await expect(menu.getByText(/^(Collapse|Expand) All Files$/)).toHaveCount(0);
 		await expect(menu.getByText('Show File List', { exact: true })).toHaveCount(0);
-		for (const label of ['Go to File', 'File List Position', 'Find in Changes', 'Side by Side', 'Word Wrap', 'Hide Whitespace Changes', 'More Settings', 'Reload']) {
+		for (const label of ['Go to File', 'File List Position', 'Find in Changes', 'Diff View', 'Word Wrap', 'Hide Whitespace Changes', 'More Settings', 'Reload']) {
 			await expect(menu.getByText(label, { exact: true })).toBeVisible();
 		}
 		const expectAlignedShortcuts = async () => {
@@ -4823,10 +4834,15 @@ suite('sessions browser component', () => {
 			await more.click();
 			await menu.getByText(label, { exact: true }).click();
 		};
-		await choose('Side by Side');
+		const diffView = menu.getByText('Diff View', { exact: true });
+		const sideBySide = page.getByRole('menuitemcheckbox', { name: 'Side by Side', exact: true });
+		await more.click();
+		await diffView.hover();
+		await sideBySide.click();
 		await expect(comparison.locator('.stanza-diff-editor, .ash-diff-review-preview').first()).not.toHaveClass(/\binline(?:-view)?\b/);
 		await more.click();
-		await expect(page.getByRole('menuitemcheckbox', { name: 'Side by Side', exact: true })).toBeChecked();
+		await diffView.hover();
+		await expect(sideBySide).toBeChecked();
 		const whitespace = page.getByRole('menuitemcheckbox', { name: 'Hide Whitespace Changes', exact: true });
 		const wasHidden = await whitespace.isChecked();
 		await whitespace.click();
@@ -4845,8 +4861,10 @@ suite('sessions browser component', () => {
 		await toggleList.click();
 		const list = page.locator('.ash-sessions-changes-editor .ash-multi-diff-file-list');
 		await expect(list).toBeVisible();
+		await expect.poll(async () => (await list.boundingBox())!.x > (await comparison.boundingBox())!.x).toBe(true);
 		await expect(page.locator('[data-part="titlebar"]').locator(toggleSelector)).toHaveCount(0);
 		await expect(toggleList).toBeVisible();
+		await expect(toggleList).toHaveAccessibleName('Toggle File List');
 		await comparison.hover();
 		await toggleList.hover();
 		await expect(page.getByRole('tooltip')).toHaveAccessibleName(/Toggle File List.*Shift.*Y/i);
@@ -4861,12 +4879,49 @@ suite('sessions browser component', () => {
 		expect(gap).toBeLessThan(16);
 		expect(filesBounds).toEqual({ ...listBounds, x: moreBounds.x - listBounds.width - gap });
 		expect(filesBounds.y + filesBounds.height / 2).toBe(moreBounds.y + moreBounds.height / 2);
+		await toggleList.click();
+		await expect(list).toBeHidden();
+		await toggleList.click();
+		await expect(list).toBeVisible();
 		await expect(list.locator('.ash-tree')).toHaveAttribute('data-file-list-mode', 'tree');
 		for (const category of ['Tests', 'Build', 'Generated']) await expect(list.getByText(category, { exact: true })).toBeAttached();
-		await more.click();
-		await menu.getByText('File List Position', { exact: true }).hover();
-		await menu.getByText('Floating', { exact: true }).click();
+		const positionList = async (position: 'Left' | 'Right' | 'Top' | 'Bottom' | 'Floating') => {
+			await more.click();
+			await menu.getByText('File List Position', { exact: true }).hover();
+			await expect(menu.getByText('Automatic', { exact: true })).toHaveCount(0);
+			await menu.getByText(position, { exact: true }).click();
+			await expect(toggleList).toHaveCount(1);
+			const host = position === 'Left' ? '.ash-editor-header-primary' : '.ash-editor-title-actions';
+			await expect(header.locator(host).locator(toggleSelector)).toBeVisible();
+			expect(await centerX(more) - await centerX(toggleFiles)).toBe(moreBounds.x - filesBounds.x);
+		};
+		await page.setViewportSize({ width: 1152, height: 900 });
 		const changesEditor = page.locator('.ash-sessions-changes-editor:visible');
+		await expect.poll(async () => (await changesEditor.boundingBox())!.width).toBeLessThan(480);
+		for (const side of ['Left', 'Right'] as const) {
+			await positionList(side);
+			const filesBox = (await list.boundingBox())!;
+			const diffBox = (await comparison.boundingBox())!;
+			expect(filesBox.y).toBe(diffBox.y);
+			expect(filesBox.x < diffBox.x).toBe(side === 'Left');
+			expect(diffBox.width).toBeGreaterThan(0);
+			expect(filesBox.width + diffBox.width).toBeLessThanOrEqual((await changesEditor.boundingBox())!.width);
+			if (side === 'Left') {
+				const scope = header.locator('[data-action-id="submenu.SessionsChangesScope"]');
+				await expect(toggleList).toHaveAttribute('aria-pressed', 'true');
+				const left = (await toggleList.boundingBox())!;
+				expect(left.x + left.width).toBeLessThanOrEqual((await scope.boundingBox())!.x);
+				await toggleList.click();
+				await expect(list).toBeHidden();
+				await expect(toggleList).toHaveAttribute('aria-pressed', 'false');
+				expect((await toggleList.boundingBox())!.x).toBe(left.x);
+				await toggleList.click();
+				await expect(list).toBeVisible();
+			}
+		}
+		await positionList('Bottom');
+		await expect.poll(async () => (await list.boundingBox())!.y > (await comparison.boundingBox())!.y).toBe(true);
+		await positionList('Floating');
 		const floating = changesEditor.locator('.ash-floating-details');
 		await expect(floating.locator('.ash-multi-diff-file-list')).toBeVisible();
 		const handle = floating.getByRole('button', { name: 'Changes', exact: true });
@@ -4889,9 +4944,9 @@ suite('sessions browser component', () => {
 		expect(await comparison.boundingBox()).toEqual(fullDiff);
 		await toggleList.click();
 		await expect(floating).toBeVisible();
-		await more.click();
-		await menu.getByText('File List Position', { exact: true }).hover();
-		await menu.getByText('Top', { exact: true }).click();
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await positionList('Top');
+		await expect(floating).toHaveCount(0);
 		await expect.poll(async () => (await list.boundingBox())!.y < (await comparison.boundingBox())!.y).toBe(true);
 		await toggleFiles.click();
 		const first = comparison.locator('.stanza-multi-diff-editor-section').first();
@@ -5003,7 +5058,7 @@ suite('sessions browser component', () => {
 		await titlebar.locator('[data-action-id="ash.sessions.toggleInfo"] button').click();
 		const changes = page.locator('[data-editor-tool="files"] [data-part="tool-editor"]');
 		const details = page.locator('.ash-desktop-auxiliarybar');
-		await expect(details.locator('[data-view-container-id="workbench.sessions.auxiliaryBar.changesContainer"]')).toBeVisible();
+		await expect(details).toBeHidden();
 		const info = conversation.locator('.ash-session-info:visible');
 		const auxiliary = page.locator('.ash-sessions-auxiliarybar-frame');
 		const checkedTools = titlebar.locator('[data-action-id] button.checked');
@@ -5016,7 +5071,6 @@ suite('sessions browser component', () => {
 			await expect(conversation).toHaveCSS('background-color', rgb);
 			await expect(changes).toHaveCSS('background-color', rgb);
 			await expect(changes).toHaveCSS('--ash-multiDiffEditor-background', color);
-			await expect(details).toHaveCSS('background-color', rgb);
 			await expect(info).toHaveCSS('background-color', rgb);
 			await expect(auxiliary).toHaveCSS('background-color', rgb);
 			await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -5042,7 +5096,6 @@ suite('sessions browser component', () => {
 			const readColors = () => page.evaluate(() => ({
 				conversation: getComputedStyle(document.querySelector('[data-part="sessions"]')!).backgroundColor,
 				changes: getComputedStyle(document.querySelector('[data-editor-tool="files"] [data-part="tool-editor"]')!).backgroundColor,
-				details: getComputedStyle(document.querySelector('.ash-desktop-auxiliarybar')!).backgroundColor,
 				info: getComputedStyle(document.querySelector('.ash-session-info')!).backgroundColor,
 				titlebar: getComputedStyle(document.querySelector('.ash-sessions-titlebar')!).backgroundColor,
 			}));
@@ -5142,19 +5195,18 @@ suite('sessions browser component', () => {
 		const sidebar = page.locator('[data-part="sidebar"]');
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const editor = page.locator('[data-part="editor"]');
-		const auxiliaryFrame = page.locator('.ash-sessions-auxiliarybar-frame');
-		const auxiliaryBorderColor = () => auxiliaryFrame.evaluate(element => getComputedStyle(element, '::after').borderLeftColor);
+		const editorPane = page.locator('.ash-split-view-pane:has(> .ash-sessions-content-frame > [data-part="editor"])');
 		const initialWidth = (await sidebar.boundingBox())!.width;
 		const expectContentBoundary = async (): Promise<void> => {
 			const boundary = await page.evaluate(() => {
 				const titlebar = document.querySelector<HTMLElement>('[data-part="titlebar"]')!;
 				const sidebar = document.querySelector<HTMLElement>('[data-part="sidebar"]')!;
-				const frame = titlebar.closest('.ash-sessions-titlebar-frame')!;
-				const divider = getComputedStyle(frame, '::after');
 				const content = sidebar.querySelector<HTMLElement>(':scope > .ash-workbench-part-content')!;
 				const pane = content.querySelector<HTMLElement>('.ash-view-pane-container:not([hidden])')!;
 				const mode = titlebar.querySelector<HTMLElement>('.ash-window-mode-control')!;
 				const editor = document.querySelector<HTMLElement>('[data-part="editor"]')!;
+				const column = editor.closest('.ash-split-view-pane')!;
+				const divider = getComputedStyle(column, '::before');
 				const sash = document.querySelector<HTMLElement>('.ash-primary-sidebar-sash')!;
 				const feedback = getComputedStyle(sash, '::after');
 				const transform = new DOMMatrix(feedback.transform);
@@ -5162,12 +5214,13 @@ suite('sessions browser component', () => {
 					extraPaneHeight: content.clientHeight - pane.clientHeight,
 					inheritedWidths: ['--ash-sessions-sidebar-width', '--ash-titlebar-trailing-region-width']
 						.filter(name => [editor, mode].some(node => getComputedStyle(node).getPropertyValue(name))),
-					dividerColor: divider.borderLeftColor,
-					sidebarColor: getComputedStyle(sidebar).borderRightColor,
-					dividerOffset: frame.getBoundingClientRect().left + parseFloat(divider.left) + parseFloat(divider.borderLeftWidth) - sidebar.getBoundingClientRect().right,
+					dividerWidth: divider.width,
+					dividerHeight: parseFloat(divider.height),
+					columnHeight: column.getBoundingClientRect().height,
+					dividerOffset: column.getBoundingClientRect().left + parseFloat(divider.left) - sidebar.getBoundingClientRect().right,
 					frameGap: editor.getBoundingClientRect().left - sidebar.getBoundingClientRect().right,
 					topGap: editor.getBoundingClientRect().top - titlebar.getBoundingClientRect().top,
-					feedbackOffset: sash.getBoundingClientRect().left + parseFloat(feedback.left) + transform.m41 + parseFloat(feedback.width) / 2 - sidebar.getBoundingClientRect().right,
+					feedbackOffset: sash.getBoundingClientRect().left + parseFloat(feedback.left) + transform.m41 + parseFloat(feedback.width) / 2 - sidebar.getBoundingClientRect().right - parseFloat(divider.width) / 2,
 					leadingSeparators: [...document.querySelectorAll('[data-part="editor"] .ash-split-view-separator-border')].map(split => {
 						const first = [...split.children].find(child => child.classList.contains('ash-split-view-pane') && !(child as HTMLElement).hidden);
 						return first ? getComputedStyle(first, '::before').content : 'none';
@@ -5176,7 +5229,8 @@ suite('sessions browser component', () => {
 			});
 			expect(boundary.extraPaneHeight, 'Sidebar layout and ResizeObserver must agree on the available pane height').toBe(0);
 			expect(boundary.inheritedWidths, 'Editor content and mode buttons must not inherit live sash widths').toEqual([]);
-			expect(boundary.dividerColor).toBe(boundary.sidebarColor);
+			expect(boundary.dividerWidth).toBe('1px');
+			expect(boundary.dividerHeight).toBe(boundary.columnHeight);
 			expect(boundary.dividerOffset).toBeCloseTo(0, 3);
 			expect(boundary.frameGap).toBe(0);
 			expect(boundary.topGap).toBe(0);
@@ -5190,14 +5244,10 @@ suite('sessions browser component', () => {
 			['ash-high-contrast-light', 'rgb(0, 0, 0)'],
 		] as const) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-			await expect(sidebar).not.toHaveCSS('border-right-color', 'rgba(0, 0, 0, 0)');
-			const divider = await sidebar.evaluate(element => getComputedStyle(element).borderRightColor);
-			if (theme.includes('high-contrast')) {
-				expect(divider).toBe(color);
-			}
-			await expect(sidebar.locator('.ash-sessions-sidebar-footer')).toHaveCSS('border-top-color', divider);
+			await expect(sidebar).toHaveCSS('border-right-width', '0px');
+			await expect(sidebar.locator('.ash-sessions-sidebar-footer')).toHaveCSS('border-top-color', color);
 			await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-			await expect.poll(auxiliaryBorderColor).toBe(color);
+			await expect(editorPane).toHaveCSS('background-color', color, { pseudo: 'before' });
 			await expect(editor).toHaveCSS('outline-style', 'none');
 			expect((await sidebar.boundingBox())!.width).toBe(initialWidth);
 			await expectContentBoundary();
@@ -5206,11 +5256,10 @@ suite('sessions browser component', () => {
 			await window.ashSessionsIntegration.setTheme('ash-light');
 			await window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', { 'sideBar.background': '#ebeff4', 'sideBar.border': '#123456' });
 		});
-		await expect(sidebar).toHaveCSS('border-right-color', 'rgb(18, 52, 86)');
+		await expect(editorPane).toHaveCSS('background-color', 'rgb(18, 52, 86)', { pseudo: 'before' });
 		await expect(sidebar.locator('.ash-sessions-sidebar-footer')).toHaveCSS('border-top-color', 'rgb(18, 52, 86)');
 		await expect(page.locator('.ash-sessions-workbench-layout')).toHaveCSS('background-color', 'rgb(235, 239, 244)');
 		await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-		await expect.poll(auxiliaryBorderColor).toBe('rgb(18, 52, 86)');
 		await expectContentBoundary();
 		const sash = page.locator('.ash-primary-sidebar-sash');
 		await expect(page.locator('.ash-sessions-window')).toHaveClass(/ash-sash-handle-scope/);
@@ -5237,6 +5286,7 @@ suite('sessions browser component', () => {
 		await toggle.click();
 		await expect(sidebar).toBeHidden();
 		await expect.poll(async () => (await page.locator('[data-part="editor"]').boundingBox())!.x).toBe(0);
+		await expect(editorPane).toHaveCSS('content', 'none', { pseudo: 'before' });
 		await toggle.click();
 		await expect(sidebar).toBeVisible();
 		await expectContentBoundary();
