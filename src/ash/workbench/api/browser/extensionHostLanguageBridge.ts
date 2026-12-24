@@ -1,7 +1,8 @@
+import { noneDisposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
 import { ExtensionIdentifier } from '../../../platform/extensions/common/extensions.js';
 import { encodeHex, VSBuffer } from '../../../base/common/buffer.js';
-import { type CancellationToken } from '../../../base/common/cancellation.js';
+import { withAbortSignal, type CancellationToken } from '../../../base/common/cancellation.js';
 import { MarkdownString, MarkdownStringTextNewlineStyle } from '../../../base/common/htmlContent.js';
 import { Position } from '../../../editor/common/core/position.js';
 import { Range } from '../../../editor/common/core/range.js';
@@ -107,55 +108,57 @@ function syntaxProvider(
 		id: providerId,
 		languageIds,
 		diagnosticPriority: 10,
-		provideDiagnostics: async (request, signal) => {
-			const value = exactObject(await invoke('diagnostics', featurePayload(request, {}), signal), 'Extension diagnostics', [
-				'diagnostics',
-			]);
-			return {
-				diagnostics: boundedArray(value.diagnostics, 'Extension diagnostics', 8192).map(value => {
-					const diagnostic = object(value, 'Extension diagnostic');
-					assertAllowedKeys(
-						diagnostic,
-						'Extension diagnostic',
-						['range', 'severity', 'message', 'code'],
-						['range', 'severity', 'message'],
-					);
-					return {
-						range: normalizeRange(diagnostic.range, request.snapshot, 'Extension diagnostic range'),
-						severity: textEnum(
-							diagnostic.severity,
-							'Extension diagnostic severity',
-							Object.values(languages.LanguageDiagnosticSeverity),
-						),
-						message: boundedString(diagnostic.message, 'Extension diagnostic message', 16384, false),
-						...optionalString(diagnostic.code, 'Extension diagnostic code', 256, 'code'),
-						source: extensionId,
-					};
-				}),
-			};
+		provideDiagnostics: async (request, token) => {
+			return withAbortSignal(token, async signal => {
+				const value = exactObject(await invoke('diagnostics', featurePayload(request, {}), signal), 'Extension diagnostics', [
+					'diagnostics',
+				]);
+				return {
+					diagnostics: boundedArray(value.diagnostics, 'Extension diagnostics', 8192).map(value => {
+						const diagnostic = object(value, 'Extension diagnostic');
+						assertAllowedKeys(
+							diagnostic,
+							'Extension diagnostic',
+							['range', 'severity', 'message', 'code'],
+							['range', 'severity', 'message'],
+						);
+						return {
+							range: normalizeRange(diagnostic.range, request.snapshot, 'Extension diagnostic range'),
+							severity: textEnum(
+								diagnostic.severity,
+								'Extension diagnostic severity',
+								Object.values(languages.LanguageDiagnosticSeverity),
+							),
+							message: boundedString(diagnostic.message, 'Extension diagnostic message', 16384, false),
+							...optionalString(diagnostic.code, 'Extension diagnostic code', 256, 'code'),
+							source: extensionId,
+						};
+					}),
+				};
+			});
 		},
 	};
 }
 
-function workspaceSymbolsProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageWorkspaceSymbolProvider {
+function workspaceSymbolsProvider(invoke: ExtensionHostProviderInvoker): languages.IWorkspaceSymbolProvider {
 	return {
-		provideWorkspaceSymbols: async (query, signal) =>
-			boundedArray(await invoke('workspaceSymbols', { query }, signal), 'Extension workspace symbols', 8192).map(value => {
+		provideWorkspaceSymbols: async (query, token) =>
+			withAbortSignal(token, async signal => boundedArray(await invoke('workspaceSymbols', { query }, signal), 'Extension workspace symbols', 8192).map(value => {
 				const symbol = exactObject(value, 'Extension workspace symbol', ['name', 'kind', 'resource', 'range']);
 				return {
 					name: boundedString(symbol.name, 'Extension symbol name', 4096, false),
 					kind: nonNegativeInteger(symbol.kind, 'Extension symbol kind'),
-					resource: URI.parse(boundedString(symbol.resource, 'Extension symbol resource', 8192, false)),
-					range: normalizeExternalRange(symbol.range),
+					location: { uri: URI.parse(boundedString(symbol.resource, 'Extension symbol resource', 8192, false)), range: normalizeExternalRange(symbol.range) },
 				};
-			}),
+			})),
 	};
 }
 
-function selectionRangesProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageSelectionRangeProvider {
+function selectionRangesProvider(invoke: ExtensionHostProviderInvoker): languages.SelectionRangeProvider {
 	return {
-		provideSelectionRanges: async (request, signal) =>
-			boundedArray(
+		provideSelectionRanges: async (document, positions, token) => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, ranges: positions.map(position => Range.fromPositions(position)) };
+			const ranges = await withAbortSignal(token, async signal => boundedArray(
 				await invoke(
 					'selectionRanges',
 					featurePayload(request, {
@@ -165,21 +168,26 @@ function selectionRangesProvider(invoke: ExtensionHostProviderInvoker): language
 				),
 				'Extension selections',
 				8192,
-			).map(value => normalizeRange(value, request.snapshot, 'Extension selection range')),
+			).map(value => normalizeRange(value, request.snapshot, 'Extension selection range')));
+			return positions.map(position => ranges.filter(range => range.containsPosition(position)).map(range => ({ range })));
+		},
 	};
 }
 
-function definitionsProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageDefinitionProvider {
+function definitionsProvider(invoke: ExtensionHostProviderInvoker): languages.DefinitionProvider {
 	return {
-		provideDefinition: async (request, signal) =>
-			normalizeLocations(await invoke('definition', featurePayload(request, { position: positionValue(request.position) }), signal)),
+		provideDefinition: async (document, position, token) => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position };
+			return withAbortSignal(token, async signal => normalizeLocations(await invoke('definition', featurePayload(request, { position: positionValue(request.position) }), signal)));
+		},
 	};
 }
 
-function referencesProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageReferenceProvider {
+function referencesProvider(invoke: ExtensionHostProviderInvoker): languages.ReferenceProvider {
 	return {
-		provideReferences: async (request, signal) =>
-			normalizeLocations(
+		provideReferences: async (document, position, context, token) => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position, includeDeclaration: context.includeDeclaration };
+			return withAbortSignal(token, async signal => normalizeLocations(
 				await invoke(
 					'references',
 					featurePayload(request, {
@@ -188,30 +196,35 @@ function referencesProvider(invoke: ExtensionHostProviderInvoker): languages.Lan
 					}),
 					signal,
 				),
-			),
+			));
+		},
 	};
 }
 
-function renamesProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageRenameProvider {
+function renamesProvider(invoke: ExtensionHostProviderInvoker): languages.RenameProvider {
 	return {
-		prepareRename: async (request, signal) => {
-			const value = await invoke(
-				'rename',
-				featurePayload(request, {
-					position: positionValue(request.position),
-					kind: 'prepare',
-				}),
-				signal,
-			);
-			if (value === null) return undefined;
-			const result = exactObject(value, 'Extension rename preparation', ['range', 'placeholder']);
-			return {
-				range: normalizeRange(result.range, request.snapshot, 'Extension rename range'),
-				placeholder: boundedString(result.placeholder, 'Extension rename placeholder', 4096, true),
-			};
+		resolveRenameLocation: async (document, position, token) => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position };
+			return withAbortSignal(token, async signal => {
+				const value = await invoke(
+					'rename',
+					featurePayload(request, {
+						position: positionValue(request.position),
+						kind: 'prepare',
+					}),
+					signal,
+				);
+				if (value === null) return undefined;
+				const result = exactObject(value, 'Extension rename preparation', ['range', 'placeholder']);
+				return {
+					range: normalizeRange(result.range, request.snapshot, 'Extension rename range'),
+					text: boundedString(result.placeholder, 'Extension rename placeholder', 4096, true),
+				};
+			});
 		},
-		provideRenameEdits: async (request, signal) =>
-			normalizeWorkspaceEdit(
+		provideRenameEdits: async (document, position, newName, token) => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position, newName };
+			return withAbortSignal(token, async signal => normalizeWorkspaceEdit(
 				await invoke(
 					'rename',
 					featurePayload(request, {
@@ -221,21 +234,25 @@ function renamesProvider(invoke: ExtensionHostProviderInvoker): languages.Langua
 					}),
 					signal,
 				),
-			),
+			));
+		},
 	};
 }
 
-function documentSymbolsProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageDocumentSymbolProvider {
+function documentSymbolsProvider(invoke: ExtensionHostProviderInvoker): languages.DocumentSymbolProvider {
 	return {
-		provideDocumentSymbols: async (request, signal) =>
-			normalizeSymbols(await invoke('documentSymbols', featurePayload(request, {}), signal), request.snapshot),
+		provideDocumentSymbols: async (document, token) => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri };
+			return withAbortSignal(token, async signal => normalizeSymbols(await invoke('documentSymbols', featurePayload(request, {}), signal), request.snapshot));
+		},
 	};
 }
 
-function foldingRangesProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageFoldingRangeProvider {
+function foldingRangesProvider(invoke: ExtensionHostProviderInvoker): languages.FoldingRangeProvider {
 	return {
-		provideFoldingRanges: async (request, signal) =>
-			boundedArray(await invoke('foldingRanges', featurePayload(request, {}), signal), 'Extension folds', 8192).map(value => {
+		provideFoldingRanges: async (document, context, token) => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri };
+			return withAbortSignal(token, async signal => boundedArray(await invoke('foldingRanges', featurePayload(request, {}), signal), 'Extension folds', 8192).map(value => {
 				const fold = object(value, 'Extension fold');
 				assertAllowedKeys(fold, 'Extension fold', ['startLineIndex', 'endLineIndex', 'kind'], ['startLineIndex', 'endLineIndex']);
 				const startLineIndex = nonNegativeInteger(fold.startLineIndex, 'Extension fold start');
@@ -243,82 +260,97 @@ function foldingRangesProvider(invoke: ExtensionHostProviderInvoker): languages.
 				if (endLineIndex < startLineIndex || endLineIndex >= request.snapshot.lineCount)
 					throw new RangeError('Extension fold is outside the document');
 				return {
-					startLineIndex,
-					endLineIndex,
+					start: startLineIndex + 1,
+					end: endLineIndex + 1,
 					...(fold.kind === undefined
 						? {}
 						: {
-							kind: textEnum(fold.kind, 'Extension fold kind', ['comment', 'imports', 'region'] as const),
+							kind: languages.FoldingRangeKind.fromValue(boundedString(fold.kind, 'Extension fold kind', 256, false)),
 						}),
 				};
-			}),
+			}));
+		},
 	};
 }
 
-function documentLinksProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageLinkProvider {
+function documentLinksProvider(invoke: ExtensionHostProviderInvoker): languages.LinkProvider {
 	return {
-		provideLinks: async (request, signal) =>
-			boundedArray(await invoke('documentLinks', featurePayload(request, {}), signal), 'Extension links', 8192).map(value => {
-				const link = exactObject(value, 'Extension link', ['range', 'target']);
-				return {
-					range: normalizeRange(link.range, request.snapshot, 'Extension link range'),
-					target: boundedString(link.target, 'Extension link target', 8192, false),
-				};
-			}),
+		provideLinks: async (document, token) => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri };
+			return {
+				links: await withAbortSignal(token, async signal => boundedArray(await invoke('documentLinks', featurePayload(request, {}), signal), 'Extension links', 8192).map(value => {
+					const link = exactObject(value, 'Extension link', ['range', 'target']);
+					return {
+						range: normalizeRange(link.range, request.snapshot, 'Extension link range'),
+						url: boundedString(link.target, 'Extension link target', 8192, false),
+					};
+				}))
+			};
+		},
 	};
 }
 
-function codeActionsProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageCodeActionProvider {
+function codeActionsProvider(invoke: ExtensionHostProviderInvoker): languages.CodeActionProvider {
 	return {
-		provideCodeActions: async (request, signal) =>
-			boundedArray(
-				await invoke(
-					'codeAction',
-					featurePayload(request, {
-						range: rangeValue(request.range),
-						only: request.only ?? [],
-					}),
-					signal,
-				),
-				'Extension code actions',
-				1024,
-			).map(value => {
-				const action = object(value, 'Extension code action');
-				assertAllowedKeys(action, 'Extension code action', ['title', 'kind', 'edit', 'disabledReason'], ['title']);
-				return {
-					title: boundedString(action.title, 'Extension action title', 4096, false),
-					...optionalString(action.kind, 'Extension action kind', 256, 'kind'),
-					...optionalString(action.disabledReason, 'Extension action disabled', 4096, 'disabledReason'),
-					...(action.edit === undefined ? {} : { edit: normalizeWorkspaceEdit(action.edit) }),
-				};
-			}),
+		provideCodeActions: async (document, range, context, token) => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context };
+			return {
+				actions: await withAbortSignal(token, async signal => boundedArray(
+					await invoke(
+						'codeAction',
+						featurePayload(request, {
+							range: rangeValue(request.range),
+							only: request.only ?? [],
+						}),
+						signal,
+					),
+					'Extension code actions',
+					1024,
+				).map(value => {
+					const action = object(value, 'Extension code action');
+					assertAllowedKeys(action, 'Extension code action', ['title', 'kind', 'edit', 'disabledReason'], ['title']);
+					return {
+						title: boundedString(action.title, 'Extension action title', 4096, false),
+						...optionalString(action.kind, 'Extension action kind', 256, 'kind'),
+						...optionalString(action.disabledReason, 'Extension action disabled', 4096, 'disabledReason'),
+						...(action.edit === undefined ? {} : { edit: normalizeWorkspaceEdit(action.edit) }),
+					};
+				})), ...noneDisposable
+			};
+		},
 	};
 }
 
-function completionProvider(id: string, languageIds: readonly string[], triggerCharacters: readonly string[], invoke: ExtensionHostProviderInvoker): languages.LanguageCompletionProvider {
+function completionProvider(id: string, languageIds: readonly string[], triggerCharacters: readonly string[], invoke: ExtensionHostProviderInvoker): languages.CompletionProviderRegistrationOptions {
 	return Object.freeze({
 		id,
 		languageIds,
 		triggerCharacters,
-		provideCompletions: async (request: languages.LanguageCompletionProviderRequest, signal: AbortSignal): Promise<languages.LanguageCompletionProviderResult> => normalizeCompletionResult(await invoke('completion', completionPayload(request), signal), request.snapshot),
+		provideCompletionItems: async (document: ITextModel, position: Position, context: languages.CompletionContext, token: CancellationToken): Promise<languages.CompletionCandidateList> => {
+			const request = languages.createCompletionRequest(document, position, context);
+			return withAbortSignal(token, async signal => normalizeCompletionResult(await invoke('completion', completionPayload(request), signal), request.snapshot));
+		},
 	});
 }
 
-function hoverProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageHoverProvider {
+function hoverProvider(invoke: ExtensionHostProviderInvoker): languages.HoverProvider {
 	return Object.freeze({
-		provideHover: async (request: languages.LanguageHoverRequest, signal: AbortSignal): Promise<languages.LanguageHover | undefined> => normalizeHoverResult(await invoke('hover', featurePayload(request, { position: positionValue(request.position) }), signal), request.snapshot),
+		provideHover: async (document: ITextModel, position: Position, token: CancellationToken): Promise<languages.Hover | undefined> => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position };
+			return withAbortSignal(token, async signal => normalizeHoverResult(await invoke('hover', featurePayload(request, { position: positionValue(request.position) }), signal), request.snapshot));
+		},
 	});
 }
 
 function formattingProvider(extensionId: ExtensionIdentifier, invoke: ExtensionHostProviderInvoker): languages.DocumentFormattingEditProvider & languages.DocumentRangeFormattingEditProvider {
 	return Object.freeze({
 		extensionId,
-		provideDocumentFormattingEdits: async (model: ITextModel, options: languages.LanguageFormattingOptions, token: CancellationToken): Promise<languages.TextEdit[]> => {
+		provideDocumentFormattingEdits: async (model: ITextModel, options: languages.FormattingOptions, token: CancellationToken): Promise<languages.TextEdit[]> => {
 			const request = modelRequest(model);
 			const value = await withAbortSignal(token, signal => invoke('formatting', featurePayload(request, { kind: 'document', options: formattingOptionsValue(options) }), signal));
 			return [...normalizeFormattingResult(value, request.snapshot)];
 		},
-		provideDocumentRangeFormattingEdits: async (model: ITextModel, range: Range, options: languages.LanguageFormattingOptions, token: CancellationToken): Promise<languages.TextEdit[]> => {
+		provideDocumentRangeFormattingEdits: async (model: ITextModel, range: Range, options: languages.FormattingOptions, token: CancellationToken): Promise<languages.TextEdit[]> => {
 			const request = modelRequest(model);
 			const value = await withAbortSignal(token, signal => invoke('formatting', featurePayload(request, { kind: 'range', range: rangeValue(range), options: formattingOptionsValue(options) }), signal));
 			return [...normalizeFormattingResult(value, request.snapshot)];
@@ -326,9 +358,12 @@ function formattingProvider(extensionId: ExtensionIdentifier, invoke: ExtensionH
 	});
 }
 
-function inlayHintsProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageInlayHintsProvider {
+function inlayHintsProvider(invoke: ExtensionHostProviderInvoker): languages.InlayHintsProvider {
 	return Object.freeze({
-		provideInlayHints: async (request: languages.LanguageInlayHintsRequest, signal: AbortSignal): Promise<readonly languages.LanguageInlayHint[]> => normalizeInlayHintsResult(await invoke('inlayHints', featurePayload(request, { range: rangeValue(request.range) }), signal), request.snapshot),
+		provideInlayHints: async (document: ITextModel, range: Range, token: CancellationToken): Promise<languages.InlayHintList> => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range };
+			return { hints: await withAbortSignal(token, async signal => normalizeInlayHintsResult(await invoke('inlayHints', featurePayload(request, { range: rangeValue(request.range) }), signal), request.snapshot, document.uri)), ...noneDisposable };
+		},
 	});
 }
 
@@ -342,10 +377,14 @@ function linkedEditingProvider(invoke: ExtensionHostProviderInvoker): languages.
 	});
 }
 
-function parameterHintsProvider(invoke: ExtensionHostProviderInvoker): languages.LanguageParameterHintsProvider {
+function parameterHintsProvider(invoke: ExtensionHostProviderInvoker): languages.SignatureHelpProvider {
 	return Object.freeze({
 		signatureHelpTriggerCharacters: Object.freeze(['(', ',']),
-		provideParameterHints: async (request: languages.LanguageParameterHintsRequest, signal: AbortSignal): Promise<languages.LanguageParameterHints | undefined> => normalizeParameterHintsResult(await invoke('parameterHints', featurePayload(request, { position: positionValue(request.position), context: parameterHintsContextValue(request) }), signal)),
+		provideSignatureHelp: async (document: ITextModel, position: Position, token: CancellationToken, context: languages.SignatureHelpContext): Promise<languages.SignatureHelpResult | undefined> => {
+			const request = { ...languages.createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position, context };
+			const value = await withAbortSignal(token, async signal => normalizeParameterHintsResult(await invoke('parameterHints', featurePayload(request, { position: positionValue(request.position), context: parameterHintsContextValue(request) }), signal)));
+			return value && { value, ...noneDisposable };
+		},
 	});
 }
 
@@ -353,19 +392,19 @@ function parameterHintsContextValue(request: languages.LanguageParameterHintsReq
 	const context = request.context;
 	const hints = context.activeSignatureHelp;
 	return {
-		kind: context.kind,
-		...(context.kind === 'triggerCharacter' ? { triggerCharacter: context.triggerCharacter } : {}),
+		kind: context.triggerKind === languages.SignatureHelpTriggerKind.TriggerCharacter ? 'triggerCharacter' : context.triggerKind === languages.SignatureHelpTriggerKind.ContentChange ? 'contentChange' : 'invoke',
+		...(context.triggerKind === languages.SignatureHelpTriggerKind.TriggerCharacter ? { triggerCharacter: context.triggerCharacter } : {}),
 		isRetrigger: context.isRetrigger === true,
 		...(hints ? {
 			activeSignatureHelp: {
-				...(hints.activeSignature !== undefined ? { activeSignature: hints.activeSignature } : {}),
-				signatures: hints.signatures.map(signature => ({
+				activeSignature: hints.activeSignature,
+				signatures: hints.signatures.map((signature, index) => ({
 					label: signature.label,
-					...(signature.documentation !== undefined ? { documentation: signature.documentation } : {}),
-					...(signature.activeParameter !== undefined ? { activeParameter: signature.activeParameter } : {}),
+					...(signature.documentation !== undefined ? { documentation: typeof signature.documentation === 'string' ? signature.documentation : signature.documentation.value } : {}),
+					...(signature.activeParameter !== undefined || index === hints.activeSignature ? { activeParameter: signature.activeParameter ?? hints.activeParameter } : {}),
 					parameters: signature.parameters.map(parameter => ({
-						label: parameter.label,
-						...(parameter.documentation !== undefined ? { documentation: parameter.documentation } : {}),
+						label: typeof parameter.label === 'string' ? parameter.label : signature.label.slice(...parameter.label),
+						...(parameter.documentation !== undefined ? { documentation: typeof parameter.documentation === 'string' ? parameter.documentation : parameter.documentation.value } : {}),
 					})),
 				})),
 			}
@@ -377,7 +416,7 @@ function completionPayload(request: languages.LanguageCompletionProviderRequest)
 	return featurePayload(request, {
 		requestId: request.requestId,
 		position: positionValue(request.position),
-		context: request.context.kind === 'triggerCharacter' ? { kind: request.context.kind, triggerCharacter: request.context.triggerCharacter } : { kind: request.context.kind },
+		context: request.context.triggerKind === languages.CompletionTriggerKind.TriggerCharacter ? { kind: 'triggerCharacter', triggerCharacter: request.context.triggerCharacter } : { kind: request.context.triggerKind === languages.CompletionTriggerKind.Invoke ? 'invoke' : 'incompleteRefresh' },
 	});
 }
 
@@ -391,7 +430,7 @@ function featurePayload(request: { readonly languageId: string; readonly resourc
 	});
 }
 
-function formattingOptionsValue(options: languages.LanguageFormattingOptions): JsonValue {
+function formattingOptionsValue(options: languages.FormattingOptions): JsonValue {
 	return Object.freeze({ tabSize: options.tabSize, insertSpaces: options.insertSpaces, ...(options.trimTrailingWhitespace === undefined ? {} : { trimTrailingWhitespace: options.trimTrailingWhitespace }) });
 }
 
@@ -403,19 +442,20 @@ function rangeValue(range: Range): JsonValue {
 	return Object.freeze({ start: positionValue(range.getStartPosition()), end: positionValue(range.getEndPosition()) });
 }
 
-function normalizeCompletionResult(value: JsonValue, snapshot: TextSnapshot): languages.LanguageCompletionProviderResult {
+function normalizeCompletionResult(value: JsonValue, snapshot: TextSnapshot): languages.CompletionCandidateList {
 	const result = exactObject(value, 'Extension completion result', ['isIncomplete', 'items']);
 	if (typeof result.isIncomplete !== 'boolean') throw new TypeError('Extension completion isIncomplete is invalid');
 	const items = boundedArray(result.items, 'Extension completion items', 10_000).map((item, index) => normalizeCompletionItem(item, snapshot, index));
-	return Object.freeze({ items: Object.freeze(items), isIncomplete: result.isIncomplete });
+	return Object.freeze({ suggestions: Object.freeze(items), incomplete: result.isIncomplete });
 }
 
-function normalizeCompletionItem(value: JsonValue, snapshot: TextSnapshot, index: number): languages.LanguageCompletionProviderItem {
+function normalizeCompletionItem(value: JsonValue, snapshot: TextSnapshot, index: number): languages.CompletionCandidate {
 	const item = object(value, `Extension completion item ${index}`);
 	const allowed = ['additionalTextEdits', 'commitCharacters', 'detail', 'documentation', 'filterText', 'id', 'insertText', 'insertTextFormat', 'kind', 'label', 'preselect', 'range', 'sortText'];
 	assertAllowedKeys(item, `Extension completion item ${index}`, allowed, ['id', 'insertText', 'kind', 'label', 'range']);
-	const kind = textEnum(item.kind, `Extension completion item ${index} kind`, Object.values(languages.LanguageCompletionItemKind));
-	const insertTextFormat = item.insertTextFormat === undefined ? undefined : textEnum(item.insertTextFormat, `Extension completion item ${index} insertTextFormat`, Object.values(languages.LanguageCompletionInsertTextFormat));
+	const kind = Object.values(languages.CompletionItemKind).find((value): value is languages.CompletionItemKind => typeof value === 'number' && languages.CompletionItemKind[value]![0]!.toLowerCase() + languages.CompletionItemKind[value]!.slice(1) === item.kind);
+	if (kind === undefined) throw new TypeError('Invalid extension completion kind');
+	const insertTextFormat = item.insertTextFormat === undefined ? undefined : textEnum(item.insertTextFormat, `Extension completion item ${index} insertTextFormat`, ['plainText', 'snippet'] as const);
 	const commitCharacters = item.commitCharacters === undefined ? undefined : boundedArray(item.commitCharacters, `Extension completion item ${index} commit characters`, 64).map((character, characterIndex) => oneCodePoint(character, `Extension completion item ${index} commit character ${characterIndex}`));
 	const additionalTextEdits = item.additionalTextEdits === undefined ? undefined : boundedArray(item.additionalTextEdits, `Extension completion item ${index} additional edits`, 1024).map((edit, editIndex) => normalizeTextEdit(edit, snapshot, `Extension completion item ${index} additional edit ${editIndex}`));
 	return Object.freeze({
@@ -424,7 +464,7 @@ function normalizeCompletionItem(value: JsonValue, snapshot: TextSnapshot, index
 		kind,
 		range: normalizeRange(item.range, snapshot, `Extension completion item ${index} range`),
 		insertText: boundedString(item.insertText, `Extension completion item ${index} insert text`, 1_048_576, true),
-		...(insertTextFormat === undefined ? {} : { insertTextFormat }),
+		...(insertTextFormat === 'snippet' ? { insertTextRules: languages.CompletionItemInsertTextRule.InsertAsSnippet } : {}),
 		...optionalString(item.detail, `Extension completion item ${index} detail`, 16_384, 'detail'),
 		...optionalString(item.documentation, `Extension completion item ${index} documentation`, 262_144, 'documentation'),
 		...optionalString(item.filterText, `Extension completion item ${index} filter text`, 4096, 'filterText'),
@@ -435,7 +475,7 @@ function normalizeCompletionItem(value: JsonValue, snapshot: TextSnapshot, index
 	});
 }
 
-function normalizeHoverResult(value: JsonValue, snapshot: TextSnapshot): languages.LanguageHover | undefined {
+function normalizeHoverResult(value: JsonValue, snapshot: TextSnapshot): languages.Hover | undefined {
 	if (value === null) return undefined;
 	const result = object(value, 'Extension hover result');
 	assertAllowedKeys(result, 'Extension hover result', ['contents', 'range'], ['contents']);
@@ -464,33 +504,33 @@ function normalizeTextEdit(value: JsonValue, snapshot: TextSnapshot, owner: stri
 	return Object.freeze({ range: normalizeRange(edit.range, snapshot, `${owner} range`), text: boundedString(edit.text, `${owner} text`, 1_048_576, true) });
 }
 
-function normalizeInlayHintsResult(value: JsonValue, snapshot: TextSnapshot): readonly languages.LanguageInlayHint[] {
+function normalizeInlayHintsResult(value: JsonValue, snapshot: TextSnapshot, uri: URI): readonly languages.InlayHint[] {
 	const result = exactObject(value, 'Extension Inlay Hints result', ['hints']);
-	const hints = boundedArray(result.hints, 'Extension Inlay Hints', 10_000).map((hint, index) => normalizeInlayHint(hint, snapshot, index));
+	const hints = boundedArray(result.hints, 'Extension Inlay Hints', 10_000).map((hint, index) => normalizeInlayHint(hint, snapshot, index, uri));
 	return Object.freeze(hints);
 }
 
-function normalizeInlayHint(value: JsonValue, snapshot: TextSnapshot, index: number): languages.LanguageInlayHint {
+function normalizeInlayHint(value: JsonValue, snapshot: TextSnapshot, index: number, uri: URI): languages.InlayHint {
 	const hint = object(value, `Extension Inlay Hint ${index}`);
 	assertAllowedKeys(hint, `Extension Inlay Hint ${index}`, ['kind', 'label', 'paddingLeft', 'paddingRight', 'position', 'tooltip'], ['label', 'position']);
-	const label = normalizeInlayLabel(hint.label, snapshot, index);
+	const label = normalizeInlayLabel(hint.label, snapshot, index, uri);
 	const kind = hint.kind === undefined ? undefined : textEnum(hint.kind, `Extension Inlay Hint ${index} kind`, ['type', 'parameter', 'other'] as const);
 	return Object.freeze({
 		position: normalizePosition(hint.position, snapshot, `Extension Inlay Hint ${index} position`),
 		label,
-		...(kind === undefined ? {} : { kind }),
+		...(kind === 'type' ? { kind: languages.InlayHintKind.Type } : kind === 'parameter' ? { kind: languages.InlayHintKind.Parameter } : {}),
 		...optionalString(hint.tooltip, `Extension Inlay Hint ${index} tooltip`, 262_144, 'tooltip'),
 		...optionalBoolean(hint.paddingLeft, `Extension Inlay Hint ${index} paddingLeft`, 'paddingLeft'),
 		...optionalBoolean(hint.paddingRight, `Extension Inlay Hint ${index} paddingRight`, 'paddingRight'),
 	});
 }
 
-function normalizeInlayLabel(value: JsonValue | undefined, snapshot: TextSnapshot, index: number): languages.LanguageInlayHintLabel {
+function normalizeInlayLabel(value: JsonValue | undefined, snapshot: TextSnapshot, index: number, uri: URI): languages.InlayHint['label'] {
 	if (typeof value === 'string') return boundedString(value, `Extension Inlay Hint ${index} label`, 16_384, false);
 	const parts = boundedArray(value, `Extension Inlay Hint ${index} label parts`, 256).map((part, partIndex) => {
 		const input = object(part, `Extension Inlay Hint ${index} label part ${partIndex}`);
 		assertAllowedKeys(input, `Extension Inlay Hint ${index} label part ${partIndex}`, ['location', 'value'], ['value']);
-		return Object.freeze({ value: boundedString(input.value, `Extension Inlay Hint ${index} label part ${partIndex} value`, 4096, false), ...(input.location === undefined ? {} : { location: normalizeRange(input.location, snapshot, `Extension Inlay Hint ${index} label part ${partIndex} location`) }) });
+		return Object.freeze({ label: boundedString(input.value, `Extension Inlay Hint ${index} label part ${partIndex} value`, 4096, false), ...(input.location === undefined ? {} : { location: { uri, range: normalizeRange(input.location, snapshot, `Extension Inlay Hint ${index} label part ${partIndex} location`) } }) });
 	});
 	if (parts.length === 0) throw new TypeError(`Extension Inlay Hint ${index} label parts must not be empty`);
 	return Object.freeze(parts);
@@ -516,18 +556,7 @@ function modelRequest(model: ITextModel): { readonly languageId: string; readonl
 	return Object.freeze({ languageId: model.getLanguageId(), resource: model.uri, snapshot });
 }
 
-async function withAbortSignal<T>(token: CancellationToken, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
-	const controller = new AbortController();
-	if (token.isCancellationRequested) controller.abort();
-	const listener = token.onCancellationRequested(() => controller.abort());
-	try {
-		return await run(controller.signal);
-	} finally {
-		listener.dispose();
-	}
-}
-
-function normalizeParameterHintsResult(value: JsonValue): languages.LanguageParameterHints | undefined {
+function normalizeParameterHintsResult(value: JsonValue): languages.SignatureHelp | undefined {
 	if (value === null) return undefined;
 	const result = object(value, 'Extension Parameter Hints result');
 	assertAllowedKeys(result, 'Extension Parameter Hints result', ['activeSignature', 'signatures'], ['signatures']);
@@ -543,7 +572,7 @@ function normalizeParameterHintsResult(value: JsonValue): languages.LanguagePara
 		return Object.freeze({ label: boundedString(input.label, `Extension Parameter Hints signature ${signatureIndex} label`, 16_384, false), ...optionalString(input.documentation, `Extension Parameter Hints signature ${signatureIndex} documentation`, 262_144, 'documentation'), parameters: Object.freeze(parameters), ...(activeParameter === undefined ? {} : { activeParameter }) });
 	});
 	const activeSignature = result.activeSignature === undefined ? undefined : boundedIndex(result.activeSignature, signatures.length, 'Extension Parameter Hints active signature');
-	return Object.freeze({ signatures: Object.freeze(signatures), ...(activeSignature === undefined ? {} : { activeSignature }) });
+	return Object.freeze({ signatures: Object.freeze(signatures), activeSignature: activeSignature ?? 0, activeParameter: signatures[activeSignature ?? 0]?.activeParameter ?? 0 });
 }
 
 // Snapshots are immutable. Keep only derived line lengths, and let the request
@@ -650,10 +679,10 @@ function normalizeExternalRange(value: JsonValue | undefined): Range {
 	return Range.fromPositions(start, end);
 }
 
-function normalizeLocations(value: JsonValue): readonly languages.LanguageLocation[] {
+function normalizeLocations(value: JsonValue): readonly languages.LocationLink[] {
 	return boundedArray(value, 'Extension locations', 8192).map(value => {
 		const location = exactObject(value, 'Extension location', ['resource', 'range']);
-		return { resource: URI.parse(boundedString(location.resource, 'Extension location resource', 8192, false)), range: normalizeExternalRange(location.range) };
+		return { uri: URI.parse(boundedString(location.resource, 'Extension location resource', 8192, false)), range: normalizeExternalRange(location.range) };
 	});
 }
 
@@ -662,7 +691,7 @@ function normalizeSymbols(
 	snapshot: TextSnapshot,
 	depth = 0,
 	budget = { remaining: 50_000 },
-): readonly languages.LanguageDocumentSymbol[] {
+): readonly languages.DocumentSymbol[] {
 	if (depth > 32) throw new RangeError('Extension symbol hierarchy is too deep');
 	const symbols = boundedArray(value, 'Extension symbols', budget.remaining);
 	// Reserve sibling slots before descending so all scopes share one document limit.
@@ -687,50 +716,46 @@ function normalizeSymbols(
 	});
 }
 
-function normalizeWorkspaceEdit(value: JsonValue): languages.LanguageWorkspaceEdit {
+function normalizeWorkspaceEdit(value: JsonValue): languages.WorkspaceEdit {
 	const result = exactObject(value, 'Extension workspace edit', ['entries']);
-	return languages.normalizeLanguageWorkspaceEdit({
-		entries: boundedArray(result.entries, 'Extension edit documents', 8192).map((value) => {
-			const entry = object(value, 'Extension edit document');
-			if (entry.kind === 'rename') {
-				assertAllowedKeys(entry, 'Extension file rename', ['kind', 'source', 'target', 'existing'], ['kind', 'source', 'target', 'existing']);
-				return {
-					kind: 'rename' as const,
-					source: URI.parse(boundedString(entry.source, 'Extension rename source', 8192, false)),
-					target: URI.parse(boundedString(entry.target, 'Extension rename target', 8192, false)),
-					existing: boundedString(entry.existing, 'Extension rename target behavior', 16, false) as languages.LanguageExistingTargetBehavior,
-				};
-			}
-			if (entry.kind !== 'textDocument') throw new TypeError('Unsupported extension workspace edit kind');
-			assertAllowedKeys(
-				entry,
-				'Extension edit document',
-				['kind', 'resource', 'version', 'expectedText', 'edits'],
-				['kind', 'resource', 'expectedText', 'edits'],
-			);
-			const expectedText = boundedString(entry.expectedText, 'Extension edit baseline', 1_048_576, true);
-			const snapshot: TextSnapshot = {
-				version: 1,
-				length: expectedText.length,
-				lineCount: expectedText.split('\n').length,
-				getText: () => expectedText,
-				getTextBetweenOffsets: (start, end) => expectedText.slice(start, end),
-			};
+	const edits = boundedArray(result.entries, 'Extension edit documents', 8192).flatMap<languages.WorkspaceEditEntry>((value) => {
+		const entry = object(value, 'Extension edit document');
+		if (entry.kind === 'rename') {
+			assertAllowedKeys(entry, 'Extension file rename', ['kind', 'source', 'target', 'existing'], ['kind', 'source', 'target', 'existing']);
+			const existing = textEnum(entry.existing, 'Extension rename target behavior', ['error', 'overwrite', 'ignore']);
+			return [{
+				oldResource: URI.parse(boundedString(entry.source, 'Extension rename source', 8192, false)),
+				newResource: URI.parse(boundedString(entry.target, 'Extension rename target', 8192, false)),
+				options: { overwrite: existing === 'overwrite', ignoreIfExists: existing === 'ignore' },
+			}];
+		}
+		if (entry.kind !== 'textDocument') throw new TypeError('Unsupported extension workspace edit kind');
+		assertAllowedKeys(
+			entry,
+			'Extension edit document',
+			['kind', 'resource', 'version', 'expectedText', 'edits'],
+			['kind', 'resource', 'expectedText', 'edits'],
+		);
+		const expectedText = boundedString(entry.expectedText, 'Extension edit baseline', 1_048_576, true);
+		const snapshot: TextSnapshot = {
+			version: 1,
+			length: expectedText.length,
+			lineCount: expectedText.split('\n').length,
+			getText: () => expectedText,
+			getTextBetweenOffsets: (start, end) => expectedText.slice(start, end),
+		};
+		const resource = URI.parse(boundedString(entry.resource, 'Extension edit resource', 8192, false));
+		const versionId = entry.version === undefined ? undefined : nonNegativeInteger(entry.version, 'Extension edit version');
+		if (versionId === 0) throw new RangeError('Extension edit version must be positive');
+		return boundedArray(entry.edits, 'Extension text edits', 8192).map(value => {
+			const edit = exactObject(value, 'Extension text edit', ['range', 'text']);
 			return {
-				kind: 'textDocument',
-				resource: URI.parse(boundedString(entry.resource, 'Extension edit resource', 8192, false)),
-				expectedText,
-				...(entry.version === undefined
-					? {}
-					: { version: nonNegativeInteger(entry.version, 'Extension edit version') }),
-				edits: boundedArray(entry.edits, 'Extension text edits', 8192).map((value) => {
-					const edit = exactObject(value, 'Extension text edit', ['range', 'text']);
-					return {
-						range: normalizeRange(edit.range, snapshot, 'Extension edit range'),
-						text: boundedString(edit.text, 'Extension edit text', 1_048_576, true),
-					};
-				}),
+				resource, expectedText, versionId, textEdit: {
+					range: normalizeRange(edit.range, snapshot, 'Extension edit range'),
+					text: boundedString(edit.text, 'Extension edit text', 1_048_576, true),
+				}
 			};
-		}),
+		});
 	});
+	return { edits };
 }

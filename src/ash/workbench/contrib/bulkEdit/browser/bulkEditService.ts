@@ -12,8 +12,9 @@ import { ITextModelResourceService, type TextModelReference } from '../../../ser
 import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../base/common/lifecycle.js';
-import { throwIfCancelled } from '../../../../base/common/cancellation.js';
-import { normalizeLanguageWorkspaceEdit, type LanguageTextDocumentEdit, type LanguageWorkspaceEdit, type LanguageWorkspaceEditEntry, type WorkspaceEdit } from '../../../../editor/common/languages.js';
+import { withAbortSignal, CancellationToken, throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { normalizeTransaction, type TextDocumentStep, type BulkEditTransaction, type BulkEditStep } from './bulkEditTransaction.js';
+import { type WorkspaceEdit } from '../../../../editor/common/languages.js';
 import { type IBulkEditOptions, type IBulkEditPreviewHandler, type IBulkEditResult, IBulkEditService, ResourceEdit, ResourceFileEdit, ResourceTextEdit, WorkspaceEditConflictError } from '../../../../editor/browser/services/bulkEditService.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -66,7 +67,7 @@ interface VirtualFile {
 
 interface PreparedTextEdit {
 	readonly kind: 'textDocument';
-	readonly entry: LanguageTextDocumentEdit;
+	readonly entry: TextDocumentStep;
 	readonly model: BulkTextEditModel;
 	readonly open?: OpenDocument;
 	readonly before: string;
@@ -75,7 +76,7 @@ interface PreparedTextEdit {
 
 interface PreparedResourceEdit {
 	readonly kind: 'create' | 'rename' | 'delete';
-	readonly entry: Exclude<LanguageWorkspaceEditEntry, LanguageTextDocumentEdit>;
+	readonly entry: Exclude<BulkEditStep, TextDocumentStep>;
 	readonly applies: boolean;
 	readonly sourceBefore?: string;
 	readonly sourceRevision?: string;
@@ -130,51 +131,42 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 		});
 	}
 
-	async apply(value: ResourceEdit[] | WorkspaceEdit | LanguageWorkspaceEdit, options: IBulkEditOptions = {}): Promise<IBulkEditResult> {
+	async apply(value: ResourceEdit[] | WorkspaceEdit, options: IBulkEditOptions = {}): Promise<IBulkEditResult> {
 		this.assertNotDisposed();
-		if (!Array.isArray(value) && 'edits' in value) {
-			value = ResourceEdit.convert(value);
-		}
-		const sourceEdit = Array.isArray(value) ? undefined : normalizeLanguageWorkspaceEdit(value);
-		let edits: ResourceEdit[];
-		if (Array.isArray(value)) {
-			edits = value.map(edit => {
-				if (ResourceTextEdit.is(edit)) return ResourceTextEdit.lift(edit);
-				if (ResourceFileEdit.is(edit)) return ResourceFileEdit.lift(edit);
-				throw new TypeError('Unknown resource edit');
-			});
-		} else {
-			edits = ResourceEdit.convert(sourceEdit!);
-		}
-		const signal = options.token ?? new AbortController().signal;
-		throwIfCancelled(signal);
+		let edits: ResourceEdit[] = Array.isArray(value) ? value.map(edit => {
+			if (ResourceTextEdit.is(edit)) return ResourceTextEdit.lift(edit);
+			if (ResourceFileEdit.is(edit)) return ResourceFileEdit.lift(edit);
+			throw new TypeError('Unknown resource edit');
+		}) : ResourceEdit.convert(value);
+		const token = options.token ?? CancellationToken.None;
+		throwIfCancelled(token);
 		if (edits.length === 0) return { ariaSummary: localize('bulkEdit.noneApplied', 'No edits were applied'), isApplied: false };
 		let previewed = false;
 		if (options.showPreview === true || edits.some(edit => edit.metadata?.needsConfirmation) || (options.showPreview !== false && edits.length > 1 && this.previewHandler)) {
 			const previewHandler = this.previewHandler;
 			if (!previewHandler) throw new Error('Bulk edit preview is not available');
-			edits = await previewHandler(edits, { ...options, token: signal });
+			edits = await previewHandler(edits, { ...options, token });
 			previewed = true;
-			if (signal.aborted || edits.length === 0) return { ariaSummary: localize('bulkEdit.noneApplied', 'No edits were applied'), isApplied: false };
+			if (token.isCancellationRequested || edits.length === 0) return { ariaSummary: localize('bulkEdit.noneApplied', 'No edits were applied'), isApplied: false };
 		}
 		const editorModel = options.editor?.getModel();
-		if (!sourceEdit && editorModel instanceof TextModel && !this.files.hasProvider(editorModel.uri)
+		if (editorModel instanceof TextModel && !this.files.hasProvider(editorModel.uri)
 			&& edits.every((edit): edit is ResourceTextEdit => edit instanceof ResourceTextEdit && edit.resource.toString() === editorModel.uri.toString())) {
 			// Embedded inputs own their models, not a persisted file. Keep their text,
 			// cursor history and reference metadata on that exact model's undo stack.
 			if (options.validateBeforeCommit) {
 				await options.validateBeforeCommit();
-				throwIfCancelled(signal);
+				throwIfCancelled(token);
 			}
-			return this.applyToEmbeddedEditor(options.editor!, editorModel, edits, signal);
+			return this.applyToEmbeddedEditor(options.editor!, editorModel, edits, token);
 		}
 		const binaryCreates = new Map<number, VSBuffer>();
-		const edit = sourceEdit && !previewed ? sourceEdit : await toLanguageWorkspaceEdit(edits, binaryCreates);
-		throwIfCancelled(signal);
+		const edit = await toBulkEditTransaction(edits, binaryCreates);
+		throwIfCancelled(token);
 		if (edit.entries.length === 0) return { ariaSummary: localize('bulkEdit.noneApplied', 'No edits were applied'), isApplied: false };
 		// Approval transfers ownership to the transaction. Its own document changes can retire
 		// the originating language request, which must not cancel an approved multi-file commit.
-		const result: WorkspaceEditResult = await this.applyTransaction(edit, binaryCreates, previewed ? new AbortController().signal : signal, options);
+		const result: WorkspaceEditResult = await withAbortSignal(previewed ? CancellationToken.None : token, signal => this.applyTransaction(edit, binaryCreates, signal, options));
 		if (result.resources.length === 0) return { ariaSummary: localize('bulkEdit.noneApplied', 'No edits were applied'), isApplied: false };
 		let group: { readonly edits: WorkspaceEditResult[]; reverted: boolean; };
 		if (options.undoRedoGroupId !== undefined) {
@@ -217,8 +209,8 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 		return { ariaSummary: localize('bulkEdit.resourcesChanged', '{0} resources changed', result.resources.length), isApplied: true, undo, resources: result.resources };
 	}
 
-	private applyToEmbeddedEditor(editor: ICodeEditor, model: TextModel, edits: readonly ResourceTextEdit[], signal: AbortSignal): IBulkEditResult {
-		throwIfCancelled(signal);
+	private applyToEmbeddedEditor(editor: ICodeEditor, model: TextModel, edits: readonly ResourceTextEdit[], token: CancellationToken): IBulkEditResult {
+		throwIfCancelled(token);
 		for (const edit of edits) {
 			if (edit.versionId !== undefined && edit.versionId !== model.getVersionId() || !model.isValidRange(edit.textEdit.range)) {
 				throw new WorkspaceEditConflictError(localize('bulkEdit.embeddedStale', 'The input changed before the edit could be applied.'));
@@ -237,9 +229,9 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 		}
 		const after = model.getAlternativeVersionId();
 		const text = model.getText();
-		if (signal.aborted) {
+		if (token.isCancellationRequested) {
 			model.undo();
-			throwIfCancelled(signal);
+			throwIfCancelled(token);
 		}
 		return {
 			ariaSummary: localize('bulkEdit.resourcesChanged', '{0} resources changed', 1),
@@ -254,9 +246,9 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 		};
 	}
 
-	private async applyTransaction(value: LanguageWorkspaceEdit, binaryCreates: ReadonlyMap<number, VSBuffer>, signal: AbortSignal, options: IBulkEditOptions): Promise<WorkspaceEditResult> {
+	private async applyTransaction(value: BulkEditTransaction, binaryCreates: ReadonlyMap<number, VSBuffer>, signal: AbortSignal, options: IBulkEditOptions): Promise<WorkspaceEditResult> {
 		const progress = options.progress;
-		const edit = normalizeLanguageWorkspaceEdit(value);
+		const edit = normalizeTransaction(value);
 		const states = new Map<string, VirtualFile>();
 		const acquired = new Map<string, BulkTextEditModel>();
 		const openDocuments = new Map<string, OpenDocument | undefined>();
@@ -421,7 +413,7 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 		}
 	}
 
-	private async preflight(entry: LanguageWorkspaceEditEntry, states: Map<string, VirtualFile>, acquired: Map<string, BulkTextEditModel>, openDocuments: Map<string, OpenDocument | undefined>, openStates: Map<string, VirtualFile>, signal: AbortSignal, bytes?: Uint8Array): Promise<PreparedEdit> {
+	private async preflight(entry: BulkEditStep, states: Map<string, VirtualFile>, acquired: Map<string, BulkTextEditModel>, openDocuments: Map<string, OpenDocument | undefined>, openStates: Map<string, VirtualFile>, signal: AbortSignal, bytes?: Uint8Array): Promise<PreparedEdit> {
 		switch (entry.kind) {
 			case 'textDocument': {
 				const disk = states.get(entry.resource.toString());
@@ -578,10 +570,10 @@ export class BulkEditService extends Disposable implements IBulkEditService {
 	}
 }
 
-export async function toLanguageWorkspaceEdit(edits: readonly ResourceEdit[], binaryCreates?: Map<number, VSBuffer>): Promise<LanguageWorkspaceEdit> {
-	const entries: LanguageWorkspaceEditEntry[] = [];
+export async function toBulkEditTransaction(edits: readonly ResourceEdit[], binaryCreates?: Map<number, VSBuffer>): Promise<BulkEditTransaction> {
+	const entries: BulkEditStep[] = [];
 	const groups = new Map<string, { kind: 'textDocument'; resource: ResourceTextEdit['resource']; version?: number; expectedText?: string; edits: ResourceTextEdit['textEdit'][]; }>();
-	let snapshot: LanguageTextDocumentEdit | undefined;
+	let snapshot: ResourceTextEdit['snapshot'];
 	const flushText = (): void => {
 		entries.push(...groups.values());
 		groups.clear();
@@ -596,8 +588,10 @@ export async function toLanguageWorkspaceEdit(edits: readonly ResourceEdit[], bi
 			const key = edit.resource.toString();
 			let group = groups.get(key);
 			if (!group) {
-				group = { kind: 'textDocument', resource: edit.resource, version: edit.versionId, expectedText: snapshot?.expectedText, edits: [] };
+				group = { kind: 'textDocument', resource: edit.resource, version: edit.versionId, expectedText: edit.expectedText, edits: [] };
 				groups.set(key, group);
+			} else if (group.expectedText !== edit.expectedText) {
+				throw new Error('Conflicting workspace edit text baselines');
 			} else if (edit.versionId !== undefined) {
 				if (group.version !== undefined && group.version !== edit.versionId) throw new Error(`Conflicting workspace edit versions for ${key}`);
 				group.version = edit.versionId;
@@ -623,7 +617,7 @@ export async function toLanguageWorkspaceEdit(edits: readonly ResourceEdit[], bi
 		else entries.push({ kind: 'delete', resource: edit.oldResource!, missing: edit.options.ignoreIfNotExists ? 'ignore' : 'error', mode: edit.options.recursive ? 'recursive' : 'fileOrEmptyDirectory' });
 	}
 	flushText();
-	return normalizeLanguageWorkspaceEdit({ entries });
+	return normalizeTransaction({ entries });
 }
 
 function existing(options: ResourceFileEdit['options']): 'error' | 'overwrite' | 'ignore' {

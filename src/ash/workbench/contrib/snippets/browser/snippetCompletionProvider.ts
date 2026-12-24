@@ -1,11 +1,13 @@
+import { ITextModel } from '../../../../editor/common/model.js';
+import { throwIfCancelled, CancellationToken } from '../../../../base/common/cancellation.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Position } from '../../../../editor/common/core/position.js';
 import { Range } from '../../../../editor/common/core/range.js';
-import { LanguageCompletionItemKind, LanguageCompletionInsertTextFormat, type LanguageCompletionProvider, type LanguageCompletionProviderRequest, type LanguageCompletionProviderResult } from '../../../../editor/common/languages.js';
+import { CompletionContext, CompletionItemKind, CompletionItemInsertTextRule, type CompletionProviderRegistrationOptions, type CompletionCandidateList } from '../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { ISnippetsService } from './snippets.js';
 
-export class SnippetCompletionProvider extends Disposable implements LanguageCompletionProvider {
+export class SnippetCompletionProvider extends Disposable implements CompletionProviderRegistrationOptions {
 	public readonly id = 'workbench.snippets';
 	public readonly languageIds = ['*'];
 
@@ -18,14 +20,14 @@ export class SnippetCompletionProvider extends Disposable implements LanguageCom
 		this._register(snippets.onDidChange(() => registration.replace([this])));
 	}
 
-	public provideCompletions(request: LanguageCompletionProviderRequest, signal: AbortSignal): LanguageCompletionProviderResult | undefined {
+	public provideCompletionItems(document: ITextModel, position: Position, _context: CompletionContext, token: CancellationToken): CompletionCandidateList | undefined {
 		this.assertNotDisposed();
-		signal.throwIfAborted();
-		const line = request.snapshot.getText().split('\n')[request.position.lineNumber - 1];
-		const before = line.slice(0, request.position.column - 1);
-		const items: NonNullable<LanguageCompletionProviderResult>['items'][number][] = [];
+		throwIfCancelled(token);
+		const line = document.getLineContent(position.lineNumber);
+		const before = line.slice(0, position.column - 1);
+		const items: NonNullable<CompletionCandidateList>['suggestions'][number][] = [];
 		const exact: typeof items = [];
-		for (const snippet of this.snippets.getSnippetsSync(request.languageId)) {
+		for (const snippet of this.snippets.getSnippetsSync(document.getLanguageId())) {
 			if (!snippet.prefix) {
 				continue;
 			}
@@ -40,16 +42,16 @@ export class SnippetCompletionProvider extends Disposable implements LanguageCom
 				matches.push({
 					id: snippet.snippetIdentifier,
 					label: snippet.prefix,
-					kind: LanguageCompletionItemKind.Snippet,
-					range: Range.fromPositions(new Position(request.position.lineNumber, start + 1), request.position),
+					kind: CompletionItemKind.Snippet,
+					range: Range.fromPositions(new Position(position.lineNumber, start + 1), position),
 					insertText: snippet.body,
-					insertTextFormat: LanguageCompletionInsertTextFormat.Snippet,
+					insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
 					detail: snippet.description || snippet.name,
 					sortText: snippet.prefix,
 				});
 				break;
 			}
 		}
-		return exact.length || items.length ? { items: [...exact, ...items], isIncomplete: false } : undefined;
+		return exact.length || items.length ? { suggestions: [...exact, ...items], incomplete: false } : undefined;
 	}
 }

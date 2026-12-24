@@ -1,5 +1,6 @@
+import { VSBuffer } from '../../../../base/common/buffer.js';
 import { TEXT_FILE_WORKING_COPY_TYPE_ID } from '../../workingCopy/common/workingCopy.js';
-import { throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Disposable, DisposableMap, toDisposable, type IDisposable, type IReference } from '../../../../base/common/lifecycle.js';
 import { isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -9,7 +10,7 @@ import { Position } from '../../../../editor/common/core/position.js';
 import { type IRange } from '../../../../editor/common/core/range.js';
 import { getReferencesAtPosition } from '../../../../editor/contrib/gotoSymbol/browser/goToSymbol.js';
 import { prepareRenameAtPosition, renameEditOptions } from '../../../../editor/contrib/rename/browser/rename.js';
-import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, normalizeLanguageWorkspaceEdit, type LanguageRenameRequest, type LanguageWorkspaceEdit, type LanguageWorkspaceEditEntry } from '../../../../editor/common/languages.js';
+import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, type WorkspaceEdit, type WorkspaceEditEntry, type LanguageRenameRequest } from '../../../../editor/common/languages.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { ITextModelService, type ITextModelService as ITextModelServiceContract, type IResolvedTextEditorModel } from '../../../../editor/common/services/resolverService.js';
@@ -22,7 +23,7 @@ import { IWorkingCopyService, type IWorkingCopyService as IWorkingCopyServiceCon
 import type { ChatEditSource, ChatEditOutcome } from '../../chat/common/chatService.js';
 
 interface DocumentEditReview {
-	applyEdits(edit: LanguageWorkspaceEdit, signal: AbortSignal, source: ChatEditSource): Promise<{ readonly isApplied: boolean; }>;
+	applyEdits(edit: WorkspaceEdit, signal: AbortSignal, source: ChatEditSource): Promise<{ readonly isApplied: boolean; }>;
 	finishTurn(source: ChatEditSource, outcome: ChatEditOutcome): Promise<void>;
 }
 
@@ -35,7 +36,7 @@ interface DocumentSnapshot extends IDisposable {
 interface RenameSnapshot extends IDisposable {
 	readonly context: LanguageRenameRequest;
 	readonly newName: string;
-	readonly edit: LanguageWorkspaceEdit;
+	readonly edit: WorkspaceEdit;
 }
 
 /** Holds protocol snapshot leases; document state, undo and persistence stay in editor services. */
@@ -140,7 +141,8 @@ export class AppServerTextDocumentHost extends Disposable {
 			const version = model.getVersionId();
 			const languageId = model.getLanguageId();
 			const failures: unknown[] = [];
-			const references = await getReferencesAtPosition(this.languageFeatures.referenceProvider, model, position, false, false, signal, error => failures.push(error));
+			using source = CancellationTokenSource.fromAbortSignal(signal);
+			const references = await getReferencesAtPosition(this.languageFeatures.referenceProvider, model, position, false, false, source.token, error => failures.push(error));
 			throwIfCancelled(signal);
 			if (model.isDisposed() || model.getVersionId() !== version || model.getLanguageId() !== languageId) { return { kind: 'conflict' }; }
 			if (failures.length && !references.length) { return { kind: 'failed', message: String(failures[0]) }; }
@@ -173,29 +175,30 @@ export class AppServerTextDocumentHost extends Disposable {
 			const position = new Position(params.target.position.lineIndex + 1, params.target.position.columnIndex + 1);
 			if (!(model instanceof TextModel)) { return { kind: 'unavailable' }; }
 			if (!model.validatePosition(position).equals(position)) { return { kind: 'failed', message: 'Symbol position is outside the document' }; }
-			const context = Object.freeze({ ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), resource, position });
+			using source = CancellationTokenSource.fromAbortSignal(signal);
+			const context = Object.freeze({ ...createLanguageFeatureRequest(model, model.getLanguageId(), source.token), resource, position });
 			const failures: unknown[] = [];
 			const target = await prepareRenameAtPosition(this.languageFeatures.renameProvider, context, error => failures.push(error));
 			throwIfCancelled(signal);
 			if (!isLanguageFeatureRequestCurrent(context)) { return { kind: 'conflict' }; }
 			if (!target) { return failures.length ? { kind: 'failed', message: String(failures[0]) } : { kind: 'unavailable' }; }
 			if (model.getValueInRange(target.preparation.range) !== params.symbol) { return { kind: 'conflict' }; }
-			const result = await target.provider.provideRenameEdits(Object.freeze({ ...context, newName: params.newName }), signal);
+			const result = await target.provider.provideRenameEdits(model, position, params.newName, source.token);
+			if (!result) return { kind: 'unavailable' };
 			throwIfCancelled(signal);
 			if (!isLanguageFeatureRequestCurrent(context)) { return { kind: 'conflict' }; }
-			const entries: LanguageWorkspaceEditEntry[] = [];
+			const edits: WorkspaceEditEntry[] = [];
 			const paths = new Set<string>();
-			for (const entry of normalizeLanguageWorkspaceEdit(result).entries) {
-				if (entry.kind !== 'textDocument' || entry.resource.scheme !== Schemas.file || entry.resource.query || entry.resource.fragment) {
+			for (const entry of result.edits) {
+				if (!('textEdit' in entry) || entry.resource.scheme !== Schemas.file || entry.resource.query || entry.resource.fragment) {
 					return { kind: 'failed', message: 'Agent rename requires text edits to existing files' };
 				}
-				if (!entry.edits.length) { continue; }
 				const source = documentComparisonResource(resource).toString() === documentComparisonResource(entry.resource).toString();
-				if (!source && entry.version === undefined && entry.expectedText === undefined) {
+				if (!source && entry.versionId === undefined && entry.expectedText === undefined) {
 					return { kind: 'failed', message: 'The rename provider omitted a document revision' };
 				}
 				paths.add(entry.resource.fsPath);
-				entries.push(source ? { ...entry, version: entry.version ?? model.getVersionId() } : entry);
+				edits.push(source ? { ...entry, versionId: entry.versionId ?? model.getVersionId() } : entry);
 			}
 			if (!paths.size) { return { kind: 'unavailable' }; }
 			if (paths.size > 128 || this.renames.size >= 16 || this.renames.has(params.snapshot)) {
@@ -203,7 +206,7 @@ export class AppServerTextDocumentHost extends Disposable {
 			}
 			const ownedReference = reference;
 			this.renames.set(params.snapshot, Object.assign(toDisposable(() => ownedReference.dispose()), {
-				context, newName: params.newName, edit: { entries },
+				context, newName: params.newName, edit: { edits },
 			}));
 			reference = undefined;
 			return { kind: 'prepared', paths: [...paths] };
@@ -219,10 +222,11 @@ export class AppServerTextDocumentHost extends Disposable {
 		using plan = this.renames.deleteAndLeak(params.snapshot);
 		if (!plan || !isLanguageFeatureRequestCurrent(plan.context)) { return { kind: 'conflict' }; }
 		try {
+			using editSource = CancellationTokenSource.fromAbortSignal(signal);
 			const result = await this.bulkEdits.apply(plan.edit, {
 				...renameEditOptions(plan.newName),
 				showPreview: true,
-				token: signal,
+				token: editSource.token,
 				validateBeforeCommit: async () => {
 					throwIfCancelled(signal);
 					if (!isLanguageFeatureRequestCurrent(plan.context)) { throw new WorkspaceEditConflictError(); }
@@ -244,13 +248,13 @@ export class AppServerTextDocumentHost extends Disposable {
 		let applied = false;
 		try {
 			throwIfCancelled(signal);
-			const entries: LanguageWorkspaceEditEntry[] = [];
+			const edits: WorkspaceEditEntry[] = [];
 			const resources = new Set<string>();
 			for (const change of params.changes) {
 				if (change.kind === 'create') {
 					const resource = documentResource(change.path);
 					claimResource(resources, resource);
-					entries.push({ kind: 'create', resource, contents: change.text, existing: 'error' });
+					edits.push({ newResource: resource, options: { contents: Promise.resolve(VSBuffer.fromString(change.text)) } });
 					continue;
 				}
 				const snapshot = this.snapshots.get(change.snapshot);
@@ -258,15 +262,15 @@ export class AppServerTextDocumentHost extends Disposable {
 				claimResource(resources, snapshot.resource);
 				const model = snapshot.reference.object.textEditorModel;
 				// Check the captured version again inside the transaction after asynchronous preflight.
-				entries.push({ kind: 'textDocument', resource: snapshot.resource, version: snapshot.version, edits: [{ range: model.getFullModelRange(), text: change.kind === 'delete' ? model.getValue() : change.text }] });
-				if (change.kind === 'delete') { entries.push({ kind: 'delete', resource: snapshot.resource, missing: 'error', mode: 'fileOrEmptyDirectory' }); }
+				edits.push({ resource: snapshot.resource, versionId: snapshot.version, textEdit: { range: model.getFullModelRange(), text: change.kind === 'delete' ? model.getValue() : change.text } });
+				if (change.kind === 'delete') { edits.push({ oldResource: snapshot.resource }); }
 				if (change.kind === 'move') {
 					const target = documentResource(change.target);
 					claimResource(resources, target);
-					entries.push({ kind: 'rename', source: snapshot.resource, target, existing: 'error' });
+					edits.push({ oldResource: snapshot.resource, newResource: target });
 				}
 			}
-			const result = await this.review.applyEdits({ entries }, signal, { threadId: params.threadId, turnId: params.turnId });
+			const result = await this.review.applyEdits({ edits }, signal, { threadId: params.threadId, turnId: params.turnId });
 			if (!result.isApplied) { return { kind: 'cancelled' }; }
 			applied = true;
 			// File tools participate in executable Agent tasks. Their success means the next

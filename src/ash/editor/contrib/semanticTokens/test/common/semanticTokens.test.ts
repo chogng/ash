@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { createTextModelFeatures } from '../../../../common/model/modelFeatures.js';
 import { registerTextModelFeatures } from '../../../../common/model/textModelFeatures.js';
 import { after as afterModelFeatures } from 'mocha';
@@ -5,37 +6,36 @@ import { setImmediate } from 'node:timers/promises';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { Range } from '../../../../common/core/range.js';
+import { Emitter } from '../../../../../base/common/event.js';
 import { LanguageFeatureRegistry } from '../../../../common/languageFeatureRegistry.js';
 import { TextModel } from '../../../../common/model/textModel.js';
-import { type LanguageTokenResult } from '../../../../common/tokens/languageTokens.js';
 import { SemanticTokenModifier, SemanticTokenPresentation } from '../../../../common/tokens/languageTokens.js';
-import { type LanguageSemanticTokensProvider } from '../../../../common/languages.js';
+import { type DocumentSemanticTokensProvider, type SemanticTokens } from '../../../../common/languages.js';
 
 test('TextModel semantic-token owner publishes only current model results', async () => {
-	const providers = new LanguageFeatureRegistry<LanguageSemanticTokensProvider>();
-	const pending: Array<(value: LanguageTokenResult | undefined) => void> = [];
+	const providers = new LanguageFeatureRegistry<DocumentSemanticTokensProvider>();
+	const pending: Array<(value: SemanticTokens | undefined) => void> = [];
 	using registration = providers.register('typescript', {
-		provideSemanticTokens: () => new Promise<LanguageTokenResult | undefined>(resolve => pending.push(resolve)),
+		...providerDefaults, provideDocumentSemanticTokens: () => new Promise<SemanticTokens | undefined>(resolve => pending.push(resolve)),
 	});
 	using model = new TextModel('value', { languageId: 'typescript', tokenization: { documentSemanticTokensProvider: providers } });
 	const semanticTokens = model.tokenization.semanticTokens!;
 	await waitFor(() => pending.length === 1);
 	model.setValue('value!');
 	await waitFor(() => pending.length === 2);
-	pending[0]!({ tokens: [{ range: new Range(1, 1, 1, 6), tokenType: 'variable', modifiers: [] }] });
+	pending[0]!({ data: new Uint32Array([0, 0, 5, 0, 0]) });
 	await new Promise<void>(resolve => setTimeout(resolve, 0));
 	assert.deepEqual(semanticTokens.lines, []);
 
-	pending[1]!({ tokens: [{ range: new Range(1, 1, 1, 7), tokenType: 'variable', modifiers: [] }] });
+	pending[1]!({ data: new Uint32Array([0, 0, 6, 0, 0]) });
 	await waitFor(() => semanticTokens.lines.length === 1);
 	assert.equal(semanticTokens.getLineTokens(0)[0]!.range.endColumn, 7);
 });
 
 test('TextModel renders semantic token names and modifiers', async () => {
-	const providers = new LanguageFeatureRegistry<LanguageSemanticTokensProvider>();
+	const providers = new LanguageFeatureRegistry<DocumentSemanticTokensProvider>();
 	using registration = providers.register('typescript', {
-		provideSemanticTokens: request => ({ tokens: [{ range: new Range(1, 1, 1, request.snapshot.getText().length + 1), tokenType: 'variable', modifiers: ['readonly'] }] }),
+		...providerDefaults, provideDocumentSemanticTokens: document => ({ data: new Uint32Array([0, 0, document.getValue().length, 0, 1]) }),
 	});
 	using model = new TextModel('value', { languageId: 'typescript', tokenization: { documentSemanticTokensProvider: providers } });
 	const semanticTokens = model.tokenization.semanticTokens!;
@@ -56,9 +56,9 @@ test('TextModel renders semantic token names and modifiers', async () => {
 });
 
 test('TextModel owns styled token caching, invalidation and disposal', async () => {
-	const providers = new LanguageFeatureRegistry<LanguageSemanticTokensProvider>();
+	const providers = new LanguageFeatureRegistry<DocumentSemanticTokensProvider>();
 	using registration = providers.register('typescript', {
-		provideSemanticTokens: request => ({ tokens: [{ range: new Range(1, 1, 1, request.snapshot.getText().length + 1), tokenType: 'variable', modifiers: [] }] }),
+		...providerDefaults, provideDocumentSemanticTokens: document => ({ data: new Uint32Array([0, 0, document.getValue().length, 0, 0]) }),
 	});
 	using model = new TextModel('value', { languageId: 'typescript', tokenization: { documentSemanticTokensProvider: providers } });
 	const source = model.tokenization.renderedTokens;
@@ -91,9 +91,9 @@ async function waitFor(predicate: () => boolean): Promise<void> {
 }
 
 test('model renders semantic tokens after provider replacement and clears them on removal', async () => {
-	const providers = new LanguageFeatureRegistry<LanguageSemanticTokensProvider>();
+	const providers = new LanguageFeatureRegistry<DocumentSemanticTokensProvider>();
 	using model = new TextModel('name', { tokenization: { documentSemanticTokensProvider: providers } });
-	using first = providers.register('*', { provideSemanticTokens: () => tokens('variable', ['readonly']) });
+	using first = providers.register('*', { ...providerDefaults, provideDocumentSemanticTokens: () => tokens('variable', ['readonly']) });
 	await setImmediate();
 	assert.deepEqual(model.tokenization.renderedTokens.getLineTokens(0), [{
 		startColumn: 0,
@@ -105,7 +105,7 @@ test('model renders semantic tokens after provider replacement and clears them o
 		modifiers: [SemanticTokenModifier.Readonly],
 	}]);
 
-	using second = providers.register('*', { provideSemanticTokens: () => tokens('function') });
+	using second = providers.register('*', { ...providerDefaults, provideDocumentSemanticTokens: () => tokens('function') });
 	await setImmediate();
 	assert.deepEqual(model.tokenization.renderedTokens.getLineTokens(0), [{
 		startColumn: 0,
@@ -123,21 +123,21 @@ test('model renders semantic tokens after provider replacement and clears them o
 });
 
 test('removed semantic provider cannot publish its delayed result', async () => {
-	const providers = new LanguageFeatureRegistry<LanguageSemanticTokensProvider>();
+	const providers = new LanguageFeatureRegistry<DocumentSemanticTokensProvider>();
 	using model = new TextModel('name', { tokenization: { documentSemanticTokensProvider: providers } });
-	const pending = new DeferredPromise<LanguageTokenResult>();
-	let requestSignal: AbortSignal | undefined;
+	const pending = new DeferredPromise<SemanticTokens>();
+	let requestSignal: CancellationToken | undefined;
 	using first = providers.register('*', {
-		provideSemanticTokens: (_request, signal) => {
-			requestSignal = signal;
+		...providerDefaults, provideDocumentSemanticTokens: (_model, _lastResultId, token) => {
+			requestSignal = token;
 			return pending.p;
 		}
 	});
 	await setImmediate();
 	assert.ok(requestSignal);
 	first.dispose();
-	assert.equal(requestSignal.aborted, true);
-	using second = providers.register('*', { provideSemanticTokens: () => tokens('function') });
+	assert.equal(requestSignal.isCancellationRequested, true);
+	using second = providers.register('*', { ...providerDefaults, provideDocumentSemanticTokens: () => tokens('function') });
 	await setImmediate();
 	await pending.complete(tokens('variable', ['deprecated']));
 	await setImmediate();
@@ -151,8 +151,41 @@ test('removed semantic provider cannot publish its delayed result', async () => 
 	}]);
 });
 
-function tokens(tokenType: string, modifiers: readonly string[] = []): LanguageTokenResult {
-	return { tokens: [{ range: new Range(1, 1, 1, 5), tokenType, modifiers }] };
+test('Semantic token refresh applies edits and releases each result once', async () => {
+	using changed = new Emitter<void>();
+	const released: (string | undefined)[] = [];
+	const seen: (string | null)[] = [];
+	const providers = new LanguageFeatureRegistry<DocumentSemanticTokensProvider>();
+	using registration = providers.register('*', {
+		...providerDefaults,
+		onDidChange: changed.event,
+		provideDocumentSemanticTokens(_model, last) {
+			seen.push(last);
+			return last === null
+				? { resultId: 'a', data: new Uint32Array([0, 0, 4, 0, 0]) }
+				: { resultId: 'b', edits: [{ start: 3, deleteCount: 2, data: new Uint32Array([1, 1]) }] };
+		},
+		releaseDocumentSemanticTokens(id) { released.push(id); },
+	});
+	{
+		using model = new TextModel('name', { tokenization: { documentSemanticTokensProvider: providers } });
+		const source = model.tokenization.semanticTokens!;
+		await waitFor(() => source.getLineTokens(0)[0]?.tokenType === 'variable');
+		changed.fire();
+		await waitFor(() => source.getLineTokens(0)[0]?.tokenType === 'function');
+		assert.deepEqual(seen, [null, 'a']);
+		assert.deepEqual(released, ['a']);
+	}
+	assert.deepEqual(released, ['a', 'b']);
+});
+
+const providerDefaults = {
+	getLegend: () => ({ tokenTypes: ['variable', 'function'], tokenModifiers: ['readonly', 'deprecated'] }),
+	releaseDocumentSemanticTokens() { },
+};
+
+function tokens(tokenType: string, modifiers: readonly string[] = []): SemanticTokens {
+	return { data: new Uint32Array([0, 0, 4, tokenType === 'function' ? 1 : 0, modifiers.includes('readonly') ? 1 : modifiers.includes('deprecated') ? 2 : 0]) };
 }
 
 const modelFeatures = registerTextModelFeatures(createTextModelFeatures);

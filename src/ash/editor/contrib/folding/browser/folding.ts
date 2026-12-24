@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { EditorContextKeys } from '../../../common/editorContextKeys.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -9,9 +10,9 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { AccessibilitySignal, IAccessibilitySignalService } from '../../../../platform/accessibilitySignal/browser/accessibilitySignalService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../base/common/event.js';
-import type { LanguageFoldingRangeProvider } from '../../../common/languages.js';
+import type { FoldingRangeProvider } from '../../../common/languages.js';
 import type { ITextModel } from '../../../common/model.js';
 import { type ICodeEditor, type IEditorMouseEvent, MouseTargetType } from '../../../browser/editorBrowser.js';
 import { EditorFoldingModel, type CollapseMemento } from './foldingModel.js';
@@ -40,7 +41,7 @@ import './folding.css';
 
 const foldingEnabled = new RawContextKey<boolean>('foldingEnabled', false);
 
-export type FoldingRangeProviderSelector = (providers: LanguageFoldingRangeProvider[], document: ITextModel) => LanguageFoldingRangeProvider[] | undefined;
+export type FoldingRangeProviderSelector = (providers: FoldingRangeProvider[], document: ITextModel) => FoldingRangeProvider[] | undefined;
 
 // Registrations live in one JavaScript realm; each editor owns its change subscription.
 const providerSelectors: { readonly select: FoldingRangeProviderSelector; }[] = [];
@@ -109,7 +110,8 @@ class FoldingDecorationPresenter extends Disposable {
 }
 
 class FoldingRangeSource extends Disposable {
-	private request: AbortController | undefined;
+	private request: CancellationTokenSource | undefined;
+	private readonly providerListeners = this._register(new DisposableStore());
 	private readonly scheduledRefresh = this._register(new RunOnceScheduler(() => this.refresh(), 200));
 
 	constructor(
@@ -129,7 +131,7 @@ class FoldingRangeSource extends Disposable {
 		// Tracked folds move with each edit. Resolve the provider ranges once the
 		// burst settles, or immediately if a fold command needs the local ranges.
 		this._register(folding.model.onDidChangeContent(() => {
-			this.request?.abort();
+			this.request?.dispose(true);
 			this.scheduledRefresh.schedule();
 		}));
 		this._register(folding.onWillChangeFoldState(() => this.scheduledRefresh.flush()));
@@ -142,13 +144,14 @@ class FoldingRangeSource extends Disposable {
 		this._register(editor.onDidChangeConfiguration(event => {
 			if (event.hasChanged(EditorOption.folding) || event.hasChanged(EditorOption.foldingStrategy) || event.hasChanged(EditorOption.foldingMaximumRegions)) this.refresh();
 		}));
-		this._register(toDisposable(() => this.request?.abort()));
+		this._register(toDisposable(() => this.request?.dispose(true)));
 		this.refresh();
 	}
 
 	private refresh(): void {
 		this.scheduledRefresh.cancel();
-		this.request?.abort();
+		this.request?.dispose(true);
+		this.providerListeners.clear();
 		this.limitReporter.update(0, false);
 		if (!this.editor.getOption(EditorOption.folding)) {
 			this.folding.setRanges([]);
@@ -163,15 +166,18 @@ class FoldingRangeSource extends Disposable {
 		);
 		if (!sharedSyntax) this.applyRanges(local);
 		if (indentationOnly || !this.options.languageFeaturesService.foldingRangeProvider.has(this.folding.model)) return;
-		const request = this.request = new AbortController();
+		const request = this.request = new CancellationTokenSource();
 		let selected = FoldingController.getFoldingRangeProviders(this.options.languageFeaturesService, this.folding.model);
 		const preferred = this.options.configuration?.getValue<string | null>('editor.defaultFoldingRangeProvider', { overrideIdentifier: this.folding.model.getLanguageId(), resource: this.folding.model.uri });
 		if (preferred) selected = selected.filter(provider => provider.id === preferred);
-		void this.service.provideFoldingRanges(this.folding.model.getLanguageId(), request.signal, selected).then(ranges => {
-			if (request.signal.aborted || this.request !== request) return;
-			this.applyRanges(local, ranges);
+		for (const provider of selected) {
+			if (provider.onDidChange) this.providerListeners.add(provider.onDidChange(() => this.scheduledRefresh.schedule()));
+		}
+		void this.service.provideFoldingRanges(this.folding.model.getLanguageId(), request.token, selected).then(ranges => {
+			if (request.token.isCancellationRequested || this.request !== request) return;
+			this.applyRanges(local, ranges.map(range => ({ startLineIndex: range.start - 1, endLineIndex: range.end - 1 })));
 		}, error => {
-			if (!request.signal.aborted) this.options.onError(error);
+			if (!request.token.isCancellationRequested) this.options.onError(error);
 		});
 	}
 
@@ -201,7 +207,7 @@ class FoldingRangeSource extends Disposable {
 export class FoldingController extends Disposable {
 	public static readonly ID = 'editor.contrib.folding';
 
-	public static getFoldingRangeProviders(languageFeaturesService: ILanguageFeaturesService, model: ITextModel): LanguageFoldingRangeProvider[] {
+	public static getFoldingRangeProviders(languageFeaturesService: ILanguageFeaturesService, model: ITextModel): FoldingRangeProvider[] {
 		const providers = languageFeaturesService.foldingRangeProvider.ordered(model);
 		return providerSelectors.at(-1)?.select(providers, model) ?? providers;
 	}

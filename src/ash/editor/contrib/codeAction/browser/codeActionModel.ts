@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -19,9 +20,9 @@ export namespace CodeActionsState {
 		constructor(
 			public readonly trigger: CodeActionTrigger, public readonly position: Position,
 			public readonly actions: Promise<CodeActionSet>, public readonly context: LanguageCodeActionRequest,
-			private readonly request: AbortController,
+			private readonly request: CancellationTokenSource,
 		) { }
-		public cancel(): void { this.request.abort(); }
+		public cancel(): void { this.request.dispose(true); }
 	}
 	export type State = typeof Empty | Triggered;
 }
@@ -72,16 +73,16 @@ export class CodeActionModel extends Disposable {
 		const model = this.diagnostics.textModel;
 		const range = this.editor.getSelection();
 		if (this.editor.getModel() !== model || model.isDisposed() || !range || this.editor.getOption(EditorOption.readOnly)) { return undefined; }
-		const request = new AbortController();
+		const request = new CancellationTokenSource();
 		const context: LanguageCodeActionRequest = Object.freeze({
-			...createLanguageFeatureRequest(model, model.getLanguageId(), request.signal), resource: model.uri, range,
+			...createLanguageFeatureRequest(model, model.getLanguageId(), request.token), resource: model.uri, range,
 			...(trigger.filter?.include?.value ? { only: [trigger.filter.include.value] } : {}),
 			diagnostics: this.diagnostics.decorations.filter(item => Range.areIntersectingOrTouching(item.range, range)).map(item => item.metadata),
 		});
 		// The model retains results for both the lightbulb and manual menus. Late results
 		// must never replace the collection belonging to a newer request.
 		const actions = getCodeActions(this.features.codeActionProvider, context, trigger.filter ?? {}, this.onError).then(result => {
-			if (request.signal.aborted) {
+			if (request.token.isCancellationRequested) {
 				result.dispose();
 			} else {
 				this.results.value = result;

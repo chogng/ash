@@ -1,12 +1,12 @@
 import { type ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { ActionListItemKind, type IActionListItem } from '../../../../platform/actionWidget/browser/actionList.js';
 import { localize } from '../../../../nls.js';
-import { type LanguageCodeAction } from '../../../common/languages.js';
+import { type CodeAction } from '../../../common/languages.js';
 import { type CodeActionItem } from '../common/types.js';
 
 export function toMenuItems(
 	inputCodeActions: readonly CodeActionItem[], showHeaders: boolean,
-	keybindingResolver: (action: LanguageCodeAction) => ResolvedKeybinding | undefined,
+	keybindingResolver: (action: CodeAction) => ResolvedKeybinding | undefined,
 ): IActionListItem<CodeActionItem>[] {
 	const groups = new Map<string, IActionListItem<CodeActionItem>[]>();
 	for (const entry of inputCodeActions) {

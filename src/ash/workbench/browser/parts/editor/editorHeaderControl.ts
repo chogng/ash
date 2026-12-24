@@ -1,14 +1,14 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { isResourceDiffEditorInput, type IResourceEditorInput, type IEditorPane } from '../../../common/editor.js';
 import { h } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import type { Position } from '../../../../editor/common/core/position.js';
 import type { Range } from '../../../../editor/common/core/range.js';
-import type { LanguageDocumentSymbol } from '../../../../editor/common/languages.js';
+import type { DocumentSymbol } from '../../../../editor/common/languages.js';
 import type { TextModel } from '../../../../editor/common/model/textModel.js';
 import type { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { OutlineModel } from '../../../../editor/contrib/documentSymbols/browser/outlineModel.js';
@@ -78,7 +78,7 @@ export class EditorHeaderControl extends Disposable {
 		group: EditorGroupId | undefined,
 		breadcrumbsService: IBreadcrumbsService | undefined,
 		private readonly languageFeatures: ILanguageFeaturesService | undefined,
-		private readonly showSymbolPicker: ((symbols: readonly LanguageDocumentSymbol[], selected: LanguageDocumentSymbol, reveal: (range: Range) => void) => void) | undefined,
+		private readonly showSymbolPicker: ((symbols: readonly DocumentSymbol[], selected: DocumentSymbol, reveal: (range: Range) => void) => void) | undefined,
 		viewOptions: IEditorGroupViewOptions = {},
 		tabStrip: HTMLElement | undefined,
 		@IInstantiationService instantiationService: IInstantiationService,
@@ -318,15 +318,15 @@ export class EditorHeaderControl extends Disposable {
 	}
 
 	private async loadSymbols(model: TextModel, control: { getModel?: () => TextModel | null; getPosition?: () => Position | null; }): Promise<void> {
-		const controller = new AbortController();
-		this.symbolRequest.value = toDisposable(() => controller.abort());
+		const controller = new CancellationTokenSource();
+		this.symbolRequest.value = toDisposable(() => controller.dispose(true));
 		try {
-			const outline = await OutlineModel.create(this.languageFeatures!.documentSymbolProvider, model, controller.signal, error => console.error('Could not load editor breadcrumb symbols', error));
-			if (controller.signal.aborted || control.getModel?.() !== model) return;
+			const outline = await OutlineModel.create(this.languageFeatures!.documentSymbolProvider, model, controller.token, error => console.error('Could not load editor breadcrumb symbols', error));
+			if (controller.token.isCancellationRequested || control.getModel?.() !== model) return;
 			this.outline = outline;
 			this.updateCurrentSymbol(control.getPosition?.() ?? null);
 		} catch (error) {
-			if (!controller.signal.aborted) console.error('Could not build editor breadcrumbs', error);
+			if (!controller.token.isCancellationRequested) console.error('Could not build editor breadcrumbs', error);
 		}
 	}
 

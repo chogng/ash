@@ -1,7 +1,7 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import '../../../../test/browser/testEditorDom.js';
-import { browserEnvironment as browser } from '../../../../test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -40,9 +40,9 @@ test('tokenization batches coalesce whole-document folding provider requests', a
 
 test('a burst of edits cancels stale folding work and an immediate Fold uses the new indentation', async () => {
 	using features = new LanguageFeaturesService();
-	const requests: AbortSignal[] = [];
+	const requests: CancellationToken[] = [];
 	using provider = features.foldingRangeProvider.register('plaintext', {
-		provideFoldingRanges: (_request, signal) => { requests.push(signal); return []; },
+		provideFoldingRanges: (document, context, token) => { requests.push(token); return []; },
 	});
 	using model = new TextModel('header\nbody\nend');
 	using editor = createTestCodeEditor({ container: document.createElement('main'), model, languageFeaturesService: features });
@@ -51,7 +51,7 @@ test('a burst of edits cancels stale folding work and an immediate Fold uses the
 	for (let index = 0; index < 3; index++) {
 		model.applyEdits([{ range: new Range(2, 1, 2, 1), text: ' ' }]);
 	}
-	assert.ok(requests[initial - 1]!.aborted);
+	assert.ok(requests[initial - 1]!.isCancellationRequested);
 	assert.equal(requests.length, initial);
 	assert.equal(model.getAllDecorations().some(item => item.options.description === 'folding-expanded'), false);
 	await editor.getAction('editor.fold')!.run();

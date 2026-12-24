@@ -1,3 +1,4 @@
+import { throwIfCancelled, CancellationToken } from '../../../base/common/cancellation.js';
 import { Position } from '../core/position.js';
 import { Range } from '../core/range.js';
 import { type TextSnapshot } from '../core/textChange.js';
@@ -11,8 +12,8 @@ export interface UnicodeHighlight {
 }
 
 /** Finds editor-dangerous Unicode characters in one immutable text version. */
-export function computeUnicodeHighlights(snapshot: TextSnapshot, signal?: AbortSignal): readonly UnicodeHighlight[] {
-	signal?.throwIfAborted();
+export function computeUnicodeHighlights(snapshot: TextSnapshot, token?: CancellationToken): readonly UnicodeHighlight[] {
+	if (token) throwIfCancelled(token);
 	const result: UnicodeHighlight[] = [];
 	const text = snapshot.getText();
 	// Most source text cannot produce a warning. Let the regexp engine skip it
@@ -25,7 +26,7 @@ export function computeUnicodeHighlights(snapshot: TextSnapshot, signal?: AbortS
 	let latinLine = 0;
 	let hasLatin = false;
 	for (let match = candidates.exec(text); match; match = candidates.exec(text)) {
-		signal?.throwIfAborted();
+		if (token) throwIfCancelled(token);
 		while (nextSeparator && nextSeparator.index < match.index) {
 			lineStart = nextSeparator.index + nextSeparator[0].length;
 			lineNumber += 1;

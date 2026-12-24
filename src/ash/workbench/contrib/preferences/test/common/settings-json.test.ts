@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { emptyEditorGroupsService } from '../../../../test/common/testWorkbenchContextKeys.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
@@ -27,7 +28,7 @@ import assert from 'node:assert/strict';
 import { suite, test, suiteTeardown } from 'mocha';
 import { Position } from '../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../editor/common/core/range.js';
-import { LanguageCompletionTriggerKind } from '../../../../../editor/common/languages.js';
+import { CompletionTriggerKind } from '../../../../../editor/common/languages.js';
 import { BrowserTextModelService } from '../../../../services/textmodelResolver/browser/browserTextModelService.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -165,65 +166,31 @@ test('generic JSON schema completion is resource-scoped and omits configured key
 	using model = new TextModel(`{
 	"editor.enabled": true,
 	"editor.
-}`);
+}`, { resource: UserSettingsResource, languageId: 'jsonc' });
 	const position = new Position((2) + 1, (model.getLineLength((2) + 1)) + 1);
-	const result = await provider.provideCompletions({
-		requestId: 1,
-		languageId: 'jsonc',
-		resource: UserSettingsResource,
-		position,
-		context: { kind: LanguageCompletionTriggerKind.Invoke },
-		snapshot: model.createVersionedSnapshot(),
-	}, new AbortController().signal);
+	const result = await provider.provideCompletionItems(model, position, { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
 
-	assert.deepEqual(result?.items.map(item => item.label), ['editor.fontFamily']);
-	assert.equal(result?.items[0]?.insertText, '"editor.fontFamily": ""');
+	assert.deepEqual(result?.suggestions.map(item => item.label), ['editor.fontFamily']);
+	assert.equal(result?.suggestions[0]?.insertText, '"editor.fontFamily": ""');
 	using triggeredModel = new TextModel(`{
 	"
-}`);
-	const triggered = await provider.provideCompletions({
-		requestId: 2,
-		languageId: 'jsonc',
-		resource: UserSettingsResource,
-		position: new Position((1) + 1, (triggeredModel.getLineLength((1) + 1)) + 1),
-		context: { kind: LanguageCompletionTriggerKind.TriggerCharacter, triggerCharacter: '"' },
-		snapshot: triggeredModel.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(triggered?.items.map(item => item.label), ['editor.enabled', 'editor.fontFamily']);
-	const unassociated = await provider.provideCompletions({
-		requestId: 3,
-		languageId: 'jsonc',
-		resource: UserSettingsResource.with({ path: '/user/other.json' }),
-		position,
-		context: { kind: LanguageCompletionTriggerKind.Invoke },
-		snapshot: model.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(unassociated?.items.map(item => item.label), ['$schema']);
+}`, { resource: UserSettingsResource, languageId: 'jsonc' });
+	const triggered = await provider.provideCompletionItems(triggeredModel, new Position((1) + 1, (triggeredModel.getLineLength((1) + 1)) + 1), { triggerKind: CompletionTriggerKind.TriggerCharacter, triggerCharacter: '"' }, CancellationToken.None);
+	assert.deepEqual(triggered?.suggestions.map(item => item.label), ['editor.enabled', 'editor.fontFamily']);
+	using other = new TextModel(model.getValue(), { resource: UserSettingsResource.with({ path: '/user/other.json' }), languageId: 'jsonc' });
+	const unassociated = await provider.provideCompletionItems(other, position, { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(unassociated?.suggestions.map(item => item.label), ['$schema']);
 
-	using valueModel = new TextModel('{ "editor.fontFamily": "editor. }');
+	using valueModel = new TextModel('{ "editor.fontFamily": "editor. }', { resource: UserSettingsResource, languageId: 'jsonc' });
 	const valuePosition = valueModel.getLineContent((0) + 1).lastIndexOf('editor.') + 'editor.'.length;
-	const valueResult = await provider.provideCompletions({
-		requestId: 4,
-		languageId: 'jsonc',
-		resource: UserSettingsResource,
-		position: new Position((0) + 1, (valuePosition) + 1),
-		context: { kind: LanguageCompletionTriggerKind.Invoke },
-		snapshot: valueModel.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(valueResult?.items.map(item => item.insertText), ['""']);
+	const valueResult = await provider.provideCompletionItems(valueModel, new Position((0) + 1, (valuePosition) + 1), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(valueResult?.suggestions.map(item => item.insertText), ['""']);
 	using nestedModel = new TextModel(`{
 	"nested": {
 		"editor.
 	}
-}`);
-	assert.equal(await provider.provideCompletions({
-		requestId: 5,
-		languageId: 'jsonc',
-		resource: UserSettingsResource,
-		position: new Position((2) + 1, (nestedModel.getLineLength((2) + 1)) + 1),
-		context: { kind: LanguageCompletionTriggerKind.Invoke },
-		snapshot: nestedModel.createVersionedSnapshot(),
-	}, new AbortController().signal), undefined);
+}`, { resource: UserSettingsResource, languageId: 'jsonc' });
+	assert.equal(await provider.provideCompletionItems(nestedModel, new Position((2) + 1, (nestedModel.getLineLength((2) + 1)) + 1), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None), undefined);
 });
 
 test('PreferencesService opens User Settings JSON as a pinned JSON editor input', async () => {

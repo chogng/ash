@@ -1,8 +1,9 @@
+import type { CompletionItem, CompletionItemProvider } from '../../editor.api.js';
 import { expect, type Page } from '@playwright/test';
 import { Editor } from '../../../../../test/automation/editor.js';
 import { ShowLightbulbIconMode } from '../../common/config/editorOptions.js';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
-import { createLanguageFeatureRequest, TokenizationRegistry } from '../../common/languages.js';
+import { SignatureHelpTriggerKind, createCompletionRequest, TokenizationRegistry } from '../../common/languages.js';
 import { Emitter } from '../../../base/common/event.js';
 import { editorWorkerWireCodec, EditorWorker } from '../../common/services/editorWebWorker.js';
 import { FormattingConflicts, FormattingKind, FormattingMode } from '../../contrib/format/browser/format.js';
@@ -12,7 +13,7 @@ import assert from 'node:assert/strict';
 import { test, suiteTeardown, suite, teardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { URI } from '../../../base/common/uri.js';
-import { CancellationTokenSource } from '../../../base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { AbstractDisposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { lightColorTheme } from '../../../platform/theme/common/colorTheme.js';
 import { ILogService, NullLoggerService } from '../../../platform/log/common/log.js';
@@ -374,9 +375,9 @@ test('standalone updateOptions changes the window theme and forced-color prefere
 });
 
 test('standalone languages API exposes provider value types', () => {
-	assert.equal(stanza.languages.LanguageCompletionItemKind, stanza.LanguageCompletionItemKind);
-	assert.equal(stanza.languages.LanguageCompletionInsertTextFormat, stanza.LanguageCompletionInsertTextFormat);
-	assert.equal(stanza.languages.LanguageCompletionTriggerKind, stanza.LanguageCompletionTriggerKind);
+	assert.equal(stanza.languages.CompletionItemKind, stanza.CompletionItemKind);
+	assert.equal(stanza.languages.CompletionItemInsertTextRule, stanza.CompletionItemInsertTextRule);
+	assert.equal(stanza.languages.CompletionTriggerKind, stanza.CompletionTriggerKind);
 	assert.equal(stanza.languages.LanguageDiagnosticSeverity, stanza.LanguageDiagnosticSeverity);
 	assert.equal(stanza.languages.DocumentHighlightKind, stanza.DocumentHighlightKind);
 	assert.equal(stanza.languages.RGBA8, stanza.RGBA8);
@@ -465,8 +466,8 @@ test('standalone languages API feeds the shared editor registries', async () => 
 	using model = stanza.editor.createModel('answer', 'stanza-public-test', URI.parse('inmemory://stanza/public-api.stanza-public'));
 	assert.equal(model instanceof stanza.TextModel, true);
 	if (!(model instanceof stanza.TextModel)) throw new Error('Expected the standalone model implementation');
-	const signal = new AbortController().signal;
-	assert.deepEqual(await services.languageFeaturesService.hoverProvider.ordered(model)[0]!.provideHover({ ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), position: new stanza.Position(1, 2) }, signal), { contents: [{ value: 'Public hover' }] });
+	const signal = CancellationToken.None;
+	assert.deepEqual(await services.languageFeaturesService.hoverProvider.ordered(model)[0]!.provideHover(model, new stanza.Position(1, 2), signal), { contents: [{ value: 'Public hover' }] });
 });
 
 test('standalone hover renders Markdown signatures and preserves literal text', async () => {
@@ -494,26 +495,54 @@ test('standalone hover renders Markdown signatures and preserves literal text', 
 	assert.equal(plainText?.querySelector('pre, a, blockquote'), null);
 });
 
+test('standalone completion resolution preserves the provider and original item until disposal', async () => {
+	class Provider implements CompletionItemProvider {
+		readonly item = {
+			label: 'result', kind: stanza.languages.CompletionItemKind.Text,
+			range: new stanza.Range(1, 1, 1, 1), insertText: 'result',
+		};
+		disposed = 0;
+		provideCompletionItems() {
+			return { suggestions: [this.item], dispose: () => this.disposed++ };
+		}
+		resolveCompletionItem(item: CompletionItem) {
+			assert.equal(item, this.item);
+			return { ...item, detail: 'resolved' };
+		}
+	}
+	const provider = new Provider();
+	using registration = stanza.languages.registerCompletionItemProvider('test-resolve', provider);
+	using model = stanza.editor.createModel('', 'test-resolve');
+	const context = { triggerKind: stanza.languages.CompletionTriggerKind.Invoke } as const;
+	const registered = StandaloneServices.get(ILanguageFeaturesService).completionProvider.getProviders('test-resolve', context).find(value => value.languageIds.includes('test-resolve'))!;
+	const list = await registered.provideCompletionItems(model, new stanza.Position(1, 1), context, CancellationToken.None);
+	assert.ok(list);
+	const item = list.suggestions[0]!;
+	assert.equal((await registered.resolveCompletionItem!(item, CancellationToken.None))?.detail, 'resolved');
+	list.dispose?.();
+	assert.equal(provider.disposed, 1);
+	assert.equal(await registered.resolveCompletionItem!(item, CancellationToken.None), undefined);
+});
+
 test('standalone completion providers execute in a live editor', async () => {
 	const dom = createTestDom('<!doctype html><body><main></main></body>');
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	let requests = 0;
 	stanza.languages.register({ id: 'stanza-completion-test' });
 	using provider = stanza.languages.registerCompletionItemProvider('stanza-completion-test', {
-		id: 'standalone.test',
-		provideCompletions: request => {
+		provideCompletionItems: (document, position, context, token) => {
+			const request = createCompletionRequest(document, position, context);
 			requests += 1;
-			assert.equal(request.context.kind, stanza.languages.LanguageCompletionTriggerKind.Invoke);
+			assert.equal(request.context.triggerKind, stanza.languages.CompletionTriggerKind.Invoke);
 			return {
-				items: [{
-					id: 'standalone-result',
+				suggestions: [{
 					label: 'standaloneResult',
-					kind: stanza.languages.LanguageCompletionItemKind.Text,
+					kind: stanza.languages.CompletionItemKind.Text,
 					range: stanza.Range.fromPositions(request.position),
 					insertText: 'standaloneResult',
-					insertTextFormat: stanza.languages.LanguageCompletionInsertTextFormat.PlainText,
+					insertTextRules: stanza.languages.CompletionItemInsertTextRule.None,
 				}],
-				isIncomplete: false,
+				incomplete: false,
 			};
 		},
 	});
@@ -3675,7 +3704,7 @@ suite('standalone browser component', () => {
 				// The trigger action returns when its provider finishes; dispatch without waiting for it.
 				await page.evaluate(global => { void window.ashStandaloneIntegration.runParameterHintCommand('editor.action.triggerParameterHints', global); }, global);
 				await expect.poll(() => page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests().length)).toBe(1);
-				await page.evaluate(signatures => window.ashStandaloneIntegration.finishParameterHintRequest(0, 'hints', { signatures, activeSignature: 1 }), signatures);
+				await page.evaluate(signatures => window.ashStandaloneIntegration.finishParameterHintRequest(0, 'hints', { signatures, activeSignature: 1, activeParameter: 0 }), signatures);
 				const dialog = page.getByRole('dialog', { name: 'Parameter hints' });
 				const active = dialog.locator('.stanza-editor-parameter-hints-signature.active');
 				await expect(active).toHaveText('call(other)');
@@ -3699,7 +3728,7 @@ suite('standalone browser component', () => {
 				await page.goto('/standalone.html');
 				await page.evaluate(() => window.ashStandaloneIntegration.prepareParameterHints());
 				await page.keyboard.press('ControlOrMeta+Shift+Space');
-				await page.evaluate(signatures => window.ashStandaloneIntegration.finishParameterHintRequest(0, 'hints', { signatures }), signatures);
+				await page.evaluate(signatures => window.ashStandaloneIntegration.finishParameterHintRequest(0, 'hints', { signatures, activeSignature: 0, activeParameter: 0 }), signatures);
 				const before = await page.evaluate(() => window.ashStandaloneIntegration.readLineCopy());
 				const dialog = page.getByRole('dialog', { name: 'Parameter hints' });
 				const nodes = await dialog.evaluateHandle(element => [...element.children]);
@@ -3734,7 +3763,7 @@ suite('standalone browser component', () => {
 				await page.evaluate(() => window.ashStandaloneIntegration.prepareParameterHints(true, false));
 				await page.keyboard.press('ControlOrMeta+Shift+Space');
 				await page.evaluate(({ signatures, direction }) => window.ashStandaloneIntegration.finishParameterHintRequest(0, 'hints', {
-					signatures, activeSignature: direction === 'next' ? 2 : 0,
+					signatures, activeParameter: 0, activeSignature: direction === 'next' ? 2 : 0,
 				}), { signatures, direction });
 				const before = await page.evaluate(() => window.ashStandaloneIntegration.readLineCopy());
 				await page.keyboard.press(direction === 'next' ? 'ArrowDown' : 'ArrowUp');
@@ -3848,6 +3877,7 @@ suite('standalone browser component', () => {
 			await page.evaluate(() => window.ashStandaloneIntegration.prepareParameterHints());
 			await page.keyboard.press('ControlOrMeta+Shift+Space');
 			await page.evaluate(() => window.ashStandaloneIntegration.finishParameterHintRequest(0, 'hints', {
+				activeSignature: 0, activeParameter: 0,
 				signatures: [
 					{ label: 'call(value)', documentation: 'Adds a value', parameters: [{ label: 'value', documentation: 'Value to add' }], activeParameter: 0 },
 					{ label: 'call(other)', documentation: 'Uses another argument', parameters: [{ label: 'other', documentation: 'Other argument' }], activeParameter: 0 },
@@ -3879,7 +3909,7 @@ suite('standalone browser component', () => {
 			await page.evaluate(() => window.ashStandaloneIntegration.prepareParameterHints());
 			await page.evaluate(() => window.ashStandaloneIntegration.queueParameterHints('type'));
 			await expect.poll(() => page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests())).toEqual([{
-				text: 'call(a,)', languageId: 'plaintext', position: '(1,8)', context: { kind: 'triggerCharacter', triggerCharacter: ',', isRetrigger: false }, aborted: false,
+				text: 'call(a,)', languageId: 'plaintext', position: '(1,8)', context: { triggerKind: SignatureHelpTriggerKind.TriggerCharacter, triggerCharacter: ',', isRetrigger: false }, aborted: false,
 			}]);
 			await page.evaluate(() => window.ashStandaloneIntegration.finishParameterHintRequest(0, 'hints'));
 			await expect(page.getByRole('dialog', { name: 'Parameter hints' })).toBeVisible();
@@ -3893,6 +3923,7 @@ suite('standalone browser component', () => {
 			await page.keyboard.type('(');
 			await expect.poll(() => page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests().length)).toBe(1);
 			await page.evaluate(() => window.ashStandaloneIntegration.finishParameterHintRequest(0, 'hints', {
+				activeSignature: 0, activeParameter: 0,
 				signatures: [
 					{ label: 'call(value)', parameters: [{ label: 'value' }] },
 					{ label: 'call(other)', parameters: [{ label: 'other' }] },
@@ -3908,7 +3939,7 @@ suite('standalone browser component', () => {
 			const requests = await page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests());
 			expect(requests[1]!.aborted).toBe(true);
 			expect(requests[2]!.context).toMatchObject({
-				kind: 'contentChange',
+				triggerKind: SignatureHelpTriggerKind.ContentChange,
 				isRetrigger: true,
 				activeSignatureHelp: { activeSignature: 1, signatures: [{ label: 'call(value)' }, { label: 'call(other)' }] },
 			});
@@ -3927,7 +3958,7 @@ suite('standalone browser component', () => {
 			await expect.poll(() => page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests().length)).toBe(2);
 			const requests = await page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests());
 			expect(requests[0]!.aborted).toBe(true);
-			expect(requests[1]!).toMatchObject({ position: '(1,7)', context: { kind: 'contentChange' } });
+			expect(requests[1]!).toMatchObject({ position: '(1,7)', context: { triggerKind: SignatureHelpTriggerKind.ContentChange } });
 			await page.evaluate(() => window.ashStandaloneIntegration.finishParameterHintRequest(1, 'hints'));
 			await page.evaluate(() => window.ashStandaloneIntegration.finishParameterHintRequest(0, 'hints'));
 			await expect(page.getByRole('dialog', { name: 'Parameter hints' })).toBeVisible();
@@ -5234,10 +5265,10 @@ suite('standalone browser component', () => {
 		const input = page.locator('#caller .stanza-editor-input');
 		await input.focus();
 		await input.press('Shift+F10');
-		const peek = page.getByRole('menuitem', { name: 'Peek', exact: true });
+		const peek = page.getByRole('menuitem', { name: '速览', exact: true });
 		await peek.focus();
 		await peek.press('ArrowRight');
-		await page.getByRole('menuitem', { name: 'Peek References', exact: true }).click();
+		await page.getByRole('menuitem', { name: '速览引用', exact: true }).click();
 		await expect(page.getByRole('listbox', { name: '引用', exact: true })).toBeVisible();
 		await expect(page.getByRole('textbox', { name: '引用预览', exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
@@ -5843,6 +5874,7 @@ suite('standalone browser component', () => {
 		await page.keyboard.press('Control+Alt+Space');
 		expect((await page.evaluate(() => window.ashStandaloneIntegration.readInlineRequests())).requests[1]!.kind).toBe('explicit');
 		await page.evaluate(() => window.ashStandaloneIntegration.finishInlineRequest(1));
+		await page.clock.runFor(32);
 		await expect(page.locator('#caller .stanza-editor-inline-completion')).toBeVisible();
 		await page.evaluate(() => window.ashStandaloneIntegration.updateContributionOptions({ readOnly: true }));
 		await expect(page.locator('#caller .stanza-editor-inline-completion')).toBeHidden();
@@ -6018,6 +6050,28 @@ suite('standalone browser component', () => {
 		await page.evaluate(() => window.ashStandaloneIntegration.dispose());
 	});
 
+	test('inline edit Tab jumps, accepts, then Escape dismisses the next prediction', async function () {
+		const { page } = browserTests;
+		await page.goto('/standalone.html');
+		await page.evaluate(() => window.ashStandaloneIntegration.prepareInlineEdit());
+		const value = () => page.evaluate(() => window.ashStandaloneIntegration.state('caller').value);
+		const original = await value();
+		if (!original) throw new Error('Missing inline edit fixture');
+		const hint = page.locator('#caller .inline-edit-hint');
+		await expect(hint).toBeVisible();
+		await page.keyboard.press('Tab');
+		expect(await value()).toBe(original);
+		await expect(page.locator('#caller .inline-edit-inserted')).toHaveText('new');
+		await page.keyboard.press('Tab');
+		expect(await value()).toBe(original.slice(0, -3) + 'new');
+		await expect(hint).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(hint).toBeHidden();
+		await page.keyboard.press('ControlOrMeta+z');
+		expect(await value()).toBe(original);
+		await page.evaluate(() => window.ashStandaloneIntegration.dispose());
+	});
+
 	test('inline completion snooze is shared and survives closing another editor', async function () {
 		const { page } = browserTests;
 
@@ -6070,6 +6124,7 @@ suite('standalone browser component', () => {
 		});
 		await expect(page.locator('#caller .stanza-editor-inline-completion:not([hidden])')).toHaveCount(0);
 		await page.evaluate(() => window.ashStandaloneIntegration.finishInlineRequest(1));
+		await page.clock.runFor(32);
 		await expect(page.locator('#caller .stanza-editor-inline-completion')).toBeVisible();
 		await page.evaluate(() => window.ashStandaloneIntegration.dispose());
 	});
@@ -6144,9 +6199,17 @@ suite('standalone browser component', () => {
 			await page.goto('/standalone.html');
 			await page.evaluate(scenario => window.ashStandaloneIntegration.prepareBracketCompletion(scenario.value, scenario.insertText, scenario.column, scenario.tokenType, scenario.completeBracketPairs, 'replaceLength' in scenario ? scenario.replaceLength : 0), scenario);
 			await page.keyboard.press('Control+Alt+Space');
-			const ghost = page.locator('#caller .stanza-editor-inline-completion');
-			await expect(ghost).toBeVisible();
-			expect(await ghost.textContent()).toBe(scenario.repaired);
+			const ghost = page.locator('replaceLength' in scenario ? '#caller .inline-edit-inserted' : '#caller .stanza-editor-inline-completion:not(.inline-suggestion-lines)');
+			await expect(ghost.first()).toBeVisible();
+			const firstLine = (await ghost.allTextContents()).join('');
+			const rows = page.locator('#caller .inline-suggestion-lines > div');
+			const additional = await rows.evaluateAll(nodes => nodes.map(node => {
+				const copy = node.cloneNode(true) as HTMLElement;
+				copy.querySelector('.ghost-text-suffix')?.remove();
+				return copy.textContent;
+			}));
+			expect([firstLine, ...additional].join('\n')).toBe(scenario.repaired);
+			if (scenario.name === 'multiline') await expect(page.locator('#caller .ghost-text-suffix')).toHaveText(';');
 			expect(await page.evaluate(() => window.ashStandaloneIntegration.state('caller').value)).toBe(scenario.value);
 			await page.keyboard.press('Alt+Enter');
 			expect(await page.evaluate(() => window.ashStandaloneIntegration.state('caller').value)).toBe('/* accepted */ ' + scenario.result);
@@ -6999,11 +7062,11 @@ suite('standalone browser component', () => {
 		expect(await page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests())).toEqual([]);
 		await page.keyboard.type('[');
 		await expect.poll(() => page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests().length)).toBe(1);
-		expect((await page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests()))[0]!.context).toEqual({ kind: 'triggerCharacter', triggerCharacter: '[', isRetrigger: false });
+		expect((await page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests()))[0]!.context).toEqual({ triggerKind: SignatureHelpTriggerKind.TriggerCharacter, triggerCharacter: '[', isRetrigger: false });
 		await page.evaluate(() => window.ashStandaloneIntegration.finishParameterHintRequest(0, 'hints'));
 		await page.keyboard.type(':');
 		await expect.poll(() => page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests().length)).toBe(2);
-		expect((await page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests()))[1]!.context).toMatchObject({ kind: 'triggerCharacter', triggerCharacter: ':', isRetrigger: true, activeSignatureHelp: { signatures: [{ label: 'call(value): plaintext' }] } });
+		expect((await page.evaluate(() => window.ashStandaloneIntegration.readParameterHintRequests()))[1]!.context).toMatchObject({ triggerKind: SignatureHelpTriggerKind.TriggerCharacter, triggerCharacter: ':', isRetrigger: true, activeSignatureHelp: { signatures: [{ label: 'call(value): plaintext' }] } });
 		await page.evaluate(() => window.ashStandaloneIntegration.dispose());
 	});
 

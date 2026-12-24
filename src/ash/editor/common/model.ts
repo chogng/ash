@@ -460,6 +460,7 @@ export interface ITextModel extends IDisposable {
 	getOptions(): TextModelResolvedOptions;
 	getFormattingOptions(): FormattingOptions;
 	getVersionId(): number;
+	createVersionedSnapshot(): import('./core/textChange.js').TextSnapshot;
 	getAlternativeVersionId(): number;
 	setValue(newValue: string | ITextSnapshot): void;
 	equalsTextBuffer(other: ITextBuffer): boolean;

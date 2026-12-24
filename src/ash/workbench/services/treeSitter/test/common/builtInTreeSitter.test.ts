@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { createTextModelFeatures } from '../../../../../editor/common/model/modelFeatures.js';
 import { registerTextModelFeatures } from '../../../../../editor/common/model/textModelFeatures.js';
 import { TestThemeService } from '../../../../../platform/theme/test/common/testThemeService.js';
@@ -86,7 +87,7 @@ async function highlighted(language: string, text: string, themeId = 'ash-dark')
 	using themeService = new TestThemeService(getWorkbenchColorTheme(themeId));
 	using backend = createTreeSitterSyntaxTokenBackend(model, configuration, library, themeService)!;
 	backend.setVisibleLines([{ startLineNumber: 1, endLineNumber: model.getLineCount() }]);
-	await backend.whenReady(new AbortController().signal);
+	await backend.whenReady(CancellationToken.None);
 	return backend.lines.flatMap(row => row.tokens.map(token => ({ ...token, text: model.getTextInRange(token.range) })));
 }
 
@@ -220,11 +221,11 @@ test('Embedded script preserves language identity through unstyled text and supp
 	using model = new TextModel('<script>const value = { unknown };</script>', { languageId: 'html' });
 	using themeService = new TestThemeService(getWorkbenchColorTheme('ash-dark'));
 	using backend = createTreeSitterSyntaxTokenBackend(model, configuration, library, themeService)!;
-	await backend.whenReady(new AbortController().signal);
+	await backend.whenReady(CancellationToken.None);
 	const unknown = model.getValue().indexOf('unknown') + 1;
 	assert.ok(backend.getLanguageTokens(1).some(token => token.languageId === 'javascript' && token.range.startColumn <= unknown && token.range.endColumn > unknown));
 	assert.ok(backend.getBracketPairs(new Range(1, 1, 1, model.getLineMaxColumn(1))).some(pair => pair.text === '{' && pair.closeText === '}'));
-	const preview = await backend.tokenizeLinesAtAsync(1, ['<script>const value = "changed";</script>'], new AbortController().signal);
+	const preview = await backend.tokenizeLinesAtAsync(1, ['<script>const value = "changed";</script>'], CancellationToken.None);
 	assert.ok(preview[0]!.some(token => token.languageId === 'javascript' && token.tokenType === 'string'));
 	assert.equal(model.getValue(), '<script>const value = { unknown };</script>');
 });
@@ -239,8 +240,8 @@ test('Markdown hypothetical edits preserve embedded language and relative Unicod
 	using model = new TextModel('# Title\r\n\r\n```python\r\nprint("你好🙂")\r\n```\r\n', { languageId: 'markdown' });
 	using themeService = new TestThemeService(getWorkbenchColorTheme('ash-dark'));
 	using backend = createTreeSitterSyntaxTokenBackend(model, configuration, library, themeService)!;
-	await backend.whenReady(new AbortController().signal);
-	const preview = await backend.tokenizeLinesAtAsync(4, ['print("更新🙂")'], new AbortController().signal);
+	await backend.whenReady(CancellationToken.None);
+	const preview = await backend.tokenizeLinesAtAsync(4, ['print("更新🙂")'], CancellationToken.None);
 	assert.ok(preview[0]!.some(token => token.languageId === 'python' && token.tokenType === 'string' && token.range.startLineNumber === 1 && token.range.endColumn <= 14));
 	assert.equal(model.getLineContent(4), 'print("你好🙂")');
 });
@@ -251,13 +252,13 @@ test('token inspection reads current UTF-16 captures from the shared backend and
 	using themeService = new TestThemeService(getWorkbenchColorTheme('ash-dark'));
 	using backend = createTreeSitterSyntaxTokenBackend(model, configuration, library, themeService)!;
 	assert.deepEqual(backend.getTokenCaptures(1), []);
-	await backend.whenReady(new AbortController().signal);
+	await backend.whenReady(CancellationToken.None);
 	const before = backend.getTokenCaptures(1);
 	assert.ok(before.some(token => token.name === 'function' && model.getValue().slice(token.start, token.end) === 'demo'));
 	const start = model.getValue().indexOf('demo') + 1;
 	model.applyEdits([{ range: new Range(1, start, 1, start + 4), text: 'renamed' }]);
 	assert.deepEqual(backend.getTokenCaptures(1), []);
-	await backend.whenReady(new AbortController().signal);
+	await backend.whenReady(CancellationToken.None);
 	assert.ok(backend.getTokenCaptures(1).some(token => token.name === 'function' && model.getValue().slice(token.start, token.end) === 'renamed'));
 	assert.notEqual(before, backend.getTokenCaptures(1));
 });
@@ -286,8 +287,8 @@ test('Hypothetical tokenization uses the shared parser without a legacy token pr
 		languageId: 'rs',
 		tokenization: { createSyntaxTokenBackend: value => createTreeSitterSyntaxTokenBackend(value, configuration, library, themeService) },
 	});
-	await model.tokenization.whenReady(new AbortController().signal);
-	const tokens = await model.tokenization.tokenizeLinesAtAsync(1, ['fn preview() { "preview"; }'], new AbortController().signal);
+	await model.tokenization.whenReady(CancellationToken.None);
+	const tokens = await model.tokenization.tokenizeLinesAtAsync(1, ['fn preview() { "preview"; }'], CancellationToken.None);
 	assert.ok(tokens);
 	assert.ok(Array.from({ length: tokens[0]!.getCount() }, (_, index) => tokens[0]!.getStandardTokenType(index)).includes(StandardTokenType.String));
 	assert.equal(model.getValue(), 'fn main() {}');
@@ -306,8 +307,8 @@ for (const [language, text, valid] of [
 			resource, languageId: language,
 			tokenization: { createSyntaxTokenBackend: value => createTreeSitterSyntaxTokenBackend(value, configuration, library, themeService) },
 		});
-		await model.tokenization.whenReady(new AbortController().signal);
-		const facts = await model.tokenization.syntaxTree!.getFacts(new AbortController().signal);
+		await model.tokenization.whenReady(CancellationToken.None);
+		const facts = await model.tokenization.syntaxTree!.getFacts(CancellationToken.None);
 		if (language === 'jsonc' && valid) assert.ok(facts.diagnostics.length > 0, 'exercise the grammar error caused by legal trailing commas');
 		using features = new LanguageFeaturesService();
 		using providers = registerTestTreeSitterProviders(features, language);
@@ -335,7 +336,7 @@ for (const [index, fixture] of foldingFixtures.entries()) test(`Folding ${fixtur
 	using changes = model.onDidChangeContent(change => worker.handleNotification({ kind: 'update', document: 1, change }));
 	assert.equal(getLanguageFoldingRules(fixture.language)?.offSide ?? false, fixture.offSide);
 	for (let revision = 1; revision <= 3; revision++) {
-		const facts = (await worker.handleRequest({ document: 1, revision: model.version, operation: 'facts' }, new AbortController().signal)).facts!;
+		const facts = (await worker.handleRequest({ document: 1, revision: model.version, operation: 'facts' }, CancellationToken.None)).facts!;
 		const shift = revision === 2 ? 1 : 0;
 		assert.deepEqual(facts.folds.filter(fold => fold.kind === 'region').map(fold => [fold.startLineIndex, fold.endLineIndex]), fixture.regions.map(([start, end]) => [start + shift, end + shift]));
 		if (fixture.indentFold) {
@@ -355,7 +356,7 @@ for (const [index, fixture] of structureFixtures.entries()) test(`Structure ${fi
 	try {
 		worker.handleNotification({ kind: 'open', document: 1, text: fixture.text, eol: '\n', revision: model.version, language: fixture.language });
 		using changes = model.onDidChangeContent(change => worker.handleNotification({ kind: 'update', document: 1, change }));
-		const facts = async () => (await worker.handleRequest({ document: 1, revision: model.version, operation: 'facts' }, new AbortController().signal)).facts!;
+		const facts = async () => (await worker.handleRequest({ document: 1, revision: model.version, operation: 'facts' }, CancellationToken.None)).facts!;
 		const original = await facts();
 		for (const name of fixture.symbols) assert.ok(original.symbols.some(symbol => symbol.name === name), `${fixture.language}: missing ${name}; got ${original.symbols.map(symbol => symbol.name)}`);
 		for (const [start, end] of fixture.folds) assert.ok(original.folds.some(fold => fold.startLineIndex === start && fold.endLineIndex === end), `${fixture.language}: missing ${start}..${end}; got ${JSON.stringify(original.folds)}`);
@@ -366,7 +367,7 @@ for (const [index, fixture] of structureFixtures.entries()) test(`Structure ${fi
 		const fresh = new TreeSitterWorker(async id => (await load(id))!);
 		try {
 			fresh.handleNotification({ kind: 'open', document: 1, text: model.getValue(), eol: '\n', revision: model.version, language: fixture.language });
-			const cold = await fresh.handleRequest({ document: 1, revision: model.version, operation: 'facts' }, new AbortController().signal);
+			const cold = await fresh.handleRequest({ document: 1, revision: model.version, operation: 'facts' }, CancellationToken.None);
 			assert.deepEqual(shifted, cold.facts);
 		} finally { fresh.dispose(); }
 		model.applyEdits([{ range: new Range(1, 1, 2, 1), text: '' }]);

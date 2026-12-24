@@ -1,3 +1,5 @@
+import { VSBuffer } from '../../../../../base/common/buffer.js';
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { TaskQueue, RunOnceScheduler } from '../../../../../base/common/async.js';
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
@@ -7,7 +9,7 @@ import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources
 import { Schemas } from '../../../../../base/common/network.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { IBulkEditService, ResourceFileEdit, ResourceTextEdit, type IBulkEditResult, ResourceEdit, WorkspaceEditConflictError } from '../../../../../editor/browser/services/bulkEditService.js';
-import type { LanguageWorkspaceEdit, LanguageWorkspaceEditEntry } from '../../../../../editor/common/languages.js';
+import type { WorkspaceEdit, WorkspaceEditEntry } from '../../../../../editor/common/languages.js';
 import { EditSources } from '../../../../../editor/common/textModelEditSource.js';
 import { ITextModelResourceService } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
 import { localize } from '../../../../../nls.js';
@@ -93,14 +95,14 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 
 	public get entries(): readonly IModifiedFileEntry[] { return [...this.reviews].map(([, entry]) => entry); }
 
-	public applyEdits(edit: LanguageWorkspaceEdit, signal: AbortSignal, source: ChatEditSource): Promise<IBulkEditResult> {
+	public applyEdits(edit: WorkspaceEdit, signal: AbortSignal, source: ChatEditSource): Promise<IBulkEditResult> {
 		return this.operations.schedule(async () => {
 			try { return await this.applyEdit(edit, signal, source); }
 			finally { await this.saveReviews(); }
 		});
 	}
 
-	private async applyEdit(edit: LanguageWorkspaceEdit, signal: AbortSignal, source: ChatEditSource): Promise<IBulkEditResult> {
+	private async applyEdit(edit: WorkspaceEdit, signal: AbortSignal, source: ChatEditSource): Promise<IBulkEditResult> {
 		this.assertNotDisposed();
 		signal.throwIfAborted();
 		const edits = ResourceEdit.convert(edit);
@@ -167,7 +169,8 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 				codeBlockSuggestionId: source.codeBlockSuggestionId, sessionId: source.sessionId, requestId: source.turnId,
 				languageId: source.languageId ?? 'plaintext', modelId: undefined, mode: undefined, extensionId: undefined,
 			}) : undefined;
-			const result = await this.bulkEdits.apply(edit, { token: signal, showPreview: false, reason });
+			using editSource = CancellationTokenSource.fromAbortSignal(signal);
+			const result = await this.bulkEdits.apply(edits, { token: editSource.token, showPreview: false, reason });
 			if (result.isApplied && atomic) {
 				for (const entry of documents) { entry.endAgentEdit(); }
 				documents.clear();
@@ -450,15 +453,15 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 				throw new WorkspaceEditConflictError(localize('chatEditing.recoveryConflict', 'A file changed after the Agent edit. Its changes were kept; review the file before rejecting this change set.'));
 			}
 		}
-		const entries = files.flatMap<LanguageWorkspaceEditEntry>(file => {
+		const entries = files.flatMap<WorkspaceEditEntry>(file => {
 			const resource = URI.parse(file.resource);
 			if (file.original === file.current) { return []; }
 			return file.original === null
-				? [{ kind: 'delete', resource, missing: 'error', mode: 'fileOrEmptyDirectory' }]
-				: [{ kind: 'create', resource, contents: file.original, existing: file.current === null ? 'error' : 'overwrite' }];
+				? [{ oldResource: resource }]
+				: [{ newResource: resource, options: { contents: Promise.resolve(VSBuffer.fromString(file.original)), overwrite: file.current !== null } }];
 		});
 		if (entries.length > 0) {
-			const result = await this.bulkEdits.apply({ entries }, { showPreview: false });
+			const result = await this.bulkEdits.apply({ edits: entries }, { showPreview: false });
 			if (!result.isApplied) { throw new Error(localize('chatEditing.restoreCancelled', 'The change set was not restored. It remains available for review.')); }
 		}
 	}

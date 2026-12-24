@@ -1,10 +1,11 @@
+import { withAbortSignal, CancellationToken } from '../../../../../../../base/common/cancellation.js';
 import { raceCancellationError } from '../../../../../../../base/common/async.js';
 import { CancellationError } from '../../../../../../../base/common/errors.js';
 import { toDisposable } from '../../../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../../../base/common/uri.js';
 import { localize } from '../../../../../../../nls.js';
 import { Range } from '../../../../../../../editor/common/core/range.js';
-import { LanguageCompletionItemKind, type LanguageCompletionProviderRequest, type LanguageCompletionProviderResult } from '../../../../../../../editor/common/languages.js';
+import { createCompletionRequest, CompletionItemKind, type LanguageCompletionProviderRequest, type CompletionCandidateList } from '../../../../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../../../../editor/common/services/languageFeatures.js';
 import type { ITextModel } from '../../../../../../../editor/common/model.js';
 import { IAgentHostInputCompletionService } from '../../../../../../../platform/agentHost/common/agentService.js';
@@ -66,49 +67,56 @@ export class AgentHostInputCompletions extends AgentHostInputCompletionsBase {
 				return service.getTriggerCharacters(host.getContext().sessionId)
 					.filter(character => character !== '/' && (character !== '$' || host.skills));
 			},
-			provideCompletions: (request, signal) => this.provideCandidates(request, signal),
-			executeCompletionCommand: async (request, signal) => {
-				const id = request.command.arguments[0];
-				const candidate = typeof id === 'string' ? this.candidates.get(id) : undefined;
-				this.candidates.clear();
-				if (!candidate || candidate.workspace !== this.workspace.getWorkspace() || candidate.lifecycle !== this.currentLifecycle()
-					|| candidate.text !== request.snapshot.getText()) throw new CancellationError();
-				const value = candidate.item.value;
-				if (value.kind === 'skill') this.host.acceptSkill(value.skill);
-				if (value.kind === 'resource') await this.host.acceptResource(value.resource, value.isDirectory, candidate.item, AbortSignal.any([signal, this.workspaceLifetime.signal]));
+			provideCompletionItems: (document, position, context, token) => {
+				const request = createCompletionRequest(document, position, context);
+				return this.provideCandidates(request, token);
+			},
+			executeCompletionCommand: async (request, token) => {
+				return withAbortSignal(token, async signal => {
+					const id = request.command.arguments[0];
+					const candidate = typeof id === 'string' ? this.candidates.get(id) : undefined;
+					this.candidates.clear();
+					if (!candidate || candidate.workspace !== this.workspace.getWorkspace() || candidate.lifecycle !== this.currentLifecycle()
+						|| candidate.text !== request.snapshot.getText()) throw new CancellationError();
+					const value = candidate.item.value;
+					if (value.kind === 'skill') this.host.acceptSkill(value.skill);
+					if (value.kind === 'resource') await this.host.acceptResource(value.resource, value.isDirectory, candidate.item, AbortSignal.any([signal, this.workspaceLifetime.signal]));
+				});
 			},
 		});
 	}
 
-	private async provideCandidates(request: LanguageCompletionProviderRequest, signal: AbortSignal): Promise<LanguageCompletionProviderResult> {
-		signal = AbortSignal.any([signal, this.workspaceLifetime.signal]);
-		const text = request.snapshot.getText();
-		const lines = text.split('\n');
-		const offset = lines.slice(0, request.position.lineNumber - 1).reduce((offset, line) => offset + line.length + 1, 0) + request.position.column - 1;
-		const workspace = this.workspace.getWorkspace();
-		const lifecycle = this.currentLifecycle();
-		const generation = ++this.generation;
-		const found = await raceCancellationError(this.completions.complete({ text, offset, ...this.host.getContext(), directories: workspace.folders.map(folder => ({ resource: folder.uri, target: { type: 'workspace', dirId: folder.id } })) }, signal), signal);
-		if (signal.aborted || workspace !== this.workspace.getWorkspace() || generation !== this.generation) throw new CancellationError();
-		this.candidates.clear();
-		return {
-			items: found.flatMap((item, index) => {
-				const value = item.value;
-				if (value.kind === 'command' || (value.kind === 'skill' && !this.host.skills)) return [];
-				const id = `${generation}:${index}`;
-				// A resource is replaced only after capture succeeds. Failed reads preserve the query.
-				const insertText = value.kind === 'resource' ? text.slice(item.start, item.end) : item.insertText;
-				this.candidates.set(id, { item, text: text.slice(0, item.start) + insertText + text.slice(item.end), workspace, lifecycle });
-				return [{
-					id, label: item.label, insertText,
-					kind: value.kind === 'skill' ? LanguageCompletionItemKind.Reference : value.isDirectory ? LanguageCompletionItemKind.Folder : LanguageCompletionItemKind.File,
-					group: value.kind === 'resource' && text[item.start] === '@' ? chatResourceCompletionGroup(value.isDirectory) : undefined,
-					range: Range.fromPositions(this.model.getPositionAt(item.start), this.model.getPositionAt(item.end)),
-					filterText: text.slice(item.start, offset), detail: item.detail, sortText: index.toString().padStart(6, '0'), preselect: item.preselect,
-					command: { id: 'ash.chat.acceptHostInputCompletion', title: localize('chat.context.add', 'Add context'), arguments: [id] },
-				}];
-			}),
-			isIncomplete: true,
-		};
+	private async provideCandidates(request: LanguageCompletionProviderRequest, token: CancellationToken): Promise<CompletionCandidateList> {
+		return withAbortSignal(token, async signal => {
+			signal = AbortSignal.any([signal, this.workspaceLifetime.signal]);
+			const text = request.snapshot.getText();
+			const lines = text.split('\n');
+			const offset = lines.slice(0, request.position.lineNumber - 1).reduce((offset, line) => offset + line.length + 1, 0) + request.position.column - 1;
+			const workspace = this.workspace.getWorkspace();
+			const lifecycle = this.currentLifecycle();
+			const generation = ++this.generation;
+			const found = await raceCancellationError(this.completions.complete({ text, offset, ...this.host.getContext(), directories: workspace.folders.map(folder => ({ resource: folder.uri, target: { type: 'workspace', dirId: folder.id } })) }, signal), signal);
+			if (signal.aborted || workspace !== this.workspace.getWorkspace() || generation !== this.generation) throw new CancellationError();
+			this.candidates.clear();
+			return {
+				suggestions: found.flatMap((item, index) => {
+					const value = item.value;
+					if (value.kind === 'command' || (value.kind === 'skill' && !this.host.skills)) return [];
+					const id = `${generation}:${index}`;
+					// A resource is replaced only after capture succeeds. Failed reads preserve the query.
+					const insertText = value.kind === 'resource' ? text.slice(item.start, item.end) : item.insertText;
+					this.candidates.set(id, { item, text: text.slice(0, item.start) + insertText + text.slice(item.end), workspace, lifecycle });
+					return [{
+						id, label: item.label, insertText,
+						kind: value.kind === 'skill' ? CompletionItemKind.Reference : value.isDirectory ? CompletionItemKind.Folder : CompletionItemKind.File,
+						group: value.kind === 'resource' && text[item.start] === '@' ? chatResourceCompletionGroup(value.isDirectory) : undefined,
+						range: Range.fromPositions(this.model.getPositionAt(item.start), this.model.getPositionAt(item.end)),
+						filterText: text.slice(item.start, offset), detail: item.detail, sortText: index.toString().padStart(6, '0'), preselect: item.preselect,
+						command: { id: 'ash.chat.acceptHostInputCompletion', title: localize('chat.context.add', 'Add context'), arguments: [id] },
+					}];
+				}),
+				incomplete: true,
+			};
+		});
 	}
 }

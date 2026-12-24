@@ -95,7 +95,7 @@ test('codebase-symbols service validates limits and removes transport nulls', as
 	const providers = features.workspaceSymbolProvider.allNoModel();
 	assert.equal(providers.length, 1);
 	const symbols = await getWorkspaceSymbols(providers, 'ss');
-	assert.deepEqual(symbols.map(symbol => symbol.resource.path), ['/symbols/src/session.rs']);
+	assert.deepEqual(symbols.map(symbol => symbol.location.uri.path), ['/symbols/src/session.rs']);
 	contributions.dispose();
 	assert.equal(features.workspaceSymbolProvider.allNoModel().length, 0);
 });

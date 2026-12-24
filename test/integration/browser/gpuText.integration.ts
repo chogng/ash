@@ -160,11 +160,9 @@ window.ashGpuTextIntegration = {
 	},
 	prepareSemanticText: () => {
 		disposables.add(stanzaApi.languages.registerDocumentSemanticTokensProvider('typescript', {
-			provideSemanticTokens: request => request.model === model ? {
-				tokens: [{
-					range: new stanzaApi.Range(1, 1, 1, 7), tokenType: 'variable', modifiers: ['readonly'],
-				}]
-			} : undefined,
+			getLegend: () => ({ tokenTypes: ['variable'], tokenModifiers: ['readonly'] }),
+			releaseDocumentSemanticTokens() { },
+			provideDocumentSemanticTokens: document => document === model ? { data: new Uint32Array([0, 0, 6, 0, 1]) } : undefined,
 		}));
 		StandaloneServices.get(IStandaloneThemeService).setColorTheme(createColorTheme({
 			id: 'gpu-semantic', label: 'GPU semantic', colorScheme: stanzaApi.ColorScheme.Dark,

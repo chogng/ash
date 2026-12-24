@@ -8,7 +8,7 @@ import { type Event } from '../../base/common/event.js';
 import type { IMarkdownString } from '../../base/common/htmlContent.js';
 import { type IDisposable, Disposable } from '../../base/common/lifecycle.js';
 import { type TextModel } from './model/textModel.js';
-import { type LanguageWorker, type LanguageRequestOutcome } from './model/languageRequestCoordinator.js';
+import { type LanguageWorker } from './model/languageRequestCoordinator.js';
 import { type LanguageToken, type LanguageTokenResult } from './tokens/languageTokens.js';
 import { isPositiveSafeInteger } from '../../base/common/numbers.js';
 import { type CancellationToken } from '../../base/common/cancellation.js';
@@ -39,11 +39,16 @@ export interface WorkspaceEdit {
 	readonly edits: readonly WorkspaceEditEntry[];
 }
 
-export type WorkspaceEditEntry = {
+export type WorkspaceEditEntry = IWorkspaceTextEdit | IWorkspaceFileEdit;
+
+export interface IWorkspaceTextEdit {
 	readonly resource: URI;
 	readonly textEdit: TextEdit & { readonly insertAsSnippet?: boolean; readonly keepWhitespace?: boolean; };
 	readonly versionId?: number;
-} | {
+	readonly expectedText?: string;
+}
+
+export interface IWorkspaceFileEdit {
 	readonly oldResource?: URI;
 	readonly newResource?: URI;
 	readonly options?: {
@@ -54,6 +59,21 @@ export type WorkspaceEditEntry = {
 		readonly recursive?: boolean;
 	};
 };
+
+export function getLocalTextEdits(edit: WorkspaceEdit, model: model.ITextModel, version: number, operation: string): TextEdit[] {
+	return edit.edits.map(entry => {
+		if (!('textEdit' in entry) || entry.resource.toString() !== model.uri.toString()) {
+			throw new Error(`This editor host cannot apply a multi-resource ${operation.toLowerCase()}`);
+		}
+		if (entry.versionId !== undefined && entry.versionId !== version) {
+			throw new Error(`${operation} edit does not match the requested document version`);
+		}
+		if (entry.expectedText !== undefined && entry.expectedText !== model.getValue()) {
+			throw new Error(`${operation} edit does not match the requested document text`);
+		}
+		return entry.textEdit;
+	});
+}
 
 export type DropYieldTo = { readonly kind: HierarchicalKind; } | { readonly mimeType: string; };
 
@@ -114,12 +134,7 @@ export interface DocumentDropEditProvider {
 }
 
 /** One source or target position returned by a cross-resource language feature. */
-export interface LanguageLocation {
-	readonly resource: URI;
-	readonly range: Range;
-	/** The narrower symbol-name range to select after opening the target. */
-	readonly selectionRange?: Range;
-}
+export type Definition = Location | readonly Location[] | readonly LocationLink[];
 
 /** Standard navigation result; targetSelectionRange identifies the symbol inside its declaration. */
 export interface LocationLink {
@@ -168,16 +183,32 @@ export interface CodeLensProvider {
 	resolveCodeLens?(model: model.ITextModel, codeLens: CodeLens, token: CancellationToken): ProviderResult<CodeLens>;
 }
 
-export interface LanguageSemanticTokensRequest {
-	readonly requestId: number;
-	readonly model: TextModel;
-	readonly snapshot: TextSnapshot;
-	readonly languageId: string;
-	readonly resource?: URI;
+export interface SemanticTokensLegend {
+	readonly tokenTypes: readonly string[];
+	readonly tokenModifiers: readonly string[];
 }
 
-export interface LanguageSemanticTokensProvider {
-	provideSemanticTokens(request: LanguageSemanticTokensRequest, signal: AbortSignal): LanguageTokenResult | undefined | PromiseLike<LanguageTokenResult | undefined>;
+export interface SemanticTokens {
+	readonly resultId?: string;
+	readonly data: Uint32Array;
+}
+
+export interface SemanticTokensEdit {
+	readonly start: number;
+	readonly deleteCount: number;
+	readonly data?: Uint32Array;
+}
+
+export interface SemanticTokensEdits {
+	readonly resultId?: string;
+	readonly edits: readonly SemanticTokensEdit[];
+}
+
+export interface DocumentSemanticTokensProvider {
+	readonly onDidChange?: Event<void>;
+	getLegend(): SemanticTokensLegend;
+	provideDocumentSemanticTokens(model: model.ITextModel, lastResultId: string | null, token: CancellationToken): ProviderResult<SemanticTokens | SemanticTokensEdits>;
+	releaseDocumentSemanticTokens(resultId: string | undefined): void;
 }
 
 /** @internal */
@@ -194,6 +225,7 @@ export interface TextEdit {
 
 /** Options supplied to document and range formatting providers. */
 export interface FormattingOptions {
+	trimTrailingWhitespace?: boolean;
 	tabSize: number;
 	insertSpaces: boolean;
 }
@@ -209,10 +241,6 @@ export interface DocumentRangeFormattingEditProvider {
 	readonly displayName?: string;
 	provideDocumentRangeFormattingEdits(model: model.ITextModel, range: Range, options: FormattingOptions, token: CancellationToken): ProviderResult<TextEdit[]>;
 	provideDocumentRangesFormattingEdits?(model: model.ITextModel, ranges: Range[], options: FormattingOptions, token: CancellationToken): ProviderResult<TextEdit[]>;
-}
-
-export interface LanguageFormattingOptions extends Readonly<FormattingOptions> {
-	readonly trimTrailingWhitespace?: boolean;
 }
 
 export interface OnTypeFormattingEditProvider {
@@ -265,8 +293,8 @@ export interface IColorInformation {
 
 /** A provider of colors for editor models. */
 export interface DocumentColorProvider {
-	provideDocumentColors(model: model.ITextModel, token: CancellationToken): ProviderResult<IColorInformation[]>;
-	provideColorPresentations(model: model.ITextModel, colorInfo: IColorInformation, token: CancellationToken): ProviderResult<IColorPresentation[]>;
+	provideDocumentColors(model: model.ITextModel, token: CancellationToken): ProviderResult<readonly IColorInformation[]>;
+	provideColorPresentations(model: model.ITextModel, colorInfo: IColorInformation, token: CancellationToken): ProviderResult<readonly IColorPresentation[]>;
 }
 
 export enum DocumentHighlightKind {
@@ -439,27 +467,35 @@ export const TokenizationRegistry: ITokenizationRegistry<ITokenizationSupport> =
 
 /** Common immutable request context passed to a language feature provider. */
 export interface LanguageFeatureRequest {
-	readonly model: TextModel;
+	readonly model: model.ITextModel;
 	readonly snapshot: TextSnapshot;
 	readonly languageId: string;
 	readonly modelLanguageId: string;
-	readonly signal: AbortSignal;
+	readonly token: CancellationToken;
 }
 
-export interface LanguageHierarchyItem {
+interface HierarchyItem {
+	readonly _sessionId: string;
+	readonly _itemId: string;
 	readonly name: string;
-	readonly symbolKind: number;
+	readonly kind: SymbolKind;
 	readonly detail?: string;
-	readonly resource: URI;
-	readonly range: Range;
-	readonly selectionRange: Range;
-	readonly data?: unknown;
+	readonly uri: URI;
+	readonly range: IRange;
+	readonly selectionRange: IRange;
 }
 
-export interface LanguageCallHierarchyEntry {
-	readonly item: LanguageHierarchyItem;
-	readonly fromResource?: URI;
-	readonly fromRanges: readonly Range[];
+export interface CallHierarchyItem extends HierarchyItem { }
+export interface TypeHierarchyItem extends HierarchyItem { }
+
+export interface IncomingCall {
+	readonly from: CallHierarchyItem;
+	readonly fromRanges: readonly IRange[];
+}
+
+export interface OutgoingCall {
+	readonly to: CallHierarchyItem;
+	readonly fromRanges: readonly IRange[];
 }
 
 export interface LanguageHierarchyRequest extends LanguageFeatureRequest {
@@ -467,33 +503,41 @@ export interface LanguageHierarchyRequest extends LanguageFeatureRequest {
 	readonly position: Position;
 }
 
-export interface LanguageHierarchyFollowupRequest extends LanguageFeatureRequest {
-	readonly resource: URI;
-	readonly item: LanguageHierarchyItem;
+export interface CallHierarchySession extends IDisposable {
+	readonly roots: readonly CallHierarchyItem[];
 }
 
-export interface LanguageCallHierarchyProvider {
-	prepareCallHierarchy(request: LanguageHierarchyRequest, signal: AbortSignal): readonly LanguageHierarchyItem[] | Promise<readonly LanguageHierarchyItem[]>;
-	provideIncomingCalls(request: LanguageHierarchyFollowupRequest, signal: AbortSignal): readonly LanguageCallHierarchyEntry[] | Promise<readonly LanguageCallHierarchyEntry[]>;
-	provideOutgoingCalls(request: LanguageHierarchyFollowupRequest, signal: AbortSignal): readonly LanguageCallHierarchyEntry[] | Promise<readonly LanguageCallHierarchyEntry[]>;
+export interface CallHierarchyProvider {
+	prepareCallHierarchy(model: model.ITextModel, position: Position, token: CancellationToken): ProviderResult<CallHierarchySession>;
+	provideIncomingCalls(item: CallHierarchyItem, token: CancellationToken): ProviderResult<readonly IncomingCall[]>;
+	provideOutgoingCalls(item: CallHierarchyItem, token: CancellationToken): ProviderResult<readonly OutgoingCall[]>;
 }
 
-export interface LanguageTypeHierarchyProvider {
-	prepareTypeHierarchy(request: LanguageHierarchyRequest, signal: AbortSignal): readonly LanguageHierarchyItem[] | Promise<readonly LanguageHierarchyItem[]>;
-	provideSupertypes(request: LanguageHierarchyFollowupRequest, signal: AbortSignal): readonly LanguageHierarchyItem[] | Promise<readonly LanguageHierarchyItem[]>;
-	provideSubtypes(request: LanguageHierarchyFollowupRequest, signal: AbortSignal): readonly LanguageHierarchyItem[] | Promise<readonly LanguageHierarchyItem[]>;
+export interface TypeHierarchySession extends IDisposable {
+	readonly roots: readonly TypeHierarchyItem[];
+}
+
+export interface TypeHierarchyProvider {
+	prepareTypeHierarchy(model: model.ITextModel, position: Position, token: CancellationToken): ProviderResult<TypeHierarchySession>;
+	provideSupertypes(item: TypeHierarchyItem, token: CancellationToken): ProviderResult<readonly TypeHierarchyItem[]>;
+	provideSubtypes(item: TypeHierarchyItem, token: CancellationToken): ProviderResult<readonly TypeHierarchyItem[]>;
 }
 
 export enum CodeActionTriggerType { Invoke = 1, Auto = 2 }
 
-export interface LanguageCodeAction {
+export interface CodeAction {
 	readonly title: string;
 	readonly kind?: string;
 	readonly isPreferred?: boolean;
 	readonly isAI?: boolean;
 	readonly disabledReason?: string;
-	readonly edit?: LanguageWorkspaceEdit;
+	readonly edit?: WorkspaceEdit;
 	readonly data?: unknown;
+}
+
+export interface CodeActionContext {
+	readonly diagnostics: readonly LanguageDiagnostic[];
+	readonly only?: readonly string[];
 }
 
 export interface LanguageCodeActionRequest extends LanguageFeatureRequest {
@@ -504,15 +548,15 @@ export interface LanguageCodeActionRequest extends LanguageFeatureRequest {
 }
 
 /** Provider resources remain alive until the consuming action set is disposed. */
-export interface LanguageCodeActionList extends IDisposable {
-	readonly actions: readonly LanguageCodeAction[];
+export interface CodeActionList extends IDisposable {
+	readonly actions: readonly CodeAction[];
 }
 
-export interface LanguageCodeActionProvider {
+export interface CodeActionProvider {
 	/** Declared kinds supply configuration suggestions without requesting actions from a document. */
 	readonly providedCodeActionKinds?: readonly string[];
-	provideCodeActions(request: LanguageCodeActionRequest, signal: AbortSignal): readonly LanguageCodeAction[] | LanguageCodeActionList | Promise<readonly LanguageCodeAction[] | LanguageCodeActionList>;
-	resolveCodeAction?(action: LanguageCodeAction, request: LanguageCodeActionRequest, signal: AbortSignal): LanguageCodeAction | Promise<LanguageCodeAction>;
+	provideCodeActions(model: model.ITextModel, range: Range, context: CodeActionContext, token: CancellationToken): ProviderResult<CodeActionList>;
+	resolveCodeAction?(action: CodeAction, token: CancellationToken): ProviderResult<CodeAction>;
 }
 
 export interface LanguageColorRequest extends LanguageFeatureRequest {
@@ -525,12 +569,34 @@ export interface LanguageColorPresentationRequest extends LanguageFeatureRequest
 	readonly resource?: URI;
 }
 
-export interface LanguageColorProvider {
-	provideDocumentColors(request: LanguageColorRequest, signal: AbortSignal): readonly IColorInformation[] | undefined | Promise<readonly IColorInformation[] | undefined>;
-	provideColorPresentations(request: LanguageColorPresentationRequest, signal: AbortSignal): readonly IColorPresentation[] | undefined | Promise<readonly IColorPresentation[] | undefined>;
+export enum SymbolKind {
+	File = 0,
+	Module = 1,
+	Namespace = 2,
+	Package = 3,
+	Class = 4,
+	Method = 5,
+	Property = 6,
+	Field = 7,
+	Constructor = 8,
+	Enum = 9,
+	Interface = 10,
+	Function = 11,
+	Variable = 12,
+	Constant = 13,
+	String = 14,
+	Number = 15,
+	Boolean = 16,
+	Array = 17,
+	Object = 18,
+	Key = 19,
+	Null = 20,
+	EnumMember = 21,
+	Struct = 22,
+	Event = 23,
+	Operator = 24,
+	TypeParameter = 25,
 }
-
-export type LanguageSymbolKind = string | number;
 
 /** Semantic artwork shared by symbol navigation surfaces. */
 export namespace SymbolKinds {
@@ -540,8 +606,19 @@ export namespace SymbolKinds {
 		'object', 'key', 'null', 'enumMember', 'struct', 'event', 'operator', 'typeParameter',
 	];
 
-	export function toIcon(kind: LanguageSymbolKind): ThemeIcon {
-		const name = typeof kind === 'number' ? names[kind] : kind;
+	export function fromParserKind(kind: string): SymbolKind {
+		switch (kind) {
+			case 'trait': return SymbolKind.Interface;
+			case 'test': case 'macro': return SymbolKind.Function;
+			default: {
+				const index = names.indexOf(kind);
+				return index < 0 ? SymbolKind.Object : index;
+			}
+		}
+	}
+
+	export function toIcon(kind: SymbolKind): ThemeIcon {
+		const name = names[kind];
 		switch (name) {
 			case 'file': return Lxicon.file;
 			case 'module': case 'namespace': case 'package': return Lxicon.folders;
@@ -554,18 +631,18 @@ export namespace SymbolKinds {
 }
 
 
-export interface LanguageDocumentSymbol {
+export interface DocumentSymbol {
 	readonly name: string;
 	readonly detail?: string;
-	readonly kind: LanguageSymbolKind;
+	readonly kind: SymbolKind;
 	readonly range: Range;
 	readonly selectionRange: Range;
-	readonly children?: readonly LanguageDocumentSymbol[];
+	readonly children?: readonly DocumentSymbol[];
 }
 
 /** Builds containing scopes from flat parser symbols without retaining a text snapshot. */
-export function nestDocumentSymbols(values: readonly LanguageDocumentSymbol[]): readonly LanguageDocumentSymbol[] {
-	interface SymbolNode { readonly symbol: LanguageDocumentSymbol; readonly children: SymbolNode[]; }
+export function nestDocumentSymbols(values: readonly DocumentSymbol[]): readonly DocumentSymbol[] {
+	interface SymbolNode { readonly symbol: DocumentSymbol; readonly children: SymbolNode[]; }
 	const symbols = [...values].sort((a, b) =>
 		a.range.startLineNumber - b.range.startLineNumber || a.range.startColumn - b.range.startColumn || b.range.endLineNumber - a.range.endLineNumber || b.range.endColumn - a.range.endColumn);
 	const roots: SymbolNode[] = [];
@@ -576,7 +653,7 @@ export function nestDocumentSymbols(values: readonly LanguageDocumentSymbol[]): 
 		(stack.at(-1)?.children ?? roots).push(node);
 		stack.push(node);
 	}
-	const freeze = ({ symbol, children }: SymbolNode): LanguageDocumentSymbol => children.length
+	const freeze = ({ symbol, children }: SymbolNode): DocumentSymbol => children.length
 		? Object.freeze({ ...symbol, children: Object.freeze(children.map(freeze)) }) : symbol;
 	return Object.freeze(roots.map(freeze));
 }
@@ -585,27 +662,44 @@ export interface LanguageDocumentSymbolRequest extends LanguageFeatureRequest {
 	readonly resource?: URI;
 }
 
-export interface LanguageDocumentSymbolProvider {
-	provideDocumentSymbols(request: LanguageDocumentSymbolRequest, signal: AbortSignal): readonly LanguageDocumentSymbol[] | Promise<readonly LanguageDocumentSymbol[]>;
+export interface DocumentSymbolProvider {
+	provideDocumentSymbols(model: model.ITextModel, token: CancellationToken): ProviderResult<readonly DocumentSymbol[]>;
 }
 
-export type LanguageFoldingRangeKind = 'comment' | 'imports' | 'region';
+export class FoldingRangeKind {
+	static readonly Comment = new FoldingRangeKind('comment');
+	static readonly Imports = new FoldingRangeKind('imports');
+	static readonly Region = new FoldingRangeKind('region');
 
-export interface LanguageFoldingRange {
-	readonly startLineIndex: number;
-	readonly endLineIndex: number;
-	readonly kind?: LanguageFoldingRangeKind;
-	readonly collapsedText?: string;
+	static fromValue(value: string): FoldingRangeKind {
+		switch (value) {
+			case 'comment': return FoldingRangeKind.Comment;
+			case 'imports': return FoldingRangeKind.Imports;
+			case 'region': return FoldingRangeKind.Region;
+			default: return new FoldingRangeKind(value);
+		}
+	}
+
+	constructor(readonly value: string) { }
 }
+
+export interface FoldingRange {
+	readonly start: number;
+	readonly end: number;
+	readonly kind?: FoldingRangeKind;
+}
+
+export interface FoldingContext { }
 
 export interface LanguageFoldingRangeRequest extends LanguageFeatureRequest {
 	readonly resource?: URI;
 }
 
-export interface LanguageFoldingRangeProvider {
+export interface FoldingRangeProvider {
 	/** Stable identity for selecting a provider independently of registration order. */
 	readonly id?: string;
-	provideFoldingRanges(request: LanguageFoldingRangeRequest, signal: AbortSignal): readonly LanguageFoldingRange[] | Promise<readonly LanguageFoldingRange[]>;
+	readonly onDidChange?: Event<this>;
+	provideFoldingRanges(model: model.ITextModel, context: FoldingContext, token: CancellationToken): ProviderResult<readonly FoldingRange[]>;
 }
 
 export interface LanguageLocationRequest extends LanguageFeatureRequest {
@@ -613,53 +707,57 @@ export interface LanguageLocationRequest extends LanguageFeatureRequest {
 	readonly position: Position;
 }
 
-export interface LanguageReferenceRequest extends LanguageLocationRequest {
+export interface ReferenceContext {
 	readonly includeDeclaration: boolean;
 }
 
-export interface LanguageDefinitionProvider {
-	provideDefinition(request: LanguageLocationRequest, signal: AbortSignal): readonly LanguageLocation[] | Promise<readonly LanguageLocation[]>;
+export interface DefinitionProvider {
+	provideDefinition(model: model.ITextModel, position: Position, token: CancellationToken): ProviderResult<Definition>;
 }
 
-export interface LanguageDeclarationProvider {
-	provideDeclaration(request: LanguageLocationRequest, signal: AbortSignal): readonly LanguageLocation[] | Promise<readonly LanguageLocation[]>;
+export interface DeclarationProvider {
+	provideDeclaration(model: model.ITextModel, position: Position, token: CancellationToken): ProviderResult<Definition>;
 }
 
-export interface LanguageImplementationProvider {
-	provideImplementation(request: LanguageLocationRequest, signal: AbortSignal): readonly LanguageLocation[] | Promise<readonly LanguageLocation[]>;
+export interface ImplementationProvider {
+	provideImplementation(model: model.ITextModel, position: Position, token: CancellationToken): ProviderResult<Definition>;
 }
 
-export interface LanguageTypeDefinitionProvider {
-	provideTypeDefinition(request: LanguageLocationRequest, signal: AbortSignal): readonly LanguageLocation[] | Promise<readonly LanguageLocation[]>;
+export interface TypeDefinitionProvider {
+	provideTypeDefinition(model: model.ITextModel, position: Position, token: CancellationToken): ProviderResult<Definition>;
 }
 
-export interface LanguageReferenceProvider {
-	provideReferences(request: LanguageReferenceRequest, signal: AbortSignal): readonly LanguageLocation[] | Promise<readonly LanguageLocation[]>;
+export interface ReferenceProvider {
+	provideReferences(model: model.ITextModel, position: Position, context: ReferenceContext, token: CancellationToken): ProviderResult<readonly Location[]>;
 }
 
-export interface LanguageHover {
+export interface Hover {
 	readonly range?: IRange;
 	readonly contents: readonly IMarkdownString[];
 }
 
-export interface LanguageHoverRequest extends LanguageFeatureRequest {
-	readonly resource?: URI;
-	readonly position: Position;
+export interface HoverProvider {
+	provideHover(model: model.ITextModel, position: Position, token: CancellationToken): ProviderResult<Hover>;
 }
 
-export interface LanguageHoverProvider {
-	provideHover(request: LanguageHoverRequest, signal: AbortSignal): LanguageHover | undefined | Promise<LanguageHover | undefined>;
+export enum InlayHintKind {
+	Type = 1,
+	Parameter = 2,
 }
 
-export type LanguageInlayHintKind = 'type' | 'parameter' | 'other';
+export interface InlayHintLabelPart {
+	readonly label: string;
+	readonly tooltip?: string | IMarkdownString;
+	readonly command?: Command;
+	readonly location?: Location;
+}
 
-export type LanguageInlayHintLabel = string | readonly { readonly value: string; readonly location?: Range; }[];
-
-export interface LanguageInlayHint {
-	readonly position: Position;
-	readonly label: LanguageInlayHintLabel;
-	readonly kind?: LanguageInlayHintKind;
-	readonly tooltip?: string;
+export interface InlayHint {
+	readonly position: IPosition;
+	readonly label: string | readonly InlayHintLabelPart[];
+	readonly kind?: InlayHintKind;
+	readonly tooltip?: string | IMarkdownString;
+	readonly textEdits?: readonly TextEdit[];
 	readonly paddingLeft?: boolean;
 	readonly paddingRight?: boolean;
 }
@@ -669,12 +767,46 @@ export interface LanguageInlayHintsRequest extends LanguageFeatureRequest {
 	readonly range: Range;
 }
 
-export interface LanguageInlayHintsProvider {
-	provideInlayHints(request: LanguageInlayHintsRequest, signal: AbortSignal): readonly LanguageInlayHint[] | Promise<readonly LanguageInlayHint[]>;
+export interface InlayHintList {
+	readonly hints: readonly InlayHint[];
+	dispose(): void;
 }
 
-export interface LanguageInlineCompletionItem {
-	readonly insertText: string;
+export interface InlayHintsProvider {
+	readonly displayName?: string;
+	readonly onDidChangeInlayHints?: Event<void>;
+	resolveInlayHint?(hint: InlayHint, token: CancellationToken): ProviderResult<InlayHint>;
+	provideInlayHints(model: model.ITextModel, range: Range, token: CancellationToken): ProviderResult<InlayHintList>;
+}
+
+export class SelectedSuggestionInfo {
+	constructor(
+		public readonly range: IRange,
+		public readonly text: string,
+		public readonly completionKind: CompletionItemKind,
+		public readonly isSnippetText: boolean,
+	) {
+	}
+
+	public equals(other: SelectedSuggestionInfo): boolean {
+		return Range.lift(this.range).equalsRange(other.range)
+			&& this.text === other.text
+			&& this.completionKind === other.completionKind
+			&& this.isSnippetText === other.isSnippetText;
+	}
+}
+
+export interface InlineCompletion {
+	readonly command?: Command;
+	readonly shownCommand?: Command;
+	readonly showInlineEditMenu?: boolean;
+	readonly uri?: URI;
+	readonly correlationId?: string;
+	readonly isInlineEdit?: boolean;
+	readonly showRange?: Range;
+	readonly jumpToPosition?: Position;
+	readonly supportsRename?: boolean;
+	readonly insertText: string | { readonly snippet: string; } | undefined;
 	/** Repairs missing and unexpected brackets using the document's lexical context. */
 	readonly completeBracketPairs?: boolean;
 	readonly range?: Range;
@@ -683,49 +815,162 @@ export interface LanguageInlineCompletionItem {
 	readonly additionalTextEdits?: readonly TextEdit[];
 }
 
-export interface LanguageInlineCompletionsRequest extends LanguageFeatureRequest {
-	readonly position: Position;
-	readonly triggerKind: 'automatic' | 'explicit';
+export type InlineCompletionsDisposeReason = { kind: 'lostRace' | 'tokenCancellation' | 'other' | 'empty' | 'notTaken'; };
+
+export enum InlineCompletionEndOfLifeReasonKind {
+	Accepted = 0,
+	Rejected = 1,
+	Ignored = 2,
 }
 
-export interface LanguageInlineCompletionsProvider {
-	provideInlineCompletions(request: LanguageInlineCompletionsRequest, signal: AbortSignal): readonly LanguageInlineCompletionItem[] | Promise<readonly LanguageInlineCompletionItem[]>;
+export type InlineCompletionEndOfLifeReason<TInlineCompletion = InlineCompletion> = {
+	kind: InlineCompletionEndOfLifeReasonKind.Accepted; // User did an explicit action to accept
+	alternativeAction: boolean; // Whether the user performed an alternative action.
+} | {
+	kind: InlineCompletionEndOfLifeReasonKind.Rejected; // User did an explicit action to reject
+} | {
+	kind: InlineCompletionEndOfLifeReasonKind.Ignored;
+	supersededBy?: TInlineCompletion;
+	userTypingDisagreed: boolean;
+};
+
+export type LifetimeSummary = {
+	requestUuid: string;
+	correlationId: string | undefined;
+	partiallyAccepted: number;
+	partiallyAcceptedCountSinceOriginal: number;
+	partiallyAcceptedRatioSinceOriginal: number;
+	partiallyAcceptedCharactersSinceOriginal: number;
+	shown: boolean;
+	shownDuration: number;
+	shownDurationUncollapsed: number;
+	timeUntilShown: number | undefined;
+	timeUntilActuallyShown: number | undefined;
+	timeUntilProviderRequest: number;
+	timeUntilProviderResponse: number;
+	notShownReason: string | undefined;
+	editorType: string;
+	viewKind: string | undefined;
+	preceeded: boolean;
+	languageId: string;
+	requestReason: string;
+	performanceMarkers?: string;
+	cursorColumnDistance?: number;
+	cursorLineDistance?: number;
+	lineCountOriginal?: number;
+	lineCountModified?: number;
+	characterCountOriginal?: number;
+	characterCountModified?: number;
+	disjointReplacements?: number;
+	sameShapeReplacements?: boolean;
+	typingInterval: number;
+	typingIntervalCharacterCount: number;
+	selectedSuggestionInfo: boolean;
+	availableProviders: string;
+	skuPlan: string | undefined;
+	skuType: string | undefined;
+	renameCreated: boolean | undefined;
+	renameDuration: number | undefined;
+	renameTimedOut: boolean | undefined;
+	renameDroppedOtherEdits: number | undefined;
+	renameDroppedRenameEdits: number | undefined;
+	editKind: string | undefined;
+	longDistanceHintVisible?: boolean;
+	longDistanceHintDistance?: number;
+	isForAnotherDocument?: boolean;
+};
+
+export enum PartialAcceptTriggerKind { Word, Line, Suggest }
+export interface PartialAcceptInfo { readonly kind: PartialAcceptTriggerKind; readonly acceptedLength: number; }
+export interface IInlineCompletionChangeHint { readonly data?: unknown; }
+export type InlineCompletionCommand = { command: Command; icon?: ThemeIcon; };
+
+export interface InlineCompletions {
+	readonly commands?: readonly InlineCompletionCommand[];
+	readonly enableForwardStability?: boolean;
+	readonly keepOnSelectionChange?: boolean;
+	readonly items: readonly InlineCompletion[];
+	readonly suppressSuggestions?: boolean;
 }
 
-export interface LanguageParameterInformation {
+export enum InlineCompletionTriggerKind {
+	Automatic = 0,
+	Explicit = 1,
+}
+
+export interface InlineCompletionContext {
+	readonly triggerKind: InlineCompletionTriggerKind;
+	readonly selectedSuggestionInfo: SelectedSuggestionInfo | undefined;
+	readonly userPrompt?: string;
+	readonly requestUuid: string;
+	readonly includeInlineEdits: boolean;
+	readonly includeInlineCompletions: boolean;
+	readonly requestIssuedDateTime: number;
+	readonly earliestShownDateTime: number;
+	readonly changeHint?: IInlineCompletionChangeHint;
+}
+
+export interface InlineCompletionsProvider<T extends InlineCompletions = InlineCompletions> {
+	readonly onDidChangeInlineCompletions?: Event<IInlineCompletionChangeHint | void>;
+	readonly providerId?: ProviderId;
+	readonly groupId?: string;
+	readonly yieldsToGroupIds?: readonly string[];
+	readonly excludesGroupIds?: readonly string[];
+	readonly debounceDelayMs?: number;
+	readonly displayName?: string;
+	provideInlineCompletions(model: model.ITextModel, position: Position, context: InlineCompletionContext, token: CancellationToken): ProviderResult<T>;
+	handleItemDidShow?(completions: T, item: InlineCompletion, updatedInsertText: string, editDeltaInfo: import('./textModelEditSource.js').EditDeltaInfo): void;
+	handlePartialAccept?(completions: T, item: InlineCompletion, acceptedCharacters: number, info: PartialAcceptInfo): void;
+	handleRejection?(completions: T, item: InlineCompletion): void;
+	handleEndOfLifetime?(completions: T, item: InlineCompletion, reason: InlineCompletionEndOfLifeReason, summary: LifetimeSummary): void;
+	disposeInlineCompletions?(completions: T, reason: InlineCompletionsDisposeReason): void;
+}
+
+export interface ParameterInformation {
+	readonly label: string | [number, number];
+	readonly documentation?: string | IMarkdownString;
+}
+
+export interface SignatureInformation {
 	readonly label: string;
-	readonly documentation?: string;
-}
-
-export interface LanguageSignatureInformation {
-	readonly label: string;
-	readonly documentation?: string;
-	readonly parameters: readonly LanguageParameterInformation[];
+	readonly documentation?: string | IMarkdownString;
+	readonly parameters: readonly ParameterInformation[];
 	readonly activeParameter?: number;
 }
 
-export interface LanguageParameterHints {
-	readonly signatures: readonly LanguageSignatureInformation[];
-	readonly activeSignature?: number;
+export interface SignatureHelp {
+	readonly signatures: readonly SignatureInformation[];
+	readonly activeSignature: number;
+	readonly activeParameter: number;
 }
 
 export interface LanguageParameterHintsRequest extends LanguageFeatureRequest {
 	readonly resource?: URI;
 	readonly position: Position;
-	readonly context: LanguageParameterHintsContext;
+	readonly context: SignatureHelpContext;
 }
 
-export type LanguageParameterHintsContext = (
-	{ readonly kind: 'invoke'; } | { readonly kind: 'triggerCharacter'; readonly triggerCharacter: string; } | { readonly kind: 'contentChange'; }
-) & {
-	readonly isRetrigger?: boolean;
-	readonly activeSignatureHelp?: LanguageParameterHints;
-};
+export enum SignatureHelpTriggerKind {
+	Invoke = 1,
+	TriggerCharacter = 2,
+	ContentChange = 3,
+}
 
-export interface LanguageParameterHintsProvider {
+export interface SignatureHelpContext {
+	readonly triggerKind: SignatureHelpTriggerKind;
+	readonly triggerCharacter?: string;
+	readonly isRetrigger: boolean;
+	readonly activeSignatureHelp?: SignatureHelp;
+}
+
+export interface SignatureHelpResult extends IDisposable {
+	readonly value: SignatureHelp;
+}
+
+export interface SignatureHelpProvider {
 	readonly signatureHelpTriggerCharacters?: readonly string[];
 	readonly signatureHelpRetriggerCharacters?: readonly string[];
-	provideParameterHints(request: LanguageParameterHintsRequest, signal: AbortSignal): LanguageParameterHints | undefined | Promise<LanguageParameterHints | undefined>;
+	provideSignatureHelp(model: model.ITextModel, position: Position, token: CancellationToken, context: SignatureHelpContext): ProviderResult<SignatureHelpResult>;
 }
 
 export interface LanguageRenameRequest extends LanguageFeatureRequest {
@@ -734,23 +979,22 @@ export interface LanguageRenameRequest extends LanguageFeatureRequest {
 	readonly newName?: string;
 }
 
-export interface LanguageRenamePreparation {
+export interface RenameLocation {
 	readonly range: Range;
-	readonly placeholder: string;
+	readonly text: string;
 }
 
-export interface LanguageRenameProvider {
-	prepareRename?(request: LanguageRenameRequest, signal: AbortSignal): LanguageRenamePreparation | undefined | Promise<LanguageRenamePreparation | undefined>;
-	provideRenameEdits(request: LanguageRenameRequest, signal: AbortSignal): LanguageWorkspaceEdit | Promise<LanguageWorkspaceEdit>;
+export interface RenameProvider {
+	resolveRenameLocation?(model: model.ITextModel, position: Position, token: CancellationToken): ProviderResult<RenameLocation>;
+	provideRenameEdits(model: model.ITextModel, position: Position, newName: string, token: CancellationToken): ProviderResult<WorkspaceEdit>;
 }
 
-export interface LanguageSelectionRangeRequest extends LanguageFeatureRequest {
-	readonly resource?: URI;
-	readonly ranges: readonly Range[];
+export interface SelectionRange {
+	readonly range: IRange;
 }
 
-export interface LanguageSelectionRangeProvider {
-	provideSelectionRanges(request: LanguageSelectionRangeRequest, signal: AbortSignal): readonly Range[] | Promise<readonly Range[]>;
+export interface SelectionRangeProvider {
+	provideSelectionRanges(model: model.ITextModel, positions: Position[], token: CancellationToken): ProviderResult<SelectionRange[][]>;
 }
 
 export interface ILink {
@@ -759,153 +1003,89 @@ export interface ILink {
 	tooltip?: string;
 }
 
-export interface LanguageLink {
-	readonly range: Range;
-	readonly target: string;
-	readonly tooltip?: string;
+export interface ILinksList {
+	readonly links: readonly ILink[];
+	dispose?(): void;
 }
 
 export interface LanguageLinkRequest extends LanguageFeatureRequest {
 	readonly resource?: URI;
 }
 
-export interface LanguageLinkProvider {
-	provideLinks(request: LanguageLinkRequest, signal: AbortSignal): readonly LanguageLink[] | Promise<readonly LanguageLink[]>;
+export interface LinkProvider {
+	provideLinks(model: model.ITextModel, token: CancellationToken): ProviderResult<ILinksList>;
 }
 
-/** Creates a request from the model's current snapshot and a caller-owned cancellation signal. */
-export function createLanguageFeatureRequest(model: TextModel, languageId: string, signal: AbortSignal): LanguageFeatureRequest {
-	return Object.freeze({ model, snapshot: model.createVersionedSnapshot(), languageId, modelLanguageId: model.getLanguageId(), signal });
+/** Creates a request from the model's current snapshot and a caller-owned cancellation token. */
+export function createLanguageFeatureRequest(model: model.ITextModel, languageId: string, token: CancellationToken): LanguageFeatureRequest {
+	return Object.freeze({ model, snapshot: model.createVersionedSnapshot(), languageId, modelLanguageId: model.getLanguageId(), token });
 }
 
 /** Returns whether a provider result may still be applied to the request's model. */
 export function isLanguageFeatureRequestCurrent(request: LanguageFeatureRequest): boolean {
-	return !request.signal.aborted
+	return !request.token.isCancellationRequested
 		&& !request.model.isDisposed()
-		&& request.model.version === request.snapshot.version
+		&& request.model.getVersionId() === request.snapshot.version
 		&& request.model.getLanguageId() === request.modelLanguageId;
 }
 
-/** Text replacements for one exact resource snapshot. */
-export interface LanguageTextDocumentEdit {
-	readonly kind: 'textDocument';
-	readonly resource: URI;
-	/** Optional model version used to reject stale edits for an open document. */
-	readonly version?: number;
-	/** Optional exact content baseline used to reject stale closed or cross-process resources. */
-	readonly expectedText?: string;
-	readonly edits: readonly TextEdit[];
-}
-
-export type LanguageExistingTargetBehavior = 'error' | 'overwrite' | 'ignore';
-export type LanguageMissingTargetBehavior = 'error' | 'ignore';
-export type LanguageDeleteMode = 'fileOrEmptyDirectory' | 'recursive';
-
-export interface LanguageCreateFileEdit {
-	readonly contents?: string;
-	readonly kind: 'create';
-	readonly resource: URI;
-	readonly existing: LanguageExistingTargetBehavior;
-}
-
-export interface LanguageRenameFileEdit {
-	readonly kind: 'rename';
-	readonly source: URI;
-	readonly target: URI;
-	readonly existing: LanguageExistingTargetBehavior;
-}
-
-export interface LanguageDeleteFileEdit {
-	readonly kind: 'delete';
-	readonly resource: URI;
-	readonly missing: LanguageMissingTargetBehavior;
-	readonly mode: LanguageDeleteMode;
-}
-
-export type LanguageWorkspaceEditEntry = LanguageTextDocumentEdit | LanguageCreateFileEdit | LanguageRenameFileEdit | LanguageDeleteFileEdit;
-
-/** One language-server edit spanning one or more text resources. */
-export interface LanguageWorkspaceEdit {
-	readonly entries: readonly LanguageWorkspaceEditEntry[];
-}
-
-export function normalizeLanguageWorkspaceEdit(edit: LanguageWorkspaceEdit): LanguageWorkspaceEdit {
-	if (!edit || typeof edit !== 'object' || !Array.isArray(edit.entries)) throw new TypeError('Language workspace edit must contain ordered entries');
-	const entries = edit.entries.map(entry => {
-		if (!entry || typeof entry !== 'object') throw new TypeError('Language workspace edit entry must be an object');
-		switch (entry.kind) {
-			case 'textDocument':
-				if (!entry.resource || !Array.isArray(entry.edits)) throw new TypeError('Language document edit requires a resource and text edits');
-				if (entry.version !== undefined && (!Number.isSafeInteger(entry.version) || entry.version < 1)) throw new RangeError('Language document edit version must be a positive safe integer');
-				if (entry.expectedText !== undefined && typeof entry.expectedText !== 'string') throw new TypeError('Language document edit expected text must be text');
-				return Object.freeze({ kind: entry.kind, resource: entry.resource, ...(entry.version !== undefined ? { version: entry.version } : {}), ...(entry.expectedText !== undefined ? { expectedText: entry.expectedText } : {}), edits: Object.freeze([...entry.edits]) });
-			case 'create':
-				if (entry.contents !== undefined && typeof entry.contents !== 'string') throw new TypeError('Workspace create contents must be text');
-				return Object.freeze({ kind: entry.kind, resource: requireResource(entry.resource, 'create target'), existing: existingBehavior(entry.existing), ...(entry.contents !== undefined ? { contents: entry.contents } : {}) });
-			case 'rename':
-				return Object.freeze({ kind: entry.kind, source: requireResource(entry.source, 'rename source'), target: requireResource(entry.target, 'rename target'), existing: existingBehavior(entry.existing) });
-			case 'delete':
-				if (entry.missing !== 'error' && entry.missing !== 'ignore') throw new TypeError('Language delete missing-target behavior is invalid');
-				if (entry.mode !== 'fileOrEmptyDirectory' && entry.mode !== 'recursive') throw new TypeError('Language delete mode is invalid');
-				return Object.freeze({ kind: entry.kind, resource: requireResource(entry.resource, 'delete target'), missing: entry.missing, mode: entry.mode });
-			default:
-				throw new TypeError('Language workspace edit entry kind is invalid');
-		}
-	});
-	return Object.freeze({ entries: Object.freeze(entries) });
-}
-
-function requireResource(resource: URI, name: string): URI {
-	if (!resource || typeof resource.toString !== 'function') throw new TypeError(`Language workspace ${name} requires a resource`);
-	return resource;
-}
-
-function existingBehavior(value: LanguageExistingTargetBehavior): LanguageExistingTargetBehavior {
-	if (value !== 'error' && value !== 'overwrite' && value !== 'ignore') throw new TypeError('Language workspace existing-target behavior is invalid');
-	return value;
-}
-
-export enum LanguageCompletionTriggerKind {
-	Invoke = 'invoke',
-	TriggerCharacter = 'triggerCharacter',
-	IncompleteRefresh = 'incompleteRefresh',
+export enum CompletionTriggerKind {
+	Invoke = 0,
+	TriggerCharacter = 1,
+	TriggerForIncompleteCompletions = 2,
 }
 
 export interface LanguageCompletionInvokeContext {
-	readonly kind: LanguageCompletionTriggerKind.Invoke;
+	readonly triggerKind: CompletionTriggerKind.Invoke;
 }
 
 export interface LanguageCompletionTriggerCharacterContext {
-	readonly kind: LanguageCompletionTriggerKind.TriggerCharacter;
+	readonly triggerKind: CompletionTriggerKind.TriggerCharacter;
 	readonly triggerCharacter: string;
 }
 
 export interface LanguageCompletionIncompleteRefreshContext {
-	readonly kind: LanguageCompletionTriggerKind.IncompleteRefresh;
+	readonly triggerKind: CompletionTriggerKind.TriggerForIncompleteCompletions;
 }
 
-export type LanguageCompletionContext = LanguageCompletionInvokeContext | LanguageCompletionTriggerCharacterContext | LanguageCompletionIncompleteRefreshContext;
+export type CompletionContext = (LanguageCompletionInvokeContext | LanguageCompletionTriggerCharacterContext | LanguageCompletionIncompleteRefreshContext) & { readonly requestId?: number; };
 
 export interface LanguageCompletionRequest {
 	readonly languageId: string;
 	readonly resource?: URI;
 	readonly position: Position;
-	readonly context: LanguageCompletionContext;
+	readonly context: CompletionContext;
 }
+
+
 
 export interface LanguageCompletionProviderRequest extends LanguageCompletionRequest {
 	readonly requestId: number;
 	readonly snapshot: TextSnapshot;
 }
 
-export type LanguageCompletionProviderItem = Omit<LanguageCompletionItem, 'providerId' | 'hasDeferredDetails'> & {
-	readonly resolveData?: unknown;
-};
+export function createCompletionRequest(model: model.ITextModel, position: Position, context: CompletionContext): LanguageCompletionProviderRequest {
+	return { languageId: model.getLanguageId(), resource: model.uri, position, context, requestId: context.requestId ?? model.getVersionId(), snapshot: model.createVersionedSnapshot() };
+}
 
-export interface LanguageCompletionProviderResolveRequest {
-	readonly completionRequestId: number;
-	readonly modelVersion: number;
-	readonly item: LanguageCompletionProviderItem;
+export type CompletionItem = Omit<LanguageCompletionItem, 'providerId' | 'id' | 'hasDeferredDetails'>;
+
+export interface CompletionList {
+	readonly suggestions: readonly CompletionItem[];
+	readonly incomplete?: boolean;
+	dispose?(): void;
+}
+
+export interface CompletionItemProvider {
+	readonly triggerCharacters?: readonly string[];
+	provideCompletionItems(model: model.ITextModel, position: Position, context: CompletionContext, token: CancellationToken): ProviderResult<CompletionList>;
+	resolveCompletionItem?(item: CompletionItem, token: CancellationToken): ProviderResult<CompletionItem>;
+}
+
+/** Identity and deferred data retained by the completion worker for a single request. */
+export interface CompletionCandidate extends CompletionItem {
+	readonly id: string;
+	readonly resolveData?: unknown;
 }
 
 export interface LanguageCompletionProviderCommandRequest {
@@ -915,18 +1095,17 @@ export interface LanguageCompletionProviderCommandRequest {
 	readonly command: LanguageCompletionCommand;
 }
 
-export interface LanguageCompletionProviderResult {
-	readonly items: readonly LanguageCompletionProviderItem[];
-	readonly isIncomplete: boolean;
+export interface CompletionCandidateList extends CompletionList {
+	readonly suggestions: readonly CompletionCandidate[];
 }
 
-export interface LanguageCompletionProvider {
+export interface CompletionProviderRegistrationOptions {
 	readonly id: string;
 	readonly languageIds: readonly string[];
 	readonly triggerCharacters?: readonly string[];
-	provideCompletions(request: LanguageCompletionProviderRequest, signal: AbortSignal): LanguageCompletionProviderResult | undefined | PromiseLike<LanguageCompletionProviderResult | undefined>;
-	resolveCompletionItem?(request: LanguageCompletionProviderResolveRequest, signal: AbortSignal): LanguageCompletionItemDetails | undefined | PromiseLike<LanguageCompletionItemDetails | undefined>;
-	executeCompletionCommand?(request: LanguageCompletionProviderCommandRequest, signal: AbortSignal): void | PromiseLike<void>;
+	provideCompletionItems(model: model.ITextModel, position: Position, context: CompletionContext, token: CancellationToken): ProviderResult<CompletionCandidateList>;
+	resolveCompletionItem?(item: CompletionCandidate, token: CancellationToken): ProviderResult<LanguageCompletionItemDetails>;
+	executeCompletionCommand?(request: LanguageCompletionProviderCommandRequest, token: CancellationToken): void | PromiseLike<void>;
 }
 
 export interface LanguageCompletionProviderMetadata {
@@ -948,14 +1127,14 @@ export interface LanguageCompletionProviderCatalogSource {
 }
 
 export interface RegisteredLanguageCompletionProvider extends LanguageCompletionProviderMetadata {
-	provideCompletions(request: LanguageCompletionProviderRequest, signal: AbortSignal): LanguageCompletionProviderResult | undefined | PromiseLike<LanguageCompletionProviderResult | undefined>;
-	resolveCompletionItem?(request: LanguageCompletionProviderResolveRequest, signal: AbortSignal): LanguageCompletionItemDetails | undefined | PromiseLike<LanguageCompletionItemDetails | undefined>;
-	executeCompletionCommand?(request: LanguageCompletionProviderCommandRequest, signal: AbortSignal): void | PromiseLike<void>;
+	provideCompletionItems(model: model.ITextModel, position: Position, context: CompletionContext, token: CancellationToken): ProviderResult<CompletionCandidateList>;
+	resolveCompletionItem?(item: CompletionCandidate, token: CancellationToken): ProviderResult<LanguageCompletionItemDetails>;
+	executeCompletionCommand?(request: LanguageCompletionProviderCommandRequest, token: CancellationToken): void | PromiseLike<void>;
 }
 
 /** One caller-owned provider set that can be atomically replaced. */
 export interface LanguageCompletionProviderRegistration extends IDisposable {
-	replace(providers: readonly LanguageCompletionProvider[]): void;
+	replace(providers: readonly CompletionProviderRegistrationOptions[]): void;
 }
 
 export function createLanguageCompletionInvokeContext(): LanguageCompletionInvokeContext {
@@ -965,7 +1144,7 @@ export function createLanguageCompletionInvokeContext(): LanguageCompletionInvok
 export function createLanguageCompletionTriggerCharacterContext(triggerCharacter: string): LanguageCompletionTriggerCharacterContext {
 	assertTriggerCharacter(triggerCharacter);
 	return Object.freeze({
-		kind: LanguageCompletionTriggerKind.TriggerCharacter,
+		triggerKind: CompletionTriggerKind.TriggerCharacter,
 		triggerCharacter,
 	});
 }
@@ -983,7 +1162,7 @@ export function assertLanguageCompletionRequest(request: LanguageCompletionReque
 	assertLanguageCompletionContext(request.context);
 }
 
-export function languageCompletionProviderMatches(provider: LanguageCompletionProviderMetadata, languageId: string, context: LanguageCompletionContext): boolean {
+export function languageCompletionProviderMatches(provider: LanguageCompletionProviderMetadata, languageId: string, context: CompletionContext): boolean {
 	assertProviderMetadata(provider);
 	assertLanguageId(languageId);
 	assertLanguageCompletionContext(context);
@@ -991,20 +1170,20 @@ export function languageCompletionProviderMatches(provider: LanguageCompletionPr
 		provider.languageIds.includes('*') ||
 		provider.languageIds.includes(languageId)
 	) && (
-			context.kind !== LanguageCompletionTriggerKind.TriggerCharacter ||
+			context.triggerKind !== CompletionTriggerKind.TriggerCharacter ||
 			provider.triggerCharacters.includes(context.triggerCharacter)
 		);
 }
 
 const INVOKE_CONTEXT = Object.freeze({
-	kind: LanguageCompletionTriggerKind.Invoke,
+	triggerKind: CompletionTriggerKind.Invoke,
 });
 
 const INCOMPLETE_REFRESH_CONTEXT = Object.freeze({
-	kind: LanguageCompletionTriggerKind.IncompleteRefresh,
+	triggerKind: CompletionTriggerKind.TriggerForIncompleteCompletions,
 });
 
-export function normalizeCompletionProvider(provider: LanguageCompletionProvider): RegisteredLanguageCompletionProvider {
+export function normalizeCompletionProvider(provider: CompletionProviderRegistrationOptions): RegisteredLanguageCompletionProvider {
 	if (typeof provider !== 'object' || provider === null) {
 		throw new TypeError('Language completion provider must be an object');
 	}
@@ -1024,8 +1203,8 @@ export function normalizeCompletionProvider(provider: LanguageCompletionProvider
 	if (new Set(triggerCharacters).size !== triggerCharacters.length) {
 		throw new RangeError('Language completion provider trigger characters must be unique');
 	}
-	if (typeof provider.provideCompletions !== 'function') {
-		throw new TypeError('Language completion provider must implement provideCompletions');
+	if (typeof provider.provideCompletionItems !== 'function') {
+		throw new TypeError('Language completion provider must implement provideCompletionItems');
 	}
 	if (provider.resolveCompletionItem !== undefined && typeof provider.resolveCompletionItem !== 'function') {
 		throw new TypeError('Language completion provider resolveCompletionItem must be a function');
@@ -1035,7 +1214,7 @@ export function normalizeCompletionProvider(provider: LanguageCompletionProvider
 		id: provider.id,
 		languageIds: Object.freeze(languageIds),
 		triggerCharacters: Object.freeze(triggerCharacters),
-		provideCompletions: provider.provideCompletions.bind(provider),
+		provideCompletionItems: provider.provideCompletionItems.bind(provider),
 		...(provider.resolveCompletionItem === undefined ? {} : { resolveCompletionItem: provider.resolveCompletionItem.bind(provider) }),
 		...(provider.executeCompletionCommand === undefined ? {} : { executeCompletionCommand: provider.executeCompletionCommand.bind(provider) }),
 	});
@@ -1056,19 +1235,19 @@ function assertProviderMetadata(provider: LanguageCompletionProviderMetadata): v
 	for (const character of provider.triggerCharacters) assertTriggerCharacter(character);
 }
 
-export function assertLanguageCompletionContext(context: LanguageCompletionContext): void {
+export function assertLanguageCompletionContext(context: CompletionContext): void {
 	if (typeof context !== 'object' || context === null) {
 		throw new TypeError('Language completion context must be an object');
 	}
-	if (context.kind === LanguageCompletionTriggerKind.TriggerCharacter) {
+	if (context.triggerKind === CompletionTriggerKind.TriggerCharacter) {
 		assertTriggerCharacter(context.triggerCharacter);
 		return;
 	}
 	if (
-		context.kind !== LanguageCompletionTriggerKind.Invoke &&
-		context.kind !== LanguageCompletionTriggerKind.IncompleteRefresh
+		context.triggerKind !== CompletionTriggerKind.Invoke &&
+		context.triggerKind !== CompletionTriggerKind.TriggerForIncompleteCompletions
 	) {
-		throw new TypeError(`Unknown language completion trigger kind '${(context as LanguageCompletionContext).kind}'`);
+		throw new TypeError(`Unknown language completion trigger kind '${(context as CompletionContext).triggerKind}'`);
 	}
 }
 
@@ -1108,10 +1287,10 @@ export interface SyntaxProvider {
 	readonly languageIds: readonly string[];
 	readonly tokenPriority?: number;
 	readonly diagnosticPriority?: number;
-	provideTokens?(request: SyntaxProviderRequest, signal: AbortSignal): LanguageTokenResult | undefined | PromiseLike<LanguageTokenResult | undefined>;
+	provideTokens?(request: SyntaxProviderRequest, token: CancellationToken): LanguageTokenResult | undefined | PromiseLike<LanguageTokenResult | undefined>;
 	/** Returns tokens relative to the proposed lines without changing document state. */
-	provideTokensForLines?(request: SyntaxTokenizationRequest, signal: AbortSignal): LanguageTokenResult | undefined | PromiseLike<LanguageTokenResult | undefined>;
-	provideDiagnostics?(request: SyntaxProviderRequest, signal: AbortSignal): LanguageDiagnosticResult | undefined | PromiseLike<LanguageDiagnosticResult | undefined>;
+	provideTokensForLines?(request: SyntaxTokenizationRequest, token: CancellationToken): LanguageTokenResult | undefined | PromiseLike<LanguageTokenResult | undefined>;
+	provideDiagnostics?(request: SyntaxProviderRequest, token: CancellationToken): LanguageDiagnosticResult | undefined | PromiseLike<LanguageDiagnosticResult | undefined>;
 	synchronizeDocument?(synchronization: LanguageWorkerDocumentSynchronization): void;
 }
 
@@ -1188,32 +1367,43 @@ export function normalizeSyntaxProvider(provider: SyntaxProvider): RegisteredSyn
 	});
 }
 
-export enum LanguageCompletionItemKind {
-	Text = 'text',
-	Method = 'method',
-	Function = 'function',
-	Constructor = 'constructor',
-	Field = 'field',
-	Variable = 'variable',
-	Class = 'class',
-	Interface = 'interface',
-	Module = 'module',
-	Property = 'property',
-	Unit = 'unit',
-	Value = 'value',
-	Enum = 'enum',
-	Keyword = 'keyword',
-	Snippet = 'snippet',
-	File = 'file',
-	Folder = 'folder',
-	Reference = 'reference',
-	TypeParameter = 'typeParameter',
+export enum CompletionItemKind {
+	Method,
+	Function,
+	Constructor,
+	Field,
+	Variable,
+	Class,
+	Struct,
+	Interface,
+	Module,
+	Property,
+	Event,
+	Operator,
+	Unit,
+	Value,
+	Constant,
+	Enum,
+	EnumMember,
+	Keyword,
+	Text,
+	Color,
+	File,
+	Reference,
+	Customcolor,
+	Folder,
+	TypeParameter,
+	User,
+	Issue,
+	Tool,
+	Snippet,
 }
 
 /** Selects whether completion insertion text is literal text or snippet syntax. */
-export enum LanguageCompletionInsertTextFormat {
-	PlainText = 'plainText',
-	Snippet = 'snippet',
+export enum CompletionItemInsertTextRule {
+	None = 0,
+	KeepWhitespace = 1,
+	InsertAsSnippet = 4,
 }
 
 export interface LanguageCompletionItem {
@@ -1221,10 +1411,10 @@ export interface LanguageCompletionItem {
 	readonly id: string;
 	readonly label: string;
 	readonly labelMatchIndices?: readonly number[];
-	readonly kind: LanguageCompletionItemKind;
+	readonly kind: CompletionItemKind;
 	readonly range: Range;
 	readonly insertText: string;
-	readonly insertTextFormat?: LanguageCompletionInsertTextFormat;
+	readonly insertTextRules?: CompletionItemInsertTextRule;
 	readonly detail?: string;
 	readonly detailMatchIndices?: readonly number[];
 	readonly documentation?: string;
@@ -1256,8 +1446,8 @@ export interface LanguageCompletionTextEdit {
 
 export interface LanguageCompletionResult {
 	readonly position: Position;
-	readonly items: readonly LanguageCompletionItem[];
-	readonly isIncomplete: boolean;
+	readonly suggestions: readonly LanguageCompletionItem[];
+	readonly incomplete: boolean;
 }
 
 export interface LanguageCompletionItemDetails {
@@ -1273,7 +1463,7 @@ export interface LanguageCompletionResolveRequest {
 }
 
 export interface LanguageCompletionItemResolver {
-	resolveCompletionItem(request: LanguageCompletionResolveRequest, signal: AbortSignal): Promise<LanguageCompletionItemDetails>;
+	resolveCompletionItem(request: LanguageCompletionResolveRequest, token: CancellationToken): Promise<LanguageCompletionItemDetails>;
 }
 
 export type LanguageCompletionResultNormalizer = (value: LanguageCompletionResult) => LanguageCompletionResult;
@@ -1343,19 +1533,19 @@ export function normalizeLanguageCompletionResult(
 	validateRange: (position: Position, range: Range) => void,
 	validateAdditionalRange: (range: Range) => void,
 ): LanguageCompletionResult {
-	if (typeof value !== 'object' || value === null || !Array.isArray(value.items)) {
-		throw new TypeError('Language completion result must contain an items array');
+	if (typeof value !== 'object' || value === null || !Array.isArray(value.suggestions)) {
+		throw new TypeError('Language completion result must contain a suggestions array');
 	}
 	if (!(value.position instanceof Position)) {
 		throw new TypeError('Language completion position must be a Position');
 	}
 	validatePosition(value.position);
-	if (typeof value.isIncomplete !== 'boolean') {
-		throw new TypeError('Language completion isIncomplete must be a boolean');
+	if (typeof value.incomplete !== 'boolean') {
+		throw new TypeError('Language completion incomplete must be a boolean');
 	}
 	const identities = new Set<string>();
 	let preselectSeen = false;
-	const items = value.items.map(item => {
+	const items = value.suggestions.map(item => {
 		if (typeof item !== 'object' || item === null) {
 			throw new TypeError('Language completion item must be an object');
 		}
@@ -1369,15 +1559,15 @@ export function normalizeLanguageCompletionResult(
 		assertNonEmptyText(item.label, 'Language completion item label');
 		const labelMatchIndices = normalizeCompletionMatchIndices(item.labelMatchIndices, item.label, 'label');
 		const detailMatchIndices = normalizeCompletionMatchIndices(item.detailMatchIndices, item.detail ?? '', 'detail');
-		if (!Object.values(LanguageCompletionItemKind).includes(item.kind)) {
+		if (!Number.isInteger(item.kind) || item.kind < CompletionItemKind.Method || item.kind > CompletionItemKind.Snippet) {
 			throw new TypeError(`Unknown language completion item kind '${item.kind}'`);
 		}
 		validateRange(value.position, item.range);
 		if (typeof item.insertText !== 'string') {
 			throw new TypeError('Language completion insertText must be a string');
 		}
-		if (item.insertTextFormat !== undefined && !Object.values(LanguageCompletionInsertTextFormat).includes(item.insertTextFormat)) {
-			throw new TypeError(`Unknown language completion insert text format '${item.insertTextFormat}'`);
+		if (item.insertTextRules !== undefined && (!Number.isSafeInteger(item.insertTextRules) || (item.insertTextRules & (CompletionItemInsertTextRule.KeepWhitespace | CompletionItemInsertTextRule.InsertAsSnippet)) !== item.insertTextRules)) {
+			throw new TypeError(`Unknown language completion insert text rules '${item.insertTextRules}'`);
 		}
 		assertOptionalText(item.detail, 'Language completion item detail');
 		assertOptionalText(item.documentation, 'Language completion item documentation');
@@ -1414,7 +1604,7 @@ export function normalizeLanguageCompletionResult(
 			kind: item.kind,
 			range: item.range,
 			insertText: normalizeTextLineEndings(item.insertText),
-			...(item.insertTextFormat === undefined ? {} : { insertTextFormat: item.insertTextFormat }),
+			...(item.insertTextRules === undefined ? {} : { insertTextRules: item.insertTextRules }),
 			...(item.detail === undefined ? {} : { detail: item.detail }),
 			...(detailMatchIndices === undefined ? {} : { detailMatchIndices }),
 			...(item.documentation === undefined ? {} : { documentation: item.documentation }),
@@ -1430,8 +1620,8 @@ export function normalizeLanguageCompletionResult(
 	});
 	return Object.freeze({
 		position: value.position,
-		items: Object.freeze(items),
-		isIncomplete: value.isIncomplete,
+		suggestions: Object.freeze(items),
+		incomplete: value.incomplete,
 	});
 }
 
@@ -1581,20 +1771,18 @@ function assertPositiveSafeInteger(value: unknown, owner: string): asserts value
 	}
 }
 
-export type LanguageWorkspaceSymbolKind = string | number;
 
-export interface LanguageWorkspaceSymbol {
+export interface IWorkspaceSymbol {
 	readonly name: string;
-	readonly kind: LanguageWorkspaceSymbolKind;
-	readonly resource: URI;
-	readonly range: Range;
+	readonly kind: SymbolKind;
+	readonly location: Location;
 	readonly containerName?: string;
 	readonly data?: unknown;
 }
 
-export interface LanguageWorkspaceSymbolProvider {
-	provideWorkspaceSymbols(query: string, signal: AbortSignal): readonly LanguageWorkspaceSymbol[] | Promise<readonly LanguageWorkspaceSymbol[]>;
-	resolveWorkspaceSymbol?(symbol: LanguageWorkspaceSymbol, signal: AbortSignal): LanguageWorkspaceSymbol | Promise<LanguageWorkspaceSymbol>;
+export interface IWorkspaceSymbolProvider {
+	provideWorkspaceSymbols(query: string, token: CancellationToken): ProviderResult<readonly IWorkspaceSymbol[]>;
+	resolveWorkspaceSymbol?(symbol: IWorkspaceSymbol, token: CancellationToken): ProviderResult<IWorkspaceSymbol>;
 }
 
 export enum LanguageDiagnosticSeverity {

@@ -1,3 +1,4 @@
+import { throwIfCancelled, CancellationTokenSource, CancellationToken } from '../../../../base/common/cancellation.js';
 import { getWindowId } from '../../../../base/browser/window.js';
 import './links.css';
 import { EditorAction, registerEditorAction, registerEditorContribution, type ServicesAccessor } from '../../../browser/editorFeatureRegistration.js';
@@ -10,7 +11,7 @@ import { isMacintosh } from '../../../../base/common/platform.js';
 import { Range } from '../../../common/core/range.js';
 import { computeLinks } from '../../../common/languages/linkComputer.js';
 import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent } from '../../../common/languages.js';
-import type { LanguageLink } from '../../../common/languages.js';
+import type { ILinksList } from '../../../common/languages.js';
 import { Position } from '../../../common/core/position.js';
 import { type View } from '../../../browser/view.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
@@ -21,6 +22,12 @@ import { ILanguageFeatureDebounceService, type IFeatureDebounceInformation } fro
 import { StopWatch } from '../../../../base/common/stopwatch.js';
 
 /** Resolves document links and opens them through the editor's service scope. */
+interface LinkOccurrence {
+	readonly range: Range;
+	readonly target: string;
+	readonly tooltip?: string;
+}
+
 export class LinkDetector extends Disposable {
 	public static readonly ID = 'editor.linkDetector';
 
@@ -28,14 +35,14 @@ export class LinkDetector extends Disposable {
 		return editor.getContribution<LinkDetector>(LinkDetector.ID);
 	}
 
-	private builtinLinks: readonly LanguageLink[] | undefined;
+	private builtinLinks: readonly LinkOccurrence[] | undefined;
 	private readonly dirtyBuiltinLines = new Set<number>();
 	private readonly modifierKeys: ModifierKeyEmitter;
 	private readonly recompute: RunOnceScheduler;
 	private readonly debounceInformation: IFeatureDebounceInformation;
-	private request: AbortController | undefined;
-	private links: readonly LanguageLink[] | undefined;
-	private activeLink: LanguageLink | undefined;
+	private request: CancellationTokenSource | undefined;
+	private links: readonly LinkOccurrence[] | undefined;
+	private activeLink: LinkOccurrence | undefined;
 	private hoverPosition: Position | undefined;
 
 	constructor(
@@ -87,12 +94,12 @@ export class LinkDetector extends Disposable {
 		this.recompute.schedule();
 	}
 
-	public getLinkOccurrence(position: Position | null): LanguageLink | null {
+	public getLinkOccurrence(position: Position | null): LinkOccurrence | null {
 		if (!position || !this.editor.getOption(EditorOption.links)) return null;
 		return this.links?.find(link => link.range.containsPosition(position)) ?? null;
 	}
 
-	public openLinkOccurrence(occurrence: LanguageLink, openToSide: boolean, fromUserGesture = false): void {
+	public openLinkOccurrence(occurrence: LinkOccurrence, openToSide: boolean, fromUserGesture = false): void {
 		void this.openerService.open(occurrence.target, {
 			openToSide,
 			sourceWindowId: getWindowId(this.viewport.domNode.domNode.ownerDocument.defaultView!),
@@ -126,15 +133,15 @@ export class LinkDetector extends Disposable {
 
 	private computeLinksNow(): void {
 		if (!this.editor.getOption(EditorOption.links) || this.links !== undefined || this.request) return;
-		const request = this.request = new AbortController();
+		const request = this.request = new CancellationTokenSource();
 		void this.load(request);
 	}
 
-	private async load(request: AbortController): Promise<void> {
+	private async load(request: CancellationTokenSource): Promise<void> {
 		try {
 			const stopwatch = new StopWatch(false);
-			const links = await this.provideLinks(request.signal);
-			if (request.signal.aborted) return;
+			const links = await this.provideLinks(request.token);
+			if (request.token.isCancellationRequested) return;
 			this.debounceInformation.update(this.viewport.textModel, stopwatch.elapsed());
 			this.links = links;
 			this.activeLink = this.hoverPosition
@@ -142,7 +149,7 @@ export class LinkDetector extends Disposable {
 				: undefined;
 			this.updateLinkClass();
 		} catch (error) {
-			if (!request.signal.aborted) this.onError(error);
+			if (!request.token.isCancellationRequested) this.onError(error);
 		} finally {
 			if (this.request === request) {
 				this.request = undefined;
@@ -150,33 +157,34 @@ export class LinkDetector extends Disposable {
 		}
 	}
 
-	private async provideLinks(signal: AbortSignal): Promise<readonly LanguageLink[]> {
+	private async provideLinks(token: CancellationToken): Promise<readonly LinkOccurrence[]> {
 		const model = this.viewport.textModel;
-		const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), resource: model.uri };
-		const links: LanguageLink[] = [];
+		const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: model.uri };
+		const links: LinkOccurrence[] = [];
 		const seen = new Set<string>();
 		for (const provider of this.languageFeatures.linkProvider.ordered(model)) {
 			if (!isLanguageFeatureRequestCurrent(request)) return Object.freeze([]);
-			let result: readonly LanguageLink[];
+			let result: ILinksList | null | undefined;
 			try {
-				result = await provider.provideLinks(request, signal);
+				result = await provider.provideLinks(model, token);
+				if (!isLanguageFeatureRequestCurrent(request)) return [];
+				for (const link of result?.links ?? []) {
+					const target = link.url?.toString();
+					if (!target) continue;
+					const range = Range.lift(link.range);
+					const key = `${model.offsetAt(range.getStartPosition())}:${model.offsetAt(range.getEndPosition())}:${target}`;
+					if (seen.has(key)) continue;
+					seen.add(key);
+					links.push(Object.freeze({ range, target, tooltip: link.tooltip }));
+				}
 			} catch (error) {
-				if (!isLanguageFeatureRequestCurrent(request)) return Object.freeze([]);
-				// One extension failure must not discard links supplied by other owners.
-				this.onError(error);
-				continue;
-			}
-			if (!isLanguageFeatureRequestCurrent(request)) return Object.freeze([]);
-			for (const link of result) {
-				if (typeof link.target !== 'string' || link.target.length === 0) continue;
-				const key = `${model.offsetAt(link.range.getStartPosition())}:${model.offsetAt(link.range.getEndPosition())}:${link.target}`;
-				if (seen.has(key)) continue;
-				seen.add(key);
-				links.push(Object.freeze({ range: link.range, target: link.target, ...(link.tooltip !== undefined ? { tooltip: link.tooltip } : {}) }));
+				if (isLanguageFeatureRequestCurrent(request)) this.onError(error);
+			} finally {
+				result?.dispose?.();
 			}
 		}
 		if (!isLanguageFeatureRequestCurrent(request) || this.isDisposed) return Object.freeze([]);
-		const detected = await this.computeBuiltinLinks(signal);
+		const detected = await this.computeBuiltinLinks(token);
 		if (!isLanguageFeatureRequestCurrent(request) || this.isDisposed) return Object.freeze([]);
 		// Both lists are ordered by start. A sweep preserves provider precedence
 		// without comparing every detected URL against every provider range.
@@ -190,12 +198,12 @@ export class LinkDetector extends Disposable {
 		return Object.freeze(links);
 	}
 
-	private async computeBuiltinLinks(signal: AbortSignal): Promise<readonly LanguageLink[]> {
+	private async computeBuiltinLinks(token: CancellationToken): Promise<readonly LinkOccurrence[]> {
 		const model = this.viewport.textModel, version = model.version;
 		if (this.builtinLinks && this.dirtyBuiltinLines.size === 0) return this.builtinLinks;
 		const previous = this.builtinLinks;
 		const dirty = new Set(this.dirtyBuiltinLines);
-		const result: LanguageLink[] = previous ? previous.filter(link => !dirty.has(link.range.startLineNumber)) : [];
+		const result: LinkOccurrence[] = previous ? previous.filter(link => !dirty.has(link.range.startLineNumber)) : [];
 		const scan = (start: number, end: number): void => {
 			for (const link of computeLinks({ getLineCount: () => end - start + 1, getLineContent: line => model.getLineContent(start + line - 1) })) {
 				const range = Range.lift(link.range).delta(start - 1);
@@ -208,12 +216,12 @@ export class LinkDetector extends Disposable {
 		} else {
 			for (let start = 1; start <= model.getLineCount(); start += 8192) {
 				if (start > 1) await new Promise<void>(resolve => setTimeout(resolve, 0));
-				signal.throwIfAborted();
+				throwIfCancelled(token);
 				if (this.isDisposed || model.isDisposed() || model.version !== version) return [];
 				scan(start, Math.min(model.getLineCount(), start + 8191));
 			}
 		}
-		signal.throwIfAborted();
+		throwIfCancelled(token);
 		if (this.isDisposed || model.isDisposed() || model.version !== version) return [];
 		this.builtinLinks = Object.freeze(result);
 		this.dirtyBuiltinLines.clear();
@@ -233,7 +241,7 @@ export class LinkDetector extends Disposable {
 
 	private clear(): void {
 		this.recompute.cancel();
-		this.request?.abort();
+		this.request?.dispose(true);
 		this.request = undefined;
 		this.links = undefined;
 		this.clearHover();

@@ -1,3 +1,6 @@
+import { CancellationTokenSource, CancellationToken } from '../../../../base/common/cancellation.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { InlineCompletionContextKeys } from '../../inlineCompletions/browser/controller/inlineCompletionContextKeys.js';
 import { EditorContextKeys } from '../../../common/editorContextKeys.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
@@ -12,7 +15,7 @@ import { stopEvent } from '../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { type ICodeEditor } from '../../../browser/editorBrowser.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
-import { createLanguageCompletionIncompleteRefreshContext, createLanguageCompletionInvokeContext, type LanguageCompletionContext } from '../../../common/languages.js';
+import { createLanguageCompletionIncompleteRefreshContext, createLanguageCompletionInvokeContext, type CompletionContext } from '../../../common/languages.js';
 import { LanguageCompletionService } from './suggest.js';
 import { type EditorViewDidEditEvent, type EditorViewTextUpdateEvent, type ViewController } from '../../../browser/view/viewController.js';
 import { SuggestModel, type LanguageCompletionSessionState } from './suggestModel.js';
@@ -38,8 +41,9 @@ export class SuggestController extends Disposable {
 	}
 
 	readonly widget: SuggestWidget;
+	private readonly contexts: IContextKeyService | undefined;
 	private readonly onRequestError: (error: unknown) => void;
-	private completionRequest: AbortController | undefined;
+	private completionRequest: CancellationTokenSource | undefined;
 	private completionIsIncomplete = false;
 
 	constructor(
@@ -63,11 +67,12 @@ export class SuggestController extends Disposable {
 			if (options.onRequestError !== undefined && typeof options.onRequestError !== 'function') {
 				throw new TypeError('Stanza Suggest request error handler must be a function');
 			}
+			this.contexts = editor.invokeWithinContext(accessor => accessor.getOptional(IContextKeyService));
 			this.onRequestError = options.onRequestError ?? reportRequestError;
 			const results = service.results;
-			this.completionIsIncomplete = results.result?.value.isIncomplete === true;
+			this.completionIsIncomplete = results.result?.value.incomplete === true;
 			this._register(results.onDidChange(change => {
-				if (change.result) this.completionIsIncomplete = change.result.value.isIncomplete;
+				if (change.result) this.completionIsIncomplete = change.result.value.incomplete;
 			}));
 			this.widget = this._register(new SuggestWidget(
 				editor,
@@ -210,7 +215,7 @@ export class SuggestController extends Disposable {
 
 	private readIsIncomplete(): boolean {
 		const result = this.service.results.result;
-		if (result) return result.value.isIncomplete;
+		if (result) return result.value.incomplete;
 		if (this.completionIsIncomplete) return true;
 		try {
 			return this.session.state?.isIncomplete === true;
@@ -221,6 +226,11 @@ export class SuggestController extends Disposable {
 	}
 
 	private requestAfterInsert(insertedText: string, refreshIncomplete: boolean): void {
+		if (this.contexts?.getValue(InlineCompletionContextKeys.inlineSuggestionVisible.key)
+			&& (this.contexts.getValue<boolean>(InlineCompletionContextKeys.suppressSuggestions.key) ?? this.editor.getOption(EditorOption.inlineSuggest).suppressSuggestions)) {
+			this.cancel();
+			return;
+		}
 		// A trigger is one Unicode code point. A paste or a full replacement can contain millions.
 		if (insertedText.length === 1 || (insertedText.length === 2 && insertedText.codePointAt(0)! > 0xFFFF)) {
 			const selections = this.editor.getSelections();
@@ -240,11 +250,11 @@ export class SuggestController extends Disposable {
 				this.service.textModel.getLanguageId(),
 				position,
 				insertedText,
-				{ signal: request.signal },
+				{ token: request.token },
 			).then(outcome => {
 				const selections = this.editor.getSelections();
 				if (
-					!request.signal.aborted &&
+					!request.token.isCancellationRequested &&
 					outcome === undefined &&
 					refreshIncomplete &&
 					this.view.viewport.textModel.version === modelVersion &&
@@ -255,14 +265,14 @@ export class SuggestController extends Disposable {
 					this.triggerSuggest(createLanguageCompletionIncompleteRefreshContext());
 				}
 			}).catch(error => {
-				if (!request.signal.aborted) this.reportRequestError(error);
+				if (!request.token.isCancellationRequested) this.reportRequestError(error);
 			}).finally(() => this.releaseCompletionRequest(request));
 			return;
 		}
 		if (refreshIncomplete) this.triggerSuggest(createLanguageCompletionIncompleteRefreshContext());
 	}
 
-	public triggerSuggest(context: LanguageCompletionContext = createLanguageCompletionInvokeContext()): void {
+	public triggerSuggest(context: CompletionContext = createLanguageCompletionInvokeContext()): void {
 		if (this.editor.getOption(EditorOption.readOnly)) {
 			return;
 		}
@@ -278,25 +288,25 @@ export class SuggestController extends Disposable {
 				this.service.textModel.getLanguageId(),
 				selections[0]!.getPosition(),
 				context,
-				{ signal: request.signal },
+				{ token: request.token },
 			).catch(error => {
-				if (!request.signal.aborted) this.reportRequestError(error);
+				if (!request.token.isCancellationRequested) this.reportRequestError(error);
 			}).finally(() => this.releaseCompletionRequest(request));
 		} catch (error) {
 			this.releaseCompletionRequest(request);
-			if (!request.signal.aborted) this.reportRequestError(error);
+			if (!request.token.isCancellationRequested) this.reportRequestError(error);
 		}
 	}
 
-	private beginCompletionRequest(): AbortController {
+	private beginCompletionRequest(): CancellationTokenSource {
 		this.cancelCompletionRequest();
-		const request = new AbortController();
+		const request = new CancellationTokenSource();
 		this.completionRequest = request;
 		return request;
 	}
 
 	private cancelCompletionRequest(): void {
-		this.completionRequest?.abort();
+		this.completionRequest?.dispose(true);
 		this.completionRequest = undefined;
 	}
 
@@ -311,7 +321,7 @@ export class SuggestController extends Disposable {
 		}
 	}
 
-	private releaseCompletionRequest(request: AbortController): void {
+	private releaseCompletionRequest(request: CancellationTokenSource): void {
 		if (this.completionRequest === request) this.completionRequest = undefined;
 	}
 
@@ -342,7 +352,7 @@ registerEditorContribution({
 		const session = context.register(new SuggestModel(completions.results, context.editor, {
 			resolver: completions,
 			onResolveError: context.onLanguageError,
-			onDidAccept: item => completions.executeCompletionCommand(context.model.getLanguageId(), item, new AbortController().signal),
+			onDidAccept: item => completions.executeCompletionCommand(context.model.getLanguageId(), item, CancellationToken.None),
 			snippetVariables: {
 				// Completion acceptance requires a collapsed selection, so selected text is empty.
 				resolveVariable: name => name === 'TM_SELECTED_TEXT' ? '' : fileVariables.resolveVariable(name),

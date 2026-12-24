@@ -1,4 +1,4 @@
-import type { CancellationToken } from '../../../../../../../base/common/cancellation.js';
+import { CancellationTokenSource, CancellationToken } from '../../../../../../../base/common/cancellation.js';
 import { DeferredPromise } from '../../../../../../../base/common/async.js';
 import { IPromptsService } from '../../../../common/promptSyntax/service/promptsService.js';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { URI } from '../../../../../../../base/common/uri.js';
 import { Schemas } from '../../../../../../../base/common/network.js';
 import { Position } from '../../../../../../../editor/common/core/position.js';
 import { TextModel } from '../../../../../../../editor/common/model/textModel.js';
-import { LanguageCompletionTriggerKind, LanguageDiagnosticSeverity } from '../../../../../../../editor/common/languages.js';
+import { CompletionTriggerKind, LanguageDiagnosticSeverity } from '../../../../../../../editor/common/languages.js';
 import { PromptFileParser } from '../../../../common/promptSyntax/promptFileParser.js';
 import { getPromptFileType, PromptsType } from '../../../../common/promptSyntax/promptTypes.js';
 import { PromptValidator } from '../../../../common/promptSyntax/languageProviders/promptValidator.js';
@@ -83,27 +83,18 @@ test('Agent completion offers camelCase backend keys, filename values and exclud
 	const provider = new PromptHeaderAutocompletion(tools, emptyPrompts, emptyInstructions);
 	for (const [line, expected] of [['requiredDe', ['requiredDelegationTools']], ['name: re', ['reviewer']]] as const) {
 		using model = new TextModel(`---\n${line}\n---\nBody`, { resource: agent, languageId: 'markdown' });
-		const result = await provider.provideCompletions({
-			requestId: 1, resource: agent, snapshot: model.createVersionedSnapshot(), languageId: 'markdown',
-			position: new Position(2, line.length + 1), context: { kind: LanguageCompletionTriggerKind.Invoke },
-		}, new AbortController().signal);
-		assert.deepEqual(result?.items.map(item => item.label), expected);
+		const result = await provider.provideCompletionItems(model, new Position(2, line.length + 1), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+		assert.deepEqual(result?.suggestions.map(item => item.label), expected);
 	}
 });
 
 test('Instruction completion replaces load values and hover explains the actual field schema', async () => {
 	using tools = createTestLanguageModelToolsService({ isAvailable: false, read: async () => { throw new Error('Unexpected catalog read'); } });
 	using model = new TextModel('---\nload: co\n---\nBody', { resource: instruction, languageId: 'markdown' });
-	const signal = new AbortController().signal;
-	const completion = await new PromptHeaderAutocompletion(tools, emptyPrompts, emptyInstructions).provideCompletions({
-		requestId: 1, resource: instruction, snapshot: model.createVersionedSnapshot(), languageId: 'markdown',
-		position: new Position(2, 9), context: { kind: LanguageCompletionTriggerKind.Invoke },
-	}, signal);
-	assert.deepEqual(completion?.items.map(item => ({ label: item.label, start: item.range.startColumn, end: item.range.endColumn })), [{ label: 'contextual', start: 7, end: 9 }]);
-	const hover = new PromptHoverProvider().provideHover({
-		model, snapshot: model.createVersionedSnapshot(), resource: instruction, languageId: 'markdown', modelLanguageId: 'markdown',
-		position: new Position(2, 2), signal,
-	}, signal);
+	const token = CancellationToken.None;
+	const completion = await new PromptHeaderAutocompletion(tools, emptyPrompts, emptyInstructions).provideCompletionItems(model, new Position(2, 9), { triggerKind: CompletionTriggerKind.Invoke }, token);
+	assert.deepEqual(completion?.suggestions.map(item => ({ label: item.label, start: item.range.startColumn, end: item.range.endColumn })), [{ label: 'contextual', start: 7, end: 9 }]);
+	const hover = new PromptHoverProvider().provideHover(model, new Position(2, 2), token);
 	assert.match(hover?.contents.at(-1)?.value ?? '', /contextual&nbsp;Instructions/u);
 });
 
@@ -116,57 +107,49 @@ test('Agent tool sequences complete backend tool names and omit existing or hidd
 	});
 	for (const [header, line, column] of [['tools: [read_file, wr]', 2, 21], ['delegationTools:\n  - wr', 3, 7]] as const) {
 		using model = new TextModel(`---\n${header}\n---\nBody`, { resource: agent, languageId: 'markdown' });
-		const result = await new PromptHeaderAutocompletion(tools, emptyPrompts, emptyInstructions).provideCompletions({
-			requestId: 1, resource: agent, snapshot: model.createVersionedSnapshot(), languageId: 'markdown',
-			position: new Position(line, column), context: { kind: LanguageCompletionTriggerKind.Invoke },
-		}, new AbortController().signal);
-		assert.deepEqual(result?.items.map(item => item.insertText), ['write_file']);
+		const result = await new PromptHeaderAutocompletion(tools, emptyPrompts, emptyInstructions).provideCompletionItems(model, new Position(line, column), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+		assert.deepEqual(result?.suggestions.map(item => item.insertText), ['write_file']);
 	}
 });
 
 test('Definition Quick Fix edits only the erroneous value and pins the current model version', () => {
 	using model = new TextModel('---\nname: wrong\ndescription: Review\n---\nBody', { resource: agent, languageId: 'markdown' });
-	const signal = new AbortController().signal;
+	const token = CancellationToken.None;
 	const request = {
-		model, snapshot: model.createVersionedSnapshot(), resource: agent, languageId: 'markdown', modelLanguageId: 'markdown', signal,
+		model, snapshot: model.createVersionedSnapshot(), resource: agent, languageId: 'markdown', modelLanguageId: 'markdown', token,
 		range: new Range(2, 8, 2, 8), diagnostics: [],
 	};
 	const provider = new PromptCodeActionProvider();
-	const actions = provider.provideCodeActions(request, signal);
-	assert.equal(actions.length, 1);
-	assert.deepEqual(actions[0].edit, {
-		entries: [{
-			kind: 'textDocument', resource: agent, version: model.getVersionId(),
-			edits: [{ range: new Range(2, 7, 2, 12), text: '"reviewer"' }],
-		}]
+	const actions = provider.provideCodeActions(request.model, request.range, request, token);
+	assert.equal(actions.actions.length, 1);
+	assert.deepEqual(actions.actions[0].edit, {
+		edits: [{ resource: agent, versionId: model.getVersionId(), textEdit: { range: new Range(2, 7, 2, 12), text: '"reviewer"' } }]
 	});
-	assert.deepEqual(provider.provideCodeActions({ ...request, only: ['refactor'] }, signal), []);
-	assert.deepEqual(provider.provideCodeActions({ ...request, range: new Range(5, 1, 5, 2) }, signal), []);
-	const controller = new AbortController();
-	controller.abort();
-	assert.deepEqual(provider.provideCodeActions(request, controller.signal), []);
+	assert.deepEqual(provider.provideCodeActions(request.model, request.range, { ...request, only: ['refactor'] }, token).actions, []);
+	assert.deepEqual(provider.provideCodeActions(request.model, new Range(5, 1, 5, 2), request, token).actions, []);
+	const controller = new CancellationTokenSource();
+	controller.dispose(true);
+	assert.deepEqual(provider.provideCodeActions(request.model, request.range, request, controller.token).actions, []);
 });
 
 test('Instruction Quick Fix preserves patterns and offers only compatible loading policies', () => {
 	const provider = new PromptCodeActionProvider();
 	for (const [header, replacements] of [['load: contextual', ['global', 'on-demand']], ["load: global\npatterns: ['src/**']", ['contextual']]] as const) {
 		using model = new TextModel(`---\n${header}\n---\nBody`, { resource: instruction, languageId: 'markdown' });
-		const signal = new AbortController().signal;
-		const actions = provider.provideCodeActions({
-			model, snapshot: model.createVersionedSnapshot(), resource: instruction, languageId: 'markdown', modelLanguageId: 'markdown', signal,
-			range: new Range(2, 8, 2, 8), diagnostics: [],
-		}, signal);
-		assert.deepEqual(actions.map(action => action.edit?.entries.flatMap(entry => entry.kind === 'textDocument' ? entry.edits.map(edit => edit.text) : [])), replacements.map(text => [text]));
+		const token = CancellationToken.None;
+		const actions = provider.provideCodeActions(model, new Range(2, 8, 2, 8), {
+			diagnostics: [],
+		}, token);
+		assert.deepEqual(actions.actions.map(action => action.edit?.edits.flatMap(entry => 'textEdit' in entry ? [entry.textEdit.text] : [])), replacements.map(text => [text]));
 	}
 });
 
 test('Definition Quick Fix leaves block scalar boundaries for the author to edit', () => {
 	using model = new TextModel('---\nname: |-\n  wrong\ndescription: Review\n---\nBody', { resource: agent, languageId: 'markdown' });
-	const signal = new AbortController().signal;
-	assert.deepEqual(new PromptCodeActionProvider().provideCodeActions({
-		model, snapshot: model.createVersionedSnapshot(), resource: agent, languageId: 'markdown', modelLanguageId: 'markdown', signal,
-		range: new Range(3, 4, 3, 4), diagnostics: [],
-	}, signal), []);
+	const token = CancellationToken.None;
+	assert.deepEqual(new PromptCodeActionProvider().provideCodeActions(model, new Range(3, 4, 3, 4), {
+		diagnostics: [],
+	}, token).actions, []);
 });
 
 const emptyPrompts = { findAgentSkills: async () => { throw new Error('Unexpected Skill catalog read'); } } as unknown as IPromptsService;
@@ -188,9 +171,9 @@ test('Agent Skill value completion uses enabled catalog names, removes duplicate
 	for (const key of ['skills', 'requiredSkills']) {
 		const line = `${key}: [required, reviewSuffix]`;
 		using model = new TextModel(`---\n${line}\n---\nBody`, { resource: agent, languageId: 'markdown' });
-		const result = await provider.provideCompletions({ requestId: 1, resource: agent, languageId: 'markdown', snapshot: model.createVersionedSnapshot(), position: new Position(2, line.indexOf('reviewSuffix') + 3), context: { kind: LanguageCompletionTriggerKind.Invoke } }, new AbortController().signal);
-		assert.deepEqual(result?.items.map(item => item.label), ['review']);
-		const item = result!.items[0];
+		const result = await provider.provideCompletionItems(model, new Position(2, line.indexOf('reviewSuffix') + 3), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+		assert.deepEqual(result?.suggestions.map(item => item.label), ['review']);
+		const item = result!.suggestions[0];
 		model.applyEdits([{ range: item.range, text: item.insertText }]);
 		assert.equal(model.getLineContent(2), `${key}: [required, "review"]`);
 	}
@@ -200,9 +183,9 @@ test('Agent Instructions completion keeps a valid boolean-shaped name as a YAML 
 	using tools = createTestLanguageModelToolsService({ isAvailable: false, read: async () => { throw new Error('Unexpected tool read'); } });
 	const provider = new PromptHeaderAutocompletion(tools, emptyPrompts, { isAvailable: true, list: async () => [{ name: 'true', path: '/true', scope: 'directory', description: 'Project style.' }] });
 	using model = new TextModel('---\ninstructions: [tr]\n---\nBody', { resource: agent, languageId: 'markdown' });
-	const result = await provider.provideCompletions({ requestId: 1, resource: agent, languageId: 'markdown', snapshot: model.createVersionedSnapshot(), position: new Position(2, 18), context: { kind: LanguageCompletionTriggerKind.Invoke } }, new AbortController().signal);
-	assert.deepEqual(result?.items.map(item => [item.label, item.insertText]), [['true', '"true"']]);
-	model.applyEdits([{ range: result!.items[0].range, text: result!.items[0].insertText }]);
+	const result = await provider.provideCompletionItems(model, new Position(2, 18), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(result?.suggestions.map(item => [item.label, item.insertText]), [['true', '"true"']]);
+	model.applyEdits([{ range: result!.suggestions[0].range, text: result!.suggestions[0].insertText }]);
 	const value = parser.parse(agent, model.getValue()).header!.getAttribute('instructions')!.value;
 	assert.equal(value.type === 'sequence' && value.items[0].type === 'scalar' && value.items[0].value, 'true');
 });
@@ -213,9 +196,9 @@ test('Cancelling Agent reference completion cancels the Skill catalog read and d
 	let token: CancellationToken | undefined;
 	const provider = new PromptHeaderAutocompletion(tools, { findAgentSkills: (current: CancellationToken) => { token = current; return pending.p; } } as unknown as IPromptsService, emptyInstructions);
 	using model = new TextModel('---\nskills: [re]\n---\nBody', { resource: agent, languageId: 'markdown' });
-	const cancellation = new AbortController();
-	const running = provider.provideCompletions({ requestId: 1, resource: agent, languageId: 'markdown', snapshot: model.createVersionedSnapshot(), position: new Position(2, 12), context: { kind: LanguageCompletionTriggerKind.Invoke } }, cancellation.signal);
-	cancellation.abort();
+	const cancellation = new CancellationTokenSource();
+	const running = provider.provideCompletionItems(model, new Position(2, 12), { triggerKind: CompletionTriggerKind.Invoke }, cancellation.token);
+	cancellation.dispose(true);
 	assert.equal(token?.isCancellationRequested, true);
 	await pending.complete([]);
 	assert.equal(await running, undefined);
@@ -233,12 +216,9 @@ test('Agent model completion inserts an exact catalog reference and validation r
 		['model: "custom/ven"', 8, '"custom/vendor/reviewer"'],
 	] as const) {
 		using model = new TextModel(`---\n${line}\n---\nBody`, { resource: agent, languageId: 'markdown' });
-		const result = await provider.provideCompletions({
-			requestId: 1, resource: agent, snapshot: model.createVersionedSnapshot(), languageId: 'markdown',
-			position: new Position(2, line.length + 1), context: { kind: LanguageCompletionTriggerKind.Invoke },
-		}, new AbortController().signal);
-		assert.equal(result?.items[0]?.insertText, expected);
-		assert.deepEqual(result?.items[0]?.range, new Range(2, start, 2, line.length + 1));
+		const result = await provider.provideCompletionItems(model, new Position(2, line.length + 1), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+		assert.equal(result?.suggestions[0]?.insertText, expected);
+		assert.deepEqual(result?.suggestions[0]?.range, new Range(2, start, 2, line.length + 1));
 	}
 	assert.deepEqual(validate(agent, 'name: reviewer\ndescription: Review\nmodel: reviewer').map(item => item.code), ['invalidReference']);
 	assert.deepEqual(validate(agent, 'name: reviewer\ndescription: Review\nmodel: "custom/vendor/reviewer"'), []);

@@ -23,7 +23,7 @@ import { ITextModelService } from '../../../../../editor/common/services/resolve
 import { AppServerProtocolClient } from '../../../../../platform/agentHost/browser/appServerProtocolClient.js';
 import { WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_SERVER_FRAME_EVENT, type AppServerTransport } from '../../../../../platform/agentHost/common/appServerTransport.js';
 import { APP_SERVER_SCHEMA_HASH, APP_SERVER_PROTOCOL_MAJOR, type FsReadFileParams, type FsReadFileResult, type InitializeResult, type ServerCapabilities, type AppServerServerRequestMethod, type ServerRequestParams, type ServerRequestResult } from '../../../../../../../.build/protocol/typescript/index.js';
-import { FileKind, FileNotFoundError, FileRevisionConflictError, IFileService, type IFileWriteRequest, type FileExistingTargetBehavior } from '../../../../../platform/files/common/files.js';
+import { FileKind, FileNotFoundError, FileRevisionConflictError, IFileService, type FileExistingTargetBehavior } from '../../../../../platform/files/common/files.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { BrowserTextResourceStore } from '../../../../contrib/codeEditor/browser/browserTextResourceStore.js';
 import { BrowserTextModelService } from '../../../textmodelResolver/browser/browserTextModelService.js';
@@ -251,11 +251,11 @@ test('Agent references use the live editor model and discard a stale provider re
 	reference.model.applyOperations([{ range: new Range(1, 1, 1, 9), text: 'editorName' }]);
 	let stale = false;
 	using provider = host.languages.referenceProvider.register('*', {
-		provideReferences(request) {
-			assert.equal(request.model.getValue(), 'editorName\n');
-			assert.equal(request.position.column, 2);
+		provideReferences(document, position, context, token) {
+			assert.equal(document.getValue(), 'editorName\n');
+			assert.equal(position.column, 2);
 			if (stale) { reference.model.applyOperations([{ range: new Range(1, 1, 1, 1), text: 'x' }]); }
-			return [{ resource, range: new Range(1, 1, 1, 11) }];
+			return [{ uri: resource, range: new Range(1, 1, 1, 11) }];
 		},
 	});
 	const args = { path: resource.fsPath, readAccess: 'test-read-access', position: { lineIndex: 0, columnIndex: 1 } };
@@ -279,16 +279,11 @@ test('Agent symbol rename uses the localized Bulk Edit preview and confirms auth
 		using sourceRef = await host.models.acquire({ resource: source }, new AbortController().signal);
 		const range = new Range(1, 1, 1, 8);
 		using provider = host.languages.renameProvider.register('*', {
-			prepareRename: () => ({ range, placeholder: 'oldName' }),
-			provideRenameEdits: request => {
-				assert.equal(request.newName, 'newName');
-				const edits = [{ range, text: request.newName! }];
-				return {
-					entries: [
-						{ kind: 'textDocument', resource: source, edits },
-						{ kind: 'textDocument', resource: target, edits, expectedText: 'oldName\n' },
-					]
-				};
+			resolveRenameLocation: () => ({ range, text: 'oldName' }),
+			provideRenameEdits: (document, position, newName, token) => {
+				assert.equal(newName, 'newName');
+				const textEdit = { range, text: newName };
+				return { edits: [{ resource: source, textEdit }, { resource: target, textEdit, expectedText: 'oldName\n' }] };
 			},
 		});
 		let accept = false;
@@ -658,7 +653,7 @@ test('a queued chat decision rechecks attribution after another chat writes the 
 	const started = new DeferredPromise<void>();
 	const apply = host.bulk.apply.bind(host.bulk);
 	host.bulk.apply = async (edit, options) => { void started.complete(); await gate.p; return apply(edit, options); };
-	const write = host.editing.applyEdits({ entries: [{ kind: 'textDocument', resource, edits: [{ range: new Range(1, 1, 1, 6), text: 'second' }] }] }, new AbortController().signal, { threadId: 'second-chat', turnId: 'second' });
+	const write = host.editing.applyEdits({ edits: [{ resource, textEdit: { range: new Range(1, 1, 1, 6), text: 'second' } }] }, new AbortController().signal, { threadId: 'second-chat', turnId: 'second' });
 	await started.p;
 	const rejected = assert.rejects(session.reject(), /other chats/);
 	const staleFileDecision = assert.rejects(host.editing.rejectEntry(host.editing.entries[0]!), /Review it again/);
@@ -751,7 +746,7 @@ test('review decisions wait for an in-flight Agent write', async () => {
 	const started = new DeferredPromise<void>();
 	const apply = host.bulk.apply.bind(host.bulk);
 	host.bulk.apply = async (edit, options) => { void started.complete(); await gate.p; return apply(edit, options); };
-	const write = host.editing.applyEdits({ entries: [{ kind: 'textDocument', resource, edits: [{ range: new Range(1, 1, 1, 6), text: 'second' }] }] }, new AbortController().signal, { threadId: 'review-thread', turnId: 'review-turn' });
+	const write = host.editing.applyEdits({ edits: [{ resource, textEdit: { range: new Range(1, 1, 1, 6), text: 'second' } }] }, new AbortController().signal, { threadId: 'review-thread', turnId: 'review-turn' });
 	await started.p;
 	const reject = host.editing.rejectEntry(entry);
 	assert.equal(entry.isBusy, true);
@@ -799,6 +794,10 @@ test('document search snapshots contain only unsaved text within the requested d
 	assert.equal(host.files.contents.get(inside.toString()), 'disk');
 });
 
+test('an encoded slash before the drive separator is rejected when parsing the URI', () => {
+	assert.throws(() => URI.parse('file:///%2F:/workspace/Mixed.txt'), /without an authority/);
+});
+
 for (const scenario of [
 	{ name: 'uppercase server drive', root: 'C:/workspace', resource: URI.file('c:/workspace/Folder/Mixed.txt'), relativePath: 'Folder/Mixed.txt' },
 	{ name: 'uppercase editor drive', root: 'c:/workspace', resource: URI.file('C:/workspace/Folder/Mixed.txt'), relativePath: 'Folder/Mixed.txt' },
@@ -813,7 +812,6 @@ for (const scenario of [
 	{ name: 'encoded drive colon remains reserved', root: 'C:/workspace', resource: URI.parse('file:///%43%3A/workspace/Mixed.txt') },
 	{ name: 'encoded drive preserves encoded directory separator', root: 'C:/workspace', resource: URI.parse('file:///%43:/workspace%2Fother/Mixed.txt') },
 	{ name: 'encoded drive preserves encoded backslash', root: 'C:/workspace', resource: URI.parse('file:///%43:/workspace%5Cother/Mixed.txt') },
-	{ name: 'encoded reserved character is not a drive letter', root: 'C:/workspace', resource: URI.parse('file:///%2F:/workspace/Mixed.txt') },
 	{ name: 'drive root', root: 'C:/', resource: URI.file('c:/Folder/Mixed.txt'), relativePath: 'Folder/Mixed.txt' },
 	{ name: 'trailing root separator', root: 'C:/workspace/', resource: URI.file('c:/workspace/Mixed.txt'), relativePath: 'Mixed.txt' },
 	{ name: 'POSIX root', root: '/', resource: URI.file('/workspace/Mixed.txt'), relativePath: 'workspace/Mixed.txt' },

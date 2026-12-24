@@ -1,5 +1,5 @@
 import type { URI } from '../../../../base/common/uri.js';
-import type { LanguageWorkspaceEditEntry, LanguageTextDocumentEdit } from '../../../../editor/common/languages.js';
+import type { BulkEditStep, TextDocumentStep } from './bulkEditTransaction.js';
 import { FileKind, FileNotFoundError, FileOperationNotSupportedError, FileRevisionConflictError, type IFileService } from '../../../../platform/files/common/files.js';
 import { WorkspaceEditConflictError } from '../../../../editor/browser/services/bulkEditService.js';
 import type { WorkingCopyFileOperation, WorkingCopyFileOperationRunner } from '../../../services/workingCopy/common/workingCopyFileService.js';
@@ -7,7 +7,7 @@ import type { IWorkingCopy } from '../../../services/workingCopy/common/workingC
 import { localize } from '../../../../nls.js';
 
 interface FileOperation {
-	readonly entry: Exclude<LanguageWorkspaceEditEntry, LanguageTextDocumentEdit>;
+	readonly entry: Exclude<BulkEditStep, TextDocumentStep>;
 	readonly applies: boolean;
 	readonly sourceBefore?: string;
 	readonly sourceRevision?: string;

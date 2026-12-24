@@ -1,3 +1,5 @@
+import { editsForTransaction } from './bulkEditFixtures.js';
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { JSDOM } from 'jsdom';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
@@ -27,7 +29,7 @@ import { Selection } from '../../../../../editor/common/core/selection.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import type { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
 import { IBulkEditService, ResourceEdit, ResourceFileEdit, ResourceTextEdit, WorkspaceEditConflictError } from '../../../../../editor/browser/services/bulkEditService.js';
-import type { LanguageWorkspaceEdit } from '../../../../../editor/common/languages.js';
+import type { BulkEditTransaction } from '../../browser/bulkEditTransaction.js';
 import { ITextModelResourceService } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
 import { IWorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
@@ -38,7 +40,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import { DialogService } from '../../../../services/dialogs/common/dialogService.js';
-import { BulkEditService, toLanguageWorkspaceEdit } from '../../browser/bulkEditService.js';
+import { BulkEditService, toBulkEditTransaction } from '../../browser/bulkEditService.js';
 import { BulkFileOperations } from '../../browser/preview/bulkEditPreview.js';
 import { BulkEditTestServices, MemoryFileService } from './bulkEditTestServices.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
@@ -76,47 +78,47 @@ test('Retiring an editor during paste cannot roll back a newer draft from a cont
 	using fixture = new BulkEditTestServices([]);
 	using model = new TextModel('original');
 	const editor = { getModel: () => model, getSelections: () => null } as unknown as ICodeEditor;
-	const controller = new AbortController();
+	using controller = new CancellationTokenSource();
 	let retired = false;
 	using listener = model.onDidChangeContent(() => {
 		if (retired) return;
 		retired = true;
-		controller.abort();
+		controller.cancel();
 		model.setValue('A newer draft');
 	});
-	await assert.rejects(fixture.service.apply([new ResourceTextEdit(model.uri, { range: model.getFullModelRange(), text: 'paste' })], { editor, token: controller.signal }), /changed while the edit/u);
+	await assert.rejects(fixture.service.apply([new ResourceTextEdit(model.uri, { range: model.getFullModelRange(), text: 'paste' })], { editor, token: controller.token }), /changed while the edit/u);
 	assert.equal(model.getText(), 'A newer draft');
 	assert.deepEqual(fixture.models.getModels(), []);
 	assert.deepEqual(fixture.store.saved, []);
 });
 
-function textEdit(resource: URI, text: string): LanguageWorkspaceEdit {
+function textEdit(resource: URI, text: string): BulkEditTransaction {
 	return { entries: [{ kind: 'textDocument', resource, edits: [{ range: new Range(1, 1, 1, 1), text }] }] };
 }
 
 test('bulk edits apply a single entry through the shared model', async () => {
 	using fixture = new BulkEditTestServices([[first, '']]);
-	const result = await fixture.service.apply(textEdit(first, 'one'));
+	const result = await fixture.service.apply(editsForTransaction(textEdit(first, 'one')));
 	assert.deepEqual({ applied: result.isApplied, text: fixture.store.text(first), saved: fixture.store.saved }, { applied: true, text: 'one', saved: [first.toString()] });
 });
 
 test('multi-entry edits apply directly when no preview handler is installed', async () => {
 	using fixture = new BulkEditTestServices([[first, ''], [second, '']]);
-	await fixture.service.apply({ entries: [...textEdit(first, 'one').entries, ...textEdit(second, 'two').entries] });
+	await fixture.service.apply(editsForTransaction({ entries: [...textEdit(first, 'one').entries, ...textEdit(second, 'two').entries] }));
 	assert.deepEqual([fixture.store.text(first), fixture.store.text(second)], ['one', 'two']);
 });
 
 test('multi-entry edits preview by default and apply the accepted subset', async () => {
 	using fixture = new BulkEditTestServices([[first, ''], [second, '']]);
 	using handler = fixture.service.setPreviewHandler(async edits => [edits[1]!]);
-	await fixture.service.apply({ entries: [...textEdit(first, 'one').entries, ...textEdit(second, 'two').entries] });
+	await fixture.service.apply(editsForTransaction({ entries: [...textEdit(first, 'one').entries, ...textEdit(second, 'two').entries] }));
 	assert.deepEqual([fixture.store.text(first), fixture.store.text(second)], ['', 'two']);
 });
 
 test('cancelling preview leaves every resource unchanged', async () => {
 	using fixture = new BulkEditTestServices([[first, ''], [second, '']]);
 	using handler = fixture.service.setPreviewHandler(async () => []);
-	const result = await fixture.service.apply({ entries: [...textEdit(first, 'one').entries, ...textEdit(second, 'two').entries] });
+	const result = await fixture.service.apply(editsForTransaction({ entries: [...textEdit(first, 'one').entries, ...textEdit(second, 'two').entries] }));
 	assert.deepEqual({ applied: result.isApplied, saved: fixture.store.saved }, { applied: false, saved: [] });
 });
 
@@ -124,34 +126,34 @@ test('a caller can force preview for a single entry', async () => {
 	using fixture = new BulkEditTestServices([[first, '']]);
 	let previews = 0;
 	using handler = fixture.service.setPreviewHandler(async edits => { previews++; return edits; });
-	await fixture.service.apply(textEdit(first, 'one'), { showPreview: true });
+	await fixture.service.apply(editsForTransaction(textEdit(first, 'one')), { showPreview: true });
 	assert.deepEqual({ previews, text: fixture.store.text(first) }, { previews: 1, text: 'one' });
 });
 
 test('approval commits every resource when the first mutation retires the originating request', async () => {
 	using fixture = new BulkEditTestServices([[first, ''], [second, '']]);
 	using reference = await fixture.models.acquire({ resource: first }, new AbortController().signal);
-	const controller = new AbortController();
-	using listener = reference.model.onDidChangeContent(() => controller.abort());
+	using controller = new CancellationTokenSource();
+	using listener = reference.model.onDidChangeContent(() => controller.cancel());
 	using handler = fixture.service.setPreviewHandler(async edits => edits);
-	await fixture.service.apply({ entries: [...textEdit(first, 'one').entries, ...textEdit(second, 'two').entries] }, { showPreview: true, token: controller.signal });
+	await fixture.service.apply(editsForTransaction({ entries: [...textEdit(first, 'one').entries, ...textEdit(second, 'two').entries] }), { showPreview: true, token: controller.token });
 	assert.deepEqual([fixture.store.text(first), fixture.store.text(second)], ['one', 'two']);
 });
 
 test('preview preserves content checks and sequential snapshots', async () => {
 	using fixture = new BulkEditTestServices([[first, 'a']]);
-	const edit: LanguageWorkspaceEdit = {
+	const edit: BulkEditTransaction = {
 		entries: [
 			{ kind: 'textDocument', resource: first, expectedText: 'a', edits: [{ range: new Range(1, 1, 1, 2), text: 'long' }] },
 			{ kind: 'textDocument', resource: first, expectedText: 'long', edits: [{ range: new Range(1, 5, 1, 5), text: '!' }] },
 		]
 	};
 	using handler = fixture.service.setPreviewHandler(async edits => {
-		const preview = await toLanguageWorkspaceEdit(edits);
+		const preview = await toBulkEditTransaction(edits);
 		assert.deepEqual(preview, edit);
-		return ResourceEdit.convert(preview);
+		return editsForTransaction(preview);
 	});
-	await fixture.service.apply(edit, { showPreview: true });
+	await fixture.service.apply(editsForTransaction(edit), { showPreview: true });
 	assert.equal(fixture.store.text(first), 'long!');
 });
 
@@ -159,12 +161,12 @@ test('preview retains distinct sequential snapshots when steps reuse a text edit
 	using fixture = new BulkEditTestServices([[first, 'ab']]);
 	const payload = { range: new Range(1, 1, 1, 1), text: '!' };
 	using handler = fixture.service.setPreviewHandler(async edits => edits);
-	await fixture.service.apply({
+	await fixture.service.apply(editsForTransaction({
 		entries: [
 			{ kind: 'textDocument', resource: first, expectedText: 'ab', edits: [payload] },
 			{ kind: 'textDocument', resource: first, expectedText: '!ab', edits: [payload] },
 		]
-	}, { showPreview: true });
+	}), { showPreview: true });
 	assert.equal(fixture.store.text(first), '!!ab');
 });
 
@@ -180,17 +182,17 @@ test('disposing replaced preview registrations does not restore a released handl
 test('cancelled requests cannot start preview or mutate files', async () => {
 	using fixture = new BulkEditTestServices([[first, '']]);
 	using handler = fixture.service.setPreviewHandler(async () => { throw new Error('Preview must not run'); });
-	const controller = new AbortController();
-	controller.abort();
-	await assert.rejects(fixture.service.apply(textEdit(first, 'one'), { showPreview: true, token: controller.signal }), isCancellationError);
+	using controller = new CancellationTokenSource();
+	controller.cancel();
+	await assert.rejects(fixture.service.apply(editsForTransaction(textEdit(first, 'one')), { showPreview: true, token: controller.token }), isCancellationError);
 	assert.deepEqual(fixture.store.saved, []);
 });
 
 test('cancellation while file contents resolve prevents the transaction from starting', async () => {
 	using fixture = new BulkEditTestServices([]);
-	const controller = new AbortController();
-	const contents = Promise.resolve().then(() => { controller.abort(); return VSBuffer.fromString('file'); });
-	await assert.rejects(fixture.service.apply([new ResourceFileEdit(undefined, first, { contents })], { token: controller.signal }), isCancellationError);
+	using controller = new CancellationTokenSource();
+	const contents = Promise.resolve().then(() => { controller.cancel(); return VSBuffer.fromString('file'); });
+	await assert.rejects(fixture.service.apply([new ResourceFileEdit(undefined, first, { contents })], { token: controller.token }), isCancellationError);
 	assert.equal(fixture.files.has(first), false);
 });
 
@@ -360,7 +362,7 @@ test('registered bulk edits reject missing required dependencies before use', as
 	assert.throws(() => services.get(IBulkEditService), /Unknown service: workingCopyFileService/);
 	services.registerInstance(IWorkingCopyFileService, fixture.workingCopyFiles);
 	const service = services.get(IBulkEditService);
-	await service.apply(textEdit(first, 'one'));
+	await service.apply(editsForTransaction(textEdit(first, 'one')));
 	assert.equal(fixture.store.text(first), 'one');
 });
 
@@ -378,7 +380,7 @@ test('registered bulk edits share the window dialog queue regardless of registra
 	assert.ok(dialogs instanceof DialogService);
 	assert.equal(services.get(IBulkEditService), service);
 	assert.equal(services.get(IDialogService), dialogs);
-	const result = await service.apply(textEdit(first, '1'), { label: 'Rename symbol', confirmBeforeUndo: true });
+	const result = await service.apply(editsForTransaction(textEdit(first, '1')), { label: 'Rename symbol', confirmBeforeUndo: true });
 	assert.ok(result.isApplied);
 	const undo = result.undo();
 	assert.equal(dialogs.model.dialogs[0]!.request.message, 'Undo Rename symbol?');
@@ -403,8 +405,8 @@ test('standard workspace edits use original coordinates and expose an exact inve
 
 test('one undo group reverses sequential edits to the same document and every touched resource', async () => {
 	using fixture = new BulkEditTestServices([[first, 'a'], [second, 'b']]);
-	const one = await fixture.service.apply(textEdit(first, '1'), { undoRedoGroupId: 42 });
-	const two = await fixture.service.apply({ entries: [...textEdit(first, '2').entries, ...textEdit(second, '3').entries] }, { undoRedoGroupId: 42 });
+	const one = await fixture.service.apply(editsForTransaction(textEdit(first, '1')), { undoRedoGroupId: 42 });
+	const two = await fixture.service.apply(editsForTransaction({ entries: [...textEdit(first, '2').entries, ...textEdit(second, '3').entries] }), { undoRedoGroupId: 42 });
 	assert.deepEqual([fixture.store.text(first), fixture.store.text(second)], ['21a', '3b']);
 	assert.ok(one.isApplied && two.isApplied);
 	await one.undo();
@@ -414,8 +416,8 @@ test('one undo group reverses sequential edits to the same document and every to
 
 test('group undo checks every latest snapshot before changing any resource', async () => {
 	using fixture = new BulkEditTestServices([[first, 'a'], [second, 'b']]);
-	const one = await fixture.service.apply(textEdit(first, '1'), { undoRedoGroupId: 7 });
-	await fixture.service.apply(textEdit(second, '2'), { undoRedoGroupId: 7 });
+	const one = await fixture.service.apply(editsForTransaction(textEdit(first, '1')), { undoRedoGroupId: 7 });
+	await fixture.service.apply(editsForTransaction(textEdit(second, '2')), { undoRedoGroupId: 7 });
 	using reference = await fixture.models.acquire({ resource: second }, new AbortController().signal);
 	reference.model.setValue('user edit');
 	assert.ok(one.isApplied);
@@ -426,8 +428,8 @@ test('group undo checks every latest snapshot before changing any resource', asy
 test('group undo restores sequential steps after more than 20 closed histories are released', async () => {
 	const others = Array.from({ length: 21 }, (_, index) => URI.file(`/workspace/group-${index}.ts`));
 	using fixture = new BulkEditTestServices([[first, 'a'], ...others.map(resource => [resource, 'b'] as const)]);
-	const one = await fixture.service.apply(textEdit(first, '1'), { undoRedoGroupId: 8 });
-	await fixture.service.apply({ entries: [...textEdit(first, '2').entries, ...others.flatMap(resource => textEdit(resource, '3').entries)] }, { undoRedoGroupId: 8 });
+	const one = await fixture.service.apply(editsForTransaction(textEdit(first, '1')), { undoRedoGroupId: 8 });
+	await fixture.service.apply(editsForTransaction({ entries: [...textEdit(first, '2').entries, ...others.flatMap(resource => textEdit(resource, '3').entries)] }), { undoRedoGroupId: 8 });
 	assert.ok(one.isApplied);
 	await one.undo();
 	assert.deepEqual([fixture.store.text(first), ...others.map(resource => fixture.store.text(resource))], ['a', ...others.map(() => 'b')]);
@@ -436,7 +438,7 @@ test('group undo restores sequential steps after more than 20 closed histories a
 test('evicted transaction histories do not hide later edits that restore the same text', async () => {
 	const resources = Array.from({ length: 21 }, (_, index) => URI.file(`/workspace/conflict-${index}.ts`));
 	using fixture = new BulkEditTestServices(resources.map(resource => [resource, 'a'] as const));
-	const result = await fixture.service.apply({ entries: resources.flatMap(resource => textEdit(resource, '1').entries) });
+	const result = await fixture.service.apply(editsForTransaction({ entries: resources.flatMap(resource => textEdit(resource, '1').entries) }));
 	using reference = await fixture.models.acquire({ resource: resources[20]! }, new AbortController().signal);
 	reference.model.applyEdits([{ range: new Range(1, 1, 1, 1), text: '!' }]);
 	reference.model.applyEdits([{ range: new Range(1, 1, 1, 2), text: '' }]);
@@ -448,7 +450,7 @@ test('evicted transaction histories do not hide later edits that restore the sam
 
 test('declining undo confirmation preserves the transaction and permits a later undo', async () => {
 	using fixture = new BulkEditTestServices([[first, 'a']]);
-	const result = await fixture.service.apply(textEdit(first, '1'), { label: 'Rename symbol', confirmBeforeUndo: true });
+	const result = await fixture.service.apply(editsForTransaction(textEdit(first, '1')), { label: 'Rename symbol', confirmBeforeUndo: true });
 	assert.ok(result.isApplied);
 	fixture.dialogs.confirmed = false;
 	await result.undo();
@@ -482,7 +484,7 @@ for (const autoSave of [true, false, 'failure'] as const) {
 			dispose: () => { }, [Symbol.dispose]: () => { },
 		}));
 		try {
-			const result = await fixture.service.apply({ entries: [...textEdit(first, '1').entries, ...textEdit(second, '2').entries] }, { respectAutoSaveConfig: true });
+			const result = await fixture.service.apply(editsForTransaction({ entries: [...textEdit(first, '1').entries, ...textEdit(second, '2').entries] }), { respectAutoSaveConfig: true });
 			assert.ok(result.isApplied);
 			assert.deepEqual(fixture.store.saved, autoSave === 'failure' ? [first.toString()] : autoSave ? [first.toString(), second.toString()] : []);
 			assert.deepEqual([references.isDirty, secondReference.isDirty], autoSave === 'failure' ? [false, true] : [!autoSave, !autoSave]);
@@ -503,7 +505,7 @@ test('bulk text mutations retain the originating edit reason', async () => {
 	const reason = EditSources.rename('a', 'newName');
 	const reasons: unknown[] = [];
 	using listener = reference.model.onDidChangeContent(event => reasons.push(...event.detailedReasons));
-	await fixture.service.apply(textEdit(first, 'newName'), { reason });
+	await fixture.service.apply(editsForTransaction(textEdit(first, 'newName')), { reason });
 	assert.ok(reasons.includes(reason));
 });
 

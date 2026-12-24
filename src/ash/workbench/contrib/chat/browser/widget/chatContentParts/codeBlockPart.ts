@@ -1,3 +1,4 @@
+import { withAbortSignal } from '../../../../../../base/common/cancellation.js';
 import './media/codeBlockPart.css';
 import { defaultButtonStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, getWindow, h, stopEvent } from '../../../../../../base/browser/dom.js';
@@ -316,7 +317,7 @@ export class CodeBlockPart extends Disposable {
 				id: 'ash.chat.highlight',
 				languageIds: ['*'],
 				tokenPriority: 100,
-				provideTokens: (request, signal) => highlighter.highlight(this.fence, request.snapshot.getText(), signal),
+				provideTokens: (request, token) => withAbortSignal(token, async signal => highlighter.highlight(this.fence, request.snapshot.getText(), signal)),
 			});
 			const created = new TextModel(data.text, {
 				languageId: this.languageId,

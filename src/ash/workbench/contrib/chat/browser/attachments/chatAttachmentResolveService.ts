@@ -5,7 +5,7 @@ import { createUuid } from '../../../../../base/common/uuid.js';
 import { getMediaMime, Mimes } from '../../../../../base/common/mime.js';
 import { getPathForFile } from '../../../../../platform/dnd/browser/dnd.js';
 import { Range, type IRange } from '../../../../../editor/common/core/range.js';
-import type { LanguageWorkspaceSymbol } from '../../../../../editor/common/languages.js';
+import type { IWorkspaceSymbol } from '../../../../../editor/common/languages.js';
 import { extractSelection, withSelection } from '../../../../../platform/opener/common/opener.js';
 import { readWorkspaceSymbolSource } from '../../../search/common/search.js';
 import { SCMHistoryItemUri, type SCMHistoryItemViewModelTreeElement, type SCMHistoryItemChangeViewModelTreeElement } from '../../../scm/common/history.js';
@@ -51,7 +51,7 @@ export const IChatAttachmentResolveService = createServiceIdentifier<IChatAttach
 export interface IChatAttachmentResolveService {
 	readonly _serviceBrand: undefined;
 	resolveUntitledEditorAttachContext(editor: IResourceEditorInput, signal?: AbortSignal): Promise<ChatContextAttachment | undefined>;
-	resolveSymbolsAttachContext(symbols: readonly LanguageWorkspaceSymbol[], signal?: AbortSignal): Promise<ChatContextAttachment[]>;
+	resolveSymbolsAttachContext(symbols: readonly IWorkspaceSymbol[], signal?: AbortSignal): Promise<ChatContextAttachment[]>;
 	resolveSourceControlHistoryItemAttachContext(data: readonly (SCMHistoryItemViewModelTreeElement | SCMHistoryItemChangeViewModelTreeElement)[]): ChatContextAttachment[];
 	resolveEditorAttachContext(editor: IResourceEditorInput, signal?: AbortSignal, supportsImages?: boolean): Promise<ChatContextAttachment | undefined>;
 	/** A saved file can be referenced without reading it when the agent can use its path. */
@@ -112,18 +112,18 @@ export class ChatAttachmentResolveService implements IChatAttachmentResolveServi
 		return content === undefined ? undefined : this.capture(editor.resource, false, signal, content);
 	}
 
-	public async resolveSymbolsAttachContext(symbols: readonly LanguageWorkspaceSymbol[], signal?: AbortSignal): Promise<ChatContextAttachment[]> {
+	public async resolveSymbolsAttachContext(symbols: readonly IWorkspaceSymbol[], signal?: AbortSignal): Promise<ChatContextAttachment[]> {
 		return Promise.all(symbols.map(async symbol => {
 			if (signal?.aborted) throw new CancellationError();
 			const source = await readWorkspaceSymbolSource(symbol, this.files, this.workingCopies);
 			if (signal?.aborted) throw new CancellationError();
 			if (source === undefined) throw new Error(localize('chat.context.symbolChanged', 'The symbol source changed. Search again to attach its current code.'));
 			const data = symbol.data as { source?: unknown; declarationRange?: unknown; } | undefined;
-			const range = data?.source === 'codebaseSymbols' && Range.isIRange(data.declarationRange) ? Range.lift(data.declarationRange) : symbol.range;
+			const range = data?.source === 'codebaseSymbols' && Range.isIRange(data.declarationRange) ? Range.lift(data.declarationRange) : symbol.location.range;
 			const code = getTextInRange(source, range)?.replace(/\r\n?/gu, '\n');
 			if (code === undefined) throw new Error(localize('chat.context.symbolRangeUnavailable', 'The symbol source range is no longer available'));
 			if (!code.trim()) throw new Error(localize('chat.context.symbolEmpty', 'The symbol has no source text to attach'));
-			const resource = withSelection(symbol.resource, range);
+			const resource = withSelection(symbol.location.uri, range);
 			const name = symbol.name;
 			const content = `Symbol: ${name}\nSource: ${resource.toString()}\n\n${code.length > 100_000 ? code.slice(0, 100_000) + '\n[Additional code omitted]' : code}`;
 			return { id: `symbol:${resource.toString()}:${name}`, kind: 'symbol', resource, name, resolve: async () => ({ name, content }) };

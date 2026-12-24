@@ -12,15 +12,15 @@ import { LineRange } from '../../../../common/core/ranges/lineRange.js';
 import { Range, type IRange } from '../../../../common/core/range.js';
 import { type DiffModel } from '../../../../common/diff/diffModel.js';
 import { type LineDiff } from '../../../../common/diff/lineDiff.js';
-import { type LanguageSymbolKind } from '../../../../common/languages.js';
+import { type SymbolKind } from '../../../../common/languages.js';
 import { type TextModel } from '../../../../common/model/textModel.js';
 import { GlyphMarginLane } from '../../../../common/model.js';
 import { type IGlyphMarginWidget, type IOverlayWidget, type IViewZoneChangeAccessor } from '../../../editorBrowser.js';
 import { type CodeEditorWidget } from '../../codeEditor/codeEditorWidget.js';
 
 export interface IDiffEditorBreadcrumbsSource extends IDisposable {
-	getBreadcrumbItems(startRange: LineRange, reader: IReader): { name: string; kind: LanguageSymbolKind; startLineNumber: number; }[];
-	getAt(lineNumber: number, reader: IReader): { name: string; kind: LanguageSymbolKind; startLineNumber: number; }[];
+	getBreadcrumbItems(startRange: LineRange, reader: IReader): { name: string; kind: SymbolKind; startLineNumber: number; }[];
+	getAt(lineNumber: number, reader: IReader): { name: string; kind: SymbolKind; startLineNumber: number; }[];
 }
 
 const HIDDEN_REGION_HEIGHT = 40;

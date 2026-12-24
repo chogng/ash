@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { getActiveElement } from '../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
@@ -5,19 +6,19 @@ import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { type ICodeEditor } from '../../../browser/editorBrowser.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
 import { TextModelChangeReason, type TextModelChange } from '../../../common/core/textChange.js';
-import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, type LanguageParameterHints, type LanguageParameterHintsContext, type LanguageParameterHintsRequest } from '../../../common/languages.js';
+import { SignatureHelpTriggerKind, createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, type SignatureHelp, type SignatureHelpContext, type LanguageParameterHintsRequest } from '../../../common/languages.js';
 import { type TextModel } from '../../../common/model/textModel.js';
 import { type ILanguageFeaturesService } from '../../../common/services/languageFeatures.js';
 import { provideSignatureHelp } from './provideSignatureHelp.js';
 
 /** Owns one editor's parameter-hint triggers, requests and active result. */
 export class ParameterHintsModel extends Disposable {
-	private readonly changedHints = this._register(new Emitter<LanguageParameterHints | undefined>());
+	private readonly changedHints = this._register(new Emitter<SignatureHelp | undefined>());
 	readonly onChangedHints = this.changedHints.event;
 	private readonly scheduler: RunOnceScheduler;
-	private currentHints: LanguageParameterHints | undefined;
-	private pending: LanguageParameterHintsContext | undefined;
-	private request: { controller: AbortController; activeSignatureHelp: LanguageParameterHints | undefined; } | undefined;
+	private currentHints: SignatureHelp | undefined;
+	private pending: SignatureHelpContext | undefined;
+	private request: { controller: CancellationTokenSource; activeSignatureHelp: SignatureHelp | undefined; } | undefined;
 
 	constructor(
 		private readonly input: HTMLElement,
@@ -47,7 +48,7 @@ export class ParameterHintsModel extends Disposable {
 		this._register(toDisposable(() => this.cancel()));
 	}
 
-	get hints(): LanguageParameterHints | undefined {
+	get hints(): SignatureHelp | undefined {
 		return this.currentHints;
 	}
 
@@ -55,14 +56,14 @@ export class ParameterHintsModel extends Disposable {
 		return !!this.request || !!this.pending || !!this.currentHints;
 	}
 
-	trigger(context: LanguageParameterHintsContext): Promise<void> {
+	trigger(context: Omit<SignatureHelpContext, 'isRetrigger'> & { isRetrigger?: boolean; }): Promise<void> {
 		return this.refresh(context);
 	}
 
 	cancel(): void {
 		this.scheduler.cancel();
 		this.pending = undefined;
-		this.request?.controller.abort();
+		this.request?.controller.dispose(true);
 		this.request = undefined;
 		this.currentHints = undefined;
 		this.changedHints.fire(undefined);
@@ -110,16 +111,16 @@ export class ParameterHintsModel extends Disposable {
 			|| (isRetrigger && provider.signatureHelpRetriggerCharacters?.includes(character)),
 		));
 		if (triggerCharacter !== undefined) {
-			this.pending = { kind: 'triggerCharacter', triggerCharacter, isRetrigger, activeSignatureHelp };
+			this.pending = { triggerKind: SignatureHelpTriggerKind.TriggerCharacter, triggerCharacter, isRetrigger, activeSignatureHelp };
 		} else if (active) {
-			this.pending = { ...(pending ?? { kind: 'contentChange' }), isRetrigger, activeSignatureHelp };
+			this.pending = { ...(pending ?? { triggerKind: SignatureHelpTriggerKind.ContentChange }), isRetrigger, activeSignatureHelp };
 		}
 		if (this.pending) this.scheduler.schedule();
 	}
 
-	private async refresh(context: LanguageParameterHintsContext): Promise<void> {
+	private async refresh(context: Omit<SignatureHelpContext, 'isRetrigger'> & { isRetrigger?: boolean; }): Promise<void> {
 		const activeSignatureHelp = context.activeSignatureHelp ?? this.currentHints ?? this.request?.activeSignatureHelp;
-		context = Object.freeze({
+		const providerContext = Object.freeze({
 			...context,
 			isRetrigger: context.isRetrigger ?? (!!this.request || !!this.currentHints),
 			...(activeSignatureHelp ? { activeSignatureHelp } : {}),
@@ -127,13 +128,13 @@ export class ParameterHintsModel extends Disposable {
 		this.cancel();
 		const position = this.editor.getSelections()?.[0]?.getPosition();
 		if (!this.canRequest() || !position) return;
-		const controller = new AbortController();
+		const controller = new CancellationTokenSource();
 		const activeRequest = this.request = { controller, activeSignatureHelp };
 		const request: LanguageParameterHintsRequest = Object.freeze({
-			...createLanguageFeatureRequest(this.textModel, this.textModel.getLanguageId(), controller.signal),
+			...createLanguageFeatureRequest(this.textModel, this.textModel.getLanguageId(), controller.token),
 			resource: this.textModel.uri,
 			position,
-			context,
+			context: providerContext,
 		});
 		const hints = await provideSignatureHelp(this.languageFeaturesService.signatureHelpProvider, request, this.onError);
 		if (!isLanguageFeatureRequestCurrent(request) || this.request !== activeRequest) return;

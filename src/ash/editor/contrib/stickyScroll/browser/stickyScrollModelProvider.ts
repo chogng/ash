@@ -1,8 +1,8 @@
-import type { CancellationToken } from '../../../../base/common/cancellation.js';
+import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { AbstractDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import type { ICodeEditor } from '../../../browser/editorBrowser.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
-import type { LanguageDocumentSymbol } from '../../../common/languages.js';
+import type { DocumentSymbol } from '../../../common/languages.js';
 import { ILanguageFeaturesService } from '../../../common/services/languageFeatures.js';
 import { OutlineModel } from '../../documentSymbols/browser/outlineModel.js';
 import type { EditorFoldingModel } from '../../folding/browser/foldingModel.js';
@@ -15,7 +15,7 @@ export interface IStickyModelProvider extends IDisposable {
 
 /** Reads scope sources without taking ownership of text or fold state. */
 export class StickyModelProvider extends AbstractDisposable implements IStickyModelProvider {
-	private request: AbortController | undefined;
+	private request: CancellationTokenSource | undefined;
 	private outlineProviderId: string | undefined;
 
 	constructor(
@@ -28,7 +28,7 @@ export class StickyModelProvider extends AbstractDisposable implements IStickyMo
 	}
 
 	public async update(token: CancellationToken): Promise<StickyModel | null> {
-		this.request?.abort();
+		this.request?.dispose(true);
 		if (this.isDisposed || token.isCancellationRequested) {
 			return null;
 		}
@@ -42,10 +42,10 @@ export class StickyModelProvider extends AbstractDisposable implements IStickyMo
 		let ranges: StickyRange[] | undefined;
 		let outlineProviderId: string | undefined;
 		if (source === 'outlineModel' && registry.has(model)) {
-			const controller = this.request = new AbortController();
-			const cancellation = token.onCancellationRequested(() => controller.abort());
+			const controller = this.request = new CancellationTokenSource();
+			const cancellation = token.onCancellationRequested(() => controller.dispose(true));
 			try {
-				const outline = await OutlineModel.create(registry, model, controller.signal, this.onError);
+				const outline = await OutlineModel.create(registry, model, controller.token, this.onError);
 				if (!outline) return null;
 				const groups = [...outline.children.values()].map(group => {
 					const scopes: StickyRange[] = [];
@@ -104,11 +104,11 @@ export class StickyModelProvider extends AbstractDisposable implements IStickyMo
 	}
 
 	protected override disposeCore(): void {
-		this.request?.abort();
+		this.request?.dispose(true);
 	}
 }
 
-function appendSymbolRanges(symbols: readonly LanguageDocumentSymbol[], ranges: StickyRange[]): void {
+function appendSymbolRanges(symbols: readonly DocumentSymbol[], ranges: StickyRange[]): void {
 	for (const symbol of symbols) {
 		ranges.push(new StickyRange(symbol.selectionRange.startLineNumber, symbol.range.endLineNumber));
 		if (symbol.children) {

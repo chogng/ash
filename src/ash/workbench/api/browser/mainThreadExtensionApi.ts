@@ -56,7 +56,7 @@ import { IBulkEditService, ResourceTextEdit } from '../../../editor/browser/serv
 import { IQuickInputService, QuickPickFocus, type IQuickPickSeparator } from '../../../platform/quickinput/common/quickInput.js';
 import { URI } from '../../../base/common/uri.js';
 import { Range } from '../../../editor/common/core/range.js';
-import { throwIfCancelled } from '../../../base/common/cancellation.js';
+import { CancellationTokenSource, throwIfCancelled } from '../../../base/common/cancellation.js';
 import { CancellationError } from '../../../base/common/errors.js';
 import type { ExtensionClientOperation, ExtensionClientResult, ExtensionQuickPickItem } from '../common/extHost.protocol.js';
 import type { JsonValue, ExtensionClientSource } from '../../../platform/extensions/common/extensionHostApi.js';
@@ -340,7 +340,8 @@ export class MainThreadExtensionApi extends Disposable {
 						text: edit.text,
 					}, document.version);
 				}));
-				const result = await this.bulkEdits.apply(edits, { token: signal });
+				using editSource = CancellationTokenSource.fromAbortSignal(signal);
+				const result = await this.bulkEdits.apply(edits, { token: editSource.token });
 				return { result: 'applied', applied: result.isApplied };
 			}
 			case 'readInitialization': {

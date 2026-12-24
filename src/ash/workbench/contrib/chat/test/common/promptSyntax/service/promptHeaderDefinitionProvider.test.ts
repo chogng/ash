@@ -1,3 +1,4 @@
+import { CancellationTokenSource, CancellationToken } from '../../../../../../../base/common/cancellation.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../../../base/common/async.js';
@@ -14,8 +15,8 @@ import { PromptHeaderDefinitionProvider } from '../../../../common/promptSyntax/
 const resource = URI.file('/project/.ash/agents/reviewer.md');
 const start = new Range(1, 1, 1, 1);
 
-function request(model: TextModel, line: number, column: number, signal: AbortSignal) {
-	return { model, snapshot: model.createVersionedSnapshot(), resource: model.uri, languageId: 'markdown', modelLanguageId: 'markdown', signal, position: new Position(line, column) };
+function request(model: TextModel, line: number, column: number, token: CancellationToken) {
+	return { model, snapshot: model.createVersionedSnapshot(), resource: model.uri, languageId: 'markdown', modelLanguageId: 'markdown', token, position: new Position(line, column) };
 }
 
 test('Header definition navigation uses only discovered Skill resources, preserving source and digest', async () => {
@@ -23,9 +24,9 @@ test('Header definition navigation uses only discovered Skill resources, preserv
 	const target = URI.parse('private://skill/review/SKILL.md?source=user&digest=sha256:pinned');
 	const prompts = { findAgentSkills: async () => [{ name: 'review', uri: target }, { name: 'other', uri: URI.file('/unrelated') }] } as unknown as IPromptsService;
 	const provider = new PromptHeaderDefinitionProvider(prompts, { isAvailable: false, list: async () => [] }, {} as IPathService);
-	const signal = new AbortController().signal;
-	assert.deepEqual(await provider.provideDefinition(request(model, 2, 12, signal), signal), [{ resource: target, range: start }]);
-	assert.deepEqual(await provider.provideDefinition(request(model, 4, 2, signal), signal), []);
+	const token = CancellationToken.None;
+	assert.deepEqual(await provider.provideDefinition(request(model, 2, 12, token).model, request(model, 2, 12, token).position, token), [{ uri: target, range: start }]);
+	assert.deepEqual(await provider.provideDefinition(request(model, 4, 2, token).model, request(model, 4, 2, token).position, token), []);
 });
 
 test('Instruction navigation preserves catalog-owned resources and rejects ambient paths into another host', async () => {
@@ -39,8 +40,8 @@ test('Instruction navigation preserves catalog-owned resources and rejects ambie
 			{ name: 'style', path: '/wrong/style.md', scope: 'directory' },
 		],
 	}, paths);
-	const signal = new AbortController().signal;
-	assert.deepEqual(await provider.provideDefinition(request(model, 2, 18, signal), signal), [{ resource: owned, range: start }]);
+	const token = CancellationToken.None;
+	assert.deepEqual(await provider.provideDefinition(request(model, 2, 18, token).model, request(model, 2, 18, token).position, token), [{ uri: owned, range: start }]);
 });
 
 test('Instruction host paths resolve through the owning path service', async () => {
@@ -49,17 +50,17 @@ test('Instruction host paths resolve through the owning path service', async () 
 	const provider = new PromptHeaderDefinitionProvider({} as IPromptsService, {
 		isAvailable: true, list: async () => [{ name: 'style', path: target.fsPath, scope: 'directory' }],
 	}, { fileURI: async (path: string) => { assert.equal(path, target.fsPath); return target; } } as unknown as IPathService);
-	const signal = new AbortController().signal;
-	assert.deepEqual(await provider.provideDefinition(request(model, 2, 18, signal), signal), [{ resource: target, range: start }]);
+	const token = CancellationToken.None;
+	assert.deepEqual(await provider.provideDefinition(request(model, 2, 18, token).model, request(model, 2, 18, token).position, token), [{ uri: target, range: start }]);
 });
 
 test('A cancelled header definition request ignores a late catalog result', async () => {
 	using model = new TextModel('---\nrequiredSkills: [review]\n---\nBody', { resource, languageId: 'markdown' });
 	const pending = new DeferredPromise<readonly IAgentSkill[]>();
 	const provider = new PromptHeaderDefinitionProvider({ findAgentSkills: () => pending.p } as unknown as IPromptsService, { isAvailable: false, list: async () => [] }, {} as IPathService);
-	const controller = new AbortController();
-	const result = provider.provideDefinition(request(model, 2, 20, controller.signal), controller.signal);
-	controller.abort();
+	const controller = new CancellationTokenSource();
+	const result = provider.provideDefinition(request(model, 2, 20, controller.token).model, request(model, 2, 20, controller.token).position, controller.token);
+	controller.dispose(true);
 	await pending.complete([{
 		name: 'review', uri: URI.file('/late'), id: { source: 'user:test', name: 'review' },
 		description: 'Review', contentDigest: `sha256:${'a'.repeat(64)}`, sourceKind: 'user', enabled: true, compatible: true,

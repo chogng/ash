@@ -12,7 +12,7 @@ import { applyFontInfo } from '../../../browser/config/domFontInfo.js';
 import { ContentWidgetPositionPreference, contentWidgetViewportVerticalPadding, type ICodeEditor, type IContentWidget, type IContentWidgetPosition } from '../../../browser/editorBrowser.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
 import { LanguageCompletionDetailsStatus, LanguageCompletionSessionChangeReason, type LanguageCompletionSessionState, SuggestModel } from './suggestModel.js';
-import { LanguageCompletionItemKind, type LanguageCompletionItem } from '../../../common/languages.js';
+import { CompletionItemKind, type LanguageCompletionItem } from '../../../common/languages.js';
 import { type ViewController } from '../../../browser/view/viewController.js';
 import { type View } from '../../../browser/view.js';
 
@@ -246,12 +246,12 @@ export class SuggestWidget extends Disposable implements IContentWidget {
 
 		const contents = h(ownerDocument, 'div', { className: 'stanza-editor-completion-item' });
 		const kind = h(ownerDocument, 'span', { className: 'stanza-editor-completion-kind', attributes: { 'aria-hidden': 'true' } });
-		kind.classList.toggle('function', item.kind === LanguageCompletionItemKind.Function);
+		kind.classList.toggle('function', item.kind === CompletionItemKind.Function);
 		kind.textContent = completionKindLabel(item.kind);
-		if (item.kind === LanguageCompletionItemKind.File || item.kind === LanguageCompletionItemKind.Folder) {
-			const fileKind = item.kind === LanguageCompletionItemKind.File ? FileKind.File : FileKind.Directory;
-			const resource = URI.parse(`fake:///${encodeURIComponent(item.label)}`);
-			const detail = item.detail ? URI.parse(`fake:///${encodeURIComponent(item.detail)}`) : undefined;
+		if (item.kind === CompletionItemKind.File || item.kind === CompletionItemKind.Folder) {
+			const fileKind = item.kind === CompletionItemKind.File ? FileKind.File : FileKind.Directory;
+			const resource = URI.from({ scheme: 'fake', path: '/' + item.label.replace(/^\/+/, '') });
+			const detail = item.detail ? URI.from({ scheme: 'fake', path: '/' + item.detail.replace(/^\/+/, '') }) : undefined;
 			const labelClasses = getIconClasses(undefined, this.languageService, resource, fileKind);
 			const detailClasses = detail ? getIconClasses(undefined, this.languageService, detail, fileKind) : [];
 			const iconClasses = fileKind === FileKind.File && detailClasses.length > labelClasses.length
@@ -341,26 +341,27 @@ function appendHighlightedText(element: HTMLElement, value: string, indices: rea
 	}
 }
 
-function completionKindLabel(kind: LanguageCompletionItemKind): string {
+function completionKindLabel(kind: CompletionItemKind): string {
 	switch (kind) {
-		case LanguageCompletionItemKind.Text: return 'Text';
-		case LanguageCompletionItemKind.Method: return 'Method';
-		case LanguageCompletionItemKind.Function: return 'Function';
-		case LanguageCompletionItemKind.Constructor: return 'Constructor';
-		case LanguageCompletionItemKind.Field: return 'Field';
-		case LanguageCompletionItemKind.Variable: return 'Variable';
-		case LanguageCompletionItemKind.Class: return 'Class';
-		case LanguageCompletionItemKind.Interface: return 'Interface';
-		case LanguageCompletionItemKind.Module: return 'Module';
-		case LanguageCompletionItemKind.Property: return 'Property';
-		case LanguageCompletionItemKind.Unit: return 'Unit';
-		case LanguageCompletionItemKind.Value: return 'Value';
-		case LanguageCompletionItemKind.Enum: return 'Enum';
-		case LanguageCompletionItemKind.Keyword: return 'Keyword';
-		case LanguageCompletionItemKind.Snippet: return 'Snippet';
-		case LanguageCompletionItemKind.File: return 'File';
-		case LanguageCompletionItemKind.Folder: return 'Folder';
-		case LanguageCompletionItemKind.Reference: return 'Reference';
-		case LanguageCompletionItemKind.TypeParameter: return 'Type';
+		case CompletionItemKind.Text: return 'Text';
+		case CompletionItemKind.Method: return 'Method';
+		case CompletionItemKind.Function: return 'Function';
+		case CompletionItemKind.Constructor: return 'Constructor';
+		case CompletionItemKind.Field: return 'Field';
+		case CompletionItemKind.Variable: return 'Variable';
+		case CompletionItemKind.Class: return 'Class';
+		case CompletionItemKind.Interface: return 'Interface';
+		case CompletionItemKind.Module: return 'Module';
+		case CompletionItemKind.Property: return 'Property';
+		case CompletionItemKind.Unit: return 'Unit';
+		case CompletionItemKind.Value: return 'Value';
+		case CompletionItemKind.Enum: return 'Enum';
+		case CompletionItemKind.Keyword: return 'Keyword';
+		case CompletionItemKind.Snippet: return 'Snippet';
+		case CompletionItemKind.File: return 'File';
+		case CompletionItemKind.Folder: return 'Folder';
+		case CompletionItemKind.Reference: return 'Reference';
+		case CompletionItemKind.TypeParameter: return 'Type';
+		default: return CompletionItemKind[kind];
 	}
 }

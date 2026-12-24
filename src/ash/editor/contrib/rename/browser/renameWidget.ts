@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './renameWidget.css';
 import { h, addDisposableListener, getActiveElement, stopEvent } from '../../../../base/browser/dom.js';
@@ -64,7 +65,7 @@ export class RenameWidget extends Disposable {
 		}));
 	}
 
-	public getInput(where: Range, currentName: string, signal: AbortSignal, supportsPreview: boolean): Promise<RenameWidgetResult | undefined> {
+	public getInput(where: Range, currentName: string, token: CancellationToken, supportsPreview: boolean): Promise<RenameWidgetResult | undefined> {
 		this.cancelInput(false, 'new input');
 		this.supportsPreview = supportsPreview;
 		this.input.value = currentName;
@@ -73,7 +74,7 @@ export class RenameWidget extends Disposable {
 		this.domNode.style.left = `${Math.max(8, coordinates.left - this.viewport.viewportLayout.scrollPosition.left)}px`;
 		this.domNode.style.top = `${Math.max(8, coordinates.top - this.viewport.viewportLayout.scrollPosition.top + coordinates.height + 4)}px`;
 		const result = new Promise<RenameWidgetResult | undefined>(resolve => { this.complete = resolve; });
-		this.cancellation.value = addDisposableListener(signal, 'abort', () => this.cancelInput(true, 'request cancelled'));
+		this.cancellation.value = token.onCancellationRequested(() => this.cancelInput(true, 'request cancelled'));
 		this.domNode.hidden = false;
 		this.visible.set(true);
 		this.input.focus();

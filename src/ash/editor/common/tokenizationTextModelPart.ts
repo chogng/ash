@@ -1,8 +1,9 @@
+import { CancellationToken } from '../../base/common/cancellation.js';
 import type { Event } from '../../base/common/event.js';
 import type { IDisposable } from '../../base/common/lifecycle.js';
 import type { TextModel } from './model/textModel.js';
 import type { LanguageFeatureRegistry, SyntaxProviderRegistry } from './languageFeatureRegistry.js';
-import type { ILanguageIdCodec, LanguageSemanticTokensProvider, SyntaxServiceOptions } from './languages.js';
+import type { ILanguageIdCodec, DocumentSemanticTokensProvider, SyntaxServiceOptions } from './languages.js';
 import type { LanguageTokenizationSource, SemanticTokenModelSource, SemanticTokenSource, LanguageToken } from './tokens/languageTokens.js';
 import type { LanguageRequestOptions, LanguageRequestOutcome } from './model/languageRequestCoordinator.js';
 import type { TreeSitterBracket, TreeSitterFacts, RelativeToken, TreeSitterSyntaxSession, TreeSitterTokenStyle, TreeSitterTokenizationMeasure } from './services/treeSitter/treeSitterLibraryService.js';
@@ -25,7 +26,7 @@ export interface ITokenizationTextModelPart {
 	hasSomeSemanticTokens(): boolean;
 	resetTokenization(): void;
 	/** Prepares the first line for line tokenizers, or the accepted version for document providers. */
-	whenReady(signal: AbortSignal): Promise<void>;
+	whenReady(token: CancellationToken): Promise<void>;
 	forceTokenization(lineNumber: number): void;
 	tokenizeIfCheap(lineNumber: number): void;
 	hasAccurateTokensForLine(lineNumber: number): boolean;
@@ -35,7 +36,7 @@ export interface ITokenizationTextModelPart {
 	getTokenTypeIfInsertingCharacter(lineNumber: number, column: number, character: string): StandardTokenType;
 	tokenizeLinesAt(lineNumber: number, lines: string[]): LineTokens[] | null;
 	/** Tokenizes proposed lines using the current document's lexical state without publishing them. */
-	tokenizeLinesAtAsync(lineNumber: number, lines: readonly string[], signal: AbortSignal): Promise<LineTokens[] | null>;
+	tokenizeLinesAtAsync(lineNumber: number, lines: readonly string[], token: CancellationToken): Promise<LineTokens[] | null>;
 	getLanguageId(): string;
 	getLanguageIdAtPosition(lineNumber: number, column: number): string;
 	setLanguageId(languageId: string, source?: string): void;
@@ -64,7 +65,7 @@ export interface ISyntaxTreeTextModelPart extends IDisposable {
 	readonly lines: readonly { lineIndex: number; tokens: readonly LanguageToken[]; }[];
 	readonly onDidChangeTokens: Event<readonly { fromLineNumber: number; toLineNumber: number; }[]>;
 	readonly onDidEncounterError: Event<unknown>;
-	whenReady(signal: AbortSignal): Promise<void>;
+	whenReady(token: CancellationToken): Promise<void>;
 	hasAccurateTokensForLine(line: number): boolean;
 	isCheapToTokenize(line: number): boolean;
 	forceTokenization(line: number): void;
@@ -74,10 +75,10 @@ export interface ISyntaxTreeTextModelPart extends IDisposable {
 	getLanguageTokens(line: number): readonly LanguageToken[];
 	resetStyles(): void;
 	tokenizeLinesAt(line: number, lines: readonly string[]): readonly LanguageToken[][];
-	tokenizeLinesAtAsync(line: number, lines: readonly string[], signal: AbortSignal): Promise<readonly (readonly LanguageToken[])[]>;
+	tokenizeLinesAtAsync(line: number, lines: readonly string[], token: CancellationToken): Promise<readonly (readonly LanguageToken[])[]>;
 	getBracketPairs(range: Range): readonly TreeSitterBracket[];
-	getFacts(signal: AbortSignal): Promise<TreeSitterFacts>;
-	getSelectionRanges(ranges: readonly Range[], signal: AbortSignal): Promise<readonly Range[]>;
+	getFacts(token: CancellationToken): Promise<TreeSitterFacts>;
+	getSelectionRanges(ranges: readonly Range[], token: CancellationToken): Promise<readonly Range[]>;
 }
 
 export interface TextModelSyntaxSession {
@@ -93,7 +94,7 @@ export interface TextModelTokenizationOptions {
 	readonly languageIdCodec?: ILanguageIdCodec;
 	readonly syntaxProviderRegistry?: SyntaxProviderRegistry;
 	readonly syntaxService?: SyntaxServiceOptions;
-	readonly documentSemanticTokensProvider?: LanguageFeatureRegistry<LanguageSemanticTokensProvider>;
+	readonly documentSemanticTokensProvider?: LanguageFeatureRegistry<DocumentSemanticTokensProvider>;
 	readonly onDidChangeLanguageSupport?: Event<void>;
 }
 

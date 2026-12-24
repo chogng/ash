@@ -1,3 +1,5 @@
+import { Range } from '../../../../editor/common/core/range.js';
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { MenuId } from '../../../../platform/actions/common/actions.js';
 import { type ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
@@ -7,7 +9,7 @@ import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.j
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { type View } from '../../../../editor/browser/view.js';
 import { Selection } from '../../../../editor/common/core/selection.js';
-import { type LanguageHierarchyItem, type LanguageLocation } from '../../../../editor/common/languages.js';
+import { type TypeHierarchyItem, type LocationLink } from '../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import { TypeHierarchyModel } from '../common/typeHierarchy.js';
 import { TypeHierarchyTreePeekWidget } from './typeHierarchyPeek.js';
@@ -36,11 +38,11 @@ class TypeHierarchyController extends Disposable {
 		return editor.getContribution<TypeHierarchyController>(TypeHierarchyController.Id);
 	}
 	private readonly peek = this._register(new DisposableStore());
-	private request: AbortController | undefined;
+	private request: CancellationTokenSource | undefined;
 
 	constructor(
 		input: HTMLElement, private readonly editor: ICodeEditor, private readonly view: View,
-		private readonly openLocation: ((location: LanguageLocation) => void | Promise<void>) | undefined,
+		private readonly openLocation: ((location: LocationLink) => void | Promise<void>) | undefined,
 		private readonly onError: (error: unknown) => void,
 		@ILanguageFeaturesService private readonly features: ILanguageFeaturesService,
 	) {
@@ -66,10 +68,10 @@ class TypeHierarchyController extends Disposable {
 		this.close();
 		const anchor = this.editor.getPosition();
 		if (!anchor || this.isDisposed) { return; }
-		const request = this.request = new AbortController();
+		const request = this.request = new CancellationTokenSource();
 		try {
-			const model = await TypeHierarchyModel.create(this.view.textModel, anchor, request.signal, this.features.typeHierarchyProvider, this.onError);
-			if (request.signal.aborted) { model?.dispose(); return; }
+			const model = await TypeHierarchyModel.create(this.view.textModel, anchor, request.token, this.features.typeHierarchyProvider, this.onError);
+			if (request.token.isCancellationRequested) { model?.dispose(); return; }
 			if (!model) {
 				this.view.announceAccessibilityStatus(localize('typeHierarchy.empty', 'No type hierarchy found.'));
 				return;
@@ -82,19 +84,20 @@ class TypeHierarchyController extends Disposable {
 			// The View must attach the zone before a result can take focus.
 			this.view.render(true, false);
 			await widget.showModel(model);
-			if (!request.signal.aborted) {
+			if (!request.token.isCancellationRequested) {
 				widget.element.querySelector<HTMLButtonElement>('.stanza-editor-language-hierarchy-item')?.focus({ preventScroll: true });
 			}
 		} catch (error) {
-			if (!request.signal.aborted) { this.onError(error); this.close(); }
+			if (!request.token.isCancellationRequested) { this.onError(error); this.close(); }
 		}
 	}
 
-	private async open(item: LanguageHierarchyItem): Promise<void> {
-		const location = { resource: item.resource, range: item.range, selectionRange: item.selectionRange };
-		if (item.resource.toString() === this.view.textModel.uri.toString()) {
-			this.editor.setSelection(Selection.fromPositions(item.selectionRange.getStartPosition(), item.selectionRange.getEndPosition()), 'editor.showTypeHierarchy');
-			this.editor.revealPosition(item.selectionRange.getStartPosition());
+	private async open(item: TypeHierarchyItem): Promise<void> {
+		const selection = Range.lift(item.selectionRange);
+		const location = { uri: item.uri, range: item.range, targetSelectionRange: item.selectionRange };
+		if (item.uri.toString() === this.view.textModel.uri.toString()) {
+			this.editor.setSelection(Selection.fromPositions(selection.getStartPosition(), selection.getEndPosition()), 'editor.showTypeHierarchy');
+			this.editor.revealPosition(selection.getStartPosition());
 			this.editor.focus();
 		} else {
 			await this.openLocation?.(location);
@@ -102,7 +105,7 @@ class TypeHierarchyController extends Disposable {
 	}
 
 	private close(): void {
-		this.request?.abort();
+		this.request?.dispose(true);
 		this.request = undefined;
 		this.peek.clear();
 	}

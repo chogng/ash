@@ -92,6 +92,18 @@ export class CancellationTokenSource implements IDisposable {
 	private tokenValue: CancellationToken | undefined;
 	private parentListener: IDisposable | undefined;
 
+	/** Link an incoming transport or host signal to a disposable request scope. */
+	static fromAbortSignal(signal: AbortSignal): CancellationTokenSource {
+		const source = new CancellationTokenSource();
+		if (signal.aborted) source.cancel();
+		else {
+			const cancel = () => source.cancel();
+			signal.addEventListener('abort', cancel, { once: true });
+			source.parentListener = toDisposable(() => signal.removeEventListener('abort', cancel));
+		}
+		return source;
+	}
+
 	constructor(parent?: CancellationToken) {
 		this.parentListener = parent?.onCancellationRequested(this.cancel, this);
 	}
@@ -202,4 +214,17 @@ function isAbortSignal(cancellation: AbortSignal | CancellationToken): cancellat
 	return typeof candidate.aborted === 'boolean'
 		&& typeof candidate.addEventListener === 'function'
 		&& typeof candidate.removeEventListener === 'function';
+}
+
+/** Adapt cancellation only for APIs that require a DOM signal. */
+export function withAbortSignal<T>(token: CancellationToken, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+	const controller = new AbortController();
+	if (token.isCancellationRequested) controller.abort();
+	const listener = token.onCancellationRequested(() => controller.abort());
+	try {
+		return run(controller.signal).finally(() => listener.dispose());
+	} catch (error) {
+		listener.dispose();
+		throw error;
+	}
 }

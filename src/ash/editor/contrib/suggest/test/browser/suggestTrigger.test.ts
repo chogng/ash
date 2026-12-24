@@ -9,7 +9,7 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { SuggestModel } from '../../browser/suggestModel.js';
 import { LanguageCompletionService } from '../../browser/suggest.js';
 import { LanguageCompletionProviderRegistry } from '../../../../common/languageFeatureRegistry.js';
-import { LanguageCompletionTriggerKind, type LanguageCompletionProvider, type LanguageCompletionProviderRequest, type LanguageCompletionProviderResult, LanguageCompletionItemKind } from '../../../../common/languages.js';
+import { createCompletionRequest, CompletionTriggerKind, type CompletionProviderRegistrationOptions, type LanguageCompletionProviderRequest, type CompletionCandidateList, CompletionItemKind } from '../../../../common/languages.js';
 
 import { Position } from '../../../../common/core/position.js';
 import { Range } from '../../../../common/core/range.js';
@@ -24,7 +24,8 @@ test('Explicit invocation requests providers through the completion service', as
 	using fixture = createFixture({
 		id: 'typescript',
 		languageIds: ['typescript'],
-		provideCompletions: request => {
+		provideCompletionItems: (document, position, context, token) => {
+			const request = createCompletionRequest(document, position, context);
 			requests.push(request);
 			return completionResult(request, 'const');
 		},
@@ -33,7 +34,7 @@ test('Explicit invocation requests providers through the completion service', as
 	await waitFor(() => fixture.session.state !== undefined);
 
 	assert.equal(requests.length, 1);
-	assert.equal(requests[0]!.context.kind, LanguageCompletionTriggerKind.Invoke);
+	assert.equal(requests[0]!.context.triggerKind, CompletionTriggerKind.Invoke);
 	assert.equal(requests[0]!.snapshot.getText(), 'con');
 	assert.equal(fixture.session.state!.selectedItem!.providerId, 'typescript');
 	assert.equal(fixture.suggest.widget.visible, true);
@@ -45,7 +46,8 @@ test('A registered trigger character requests after the text transaction', async
 		id: 'member',
 		languageIds: ['typescript'],
 		triggerCharacters: ['.'],
-		provideCompletions: request => {
+		provideCompletionItems: (document, position, context, token) => {
+			const request = createCompletionRequest(document, position, context);
 			requests.push(request);
 			return completionResult(request, 'method', true);
 		},
@@ -57,9 +59,9 @@ test('A registered trigger character requests after the text transaction', async
 	assert.equal(event.defaultPrevented, true);
 	assert.equal(fixture.model.getText(), 'obj.');
 	assert.equal(requests.length, 1);
-	assert.equal(requests[0]!.context.kind, LanguageCompletionTriggerKind.TriggerCharacter);
+	assert.equal(requests[0]!.context.triggerKind, CompletionTriggerKind.TriggerCharacter);
 	assert.equal(
-		requests[0]!.context.kind === LanguageCompletionTriggerKind.TriggerCharacter
+		requests[0]!.context.triggerKind === CompletionTriggerKind.TriggerCharacter
 			? requests[0]!.context.triggerCharacter
 			: undefined,
 		'.',
@@ -74,7 +76,8 @@ test('only a single Unicode code point fires its registered completion trigger',
 		id: 'unicode-trigger',
 		languageIds: ['typescript'],
 		triggerCharacters: ['😀'],
-		provideCompletions: request => {
+		provideCompletionItems: (document, position, context, token) => {
+			const request = createCompletionRequest(document, position, context);
 			requests.push(request);
 			return completionResult(request, 'emoji', false);
 		},
@@ -82,8 +85,8 @@ test('only a single Unicode code point fires its registered completion trigger',
 	fixture.input.element.dispatchEvent(beforeInputEvent(fixture.dom.window, 'a'.repeat(8192) + '😀'));
 	fixture.input.element.dispatchEvent(beforeInputEvent(fixture.dom.window, '😀'));
 	await waitFor(() => fixture.session.state !== undefined);
-	assert.deepEqual(requests.map(request => request.context), [
-		{ kind: LanguageCompletionTriggerKind.TriggerCharacter, triggerCharacter: '😀' },
+	assert.deepEqual(requests.map(request => ({ triggerKind: request.context.triggerKind, triggerCharacter: request.context.triggerKind === CompletionTriggerKind.TriggerCharacter ? request.context.triggerCharacter : undefined })), [
+		{ triggerKind: CompletionTriggerKind.TriggerCharacter, triggerCharacter: '😀' },
 	]);
 });
 
@@ -93,7 +96,8 @@ test('An auto-closed trigger character requests from the caret inside its pair',
 		id: 'call',
 		languageIds: ['typescript'],
 		triggerCharacters: ['('],
-		provideCompletions: request => {
+		provideCompletionItems: (document, position, context, token) => {
+			const request = createCompletionRequest(document, position, context);
 			requests.push(request);
 			return completionResult(request, 'argument');
 		},
@@ -110,12 +114,13 @@ test('An auto-closed trigger character requests from the caret inside its pair',
 
 test('Typing while a trigger request is pending requests the current token', async () => {
 	const requests: LanguageCompletionProviderRequest[] = [];
-	const pending = new DeferredPromise<LanguageCompletionProviderResult>();
+	const pending = new DeferredPromise<CompletionCandidateList>();
 	using fixture = createFixture({
 		id: 'delayed',
 		languageIds: ['typescript'],
 		triggerCharacters: ['.'],
-		provideCompletions: request => {
+		provideCompletionItems: (document, position, context, token) => {
+			const request = createCompletionRequest(document, position, context);
 			requests.push(request);
 			return requests.length === 1 ? pending.p : completionResult(request, 'method', true);
 		},
@@ -126,7 +131,7 @@ test('Typing while a trigger request is pending requests the current token', asy
 	try {
 		await waitFor(() => requests.length === 2 && fixture.session.state !== undefined);
 		assert.deepEqual(requests.map(request => request.snapshot.getText()), ['obj.', 'obj.m']);
-		assert.equal(requests[1]!.context.kind, LanguageCompletionTriggerKind.IncompleteRefresh);
+		assert.equal(requests[1]!.context.triggerKind, CompletionTriggerKind.TriggerForIncompleteCompletions);
 		assert.equal(fixture.session.state!.modelVersion, fixture.model.getVersionId());
 	} finally {
 		await pending.complete(completionResult(requests[0]!, 'stale', true));
@@ -139,7 +144,8 @@ test('Typing after an incomplete result retriggers all providers at the new vers
 	using fixture = createFixture({
 		id: 'incomplete',
 		languageIds: ['typescript'],
-		provideCompletions: request => {
+		provideCompletionItems: (document, position, context, token) => {
+			const request = createCompletionRequest(document, position, context);
 			requests.push(request);
 			return completionResult(request, requests.length === 1 ? 'const' : 'continue', true);
 		},
@@ -151,9 +157,9 @@ test('Typing after an incomplete result retriggers all providers at the new vers
 	await waitFor(() => fixture.session.state?.requestId === 2);
 
 	assert.equal(fixture.model.getText(), 'cont');
-	assert.deepEqual(requests.map(request => request.context.kind), [
-		LanguageCompletionTriggerKind.Invoke,
-		LanguageCompletionTriggerKind.IncompleteRefresh,
+	assert.deepEqual(requests.map(request => request.context.triggerKind), [
+		CompletionTriggerKind.Invoke,
+		CompletionTriggerKind.TriggerForIncompleteCompletions,
 	]);
 	assert.equal(Position.compare(requests[1]!.position, new Position((0) + 1, (4) + 1)), 0);
 	assert.equal(requests[1]!.snapshot.getText(), 'cont');
@@ -165,7 +171,8 @@ test('Deleting after an incomplete result retriggers providers at the new versio
 	using fixture = createFixture({
 		id: 'incomplete-delete',
 		languageIds: ['typescript'],
-		provideCompletions: request => {
+		provideCompletionItems: (document, position, context, token) => {
+			const request = createCompletionRequest(document, position, context);
 			requests.push(request);
 			return completionResult(request, request.snapshot.getText(), true);
 		},
@@ -177,7 +184,7 @@ test('Deleting after an incomplete result retriggers providers at the new versio
 	await waitFor(() => fixture.session.state?.requestId === 2);
 
 	assert.equal(fixture.model.getText(), 'co');
-	assert.equal(requests[1]!.context.kind, LanguageCompletionTriggerKind.IncompleteRefresh);
+	assert.equal(requests[1]!.context.triggerKind, CompletionTriggerKind.TriggerForIncompleteCompletions);
 	assert.equal(requests[1]!.snapshot.getText(), 'co');
 });
 
@@ -186,7 +193,7 @@ test('Completion request wiring rejects a same-model session from another servic
 	using registration = registry.register({
 		id: 'one',
 		languageIds: ['typescript'],
-		provideCompletions: () => undefined,
+		provideCompletionItems: () => undefined,
 	});
 	using model = new TextModel('con');
 	using firstService = new LanguageCompletionService(model, registry);
@@ -218,7 +225,7 @@ interface TriggerFixture extends Disposable {
 	readonly suggest: SuggestController;
 }
 
-function createFixture(provider: LanguageCompletionProvider, text = 'con'): TriggerFixture {
+function createFixture(provider: CompletionProviderRegistrationOptions, text = 'con'): TriggerFixture {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	const registry = new LanguageCompletionProviderRegistry();
@@ -260,19 +267,19 @@ function createFixture(provider: LanguageCompletionProvider, text = 'con'): Trig
 	};
 }
 
-function completionResult(request: LanguageCompletionProviderRequest, label: string, isIncomplete = false): LanguageCompletionProviderResult {
+function completionResult(request: LanguageCompletionProviderRequest, label: string, isIncomplete = false): CompletionCandidateList {
 	return {
-		items: [{
+		suggestions: [{
 			id: label,
 			label,
-			kind: LanguageCompletionItemKind.Keyword,
+			kind: CompletionItemKind.Keyword,
 			range: Range.fromPositions(
 				new Position(request.position.lineNumber, 1),
 				request.position,
 			),
 			insertText: label,
 		}],
-		isIncomplete,
+		incomplete: isIncomplete,
 	};
 }
 

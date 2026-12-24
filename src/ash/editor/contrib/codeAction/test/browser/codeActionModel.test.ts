@@ -1,15 +1,16 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import assert from 'node:assert/strict';
 import { setup, suite, teardown, test } from 'mocha';
 import { createLanguageFeatureEditor } from '../../../../test/browser/testLanguageFeatureEditor.js';
 import { TextDecorationCollection } from '../../../../common/model/decorationCollection.js';
-import { CodeActionTriggerType, type LanguageCodeAction, type LanguageDiagnostic } from '../../../../common/languages.js';
+import { CodeActionTriggerType, type CodeAction, type LanguageDiagnostic } from '../../../../common/languages.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { CodeActionModel, CodeActionsState } from '../../browser/codeActionModel.js';
 import { CodeActionTriggerSource } from '../../common/types.js';
 import { HierarchicalKind } from '../../../../../base/common/hierarchicalKind.js';
-import { toDisposable } from '../../../../../base/common/lifecycle.js';
+import { noneDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IActionWidgetService } from '../../../../../platform/actionWidget/browser/actionWidget.js';
 import { getCodeActions } from '../../browser/codeAction.js';
@@ -23,11 +24,13 @@ for (const [command, args, expected] of [
 		using fixture = createLanguageFeatureEditor();
 		const original = fixture.model.getValue();
 		using provider = fixture.features.codeActionProvider.register('typescript', {
-			provideCodeActions: () => [
-				{ title: 'Ordinary fix', kind: 'quickfix', text: 'ordinary' },
-				{ title: 'Preferred fix', kind: 'quickfix', isPreferred: true, text: 'preferred' },
-				{ title: 'Fix all', kind: 'source.fixAll', text: 'fixed' },
-			].map(action => ({ ...action, edit: { entries: [{ kind: 'textDocument', resource: fixture.model.uri, edits: [{ range: fixture.model.getFullModelRange(), text: action.text }] }] } })),
+			provideCodeActions: () => ({
+				actions: [
+					{ title: 'Ordinary fix', kind: 'quickfix', text: 'ordinary' },
+					{ title: 'Preferred fix', kind: 'quickfix', isPreferred: true, text: 'preferred' },
+					{ title: 'Fix all', kind: 'source.fixAll', text: 'fixed' },
+				].map(action => ({ ...action, edit: { edits: [{ resource: fixture.model.uri, textEdit: { range: fixture.model.getFullModelRange(), text: action.text } }] } })), ...noneDisposable
+			}),
 		});
 		fixture.editor.focus();
 		await fixture.editor.getAction(command)!.run(args);
@@ -41,11 +44,13 @@ for (const [command, args, expected] of [
 test('code action filtering excludes families unless the user explicitly requests a child kind', async () => {
 	using fixture = createLanguageFeatureEditor();
 	using provider = fixture.features.codeActionProvider.register('typescript', {
-		provideCodeActions: () => [
-			{ title: 'Extract', kind: 'refactor.extract', isPreferred: true },
-			{ title: 'Rewrite', kind: 'refactor.rewrite' },
-			{ title: 'Quick fixing extension kind', kind: 'quickfixing', isPreferred: true },
-		],
+		provideCodeActions: () => ({
+			actions: [
+				{ title: 'Extract', kind: 'refactor.extract', isPreferred: true },
+				{ title: 'Rewrite', kind: 'refactor.rewrite' },
+				{ title: 'Quick fixing extension kind', kind: 'quickfixing', isPreferred: true },
+			], ...noneDisposable
+		}),
 	});
 	using diagnostics = new TextDecorationCollection<LanguageDiagnostic>(fixture.model);
 	using model = fixture.editor.invokeWithinContext(accessor => accessor.get(IInstantiationService).createInstance(
@@ -69,9 +74,9 @@ test('code action model keeps filters, disabled actions and the original provide
 	const original = { title: 'Extract', kind: 'refactor.extract', data: { symbol: 1 } };
 	let resolvedOriginal: unknown;
 	using provider = fixture.features.codeActionProvider.register('typescript', {
-		provideCodeActions: request => {
-			assert.deepEqual(request.only, ['refactor']);
-			return [original, { title: 'Unavailable', kind: 'refactor', disabledReason: 'No selection' }, { title: 'Fix', kind: 'quickfix' }];
+		provideCodeActions: (document, range, context, token) => {
+			assert.deepEqual(context.only, ['refactor']);
+			return { actions: [original, { title: 'Unavailable', kind: 'refactor', disabledReason: 'No selection' }, { title: 'Fix', kind: 'quickfix' }], ...noneDisposable };
 		},
 		resolveCodeAction: action => { resolvedOriginal = action; return action; },
 	});
@@ -91,11 +96,11 @@ for (const change of ['content', 'language', 'selection', 'provider', 'dispose']
 	test('code action model cancels a superseded query on ' + change, async () => {
 		using fixture = createLanguageFeatureEditor();
 		let finish!: () => void;
-		let signal!: AbortSignal;
+		let token!: CancellationToken;
 		let released = 0;
 		using provider = fixture.features.codeActionProvider.register('typescript', {
-			provideCodeActions: (_request, cancellation) => {
-				signal = cancellation;
+			provideCodeActions: (document, range, context, cancellation) => {
+				token = cancellation;
 				return new Promise(resolve => {
 					finish = () => resolve({ actions: [{ title: 'Late action', isAI: true }], ...toDisposable(() => released++) });
 				});
@@ -110,7 +115,7 @@ for (const change of ['content', 'language', 'selection', 'provider', 'dispose']
 		if (change === 'selection') { fixture.editor.setPosition({ lineNumber: 1, column: 2 }); }
 		if (change === 'provider') { provider.dispose(); }
 		if (change === 'dispose') { model.dispose(); }
-		assert.equal(signal.aborted, true);
+		assert.equal(token.isCancellationRequested, true);
 		assert.equal(model.state.type, CodeActionsState.Type.Empty);
 		finish();
 		assert.deepEqual((await state.actions).allActions, []);
@@ -138,14 +143,14 @@ suite('Code action result ownership and AI markers', () => {
 		['preferred AI quick fix', [{ title: 'AI fix', kind: 'quickfix', isAI: true, isPreferred: true }], [true, true, true]],
 	] as const) {
 		test('computes flags from valid actions: ' + label, async () => {
-			using provider = fixture.features.codeActionProvider.register('typescript', { provideCodeActions: () => entries });
+			using provider = fixture.features.codeActionProvider.register('typescript', { provideCodeActions: () => ({ actions: entries, ...noneDisposable }) });
 			using diagnostics = new TextDecorationCollection<LanguageDiagnostic>(fixture.model);
 			using model = fixture.editor.invokeWithinContext(accessor => accessor.get(IInstantiationService).createInstance(
 				CodeActionModel, fixture.editor, diagnostics, (error: unknown) => fixture.errors.push(error)));
 			const state = model.trigger({ type: CodeActionTriggerType.Invoke, triggerAction: CodeActionTriggerSource.QuickFix })!;
 			const actions = await state.actions;
 			assert.deepEqual([actions.hasAIFix, actions.allAIFixes, actions.hasAutoFix], expected);
-			assert.deepEqual(actions.allActions.map(item => item.action.isAI), entries.map(item => (item as LanguageCodeAction).isAI));
+			assert.deepEqual(actions.allActions.map(item => item.action.isAI), entries.map(item => (item as CodeAction).isAI));
 			assert.deepEqual(fixture.errors, []);
 		});
 	}
@@ -225,7 +230,7 @@ suite('Code action result ownership and AI markers', () => {
 	test('flags read the resolved action and preserve the original provider input', async () => {
 		const original = { title: 'Fix', isAI: false };
 		using provider = fixture.features.codeActionProvider.register('typescript', {
-			provideCodeActions: () => [original],
+			provideCodeActions: () => ({ actions: [original], ...noneDisposable }),
 			resolveCodeAction: input => {
 				assert.equal(input, original);
 				return { ...input, isAI: true };
@@ -264,7 +269,7 @@ suite('Code action result ownership and AI markers', () => {
 			let released = 0;
 			using provider = fixture.features.codeActionProvider.register('typescript', {
 				provideCodeActions: () => ({
-					actions: [{ title: 'AI fix', isAI: true, edit: { entries: [{ kind: 'textDocument', resource: fixture.model.uri, edits: [{ range: fixture.model.getFullModelRange(), text: 'fixed' }] }] } }],
+					actions: [{ title: 'AI fix', isAI: true, edit: { edits: [{ resource: fixture.model.uri, textEdit: { range: fixture.model.getFullModelRange(), text: 'fixed' } }] } }],
 					...toDisposable(() => released++),
 				}),
 			});

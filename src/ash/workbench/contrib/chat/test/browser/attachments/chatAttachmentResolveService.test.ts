@@ -7,7 +7,7 @@ import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
-import type { LanguageWorkspaceSymbol } from '../../../../../../editor/common/languages.js';
+import { SymbolKind, type IWorkspaceSymbol } from '../../../../../../editor/common/languages.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { captureChatDraft, resolveChatContextAttachment } from '../../../../../services/chat/common/chatContextService.js';
@@ -241,8 +241,8 @@ test('Symbol admission captures the declaration range while Search retains revis
 	using resources = new DisposableStore();
 	const options = { text: 'before\nfunction captured() {}\nafter' };
 	const owner = services(resources, async () => { assert.fail('Symbol attachment must read unsaved source'); }, options);
-	const symbol: LanguageWorkspaceSymbol = {
-		name: 'captured', kind: 'function', resource: URI.file('/workspace/source.ts'), range: new Range(2, 10, 2, 18),
+	const symbol: IWorkspaceSymbol = {
+		name: 'captured', kind: SymbolKind.Function, location: { uri: URI.file('/workspace/source.ts'), range: new Range(2, 10, 2, 18) },
 		data: { source: 'codebaseSymbols', declarationRange: new Range(2, 1, 2, 23) },
 	};
 	const resolver = owner.get(IChatAttachmentResolveService);

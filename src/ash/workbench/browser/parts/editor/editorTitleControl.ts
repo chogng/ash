@@ -24,7 +24,7 @@ import { EditorHeaderControl, type EditorHeaderActions } from './editorHeaderCon
 import type { IBreadcrumbsService } from './breadcrumbs.js';
 import type { EditorGroupId } from '../../../services/editor/common/editorState.js';
 import type { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
-import type { LanguageDocumentSymbol } from '../../../../editor/common/languages.js';
+import type { DocumentSymbol } from '../../../../editor/common/languages.js';
 import type { Range } from '../../../../editor/common/core/range.js';
 
 import { EditorTabsControl, type EditorTabDescriptor, type EditorTabsDelegate } from './editorTabsControl.js';
@@ -74,7 +74,7 @@ export class EditorTitleControl extends Disposable {
 		group: EditorGroupId | undefined,
 		breadcrumbsService: IBreadcrumbsService | undefined,
 		languageFeatures: ILanguageFeaturesService | undefined,
-		showSymbolPicker: ((symbols: readonly LanguageDocumentSymbol[], selected: LanguageDocumentSymbol, reveal: (range: Range) => void) => void) | undefined,
+		showSymbolPicker: ((symbols: readonly DocumentSymbol[], selected: DocumentSymbol, reveal: (range: Range) => void) => void) | undefined,
 		private readonly viewOptions: IEditorGroupViewOptions = {},
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 	) {

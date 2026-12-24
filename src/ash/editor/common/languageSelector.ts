@@ -49,7 +49,7 @@ export function score(selector: LanguageSelector | undefined, candidateUri: URI,
 		else return 0;
 	}
 	if (filter.pattern) {
-		const path = candidateUri.fsPath;
+		const path = candidateUri.scheme === 'file' ? candidateUri.fsPath : candidateUri.path;
 		if (!matchGlobPattern(filter.pattern, path)) return 0;
 		result = 10;
 	}

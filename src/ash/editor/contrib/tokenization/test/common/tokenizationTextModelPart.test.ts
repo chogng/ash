@@ -1,3 +1,4 @@
+import { CancellationTokenSource, CancellationToken } from '../../../../../base/common/cancellation.js';
 import { createTextModelFeatures } from '../../../../common/model/modelFeatures.js';
 import { registerTextModelFeatures } from '../../../../common/model/textModelFeatures.js';
 import { after as afterModelFeatures } from 'mocha';
@@ -44,12 +45,12 @@ test('lexical readiness follows the current version and shares analysis across c
 		},
 	});
 	using model = new TextModel('old', { languageId: 'demo', tokenization: { syntaxProviderRegistry: registry } });
-	const cancelled = new AbortController();
-	const cancelledReader = model.tokenization.whenReady(cancelled.signal);
+	const cancelled = new CancellationTokenSource();
+	const cancelledReader = model.tokenization.whenReady(cancelled.token);
 	let ready = false;
-	const reader = model.tokenization.whenReady(new AbortController().signal).then(() => { ready = true; });
+	const reader = model.tokenization.whenReady(CancellationToken.None).then(() => { ready = true; });
 	await firstStarted.p;
-	cancelled.abort();
+	cancelled.dispose(true);
 	await assert.rejects(cancelledReader, isCancellationError);
 	assert.equal(ready, false);
 	model.setValue('new');
@@ -74,12 +75,12 @@ test('lexical readiness rejects worker failures and model disposal', async () =>
 			}
 		},
 	});
-	const failed = model.tokenization.whenReady(new AbortController().signal);
+	const failed = model.tokenization.whenReady(CancellationToken.None);
 	await started.p;
 	await result.error(new Error('worker failed'));
 	await assert.rejects(failed, /worker failed/);
 	model.dispose();
-	await assert.rejects(model.tokenization.whenReady(new AbortController().signal), /disposed/i);
+	await assert.rejects(model.tokenization.whenReady(CancellationToken.None), /disposed/i);
 });
 
 test('disposing a model rejects readers already waiting for its lexical result', async () => {
@@ -87,13 +88,13 @@ test('disposing a model rejects readers already waiting for its lexical result',
 	using registry = new SyntaxProviderRegistry();
 	using registration = registry.register({
 		id: 'test.disposed-readiness', languageIds: ['demo'],
-		provideTokens: (_request, signal) => {
+		provideTokens: (_request, token) => {
 			void started.complete();
-			return new Promise<LanguageTokenResult>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+			return new Promise<LanguageTokenResult>((_resolve, reject) => token.onCancellationRequested(() => reject(new Error('cancelled'))));
 		},
 	});
 	using model = new TextModel('text', { languageId: 'demo', tokenization: { syntaxProviderRegistry: registry } });
-	const reader = model.tokenization.whenReady(new AbortController().signal);
+	const reader = model.tokenization.whenReady(CancellationToken.None);
 	await started.p;
 	model.dispose();
 	await assert.rejects(reader, /disposed/i);
@@ -101,7 +102,7 @@ test('disposing a model rejects readers already waiting for its lexical result',
 
 test('plaintext and models above the tokenization limit are immediately ready', async () => {
 	using plain = new TextModel('text');
-	await plain.tokenization.whenReady(new AbortController().signal);
+	await plain.tokenization.whenReady(CancellationToken.None);
 	let workers = 0;
 	using large = new TextModel('\n'.repeat(300_000), {
 		tokenization: {
@@ -113,7 +114,7 @@ test('plaintext and models above the tokenization limit are immediately ready', 
 			}
 		}
 	});
-	await large.tokenization.whenReady(new AbortController().signal);
+	await large.tokenization.whenReady(CancellationToken.None);
 	assert.equal(workers, 0);
 });
 
@@ -410,7 +411,7 @@ test('async hypothetical tokens are bounded by proposed text and never change li
 	await waitFor(() => model.tokenization.hasAccurateTokensForLine(1));
 	let changes = 0;
 	using listener = model.tokenization.onDidChange(() => changes++);
-	const preview = await model.tokenization.tokenizeLinesAtAsync(1, ['long ( string', 'second'], new AbortController().signal);
+	const preview = await model.tokenization.tokenizeLinesAtAsync(1, ['long ( string', 'second'], CancellationToken.None);
 	assert.deepEqual(preview!.map(line => [line.getLineContent(), line.getStandardTokenType(0)]), [['long ( string', StandardTokenType.String], ['second', StandardTokenType.String]]);
 	assert.equal(model.getText(), 'x');
 	assert.equal(model.getVersionId(), 1);
@@ -428,12 +429,12 @@ for (const reason of ['edit', 'language', 'abort', 'dispose'] as const) {
 		});
 		using model = new TextModel('x', { languageId: 'demo', tokenization: { syntaxProviderRegistry: registry } });
 		await waitFor(() => model.tokenization.hasAccurateTokensForLine(1));
-		const controller = new AbortController();
-		const pending = model.tokenization.tokenizeLinesAtAsync(1, ['()'], controller.signal);
+		const controller = new CancellationTokenSource();
+		const pending = model.tokenization.tokenizeLinesAtAsync(1, ['()'], controller.token);
 		await waitFor(() => resolve !== undefined);
 		if (reason === 'edit') model.setValue('new');
 		if (reason === 'language') model.setLanguage('plaintext');
-		if (reason === 'abort') controller.abort();
+		if (reason === 'abort') controller.dispose(true);
 		if (reason === 'dispose') model.dispose();
 		assert.equal(await pending, null);
 		resolve!({ tokens: [] });
@@ -442,16 +443,16 @@ for (const reason of ['edit', 'language', 'abort', 'dispose'] as const) {
 
 test('hypothetical tokenization reports unavailable lexers and rejects malformed ranges', async () => {
 	using plain = new TextModel('x');
-	const signal = new AbortController().signal;
-	assert.equal(await plain.tokenization.tokenizeLinesAtAsync(1, ['('], signal), null);
+	const token = CancellationToken.None;
+	assert.equal(await plain.tokenization.tokenizeLinesAtAsync(1, ['('], token), null);
 	using registry = new SyntaxProviderRegistry();
 	using registration = registry.register({
 		id: 'test.invalid-preview', languageIds: ['demo'], provideTokens: () => ({ tokens: [] }),
 		provideTokensForLines: () => ({ tokens: [{ range: new Range(1, 1, 1, 100), tokenType: 'string', modifiers: [] }] }),
 	});
 	using model = new TextModel('x', { languageId: 'demo', tokenization: { syntaxProviderRegistry: registry } });
-	await assert.rejects(model.tokenization.tokenizeLinesAtAsync(1, ['()'], signal), /range|column/i);
-	await assert.rejects(model.tokenization.tokenizeLinesAtAsync(1, ['a\nb'], signal), /line endings/);
+	await assert.rejects(model.tokenization.tokenizeLinesAtAsync(1, ['()'], token), /range|column/i);
+	await assert.rejects(model.tokenization.tokenizeLinesAtAsync(1, ['a\nb'], token), /line endings/);
 });
 
 
@@ -466,7 +467,7 @@ test('file readiness computes only the first line and attached view ranges drive
 	using model = new TextModel(Array.from({ length: 5000 }, () => 'keyword').join('\n'), {
 		languageId: 'viewport-test', tokenization: { syntaxService: { workerFactory: () => { workers++; throw new Error('Line tokenizers do not start workers'); } } },
 	});
-	await model.tokenization.whenReady(new AbortController().signal);
+	await model.tokenization.whenReady(CancellationToken.None);
 	assert.deepEqual([scanned, workers, model.tokenization.hasAccurateTokensForLine(1), model.tokenization.hasAccurateTokensForLine(5000)], [1, 0, true, false]);
 	const view = model.onBeforeAttached();
 	try {

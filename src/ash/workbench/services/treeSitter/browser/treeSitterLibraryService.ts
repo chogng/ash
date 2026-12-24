@@ -1,3 +1,5 @@
+import { ITextModel } from '../../../../editor/common/model.js';
+import { withAbortSignal } from '../../../../base/common/cancellation.js';
 import type { TextModelSyntaxSession } from '../../../../editor/common/tokenizationTextModelPart.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
@@ -10,7 +12,7 @@ import { CancellationError } from '../../../../base/common/errors.js';
 import { ISyntaxApi } from '../../../../platform/syntax/common/syntaxApi.js';
 import { createAppServerTreeSitterSession } from './appServerTreeSitterSession.js';
 import { Range } from '../../../../editor/common/core/range.js';
-import { LanguageDiagnosticSeverity, nestDocumentSymbols, type LanguageDocumentSymbol } from '../../../../editor/common/languages.js';
+import { SymbolKinds, FoldingRangeKind, LanguageDiagnosticSeverity, nestDocumentSymbols, type DocumentSymbol } from '../../../../editor/common/languages.js';
 import { localize } from '../../../../nls.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { ITreeSitterLibraryService, treeSitterChannel, type TreeSitterSyntaxSession } from '../../../../editor/common/services/treeSitter/treeSitterLibraryService.js';
@@ -76,9 +78,9 @@ export class TreeSitterLibraryService extends Disposable implements ITreeSitterL
 			execution: 'worker',
 			setTabSize: tabSize => { if (!disposed) worker.send('options', { document, tabSize }); },
 			update: change => { if (!disposed) worker.send('update', { document, change }); },
-			request: async (operation, data, signal) => {
+			request: async (operation, data, token) => {
 				if (disposed) throw new Error('Syntax session is disposed');
-				const result = await worker.request(++this.requestId, { ...data, document, revision: model.version, operation }, signal);
+				const result = await withAbortSignal(token, signal => worker.request(++this.requestId, { ...data, document, revision: model.version, operation }, signal));
 				this.canRecover = true;
 				return decodeResult(result, model);
 			},
@@ -161,8 +163,8 @@ export function createTreeSitterSyntaxSession(model: TextModel, configuration: I
 
 /** Registers shared-tree consumers in both Desktop and Browser hosts. */
 export class TreeSitterSyntaxProviders extends Disposable {
-	private readonly symbols = new WeakMap<TreeSitterFacts, Promise<readonly LanguageDocumentSymbol[]>>();
-	private readonly symbolItems = new WeakMap<TreeSitterFacts['symbols'][number], LanguageDocumentSymbol>();
+	private readonly symbols = new WeakMap<TreeSitterFacts, Promise<readonly DocumentSymbol[]>>();
+	private readonly symbolItems = new WeakMap<TreeSitterFacts['symbols'][number], DocumentSymbol>();
 	constructor(
 		private readonly features: import('../../../../editor/common/services/languageFeatures.js').ILanguageFeaturesService,
 		library?: TreeSitterLibraryService,
@@ -184,41 +186,51 @@ export class TreeSitterSyntaxProviders extends Disposable {
 	private registerLanguages(languages: readonly string[], id: string): IDisposable {
 		const registration = new DisposableStore();
 		registration.add(this.features.documentSymbolProvider.register(languages, {
-			provideDocumentSymbols: async (request, signal) => {
-				const facts = await request.model.tokenization.syntaxTree?.getFacts(signal);
+			provideDocumentSymbols: async (document, token) => {
+				const version = document.getVersionId();
+				const facts = await document.tokenization.syntaxTree?.getFacts(token);
 				if (!facts) return [];
 				let pending = this.symbols.get(facts);
 				if (!pending) {
-					pending = this.documentSymbols(facts, request.model, request.snapshot.version);
+					pending = this.documentSymbols(facts, document, version);
 					this.symbols.set(facts, pending);
 					void pending.catch(() => this.symbols.delete(facts));
 				}
-				return raceCancellationError(pending, signal, 'Document symbols cancelled');
+				return raceCancellationError(pending, token, 'Document symbols cancelled');
 			}
 		}));
-		registration.add(this.features.foldingRangeProvider.register(languages, { id, provideFoldingRanges: async (request, signal) => (await request.model.tokenization.syntaxTree?.getFacts(signal))?.folds ?? [] }));
-		registration.add(this.features.selectionRangeProvider.register(languages, { provideSelectionRanges: async (request, signal) => await request.model.tokenization.syntaxTree?.getSelectionRanges(request.ranges, signal) ?? [] }));
+		registration.add(this.features.foldingRangeProvider.register(languages, {
+			id, provideFoldingRanges: async (document, context, token) => (await document.tokenization.syntaxTree?.getFacts(token))?.folds.map(fold => ({
+				start: fold.startLineIndex + 1, end: fold.endLineIndex + 1, ...(fold.kind ? { kind: FoldingRangeKind.fromValue(fold.kind) } : {}),
+			})) ?? []
+		}));
+		registration.add(this.features.selectionRangeProvider.register(languages, {
+			provideSelectionRanges: async (document, positions, token) => {
+				const ranges = await document.tokenization.syntaxTree?.getSelectionRanges(positions.map(position => Range.fromPositions(position)), token) ?? [];
+				return positions.map(position => ranges.filter(range => range.containsPosition(position)).map(range => ({ range })));
+			}
+		}));
 		const diagnosticLanguages = languages.filter(supportsTreeSitterDiagnostics);
 		if (diagnosticLanguages.length === 0) return registration;
 		registration.add(this.features.syntaxProvider.register({
-			id, languageIds: diagnosticLanguages, diagnosticPriority: 100, provideDiagnostics: async (request, signal) => {
+			id, languageIds: diagnosticLanguages, diagnosticPriority: 100, provideDiagnostics: async (request, token) => {
 				const tree = request.model?.tokenization.syntaxTree; if (!tree) return undefined;
-				const facts = await tree.getFacts(signal);
+				const facts = await tree.getFacts(token);
 				return { diagnostics: facts.diagnostics.map(diagnostic => ({ range: Range.lift(diagnostic.range), severity: LanguageDiagnosticSeverity.Error, message: diagnostic.missing ? localize('treeSitter.missingSyntax', 'Missing required syntax') : localize('treeSitter.syntaxError', 'Syntax error'), code: diagnostic.missing ? 'syntax-missing' : 'syntax-error', source: 'ash-syntax' })) };
 			}
 		}));
 		return registration;
 	}
-	private async documentSymbols(facts: TreeSitterFacts, model: TextModel, version: number): Promise<readonly LanguageDocumentSymbol[]> {
-		const symbols: LanguageDocumentSymbol[] = [];
+	private async documentSymbols(facts: TreeSitterFacts, model: ITextModel, version: number): Promise<readonly DocumentSymbol[]> {
+		const symbols: DocumentSymbol[] = [];
 		for (let start = 0; start < facts.symbols.length; start += 4096) {
-			if (this.isDisposed || model.isDisposed() || model.version !== version) throw new CancellationError();
+			if (this.isDisposed || model.isDisposed() || model.getVersionId() !== version) throw new CancellationError();
 			for (const source of facts.symbols.slice(start, start + 4096)) {
 				let symbol = this.symbolItems.get(source);
 				if (!symbol) {
 					symbol = {
 						...source,
-						kind: model.getLanguageId() === 'markdown' && source.kind === 'module' ? 'string' : symbolKind(source.kind),
+						kind: SymbolKinds.fromParserKind(model.getLanguageId() === 'markdown' && source.kind === 'module' ? 'string' : source.kind),
 						range: Range.lift(source.range),
 						selectionRange: Range.lift(source.selectionRange),
 					};
@@ -230,8 +242,7 @@ export class TreeSitterSyntaxProviders extends Disposable {
 			// independent; an edit/disposal ends the underlying work at the next slice.
 			if (start + 4096 < facts.symbols.length) await new Promise<void>(resolve => setTimeout(resolve, 0));
 		}
-		if (this.isDisposed || model.isDisposed() || model.version !== version) throw new CancellationError();
+		if (this.isDisposed || model.isDisposed() || model.getVersionId() !== version) throw new CancellationError();
 		return nestDocumentSymbols(symbols);
 	}
 }
-function symbolKind(kind: string): string { return kind === 'property' ? 'field' : kind === 'class' ? 'struct' : kind === 'interface' ? 'trait' : kind; }

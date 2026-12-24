@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
-import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { noneDisposable, Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { TestConfigurationFiles, TestConfigurationService as WorkbenchConfigurationService } from '../../../../services/configuration/test/common/testServices.js';
@@ -17,7 +17,7 @@ import { Range } from '../../../../../editor/common/core/range.js';
 import { Selection } from '../../../../../editor/common/core/selection.js';
 import { EndOfLineSequence } from '../../../../../editor/common/model.js';
 import type { TextModel } from '../../../../../editor/common/model/textModel.js';
-import { LanguageDiagnosticSeverity, type LanguageCodeAction, type LanguageCodeActionList, type LanguageCodeActionRequest } from '../../../../../editor/common/languages.js';
+import { createLanguageFeatureRequest, LanguageDiagnosticSeverity, type CodeAction, type CodeActionList, type LanguageCodeActionRequest } from '../../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { LanguageFeaturesService } from '../../../../../editor/common/services/languageFeaturesService.js';
 import { SnippetController2 } from '../../../../../editor/contrib/snippet/browser/snippetController2.js';
@@ -179,9 +179,10 @@ test('save cleanup runs before code actions and inserts the final newline after 
 	using reference = await fixture.bulk.models.acquire({ resource }, signal());
 	reference.model.setValue('alpha  \n beta\t');
 	using provider = fixture.features.codeActionProvider.register('*', {
-		provideCodeActions: request => {
+		provideCodeActions: (document, range, context, token) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context };
 			assert.equal(request.snapshot.getText(), 'alpha\n beta');
-			return [action(request, 'fixed')];
+			return { actions: [action(request, 'fixed')], ...noneDisposable };
 		}
 	});
 	await reference.save(signal());
@@ -303,7 +304,7 @@ test('cancelled cleanup retains undo and the save queue can retry with current c
 	reference.model.setValue('edited  ');
 	reference.model.pushStackElement();
 	const started = new DeferredPromise<void>();
-	const ready = new DeferredPromise<readonly LanguageCodeAction[]>();
+	const ready = new DeferredPromise<CodeActionList>();
 	using provider = fixture.features.codeActionProvider.register('*', { provideCodeActions: () => { void started.complete(); return ready.p; } });
 	const controller = new AbortController();
 	const saving = reference.save(controller.signal);
@@ -315,7 +316,7 @@ test('cancelled cleanup retains undo and the save queue can retry with current c
 	assert.equal(reference.model.getText(), 'edited  ');
 	await fixture.configuration.updateValue('files.trimTrailingWhitespace', false);
 	provider.dispose();
-	await ready.complete([]);
+	await ready.complete({ actions: [], ...noneDisposable });
 	await reference.save(signal());
 	assert.deepEqual([reference.model.getText(), fixture.bulk.store.text(resource), reference.isDirty], ['edited  \n', 'edited  \n', false]);
 });
@@ -347,13 +348,10 @@ test('Save As cleans the destination and leaves the source draft intact', async 
 	assert.deepEqual([fixture.bulk.store.text(target), fixture.bulk.store.text(resource), reference.model.getText(), reference.isDirty], ['copy\n', 'original', 'copy  ', true]);
 });
 
-function action(request: LanguageCodeActionRequest, text: string, kind = request.only![0]): LanguageCodeAction {
+function action(request: LanguageCodeActionRequest, text: string, kind = request.only![0]): CodeAction {
 	return {
 		title: kind, kind, edit: {
-			entries: [{
-				kind: 'textDocument', resource: request.resource,
-				version: request.snapshot.version, expectedText: request.snapshot.getText(), edits: [{ range: request.range, text }]
-			}]
+			edits: [{ resource: request.resource, versionId: request.snapshot.version, expectedText: request.snapshot.getText(), textEdit: { range: request.range, text } }]
 		}
 	};
 }
@@ -367,9 +365,10 @@ test('save contribution runs fixes before imports on the shared model, persists 
 	fixture.markers.changeOne('test', resource, [{ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 7, severity: MarkerSeverity.Warning, message: 'unused', source: 'test', code: '42' }]);
 	const requests: LanguageCodeActionRequest[] = [];
 	using provider = fixture.features.codeActionProvider.register('*', {
-		provideCodeActions: request => {
+		provideCodeActions: (document, range, context, token) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context };
 			requests.push(request);
-			return [action(request, request.snapshot.getText() + (request.only![0] === 'source.fixAll' ? '-fixed' : '-sorted'))];
+			return { actions: [action(request, request.snapshot.getText() + (request.only![0] === 'source.fixAll' ? '-fixed' : '-sorted'))], ...noneDisposable };
 		}
 	});
 	await reference.save(signal());
@@ -419,7 +418,10 @@ test('explicit saves honor folder code action overrides in a multi-root workspac
 	using fixture = new SaveTestServices(configuration, [[firstFile, 'original'], [secondFile, 'original']]);
 	await configuration.initialize(files);
 	using actions = fixture.features.codeActionProvider.register('*', {
-		provideCodeActions: request => [action(request, `${request.snapshot.getText()} ${request.only![0]}`)],
+		provideCodeActions: (document, range, context, token) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context };
+			return { actions: [action(request, `${request.snapshot.getText()} ${request.only![0]}`)], ...noneDisposable };
+		},
 	});
 	using firstReference = await fixture.bulk.models.acquire({ resource: firstFile, languageId: 'typescript' }, signal());
 	using secondReference = await fixture.bulk.models.acquire({ resource: secondFile, languageId: 'typescript' }, signal());
@@ -440,9 +442,10 @@ for (const reason of [SaveReason.EXPLICIT, SaveReason.AUTO, SaveReason.FOCUS_CHA
 		reference.model.setValue('edited');
 		const kinds: string[] = [];
 		using provider = fixture.features.codeActionProvider.register('*', {
-			provideCodeActions: request => {
+			provideCodeActions: (document, range, context, token) => {
+				const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context };
 				kinds.push(request.only![0]);
-				return [action(request, request.snapshot.getText() + '-action')];
+				return { actions: [action(request, request.snapshot.getText() + '-action')], ...noneDisposable };
 			}
 		});
 		await reference.save(signal(), { reason });
@@ -457,11 +460,13 @@ test('parent save kinds query once and never exclusions reject disabled descenda
 	using reference = await fixture.bulk.models.acquire({ resource }, signal());
 	reference.model.setValue('edited');
 	const kinds: string[] = [];
+	let request!: LanguageCodeActionRequest;
 	using provider = fixture.features.codeActionProvider.register('*', {
-		provideCodeActions: request => {
+		provideCodeActions: (document, range, context, token) => {
+			request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context };
 			kinds.push(request.only![0]);
-			return [action(request, 'forbidden', 'source.fixAll.tool'), { title: 'disabled', kind: 'source.organizeImports', disabledReason: 'unavailable' }, { title: 'resolved imports', kind: 'source.organizeImports' }];
-		}, resolveCodeAction: (_original, request) => action(request, 'sorted', 'source.organizeImports')
+			return { actions: [action(request, 'forbidden', 'source.fixAll.tool'), { title: 'disabled', kind: 'source.organizeImports', disabledReason: 'unavailable' }, { title: 'resolved imports', kind: 'source.organizeImports' }], ...noneDisposable };
+		}, resolveCodeAction: (_original) => action(request, 'sorted', 'source.organizeImports')
 	});
 	await reference.save(signal());
 	assert.deepEqual(kinds, ['source']);
@@ -476,11 +481,13 @@ for (const phase of ['query', 'resolve'] as const) {
 		reference.model.setValue('edited');
 		const started = new DeferredPromise<void>();
 		const ready = new DeferredPromise<void>();
+		let request!: LanguageCodeActionRequest;
 		using provider = fixture.features.codeActionProvider.register('*', {
-			provideCodeActions: async request => {
-				if (phase === 'query') { await started.complete(); await ready.p; return [action(request, 'stale')]; }
-				return [{ title: 'resolve', kind: 'source.fixAll' }];
-			}, resolveCodeAction: async (_original, request) => { await started.complete(); await ready.p; return action(request, 'stale'); },
+			provideCodeActions: async (document, range, context, token) => {
+				request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context };
+				if (phase === 'query') { await started.complete(); await ready.p; return { actions: [action(request, 'stale')], ...noneDisposable }; }
+				return { actions: [{ title: 'resolve', kind: 'source.fixAll' }], ...noneDisposable };
+			}, resolveCodeAction: async (_original) => { await started.complete(); await ready.p; return action(request, 'stale'); },
 		});
 		const saving = reference.save(signal());
 		await started.p;
@@ -499,7 +506,7 @@ test('cancelled providers release the save queue, and removing the contribution 
 	using reference = await fixture.bulk.models.acquire({ resource }, signal());
 	reference.model.setValue('edited');
 	const started = new DeferredPromise<void>();
-	const ready = new DeferredPromise<LanguageCodeActionList>();
+	const ready = new DeferredPromise<CodeActionList>();
 	let released = 0;
 	using provider = fixture.features.codeActionProvider.register('*', { provideCodeActions: () => { void started.complete(); return ready.p; } });
 	const controller = new AbortController();
@@ -524,7 +531,8 @@ for (const outcome of ['apply', 'resolve error'] as const) {
 		let released = 0;
 		using provider = fixture.features.codeActionProvider.register('*', {
 			provideCodeActions: () => ({ actions: [{ title: 'Fix', kind: 'source.fixAll', isAI: true }], ...toDisposable(() => released++) }),
-			resolveCodeAction: (_original, request) => {
+			resolveCodeAction: (_original, token) => {
+				const request = { ...createLanguageFeatureRequest(reference.model, reference.model.getLanguageId(), token), range: reference.model.getFullModelRange(), resource, diagnostics: [], only: ['source.fixAll'] };
 				assert.equal(released, 0, 'provider data remains available during resolution');
 				if (outcome === 'resolve error') { throw new Error('resolve failed'); }
 				return action(request, 'fixed');
@@ -559,10 +567,11 @@ test('workspace edits persist unopened files without recursively running save ac
 	reference.model.setValue('edited');
 	let requests = 0;
 	using provider = fixture.features.codeActionProvider.register('*', {
-		provideCodeActions: request => {
+		provideCodeActions: (document, range, context, token) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context };
 			requests++;
 			const current = action(request, 'fixed');
-			return [{ ...current, edit: { entries: [...current.edit!.entries, { kind: 'textDocument', resource: URI.file('/workspace/other.ts'), expectedText: 'other', edits: [{ range: new Range(1, 1, 1, 6), text: 'other-fixed' }] }] } }];
+			return { actions: [{ ...current, edit: { edits: [...current.edit!.edits, { resource: URI.file('/workspace/other.ts'), expectedText: 'other', textEdit: { range: new Range(1, 1, 1, 6), text: 'other-fixed' } }] } }], ...noneDisposable };
 		}
 	});
 	await reference.save(signal());
@@ -578,7 +587,11 @@ test('Save As runs on the target model before writing and leaves the original fi
 	reference.model.setValue('edited');
 	const target = URI.file('/workspace/copy.ts');
 	const requested: string[] = [];
-	using provider = fixture.features.codeActionProvider.register('*', { provideCodeActions: request => { requested.push(request.resource.toString()); return [action(request, 'fixed copy')]; } });
+	using provider = fixture.features.codeActionProvider.register('*', {
+		provideCodeActions: (document, range, context, token) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context }; requested.push(request.resource.toString()); return { actions: [action(request, 'fixed copy')], ...noneDisposable };
+		}
+	});
 	await reference.saveAs(target, signal());
 	assert.deepEqual(requested, [target.toString()]);
 	assert.equal(fixture.bulk.store.text(target), 'fixed copy');
@@ -593,8 +606,16 @@ test('sequential providers receive the current version when fixing the same save
 	using reference = await fixture.bulk.models.acquire({ resource }, signal());
 	reference.model.setValue('edited');
 	const queried: string[] = [];
-	using second = fixture.features.codeActionProvider.register('*', { provideCodeActions: request => { queried.push(request.snapshot.getText()); return [action(request, request.snapshot.getText() + '-second')]; } });
-	using first = fixture.features.codeActionProvider.register('*', { provideCodeActions: request => { queried.push(request.snapshot.getText()); return [action(request, request.snapshot.getText() + '-first')]; } });
+	using second = fixture.features.codeActionProvider.register('*', {
+		provideCodeActions: (document, range, context, token) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context }; queried.push(request.snapshot.getText()); return { actions: [action(request, request.snapshot.getText() + '-second')], ...noneDisposable };
+		}
+	});
+	using first = fixture.features.codeActionProvider.register('*', {
+		provideCodeActions: (document, range, context, token) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context }; queried.push(request.snapshot.getText()); return { actions: [action(request, request.snapshot.getText() + '-first')], ...noneDisposable };
+		}
+	});
 	await reference.save(signal());
 	assert.deepEqual(queried, ['edited', 'edited-first']);
 	assert.equal(fixture.bulk.store.text(resource), 'edited-first-second');
@@ -607,9 +628,10 @@ test('a failed workspace write rolls back save edits without reentering the save
 	reference.model.setValue('edited');
 	fixture.bulk.store.failNextSave = new Error('write failed');
 	using provider = fixture.features.codeActionProvider.register('*', {
-		provideCodeActions: request => {
+		provideCodeActions: (document, range, context, token) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context };
 			const current = action(request, 'fixed');
-			return [{ ...current, edit: { entries: [...current.edit!.entries, { kind: 'textDocument', resource: URI.file('/workspace/other.ts'), expectedText: 'other', edits: [{ range: new Range(1, 1, 1, 6), text: 'other-fixed' }] }] } }];
+			return { actions: [{ ...current, edit: { edits: [...current.edit!.edits, { resource: URI.file('/workspace/other.ts'), expectedText: 'other', textEdit: { range: new Range(1, 1, 1, 6), text: 'other-fixed' } }] } }], ...noneDisposable };
 		}
 	});
 	await assert.rejects(reference.save(signal()), /write failed/);
@@ -625,13 +647,13 @@ test('disposing the file model service cancels an unfinished save query before w
 	using reference = await fixture.bulk.models.acquire({ resource }, signal());
 	reference.model.setValue('edited');
 	const started = new DeferredPromise<void>();
-	const ready = new DeferredPromise<readonly LanguageCodeAction[]>();
+	const ready = new DeferredPromise<CodeActionList>();
 	using provider = fixture.features.codeActionProvider.register('*', { provideCodeActions: () => { void started.complete(); return ready.p; } });
 	const saving = reference.save(signal());
 	await started.p;
 	fixture.bulk.models.dispose();
 	await assert.rejects(saving, isCancellationError);
-	await ready.complete([]);
+	await ready.complete({ actions: [], ...noneDisposable });
 	assert.equal(fixture.bulk.store.saved.length, 0);
 });
 
@@ -642,7 +664,11 @@ test('save retains the shared model after its last pane closes until the action 
 	reference.model.setValue('edited');
 	const started = new DeferredPromise<void>();
 	const ready = new DeferredPromise<void>();
-	using provider = fixture.features.codeActionProvider.register('*', { provideCodeActions: async request => { await started.complete(); await ready.p; return [action(request, 'fixed')]; } });
+	using provider = fixture.features.codeActionProvider.register('*', {
+		provideCodeActions: async (document, range, context, token) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, range, ...context }; await started.complete(); await ready.p; return { actions: [action(request, 'fixed')], ...noneDisposable };
+		}
+	});
 	const saving = reference.save(signal());
 	await started.p;
 	reference.dispose();
@@ -663,16 +689,16 @@ test('retiring the Code provider cancels an unfinished save action without persi
 	using reference = await fixture.bulk.models.acquire({ resource }, signal());
 	reference.model.setValue('edited');
 	const started = new DeferredPromise<void>();
-	const ready = new DeferredPromise<readonly LanguageCodeAction[]>();
+	const ready = new DeferredPromise<CodeActionList>();
 	using provider = fixture.features.codeActionProvider.register('*', { provideCodeActions: () => { void started.complete(); return ready.p; } });
 	try {
 		const saving = reference.save(signal());
 		await started.p;
 		codeFeatures.dispose();
 		await assert.rejects(saving, isCancellationError);
-		await ready.complete([]);
+		await ready.complete({ actions: [], ...noneDisposable });
 		assert.equal(reference.model.getText(), 'edited');
 		assert.equal(reference.isDirty, true);
 		assert.equal(fixture.bulk.store.saved.length, 0);
-	} finally { await ready.complete([]); }
+	} finally { await ready.complete({ actions: [], ...noneDisposable }); }
 });

@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import type { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import type { IColorTheme } from '../../../../platform/theme/common/themeService.js';
 import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
@@ -13,7 +14,8 @@ export async function readCodeImageSelection(editor: ICodeEditor | null, theme: 
 		throw new Error(localize('imageEditor.noSelection', 'Select code in an editor before creating a code image.'));
 	}
 	const version = model.getVersionId();
-	await model.tokenization.whenReady(signal);
+	using syntax = CancellationTokenSource.fromAbortSignal(signal);
+	await model.tokenization.whenReady(syntax.token);
 	signal.throwIfAborted();
 	if (model.isDisposed() || model.getVersionId() !== version || editor.getModel() !== model) {
 		throw new Error(localize('imageEditor.noSelection', 'Select code in an editor before creating a code image.'));

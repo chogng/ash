@@ -1,3 +1,4 @@
+import { throwIfCancelled } from '../../../base/common/cancellation.js';
 import type { ITextEditingPolicy } from '../cursor/textEditingPolicy.js';
 import { CallbackIterable } from '../../../base/common/arrays.js';
 import { Emitter, Event } from '../../../base/common/event.js';
@@ -134,11 +135,11 @@ function plainFeatures(model: TextModel): TextModelFeatureParts {
 		languageTokens: { ...emptyTokens, get modelVersion() { return model.getVersionId(); } }, renderedTokens: emptyTokens,
 		semanticTokens: undefined, syntaxTree: undefined, hasTokens: false,
 		setSemanticTokens: empty, setPartialSemanticTokens: empty, hasCompleteSemanticTokens: () => false, hasSomeSemanticTokens: () => false,
-		resetTokenization: empty, whenReady: async signal => signal.throwIfAborted(), forceTokenization: empty, tokenizeIfCheap: empty,
+		resetTokenization: empty, whenReady: async token => throwIfCancelled(token), forceTokenization: empty, tokenizeIfCheap: empty,
 		hasAccurateTokensForLine: () => true, isCheapToTokenize: () => true,
 		getLineTokens: line => LineTokens.createEmpty(model.getLineContent(line), codec), getLanguageTokens: () => [],
 		getTokenTypeIfInsertingCharacter: () => StandardTokenType.Other, tokenizeLinesAt: () => null,
-		tokenizeLinesAtAsync: async (_line, _lines, signal) => { signal.throwIfAborted(); return null; },
+		tokenizeLinesAtAsync: async (_line, _lines, token) => { throwIfCancelled(token); return null; },
 		getLanguageId: () => model.getLanguageId(), getLanguageIdAtPosition: () => model.getLanguageId(), setLanguageId: language => model.setLanguage(language),
 		backgroundTokenizationState: BackgroundTokenizationState.Completed, setVisibleLines: empty,
 	};

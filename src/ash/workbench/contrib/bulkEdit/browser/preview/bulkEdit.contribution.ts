@@ -1,3 +1,4 @@
+import { withAbortSignal, CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { addDisposableListener, getActiveElement, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
@@ -68,7 +69,7 @@ export class BulkEditPreviewContribution extends Disposable {
 	) {
 		super();
 		this.enabledContext = contextKeys.createKey('refactorPreview.enabled', false);
-		this._register(bulkEdits.setPreviewHandler((edits, options) => this.preview(edits, options?.token ?? new AbortController().signal)));
+		this._register(bulkEdits.setPreviewHandler((edits, options) => withAbortSignal(options?.token ?? CancellationToken.None, signal => this.preview(edits, signal))));
 		this._register(toDisposable(() => {
 			this.activeSession?.controller.abort();
 			this.enabledContext.reset();

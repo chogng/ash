@@ -1,3 +1,4 @@
+import { withAbortSignal, CancellationTokenSource, CancellationToken } from '../../../../base/common/cancellation.js';
 import { MutableDisposable, toDisposable, Disposable } from '../../../../base/common/lifecycle.js';
 import { isNonNegativeSafeInteger, isPositiveSafeInteger } from '../../../../base/common/numbers.js';
 import { type TextModelChange, type TextSnapshot } from '../../core/textChange.js';
@@ -103,7 +104,11 @@ export class WorkerTextModelSyncClient<TLane extends string, TPayload, TResult> 
 		this._register(toDisposable(clear));
 	}
 
-	public run(request: LanguageWorkerRequest<TLane, TPayload>, signal: AbortSignal): Promise<TResult> {
+	public run(request: LanguageWorkerRequest<TLane, TPayload>, token: CancellationToken): Promise<TResult> {
+		return withAbortSignal(token, signal => this.send(request, signal));
+	}
+
+	private send(request: LanguageWorkerRequest<TLane, TPayload>, signal: AbortSignal): Promise<TResult> {
 		this.transport.ensureAvailable();
 		if (!this.codec.lanes.includes(request.lane)) {
 			throw new RangeError(`Unsupported worker lane '${request.lane}'`);
@@ -216,7 +221,8 @@ export class WorkerTextModelSyncServer<TLane extends string, TPayload, TResult> 
 		const request = Object.freeze({ requestId: message.requestId, lane, snapshot: decoded.snapshot, payload: this.codec.decodePayload(lane, message.payload, decoded.snapshot) });
 		const currentBase = this.results?.get(lane);
 		const base = currentBase?.requestId === message.resultBaseRequestId ? currentBase : undefined;
-		const result = await this.worker.run(request, signal);
+		using source = CancellationTokenSource.fromAbortSignal(signal);
+		const result = await this.worker.run(request, source.token);
 		signal.throwIfAborted();
 		const encoded = this.codec.encodeResult(lane, result, request.snapshot, base);
 		this.results?.stage(lane, Object.freeze({ requestId: request.requestId, snapshot: request.snapshot, result }));

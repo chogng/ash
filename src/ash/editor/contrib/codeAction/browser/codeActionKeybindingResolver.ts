@@ -1,7 +1,7 @@
 import { HierarchicalKind } from '../../../../base/common/hierarchicalKind.js';
 import { type ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
-import { type LanguageCodeAction } from '../../../common/languages.js';
+import { type CodeAction } from '../../../common/languages.js';
 import { CodeActionKind } from '../common/types.js';
 
 const commandKinds = new Map([
@@ -16,7 +16,7 @@ const commandKinds = new Map([
 export class CodeActionKeybindingResolver {
 	constructor(@IKeybindingService private readonly keybindings: IKeybindingService) { }
 
-	public getResolver(): (action: LanguageCodeAction) => ResolvedKeybinding | undefined {
+	public getResolver(): (action: CodeAction) => ResolvedKeybinding | undefined {
 		const bindings = this.keybindings.getKeybindings().flatMap(binding => {
 			const defaultKind = binding.command ? commandKinds.get(binding.command) : undefined;
 			if (!defaultKind || !binding.resolvedKeybinding) { return []; }

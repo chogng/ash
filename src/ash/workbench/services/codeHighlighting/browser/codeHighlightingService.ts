@@ -1,3 +1,4 @@
+import { withAbortSignal } from '../../../../base/common/cancellation.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { IdleWebWorkerClient, type IWebWorkerClient } from '../../../../base/common/worker/webWorker.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -33,13 +34,15 @@ export function createCodeHighlightingProvider(highlighter: ICodeHighlightingSer
 		id: 'ash.codeHighlighting',
 		languageIds: ['*'],
 		tokenPriority: 1,
-		provideTokens: (request, signal) => {
-			const path = request.model?.uri.path;
-			const language = request.languageId === 'plaintext' && path
-				? (posix.extname(path) || posix.basename(path).match(/^\.[^.]+$/u)?.[0] || '').slice(1)
-				: request.languageId;
-			if (request.model && request.model.length > maximumChatHighlightLength) return undefined;
-			return highlighter.highlight(language, request.snapshot.getText(), signal);
+		provideTokens: (request, token) => {
+			return withAbortSignal(token, async signal => {
+				const path = request.model?.uri.path;
+				const language = request.languageId === 'plaintext' && path
+					? (posix.extname(path) || posix.basename(path).match(/^\.[^.]+$/u)?.[0] || '').slice(1)
+					: request.languageId;
+				if (request.model && request.model.length > maximumChatHighlightLength) return undefined;
+				return highlighter.highlight(language, request.snapshot.getText(), signal);
+			});
 		},
 	};
 }

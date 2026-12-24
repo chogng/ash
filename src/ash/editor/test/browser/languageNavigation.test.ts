@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import assert from 'node:assert/strict';
@@ -11,7 +12,7 @@ await import('../../contrib/gotoSymbol/browser/peek/referencesController.js');
 
 test('definition navigation sends the requested side group and target selection to the editor service', async () => {
 	using fixture = createLanguageFeatureEditor();
-	const target = { resource: URI.file('/other.ts'), range: new Range(2, 1, 2, 13), selectionRange: new Range(2, 7, 2, 12) };
+	const target = { uri: URI.file('/other.ts'), range: new Range(2, 1, 2, 13), targetSelectionRange: new Range(2, 7, 2, 12) };
 	using provider = fixture.features.definitionProvider.register('typescript', { provideDefinition: () => [target] });
 	const opened: unknown[] = [];
 	using handler = fixture.editor.invokeWithinContext(accessor => accessor.get(ICodeEditorService).registerCodeEditorOpenHandler(async (input, source, sideBySide) => {
@@ -19,16 +20,16 @@ test('definition navigation sends the requested side group and target selection 
 		return fixture.editor;
 	}));
 	await fixture.editor.getContribution<ReferencesController>('editor.contrib.referencesController')!.navigate('definition', { openToSide: true });
-	assert.deepEqual(opened, [{ input: { resource: target.resource, options: { selection: target.selectionRange } }, source: fixture.editor, sideBySide: true }]);
+	assert.deepEqual(opened, [{ input: { resource: target.uri, options: { selection: target.targetSelectionRange } }, source: fixture.editor, sideBySide: true }]);
 	assert.deepEqual(fixture.opened, []);
 });
 
 test('navigation keeps source identity and deduplicates targets before opening', async () => {
 	using fixture = createLanguageFeatureEditor();
-	const target = { resource: URI.file('/other.ts'), range: new Range(2, 1, 2, 13), selectionRange: new Range(2, 7, 2, 12) };
+	const target = { uri: URI.file('/other.ts'), range: new Range(2, 1, 2, 13), targetSelectionRange: new Range(2, 7, 2, 12) };
 	let resource: URI | undefined;
 	using first = fixture.features.definitionProvider.register('typescript', {
-		provideDefinition: request => { resource = request.resource; return [target]; },
+		provideDefinition: (document, position, token) => { resource = document.uri; return [target]; },
 	});
 	using duplicate = fixture.features.definitionProvider.register('typescript', { provideDefinition: () => [target] });
 	await fixture.editor.getContribution<ReferencesController>('editor.contrib.referencesController')!.navigate('definition');
@@ -39,14 +40,14 @@ test('navigation keeps source identity and deduplicates targets before opening',
 
 test('navigation queries every supported operation and passes the reference context', async () => {
 	using fixture = createLanguageFeatureEditor();
-	const location = { resource: URI.file('/other.ts'), range: new Range(1, 1, 1, 6) };
+	const location = { uri: URI.file('/other.ts'), range: new Range(1, 1, 1, 6) };
 	let includeDeclaration: boolean | undefined;
 	using declarations = fixture.features.declarationProvider.register('typescript', { provideDeclaration: () => [location] });
 	using implementations = fixture.features.implementationProvider.register('typescript', { provideImplementation: () => [location] });
 	using types = fixture.features.typeDefinitionProvider.register('typescript', { provideTypeDefinition: () => [location] });
 	using references = fixture.features.referenceProvider.register('typescript', {
-		provideReferences: request => {
-			includeDeclaration = request.includeDeclaration;
+		provideReferences: (document, position, context, token) => {
+			includeDeclaration = context.includeDeclaration;
 			return [location];
 		}
 	});
@@ -62,11 +63,11 @@ for (const change of ['content', 'language', 'dispose', 'provider', 'selection']
 	test(`navigation cancels on ${change} without opening stale targets`, async () => {
 		using fixture = createLanguageFeatureEditor();
 		let finish!: () => void;
-		let signal!: AbortSignal;
+		let token!: CancellationToken;
 		using provider = fixture.features.definitionProvider.register('typescript', {
-			provideDefinition: (_request, cancellation) => {
-				signal = cancellation;
-				return new Promise(resolve => { finish = () => resolve([{ resource: URI.file('/other.ts'), range: new Range(1, 1, 1, 6) }]); });
+			provideDefinition: (document, position, cancellation) => {
+				token = cancellation;
+				return new Promise(resolve => { finish = () => resolve([{ uri: URI.file('/other.ts'), range: new Range(1, 1, 1, 6) }]); });
 			},
 		});
 		const pending = fixture.editor.getContribution<ReferencesController>('editor.contrib.referencesController')!.navigate('definition');
@@ -75,7 +76,7 @@ for (const change of ['content', 'language', 'dispose', 'provider', 'selection']
 		if (change === 'dispose') fixture.model.dispose();
 		if (change === 'provider') provider.dispose();
 		if (change === 'selection') fixture.editor.setPosition({ lineNumber: 1, column: 2 });
-		assert.equal(signal.aborted, true);
+		assert.equal(token.isCancellationRequested, true);
 		finish();
 		await pending;
 		assert.deepEqual(fixture.opened, []);

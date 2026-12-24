@@ -1,7 +1,8 @@
+import { throwIfCancelled, CancellationToken } from '../../../../base/common/cancellation.js';
 import * as languages from '../../../common/languages.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
-import { Disposable, MutableDisposable, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { LanguageRequestCoordinator, type LanguageRequestOptions, type LanguageRequestOutcome, type LanguageWorkerRequest } from '../../../common/model/languageRequestCoordinator.js';
 import { LanguageResultAcceptance, VersionedLanguageResultStore } from '../../../common/model/languageResultStore.js';
 import { LanguageCompletionProviderRegistry } from '../../../common/languageFeatureRegistry.js';
@@ -18,7 +19,7 @@ export interface LanguageCompletionServiceOptions {
 	readonly onProviderError?: LanguageCompletionProviderErrorHandler;
 	readonly resource?: URI;
 	readonly workerFactory?: languages.LanguageCompletionWorkerFactory;
-	readonly providers?: readonly languages.LanguageCompletionProvider[];
+	readonly providers?: readonly languages.CompletionProviderRegistrationOptions[];
 }
 
 /**
@@ -73,7 +74,7 @@ export class LanguageCompletionService extends Disposable implements languages.L
 		const createWorker = (): languages.LanguageCompletionWorker => {
 			const worker = options.workerFactory
 				? options.workerFactory()
-				: new LanguageCompletionProviderWorker(this.registry, options.onProviderError);
+				: new LanguageCompletionProviderWorker(model, this.registry, options.onProviderError);
 			try {
 				if (options.workerFactory) {
 					if (isCatalogSource(worker)) this.bindCatalogSource(worker);
@@ -123,13 +124,13 @@ export class LanguageCompletionService extends Disposable implements languages.L
 		const context = languages.createLanguageCompletionTriggerCharacterContext(triggerCharacter);
 		const modelVersion = this.model.version;
 		this.model.offsetAt(position);
-		options.signal?.throwIfAborted();
+		if (options.token) throwIfCancelled(options.token);
 		this.coordinator.startWorker();
 		let catalog: languages.LanguageCompletionProviderCatalog;
 		try {
-			catalog = await waitForCatalog(this.catalogSource, options.signal);
+			catalog = await waitForCatalog(this.catalogSource, options.token);
 		} catch (error) {
-			if (!options.signal?.aborted) this.restartFailedCatalogWorker(error);
+			if (!options.token?.isCancellationRequested) this.restartFailedCatalogWorker(error);
 			throw error;
 		}
 		if (this.model.version !== modelVersion) return undefined;
@@ -156,9 +157,9 @@ export class LanguageCompletionService extends Disposable implements languages.L
 		);
 	}
 
-	async resolveCompletionItem(request: languages.LanguageCompletionResolveRequest, signal: AbortSignal): Promise<languages.LanguageCompletionItemDetails> {
+	async resolveCompletionItem(request: languages.LanguageCompletionResolveRequest, token: CancellationToken): Promise<languages.LanguageCompletionItemDetails> {
 		this.assertNotDisposed();
-		signal.throwIfAborted();
+		throwIfCancelled(token);
 		const normalized = languages.normalizeLanguageCompletionResolveRequest(request);
 		this.assertCurrentResolveRequest(normalized);
 		this.coordinator.startWorker();
@@ -166,22 +167,22 @@ export class LanguageCompletionService extends Disposable implements languages.L
 		if (!resolver) {
 			throw new ReferenceError('The current language completion Worker does not support item resolution');
 		}
-		const details = await resolver.resolveCompletionItem(normalized, signal);
-		signal.throwIfAborted();
+		const details = await resolver.resolveCompletionItem(normalized, token);
+		throwIfCancelled(token);
 		this.assertNotDisposed();
 		this.assertCurrentResolveRequest(normalized);
 		return languages.normalizeLanguageCompletionItemDetails(details);
 	}
 
-	async executeCompletionCommand(languageId: string, item: languages.LanguageCompletionItem, signal: AbortSignal): Promise<void> {
+	async executeCompletionCommand(languageId: string, item: languages.LanguageCompletionItem, token: CancellationToken): Promise<void> {
 		this.assertNotDisposed();
 		assertLanguageId(languageId);
-		signal.throwIfAborted();
+		throwIfCancelled(token);
 		if (!item.command) return;
 		const provider = this.registry.getProvider(item.providerId);
 		if (!provider?.executeCompletionCommand) throw new ReferenceError(`Language completion provider '${item.providerId}' cannot execute completion commands`);
-		await provider.executeCompletionCommand(Object.freeze({ languageId, ...(this.resource ? { resource: this.resource } : {}), snapshot: this.model.createVersionedSnapshot(), command: item.command }), signal);
-		signal.throwIfAborted();
+		await provider.executeCompletionCommand(Object.freeze({ languageId, ...(this.resource ? { resource: this.resource } : {}), snapshot: this.model.createVersionedSnapshot(), command: item.command }), token);
+		throwIfCancelled(token);
 		this.assertNotDisposed();
 	}
 
@@ -208,7 +209,7 @@ export class LanguageCompletionService extends Disposable implements languages.L
 
 	private assertCurrentResolveRequest(request: languages.LanguageCompletionResolveRequest): void {
 		const result = this.results.result;
-		const item = result?.value.items.find(candidate => candidate.providerId === request.providerId && candidate.id === request.itemId);
+		const item = result?.value.suggestions.find(candidate => candidate.providerId === request.providerId && candidate.id === request.itemId);
 		if (!result || result.requestId !== request.completionRequestId || result.modelVersion !== request.modelVersion || !item?.hasDeferredDetails) {
 			throw new ReferenceError('Language completion resolve request is not the current deferred item');
 		}
@@ -219,9 +220,11 @@ export class LanguageCompletionService extends Disposable implements languages.L
 /** Coordinator-compatible host that runs matching providers concurrently. */
 export class LanguageCompletionProviderWorker implements languages.LanguageCompletionWorker, languages.LanguageCompletionItemResolver {
 	private resolutionCache: CompletionResolutionCache | undefined;
+	private readonly lists = new MutableDisposable<DisposableStore>();
 	private disposed = false;
 
 	constructor(
+		private readonly model: TextModel,
 		private readonly registry: LanguageCompletionProviderRegistry,
 		private readonly onProviderError: LanguageCompletionProviderErrorHandler = reportProviderError,
 	) {
@@ -230,30 +233,35 @@ export class LanguageCompletionProviderWorker implements languages.LanguageCompl
 		}
 	}
 
-	async run(request: LanguageWorkerRequest<languages.LanguageCompletionLane, languages.LanguageCompletionRequest>, signal: AbortSignal): Promise<languages.LanguageCompletionResult> {
+	async run(request: LanguageWorkerRequest<languages.LanguageCompletionLane, languages.LanguageCompletionRequest>, token: CancellationToken): Promise<languages.LanguageCompletionResult> {
 		this.ensureAlive();
-		signal.throwIfAborted();
+		throwIfCancelled(token);
 		languages.assertLanguageCompletionRequest(request.payload);
 		const providers = this.registry.getProviders(
 			request.payload.languageId,
 			request.payload.context,
 		);
-		if (providers.length === 0) {
-			this.resolutionCache = createResolutionCache(request, []);
-			return mergeProviderResults(request.payload.position, []);
+		const lists = new DisposableStore();
+		this.resolutionCache = undefined;
+		this.lists.value = lists;
+		using cancellation = token.onCancellationRequested(() => lists.dispose());
+		try {
+			const normalizeResult = languages.createLanguageCompletionSnapshotNormalizer(request.snapshot);
+			const batches = await Promise.all(providers.map(provider => this.runProvider(provider, request, token, normalizeResult, lists)));
+			throwIfCancelled(token);
+			if (this.lists.value !== lists) throw new ReferenceError('Completion request is no longer active');
+			const result = mergeProviderResults(request.payload.position, batches.map(batch => batch?.result));
+			this.resolutionCache = createResolutionCache(request, batches);
+			return result;
+		} catch (error) {
+			lists.dispose();
+			throw error;
 		}
-		const normalizeResult = languages.createLanguageCompletionSnapshotNormalizer(request.snapshot);
-		const batches = await Promise.all(providers.map(provider => (
-			this.runProvider(provider, request, signal, normalizeResult)
-		)));
-		signal.throwIfAborted();
-		const result = mergeProviderResults(request.payload.position, batches.map(batch => batch?.result));
-		this.resolutionCache = createResolutionCache(request, batches);
-		return result;
 	}
 
 	dispose(): void {
 		this.disposed = true;
+		this.lists.dispose();
 		this.resolutionCache = undefined;
 	}
 
@@ -261,9 +269,9 @@ export class LanguageCompletionProviderWorker implements languages.LanguageCompl
 		this.dispose();
 	}
 
-	async resolveCompletionItem(request: languages.LanguageCompletionResolveRequest, signal: AbortSignal): Promise<languages.LanguageCompletionItemDetails> {
+	async resolveCompletionItem(request: languages.LanguageCompletionResolveRequest, token: CancellationToken): Promise<languages.LanguageCompletionItemDetails> {
 		this.ensureAlive();
-		signal.throwIfAborted();
+		throwIfCancelled(token);
 		const normalized = languages.normalizeLanguageCompletionResolveRequest(request);
 		const cache = this.resolutionCache;
 		if (!cache || cache.completionRequestId !== normalized.completionRequestId || cache.modelVersion !== normalized.modelVersion) {
@@ -275,15 +283,11 @@ export class LanguageCompletionProviderWorker implements languages.LanguageCompl
 		}
 		let details: languages.LanguageCompletionItemDetails;
 		try {
-			const value = await entry.provider.resolveCompletionItem(Object.freeze({
-				completionRequestId: normalized.completionRequestId,
-				modelVersion: normalized.modelVersion,
-				item: entry.item,
-			}), signal);
-			signal.throwIfAborted();
+			const value = await entry.provider.resolveCompletionItem(entry.item, token);
+			throwIfCancelled(token);
 			details = languages.normalizeLanguageCompletionItemDetails(value);
 		} catch (error) {
-			if (!signal.aborted) this.reportProviderError(entry.provider.id, error);
+			if (!token.isCancellationRequested) this.reportProviderError(entry.provider.id, error);
 			throw error;
 		}
 		if (this.resolutionCache !== cache || this.registry.getProvider(normalized.providerId) !== entry.provider) {
@@ -295,35 +299,36 @@ export class LanguageCompletionProviderWorker implements languages.LanguageCompl
 	private async runProvider(
 		provider: languages.RegisteredLanguageCompletionProvider,
 		request: LanguageWorkerRequest<languages.LanguageCompletionLane, languages.LanguageCompletionRequest>,
-		signal: AbortSignal,
+		token: CancellationToken,
 		normalizeResult: languages.LanguageCompletionResultNormalizer,
+		lists: DisposableStore,
 	): Promise<ResolvedProviderBatch | undefined> {
-		const providerRequest = Object.freeze<languages.LanguageCompletionProviderRequest>({
-			requestId: request.requestId,
-			snapshot: request.snapshot,
-			...request.payload,
-		});
+		let list: languages.CompletionCandidateList | null | undefined;
 		try {
-			const value = await provider.provideCompletions(providerRequest, signal);
-			signal.throwIfAborted();
-			if (value === undefined) return undefined;
+			const value = list = await provider.provideCompletionItems(this.model, request.payload.position, { ...request.payload.context, requestId: request.requestId }, token);
+			throwIfCancelled(token);
+			if (lists.isDisposed || value == null) return undefined;
 			assertProviderResult(value);
 			const result = normalizeResult(validateCompletionSnippets({
 				position: request.payload.position,
-				items: value.items.map(item => createCompletionResultItem(provider, item)),
-				isIncomplete: value.isIncomplete,
+				suggestions: value.suggestions.map(item => createCompletionResultItem(provider, item)),
+				incomplete: value.incomplete ?? false,
 			}));
 			const resolutions = provider.resolveCompletionItem === undefined
 				? Object.freeze([])
-				: Object.freeze(result.items.flatMap((item, index) => value.items[index]!.resolveData === undefined ? [] : [Object.freeze({
+				: Object.freeze(result.suggestions.flatMap((item, index) => value.suggestions[index]!.resolveData === undefined ? [] : [Object.freeze({
 					provider,
-					item: createProviderResolveItem(item, value.items[index]!.resolveData),
+					item: createProviderResolveItem(item, value.suggestions[index]!.resolveData),
 				})]));
+			if (value.dispose) lists.add(toDisposable(() => value.dispose!()));
+			list = undefined;
 			return Object.freeze({ result, resolutions });
 		} catch (error) {
-			if (signal.aborted) throw error;
+			if (token.isCancellationRequested) throw error;
 			this.reportProviderError(provider.id, error);
 			return undefined;
+		} finally {
+			list?.dispose?.();
 		}
 	}
 
@@ -346,8 +351,8 @@ export class LanguageCompletionProviderWorker implements languages.LanguageCompl
 }
 
 interface ProviderBatch {
-	readonly items: readonly languages.LanguageCompletionItem[];
-	readonly isIncomplete: boolean;
+	readonly suggestions: readonly languages.LanguageCompletionItem[];
+	readonly incomplete: boolean;
 }
 
 interface ResolvedProviderBatch {
@@ -357,7 +362,7 @@ interface ResolvedProviderBatch {
 
 interface CompletionResolutionEntry {
 	readonly provider: languages.RegisteredLanguageCompletionProvider;
-	readonly item: languages.LanguageCompletionProviderItem;
+	readonly item: languages.CompletionCandidate;
 }
 
 interface CompletionResolutionCache {
@@ -369,11 +374,11 @@ interface CompletionResolutionCache {
 function mergeProviderResults(position: Position, batches: readonly (ProviderBatch | undefined)[]): languages.LanguageCompletionResult {
 	const items: languages.LanguageCompletionItem[] = [];
 	let hasPreselection = false;
-	let isIncomplete = false;
+	let incomplete = false;
 	for (const batch of batches) {
 		if (!batch) continue;
-		isIncomplete ||= batch.isIncomplete;
-		for (const item of batch.items) {
+		incomplete ||= batch.incomplete;
+		for (const item of batch.suggestions) {
 			const { preselect, ...rest } = item;
 			const keepPreselection: boolean = preselect === true && !hasPreselection;
 			if (keepPreselection) hasPreselection = true;
@@ -385,8 +390,8 @@ function mergeProviderResults(position: Position, batches: readonly (ProviderBat
 	}
 	return Object.freeze({
 		position,
-		items: Object.freeze(items),
-		isIncomplete,
+		suggestions: Object.freeze(items),
+		incomplete,
 	});
 }
 
@@ -404,14 +409,14 @@ function createResolutionCache(request: LanguageWorkerRequest<languages.Language
 	});
 }
 
-function createProviderResolveItem(item: languages.LanguageCompletionItem, resolveData: unknown): languages.LanguageCompletionProviderItem {
+function createProviderResolveItem(item: languages.LanguageCompletionItem, resolveData: unknown): languages.CompletionCandidate {
 	return Object.freeze({
 		id: item.id,
 		label: item.label,
 		kind: item.kind,
 		range: item.range,
 		insertText: item.insertText,
-		...(item.insertTextFormat === undefined ? {} : { insertTextFormat: item.insertTextFormat }),
+		...(item.insertTextRules === undefined ? {} : { insertTextRules: item.insertTextRules }),
 		...(item.detail === undefined ? {} : { detail: item.detail }),
 		...(item.labelMatchIndices === undefined ? {} : { labelMatchIndices: item.labelMatchIndices }),
 		...(item.detailMatchIndices === undefined ? {} : { detailMatchIndices: item.detailMatchIndices }),
@@ -427,7 +432,7 @@ function createProviderResolveItem(item: languages.LanguageCompletionItem, resol
 	});
 }
 
-function createCompletionResultItem(provider: languages.RegisteredLanguageCompletionProvider, item: languages.LanguageCompletionProviderItem): languages.LanguageCompletionItem {
+function createCompletionResultItem(provider: languages.RegisteredLanguageCompletionProvider, item: languages.CompletionCandidate): languages.LanguageCompletionItem {
 	return {
 		providerId: provider.id,
 		id: item.id,
@@ -435,7 +440,7 @@ function createCompletionResultItem(provider: languages.RegisteredLanguageComple
 		kind: item.kind,
 		range: item.range,
 		insertText: item.insertText,
-		...(item.insertTextFormat === undefined ? {} : { insertTextFormat: item.insertTextFormat }),
+		...(item.insertTextRules === undefined ? {} : { insertTextRules: item.insertTextRules }),
 		...(item.detail === undefined ? {} : { detail: item.detail }),
 		...(item.labelMatchIndices === undefined ? {} : { labelMatchIndices: item.labelMatchIndices }),
 		...(item.detailMatchIndices === undefined ? {} : { detailMatchIndices: item.detailMatchIndices }),
@@ -455,14 +460,14 @@ function completionIdentity(providerId: string, itemId: string): string {
 	return `${providerId}\0${itemId}`;
 }
 
-function assertProviderResult(result: languages.LanguageCompletionProviderResult): void {
+function assertProviderResult(result: languages.CompletionCandidateList): void {
 	if (
 		typeof result !== 'object' ||
 		result === null ||
-		!Array.isArray(result.items) ||
-		typeof result.isIncomplete !== 'boolean'
+		!Array.isArray(result.suggestions) ||
+		(result.incomplete !== undefined && typeof result.incomplete !== 'boolean')
 	) {
-		throw new TypeError('Language completion provider result must contain items and isIncomplete');
+		throw new TypeError('Language completion provider result must contain suggestions and an optional incomplete flag');
 	}
 }
 
@@ -482,9 +487,9 @@ function isCompletionItemResolver(value: languages.LanguageCompletionWorker): va
 	return typeof (value as Partial<languages.LanguageCompletionItemResolver>).resolveCompletionItem === 'function';
 }
 
-function waitForCatalog(source: languages.LanguageCompletionProviderCatalogSource, signal: AbortSignal | undefined): Promise<languages.LanguageCompletionProviderCatalog> {
-	if (!signal) return source.waitForProviderCatalog();
-	return raceCancellationError(source.waitForProviderCatalog(), signal, 'Completion provider catalog wait was cancelled');
+function waitForCatalog(source: languages.LanguageCompletionProviderCatalogSource, token: CancellationToken | undefined): Promise<languages.LanguageCompletionProviderCatalog> {
+	if (!token) return source.waitForProviderCatalog();
+	return raceCancellationError(source.waitForProviderCatalog(), token, 'Completion provider catalog wait was cancelled');
 }
 
 export function createLanguageCompletionStore(model: TextModel): VersionedLanguageResultStore<languages.LanguageCompletionResult> {
@@ -522,8 +527,8 @@ function assertModelTextEditRange(model: TextModel, range: Range): void {
 }
 
 function validateCompletionSnippets(result: languages.LanguageCompletionResult): languages.LanguageCompletionResult {
-	for (const item of result.items) {
-		if (item.insertTextFormat === languages.LanguageCompletionInsertTextFormat.Snippet) {
+	for (const item of result.suggestions) {
+		if (((item.insertTextRules ?? 0) & languages.CompletionItemInsertTextRule.InsertAsSnippet) !== 0) {
 			parseSnippet(item.insertText, { allowUnresolvedVariables: true });
 		}
 	}

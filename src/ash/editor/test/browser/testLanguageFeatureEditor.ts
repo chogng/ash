@@ -2,7 +2,7 @@ import { JSDOM } from 'jsdom';
 import { suiteTeardown } from 'mocha';
 import { TextModel } from '../../common/model/textModel.js';
 import { LanguageFeaturesService } from '../../common/services/languageFeaturesService.js';
-import type { LanguageLocation } from '../../common/languages.js';
+import type { LocationLink } from '../../common/languages.js';
 
 const environment = new JSDOM('<!doctype html><body></body>');
 environment.window.HTMLCanvasElement.prototype.getContext = () => null;
@@ -21,7 +21,7 @@ export function createLanguageFeatureEditor() {
 	environment.window.document.body.append(container);
 	const model = new TextModel('function root() {}', { languageId: 'typescript' });
 	const features = new LanguageFeaturesService();
-	const opened: LanguageLocation[] = [];
+	const opened: LocationLink[] = [];
 	const errors: unknown[] = [];
 	const editor = createTestCodeEditor({
 		container, model,

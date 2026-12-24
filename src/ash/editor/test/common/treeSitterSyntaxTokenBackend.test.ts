@@ -1,3 +1,4 @@
+import { throwIfCancelled, CancellationToken, CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { createTextModelFeatures } from '../../common/model/modelFeatures.js';
 import { registerTextModelFeatures } from '../../common/model/textModelFeatures.js';
 import { after as afterModelFeatures } from 'mocha';
@@ -15,7 +16,6 @@ import { TreeSitterTree, type TreeSitterTokenizationRuntime } from '../../common
 
 const runtime = (treeSitterNamespace as unknown as { default?: typeof treeSitterNamespace; }).default ?? treeSitterNamespace;
 const grammars = new Map<string, TreeSitterTokenizationRuntime>();
-const signal = () => new AbortController().signal;
 
 before(async () => {
 	await runtime.Parser.init({ locateFile: () => resolve('node_modules/@vscode/tree-sitter-wasm/wasm/tree-sitter.wasm') });
@@ -40,10 +40,10 @@ function tokens(value: TreeSitterTree, model: TextModel) {
 }
 
 async function assertFresh(incremental: TreeSitterTree, model: TextModel, language = 'javascript'): Promise<void> {
-	await incremental.whenReady(signal());
+	await incremental.whenReady(CancellationToken.None);
 	using freshModel = new TextModel(model.getValue());
 	using fresh = backend(freshModel, language);
-	await fresh.whenReady(signal());
+	await fresh.whenReady(CancellationToken.None);
 	assert.deepEqual(tokens(incremental, model), tokens(fresh, freshModel));
 }
 
@@ -51,13 +51,13 @@ test('Tree-sitter reuses the tree and queries only the edited scope while retain
 	using model = new TextModel('// comment\n' + Array.from({ length: 1000 }, (_, index) => `function item${index}() { return "value"; }`).join('\n'));
 	const samples: TreeSitterTokenizationMeasure[] = [];
 	using value = backend(model, 'javascript', samples);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	tokens(value, model);
 	samples.length = 0;
 	const changed: { fromLineNumber: number; toLineNumber: number; }[] = [];
 	using listener = value.onDidChangeTokens(ranges => changed.push(...ranges));
 	model.applyEdits([{ range: new Range(1, 1, 1, 1), text: ' ' }]);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	assert.ok(samples.filter(sample => sample.operation === 'parse').every(sample => sample.incremental));
 	assert.deepEqual(changed, [{ fromLineNumber: 1, toLineNumber: 1 }]);
 	assert.ok(samples.filter(sample => sample.operation === 'query').reduce((sum, sample) => sum + sample.lines, 0) <= 2);
@@ -67,7 +67,7 @@ test('Tree-sitter reuses the tree and queries only the edited scope while retain
 test('Tree-sitter invalidates multiline syntax and shifted rows, including error recovery and undo', async () => {
 	using model = new TextModel('const first = "😀";\nfunction value() {\n  return first;\n}\nconst tail = 42;\n');
 	using value = backend(model);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	tokens(value, model);
 	for (const edit of [
 		{ range: new Range(2, 1, 2, 1), text: '/*\n' },
@@ -85,7 +85,7 @@ test('Tree-sitter invalidates multiline syntax and shifted rows, including error
 test('Tree-sitter composes TypeScript and JavaScript queries and preserves Unicode columns', async () => {
 	using model = new TextModel('const label: string = "😀中文";\nfunction answer(value: number): number { return value + 42; }');
 	using value = backend(model, 'typescript');
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	const all = tokens(value, model).flatMap(row => row.tokens);
 	assert.ok(all.some(token => token.type === 'keyword' && token.text === 'return'));
 	assert.ok(all.some(token => token.type.startsWith('function') && token.text === 'answer'));
@@ -99,7 +99,7 @@ test('Tree-sitter hypothetical input and theme changes preserve the document and
 	using model = new TextModel('pub fn answer() -> i32 { 42 }\n');
 	const samples: TreeSitterTokenizationMeasure[] = [];
 	using value = backend(model, 'rust', samples);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	const original = tokens(value, model);
 	samples.length = 0;
 	const preview = value.tokenizeLinesAt(1, ['pub fn preview() { "preview"; }']);
@@ -114,9 +114,9 @@ test('Tree-sitter cancels pending preparation and releases a parser loaded after
 	using model = new TextModel('const value = 1;');
 	let release!: (value: TreeSitterTokenizationRuntime) => void;
 	using value = new TreeSitterTree(model, new Promise(resolve => release = resolve), capture => ({ tokenType: capture }));
-	const controller = new AbortController();
-	const pending = value.whenReady(controller.signal);
-	controller.abort();
+	const controller = new CancellationTokenSource();
+	const pending = value.whenReady(controller.token);
+	controller.dispose(true);
 	await assert.rejects(pending);
 	value.dispose();
 	release(grammars.get('javascript')!);
@@ -127,7 +127,7 @@ test('Tree-sitter cancels pending preparation and releases a parser loaded after
 test('Tree-sitter handles CRLF, disjoint edit batches and deletion through EOF', async () => {
 	using model = new TextModel('const first = "😀";\r\nconst middle = 2;\r\nconst last = 3;\r\n');
 	using value = backend(model);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	tokens(value, model);
 	model.applyEdits([{ range: new Range(1, 1, 1, 1), text: '// prefix\r\n' }, { range: new Range(3, 14, 3, 15), text: '4' }]);
 	await assertFresh(value, model);
@@ -141,15 +141,15 @@ test('Tree-sitter batches pending edits before parsing and recolors a closed mul
 	using model = new TextModel('// prefix\nconst value = "value";\n// */');
 	const samples: TreeSitterTokenizationMeasure[] = [];
 	using value = backend(model, 'javascript', samples);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	tokens(value, model);
 	samples.length = 0;
 	model.applyEdits([{ range: new Range(1, 1, 1, 1), text: ' ' }]);
 	assert.notEqual(value.modelVersion, model.version);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	assert.ok(samples.some(sample => sample.operation === 'parse' && sample.completed && sample.incremental));
 	model.applyEdits([{ range: new Range(1, 1, 1, 2), text: '/*' }]);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	value.refreshRange(2, 2);
 	assert.ok(value.getLanguageTokens(2).every(token => token.tokenType === 'comment'));
 	assert.ok(value.getLanguageTokens(2).length > 0);
@@ -160,7 +160,7 @@ test('Tree-sitter composes JSX/TSX queries and retains code inside JSX expressio
 	for (const language of ['javascriptreact', 'typescriptreact']) {
 		using model = new TextModel('const view = <panel title="hello">{answer(42)}</panel>;');
 		using value = backend(model, language);
-		await value.whenReady(signal());
+		await value.whenReady(CancellationToken.None);
 		const all = tokens(value, model).flatMap(row => row.tokens);
 		assert.ok(all.some(token => token.text === 'panel' && token.type.startsWith('tag')));
 		assert.ok(all.some(token => token.text === 'answer' && token.type.startsWith('function')));
@@ -174,7 +174,7 @@ test('Tree-sitter reads long strings across UTF-16 chunk boundaries without losi
 	const text = 'const value = "' + 'a'.repeat(4095 - 'const value = "'.length) + '😀中文' + 'b'.repeat(4200) + '";';
 	using model = new TextModel(text);
 	using value = backend(model);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	const string = tokens(value, model).flatMap(row => row.tokens).find(token => token.type === 'string');
 	assert.equal(string?.text, text.slice(text.indexOf('"'), -1));
 	model.applyEdits([{ range: new Range(1, 4096, 1, 4096), text: 'x' }]);
@@ -190,9 +190,9 @@ test('Tree-sitter parses and edits through buffer chunks without materializing a
 	model.getValueLength = () => { throw new Error('Full-document materialization in parser length check'); };
 	using value = backend(model);
 	try {
-		await value.whenReady(signal());
+		await value.whenReady(CancellationToken.None);
 		model.applyEdits([{ range: new Range(1, 1, 1, 1), text: '// ' }]);
-		await value.whenReady(signal());
+		await value.whenReady(CancellationToken.None);
 		assert.equal(value.modelVersion, model.version);
 	} finally {
 		model.getValue = originalGetValue;
@@ -205,7 +205,7 @@ test('Tree-sitter parses and edits through buffer chunks without materializing a
 test('Tree-sitter publishes newly visible rows once so view token caches refresh on scroll', async () => {
 	using model = new TextModel('const first = 1;\nconst second = 2;\nconst third = 3;');
 	using value = backend(model);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	assert.deepEqual(value.getLanguageTokens(3), []);
 	const changed: { fromLineNumber: number; toLineNumber: number; }[] = [];
 	using listener = value.onDidChangeTokens(ranges => changed.push(...ranges));
@@ -224,28 +224,28 @@ import { TreeSitterSyntaxTokenBackend } from '../../common/model/tokens/treeSitt
 test('a changed viewport preempts structure work without rejecting its shared consumers', async () => {
 	using model = new TextModel('function first() {}\nfunction second() {}');
 	const calls: string[] = [];
-	const signals: AbortSignal[] = [];
+	const signals: CancellationToken[] = [];
 	let release!: () => void;
 	const blocked = new Promise<void>(resolve => release = resolve);
 	const facts = { folds: [], symbols: [], diagnostics: [] };
 	using value = new TreeSitterSyntaxTokenBackend(model, {
 		execution: 'rust',
 		update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
-		async request(operation, _data, signal) {
+		async request(operation, _data, token) {
 			calls.push(operation);
 			if (operation === 'facts') {
-				signals.push(signal);
+				signals.push(token);
 				if (signals.length === 1) await blocked;
 				return { revision: model.version, facts, measures: [] };
 			}
 			return { revision: model.version, rows: [], measures: [] };
 		},
 	}, () => undefined);
-	const first = value.getFacts(signal()), second = value.getFacts(signal());
+	const first = value.getFacts(CancellationToken.None), second = value.getFacts(CancellationToken.None);
 	assert.deepEqual(calls, ['highlight', 'facts']);
 	value.setVisibleLines([{ startLineNumber: 1, endLineNumber: 2 }]);
 	await Promise.resolve();
-	assert.equal(signals[0]!.aborted, true);
+	assert.equal(signals[0]!.isCancellationRequested, true);
 	assert.deepEqual(calls, ['highlight', 'facts', 'highlight']);
 	// Even a transport that resolves an already-cancelled response must cause a
 	// retry. Both providers keep joining the original current-revision request.
@@ -261,13 +261,13 @@ test('disposing preempted structure work cancels consumers and prevents its retr
 	const value = new TreeSitterSyntaxTokenBackend(model, {
 		execution: 'rust',
 		update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
-		async request(operation, _data, signal) {
+		async request(operation, _data, token) {
 			calls.push(operation);
-			if (operation === 'facts') await new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }));
+			if (operation === 'facts') await new Promise((_, reject) => token.onCancellationRequested(() => reject(new Error('cancelled'))));
 			return { revision: model.version, rows: [], measures: [] };
 		},
 	}, () => undefined);
-	const facts = value.getFacts(signal());
+	const facts = value.getFacts(CancellationToken.None);
 	value.setVisibleLines([{ startLineNumber: 1, endLineNumber: 2 }]);
 	await Promise.resolve();
 	value.dispose();
@@ -309,7 +309,7 @@ test('renderer queries only uncovered viewport lines and retains crossing bracke
 	using listener = value.onDidChangeTokens(ranges => invalidations.push(...ranges));
 	const visit = async (startLineNumber: number, endLineNumber: number): Promise<void> => {
 		value.setVisibleLines([{ startLineNumber, endLineNumber }]);
-		await value.whenReady(signal());
+		await value.whenReady(CancellationToken.None);
 	};
 	const range = new Range(3, 1, 5, 2);
 	await visit(2, 4);
@@ -334,13 +334,13 @@ test('renderer queries only uncovered viewport lines and retains crossing bracke
 	]);
 
 	model.updateOptions({ tabSize: 2 });
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	assert.equal(value.getBracketPairs(range).find(pair => pair.text === '{' && pair.opening.startLineNumber === 2)?.minIndent, 2);
 	model.applyOperations([{ range: new Range(3, 10, 3, 10), text: '(' }]);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	assert.equal(value.modelVersion, model.version);
 	await model.undo();
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	assert.equal(value.modelVersion, model.version);
 	assert.equal(value.getBracketPairs(range).find(pair => pair.text === '{' && pair.opening.startLineNumber === 2)?.minIndent, 2);
 	assert.deepEqual(requests, Array.from({ length: 3 }, () => [{ startLineNumber: 3, endLineNumber: 5 }]));
@@ -348,7 +348,7 @@ test('renderer queries only uncovered viewport lines and retains crossing bracke
 
 test('returning to a covered viewport cancels a disjoint in-flight query', async () => {
 	using model = new TextModel('first\nsecond\nthird');
-	const requested: AbortSignal[] = [];
+	const requested: CancellationToken[] = [];
 	const delayed = new DeferredPromise<void>();
 	using value = new TreeSitterSyntaxTokenBackend(model, {
 		update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
@@ -358,15 +358,15 @@ test('returning to a covered viewport cancels a disjoint in-flight query', async
 			return { revision: model.version, rows: [{ row: requested.length > 1 ? 2 : 0, tokens: [] }], measures: [] };
 		},
 	}, () => undefined);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	value.setVisibleLines([{ startLineNumber: 3, endLineNumber: 3 }]);
 	await Promise.resolve();
 	assert.equal(requested.length, 2);
 	value.setVisibleLines([{ startLineNumber: 1, endLineNumber: 1 }]);
 	await Promise.resolve();
-	assert.equal(requested[1]!.aborted, true);
+	assert.equal(requested[1]!.isCancellationRequested, true);
 	await delayed.complete();
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	assert.equal(requested.length, 2);
 	assert.equal(value.hasAccurateTokensForLine(1), true);
 	assert.equal(value.hasAccurateTokensForLine(3), false);
@@ -376,7 +376,7 @@ for (const language of ['javascript', 'typescript', 'rust']) test(`shared Worker
 	using model = new TextModel(language === 'rust' ? 'fn hello() {\n  let label = "😀中文";\n}\n' : 'function hello() {\n  const label = "😀中文";\n}\n');
 	using worker = workerFor(language);
 	worker.handleNotification({ kind: 'open', document: 1, revision: model.version, language, text: model.getValue(), eol: model.getEOL() });
-	const request = (operation: string, data = {}) => worker.handleRequest({ document: 1, revision: model.version, operation, ...data }, signal());
+	const request = (operation: string, data = {}) => worker.handleRequest({ document: 1, revision: model.version, operation, ...data }, CancellationToken.None);
 	const [highlight, facts, selection] = await Promise.all([request('highlight', { ranges: [{ startLineNumber: 1, endLineNumber: 4 }] }), request('facts'), request('selection', { ranges: [new Range(2, 17, 2, 17)] })]);
 	assert.ok(highlight.rows?.some(row => row.tokens.some(token => token.name === 'string')));
 	assert.ok(highlight.brackets?.some(pair => pair.text === '{' && pair.closing?.startLineNumber === 3));
@@ -393,7 +393,7 @@ for (const language of ['javascript', 'typescript', 'rust']) test(`shared Worker
 	assert.equal(changed.revision, model.version);
 	assert.ok(changed.facts?.symbols.some(symbol => symbol.name === '世界'));
 	assert.ok(changed.measures.some(measure => measure.operation === 'parse' && measure.incremental));
-	await assert.rejects(worker.handleRequest({ document: 1, revision: model.version - 1, operation: 'facts' }, signal()), /Obsolete/);
+	await assert.rejects(worker.handleRequest({ document: 1, revision: model.version - 1, operation: 'facts' }, CancellationToken.None), /Obsolete/);
 	worker.handleNotification({ kind: 'close', document: 1 });
 	await assert.rejects(request('facts'), /Unknown/);
 });
@@ -402,10 +402,10 @@ test('Worker validates mirror deltas before mutation and handles EOL changes', a
 	using model = new TextModel('function hello() {\n  return "中文";\n}\n');
 	using worker = workerFor('javascript');
 	worker.handleNotification({ kind: 'open', document: 1, revision: model.version, language: 'javascript', text: model.getValue(), eol: model.getEOL() });
-	await worker.handleRequest({ document: 1, revision: model.version, operation: 'facts' }, signal());
+	await worker.handleRequest({ document: 1, revision: model.version, operation: 'facts' }, CancellationToken.None);
 	using listener = model.onDidChangeContent(change => worker.handleNotification({ kind: 'update', document: 1, change }));
 	model.setEOL(1);
-	const value = await worker.handleRequest({ document: 1, revision: model.version, operation: 'facts' }, signal());
+	const value = await worker.handleRequest({ document: 1, revision: model.version, operation: 'facts' }, CancellationToken.None);
 	assert.ok(value.facts?.symbols.some(symbol => symbol.name === 'hello'));
 	assert.throws(() => worker.handleNotification({ kind: 'update', document: 1, change: { version: model.version + 1, eol: '\r\n', isEolChange: false, changes: [{ range: new Range(1, 1, 1, 1), rangeOffset: 99, rangeLength: 0, text: 'x' }] } }), /does not match/);
 });
@@ -418,22 +418,22 @@ test('renderer proxy ignores stale work, supports cancellation and does not run 
 	using value = new TreeSitterSyntaxTokenBackend(model, {
 		update(change) { updates++; worker.handleNotification({ kind: 'update', document: 1, change }); },
 		setTabSize(tabSize) { worker.handleNotification({ kind: 'options', document: 1, tabSize }); },
-		async request(operation, data, signal) { await new Promise(resolve => setTimeout(resolve, 1)); signal.throwIfAborted(); return worker.handleRequest({ ...data, document: 1, revision: model.version, operation }, signal); },
+		async request(operation, data, token) { await new Promise(resolve => setTimeout(resolve, 1)); throwIfCancelled(token); return worker.handleRequest({ ...data, document: 1, revision: model.version, operation }, token); },
 		dispose() { }, [Symbol.dispose]() { },
 	}, name => ({ tokenType: name }));
 	value.setVisibleLines([{ startLineNumber: 1, endLineNumber: 3 }]);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	assert.ok(value.hasAccurateTokensForLine(2));
 	model.applyOperations([{ range: new Range(2, 10, 2, 10), text: '0' }]);
 	assert.equal(value.modelVersion, model.version - 1, 'input only schedules asynchronous syntax');
 	await model.undo();
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	assert.equal(updates, 2);
 	assert.equal(value.modelVersion, model.version);
 	assert.ok(value.hasAccurateTokensForLine(2));
-	assert.ok((await value.getFacts(signal())).symbols.some(symbol => symbol.name === 'hello'));
-	const controller = new AbortController(); controller.abort();
-	await assert.rejects(value.getFacts(controller.signal));
+	assert.ok((await value.getFacts(CancellationToken.None)).symbols.some(symbol => symbol.name === 'hello'));
+	const controller = new CancellationTokenSource(); controller.dispose(true);
+	await assert.rejects(value.getFacts(controller.token));
 });
 
 import { createTestLanguageConfigurationService } from './modes/testLanguageConfigurationService.js';
@@ -451,10 +451,10 @@ for (const replacement of ['provider', 'language'] as const) {
 					sessions.push(state);
 					return new TreeSitterSyntaxTokenBackend(document, {
 						update() { }, setTabSize() { },
-						async request(_operation, _data, signal) {
+						async request(_operation, _data, token) {
 							state.started.complete();
 							await state.release.p;
-							signal.throwIfAborted();
+							throwIfCancelled(token);
 							return { revision: document.version, rows: [{ row: 0, tokens: [] }], measures: [] };
 						},
 						dispose() { state.disposed = true; state.release.complete(); }, [Symbol.dispose]() { this.dispose(); },
@@ -463,7 +463,7 @@ for (const replacement of ['provider', 'language'] as const) {
 			},
 		});
 		let settled = false;
-		const ready = model.tokenization.whenReady(signal());
+		const ready = model.tokenization.whenReady(CancellationToken.None);
 		const outcome = ready.then(() => { settled = true; }, error => { settled = true; throw error; });
 		void outcome.catch(() => undefined);
 		try {
@@ -496,12 +496,12 @@ for (const interruption of ['failure', 'cancellation', 'disposal'] as const) {
 				}, () => undefined),
 			},
 		});
-		const controller = new AbortController();
-		const ready = model.tokenization.whenReady(controller.signal);
+		const controller = new CancellationTokenSource();
+		const ready = model.tokenization.whenReady(controller.token);
 		const rejected = assert.rejects(ready, interruption === 'failure' ? error => error === failure : /cancel|disposed/i);
 		await started.p;
 		if (interruption === 'failure') release.complete();
-		else if (interruption === 'cancellation') controller.abort();
+		else if (interruption === 'cancellation') controller.dispose(true);
 		else model.dispose();
 		try { await rejected; } finally { release.complete(); }
 	});
@@ -518,36 +518,35 @@ test('model bracket matching, coloring and guides consume the shared Worker tree
 				return new TreeSitterSyntaxTokenBackend(document, {
 					update(change) { worker.handleNotification({ kind: 'update', document: 1, change }); },
 					setTabSize(tabSize) { worker.handleNotification({ kind: 'options', document: 1, tabSize }); },
-					request(operation, data, signal) { return worker.handleRequest({ ...data, document: 1, revision: document.version, operation }, signal); },
+					request(operation, data, token) { return worker.handleRequest({ ...data, document: 1, revision: document.version, operation }, token); },
 					dispose() { worker.handleNotification({ kind: 'close', document: 1 }); }, [Symbol.dispose]() { this.dispose(); },
 				}, name => ({ tokenType: name }));
 			}
 		},
 	});
 	model.tokenization.setVisibleLines([{ startLineNumber: 1, endLineNumber: 5 }]);
-	await model.tokenization.whenReady(signal());
+	await model.tokenization.whenReady(CancellationToken.None);
 	assert.equal(model.bracketPairs.getBracketsInRange(model.getFullModelRange()).toArray().length, 6);
 	assert.deepEqual(model.bracketPairs.matchBracket(new Position(1, 14)), [new Range(1, 14, 1, 15), new Range(4, 1, 4, 2)]);
 	assert.deepEqual(model.bracketPairs.findEnclosingBrackets(new Position(2, 3)), [new Range(1, 14, 1, 15), new Range(4, 1, 4, 2)]);
 	assert.equal(model.bracketPairs.getBracketPairsInRangeWithMinIndentation(model.getFullModelRange()).toArray().length, 3);
 	assert.equal(model.getLineDecorations(2).filter(value => value.options.description === 'BracketPairColorization').length, 0);
 	model.applyOperations([{ range: new Range(1, 10, 1, 11), text: 'renamed' }]);
-	await model.tokenization.whenReady(signal());
-	assert.equal((await model.tokenization.syntaxTree!.getFacts(signal())).symbols[0]?.name, 'renamed');
+	await model.tokenization.whenReady(CancellationToken.None);
+	assert.equal((await model.tokenization.syntaxTree!.getFacts(CancellationToken.None)).symbols[0]?.name, 'renamed');
 });
 
 test('shared folds retain closing rows for multiline imports, exports and destructuring', async () => {
 	using worker = workerFor('javascript');
 	const text = 'import {\n  value\n} from "module";\nexport {\n  value\n};\nconst {\n  field\n} = value;\nconst [\n  first\n] = value;';
 	worker.handleNotification({ kind: 'open', document: 1, revision: 1, language: 'javascript', text, eol: '\n' });
-	const result = await worker.handleRequest({ document: 1, revision: 1, operation: 'facts' }, signal());
+	const result = await worker.handleRequest({ document: 1, revision: 1, operation: 'facts' }, CancellationToken.None);
 	assert.deepEqual(result.facts?.folds.map(range => [range.startLineIndex, range.endLineIndex]), [[0, 2], [3, 5], [6, 8], [9, 11]]);
 });
 
 import { createAppServerTreeSitterSession } from '../../../workbench/services/treeSitter/browser/appServerTreeSitterSession.js';
 import type { ISyntaxApi, SyntaxQueryResult } from '../../../platform/syntax/common/syntaxApi.js';
 import { LanguageFeaturesService } from '../../common/services/languageFeaturesService.js';
-import { createLanguageFeatureRequest } from '../../common/languages.js';
 import { registerTestTreeSitterProviders } from '../../../../../test/fixtures/codeSyntaxBackend.js';
 
 test('large shared symbols yield to input while keeping concurrent consumers cancellation independent', async () => {
@@ -563,16 +562,16 @@ test('large shared symbols yield to input while keeping concurrent consumers can
 	using features = new LanguageFeaturesService();
 	using providers = registerTestTreeSitterProviders(features, 'javascript');
 	const provider = features.documentSymbolProvider.ordered(model)[0];
-	const cancelled = new AbortController(), live = new AbortController();
-	const timer = setTimeout(() => cancelled.abort(), 0);
+	const cancelled = new CancellationTokenSource(), live = new CancellationTokenSource();
+	const timer = setTimeout(() => cancelled.cancel(), 0);
 	try {
-		const first = provider.provideDocumentSymbols(createLanguageFeatureRequest(model, 'javascript', cancelled.signal), cancelled.signal);
-		const second = provider.provideDocumentSymbols(createLanguageFeatureRequest(model, 'javascript', live.signal), live.signal);
+		const first = provider.provideDocumentSymbols(model, cancelled.token);
+		const second = provider.provideDocumentSymbols(model, live.token);
 		await assert.rejects(Promise.resolve(first));
 		const symbols = await second;
-		assert.equal(symbols.length, 8192);
+		assert.ok(symbols); assert.equal(symbols.length, 8192);
 		assert.equal(symbols.at(-1)?.name, 'item8191');
-		assert.strictEqual(await provider.provideDocumentSymbols(createLanguageFeatureRequest(model, 'javascript', live.signal), live.signal), symbols);
+		assert.strictEqual(await provider.provideDocumentSymbols(model, live.token), symbols);
 	} finally { clearTimeout(timer); }
 });
 
@@ -597,7 +596,7 @@ test('Rust session sends one snapshot followed by ordered UTF-16 deltas, includi
 	using listener = model.onDidChangeContent(change => session.update(change));
 	model.applyOperations([{ range: new Range(1, 14, 1, 14), text: '新' }]);
 	model.applyOperations([{ range: new Range(2, 11, 2, 11), text: 'x' }]);
-	const highlighted = session.request('highlight', { ranges: [{ startLineNumber: 1, endLineNumber: 3 }] }, signal());
+	const highlighted = session.request('highlight', { ranges: [{ startLineNumber: 1, endLineNumber: 3 }] }, CancellationToken.None);
 	assert.equal(calls.length, 1, 'deltas wait for the initial document to exist');
 	release();
 	assert.equal((await highlighted).revision, model.version);
@@ -609,7 +608,7 @@ test('Rust session sends one snapshot followed by ordered UTF-16 deltas, includi
 	assert.equal(session.execution, 'rust');
 	const oldLength = model.getValueLength();
 	model.setEOL(1);
-	await session.request('facts', {}, signal());
+	await session.request('facts', {}, CancellationToken.None);
 	const eol = calls.filter(call => call.kind === 'update').at(-1)!.params as { edits: { startOffset: number; endOffset: number; text: string; }[]; };
 	assert.deepEqual(eol.edits, [{ startOffset: 0, endOffset: oldLength, text: model.getValue() }]);
 	session.dispose();
@@ -632,7 +631,7 @@ test('Rust session fails a replaced connection without replaying the old documen
 	};
 	const session = createAppServerTreeSitterSession(api, model, 'old-generation');
 	generation++;
-	await assert.rejects(session.request('facts', {}, signal()), /unavailable/);
+	await assert.rejects(session.request('facts', {}, CancellationToken.None), /unavailable/);
 	session.dispose();
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.equal(closed, 0, 'an old session cannot close a new connection document');
@@ -654,10 +653,10 @@ test('Rust session composes an input burst and pipelines its query without waiti
 	};
 	const session = createAppServerTreeSitterSession(api, model, 'burst');
 	using listener = model.onDidChangeContent(change => session.update(change));
-	await session.request('highlight', {}, signal());
+	await session.request('highlight', {}, CancellationToken.None);
 	calls.length = 0;
 	for (let index = 0; index < 10; index++) model.applyOperations([{ range: new Range(1, 14, 1, 14), text: 'x' }]);
-	await session.request('facts', {}, signal());
+	await session.request('facts', {}, CancellationToken.None);
 	assert.deepEqual(calls, ['update-11', 'query-11']);
 	session.dispose();
 	for (const release of releases) release();
@@ -686,7 +685,7 @@ test('Rust input batches preserve Unicode, overlapping edits, multiple cursors, 
 	};
 	using session = createAppServerTreeSitterSession(api, model, 'composed');
 	using listener = model.onDidChangeContent(change => session.update(change));
-	await session.request('highlight', {}, signal());
+	await session.request('highlight', {}, CancellationToken.None);
 	for (const piece of [' ', 'PERF', '_', 'MARK']) {
 		const column = model.getLineLength(1) + 1;
 		model.applyOperations([{ range: new Range(1, column, 1, column), text: piece }]);
@@ -695,19 +694,19 @@ test('Rust input batches preserve Unicode, overlapping edits, multiple cursors, 
 	model.applyOperations([{ range: new Range(1, 1, 1, 1), text: '前' }, { range: new Range(4, 1, 4, 1), text: '后' }]);
 	model.setEOL(1);
 	model.applyOperations([{ range: new Range(2, 1, 2, 1), text: '尾' }]);
-	await session.request('facts', {}, signal());
+	await session.request('facts', {}, CancellationToken.None);
 	assert.deepEqual(updates, [model.version], 'one update covers the entire synchronous burst');
 	model.pushStackElement();
 	model.undo();
 	assert.equal(updates.length, 2, 'history reaches the backend before synchronous editor listeners finish');
-	await session.request('facts', {}, signal());
+	await session.request('facts', {}, CancellationToken.None);
 	assert.equal(updates.length, 2);
 	model.setValue('x\n'.repeat(1025));
-	await session.request('facts', {}, signal());
+	await session.request('facts', {}, CancellationToken.None);
 	const cursors = Array.from({ length: 1025 }, (_, index) => ({ range: new Range(index + 1, 1, index + 1, 1), text: '前' }));
 	model.applyOperations(cursors.filter((_, index) => index % 2 === 0));
 	model.applyOperations(cursors.filter((_, index) => index % 2 !== 0));
-	await session.request('facts', {}, signal());
+	await session.request('facts', {}, CancellationToken.None);
 	assert.deepEqual(updates.slice(-2), [model.version - 1, model.version], 'disjoint edits split at the transport limit without losing their base');
 });
 
@@ -722,16 +721,16 @@ test('Rust session drops cancelled intermediate queries and unsent edits on disp
 	};
 	using session = createAppServerTreeSitterSession(api, model, 'cancelled');
 	using listener = model.onDidChangeContent(change => session.update(change));
-	await session.request('highlight', {}, signal());
-	const controller = new AbortController();
+	await session.request('highlight', {}, CancellationToken.None);
+	const controller = new CancellationTokenSource();
 	model.applyOperations([{ range: new Range(1, 4, 1, 4), text: 'x' }]);
-	const obsolete = session.request('facts', {}, controller.signal);
-	const superseded = session.request('selection', { ranges: [new Range(1, 1, 1, 2)] }, signal());
-	controller.abort();
+	const obsolete = session.request('facts', {}, controller.token);
+	const superseded = session.request('selection', { ranges: [new Range(1, 1, 1, 2)] }, CancellationToken.None);
+	controller.dispose(true);
 	model.applyOperations([{ range: new Range(1, 5, 1, 5), text: 'y' }]);
 	await assert.rejects(obsolete);
 	await assert.rejects(superseded, /Obsolete syntax query/);
-	await session.request('facts', {}, signal());
+	await session.request('facts', {}, CancellationToken.None);
 	assert.deepEqual(calls, ['query-1', 'update', 'query-3']);
 	model.applyOperations([{ range: new Range(1, 6, 1, 6), text: 'z' }]);
 	session.dispose();
@@ -755,28 +754,28 @@ test('Rust facts apply text shifts and splices, and recover from a cancelled uno
 	};
 	const session = createAppServerTreeSitterSession(api, model, 'deltas');
 	replies.push(delta(1, { baseRevision: null, edits: [], symbols: { ...empty, items: [sym('a', 0), sym('b', 1)] }, folds: { ...empty, items: [{ startLineIndex: 0, endLineIndex: 1 }] }, diagnostics: empty }));
-	const initial = (await session.request('facts', {}, signal())).facts!;
+	const initial = (await session.request('facts', {}, CancellationToken.None)).facts!;
 	replies.push(delta(2, { baseRevision: 1, edits: [{ range: r(0, 0, 0), end: { lineIndex: 1, columnIndex: 0 } }], symbols: { ...empty, start: 0, deleteCount: 1, items: [sym('aNew', 1)] }, folds: empty, diagnostics: empty }));
-	const next = (await session.request('facts', {}, signal())).facts!;
+	const next = (await session.request('facts', {}, CancellationToken.None)).facts!;
 	assert.deepEqual(next.symbols.map(symbol => [symbol.name, symbol.range.startLineNumber]), [['aNew', 2], ['b', 3]]);
 	assert.deepEqual(next.folds, [{ startLineIndex: 1, endLineIndex: 2 }]);
 	assert.equal(initial.symbols[1]!.range.startLineNumber, 2, 'a captured base is immutable');
 
 	replies.push(delta(3, { baseRevision: 2, edits: [{ range: { start: { lineIndex: 0, columnIndex: 0 }, end: { lineIndex: 2, columnIndex: 0 } }, end: { lineIndex: 2, columnIndex: 0 } }], symbols: empty, folds: empty, diagnostics: empty }));
-	const replaced = (await session.request('facts', {}, signal())).facts!;
+	const replaced = (await session.request('facts', {}, CancellationToken.None)).facts!;
 	assert.deepEqual(replaced.folds, [{ startLineIndex: 0, endLineIndex: 2 }], 'a multiline replacement can move interior starts even with zero net line delta');
 
-	const controller = new AbortController();
-	const cancelled = session.request('facts', {}, controller.signal);
-	controller.abort();
+	const controller = new CancellationTokenSource();
+	const cancelled = session.request('facts', {}, controller.token);
+	controller.dispose(true);
 	await assert.rejects(cancelled);
 	// The backend may have advanced without the consumer observing its result.
 	// Its full response resets the baseline to the current revision.
 	replies.push(delta(4, { baseRevision: null, edits: [], symbols: { ...empty, items: [sym('fresh', 0)] }, folds: empty, diagnostics: empty }));
-	const recovered = (await session.request('facts', {}, signal())).facts!;
+	const recovered = (await session.request('facts', {}, CancellationToken.None)).facts!;
 	assert.deepEqual(recovered.symbols.map(symbol => symbol.name), ['fresh']);
 	replies.push(delta(5, { baseRevision: 4, edits: [], symbols: empty, folds: empty, diagnostics: empty }));
-	const unchanged = (await session.request('facts', {}, signal())).facts!;
+	const unchanged = (await session.request('facts', {}, CancellationToken.None)).facts!;
 	assert.equal(unchanged.symbols, recovered.symbols, 'unchanged revisions preserve symbol identities');
 	assert.equal(unchanged.folds, recovered.folds);
 	assert.equal(unchanged.diagnostics, recovered.diagnostics);
@@ -787,13 +786,13 @@ test('Rust facts apply text shifts and splices, and recover from a cancelled uno
 test('Python default queries highlight decorators, functions and Unicode strings after an edit', async () => {
 	using model = new TextModel('@decorator\ndef greet(name):\n    return "你好🙂"\n');
 	using value = backend(model, 'python');
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	const captures = tokens(value, model).flatMap(row => row.tokens);
 	assert.ok(captures.some(token => token.text === 'def' && token.type === 'keyword'));
 	assert.ok(captures.some(token => token.text === 'greet' && token.type === 'function'));
 	assert.ok(captures.some(token => token.text.includes('你好🙂') && token.type === 'string'));
 	model.applyEdits([{ range: new Range(3, 13, 3, 13), text: 'updated ' }]);
-	await value.whenReady(signal());
+	await value.whenReady(CancellationToken.None);
 	await assertFresh(value, model, 'python');
 });
 

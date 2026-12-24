@@ -49,9 +49,13 @@ export interface TokensProviderFactory {
 }
 
 export interface IStandaloneLanguagesApi {
-	readonly LanguageCompletionInsertTextFormat: typeof languages.LanguageCompletionInsertTextFormat;
-	readonly LanguageCompletionItemKind: typeof languages.LanguageCompletionItemKind;
-	readonly LanguageCompletionTriggerKind: typeof languages.LanguageCompletionTriggerKind;
+	readonly CompletionItemInsertTextRule: typeof languages.CompletionItemInsertTextRule;
+	readonly CompletionItemKind: typeof languages.CompletionItemKind;
+	readonly SignatureHelpTriggerKind: typeof languages.SignatureHelpTriggerKind;
+	readonly SymbolKind: typeof languages.SymbolKind;
+	readonly InlayHintKind: typeof languages.InlayHintKind;
+	readonly FoldingRangeKind: typeof languages.FoldingRangeKind;
+	readonly CompletionTriggerKind: typeof languages.CompletionTriggerKind;
 	readonly LanguageDiagnosticSeverity: typeof languages.LanguageDiagnosticSeverity;
 	readonly DocumentHighlightKind: typeof languages.DocumentHighlightKind;
 	readonly RGBA8: typeof RGBA8;
@@ -269,13 +273,52 @@ export function registerSyntaxProvider(provider: languages.SyntaxProvider): IDis
 	return StandaloneServices.get(ILanguageFeaturesService).syntaxProvider.register(provider);
 }
 
-export function registerCompletionItemProvider(languageSelector: LanguageSelector, provider: Omit<languages.LanguageCompletionProvider, 'languageIds'>): IDisposable {
-	return StandaloneServices.get(ILanguageFeaturesService).completionProvider.register(withLanguageSelector(languageSelector, provider));
+let completionProviderId = 0;
+
+export function registerCompletionItemProvider(languageSelector: LanguageSelector, provider: languages.CompletionItemProvider): IDisposable {
+	const originals = new Map<string, languages.CompletionItem>();
+	let nextId = 0;
+	return StandaloneServices.get(ILanguageFeaturesService).completionProvider.register({
+		id: `standalone.completion.${++completionProviderId}`,
+		languageIds: languageIdsForSelector(languageSelector),
+		triggerCharacters: provider.triggerCharacters,
+		async provideCompletionItems(model, position, context, token) {
+			const list = await provider.provideCompletionItems(model, position, context, token);
+			if (!list) return undefined;
+			const ids: string[] = [];
+			const dispose = () => {
+				for (const id of ids) originals.delete(id);
+				list.dispose?.();
+			};
+			try {
+				return {
+					suggestions: list.suggestions.map(item => {
+						const id = String(++nextId);
+						if (!provider.resolveCompletionItem) return { ...item, id };
+						ids.push(id);
+						originals.set(id, item);
+						return { ...item, id, resolveData: id };
+					}),
+					incomplete: list.incomplete,
+					dispose,
+				};
+			} catch (error) {
+				dispose();
+				throw error;
+			}
+		},
+		resolveCompletionItem: provider.resolveCompletionItem ? async (candidate, token) => {
+			const original = originals.get(candidate.id);
+			if (!original) return undefined;
+			const item = await provider.resolveCompletionItem!(original, token);
+			return item && { detail: item.detail, documentation: item.documentation };
+		} : undefined,
+	});
 }
 
-export function registerCodeActionProvider(languageSelector: LanguageSelector, provider: languages.LanguageCodeActionProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).codeActionProvider.register(languageSelector, provider); }
+export function registerCodeActionProvider(languageSelector: LanguageSelector, provider: languages.CodeActionProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).codeActionProvider.register(languageSelector, provider); }
 export function registerCodeLensProvider(languageSelector: LanguageSelector, provider: languages.CodeLensProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).codeLensProvider.register(languageSelector, provider); }
-export function registerDocumentSymbolProvider(languageSelector: LanguageSelector, provider: languages.LanguageDocumentSymbolProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).documentSymbolProvider.register(languageSelector, provider); }
+export function registerDocumentSymbolProvider(languageSelector: LanguageSelector, provider: languages.DocumentSymbolProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).documentSymbolProvider.register(languageSelector, provider); }
 export function registerDocumentFormattingEditProvider(
 	languageSelector: LanguageSelector,
 	provider: languages.DocumentFormattingEditProvider,
@@ -296,38 +339,38 @@ export function registerOnTypeFormattingEditProvider(
 ): IDisposable {
 	return StandaloneServices.get(ILanguageFeaturesService).onTypeFormattingEditProvider.register(languageSelector, provider);
 }
-export function registerHoverProvider(languageSelector: LanguageSelector, provider: languages.LanguageHoverProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).hoverProvider.register(languageSelector, provider); }
-export function registerInlayHintsProvider(languageSelector: LanguageSelector, provider: languages.LanguageInlayHintsProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).inlayHintsProvider.register(languageSelector, provider); }
-export function registerInlineCompletionsProvider(languageSelector: LanguageSelector, provider: languages.LanguageInlineCompletionsProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).inlineCompletionsProvider.register(languageSelector, provider); }
+export function registerHoverProvider(languageSelector: LanguageSelector, provider: languages.HoverProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).hoverProvider.register(languageSelector, provider); }
+export function registerInlayHintsProvider(languageSelector: LanguageSelector, provider: languages.InlayHintsProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).inlayHintsProvider.register(languageSelector, provider); }
+export function registerInlineCompletionsProvider(languageSelector: LanguageSelector, provider: languages.InlineCompletionsProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).inlineCompletionsProvider.register(languageSelector, provider); }
 export function registerLinkedEditingRangeProvider(languageSelector: LanguageSelector, provider: languages.LinkedEditingRangeProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).linkedEditingRangeProvider.register(languageSelector, provider); }
-export function registerLinkProvider(languageSelector: LanguageSelector, provider: languages.LanguageLinkProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).linkProvider.register(languageSelector, provider); }
+export function registerLinkProvider(languageSelector: LanguageSelector, provider: languages.LinkProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).linkProvider.register(languageSelector, provider); }
 export function registerSignatureHelpProvider(
 	languageSelector: LanguageSelector,
-	provider: languages.LanguageParameterHintsProvider,
+	provider: languages.SignatureHelpProvider,
 ): IDisposable {
 	return StandaloneServices.get(ILanguageFeaturesService).signatureHelpProvider.register(languageSelector, provider);
 }
-export function registerRenameProvider(languageSelector: LanguageSelector, provider: languages.LanguageRenameProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).renameProvider.register(languageSelector, provider); }
-export function registerColorProvider(languageSelector: LanguageSelector, provider: languages.LanguageColorProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).colorProvider.register(languageSelector, provider); }
-export function registerDefinitionProvider(languageSelector: LanguageSelector, provider: languages.LanguageDefinitionProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).definitionProvider.register(languageSelector, provider); }
-export function registerDeclarationProvider(languageSelector: LanguageSelector, provider: languages.LanguageDeclarationProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).declarationProvider.register(languageSelector, provider); }
-export function registerImplementationProvider(languageSelector: LanguageSelector, provider: languages.LanguageImplementationProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).implementationProvider.register(languageSelector, provider); }
-export function registerTypeDefinitionProvider(languageSelector: LanguageSelector, provider: languages.LanguageTypeDefinitionProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).typeDefinitionProvider.register(languageSelector, provider); }
-export function registerReferenceProvider(languageSelector: LanguageSelector, provider: languages.LanguageReferenceProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).referenceProvider.register(languageSelector, provider); }
+export function registerRenameProvider(languageSelector: LanguageSelector, provider: languages.RenameProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).renameProvider.register(languageSelector, provider); }
+export function registerColorProvider(languageSelector: LanguageSelector, provider: languages.DocumentColorProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).colorProvider.register(languageSelector, provider); }
+export function registerDefinitionProvider(languageSelector: LanguageSelector, provider: languages.DefinitionProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).definitionProvider.register(languageSelector, provider); }
+export function registerDeclarationProvider(languageSelector: LanguageSelector, provider: languages.DeclarationProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).declarationProvider.register(languageSelector, provider); }
+export function registerImplementationProvider(languageSelector: LanguageSelector, provider: languages.ImplementationProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).implementationProvider.register(languageSelector, provider); }
+export function registerTypeDefinitionProvider(languageSelector: LanguageSelector, provider: languages.TypeDefinitionProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).typeDefinitionProvider.register(languageSelector, provider); }
+export function registerReferenceProvider(languageSelector: LanguageSelector, provider: languages.ReferenceProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).referenceProvider.register(languageSelector, provider); }
 
 /** Ash workspace and hierarchy providers remain host-wide registrations. */
-export function registerWorkspaceSymbolProvider(provider: languages.LanguageWorkspaceSymbolProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).workspaceSymbolProvider.register('*', provider); }
-export function registerCallHierarchyProvider(languageSelector: LanguageSelector, provider: languages.LanguageCallHierarchyProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).callHierarchyProvider.register(languageSelector, provider); }
-export function registerTypeHierarchyProvider(languageSelector: LanguageSelector, provider: languages.LanguageTypeHierarchyProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).typeHierarchyProvider.register(languageSelector, provider); }
+export function registerWorkspaceSymbolProvider(provider: languages.IWorkspaceSymbolProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).workspaceSymbolProvider.register('*', provider); }
+export function registerCallHierarchyProvider(languageSelector: LanguageSelector, provider: languages.CallHierarchyProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).callHierarchyProvider.register(languageSelector, provider); }
+export function registerTypeHierarchyProvider(languageSelector: LanguageSelector, provider: languages.TypeHierarchyProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).typeHierarchyProvider.register(languageSelector, provider); }
 
 export function registerDocumentSemanticTokensProvider(
 	languageSelector: LanguageSelector,
-	provider: languages.LanguageSemanticTokensProvider,
+	provider: languages.DocumentSemanticTokensProvider,
 ): IDisposable {
 	return StandaloneServices.get(ILanguageFeaturesService).documentSemanticTokensProvider.register(languageSelector, provider);
 }
-export function registerFoldingRangeProvider(languageSelector: LanguageSelector, provider: languages.LanguageFoldingRangeProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).foldingRangeProvider.register(languageSelector, provider); }
-export function registerSelectionRangeProvider(languageSelector: LanguageSelector, provider: languages.LanguageSelectionRangeProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).selectionRangeProvider.register(languageSelector, provider); }
+export function registerFoldingRangeProvider(languageSelector: LanguageSelector, provider: languages.FoldingRangeProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).foldingRangeProvider.register(languageSelector, provider); }
+export function registerSelectionRangeProvider(languageSelector: LanguageSelector, provider: languages.SelectionRangeProvider): IDisposable { return StandaloneServices.get(ILanguageFeaturesService).selectionRangeProvider.register(languageSelector, provider); }
 
 export function registerDocumentHighlightProvider(selector: LanguageSelector, provider: languages.DocumentHighlightProvider): IDisposable {
 	return StandaloneServices.get(ILanguageFeaturesService).documentHighlightProvider.register(selector, provider);
@@ -345,16 +388,15 @@ function languageIdsForSelector(selector: LanguageSelector): readonly string[] {
 	return Object.freeze([...result]);
 }
 
-function withLanguageSelector<TProvider extends object>(selector: LanguageSelector, provider: TProvider): TProvider & { readonly languageIds: readonly string[]; } {
-	if (!provider || typeof provider !== 'object') throw new TypeError('Language feature provider must be an object');
-	return Object.freeze({ ...provider, languageIds: languageIdsForSelector(selector) });
-}
-
 export function createStandaloneLanguagesApi(): IStandaloneLanguagesApi {
 	return Object.freeze({
-		LanguageCompletionInsertTextFormat: languages.LanguageCompletionInsertTextFormat,
-		LanguageCompletionItemKind: languages.LanguageCompletionItemKind,
-		LanguageCompletionTriggerKind: languages.LanguageCompletionTriggerKind,
+		CompletionItemInsertTextRule: languages.CompletionItemInsertTextRule,
+		CompletionItemKind: languages.CompletionItemKind,
+		CompletionTriggerKind: languages.CompletionTriggerKind,
+		SignatureHelpTriggerKind: languages.SignatureHelpTriggerKind,
+		SymbolKind: languages.SymbolKind,
+		InlayHintKind: languages.InlayHintKind,
+		FoldingRangeKind: languages.FoldingRangeKind,
 		LanguageDiagnosticSeverity: languages.LanguageDiagnosticSeverity,
 		DocumentHighlightKind: languages.DocumentHighlightKind,
 		RGBA8,

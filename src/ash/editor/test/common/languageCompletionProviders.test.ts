@@ -1,7 +1,8 @@
+import { CancellationToken } from '../../../base/common/cancellation.js';
 import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { LanguageCompletionProviderRegistry } from '../../common/languageFeatureRegistry.js';
-import { LanguageCompletionTriggerKind, createLanguageCompletionIncompleteRefreshContext, createLanguageCompletionInvokeContext, createLanguageCompletionTriggerCharacterContext, type LanguageCompletionContext, type LanguageCompletionProvider, type LanguageCompletionProviderCatalog } from '../../common/languages.js';
+import { CompletionTriggerKind, createLanguageCompletionIncompleteRefreshContext, createLanguageCompletionInvokeContext, createLanguageCompletionTriggerCharacterContext, type CompletionContext, type CompletionProviderRegistrationOptions, type LanguageCompletionProviderCatalog } from '../../common/languages.js';
 
 test('Completion provider registry preserves registration order and selectors', () => {
 	using registry = new LanguageCompletionProviderRegistry();
@@ -46,14 +47,14 @@ test('Provider registration captures methods and unregisters independently', asy
 		id: 'bound',
 		languageIds: ['typescript'],
 		calls: 0,
-		provideCompletions(): undefined {
+		provideCompletionItems(): undefined {
 			this.calls += 1;
 			return undefined;
 		},
 	};
 	const registration = registry.register(source);
 	const registered = registry.getProviders('typescript', createLanguageCompletionInvokeContext())[0]!;
-	await registered.provideCompletions({} as never, new AbortController().signal);
+	await registered.provideCompletionItems({} as never, {} as never, {} as never, CancellationToken.None);
 	assert.equal(source.calls, 1);
 
 	registration.dispose();
@@ -89,8 +90,8 @@ test('Provider registry validates identities, selectors, triggers, and lifecycle
 	);
 	assert.throws(
 		() => registry.getProviders('typescript', {
-			kind: 'unknown' as LanguageCompletionTriggerKind,
-		} as LanguageCompletionContext),
+			triggerKind: -1 as CompletionTriggerKind,
+		} as CompletionContext),
 		/Unknown language completion trigger kind/,
 	);
 
@@ -117,11 +118,11 @@ function provider(
 	id: string,
 	languageIds: readonly string[],
 	triggerCharacters: readonly string[],
-): LanguageCompletionProvider {
+): CompletionProviderRegistrationOptions {
 	return {
 		id,
 		languageIds,
 		triggerCharacters,
-		provideCompletions: () => undefined,
+		provideCompletionItems: () => undefined,
 	};
 }

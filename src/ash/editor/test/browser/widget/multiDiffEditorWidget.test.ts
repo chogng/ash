@@ -14,7 +14,7 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { FindWidgetSearchHistory } from '../../../contrib/find/browser/findWidgetSearchHistory.js';
 import { ReplaceWidgetHistory } from '../../../contrib/find/browser/replaceWidgetHistory.js';
 import { setIconResolver } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import { type CancellationToken } from '../../../../base/common/cancellation.js';
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Event } from '../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
@@ -358,7 +358,7 @@ suite('MultiDiff comparison retention', () => {
 			})
 		}));
 		const modified = resources.add(new TextModel(lines('after 中文 😀', 200), { languageId: 'review-syntax', tokenization: { syntaxProviderRegistry: providers } }));
-		await modified.tokenization.whenReady(new AbortController().signal);
+		await modified.tokenization.whenReady(CancellationToken.None);
 		const model = resources.add(new DiffModel({ original, modified, diffProvider: new MultiDiffTestComputationService(), diffOptions }));
 		await waitForReady(model);
 		const item = resources.add(new DocumentDiffItem({ id: 'review', label: 'review.ts', originalUri: original.uri, modifiedUri: modified.uri }, model));

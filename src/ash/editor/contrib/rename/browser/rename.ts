@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { RenameWidget, CONTEXT_RENAME_INPUT_VISIBLE } from './renameWidget.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IBulkEditService, type IBulkEditOptions } from '../../../browser/services/bulkEditService.js';
@@ -28,23 +29,23 @@ export async function prepareRenameAtPosition(
 	registry: ILanguageFeaturesService['renameProvider'],
 	context: languages.LanguageRenameRequest,
 	onError: (error: unknown) => void,
-): Promise<{ readonly provider: languages.LanguageRenameProvider; readonly preparation: languages.LanguageRenamePreparation; } | undefined> {
-	const { model, position, signal } = context;
+): Promise<{ readonly provider: languages.RenameProvider; readonly preparation: languages.RenameLocation; } | undefined> {
+	const { model, position, token } = context;
 	for (const provider of registry.ordered(model)) {
 		if (!languages.isLanguageFeatureRequestCurrent(context)) return undefined;
 		try {
-			let preparation: languages.LanguageRenamePreparation | undefined;
-			if (provider.prepareRename) {
-				preparation = await provider.prepareRename(context, signal);
+			let preparation: languages.RenameLocation | undefined;
+			if (provider.resolveRenameLocation) {
+				preparation = await provider.resolveRenameLocation(context.model, context.position, token) ?? undefined;
 			} else {
 				const word = model.getWordAtPosition(position);
 				if (word) {
-					preparation = { range: new Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn), placeholder: word.word };
+					preparation = { range: new Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn), text: word.word };
 				}
 			}
 			if (!languages.isLanguageFeatureRequestCurrent(context)) return undefined;
 			if (!preparation) continue;
-			if (!Range.isIRange(preparation.range) || typeof preparation.placeholder !== 'string'
+			if (!Range.isIRange(preparation.range) || typeof preparation.text !== 'string'
 				|| !Range.equalsRange(model.validateRange(preparation.range), preparation.range)
 				|| !Range.containsPosition(preparation.range, position) || Range.isEmpty(preparation.range)) {
 				throw new TypeError('Rename preparation must describe a valid range at the requested position');
@@ -71,9 +72,9 @@ class RenameController extends Disposable {
 	static get(editor: ICodeEditor): RenameController | null {
 		return editor.getContribution<RenameController>(RenameController.ID);
 	}
-	private request: AbortController | undefined;
+	private request: CancellationTokenSource | undefined;
 	private context: languages.LanguageRenameRequest | undefined;
-	private provider: languages.LanguageRenameProvider | undefined;
+	private provider: languages.RenameProvider | undefined;
 	private committing = false;
 	private previewing = false;
 	private readonly widget: RenameWidget;
@@ -84,7 +85,7 @@ class RenameController extends Disposable {
 		private readonly editorInput: HTMLElement,
 		private readonly editor: ICodeEditor,
 		private readonly viewport: View,
-		private readonly applyWorkspaceEdit: ((edit: languages.LanguageWorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>) | undefined,
+		private readonly applyWorkspaceEdit: ((edit: languages.WorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>) | undefined,
 		private readonly onError: (error: unknown) => void,
 		private readonly executeCommand: EditorCommandExecutor,
 		@ILanguageFeaturesService private readonly languageFeaturesService: ILanguageFeaturesService,
@@ -131,9 +132,9 @@ class RenameController extends Disposable {
 		const model = this.viewport.textModel;
 		const position = this.editor.getSelections()?.[0]?.getPosition();
 		if (this.isDisposed || model.isDisposed() || !position || this.editor.getOption(EditorOption.readOnly)) return;
-		const request = this.request = new AbortController();
+		const request = this.request = new CancellationTokenSource();
 		const context = this.context = Object.freeze({
-			...languages.createLanguageFeatureRequest(model, model.getLanguageId(), request.signal),
+			...languages.createLanguageFeatureRequest(model, model.getLanguageId(), request.token),
 			resource: model.uri,
 			position,
 		});
@@ -142,7 +143,7 @@ class RenameController extends Disposable {
 		if (target) {
 			this.provider = target.provider;
 			this.inputRange = Range.lift(target.preparation.range);
-			this.showInput(target.preparation.placeholder, context);
+			this.showInput(target.preparation.text, context);
 			return;
 		}
 		if (languages.isLanguageFeatureRequestCurrent(context)) {
@@ -152,7 +153,7 @@ class RenameController extends Disposable {
 	}
 
 	private showInput(currentName: string, context: languages.LanguageRenameRequest): void {
-		this.inputResult = this.widget.getInput(this.inputRange!, currentName, context.signal, this.bulkEditService.hasPreviewHandler()).then(result => {
+		this.inputResult = this.widget.getInput(this.inputRange!, currentName, context.token, this.bulkEditService.hasPreviewHandler()).then(result => {
 			if (result !== undefined && this.context === context) return this.applyName(result.newName, result.wantsPreview);
 		});
 	}
@@ -171,9 +172,10 @@ class RenameController extends Disposable {
 		this.committing = true;
 		let editDispatched = false;
 		try {
-			const result = await provider.provideRenameEdits(Object.freeze({ ...context, newName }), context.signal);
+			const result = await provider.provideRenameEdits(context.model, context.position, newName, context.token);
+			if (!result) return;
 			if (!languages.isLanguageFeatureRequestCurrent(context)) return;
-			const edit = languages.normalizeLanguageWorkspaceEdit(result);
+			const edit = result;
 			await this.executeCommand(RenameCommandId, async () => {
 				if (!languages.isLanguageFeatureRequestCurrent(context)) return;
 				if (wantsPreview) {
@@ -181,7 +183,7 @@ class RenameController extends Disposable {
 					this.previewing = true;
 					editDispatched = true;
 					await this.bulkEditService.apply(edit, {
-						...renameEditOptions(newName), editor: this.editor, showPreview: true, token: context.signal,
+						...renameEditOptions(newName), editor: this.editor, showPreview: true, token: context.token,
 					});
 					return;
 				}
@@ -192,21 +194,11 @@ class RenameController extends Disposable {
 					});
 					return;
 				}
-				if (edit.entries.length === 0) return;
-				const documentEdit = edit.entries.find(candidate => candidate.kind === 'textDocument' && candidate.resource.toString() === context.resource.toString());
-				if (edit.entries.length !== 1 || !documentEdit || documentEdit.kind !== 'textDocument') {
-					throw new Error('This editor host cannot apply a multi-resource rename');
-				}
-				if (documentEdit.version !== undefined && documentEdit.version !== context.snapshot.version) {
-					throw new Error('Rename edit does not match the requested document version');
-				}
-				if (documentEdit.expectedText !== undefined && documentEdit.expectedText !== context.model.getValue()) {
-					throw new Error('Rename edit does not match the requested document text');
-				}
-				if (documentEdit.edits.length === 0) return;
+				const edits = languages.getLocalTextEdits(edit, context.model, context.snapshot.version, 'Rename');
+				if (edits.length === 0) return;
 				editDispatched = true;
 				this.editor.pushUndoStop();
-				this.editor.executeEdits(RenameCommandId, [...documentEdit.edits]);
+				this.editor.executeEdits(RenameCommandId, edits);
 				this.editor.pushUndoStop();
 			});
 			if (this.context === context) this.cancel();
@@ -222,7 +214,7 @@ class RenameController extends Disposable {
 	}
 
 	public cancel(): void {
-		this.request?.abort();
+		this.request?.dispose(true);
 		this.request = undefined;
 		this.context = undefined;
 		this.provider = undefined;

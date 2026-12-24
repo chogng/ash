@@ -1,7 +1,9 @@
+import { ITextModel } from '../../../../../../../editor/common/model.js';
+import { CancellationToken } from '../../../../../../../base/common/cancellation.js';
 import { Disposable } from '../../../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../../../base/common/uri.js';
 import { Range } from '../../../../../../../editor/common/core/range.js';
-import type { LanguageLink, LanguageLinkProvider, LanguageLinkRequest } from '../../../../../../../editor/common/languages.js';
+import type { ILinksList, ILink, LinkProvider } from '../../../../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../../../../editor/common/services/languageFeatures.js';
 import { localize, localize2 } from '../../../../../../../nls.js';
 import { MenuId, MenusRegistry } from '../../../../../../../platform/actions/common/actions.js';
@@ -14,7 +16,7 @@ const chatLinkPattern = new RegExp(`(?:${OPEN_SESSION_LINK_SCHEME}://|ash://arti
 const closingBrackets = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
 
 /** Detects internal conversation and artifact links in the composer. */
-export class ChatInputSessionLinkProvider extends Disposable implements LanguageLinkProvider {
+export class ChatInputSessionLinkProvider extends Disposable implements LinkProvider {
 	constructor(@ILanguageFeaturesService features: ILanguageFeaturesService) {
 		super();
 		this._register(features.linkProvider.register({ language: CHAT_INPUT_LANGUAGE_ID }, this));
@@ -24,11 +26,11 @@ export class ChatInputSessionLinkProvider extends Disposable implements Language
 		}));
 	}
 
-	public provideLinks(request: LanguageLinkRequest, signal: AbortSignal): readonly LanguageLink[] {
-		const links: LanguageLink[] = [];
-		const lines = request.snapshot.getText().split('\n');
+	public provideLinks(document: ITextModel, token: CancellationToken): ILinksList {
+		const links: ILink[] = [];
+		const lines = document.createVersionedSnapshot().getText().split('\n');
 		for (const [index, line] of lines.entries()) {
-			if (signal.aborted) return [];
+			if (token.isCancellationRequested) return { links: [] };
 			for (const match of line.matchAll(chatLinkPattern)) {
 				const preceding = line[match.index - 1];
 				// A nested URL or identifier owns its entire token; do not turn its suffix into navigation.
@@ -50,11 +52,11 @@ export class ChatInputSessionLinkProvider extends Disposable implements Language
 				}
 				links.push({
 					range: new Range(index + 1, match.index + 1, index + 1, match.index + target.length + 1),
-					target,
+					url: target,
 					tooltip: artifact ? localize('chat.artifactLink.open', 'Open artifact') : localize('chat.sessionLink.open', 'Open session'),
 				});
 			}
 		}
-		return links;
+		return { links };
 	}
 }

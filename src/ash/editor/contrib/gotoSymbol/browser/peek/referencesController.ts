@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { ISymbolNavigationService } from '../symbolNavigation.js';
 import { ReferenceWidget } from './referencesWidget.js';
 import { localize } from '../../../../../nls.js';
@@ -16,7 +17,7 @@ import { ILanguageFeaturesService } from '../../../../common/services/languageFe
 import { Range } from '../../../../common/core/range.js';
 import { ICodeEditorService } from '../../../../browser/services/codeEditorService.js';
 import { extUri } from '../../../../../base/common/resources.js';
-import { type LanguageLocation } from '../../../../common/languages.js';
+import { type LocationLink } from '../../../../common/languages.js';
 
 export type SymbolNavigationKind = 'definition' | 'declaration' | 'implementation' | 'typeDefinition' | 'references';
 
@@ -25,14 +26,14 @@ export class ReferencesController extends Disposable {
 	public static readonly ID = 'editor.contrib.referencesController';
 	public static get(editor: ICodeEditor): ReferencesController | null { return editor.getContribution<ReferencesController>(ReferencesController.ID); }
 	private readonly peek = this._register(new DisposableStore());
-	private request: AbortController | undefined;
+	private request: CancellationTokenSource | undefined;
 
 	constructor(
 		private readonly input: HTMLElement,
 		private readonly editor: ICodeEditor,
 		private readonly viewport: View,
 		private readonly resource: URI,
-		private readonly openLocation: ((location: LanguageLocation) => void | Promise<void>) | undefined,
+		private readonly openLocation: ((location: LocationLink) => void | Promise<void>) | undefined,
 		private readonly onError: (error: unknown) => void,
 		@ILanguageFeaturesService private readonly languageFeatures: ILanguageFeaturesService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
@@ -78,21 +79,21 @@ export class ReferencesController extends Disposable {
 
 	private async requestLocations(kind: SymbolNavigationKind, options: { readonly peek?: boolean; readonly includeDeclaration?: boolean; readonly openToSide?: boolean; } = {}): Promise<void> {
 		this.closePeek();
-		const request = this.request = new AbortController();
+		const request = this.request = new CancellationTokenSource();
 		const position = this.editor.getSelections()![0]!.getPosition();
 		try {
 			const model = this.viewport.textModel;
 			let links;
 			switch (kind) {
-				case 'definition': links = await getDefinitionsAtPosition(this.languageFeatures.definitionProvider, model, position, false, request.signal, this.onError); break;
-				case 'declaration': links = await getDeclarationsAtPosition(this.languageFeatures.declarationProvider, model, position, false, request.signal, this.onError); break;
-				case 'implementation': links = await getImplementationsAtPosition(this.languageFeatures.implementationProvider, model, position, false, request.signal, this.onError); break;
-				case 'typeDefinition': links = await getTypeDefinitionsAtPosition(this.languageFeatures.typeDefinitionProvider, model, position, false, request.signal, this.onError); break;
-				case 'references': links = await getReferencesAtPosition(this.languageFeatures.referenceProvider, model, position, !(options.includeDeclaration ?? true), false, request.signal, this.onError); break;
+				case 'definition': links = await getDefinitionsAtPosition(this.languageFeatures.definitionProvider, model, position, false, request.token, this.onError); break;
+				case 'declaration': links = await getDeclarationsAtPosition(this.languageFeatures.declarationProvider, model, position, false, request.token, this.onError); break;
+				case 'implementation': links = await getImplementationsAtPosition(this.languageFeatures.implementationProvider, model, position, false, request.token, this.onError); break;
+				case 'typeDefinition': links = await getTypeDefinitionsAtPosition(this.languageFeatures.typeDefinitionProvider, model, position, false, request.token, this.onError); break;
+				case 'references': links = await getReferencesAtPosition(this.languageFeatures.referenceProvider, model, position, !(options.includeDeclaration ?? true), false, request.token, this.onError); break;
 			}
 			using results = new ReferencesModel(links, navigationLabel(kind));
-			const locations = results.references.map(reference => Object.freeze({ resource: reference.uri, range: Range.lift(reference.link.range), ...(reference.link.targetSelectionRange ? { selectionRange: Range.lift(reference.link.targetSelectionRange) } : {}) }));
-			if (request.signal.aborted) { return; }
+			const locations = results.references.map(reference => Object.freeze({ uri: reference.uri, range: Range.lift(reference.link.range), ...(reference.link.targetSelectionRange ? { targetSelectionRange: Range.lift(reference.link.targetSelectionRange) } : {}) }));
+			if (request.token.isCancellationRequested) { return; }
 			if (locations.length === 0) {
 				this.viewport.announceAccessibilityStatus(localize('references.noResults', 'No {0} found.', navigationLabel(kind)));
 				return;
@@ -103,7 +104,7 @@ export class ReferencesController extends Disposable {
 			}
 			await this.open(locations[0]!, options.openToSide);
 		} catch (error) {
-			if (!request.signal.aborted) { this.onError(error); }
+			if (!request.token.isCancellationRequested) { this.onError(error); }
 		}
 	}
 
@@ -114,7 +115,7 @@ export class ReferencesController extends Disposable {
 		this.peek.add(widget.onDidClose(() => this.closePeek()));
 		this.peek.add(widget.onDidSelectReference(reference => {
 			this.symbolNavigation.put(reference);
-			void this.open(Object.freeze({ resource: reference.uri, range: Range.lift(reference.link.range), selectionRange: Range.lift(reference.range) }), openToSide).catch(this.onError);
+			void this.open(Object.freeze({ uri: reference.uri, range: Range.lift(reference.link.range), selectionRange: Range.lift(reference.range) }), openToSide).catch(this.onError);
 		}));
 		widget.show(anchor);
 		// View zones mount during rendering; keyboard focus must follow their attachment.
@@ -124,14 +125,14 @@ export class ReferencesController extends Disposable {
 		}).catch(this.onError);
 		this.viewport.announceAccessibilityStatus(model.ariaMessage);
 	}
-	private async open(location: LanguageLocation, openToSide = false): Promise<void> {
+	private async open(location: LocationLink, openToSide = false): Promise<void> {
 		this.closePeek();
-		const range = location.selectionRange ?? location.range;
+		const range = Range.lift(location.targetSelectionRange ?? location.range);
 		if (openToSide) {
-			await this.codeEditors.openCodeEditor({ resource: location.resource, options: { selection: range } }, this.editor, true);
+			await this.codeEditors.openCodeEditor({ resource: location.uri, options: { selection: range } }, this.editor, true);
 			return;
 		}
-		if (extUri.isEqual(location.resource, this.resource)) {
+		if (extUri.isEqual(location.uri, this.resource)) {
 			this.editor.setSelections([
 				Selection.fromPositions(range.getStartPosition(), range.getEndPosition()),
 			], 'editor.action.goToLocation');
@@ -152,7 +153,7 @@ export class ReferencesController extends Disposable {
 	}
 
 	private cancelRequest(): void {
-		this.request?.abort();
+		this.request?.dispose(true);
 		this.request = undefined;
 	}
 }

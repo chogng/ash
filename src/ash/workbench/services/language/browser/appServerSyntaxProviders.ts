@@ -1,6 +1,8 @@
+import { ITextModel } from '../../../../editor/common/model.js';
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { supportsTreeSitterDiagnostics, syntaxLanguageForEditorLanguage, syntaxEditorLanguageIds } from '../../../../platform/syntax/common/syntaxApi.js';
 export { syntaxLanguageForEditorLanguage } from '../../../../platform/syntax/common/syntaxApi.js';
-import { nestDocumentSymbols } from '../../../../editor/common/languages.js';
+import { SymbolKinds, FoldingContext, createLanguageFeatureRequest, nestDocumentSymbols } from '../../../../editor/common/languages.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { Disposable, DisposableMap } from '../../../../base/common/lifecycle.js';
@@ -8,8 +10,7 @@ import type { ISyntaxApi, SyntaxAnalyzeResult, SyntaxDiagnostic, SyntaxSelection
 import { Position } from '../../../../editor/common/core/position.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { type TextSnapshot } from '../../../../editor/common/core/textChange.js';
-import type { TextModel } from '../../../../editor/common/model/textModel.js';
-import { type LanguageDocumentSymbol, type LanguageDocumentSymbolProvider, type LanguageDocumentSymbolRequest, type LanguageFoldingRange, type LanguageFoldingRangeProvider, type LanguageFoldingRangeRequest, type LanguageSelectionRangeProvider, type LanguageSelectionRangeRequest, type SyntaxProvider, type SyntaxProviderRequest, LanguageDiagnosticSeverity, type LanguageDiagnosticResult } from '../../../../editor/common/languages.js';
+import { type DocumentSymbol, type DocumentSymbolProvider, type FoldingRange, type FoldingRangeProvider, type SelectionRangeProvider, type SyntaxProvider, type SyntaxProviderRequest, LanguageDiagnosticSeverity, type LanguageDiagnosticResult } from '../../../../editor/common/languages.js';
 import type { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 
 const MAX_SYNTAX_INPUT_BYTES = 4 * 1024 * 1024;
@@ -42,51 +43,58 @@ export class AppServerSyntaxProviders extends Disposable {
 	}
 }
 
-class AppServerSyntaxProvider extends Disposable implements SyntaxProvider, LanguageDocumentSymbolProvider, LanguageFoldingRangeProvider, LanguageSelectionRangeProvider {
+class AppServerSyntaxProvider extends Disposable implements SyntaxProvider, DocumentSymbolProvider, FoldingRangeProvider, SelectionRangeProvider {
 	readonly id = 'ash.appServer.syntax';
 	readonly languageIds = APP_SERVER_SYNTAX_LANGUAGE_IDS.filter(supportsTreeSitterDiagnostics);
 	readonly diagnosticPriority = 100;
-	private readonly sessions = this._register(new DisposableMap<TextModel, ModelSyntaxSession>());
+	private readonly sessions = this._register(new DisposableMap<ITextModel, ModelSyntaxSession>());
 
 	constructor(private readonly syntax: ISyntaxApi) {
 		super();
 	}
 
-	async provideDiagnostics(request: SyntaxProviderRequest, signal: AbortSignal): Promise<LanguageDiagnosticResult | undefined> {
+	async provideDiagnostics(request: SyntaxProviderRequest, token: CancellationToken): Promise<LanguageDiagnosticResult | undefined> {
 		if (!request.model) throw new Error('App Server syntax diagnostics require an editor model');
-		const result = await this.analyze(request.model, request.languageId, request.snapshot, signal);
+		const result = await this.analyze(request.model, request.languageId, request.snapshot, token);
 		return result ? projectAppServerSyntaxDiagnostics(result, request.snapshot) : undefined;
 	}
 
-	async provideDocumentSymbols(request: LanguageDocumentSymbolRequest, signal: AbortSignal): Promise<readonly LanguageDocumentSymbol[]> {
-		const result = await this.analyze(request.model, request.languageId, request.snapshot, signal);
+	async provideDocumentSymbols(document: ITextModel, token: CancellationToken): Promise<readonly DocumentSymbol[]> {
+		if (token.isCancellationRequested) return [];
+		const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri };
+		const result = await this.analyze(request.model, request.languageId, request.snapshot, token);
 		return result ? projectAppServerSyntaxSymbols(result, request.snapshot, request.languageId) : Object.freeze([]);
 	}
 
-	async provideFoldingRanges(request: LanguageFoldingRangeRequest, signal: AbortSignal): Promise<readonly LanguageFoldingRange[]> {
-		const result = await this.analyze(request.model, request.languageId, request.snapshot, signal);
+	async provideFoldingRanges(document: ITextModel, context: FoldingContext, token: CancellationToken): Promise<readonly FoldingRange[]> {
+		if (token.isCancellationRequested) return [];
+		const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri };
+		const result = await this.analyze(request.model, request.languageId, request.snapshot, token);
 		return result ? projectAppServerSyntaxFoldingRanges(result, request.snapshot) : Object.freeze([]);
 	}
 
-	async provideSelectionRanges(request: LanguageSelectionRangeRequest, signal: AbortSignal): Promise<readonly Range[]> {
+	async provideSelectionRanges(document: ITextModel, positions: Position[], token: CancellationToken): Promise<{ range: Range; }[][]> {
+		if (token.isCancellationRequested) return [];
+		const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, ranges: positions.map(position => Range.fromPositions(position)) };
 		const language = syntaxLanguageForEditorLanguage(request.languageId);
-		if (request.model.tokenization.syntaxTree || !language || request.ranges.length === 0) return Object.freeze([]);
+		if (request.model.tokenization.syntaxTree || !language || request.ranges.length === 0) return [];
 		const text = request.snapshot.getText();
 		const session = this.session(request.model);
 		if (VSBuffer.fromString(text).byteLength > MAX_SYNTAX_INPUT_BYTES) {
 			session.markOversized();
-			return Object.freeze([]);
+			return [];
 		}
 		const result = await session.selectionRanges(language, request.snapshot.version, text,
 			request.ranges.map(range => ({
 				start: { lineIndex: range.startLineNumber - 1, columnIndex: range.startColumn - 1 },
 				end: { lineIndex: range.endLineNumber - 1, columnIndex: range.endColumn - 1 },
 			})),
-			signal);
-		return result && !request.model.tokenization.syntaxTree ? projectAppServerSyntaxSelectionRanges(result, request.snapshot) : Object.freeze([]);
+			token);
+		const ranges = result && !request.model.tokenization.syntaxTree ? projectAppServerSyntaxSelectionRanges(result, request.snapshot) : [];
+		return positions.map(position => ranges.filter(range => range.containsPosition(position)).map(range => ({ range })));
 	}
 
-	private async analyze(model: TextModel, languageId: string, snapshot: TextSnapshot, signal: AbortSignal): Promise<SyntaxAnalyzeResult | undefined> {
+	private async analyze(model: ITextModel, languageId: string, snapshot: TextSnapshot, token: CancellationToken): Promise<SyntaxAnalyzeResult | undefined> {
 		const language = syntaxLanguageForEditorLanguage(languageId);
 		if (model.tokenization.syntaxTree || !language) return undefined;
 		const text = snapshot.getText();
@@ -95,7 +103,7 @@ class AppServerSyntaxProvider extends Disposable implements SyntaxProvider, Lang
 			session.markOversized();
 			return undefined;
 		}
-		const result = await session.analyze(language, snapshot.version, text, signal);
+		const result = await session.analyze(language, snapshot.version, text, token);
 		if (!result || model.tokenization.syntaxTree) return undefined;
 		if (result.revision !== snapshot.version) {
 			throw new Error('App Server syntax result does not match the requested editor model revision');
@@ -103,7 +111,7 @@ class AppServerSyntaxProvider extends Disposable implements SyntaxProvider, Lang
 		return result;
 	}
 
-	private session(model: TextModel): ModelSyntaxSession {
+	private session(model: ITextModel): ModelSyntaxSession {
 		let session = this.sessions.get(model);
 		if (!session) {
 			session = this.sessions.set(model, new ModelSyntaxSession(this.syntax, model, () => this.sessions.deleteAndDispose(model)));
@@ -120,7 +128,7 @@ class ModelSyntaxSession extends Disposable {
 	private readonly pendingEdits = new Map<number, readonly SyntaxEdit[]>();
 	private requiresReopen = false;
 
-	constructor(private readonly syntax: ISyntaxApi, private readonly model: TextModel, onModelDispose: () => void) {
+	constructor(private readonly syntax: ISyntaxApi, private readonly model: ITextModel, onModelDispose: () => void) {
 		super();
 		this._register(model.onDidChangeContent(change => {
 			this.pendingEdits.set(change.version, Object.freeze(change.changes.map(contentChange => Object.freeze({
@@ -135,7 +143,7 @@ class ModelSyntaxSession extends Disposable {
 		this._register(model.onDidChangeTokens(() => { if (model.tokenization.syntaxTree) onModelDispose(); }));
 	}
 
-	public async analyze(language: SyntaxLanguage, version: number, text: string, signal: AbortSignal): Promise<SyntaxAnalyzeResult | undefined> {
+	public async analyze(language: SyntaxLanguage, version: number, text: string, token: CancellationToken): Promise<SyntaxAnalyzeResult | undefined> {
 		if (!this.accept(version)) return undefined;
 		let cached = this.cached;
 		if (!cached || cached.generation !== this.syntax.generation || cached.language !== language || cached.version !== version || cached.text !== text) {
@@ -146,13 +154,13 @@ class ModelSyntaxSession extends Disposable {
 				if (this.cached === cached) this.cached = undefined;
 			});
 		}
-		return raceCancellationError(cached.promise, signal, 'App Server syntax request was cancelled');
+		return raceCancellationError(cached.promise, token, 'App Server syntax request was cancelled');
 	}
 
-	public async selectionRanges(language: SyntaxLanguage, version: number, text: string, ranges: readonly SyntaxRange[], signal: AbortSignal): Promise<SyntaxSelectionRangesResult | undefined> {
+	public async selectionRanges(language: SyntaxLanguage, version: number, text: string, ranges: readonly SyntaxRange[], token: CancellationToken): Promise<SyntaxSelectionRangesResult | undefined> {
 		if (!this.accept(version)) return undefined;
 		const promise = this.run(language, version, text, () => this.syntax.selectionRanges({ documentId: this.model.id, revision: version, ranges }));
-		return raceCancellationError(promise, signal, 'App Server syntax selection request was cancelled');
+		return raceCancellationError(promise, token, 'App Server syntax selection request was cancelled');
 	}
 
 	public accept(version: number): boolean {
@@ -206,7 +214,7 @@ export function projectAppServerSyntaxDiagnostics(result: SyntaxAnalyzeResult, s
 	});
 }
 
-export function projectAppServerSyntaxSymbols(result: SyntaxAnalyzeResult, snapshot: TextSnapshot, languageId?: string): readonly LanguageDocumentSymbol[] {
+export function projectAppServerSyntaxSymbols(result: SyntaxAnalyzeResult, snapshot: TextSnapshot, languageId?: string): readonly DocumentSymbol[] {
 	assertMatchingRevision(result, snapshot);
 	const lines = snapshotLines(snapshot);
 	return nestDocumentSymbols(result.symbols.map(symbol => projectAppServerSyntaxSymbol(symbol, lines, languageId)));
@@ -218,14 +226,14 @@ export function projectAppServerSyntaxSelectionRanges(result: SyntaxSelectionRan
 	return Object.freeze(result.ranges.map(selection => projectRange(selection.range, lines)));
 }
 
-export function projectAppServerSyntaxFoldingRanges(result: SyntaxAnalyzeResult, snapshot: TextSnapshot): readonly LanguageFoldingRange[] {
+export function projectAppServerSyntaxFoldingRanges(result: SyntaxAnalyzeResult, snapshot: TextSnapshot): readonly FoldingRange[] {
 	assertMatchingRevision(result, snapshot);
-	const ranges: LanguageFoldingRange[] = [];
+	const ranges: FoldingRange[] = [];
 	for (const foldingRange of result.foldingRanges) {
 		const startLineIndex = foldingRange.range.start.lineIndex;
 		const endLineIndex = foldingRange.range.end.lineIndex - (foldingRange.range.end.columnIndex === 0 ? 1 : 0);
 		if (!Number.isSafeInteger(startLineIndex) || !Number.isSafeInteger(endLineIndex) || startLineIndex < 0 || endLineIndex <= startLineIndex || endLineIndex >= snapshot.lineCount) continue;
-		ranges.push(Object.freeze({ startLineIndex, endLineIndex }));
+		ranges.push(Object.freeze({ start: startLineIndex + 1, end: endLineIndex + 1 }));
 	}
 	return Object.freeze(ranges);
 }
@@ -241,13 +249,13 @@ function projectAppServerSyntaxDiagnostic(diagnostic: SyntaxDiagnostic, lines: r
 	});
 }
 
-function projectAppServerSyntaxSymbol(symbol: SyntaxSymbol, lines: readonly string[], languageId?: string): LanguageDocumentSymbol {
+function projectAppServerSyntaxSymbol(symbol: SyntaxSymbol, lines: readonly string[], languageId?: string): DocumentSymbol {
 	if (typeof symbol.name !== 'string' || symbol.name.trim().length === 0) {
 		throw new TypeError('App Server syntax symbol must have a non-empty name');
 	}
 	return Object.freeze({
 		name: symbol.name,
-		kind: languageId === 'markdown' && symbol.kind === 'module' ? 'string' : symbol.kind,
+		kind: SymbolKinds.fromParserKind(languageId === 'markdown' && symbol.kind === 'module' ? 'string' : symbol.kind),
 		range: projectRange(symbol.range, lines),
 		selectionRange: projectRange(symbol.selectionRange, lines),
 	});

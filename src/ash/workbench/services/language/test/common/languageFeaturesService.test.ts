@@ -29,7 +29,7 @@ test('core language services do not install JSON features before an extension re
 	using jsonModel = new TextModel('{}', { languageId: 'json' });
 	assert.equal(languageFeatures.hoverProvider.ordered(jsonModel).length, 0);
 	assert.equal(languageFeatures.documentFormattingEditProvider.ordered(jsonModel).length, 0);
-	assert.equal((await syntax.run({ requestId: 1, lane: 'tokens', payload: { languageId: 'typescript' }, snapshot: model.createVersionedSnapshot() }, new AbortController().signal)).lane, 'tokens');
+	assert.equal((await syntax.run({ requestId: 1, lane: 'tokens', payload: { languageId: 'typescript' }, snapshot: model.createVersionedSnapshot() }, CancellationToken.None)).lane, 'tokens');
 	assert.equal(completions.textModel, model);
 });
 
@@ -37,16 +37,16 @@ test('Language features service atomically owns a replaceable cross-kind provide
 	using languageConfigurations = new TestLanguageConfigurationService();
 	using languageFeatures = new LanguageFeaturesService();
 	using model = new TextModel('answer', { languageId: 'typescript' });
-	const signal = new AbortController().signal;
-	const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), position: new Position(1, 2) };
+	const token = CancellationToken.None;
+	const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), token), position: new Position(1, 2) };
 	const registration = languageFeatures.registerProviderBatch({ hovers: [{ selector: 'typescript', provider: { provideHover: () => ({ contents: [{ value: 'first' }] }) } }] });
 
-	assert.deepEqual(await languageFeatures.hoverProvider.ordered(model)[0]?.provideHover(request, signal), { contents: [{ value: 'first' }] });
+	assert.deepEqual(await languageFeatures.hoverProvider.ordered(model)[0]?.provideHover(request.model, request.position, token), { contents: [{ value: 'first' }] });
 	registration.replace({ hovers: [{ selector: 'typescript', provider: { provideHover: () => ({ contents: [{ value: 'second' }] }) } }] });
-	assert.deepEqual(await languageFeatures.hoverProvider.ordered(model)[0]?.provideHover(request, signal), { contents: [{ value: 'second' }] });
+	assert.deepEqual(await languageFeatures.hoverProvider.ordered(model)[0]?.provideHover(request.model, request.position, token), { contents: [{ value: 'second' }] });
 
 	registration.dispose();
-	assert.equal(await languageFeatures.hoverProvider.ordered(model)[0]?.provideHover(request, signal), undefined);
+	assert.equal(await languageFeatures.hoverProvider.ordered(model)[0]?.provideHover(request.model, request.position, token), undefined);
 	assert.throws(() => registration.replace({}), /disposed/);
 });
 

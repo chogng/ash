@@ -26,15 +26,8 @@ export class SymbolsContextPickerPick implements IChatContextValueItem {
 	public isEnabled(): boolean { return this.languageFeatures.workspaceSymbolProvider.allNoModel().length > 0; }
 	public async asAttachment(_widget: IChatWidget | undefined, signal: AbortSignal = new AbortController().signal): Promise<ChatContextAttachment | undefined> {
 		const selected = await pickChatContextItem(this.quickInput, localize('chat.context.selectSymbol', 'Search workspace symbols to attach their source'), async (query, token) => {
-			const controller = new AbortController();
-			const cancellation = token.onCancellationRequested(() => controller.abort());
-			try {
-				if (token.isCancellationRequested) { controller.abort(); }
-				const symbols = await getWorkspaceSymbols(this.languageFeatures.workspaceSymbolProvider.allNoModel(), query, controller.signal);
-				return symbols.map(symbol => ({ label: symbol.name, description: symbol.containerName, detail: `${symbol.resource.path}:${symbol.range.startLineNumber}`, symbol }));
-			} finally {
-				cancellation.dispose();
-			}
+			const symbols = await getWorkspaceSymbols(this.languageFeatures.workspaceSymbolProvider.allNoModel(), query, token);
+			return symbols.map(symbol => ({ label: symbol.name, description: symbol.containerName, detail: `${symbol.location.uri.path}:${symbol.location.range.startLineNumber}`, symbol }));
 		}, signal);
 		if (!selected || selected.kind === 'back' || signal.aborted) { return undefined; }
 		const symbol = selected.item.symbol;

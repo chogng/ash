@@ -8,7 +8,7 @@ import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { LanguageCompletionDetailsStatus, SuggestModel, type LanguageCompletionSessionOptions } from '../../browser/suggestModel.js';
 import { LanguageResultAcceptance } from '../../../../common/model/languageResultStore.js';
-import { LanguageCompletionInsertTextFormat, LanguageCompletionItemKind, type LanguageCompletionItem } from '../../../../common/languages.js';
+import { CompletionItemInsertTextRule, CompletionItemKind, type LanguageCompletionItem } from '../../../../common/languages.js';
 import { createLanguageCompletionStore, LanguageCompletionService } from '../../browser/suggest.js';
 import { LanguageCompletionProviderRegistry } from '../../../../common/languageFeatureRegistry.js';
 import { Selection } from '../../../../common/core/selection.js';
@@ -48,8 +48,8 @@ test('Completion widget projects named options, focus and ARIA into the content 
 	using suggest = new SuggestController(editor, input, service, session, {}, languages);
 	viewport.focus();
 	accept(service.results, model, 1, [
-		completion('constant', 'const', LanguageCompletionItemKind.Keyword, 'declaration'),
-		completion('console', 'console', LanguageCompletionItemKind.Variable, 'global', true),
+		completion('constant', 'const', CompletionItemKind.Keyword, 'declaration'),
+		completion('console', 'console', CompletionItemKind.Variable, 'global', true),
 	]);
 	const widget = suggest.widget;
 	const options = [...widget.element.querySelectorAll<HTMLElement>('.stanza-editor-completion-option')];
@@ -80,8 +80,8 @@ test('Completion widget projects named options, focus and ARIA into the content 
 test('File and folder completions use resource icon classes in the Editor widget', () => {
 	using fixture = createFixture('con');
 	accept(fixture.store, fixture.model, 1, [
-		completion('file', 'README.ts', LanguageCompletionItemKind.File),
-		completion('folder', 'src', LanguageCompletionItemKind.Folder),
+		completion('file', 'README.ts', CompletionItemKind.File),
+		completion('folder', 'src', CompletionItemKind.Folder),
 	]);
 	const options = [...fixture.suggest.widget.element.querySelectorAll<HTMLElement>('.stanza-editor-completion-option')];
 	const fileKind = options[0]?.querySelector('.stanza-editor-completion-kind');
@@ -100,8 +100,8 @@ test('Completion keyboard navigation accepts one item before ordinary input rout
 	const fixture = createFixture('con');
 	using resources = fixture;
 	accept(fixture.store, fixture.model, 1, [
-		completion('constant', 'const', LanguageCompletionItemKind.Keyword),
-		completion('console', 'console', LanguageCompletionItemKind.Variable),
+		completion('constant', 'const', CompletionItemKind.Keyword),
+		completion('console', 'console', CompletionItemKind.Variable),
 	]);
 	const down = keyboardEvent(fixture.dom.window, 'ArrowDown');
 	fixture.input.element.dispatchEvent(down);
@@ -125,7 +125,7 @@ test('Typing a declared completion commit character accepts it atomically before
 	const fixture = createFixture('con');
 	using resources = fixture;
 	accept(fixture.store, fixture.model, 1, [{
-		...completion('console', 'console', LanguageCompletionItemKind.Variable),
+		...completion('console', 'console', CompletionItemKind.Variable),
 		commitCharacters: ['.'],
 	}]);
 
@@ -142,7 +142,7 @@ test('Typing a declared completion commit character accepts it atomically before
 
 test('Completion only accepts Tab when the editor uses it for editing', () => {
 	using fixture = createFixture('con');
-	accept(fixture.store, fixture.model, 1, [completion('console', 'console', LanguageCompletionItemKind.Variable)]);
+	accept(fixture.store, fixture.model, 1, [completion('console', 'console', CompletionItemKind.Variable)]);
 
 	fixture.editor.updateOptions({ tabFocusMode: true });
 	const navigate = keyboardEvent(fixture.dom.window, 'Tab');
@@ -168,13 +168,13 @@ test('Completion snippets route Tab, Shift+Tab, and Escape through Stanza placeh
 		modelVersion: fixture.model.version,
 		value: {
 			position: new Position((0) + 1, (2) + 1),
-			items: [{
-				...completion('function', 'function', LanguageCompletionItemKind.Function),
+			suggestions: [{
+				...completion('function', 'function', CompletionItemKind.Function),
 				range: Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (2) + 1)),
 				insertText: 'function ${1:name}(${2:value}) { $0 }',
-				insertTextFormat: LanguageCompletionInsertTextFormat.Snippet,
+				insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
 			}],
-			isIncomplete: false,
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
 	fixture.input.element.dispatchEvent(keyboardEvent(fixture.dom.window, 'Enter'));
@@ -212,9 +212,9 @@ test('Completion snippets cycle choice tabstops through Alt+Arrow', () => {
 	const fixture = createFixture('con');
 	using resources = fixture;
 	accept(fixture.store, fixture.model, 1, [{
-		...completion('choice', 'choice', LanguageCompletionItemKind.Value),
+		...completion('choice', 'choice', CompletionItemKind.Value),
 		insertText: '${1|one,two|}=$1',
-		insertTextFormat: LanguageCompletionInsertTextFormat.Snippet,
+		insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
 	}]);
 
 	fixture.input.element.dispatchEvent(keyboardEvent(fixture.dom.window, 'Enter'));
@@ -233,7 +233,7 @@ test('Escape cancels locally while clicking accepts the selected option', () => 
 	const fixture = createFixture('con');
 	using resources = fixture;
 	accept(fixture.store, fixture.model, 1, [
-		completion('constant', 'const', LanguageCompletionItemKind.Keyword),
+		completion('constant', 'const', CompletionItemKind.Keyword),
 	]);
 	const escape = keyboardEvent(fixture.dom.window, 'Escape');
 	fixture.input.element.dispatchEvent(escape);
@@ -242,8 +242,8 @@ test('Escape cancels locally while clicking accepts the selected option', () => 
 	assert.equal(fixture.store.result, undefined);
 
 	accept(fixture.store, fixture.model, 2, [
-		completion('constant', 'const', LanguageCompletionItemKind.Keyword),
-		completion('continue', 'continue', LanguageCompletionItemKind.Keyword),
+		completion('constant', 'const', CompletionItemKind.Keyword),
+		completion('continue', 'continue', CompletionItemKind.Keyword),
 	]);
 	const option = requiredElement<HTMLElement>(
 		fixture.suggest.widget.element,
@@ -287,7 +287,7 @@ test('Completion widget validates ownership and clears its active descendant on 
 	assert.equal(input.element.getAttribute('aria-controls'), null);
 
 	accept(service.results, model, 1, [
-		completion('constant', 'const', LanguageCompletionItemKind.Keyword),
+		completion('constant', 'const', CompletionItemKind.Keyword),
 	]);
 	assert.notEqual(session.state, undefined);
 	dom.window.close();
@@ -297,7 +297,7 @@ test('Disposing the common session immediately hides a surviving widget', () => 
 	const fixture = createFixture('con');
 	using resources = fixture;
 	accept(fixture.store, fixture.model, 1, [
-		completion('constant', 'const', LanguageCompletionItemKind.Keyword),
+		completion('constant', 'const', CompletionItemKind.Keyword),
 	]);
 	assert.equal(fixture.suggest.widget.visible, true);
 
@@ -328,8 +328,8 @@ test('Completion widget projects resolved details only for the focused option', 
 	});
 	using resources = fixture;
 	accept(fixture.store, fixture.model, 1, [
-		{ ...completion('console', 'console', LanguageCompletionItemKind.Variable), hasDeferredDetails: true },
-		{ ...completion('constant', 'const', LanguageCompletionItemKind.Keyword), hasDeferredDetails: true },
+		{ ...completion('console', 'console', CompletionItemKind.Variable), hasDeferredDetails: true },
+		{ ...completion('constant', 'const', CompletionItemKind.Keyword), hasDeferredDetails: true },
 	]);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -413,13 +413,13 @@ function accept(
 		modelVersion: model.version,
 		value: {
 			position: new Position((0) + 1, (3) + 1),
-			items,
-			isIncomplete: false,
+			suggestions: items,
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
 }
 
-function completion(id: string, label: string, kind: LanguageCompletionItemKind, detail?: string, preselect = false): LanguageCompletionItem {
+function completion(id: string, label: string, kind: CompletionItemKind, detail?: string, preselect = false): LanguageCompletionItem {
 	return {
 		providerId: 'test',
 		id,

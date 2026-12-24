@@ -165,7 +165,7 @@ setARIAContainer(document.body);
 
 async function write(resource: URI, threadId: string, text: string): Promise<void> {
 	using reference = await models.acquire({ resource }, new AbortController().signal);
-	await editing.applyEdits({ entries: [{ kind: 'textDocument', resource, edits: [{ range: Range.lift(reference.model.getFullModelRange()), text }] }] }, new AbortController().signal, { threadId, turnId: 'turn' });
+	await editing.applyEdits({ edits: [{ resource, textEdit: { range: Range.lift(reference.model.getFullModelRange()), text } }] }, new AbortController().signal, { threadId, turnId: 'turn' });
 }
 
 if (!parameters.has('reopen')) {

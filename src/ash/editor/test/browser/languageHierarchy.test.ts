@@ -1,3 +1,6 @@
+import { SymbolKind } from '../../common/languages.js';
+import { noneDisposable } from '../../../base/common/lifecycle.js';
+import { CancellationToken } from '../../../base/common/cancellation.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Range } from '../../common/core/range.js';
@@ -8,13 +11,14 @@ await import('../../../workbench/contrib/typeHierarchy/browser/typeHierarchy.con
 test('hierarchy preserves provider identity and opaque data while expanding a real peek', async () => {
 	using fixture = createLanguageFeatureEditor();
 	const range = new Range(1, 1, 1, 9);
-	const root = { name: 'root', symbolKind: 12, resource: fixture.model.uri, range, selectionRange: range, data: { opaque: 'root' } };
+	const root = { name: 'root', _sessionId: 'session', _itemId: 'root', kind: SymbolKind.Function, uri: fixture.model.uri, range, selectionRange: range, data: { opaque: 'root' } };
 	let followedData: unknown;
 	using provider = fixture.features.callHierarchyProvider.register('typescript', {
-		prepareCallHierarchy: request => { assert.equal(request.resource, fixture.model.uri); return [root]; },
-		provideIncomingCalls: request => {
-			followedData = request.item.data;
-			return [{ item: { ...root, name: 'caller' }, fromResource: root.resource, fromRanges: [range] }];
+		prepareCallHierarchy: (document, position, token) => { assert.equal(document.uri, fixture.model.uri); return { roots: [root], ...noneDisposable }; },
+		provideIncomingCalls: item => {
+			assert.equal(item, root);
+			followedData = (item as typeof root).data;
+			return [{ from: { ...root, _itemId: 'caller', name: 'caller' }, fromRanges: [range] }];
 		},
 		provideOutgoingCalls: () => [],
 	});
@@ -30,27 +34,27 @@ for (const change of ['content', 'language', 'dispose', 'provider', 'selection']
 	test(`hierarchy aborts in-flight expansion and removes its peek on ${change}`, async () => {
 		using fixture = createLanguageFeatureEditor();
 		const range = new Range(1, 1, 1, 9);
-		const root = { name: 'root', symbolKind: 12, resource: fixture.model.uri, range, selectionRange: range };
+		const root = { name: 'root', _sessionId: 'session', _itemId: 'root', kind: SymbolKind.Function, uri: fixture.model.uri, range, selectionRange: range };
 		let finish!: () => void;
-		let signal!: AbortSignal;
+		let token!: CancellationToken;
 		using provider = fixture.features.typeHierarchyProvider.register('typescript', {
-			prepareTypeHierarchy: () => [root],
+			prepareTypeHierarchy: () => ({ roots: [root], ...noneDisposable }),
 			provideSupertypes: () => [],
 			provideSubtypes: (_request, cancellation) => {
-				signal = cancellation;
+				token = cancellation;
 				return new Promise(resolve => { finish = () => resolve([{ ...root, name: 'late' }]); });
 			},
 		});
 		await fixture.editor.getAction('editor.showTypeHierarchy')!.run();
 		fixture.container.querySelector<HTMLButtonElement>('.stanza-editor-language-hierarchy-expand')!.click();
 		await flushLanguageRequests();
-		assert.ok(signal, 'The provider expansion must start before it is cancelled');
+		assert.ok(token, 'The provider expansion must start before it is cancelled');
 		if (change === 'content') fixture.model.setValue('changed');
 		if (change === 'language') fixture.model.setLanguage('javascript');
 		if (change === 'dispose') fixture.model.dispose();
 		if (change === 'provider') provider.dispose();
 		if (change === 'selection') fixture.editor.setPosition({ lineNumber: 1, column: 2 });
-		assert.equal(signal.aborted, true);
+		assert.equal(token.isCancellationRequested, true);
 		finish();
 		await flushLanguageRequests();
 		assert.equal(fixture.container.querySelector('.stanza-editor-peek-view'), null);

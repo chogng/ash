@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../../browser/parts/dialogs/dialog.js';
 import { localize2, localize } from '../../../../../nls.js';
@@ -34,20 +35,20 @@ class InspectEditorTokens extends Action2 {
 		const version = model.getVersionId();
 		const language = model.getLanguageId();
 		using lifetime = new DisposableStore();
-		const controller = new AbortController();
-		lifetime.add(model.onWillDispose(() => controller.abort()));
-		lifetime.add(model.onDidChangeContent(() => controller.abort()));
-		lifetime.add(model.onDidChangeLanguage(() => controller.abort()));
-		lifetime.add(editor.onDidChangeModel(() => controller.abort()));
+		using controller = new CancellationTokenSource();
+		lifetime.add(model.onWillDispose(() => controller.dispose(true)));
+		lifetime.add(model.onDidChangeContent(() => controller.dispose(true)));
+		lifetime.add(model.onDidChangeLanguage(() => controller.dispose(true)));
+		lifetime.add(editor.onDidChangeModel(() => controller.dispose(true)));
 		const tree = model.tokenization.syntaxTree;
 		try {
 			tree?.refreshRange(position.lineNumber, position.lineNumber);
-			if (tree) await tree.whenReady(controller.signal);
+			if (tree) await tree.whenReady(controller.token);
 		} catch (error) {
-			if (controller.signal.aborted || model.tokenization.syntaxTree !== tree) return;
+			if (controller.token.isCancellationRequested || model.tokenization.syntaxTree !== tree) return;
 			throw error;
 		}
-		if (controller.signal.aborted || model.tokenization.syntaxTree !== tree) return;
+		if (controller.token.isCancellationRequested || model.tokenization.syntaxTree !== tree) return;
 		if (editor.getModel() !== model || model.getVersionId() !== version || model.getLanguageId() !== language || editor.getPosition()?.equals(position) !== true) return;
 		const offset = Math.min(position.column - 1, Math.max(0, model.getLineLength(position.lineNumber) - 1));
 		const captures = tree?.getTokenCaptures(position.lineNumber).filter(token => token.start <= offset && offset < token.end) ?? [];

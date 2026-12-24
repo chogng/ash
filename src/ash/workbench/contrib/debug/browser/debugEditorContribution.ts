@@ -1,3 +1,4 @@
+import { withAbortSignal } from '../../../../base/common/cancellation.js';
 import { ExceptionWidget } from './exceptionWidget.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { Disposable, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -80,34 +81,36 @@ export class DebugEditorContribution extends Disposable {
 		this.hoverRegistration.value = this.languages.hoverProvider.register(
 			{ language: this.model.getLanguageId(), scheme: this.model.uri.scheme },
 			{
-				provideHover: async (request, signal) => {
-					if (request.model !== this.model || !current()) return undefined;
-					const word = this.model.getWordAtPosition(request.position);
-					if (!word) return undefined;
-					const prefix = this.model.getLineContent(request.position.lineNumber).slice(0, word.endColumn - 1);
-					const expression = /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.exec(prefix)?.[0];
-					if (!expression) return undefined;
-					try {
-						const variable = await findExpressionInStackFrame(
-							session,
-							frame,
-							expression.split('.'),
-							signal,
-						);
-						if (!variable || signal.aborted || !current()) return undefined;
-						return {
-							range: new Range(
-								request.position.lineNumber,
-								word.endColumn - expression.length,
-								request.position.lineNumber,
-								word.endColumn,
-							),
-							contents: [new MarkdownString().appendText(`${expression} = ${variable.value}${variable.type ? `\n${variable.type}` : ''}`, MarkdownStringTextNewlineStyle.Break)],
-						};
-					} catch (error) {
-						if (!isCancellationError(error) && current() && !signal.aborted) throw error;
-						return undefined;
-					}
+				provideHover: async (document, position, token) => {
+					return withAbortSignal(token, async signal => {
+						if (document !== this.model || !current()) return undefined;
+						const word = this.model.getWordAtPosition(position);
+						if (!word) return undefined;
+						const prefix = this.model.getLineContent(position.lineNumber).slice(0, word.endColumn - 1);
+						const expression = /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.exec(prefix)?.[0];
+						if (!expression) return undefined;
+						try {
+							const variable = await findExpressionInStackFrame(
+								session,
+								frame,
+								expression.split('.'),
+								signal,
+							);
+							if (!variable || signal.aborted || !current()) return undefined;
+							return {
+								range: new Range(
+									position.lineNumber,
+									word.endColumn - expression.length,
+									position.lineNumber,
+									word.endColumn,
+								),
+								contents: [new MarkdownString().appendText(`${expression} = ${variable.value}${variable.type ? `\n${variable.type}` : ''}`, MarkdownStringTextNewlineStyle.Break)],
+							};
+						} catch (error) {
+							if (!isCancellationError(error) && current() && !signal.aborted) throw error;
+							return undefined;
+						}
+					});
 				},
 			},
 		);

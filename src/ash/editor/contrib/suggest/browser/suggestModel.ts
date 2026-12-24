@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { rot } from '../../../../base/common/numbers.js';
@@ -5,7 +6,7 @@ import { type ICodeEditor } from '../../../browser/editorBrowser.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
 import { type VersionedLanguageResult } from '../../../common/model/languageRequestCoordinator.js';
 import { type VersionedLanguageResultStore } from '../../../common/model/languageResultStore.js';
-import { assertLanguageCompletionCommitCharacter, normalizeLanguageCompletionItemDetails, LanguageCompletionInsertTextFormat, type LanguageCompletionItem, type LanguageCompletionItemDetails, type LanguageCompletionItemResolver, type LanguageCompletionResolveRequest, type LanguageCompletionResult } from '../../../common/languages.js';
+import { assertLanguageCompletionCommitCharacter, normalizeLanguageCompletionItemDetails, CompletionItemInsertTextRule, type LanguageCompletionItem, type LanguageCompletionItemDetails, type LanguageCompletionItemResolver, type LanguageCompletionResolveRequest, type LanguageCompletionResult } from '../../../common/languages.js';
 import { parseSnippet, type Snippet, type SnippetVariableResolver } from '../../snippet/common/snippetParser.js';
 import { SnippetController2 } from '../../snippet/browser/snippetController2.js';
 import { Position } from '../../../common/core/position.js';
@@ -68,7 +69,7 @@ export class SuggestModel extends Disposable {
 	private readonly onResolveError: (error: unknown) => void;
 	private readonly onDidAccept: ((item: LanguageCompletionItem) => void | Promise<void>) | undefined;
 	private readonly snippetVariables: SnippetVariableResolver | undefined;
-	private resolveController: AbortController | undefined;
+	private resolveController: CancellationTokenSource | undefined;
 	private accepting = false;
 
 	readonly onDidChange: Event<LanguageCompletionSessionChange> = this.changeEmitter.event;
@@ -231,10 +232,10 @@ export class SuggestModel extends Disposable {
 	}
 
 	private createState(result: VersionedLanguageResult<LanguageCompletionResult> | undefined): LanguageCompletionSessionState | undefined {
-		if (!result || result.value.items.length === 0 || !this.selectionMatches(result.value.position)) {
+		if (!result || result.value.suggestions.length === 0 || !this.selectionMatches(result.value.position)) {
 			return undefined;
 		}
-		const candidates = result.value.items;
+		const candidates = result.value.suggestions;
 		const items = candidates.some(item => item.group)
 			? Object.freeze([...candidates].sort((left, right) => {
 				const order = (left.group?.order ?? Number.MAX_SAFE_INTEGER) - (right.group?.order ?? Number.MAX_SAFE_INTEGER);
@@ -262,7 +263,7 @@ export class SuggestModel extends Disposable {
 			items,
 			selectedIndex,
 			selectedItem,
-			isIncomplete: result.value.isIncomplete,
+			isIncomplete: result.value.incomplete,
 			...createDetailsState(selectedItem, this.resolver !== undefined),
 		});
 	}
@@ -294,11 +295,11 @@ export class SuggestModel extends Disposable {
 		const state = this.currentState;
 		if (!state || !state.selectedItem || state.detailsStatus !== LanguageCompletionDetailsStatus.Loading || !this.resolver) return;
 		const item = state.selectedItem;
-		const controller = new AbortController();
+		const controller = new CancellationTokenSource();
 		this.resolveController = controller;
 		const request = createResolveRequest(state, item);
-		void Promise.resolve().then(() => this.resolver!.resolveCompletionItem(request, controller.signal)).then(details => {
-			if (controller.signal.aborted || this.currentState !== state) return;
+		void Promise.resolve().then(() => this.resolver!.resolveCompletionItem(request, controller.token)).then(details => {
+			if (controller.token.isCancellationRequested || this.currentState !== state) return;
 			this.resolveController = undefined;
 			this.currentState = Object.freeze({
 				...state,
@@ -307,7 +308,7 @@ export class SuggestModel extends Disposable {
 			});
 			this.fire(LanguageCompletionSessionChangeReason.Details);
 		}, error => {
-			if (controller.signal.aborted || this.currentState !== state) return;
+			if (controller.token.isCancellationRequested || this.currentState !== state) return;
 			this.resolveController = undefined;
 			this.currentState = Object.freeze({
 				...state,
@@ -323,7 +324,7 @@ export class SuggestModel extends Disposable {
 	}
 
 	private cancelResolution(reason: string): void {
-		this.resolveController?.abort(reason);
+		this.resolveController?.dispose(true);
 		this.resolveController = undefined;
 	}
 }
@@ -381,7 +382,7 @@ interface LanguageCompletionInsertion {
 }
 
 function resolveLanguageCompletionInsertion(item: LanguageCompletionItem, commitCharacter: string | undefined, model?: TextModel, snippetVariables?: SnippetVariableResolver): LanguageCompletionInsertion {
-	const snippet = item.insertTextFormat === LanguageCompletionInsertTextFormat.Snippet
+	const snippet = ((item.insertTextRules ?? 0) & CompletionItemInsertTextRule.InsertAsSnippet) !== 0
 		? parseSnippet(normalizeTextLineEndings(item.insertText), { variables: snippetVariables })
 		: undefined;
 	const text = (snippet?.text ?? normalizeTextLineEndings(item.insertText)) + (commitCharacter ?? '');

@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../base/common/cancellation.js';
 import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { LanguageRequestCoordinator, LanguageRequestStatus, type LanguageWorker, type LanguageWorkerRequest } from '../../common/model/languageRequestCoordinator.js';
@@ -449,8 +450,8 @@ test('Language request coordinator publishes directly into a typed result store'
 class ImmediateTokenWorker implements LanguageWorker<'tokens', LanguageTokenResult, LanguageTokenResult> {
 	disposed = false;
 
-	async run(request: LanguageWorkerRequest<'tokens', LanguageTokenResult>, signal: AbortSignal): Promise<LanguageTokenResult> {
-		assert.equal(signal.aborted, false);
+	async run(request: LanguageWorkerRequest<'tokens', LanguageTokenResult>, token: CancellationToken): Promise<LanguageTokenResult> {
+		assert.equal(token.isCancellationRequested, false);
 		return request.payload;
 	}
 

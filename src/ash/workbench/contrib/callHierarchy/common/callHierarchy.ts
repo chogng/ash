@@ -1,9 +1,15 @@
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { type Position } from '../../../../editor/common/core/position.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { type TextModel } from '../../../../editor/common/model/textModel.js';
 import { type LanguageFeatureRegistry } from '../../../../editor/common/languageFeatureRegistry.js';
-import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, type LanguageHierarchyItem, type LanguageHierarchyRequest, type LanguageCallHierarchyProvider, type LanguageCallHierarchyEntry, } from '../../../../editor/common/languages.js';
+import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, type CallHierarchyItem, type LanguageHierarchyRequest, type CallHierarchyProvider } from '../../../../editor/common/languages.js';
+
+interface ResolvedCall {
+	readonly item: CallHierarchyItem;
+	readonly fromRanges: readonly Range[];
+}
 
 export const enum CallHierarchyDirection {
 	CallsTo = 'incomingCalls',
@@ -12,19 +18,19 @@ export const enum CallHierarchyDirection {
 
 /** Retains each item's provider and preparation snapshot through descendant queries. */
 export class CallHierarchyModel extends Disposable {
-	private readonly providers = new Map<LanguageHierarchyItem, LanguageCallHierarchyProvider>();
+	private readonly providers = new Map<CallHierarchyItem, { provider: CallHierarchyProvider; original: CallHierarchyItem; }>();
 
-	private constructor(public readonly roots: readonly LanguageHierarchyItem[], private readonly request: LanguageHierarchyRequest) {
+	private constructor(public readonly roots: readonly CallHierarchyItem[], private readonly request: LanguageHierarchyRequest) {
 		super();
 		this._register(toDisposable(() => this.providers.clear()));
 	}
 
 	public static async create(
-		model: TextModel, position: Position, signal: AbortSignal,
-		registry: LanguageFeatureRegistry<LanguageCallHierarchyProvider>, onError: (error: unknown) => void,
+		model: TextModel, position: Position, token: CancellationToken,
+		registry: LanguageFeatureRegistry<CallHierarchyProvider>, onError: (error: unknown) => void,
 	): Promise<CallHierarchyModel | undefined> {
-		const request = Object.freeze({ ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), resource: model.uri, position });
-		const roots: LanguageHierarchyItem[] = [];
+		const request = Object.freeze({ ...createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: model.uri, position });
+		const roots: CallHierarchyItem[] = [];
 		const result = new CallHierarchyModel(roots, request);
 		for (const provider of registry.ordered(model)) {
 			if (!isLanguageFeatureRequestCurrent(request)) {
@@ -32,18 +38,20 @@ export class CallHierarchyModel extends Disposable {
 				return undefined;
 			}
 			try {
-				const items = await provider.prepareCallHierarchy(request, signal);
+				const session = await provider.prepareCallHierarchy(request.model, request.position, token);
+				if (!session) continue;
+				result._register(session);
 				if (!isLanguageFeatureRequestCurrent(request)) {
 					result.dispose();
 					return undefined;
 				}
-				for (const item of items) {
+				for (const item of session.roots) {
 					const normalized = normalizeItem(item);
-					result.providers.set(normalized, provider);
+					result.providers.set(normalized, { provider, original: item });
 					roots.push(normalized);
 				}
 			} catch (error) {
-				if (!signal.aborted) { onError(error); }
+				if (!token.isCancellationRequested) { onError(error); }
 			}
 		}
 		if (roots.length === 0) {
@@ -54,28 +62,29 @@ export class CallHierarchyModel extends Disposable {
 		return result;
 	}
 
-	public async resolveIncomingCalls(item: LanguageHierarchyItem): Promise<readonly LanguageCallHierarchyEntry[]> {
+	public async resolveIncomingCalls(item: CallHierarchyItem): Promise<readonly ResolvedCall[]> {
 		return this.query(item, 'incoming');
 	}
-	public async resolveOutgoingCalls(item: LanguageHierarchyItem): Promise<readonly LanguageCallHierarchyEntry[]> {
+	public async resolveOutgoingCalls(item: CallHierarchyItem): Promise<readonly ResolvedCall[]> {
 		return this.query(item, 'outgoing');
 	}
-	private async query(item: LanguageHierarchyItem, direction: 'incoming' | 'outgoing'): Promise<readonly LanguageCallHierarchyEntry[]> {
+	private async query(item: CallHierarchyItem, direction: 'incoming' | 'outgoing'): Promise<readonly ResolvedCall[]> {
 		if (this.isDisposed || !isLanguageFeatureRequestCurrent(this.request)) { return []; }
-		const provider = this.providerFor(item);
-		const request = { ...this.request, item };
+		const { provider, original } = this.providerFor(item);
+		const request = this.request;
 		const entries = direction === 'incoming'
-			? await provider.provideIncomingCalls(request, request.signal)
-			: await provider.provideOutgoingCalls(request, request.signal);
+			? await provider.provideIncomingCalls(original, request.token)
+			: await provider.provideOutgoingCalls(original, request.token);
 		if (this.isDisposed || !isLanguageFeatureRequestCurrent(request)) { return []; }
-		return Object.freeze(entries.map(entry => {
-			const child = normalizeItem(entry.item);
-			this.providers.set(child, provider);
-			return Object.freeze({ ...entry, item: child, fromRanges: Object.freeze(entry.fromRanges.map(range => Range.lift(range))) });
+		return Object.freeze((entries ?? []).map(entry => {
+			const original = 'from' in entry ? entry.from : entry.to;
+			const child = normalizeItem(original);
+			this.providers.set(child, { provider, original });
+			return Object.freeze({ item: child, fromRanges: Object.freeze(entry.fromRanges.map(range => Range.lift(range))) });
 		}));
 	}
 
-	private providerFor(item: LanguageHierarchyItem): LanguageCallHierarchyProvider {
+	private providerFor(item: CallHierarchyItem) {
 		const provider = this.providers.get(item);
 		if (!provider) { throw new Error('Hierarchy item does not belong to this session'); }
 		return provider;
@@ -83,9 +92,9 @@ export class CallHierarchyModel extends Disposable {
 
 }
 
-function normalizeItem(item: LanguageHierarchyItem): LanguageHierarchyItem {
-	const range = Range.fromPositions(item.range.getStartPosition(), item.range.getEndPosition());
-	const selectionRange = Range.fromPositions(item.selectionRange.getStartPosition(), item.selectionRange.getEndPosition());
+function normalizeItem(item: CallHierarchyItem): CallHierarchyItem {
+	const range = Range.lift(item.range);
+	const selectionRange = Range.lift(item.selectionRange);
 	if (!range.containsRange(selectionRange)) {
 		throw new RangeError('Hierarchy selection range must be contained by its symbol range');
 	}

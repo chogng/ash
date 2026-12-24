@@ -27,10 +27,12 @@ test('detected links preserve adjacent provider precedence and update edited row
 	using model = new TextModel('https://a.test https://b.test\nplain\nhttps://c.test');
 	using features = new LanguageFeaturesService();
 	using provider = features.linkProvider.register('*', {
-		provideLinks: () => [
-			{ range: new Range(1, 1, 1, 16), target: 'custom:first' },
-			{ range: new Range(1, 20, 1, 24), target: 'custom:second' },
-		]
+		provideLinks: () => ({
+			links: [
+				{ range: new Range(1, 1, 1, 16), url: 'custom:first' },
+				{ range: new Range(1, 20, 1, 24), url: 'custom:second' },
+			]
+		})
 	});
 	using editor = createTestCodeEditor({ container: dom.window.document.querySelector<HTMLElement>('main')!, model, languageFeaturesService: features });
 	const detector = LinkDetector.get(editor)!;
@@ -73,7 +75,7 @@ for (const failure of ['throw', 'reject'] as const) {
 		using model = new TextModel('Skill reference\nhttps://guide.test');
 		using features = new LanguageFeaturesService();
 		using provider = features.linkProvider.register('*', {
-			provideLinks: () => [{ range: new Range(1, 1, 1, 16), target: 'file:///skills/review/guide.md' }],
+			provideLinks: () => ({ links: [{ range: new Range(1, 1, 1, 16), url: 'file:///skills/review/guide.md' }] }),
 		});
 		const error = new Error('Synthetic extension link failure');
 		using broken = features.linkProvider.register('*', {

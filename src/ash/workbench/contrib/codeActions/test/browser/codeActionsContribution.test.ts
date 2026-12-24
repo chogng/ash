@@ -5,7 +5,7 @@ import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { parseJsonDocument } from '../../../../../base/common/json.js';
 import { jsonSchemaAtPath, validateJsonSchema, type JsonSchema } from '../../../../../base/common/jsonSchema.js';
-import { toDisposable } from '../../../../../base/common/lifecycle.js';
+import { noneDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { LanguageFeaturesService } from '../../../../../editor/common/services/languageFeaturesService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
@@ -64,7 +64,7 @@ test('Code Action registration updates settings and command argument suggestions
 	assert.equal(validateJsonSchema(parseJsonDocument('[{"key":"ctrl+r","command":"editor.action.refactor","args":{"kind":"refactor.future"}}]'), jsonRegistry.getSchemaContributions().schemas['ash://schemas/keybindings']).length, 0);
 	assert.equal(validateJsonSchema(parseJsonDocument('[{"key":"ctrl+r","command":"editor.action.refactor","args":{"kind":42}}]'), jsonRegistry.getSchemaContributions().schemas['ash://schemas/keybindings']).length, 1);
 	using second = features.codeActionProvider.register('python', {
-		providedCodeActionKinds: ['source.fixAll', 'source.python'], provideCodeActions: () => [],
+		providedCodeActionKinds: ['source.fixAll', 'source.python'], provideCodeActions: () => ({ actions: [], ...noneDisposable }),
 	});
 	first.dispose();
 	assert.deepEqual(settingKinds(), ['source.fixAll', 'source.python']);

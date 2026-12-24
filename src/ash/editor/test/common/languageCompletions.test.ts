@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { LanguageResultAcceptance } from '../../common/model/languageResultStore.js';
-import { LanguageCompletionItemKind, type LanguageCompletionItem, createLanguageCompletionSnapshotNormalizer } from '../../common/languages.js';
+import { CompletionItemKind, type LanguageCompletionItem, createLanguageCompletionSnapshotNormalizer } from '../../common/languages.js';
 import { createLanguageCompletionStore } from '../../contrib/suggest/browser/suggest.js';
 import { Position } from '../../common/core/position.js';
 import { Range } from '../../common/core/range.js';
@@ -26,23 +26,23 @@ test('Completion stores normalize immutable current-version results', () => {
 		modelVersion: model.version,
 		value: {
 			position: new Position((0) + 1, (3) + 1),
-			items: [item],
-			isIncomplete: true,
+			suggestions: [item],
+			incomplete: true,
 		},
 	}), LanguageResultAcceptance.Applied);
 
 	item.label = 'mutated';
 	const result = store.result!.value;
 	assert.equal(result.position, result.position);
-	assert.equal(result.items[0]!.label, 'const');
-	assert.equal(result.items[0]!.insertText, 'const\n');
-	assert.equal(result.items[0]!.preselect, true);
-	assert.deepEqual(result.items[0]!.commitCharacters, ['.', '(']);
-	assert.equal(Object.isFrozen(result.items[0]!.commitCharacters), true);
-	assert.equal(result.isIncomplete, true);
+	assert.equal(result.suggestions[0]!.label, 'const');
+	assert.equal(result.suggestions[0]!.insertText, 'const\n');
+	assert.equal(result.suggestions[0]!.preselect, true);
+	assert.deepEqual(result.suggestions[0]!.commitCharacters, ['.', '(']);
+	assert.equal(Object.isFrozen(result.suggestions[0]!.commitCharacters), true);
+	assert.equal(result.incomplete, true);
 	assert.equal(Object.isFrozen(result), true);
-	assert.equal(Object.isFrozen(result.items), true);
-	assert.equal(Object.isFrozen(result.items[0]), true);
+	assert.equal(Object.isFrozen(result.suggestions), true);
+	assert.equal(Object.isFrozen(result.suggestions[0]), true);
 });
 
 test('Completion normalization rejects ambiguous items atomically', () => {
@@ -62,7 +62,7 @@ test('Completion normalization rejects ambiguous items atomically', () => {
 			range: Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (2) + 1)),
 		})],
 		[completion('kind', 'kind', 0, 3, {
-			kind: 'mystery' as LanguageCompletionItemKind,
+			kind: -1 as CompletionItemKind,
 		})],
 		[
 			completion('one', 'one', 0, 3, { preselect: true }),
@@ -80,8 +80,8 @@ test('Completion normalization rejects ambiguous items atomically', () => {
 			modelVersion: model.version,
 			value: {
 				position: new Position((0) + 1, (3) + 1),
-				items,
-				isIncomplete: false,
+				suggestions: items,
+				incomplete: false,
 			},
 		}));
 		assert.equal(store.result, prior);
@@ -110,14 +110,14 @@ test('Completion stores normalize immutable non-overlapping additional text edit
 		modelVersion: model.version,
 		value: {
 			position: new Position((0) + 1, (4) + 1),
-			items: [{
+			suggestions: [{
 				...completion('console', 'console', 1, 4),
 				additionalTextEdits: [{ range: Range.fromPositions(new Position((0) + 1, (0) + 1)), text: 'import ' }],
 			}],
-			isIncomplete: false,
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
-	const edits = store.result!.value.items[0]!.additionalTextEdits!;
+	const edits = store.result!.value.suggestions[0]!.additionalTextEdits!;
 	assert.deepEqual(edits, [{ range: Range.fromPositions(new Position((0) + 1, (0) + 1)), text: 'import ' }]);
 	assert.equal(Object.isFrozen(edits), true);
 	assert.equal(Object.isFrozen(edits[0]), true);
@@ -128,11 +128,11 @@ test('Completion stores normalize immutable non-overlapping additional text edit
 		modelVersion: model.version,
 		value: {
 			position: new Position((0) + 1, (4) + 1),
-			items: [{
+			suggestions: [{
 				...completion('overlap', 'overlap', 1, 4),
 				additionalTextEdits: [{ range: Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (2) + 1)), text: '' }],
 			}],
-			isIncomplete: false,
+			incomplete: false,
 		},
 	}), /must not overlap or touch/);
 });
@@ -152,8 +152,8 @@ test('Snapshot completion normalization indexes captured text once', () => {
 	const normalize = createLanguageCompletionSnapshotNormalizer(snapshot);
 	const value = {
 		position: new Position((0) + 1, (3) + 1),
-		items: [completion('abc', 'abc', 0, 3)],
-		isIncomplete: false,
+		suggestions: [completion('abc', 'abc', 0, 3)],
+		incomplete: false,
 	};
 
 	normalize(value);
@@ -174,8 +174,8 @@ function accept(
 		modelVersion: model.version,
 		value: {
 			position: new Position((0) + 1, (3) + 1),
-			items,
-			isIncomplete: false,
+			suggestions: items,
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
 }
@@ -190,7 +190,7 @@ interface CompletionOverrides {
 	readonly commitCharacters?: readonly string[];
 	readonly insertText?: string;
 	readonly range?: Range;
-	readonly kind?: LanguageCompletionItemKind;
+	readonly kind?: CompletionItemKind;
 }
 
 function completion(id: string, label: string, startColumn: number, endColumn: number, overrides: CompletionOverrides = {}): LanguageCompletionItem & { label: string; } {
@@ -198,7 +198,7 @@ function completion(id: string, label: string, startColumn: number, endColumn: n
 		providerId: overrides.providerId ?? 'test',
 		id,
 		label,
-		kind: overrides.kind ?? LanguageCompletionItemKind.Keyword,
+		kind: overrides.kind ?? CompletionItemKind.Keyword,
 		range: overrides.range ?? Range.fromPositions(
 			new Position((0) + 1, (startColumn) + 1),
 			new Position((0) + 1, (endColumn) + 1),

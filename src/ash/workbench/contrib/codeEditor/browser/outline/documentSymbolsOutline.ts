@@ -1,7 +1,7 @@
 import { h } from '../../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
-import { type CancellationToken, throwIfCancelled } from '../../../../../base/common/cancellation.js';
+import { CancellationTokenSource, type CancellationToken, throwIfCancelled } from '../../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -41,7 +41,7 @@ class DocumentSymbolsOutline extends Disposable implements IOutline<OutlineEleme
 			comparator: {
 				compareByPosition: (a, b) => Range.compareRangesUsingStarts(a.symbol.range, b.symbol.range),
 				compareByName: (a, b) => a.symbol.name.localeCompare(b.symbol.name),
-				compareByType: (a, b) => (typeof a.symbol.kind === 'number' && typeof b.symbol.kind === 'number' ? a.symbol.kind - b.symbol.kind : String(a.symbol.kind).localeCompare(String(b.symbol.kind))) || a.symbol.name.localeCompare(b.symbol.name),
+				compareByType: (a, b) => a.symbol.kind - b.symbol.kind || a.symbol.name.localeCompare(b.symbol.name),
 			},
 			options: {
 				modelOptions: { identityProvider: { getId: element => element.id }, defaultCollapseState: 'expanded' },
@@ -101,13 +101,13 @@ class DocumentSymbolsOutline extends Disposable implements IOutline<OutlineEleme
 
 	public async update(): Promise<void> {
 		if (this.isDisposed) return;
-		const controller = new AbortController();
-		this.request.value = toDisposable(() => controller.abort());
+		const controller = new CancellationTokenSource();
+		this.request.value = toDisposable(() => controller.dispose(true));
 		const model = this.editor.getModel();
 		const outline = model instanceof TextModel
-			? await OutlineModel.create(this.features.documentSymbolProvider, model, controller.signal, onUnexpectedExternalError)
+			? await OutlineModel.create(this.features.documentSymbolProvider, model, controller.token, onUnexpectedExternalError)
 			: null;
-		if (this.isDisposed || controller.signal.aborted) return;
+		if (this.isDisposed || controller.token.isCancellationRequested) return;
 		this.model = outline ?? undefined;
 		this.changed.fire({});
 	}

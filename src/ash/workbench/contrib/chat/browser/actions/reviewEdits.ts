@@ -56,7 +56,7 @@ export async function reviewEdits(
 			}
 			if (batch.done) { outcome = 'completed'; break; }
 			if (!batch.value.length) continue;
-			const result = await reviews.applyEdits({ entries: [{ kind: 'textDocument', resource: model.uri, version, edits: batch.value }] }, abort.signal, source);
+			const result = await reviews.applyEdits({ edits: [...(batch.value).map(textEdit => ({ resource: model.uri, versionId: version, textEdit }))] }, abort.signal, source);
 			if (!result.isApplied) throw new Error(localize('chat.code.reviewFailed', 'The code edits could not be applied.'));
 			applied = true;
 		}

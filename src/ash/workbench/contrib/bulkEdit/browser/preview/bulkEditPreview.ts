@@ -5,7 +5,8 @@ import { FileKind, FileNotFoundError, IFileService } from '../../../../../platfo
 import { normalizeTextLineEndings } from '../../../../../editor/common/core/textChange.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { ITextModelResourceService } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
-import { normalizeLanguageWorkspaceEdit, type LanguageWorkspaceEdit, type LanguageWorkspaceEditEntry, type TextEdit } from '../../../../../editor/common/languages.js';
+import { normalizeTransaction, type BulkEditTransaction, type BulkEditStep } from '../bulkEditTransaction.js';
+import { type TextEdit } from '../../../../../editor/common/languages.js';
 import { TEXT_FILE_WORKING_COPY_TYPE_ID } from '../../../../services/workingCopy/common/workingCopy.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { localize } from '../../../../../nls.js';
@@ -14,7 +15,7 @@ import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ResourceEdit, ResourceTextEdit } from '../../../../../editor/browser/services/bulkEditService.js';
-import { toLanguageWorkspaceEdit } from '../bulkEditService.js';
+import { toBulkEditTransaction } from '../bulkEditService.js';
 
 
 export type BulkEditPreviewEntryKind = 'textDocument' | 'create' | 'rename' | 'delete';
@@ -34,7 +35,7 @@ export interface BulkEditPreviewEntry {
 
 /** Materialized preview data; the original ordered edit remains the apply contract. */
 interface PreviewSnapshot {
-	readonly edit: LanguageWorkspaceEdit;
+	readonly edit: BulkEditTransaction;
 	readonly entries: readonly BulkEditPreviewEntry[];
 	readonly canApply: boolean;
 }
@@ -79,7 +80,7 @@ export class BulkFileOperations extends Disposable {
 	public static async create(accessor: ServicesAccessor, bulkEdit: ResourceEdit[], signal: AbortSignal = new AbortController().signal): Promise<BulkFileOperations> {
 		const model = accessor.get(IInstantiationService).createInstance(BulkFileOperations, bulkEdit);
 		try {
-			const edit = await toLanguageWorkspaceEdit(bulkEdit);
+			const edit = await toBulkEditTransaction(bulkEdit);
 			model.snapshot = await createBulkEditPreview(edit, { files: model.files, models: model.models, workingCopies: model.workingCopies }, signal);
 			let fileIndex = 0;
 			const fileEdits = bulkEdit.filter(edit => !(edit instanceof ResourceTextEdit));
@@ -114,7 +115,7 @@ export class BulkFileOperations extends Disposable {
 			throw error;
 		}
 	}
-	public get edit(): LanguageWorkspaceEdit { return this.snapshot!.edit; }
+	public get edit(): BulkEditTransaction { return this.snapshot!.edit; }
 	public get entries(): readonly BulkEditPreviewEntry[] { return this.snapshot!.entries; }
 	public get canApply(): boolean { return this.snapshot!.canApply; }
 	public isChecked(index: number): boolean { return this.editsByEntry[index]!.some(edit => this.checked.isChecked(edit)); }
@@ -180,11 +181,11 @@ export class BulkFileOperations extends Disposable {
 	}
 }
 
-function entryResources(entry: LanguageWorkspaceEditEntry): readonly string[] {
+function entryResources(entry: BulkEditStep): readonly string[] {
 	return entry.kind === 'rename' ? [entry.source.toString(), entry.target.toString()] : [entry.resource.toString()];
 }
 
-function relatedResources(entry: LanguageWorkspaceEditEntry, entries: readonly LanguageWorkspaceEditEntry[]): Set<string> {
+function relatedResources(entry: BulkEditStep, entries: readonly BulkEditStep[]): Set<string> {
 	const resources = new Set(entryResources(entry));
 	let previousSize: number;
 	do {
@@ -211,8 +212,8 @@ interface OpenPreviewDocument {
 }
 
 /** Materializes a safe, selectable summary without mutating any editor or file. */
-async function createBulkEditPreview(value: LanguageWorkspaceEdit, dependencies: PreviewDependencies, signal: AbortSignal): Promise<PreviewSnapshot> {
-	const edit = normalizeLanguageWorkspaceEdit(value);
+async function createBulkEditPreview(value: BulkEditTransaction, dependencies: PreviewDependencies, signal: AbortSignal): Promise<PreviewSnapshot> {
+	const edit = normalizeTransaction(value);
 	const states = new Map<string, FileState>();
 	const openDocuments = new Map<string, OpenPreviewDocument | undefined>();
 	const entries: BulkEditPreviewEntry[] = [];
@@ -223,7 +224,7 @@ async function createBulkEditPreview(value: LanguageWorkspaceEdit, dependencies:
 	return Object.freeze({ edit, entries: Object.freeze(entries), canApply: entries.length > 0 && entries.every(entry => entry.error === undefined) });
 }
 
-async function previewEntry(entry: LanguageWorkspaceEditEntry, index: number, dependencies: PreviewDependencies, states: Map<string, FileState>, openDocuments: Map<string, OpenPreviewDocument | undefined>, signal: AbortSignal): Promise<BulkEditPreviewEntry> {
+async function previewEntry(entry: BulkEditStep, index: number, dependencies: PreviewDependencies, states: Map<string, FileState>, openDocuments: Map<string, OpenPreviewDocument | undefined>, signal: AbortSignal): Promise<BulkEditPreviewEntry> {
 	try {
 		switch (entry.kind) {
 			case 'textDocument':
@@ -242,7 +243,7 @@ async function previewEntry(entry: LanguageWorkspaceEditEntry, index: number, de
 	}
 }
 
-async function previewTextDocument(entry: Extract<LanguageWorkspaceEditEntry, { kind: 'textDocument'; }>, index: number, dependencies: PreviewDependencies, states: Map<string, FileState>, openDocuments: Map<string, OpenPreviewDocument | undefined>, signal: AbortSignal): Promise<BulkEditPreviewEntry> {
+async function previewTextDocument(entry: Extract<BulkEditStep, { kind: 'textDocument'; }>, index: number, dependencies: PreviewDependencies, states: Map<string, FileState>, openDocuments: Map<string, OpenPreviewDocument | undefined>, signal: AbortSignal): Promise<BulkEditPreviewEntry> {
 	const open = getOpenDocument(entry.resource, dependencies.workingCopies, openDocuments);
 	const state: FileState = states.get(entry.resource.toString()) ?? (open
 		? { exists: true, kind: FileKind.File }
@@ -263,7 +264,7 @@ async function previewTextDocument(entry: Extract<LanguageWorkspaceEditEntry, { 
 	return { index, kind: entry.kind, resource: entry.resource, detail: localize('bulkEdit.textEditSummary', '{0} text edits · {1}', entry.edits.length, textChangeSummary(before, after)), before, after };
 }
 
-async function previewCreate(entry: Extract<LanguageWorkspaceEditEntry, { kind: 'create'; }>, index: number, dependencies: PreviewDependencies, states: Map<string, FileState>): Promise<BulkEditPreviewEntry> {
+async function previewCreate(entry: Extract<BulkEditStep, { kind: 'create'; }>, index: number, dependencies: PreviewDependencies, states: Map<string, FileState>): Promise<BulkEditPreviewEntry> {
 	if (dependencies.workingCopies.get(entry.resource).length > 0) {
 		return { index, kind: entry.kind, resource: entry.resource, detail: localize('bulkEdit.create', 'Create file'), error: localize('bulkEdit.openResource', 'Cannot {0} an open editor resource.', localize('bulkEdit.operationCreate', 'create')) };
 	}
@@ -274,7 +275,7 @@ async function previewCreate(entry: Extract<LanguageWorkspaceEditEntry, { kind: 
 	return { index, kind: entry.kind, resource: entry.resource, detail: state.exists ? localize('bulkEdit.createExisting', 'Create file · {0}', existingLabel(entry.existing)) : localize('bulkEdit.create', 'Create file'), before: state.text ?? '', after: state.exists && entry.existing === 'ignore' ? state.text : entry.contents ?? '' };
 }
 
-async function previewRename(entry: Extract<LanguageWorkspaceEditEntry, { kind: 'rename'; }>, index: number, dependencies: PreviewDependencies, states: Map<string, FileState>, openDocuments: Map<string, OpenPreviewDocument | undefined>): Promise<BulkEditPreviewEntry> {
+async function previewRename(entry: Extract<BulkEditStep, { kind: 'rename'; }>, index: number, dependencies: PreviewDependencies, states: Map<string, FileState>, openDocuments: Map<string, OpenPreviewDocument | undefined>): Promise<BulkEditPreviewEntry> {
 	const source = await getFileState(entry.source, dependencies.files, states);
 	const target = await getFileState(entry.target, dependencies.files, states);
 	if (!source.exists) return { index, kind: entry.kind, resource: entry.source, secondaryResource: entry.target, detail: localize('bulkEdit.rename', 'Rename'), error: localize('bulkEdit.sourceMissing', 'The source does not exist.') };
@@ -290,7 +291,7 @@ async function previewRename(entry: Extract<LanguageWorkspaceEditEntry, { kind: 
 	return { index, kind: entry.kind, resource: entry.source, secondaryResource: entry.target, ignored: target.exists && entry.existing === 'ignore', detail: target.exists ? localize('bulkEdit.renameExisting', 'Rename · {0}', existingLabel(entry.existing)) : localize('bulkEdit.rename', 'Rename'), before: source.text, after: source.text };
 }
 
-async function previewDelete(entry: Extract<LanguageWorkspaceEditEntry, { kind: 'delete'; }>, index: number, dependencies: PreviewDependencies, states: Map<string, FileState>, openDocuments: Map<string, OpenPreviewDocument | undefined>): Promise<BulkEditPreviewEntry> {
+async function previewDelete(entry: Extract<BulkEditStep, { kind: 'delete'; }>, index: number, dependencies: PreviewDependencies, states: Map<string, FileState>, openDocuments: Map<string, OpenPreviewDocument | undefined>): Promise<BulkEditPreviewEntry> {
 	const state = await getFileState(entry.resource, dependencies.files, states);
 	if (!state.exists && entry.missing === 'error') return { index, kind: entry.kind, resource: entry.resource, detail: localize('bulkEdit.delete', 'Delete'), error: localize('bulkEdit.resourceMissing', 'The resource does not exist.') };
 	if (!state.exists) {
@@ -335,7 +336,7 @@ function getOpenDocument(resource: URI, workingCopies: IWorkingCopyService, docu
 	return documents.get(key);
 }
 
-function resourceFor(entry: LanguageWorkspaceEditEntry): URI {
+function resourceFor(entry: BulkEditStep): URI {
 	return entry.kind === 'rename' ? entry.source : entry.resource;
 }
 

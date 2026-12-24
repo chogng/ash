@@ -68,7 +68,7 @@ import { TimelineService } from '../../../../contrib/timeline/common/timelineSer
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
-import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { CommandRegistry, CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
@@ -82,7 +82,7 @@ import { normalizeExtensionHostPayload } from '../../../../../platform/extension
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { Position } from '../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../editor/common/core/range.js';
-import { createLanguageFeatureRequest } from '../../../../../editor/common/languages.js';
+import { SignatureHelpTriggerKind, createLanguageFeatureRequest } from '../../../../../editor/common/languages.js';
 import { TestLanguageFeaturesService as LanguageFeaturesService } from '../../../../../editor/test/common/testLanguageFeaturesService.js';
 import { ITaskService } from '../../../../contrib/tasks/common/taskService.js';
 import { type TaskProvider, type TaskProviderRegistration } from '../../../../contrib/tasks/common/tasks.js';
@@ -113,7 +113,6 @@ import { TestThemeService } from '../../../../../platform/theme/test/common/test
 import { IResourceIconRenderer } from '../../../../browser/labels.js';
 import { ITreeViewsDnDService } from '../../../../../editor/common/services/treeViewsDndService.js';
 import { TreeViewsDnDService } from '../../../../../editor/common/services/treeViewsDnd.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IBulkEditService } from '../../../../../editor/browser/services/bulkEditService.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 
@@ -697,21 +696,23 @@ test('projects supported language operations while diagnosing unsupported operat
 	await service.start();
 
 	using model = new TextModel('answer', { languageId: 'typescript' });
-	const signal = new AbortController().signal;
+	const signal = CancellationToken.None;
 	const request = {
 		...createLanguageFeatureRequest(model, model.getLanguageId(), signal),
 		position: new Position(1, 2),
 		context: {
-			kind: 'triggerCharacter' as const, triggerCharacter: ',', isRetrigger: true,
-			activeSignatureHelp: { activeSignature: 0, signatures: [{ label: 'fn(value)', parameters: [{ label: 'value' }], activeParameter: 0 }] },
+			triggerKind: SignatureHelpTriggerKind.TriggerCharacter, triggerCharacter: ',', isRetrigger: true,
+			activeSignatureHelp: { activeSignature: 0, activeParameter: 0, signatures: [{ label: 'fn(value)', parameters: [{ label: 'value' }], activeParameter: 0 }] },
 		},
 	};
-	const hover = await languages.hoverProvider.ordered(model)[0]!.provideHover(request, signal);
+	const hover = await languages.hoverProvider.ordered(model)[0]!.provideHover(request.model, request.position, signal);
 	assert.deepEqual(hover?.contents.map(content => content.value), ['Host&nbsp;hover', '**Host documentation**', '\n```typescript\nconst count = 1\n```\n']);
-	assert.deepEqual(await languages.signatureHelpProvider.ordered(model)[0]!.provideParameterHints(request, signal), { signatures: [{ label: 'fn(value)', parameters: [{ label: 'value' }], activeParameter: 0 }], activeSignature: 0 });
+	assert.deepEqual((await languages.signatureHelpProvider.ordered(model)[0]!.provideSignatureHelp(request.model, request.position, signal, request.context))?.value, { signatures: [{ label: 'fn(value)', parameters: [{ label: 'value' }], activeParameter: 0 }], activeSignature: 0, activeParameter: 0 });
 	assert.deepEqual((api.invocations.find(request => request.operation === 'hover')!.payload as { readonly position: unknown; }).position, { lineIndex: 0, columnIndex: 1 });
 	assert.deepEqual((api.invocations.find(request => request.operation === 'parameterHints')!.payload as { readonly position: unknown; }).position, { lineIndex: 0, columnIndex: 1 });
-	assert.deepEqual((api.invocations.find(request => request.operation === 'parameterHints')!.payload as { readonly context: unknown; }).context, request.context);
+	assert.deepEqual((api.invocations.find(request => request.operation === 'parameterHints')!.payload as { readonly context: unknown; }).context, {
+		kind: 'triggerCharacter', triggerCharacter: ',', isRetrigger: true, activeSignatureHelp: { activeSignature: 0, signatures: request.context.activeSignatureHelp.signatures },
+	});
 	assert.equal(service.state, 'degraded');
 	assert.ok(failures.includes('unsupportedRegistrationBridge'));
 });
@@ -2374,7 +2375,7 @@ test('onSpeech activates the exact dormant provider and commits it through MainT
 test('large extension outlines share one document budget and index snapshot lines once', async () => {
 	using languages = new LanguageFeaturesService();
 	using model = new TextModel('x\n'.repeat(100_000), { languageId: 'markdown' });
-	const signal = new AbortController().signal;
+	const signal = CancellationToken.None;
 	const base = createLanguageFeatureRequest(model, 'markdown', signal);
 	let reads = 0;
 	const request = { ...base, snapshot: { ...base.snapshot, getText: () => { reads++; return base.snapshot.getText(); } } };
@@ -2384,19 +2385,19 @@ test('large extension outlines share one document budget and index snapshot line
 		kind: 'languageProvider', registrationId: 'outline', languageIds: ['markdown'], operations: ['documentSymbols'],
 	}, 'markdown', 'outline', async () => result));
 	const provider = languages.documentSymbolProvider.ordered(model)[0]!;
-	const symbols = await provider.provideDocumentSymbols(request, signal);
-	assert.equal(symbols.length, 20_000);
+	const symbols = await provider.provideDocumentSymbols(request.model, signal);
+	assert.ok(symbols); assert.equal(symbols.length, 20_000);
 	assert.equal(symbols.at(-1)?.name, 'Section19999');
 	assert.ok(reads <= 2, `document text materialized ${reads} times`);
 	result = Array(50_001).fill(wireSymbol(0));
-	await assert.rejects(async () => provider.provideDocumentSymbols(request, signal), /Extension symbols/);
+	await assert.rejects(async () => provider.provideDocumentSymbols(request.model, signal), /Extension symbols/);
 	result = [
 		{ ...wireSymbol(0), children: Array(30_000).fill(wireSymbol(0)) },
 		{ ...wireSymbol(1), children: Array(30_000).fill(wireSymbol(0)) },
 	];
-	await assert.rejects(async () => provider.provideDocumentSymbols(request, signal), /Extension symbols/);
+	await assert.rejects(async () => provider.provideDocumentSymbols(request.model, signal), /Extension symbols/);
 	result = [{ ...wireSymbol(0), selectionRange: { start: { lineIndex: 0, columnIndex: 0 }, end: { lineIndex: 0, columnIndex: 2 } } }];
-	await assert.rejects(async () => provider.provideDocumentSymbols(request, signal), /outside the document snapshot/);
+	await assert.rejects(async () => provider.provideDocumentSymbols(request.model, signal), /outside the document snapshot/);
 });
 
 test('terminal completion and quick fix registrations bind the original instance, ranges and cancellation', async () => {

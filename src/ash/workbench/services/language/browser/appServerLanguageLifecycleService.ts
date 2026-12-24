@@ -1,3 +1,4 @@
+import { throwIfCancelled, CancellationToken } from '../../../../base/common/cancellation.js';
 import { DeferredPromise, raceCancellationError } from '../../../../base/common/async.js';
 import { Disposable, DisposableMap, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IModelService } from '../../../../editor/common/services/model.js';
@@ -100,7 +101,8 @@ export class AppServerLanguageLifecycleService extends Disposable implements ILa
 		this.refreshAll();
 	}
 
-	async withActivity<T>(document: { readonly dirId?: string; readonly languageId: string; }, signal: AbortSignal | undefined, operation: () => Promise<T>): Promise<T> {
+	async withActivity<T>(document: { readonly dirId?: string; readonly languageId: string; }, token: CancellationToken, operation: () => Promise<T>): Promise<T> {
+		throwIfCancelled(token);
 		const dirId = document.dirId ?? this.workspace.getWorkspace().folders[0]?.id;
 		const entry = [...this.entries.values()].find(value => value.dirId === dirId && value.languages.includes(document.languageId));
 		if (!entry) return operation();
@@ -109,9 +111,8 @@ export class AppServerLanguageLifecycleService extends Disposable implements ILa
 		try {
 			const ready = this.activate(entry);
 			// Cancelling a UI request does not discard another caller's shared activation.
-			if (signal) await raceCancellationError(ready, signal, 'Language server activation cancelled');
-			else await ready;
-			signal?.throwIfAborted();
+			await raceCancellationError(ready, token, 'Language server activation cancelled');
+			throwIfCancelled(token);
 			return await operation();
 		} finally {
 			entry.requests--;

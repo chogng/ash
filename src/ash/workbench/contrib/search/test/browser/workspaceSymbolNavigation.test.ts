@@ -5,7 +5,7 @@ import { test } from 'mocha';
 import { URI } from '../../../../../base/common/uri.js';
 import { Position } from '../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../editor/common/core/range.js';
-import { type LanguageWorkspaceSymbol } from '../../../../../editor/common/languages.js';
+import { SymbolKind, type IWorkspaceSymbol } from '../../../../../editor/common/languages.js';
 import { type IFileService } from '../../../../../platform/files/common/files.js';
 import { type IEditorService } from '../../../../services/editor/common/editorService.js';
 import { type IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
@@ -46,8 +46,8 @@ test('workspace symbol acceptance verifies an unsaved local result against curre
 	assert.equal(events.opened(), 1);
 });
 
-function symbol(sourceRevision: string): LanguageWorkspaceSymbol {
-	return { name: 'main', kind: 'function', resource, range, data: { source: 'codebaseSymbols', sourceRevision } };
+function symbol(sourceRevision: string): IWorkspaceSymbol {
+	return { name: 'main', kind: SymbolKind.Function, location: { uri: resource, range }, data: { source: 'codebaseSymbols', sourceRevision } };
 }
 
 function acceptanceEvents(revision: string, workingCopyContent?: string) {

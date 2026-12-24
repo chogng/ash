@@ -61,15 +61,17 @@ export class ChatDebugOutput extends Disposable {
 		this._register(output.onDidChangeActiveChannel(() => this.updatePolling()));
 		this._register(views.onDidChangeViewVisibility(event => { if (event.id === OUTPUT_VIEW_ID) this.updatePolling(); }));
 		this._register(languages.linkProvider.register({ scheme: 'output' }, {
-			provideLinks: (request, signal) => {
-				if (signal.aborted || request.resource?.toString() !== this.channel.uri.toString()) return [];
-				return request.snapshot.getText().split('\n').flatMap((line, index) => [...line.matchAll(/ash-agent-trace:\/[^\s]+/g)].flatMap(match => {
-					try {
-						const uri = URI.parse(match[0]);
-						if (!readChatDebugLocation(uri)) return [];
-						return [{ range: new Range(index + 1, match.index + 1, index + 1, match.index + match[0].length + 1), target: uri.toString(), tooltip: localize('chatDebug.openViewer', 'Open Agent Debug Logs') }];
-					} catch { return []; }
-				}));
+			provideLinks: (document, token) => {
+				if (token.isCancellationRequested || document.uri?.toString() !== this.channel.uri.toString()) return { links: [] };
+				return {
+					links: document.createVersionedSnapshot().getText().split('\n').flatMap((line, index) => [...line.matchAll(/ash-agent-trace:\/[^\s]+/g)].flatMap(match => {
+						try {
+							const uri = URI.parse(match[0]);
+							if (!readChatDebugLocation(uri)) return [];
+							return [{ range: new Range(index + 1, match.index + 1, index + 1, match.index + match[0].length + 1), url: uri.toString(), tooltip: localize('chatDebug.openViewer', 'Open Agent Debug Logs') }];
+						} catch { return []; }
+					}))
+				};
 			},
 		}));
 		this._register(openers.registerOpener({

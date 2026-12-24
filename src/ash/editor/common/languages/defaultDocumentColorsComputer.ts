@@ -1,3 +1,4 @@
+import { throwIfCancelled, CancellationToken } from '../../../base/common/cancellation.js';
 import { type IPosition } from '../core/position.js';
 import { Range } from '../core/range.js';
 import { type IColor, type IColorInformation } from '../languages.js';
@@ -16,18 +17,18 @@ export function computeDefaultDocumentColors(model: IDocumentColorComputerTarget
 }
 
 /** Uses the same matcher while allowing input and cancellation between batches. */
-export async function computeDefaultDocumentColorsAsync(model: IDocumentColorComputerTarget, signal: AbortSignal): Promise<IColorInformation[]> {
-	signal.throwIfAborted();
+export async function computeDefaultDocumentColorsAsync(model: IDocumentColorComputerTarget, token: CancellationToken): Promise<IColorInformation[]> {
+	throwIfCancelled(token);
 	const colors: IColorInformation[] = [];
 	let scanned = 0;
 	for (const color of documentColors(model)) {
 		if (color) colors.push(color);
 		if (++scanned % 512 === 0) {
 			await new Promise<void>(resolve => setTimeout(resolve, 0));
-			signal.throwIfAborted();
+			throwIfCancelled(token);
 		}
 	}
-	signal.throwIfAborted();
+	throwIfCancelled(token);
 	return colors;
 }
 

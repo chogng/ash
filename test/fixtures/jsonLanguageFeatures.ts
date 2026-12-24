@@ -1,9 +1,10 @@
+import { throwIfCancelled } from '../../src/ash/base/common/cancellation.js';
 import { JsonLanguageFeatures, type JsonDocumentSnapshot } from '../../extensions/json-language-features/languageFeatures.js';
 import { Registry } from '../../src/ash/platform/registry/common/platform.js';
 import { Extensions, type IJSONContributionRegistry } from '../../src/ash/platform/jsonschemas/common/jsonContributionRegistry.js';
 import { Range } from '../../src/ash/editor/common/core/range.js';
 import { parseSnippet } from '../../src/ash/editor/contrib/snippet/common/snippetParser.js';
-import { LanguageCompletionItemKind, LanguageDiagnosticSeverity, type LanguageCompletionProvider, type LanguageHoverProvider, type DocumentFormattingEditProvider, type LanguageDiagnosticsPublisher } from '../../src/ash/editor/common/languages.js';
+import { createCompletionRequest, createLanguageFeatureRequest, CompletionItemKind, LanguageDiagnosticSeverity, type CompletionProviderRegistrationOptions, type HoverProvider, type DocumentFormattingEditProvider, type LanguageDiagnosticsPublisher } from '../../src/ash/editor/common/languages.js';
 import type { TextModel } from '../../src/ash/editor/common/model/textModel.js';
 import type { URI } from '../../src/ash/base/common/uri.js';
 import { toDisposable } from '../../src/ash/base/common/lifecycle.js';
@@ -19,31 +20,33 @@ async function engine(contributions: IJSONContributionRegistry): Promise<JsonLan
 	});
 }
 
-export function createJsonCompletionProvider(contributions = registry): LanguageCompletionProvider {
+export function createJsonCompletionProvider(contributions = registry): CompletionProviderRegistrationOptions {
 	const service = engine(contributions);
 	return {
 		id: 'test.json.extension', languageIds: ['json', 'jsonc'],
-		async provideCompletions(request, signal) {
+		async provideCompletionItems(document, position, context, signal) {
+			const request = createCompletionRequest(document, position, context);
 			const features = await service;
 			features.invalidateSchemas();
 			const result = await features.complete({ uri: request.resource?.toString() ?? 'untitled:/test.json', languageId: request.languageId, version: request.snapshot.version, text: request.snapshot.getText() }, { line: request.position.lineNumber - 1, character: request.position.column - 1 });
-			signal.throwIfAborted();
-			return result?.items.length ? { isIncomplete: result.isIncomplete, items: result.items.map((item, index) => {
+			throwIfCancelled(signal);
+			return result?.items.length ? { incomplete: result.isIncomplete, suggestions: result.items.map((item, index) => {
 				const edit = item.textEdit && 'range' in item.textEdit ? item.textEdit : undefined;
 				const text = edit?.newText ?? item.insertText ?? item.label;
-				return { id: String(index), label: item.label, kind: item.kind === 10 ? LanguageCompletionItemKind.Property : item.kind === 13 ? LanguageCompletionItemKind.Enum : LanguageCompletionItemKind.Value, range: edit ? range(edit.range) : Range.fromPositions(request.position), insertText: item.insertTextFormat === 2 ? parseSnippet(text).text : text, detail: item.detail, documentation: typeof item.documentation === 'string' ? item.documentation : item.documentation?.value };
+				return { id: String(index), label: item.label, kind: item.kind === 10 ? CompletionItemKind.Property : item.kind === 13 ? CompletionItemKind.Enum : CompletionItemKind.Value, range: edit ? range(edit.range) : Range.fromPositions(request.position), insertText: item.insertTextFormat === 2 ? parseSnippet(text).text : text, detail: item.detail, documentation: typeof item.documentation === 'string' ? item.documentation : item.documentation?.value };
 			}) } : undefined;
 		},
 	};
 }
 
-export function createJsonHoverProvider(contributions = registry): LanguageHoverProvider {
+export function createJsonHoverProvider(contributions = registry): HoverProvider {
 	const service = engine(contributions);
-	return { async provideHover(request, signal) {
+	return { async provideHover(document, position, signal) {
+		const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), signal), resource: document.uri, position };
 		const features = await service;
 		features.invalidateSchemas();
 		const value = await features.hover({ uri: request.resource?.toString() ?? 'untitled:/test.json', languageId: request.languageId, version: request.snapshot.version, text: request.snapshot.getText() }, { line: request.position.lineNumber - 1, character: request.position.column - 1 });
-		signal.throwIfAborted();
+		throwIfCancelled(signal);
 		if (!value) return undefined;
 		return { contents: (Array.isArray(value.contents) ? value.contents : [value.contents]).map(value => typeof value === 'string' ? new MarkdownString().appendText(value) : new MarkdownString(value.value)), ...(value.range ? { range: range(value.range) } : {}) };
 	} };

@@ -5,7 +5,7 @@ import { localize } from '../../../../nls.js';
 import { FileKind, IFileService, type IFileEntry } from '../../../../platform/files/common/files.js';
 import { IQuickInputService, type IQuickPick, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import type { FileElement } from './breadcrumbsModel.js';
-import type { LanguageDocumentSymbol } from '../../../../editor/common/languages.js';
+import type { DocumentSymbol } from '../../../../editor/common/languages.js';
 import type { Range } from '../../../../editor/common/core/range.js';
 
 interface FilePickItem extends IQuickPickItem {
@@ -88,14 +88,14 @@ function reportOpenError(error: unknown): void {
 }
 
 interface SymbolPickItem extends IQuickPickItem {
-	readonly symbol: LanguageDocumentSymbol;
+	readonly symbol: DocumentSymbol;
 }
 
 /** Lets a breadcrumb select another symbol from the active document outline. */
 export class BreadcrumbsSymbolPicker extends Disposable {
 	constructor(
-		private readonly symbols: readonly LanguageDocumentSymbol[],
-		private readonly selected: LanguageDocumentSymbol,
+		private readonly symbols: readonly DocumentSymbol[],
+		private readonly selected: DocumentSymbol,
 		private readonly reveal: (range: Range) => void,
 		@IQuickInputService private readonly quickInputService: IQuickInputService,
 	) {
@@ -120,7 +120,7 @@ export class BreadcrumbsSymbolPicker extends Disposable {
 	}
 }
 
-function flattenSymbol(symbol: LanguageDocumentSymbol, parent = ''): readonly SymbolPickItem[] {
+function flattenSymbol(symbol: DocumentSymbol, parent = ''): readonly SymbolPickItem[] {
 	const description = parent || undefined;
 	const own: SymbolPickItem = { symbol, label: symbol.name, description };
 	const nextParent = parent ? `${parent} › ${symbol.name}` : symbol.name;

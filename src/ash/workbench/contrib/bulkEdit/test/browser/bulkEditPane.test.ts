@@ -1,3 +1,4 @@
+import { editsForTransaction } from './bulkEditFixtures.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import { createTestFileService } from '../../../../test/common/testEditorServices.js';
 import { ResourceEdit, ResourceTextEdit } from '../../../../../editor/browser/services/bulkEditService.js';
@@ -16,7 +17,7 @@ import { InMemoryConfigurationService } from '../../../../../platform/configurat
 import { URI } from '../../../../../base/common/uri.js';
 import { Position } from '../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../editor/common/core/range.js';
-import { type LanguageWorkspaceEdit } from '../../../../../editor/common/languages.js';
+import { type BulkEditTransaction } from '../../browser/bulkEditTransaction.js';
 import { BulkEditPane } from '../../browser/preview/bulkEditPane.js';
 import { registerWindow } from '../../../../../base/browser/window.js';
 import { setNlsMessages, resetNlsResolver } from '../../../../../nls.js';
@@ -38,7 +39,7 @@ test('bulk edit preview applies only the selected valid entries', async () => {
 	const installedGlobals = installDomGlobals(browser);
 	const first = URI.file('C:\\workspace\\first.ts');
 	const second = URI.file('C:\\workspace\\second.ts');
-	const edit: LanguageWorkspaceEdit = {
+	const edit: BulkEditTransaction = {
 		entries: [
 			{ kind: 'textDocument', resource: first, edits: [{ range: Range.fromPositions(new Position((0) + 1, (0) + 1)), text: 'one' }] },
 			{ kind: 'textDocument', resource: second, edits: [{ range: Range.fromPositions(new Position((0) + 1, (0) + 1)), text: 'two' }] },
@@ -71,7 +72,7 @@ test('bulk edit preview applies only the selected valid entries', async () => {
 		services.registerInstance(IEditorService, new TestEditorService());
 		using pane = services.createInstance(BulkEditPane, browser.window.document.body, { id: BulkEditPane.ID, title: 'Refactor Preview' });
 		browser.window.document.body.append(pane.element);
-		const pending = pane.setInput(ResourceEdit.convert(model.edit), new AbortController().signal);
+		const pending = pane.setInput(editsForTransaction(model.edit), new AbortController().signal);
 		await previewReady(pane);
 		const checkboxes = [...pane.element.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
 		assert.equal(checkboxes.length, 2);
@@ -85,7 +86,7 @@ test('bulk edit preview applies only the selected valid entries', async () => {
 		pane.element.querySelector<HTMLButtonElement>('.ash-bulk-edit-apply')!.click();
 
 		const accepted = await pending;
-		assert.deepEqual(accepted, ResourceEdit.convert({ entries: [edit.entries[0]!] }));
+		assert.deepEqual(accepted, editsForTransaction({ entries: [edit.entries[0]!] }));
 	} finally {
 		installedGlobals.dispose();
 		browser.window.close();
@@ -96,7 +97,7 @@ test('disposing a bulk edit preview settles the pending approval', async () => {
 	const browser = new JSDOM('<!doctype html><body></body>');
 	const installedGlobals = installDomGlobals(browser);
 	const resource = URI.file('C:\\workspace\\first.ts');
-	const edit: LanguageWorkspaceEdit = { entries: [{ kind: 'textDocument', resource, edits: [] }] };
+	const edit: BulkEditTransaction = { entries: [{ kind: 'textDocument', resource, edits: [] }] };
 	const model = {
 		edit,
 		entries: [{ index: 0, kind: 'textDocument', resource, detail: '0 text edits' }],
@@ -120,7 +121,7 @@ test('disposing a bulk edit preview settles the pending approval', async () => {
 		services.registerInstance(IContextKeyService, contextKeys);
 		services.registerInstance(IEditorService, new TestEditorService());
 		const pane = services.createInstance(BulkEditPane, browser.window.document.body, { id: BulkEditPane.ID, title: 'Refactor Preview' });
-		const pending = pane.setInput(ResourceEdit.convert(model.edit), new AbortController().signal);
+		const pending = pane.setInput(editsForTransaction(model.edit), new AbortController().signal);
 		pane.dispose();
 		assert.equal(await pending, undefined);
 	} finally {
@@ -134,7 +135,7 @@ test('bulk edit preview keeps resource operations linked to dependent text edits
 	const installedGlobals = installDomGlobals(browser);
 	const created = URI.file('C:\\workspace\\created.ts');
 	const independent = URI.file('C:\\workspace\\independent.ts');
-	const edit: LanguageWorkspaceEdit = {
+	const edit: BulkEditTransaction = {
 		entries: [
 			{ kind: 'create', resource: created, existing: 'error' },
 			{ kind: 'textDocument', resource: created, edits: [{ range: Range.fromPositions(new Position((0) + 1, (0) + 1)), text: 'created' }] },
@@ -168,7 +169,7 @@ test('bulk edit preview keeps resource operations linked to dependent text edits
 		services.registerInstance(IContextKeyService, contextKeys);
 		services.registerInstance(IEditorService, new TestEditorService());
 		using pane = services.createInstance(BulkEditPane, browser.window.document.body, { id: BulkEditPane.ID, title: 'Refactor Preview' });
-		const pending = pane.setInput(ResourceEdit.convert(model.edit), new AbortController().signal);
+		const pending = pane.setInput(editsForTransaction(model.edit), new AbortController().signal);
 		await previewReady(pane);
 		const createCheckbox = pane.element.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[0]!;
 		createCheckbox.checked = false;
@@ -180,7 +181,7 @@ test('bulk edit preview keeps resource operations linked to dependent text edits
 		pane.element.querySelector<HTMLButtonElement>('.ash-bulk-edit-apply')!.click();
 
 		const accepted = await pending;
-		assert.deepEqual(accepted, ResourceEdit.convert({ entries: [edit.entries[2]!] }));
+		assert.deepEqual(accepted, editsForTransaction({ entries: [edit.entries[2]!] }));
 	} finally {
 		installedGlobals.dispose();
 		browser.window.close();
@@ -191,7 +192,7 @@ test('individual replacements preserve focus, expanded text and selection across
 	await withPane(async (pane, browser) => {
 		const resource = URI.file('/workspace/one.ts');
 		const edits = [{ range: new Range(1, 1, 1, 2), text: 'A' }, { range: new Range(1, 2, 1, 3), text: 'B' }];
-		const pending = pane.setInput(ResourceEdit.convert({ entries: [{ kind: 'textDocument', resource, expectedText: 'ab', edits }] }), new AbortController().signal);
+		const pending = pane.setInput(editsForTransaction({ entries: [{ kind: 'textDocument', resource, expectedText: 'ab', edits }] }), new AbortController().signal);
 		await previewReady(pane);
 		const details = pane.element.querySelector('details')!;
 		details.open = true;
@@ -215,11 +216,11 @@ test('individual replacements preserve focus, expanded text and selection across
 test('excluding an earlier replacement blocks dependent document steps until their baseline is restored', async () => {
 	await withPane(async pane => {
 		const resource = URI.file('/workspace/sequential.ts');
-		const entries: LanguageWorkspaceEdit['entries'] = [
+		const entries: BulkEditTransaction['entries'] = [
 			{ kind: 'textDocument', resource, expectedText: 'a', edits: [{ range: new Range(1, 1, 1, 2), text: 'long' }] },
 			{ kind: 'textDocument', resource, expectedText: 'long', edits: [{ range: new Range(1, 5, 1, 5), text: '!' }] },
 		];
-		const pending = pane.setInput(ResourceEdit.convert({ entries }), new AbortController().signal);
+		const pending = pane.setInput(editsForTransaction({ entries }), new AbortController().signal);
 		await previewReady(pane);
 		pane.element.querySelector<HTMLInputElement>('input[data-bulk-edit-index="0"]')!.click();
 		assert.equal(pane.element.querySelector<HTMLButtonElement>('.ash-bulk-edit-apply')!.disabled, true);
@@ -227,7 +228,7 @@ test('excluding an earlier replacement blocks dependent document steps until the
 		pane.element.querySelector<HTMLButtonElement>('.ash-bulk-edit-select-all')!.click();
 		assert.equal(pane.element.querySelector<HTMLButtonElement>('.ash-bulk-edit-apply')!.disabled, false);
 		pane.accept();
-		assert.deepEqual(await pending, ResourceEdit.convert({ entries }));
+		assert.deepEqual(await pending, editsForTransaction({ entries }));
 	});
 });
 
@@ -237,18 +238,18 @@ test('unchecking a create operation excludes every dependent rename and text cha
 		const second = URI.file('/workspace/b.ts');
 		const third = URI.file('/workspace/c.ts');
 		const independent = URI.file('/workspace/independent.ts');
-		const entries: LanguageWorkspaceEdit['entries'] = [
+		const entries: BulkEditTransaction['entries'] = [
 			{ kind: 'create', resource: first, existing: 'error' },
 			{ kind: 'rename', source: first, target: second, existing: 'error' },
 			{ kind: 'rename', source: second, target: third, existing: 'error' },
 			{ kind: 'textDocument', resource: third, edits: [{ range: new Range(1, 1, 1, 1), text: 'dependent' }] },
 			{ kind: 'textDocument', resource: independent, edits: [{ range: new Range(1, 1, 1, 1), text: 'independent' }] },
 		];
-		const pending = pane.setInput(ResourceEdit.convert({ entries }), new AbortController().signal);
+		const pending = pane.setInput(editsForTransaction({ entries }), new AbortController().signal);
 		await previewReady(pane);
 		pane.element.querySelector<HTMLInputElement>('input[data-bulk-edit-index="0"]')!.click();
 		pane.accept();
-		assert.deepEqual(await pending, ResourceEdit.convert({ entries: [entries[4]!] }));
+		assert.deepEqual(await pending, editsForTransaction({ entries: [entries[4]!] }));
 	});
 });
 
@@ -258,7 +259,7 @@ test('Escape cancels the preview and restores the previously focused control', a
 		browser.window.document.body.prepend(origin);
 		origin.focus();
 		const resource = URI.file('/workspace/new.ts');
-		const pending = pane.setInput(ResourceEdit.convert({ entries: [{ kind: 'create', resource, existing: 'error' }] }), new AbortController().signal);
+		const pending = pane.setInput(editsForTransaction({ entries: [{ kind: 'create', resource, existing: 'error' }] }), new AbortController().signal);
 		await previewReady(pane);
 		pane.element.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 		assert.deepEqual({ result: await pending, focused: browser.window.document.activeElement === origin, hasInput: pane.hasInput }, { result: undefined, focused: true, hasInput: false });
@@ -315,7 +316,7 @@ test('standard preview commands change grouping, selection and the accepted edit
 	await withPane(async (pane, _browser, _configuration, services) => {
 		services.registerInstance(IViewsService, { openView: async () => pane, getViewWithId: () => pane, focusView: async () => { pane.focus(); return true; } } as unknown as IViewsService);
 		using commands = new CommandService(services);
-		const edits = ResourceEdit.convert({ entries: [{ kind: 'textDocument', resource: URI.file('/workspace/one.ts'), edits: [{ range: new Range(1, 1, 1, 2), text: 'A' }, { range: new Range(1, 2, 1, 3), text: 'B' }] }] });
+		const edits = editsForTransaction({ entries: [{ kind: 'textDocument', resource: URI.file('/workspace/one.ts'), edits: [{ range: new Range(1, 1, 1, 2), text: 'A' }, { range: new Range(1, 2, 1, 3), text: 'B' }] }] });
 		const pending = pane.setInput(edits, new AbortController().signal);
 		await previewReady(pane);
 		await commands.executeCommand('refactorPreview.groupByType');
@@ -334,7 +335,7 @@ test('standard preview commands change grouping, selection and the accepted edit
 test('Open changes sends the selected replacements as read-only snapshots to the real editor contract', async () => {
 	await withPane(async (pane, _browser, _configuration, services) => {
 		const resource = URI.file('/workspace/one.ts');
-		const pending = pane.setInput(ResourceEdit.convert({ entries: [{ kind: 'textDocument', resource, edits: [{ range: new Range(1, 1, 1, 2), text: 'A' }, { range: new Range(1, 2, 1, 3), text: 'B' }] }] }), new AbortController().signal);
+		const pending = pane.setInput(editsForTransaction({ entries: [{ kind: 'textDocument', resource, edits: [{ range: new Range(1, 1, 1, 2), text: 'A' }, { range: new Range(1, 2, 1, 3), text: 'B' }] }] }), new AbortController().signal);
 		await previewReady(pane);
 		pane.element.querySelector<HTMLInputElement>('input[data-text-edit-index="0"]')!.click();
 		pane.element.querySelector<HTMLButtonElement>('.ash-bulk-edit-toolbar .ash-bulk-edit-open-diff')!.click();
@@ -352,7 +353,7 @@ test('preview selection distinguishes two insertions that reuse the same text ed
 	await withPane(async pane => {
 		const payload = { range: new Range(1, 1, 1, 1), text: '!' };
 		const resource = URI.file('/workspace/one.ts');
-		const edits = ResourceEdit.convert({
+		const edits = editsForTransaction({
 			entries: [
 				{ kind: 'textDocument', resource, expectedText: 'ab', edits: [payload] },
 				{ kind: 'textDocument', resource, expectedText: '!ab', edits: [payload] },

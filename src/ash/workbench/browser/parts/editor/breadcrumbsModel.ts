@@ -1,7 +1,7 @@
 import type { URI } from '../../../../base/common/uri.js';
 import { FileKind } from '../../../../platform/files/common/files.js';
 import type { Position } from '../../../../editor/common/core/position.js';
-import type { LanguageDocumentSymbol } from '../../../../editor/common/languages.js';
+import type { DocumentSymbol } from '../../../../editor/common/languages.js';
 import type { IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
 
 /** One location in the resource path shown by the editor breadcrumbs. */
@@ -14,7 +14,7 @@ export class FileElement {
 }
 
 export class SymbolElement {
-	constructor(readonly symbol: LanguageDocumentSymbol) { }
+	constructor(readonly symbol: DocumentSymbol) { }
 	get label(): string { return this.symbol.name; }
 }
 
@@ -61,7 +61,7 @@ export class BreadcrumbsModel {
 	}
 
 	/** Returns the nesting chain that contains the current cursor. */
-	static symbolPath(symbols: readonly LanguageDocumentSymbol[], position: Position): readonly SymbolElement[] {
+	static symbolPath(symbols: readonly DocumentSymbol[], position: Position): readonly SymbolElement[] {
 		const path: SymbolElement[] = [];
 		let siblings = symbols;
 		while (true) {

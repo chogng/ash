@@ -1,8 +1,8 @@
+import { throwIfCancelled, CancellationToken } from '../../../../base/common/cancellation.js';
 import type { RelativeToken, TreeSitterTokenizationMeasure, TreeSitterFacts, TreeSitterBracket, TreeSitterSyntaxResult } from './treeSitterLibraryService.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
-import { type WebWorkerRequestHandler } from '../../../../base/common/worker/webWorker.js';
 import { Position } from '../../core/position.js';
 import { Range, type IRange } from '../../core/range.js';
 import { type TextModelChange } from '../../core/textChange.js';
@@ -59,7 +59,7 @@ interface Document {
 }
 
 /** One shared Worker owns all document parsers; every feature reads the same tree revision. */
-export class TreeSitterWorker extends Disposable implements WebWorkerRequestHandler {
+export class TreeSitterWorker extends Disposable {
 	private readonly documents = new Map<number, Document>();
 	constructor(private readonly load: (language: string) => Promise<TreeSitterTokenizationRuntime>) { super(); }
 	handleNotification(message: Record<string, unknown>): void {
@@ -89,11 +89,11 @@ export class TreeSitterWorker extends Disposable implements WebWorkerRequestHand
 		document.model.accept({ ...change, changes: edits });
 		document.facts = undefined;
 	}
-	async handleRequest(message: Record<string, unknown>, signal: AbortSignal): Promise<TreeSitterSyntaxResult> {
+	async handleRequest(message: Record<string, unknown>, token: CancellationToken): Promise<TreeSitterSyntaxResult> {
 		const document = this.document(integer(message.document, 1));
 		const revision = integer(message.revision, 1);
-		await document.tree.whenReady(signal);
-		signal.throwIfAborted();
+		await document.tree.whenReady(token);
+		throwIfCancelled(token);
 		if (document.model.version !== revision) throw new Error('Obsolete syntax request');
 		const result = { revision, measures: document.measures.splice(0) };
 		switch (message.operation) {
@@ -113,7 +113,7 @@ export class TreeSitterWorker extends Disposable implements WebWorkerRequestHand
 				// Folding/outline consumers often request first in the content event. Let
 				// visible-range queries use the completed tree before bulk extraction.
 				await new Promise<void>(resolve => setTimeout(resolve, 0));
-				signal.throwIfAborted();
+				throwIfCancelled(token);
 				if (document.model.version !== revision) throw new Error('Obsolete syntax request');
 				if (!document.facts) {
 					const started = performance.now();
@@ -135,7 +135,7 @@ export class TreeSitterWorker extends Disposable implements WebWorkerRequestHand
 			case 'preview': {
 				const line = integer(message.line, 1);
 				if (!Array.isArray(message.lines) || message.lines.some(value => typeof value !== 'string')) throw new TypeError('Invalid hypothetical syntax');
-				return { ...result, preview: await document.tree.tokenizeLinesAtAsync(line, message.lines as string[], signal) };
+				return { ...result, preview: await document.tree.tokenizeLinesAtAsync(line, message.lines as string[], token) };
 			}
 			default: throw new TypeError('Unknown syntax operation');
 		}

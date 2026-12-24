@@ -9,7 +9,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AsyncDataTree } from '../../../../base/browser/ui/tree/asyncDataTree.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { DisposableMap } from '../../../../base/common/lifecycle.js';
-import { type LanguageHierarchyItem } from '../../../../editor/common/languages.js';
+import { type TypeHierarchyItem } from '../../../../editor/common/languages.js';
 import { type ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { PeekViewWidget } from '../../../../editor/contrib/peekView/browser/peekView.js';
 import { localize } from '../../../../nls.js';
@@ -17,7 +17,7 @@ import { TypeHierarchyModel, TypeHierarchyDirection } from '../common/typeHierar
 import { Type, DataSource } from './typeHierarchyTree.js';
 
 export class TypeHierarchyTreePeekWidget extends PeekViewWidget {
-	private readonly selected = this._register(new Emitter<LanguageHierarchyItem>());
+	private readonly selected = this._register(new Emitter<TypeHierarchyItem>());
 	public readonly onDidSelectItem = this.selected.event;
 	private readonly rows = this._register(new DisposableMap<Type, Button>());
 	private readonly tree: AsyncDataTree<TypeHierarchyModel, Type>;
@@ -71,7 +71,7 @@ export class TypeHierarchyTreePeekWidget extends PeekViewWidget {
 				const button = new Button(treeContainer, {
 					...defaultButtonStyles,
 					label: node.item.detail ? node.item.name + ' — ' + node.item.detail : node.item.name,
-					title: node.item.resource.path,
+					title: node.item.uri.path,
 					presentation: 'quiet',
 					size: 'small',
 					onClick: () => this.selected.fire(node.item),

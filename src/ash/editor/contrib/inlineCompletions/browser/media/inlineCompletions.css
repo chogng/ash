@@ -1,6 +1,4 @@
 .stanza-editor-inline-completion {
-	position: absolute;
-	z-index: 4;
 	color: var(
 		--ash-editor-inlineCompletionForeground,
 		var(--ash-editor-descriptionForeground)
@@ -8,4 +6,127 @@
 	pointer-events: none;
 	white-space: pre;
 	opacity: 0.75;
+}
+
+.ghost-text-preview {
+	font-style: italic;
+}
+
+.inline-suggestion-lines {
+	white-space: pre;
+	pointer-events: none;
+}
+
+.inline-edit-panel > div,
+.inline-suggestion-lines > div {
+	min-height: 1lh;
+}
+
+.ghost-text-suffix {
+	color: var(--ash-editor-foreground);
+}
+
+.inline-edit-removed {
+	background: var(--ash-diffEditor-removedTextBackground);
+	text-decoration: line-through;
+}
+
+.inline-edit-inserted {
+	background: var(--ash-diffEditor-insertedTextBackground);
+	color: var(--ash-editor-foreground);
+}
+
+.inline-edit-gutter {
+	border-inline-start: 3px solid
+		var(--ash-editor-focusBorder, var(--ash-focusBorder));
+}
+
+.inline-edit-hint,
+.inline-edit-panel {
+	position: absolute;
+	z-index: 6;
+	max-width: 100%;
+	max-height: 50%;
+	overflow: hidden;
+	box-sizing: border-box;
+	white-space: pre;
+	font: inherit;
+	text-align: start;
+	color: var(--ash-editor-foreground);
+	background: var(--ash-diffEditor-insertedLineBackground);
+	border: 1px solid var(--ash-focusBorder);
+	border-radius: 4px;
+	padding-inline: 6px;
+}
+
+.inline-edit-panel {
+	max-height: 100%;
+	overflow: auto;
+}
+
+.inline-edit-hint {
+	right: 18px;
+	padding-block: 3px;
+	cursor: pointer;
+	text-overflow: ellipsis;
+}
+
+.inline-suggestion-toolbar:not([hidden]) {
+	display: flex;
+	position: absolute;
+	align-items: center;
+	gap: 4px;
+	z-index: 7;
+	border: 1px solid var(--ash-editorWidget-border, var(--ash-focusBorder));
+	border-radius: 5px;
+	padding: 2px;
+	background: var(
+		--ash-editorWidget-background,
+		var(--ash-editor-background)
+	);
+	color: var(--ash-editor-foreground);
+	font:
+		12px/20px system-ui,
+		sans-serif;
+}
+
+.inline-suggestion-toolbar button {
+	background: transparent;
+	color: inherit;
+	border: 0;
+	border-radius: 3px;
+	font: inherit;
+	padding: 0 6px;
+	cursor: pointer;
+}
+
+.inline-suggestion-toolbar button:hover {
+	background: var(
+		--ash-toolbar-hoverBackground,
+		var(--ash-diffEditor-insertedTextBackground)
+	);
+}
+
+.inline-edits-view-gutter-indicator {
+	position: absolute;
+	z-index: 7;
+	border: 0;
+	border-radius: 4px;
+	padding: 0;
+	background: var(--ash-button-background, var(--ash-focusBorder));
+	color: var(--ash-button-foreground, var(--ash-editor-background));
+	cursor: pointer;
+}
+
+.inline-suggestion-toolbar.inline-edit-actions {
+	flex-direction: column;
+	align-items: stretch;
+	max-height: 100%;
+	max-width: 100%;
+	overflow: auto;
+	box-sizing: border-box;
+}
+
+.inline-edit-actions button {
+	text-align: start;
 }

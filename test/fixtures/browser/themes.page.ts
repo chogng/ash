@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../src/ash/base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../codeEditorFeatures.js';
 const codeFeatures = registerTestCodeEditorFeatures();
 import { WebWorkerService } from '../../../src/ash/platform/webWorker/browser/webWorkerServiceImpl.js';
@@ -119,7 +120,7 @@ window.tokenizeWithSyntax = async () => {
 	const results: { type: string; modifiers: readonly string[]; presentation?: { foreground?: string; fontStyle?: readonly string[]; }; }[] = [];
 	const capture = async (): Promise<void> => {
 		const tree = model.tokenization.syntaxTree!;
-		await tree.whenReady(new AbortController().signal);
+		await tree.whenReady(CancellationToken.None);
 		const token = tree.getLanguageTokens(1)[0];
 		if (!token) throw new Error('Tree-sitter did not return a token');
 		const { foreground, fontStyle } = token.presentation ?? {};
@@ -391,6 +392,6 @@ window.previewWithRustSyntax = async () => {
 		tokenization: { createSyntaxSession: model => createTreeSitterSyntaxSession(model, configuration, library, theme) },
 	});
 	const before = model.getValue();
-	const preview = await model.tokenization.syntaxTree!.tokenizeLinesAtAsync(2, ['changed`;', 'if (true) {}'], new AbortController().signal);
+	const preview = await model.tokenization.syntaxTree!.tokenizeLinesAtAsync(2, ['changed`;', 'if (true) {}'], CancellationToken.None);
 	return { hasString: preview[0]!.some(token => token.tokenType === 'string'), hasKeyword: preview[1]!.some(token => token.tokenType === 'keyword'), unchanged: model.getValue() === before, text: model.getValue() };
 };

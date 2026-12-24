@@ -8,6 +8,7 @@ import { ActionWidgetService, IActionWidgetService } from '../../../platform/act
 import '../../common/services/languageFeatureDebounce.js';
 import { StandaloneCodeEditorService } from './standaloneCodeEditorService.js';
 import { StandaloneLayoutService } from './standaloneLayoutService.js';
+import { IRenameSymbolTrackerService, NullRenameSymbolTrackerService } from '../../browser/services/renameSymbolTrackerService.js';
 import { IInlineCompletionsService, InlineCompletionsService } from '../../browser/services/inlineCompletionsService.js';
 import { IDataChannelService, NullDataChannelService } from '../../../platform/dataChannel/common/dataChannel.js';
 import { ITelemetryService } from '../../../platform/telemetry/common/telemetry.js';
@@ -104,7 +105,7 @@ export class StandaloneBulkEditService implements IBulkEditService {
 		throw new Error('Bulk edit preview is unavailable in an embedded editor');
 	}
 
-	async apply(value: ResourceEdit[] | import('../../common/languages.js').LanguageWorkspaceEdit, options: IBulkEditOptions = {}): Promise<IBulkEditResult> {
+	async apply(value: ResourceEdit[] | import('../../common/languages.js').WorkspaceEdit, options: IBulkEditOptions = {}): Promise<IBulkEditResult> {
 		const edits = Array.isArray(value) ? value : ResourceEdit.convert(value);
 		const byModel = new Map<ITextModel, ResourceTextEdit[]>();
 		for (const edit of edits) {
@@ -113,16 +114,16 @@ export class StandaloneBulkEditService implements IBulkEditService {
 				.map(editor => editor?.getModel())
 				.find(candidate => candidate?.uri.toString() === edit.resource.toString());
 			if (!model) throw new Error(`No embedded editor owns ${edit.resource.toString()}`);
-			if (edit.versionId !== undefined && model.getVersionId() !== edit.versionId) throw new Error('Workspace edit target changed');
+			if ((edit.versionId !== undefined && model.getVersionId() !== edit.versionId) || (edit.expectedText !== undefined && model.getValue() !== edit.expectedText)) throw new Error('Workspace edit target changed');
 			const group = byModel.get(model) ?? [];
 			group.push(edit);
 			byModel.set(model, group);
 		}
-		if (options.token?.aborted || edits.length === 0) return { ariaSummary: 'No edits were applied', isApplied: false };
+		if (options.token?.isCancellationRequested || edits.length === 0) return { ariaSummary: 'No edits were applied', isApplied: false };
 		if (options.validateBeforeCommit) {
 			const versions = [...byModel.keys()].map(model => [model, model.getVersionId()] as const);
 			await options.validateBeforeCommit();
-			if (options.token?.aborted) return { ariaSummary: 'No edits were applied', isApplied: false };
+			if (options.token?.isCancellationRequested) return { ariaSummary: 'No edits were applied', isApplied: false };
 			if (versions.some(([model, version]) => model.getVersionId() !== version)) throw new Error('Workspace edit target changed');
 		}
 		const applied = new Map<ITextModel, { readonly text: string; readonly alternativeVersionId: number; }>();
@@ -181,6 +182,7 @@ export class StandaloneServiceCollection extends InstantiationService {
 		super();
 		this.registerSingleton(IWebWorkerService, () => new StandaloneWebWorkerService());
 		this.registerInstance(ILogService, new NullLoggerService());
+		this.registerInstance(IRenameSymbolTrackerService, new NullRenameSymbolTrackerService());
 		this.registerSingleton(IInlineCompletionsService, () => this.createInstance(InlineCompletionsService));
 		this.registerInstance(IDataChannelService, new NullDataChannelService());
 		this.registerInstance(ITelemetryService, NullTelemetryService);

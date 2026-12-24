@@ -1,3 +1,4 @@
+import { CancellationTokenSource, CancellationToken } from '../../../base/common/cancellation.js';
 import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { LanguageRequestCancellationReason, LanguageRequestCoordinator, LanguageRequestStatus, LanguageWorkerResultDisposition, type LanguageWorker, type LanguageWorkerRequest, type LanguageWorkerResultSettler, type VersionedLanguageResult } from '../../common/model/languageRequestCoordinator.js';
@@ -25,7 +26,7 @@ interface Deferred<T> {
 
 interface PendingWorkerRequest {
 	readonly request: LanguageWorkerRequest<TestLane, TestPayload>;
-	readonly signal: AbortSignal;
+	readonly token: CancellationToken;
 	readonly completion: Deferred<TestResult>;
 }
 
@@ -36,18 +37,18 @@ class ControlledLanguageWorker implements LanguageWorker<TestLane, TestPayload, 
 	readonly synchronizedAfterCancellation: boolean[] = [];
 	disposed = false;
 
-	run(request: LanguageWorkerRequest<TestLane, TestPayload>, signal: AbortSignal): Promise<TestResult> {
+	run(request: LanguageWorkerRequest<TestLane, TestPayload>, token: CancellationToken): Promise<TestResult> {
 		if (this.disposed) {
 			throw new ReferenceError('Controlled worker is already disposed');
 		}
 		const completion = createDeferred<TestResult>();
-		this.requests.push({ request, signal, completion });
+		this.requests.push({ request, token, completion });
 		return completion.promise;
 	}
 
 	synchronizeModel(change: TextModelChange): void {
 		this.synchronizedChanges.push(change);
-		this.synchronizedAfterCancellation.push(this.requests.every(request => request.signal.aborted));
+		this.synchronizedAfterCancellation.push(this.requests.every(request => request.token.isCancellationRequested));
 	}
 
 	settleResult(requestId: number, disposition: LanguageWorkerResultDisposition): void {
@@ -143,9 +144,9 @@ test('Latest language request wins within one lane', async () => {
 	const second = coordinator.runLatest('tokens', { label: 'new' }, result => {
 		applied.push(result.value.label);
 	});
-	assert.equal(worker.requests[0]!.signal.aborted, true);
-	assert.equal(worker.requests[0]!.signal.reason, LanguageRequestCancellationReason.Superseded);
-	assert.equal(worker.requests[1]!.signal.aborted, false);
+	assert.equal(worker.requests[0]!.token.isCancellationRequested, true);
+	assert.equal(worker.requests[0]!.token.isCancellationRequested, true);
+	assert.equal(worker.requests[1]!.token.isCancellationRequested, false);
 
 	worker.requests[0]!.completion.resolve({ label: 'old', text: 'text' });
 	worker.requests[1]!.completion.resolve({ label: 'new', text: 'text' });
@@ -174,7 +175,7 @@ test('Independent language lanes may complete concurrently', async () => {
 	const diagnostics = coordinator.runLatest('diagnostics', { label: 'diagnostics' }, result => {
 		applied.push(result.value.label);
 	});
-	assert.equal(worker.requests.every(request => !request.signal.aborted), true);
+	assert.equal(worker.requests.every(request => !request.token.isCancellationRequested), true);
 
 	worker.requests[1]!.completion.resolve({ label: 'diagnostics', text: 'text' });
 	worker.requests[0]!.completion.resolve({ label: 'tokens', text: 'text' });
@@ -202,7 +203,7 @@ test('Model changes cancel every captured language version', async () => {
 		range: Range.fromPositions(new Position((0) + 1, (3) + 1)),
 		text: '!',
 	}]);
-	assert.equal(worker.requests.every(request => request.signal.aborted), true);
+	assert.equal(worker.requests.every(request => request.token.isCancellationRequested), true);
 	assert.equal(worker.requests[0]!.request.snapshot.getText(), 'old');
 	assert.deepEqual(worker.synchronizedChanges.map(change => change.version), [2]);
 	assert.deepEqual(worker.synchronizedAfterCancellation, [true]);
@@ -256,41 +257,37 @@ test('Caller cancellation is explicit before and during a request', async () => 
 			return worker;
 		},
 	);
-	const before = new AbortController();
-	const beforeReason = new Error('not needed');
-	before.abort(beforeReason);
+	const before = new CancellationTokenSource();
+	before.cancel();
 
 	assert.deepEqual(await coordinator.runLatest(
 		'tokens',
 		{ label: 'before' },
 		() => assert.fail('Cancelled request must not apply'),
-		{ signal: before.signal },
+		{ token: before.token },
 	), {
 		status: LanguageRequestStatus.Cancelled,
 		requestId: 1,
 		modelVersion: 1,
 		reason: LanguageRequestCancellationReason.Caller,
-		cause: beforeReason,
 	});
 	assert.equal(workers.length, 0);
 
-	const during = new AbortController();
-	const duringReason = new Error('superseded by caller');
+	const during = new CancellationTokenSource();
 	const pending = coordinator.runLatest(
 		'tokens',
 		{ label: 'during' },
 		() => assert.fail('Cancelled request must not apply'),
-		{ signal: during.signal },
+		{ token: during.token },
 	);
-	during.abort(duringReason);
-	assert.equal(workers[0]!.requests[0]!.signal.reason, duringReason);
+	during.cancel();
+	assert.equal(workers[0]!.requests[0]!.token.isCancellationRequested, true);
 	workers[0]!.requests[0]!.completion.resolve({ label: 'during', text: 'text' });
 	assert.deepEqual(await pending, {
 		status: LanguageRequestStatus.Cancelled,
 		requestId: 2,
 		modelVersion: 1,
 		reason: LanguageRequestCancellationReason.Caller,
-		cause: duringReason,
 	});
 });
 
@@ -320,7 +317,7 @@ test('Active worker failure restarts the worker and cancels peer lanes', async (
 	workers[0]!.requests[0]!.completion.reject(failure);
 	await assert.rejects(failed, failure);
 	assert.equal(workers[0]!.disposed, true);
-	assert.equal(workers[0]!.requests[1]!.signal.reason, LanguageRequestCancellationReason.WorkerRestarted);
+	assert.equal(workers[0]!.requests[1]!.token.isCancellationRequested, true);
 	workers[0]!.requests[1]!.completion.resolve({ label: 'peer', text: 'text' });
 	assert.deepEqual(await peer, {
 		status: LanguageRequestStatus.Cancelled,
@@ -468,7 +465,7 @@ test('closing a model cancels pending work without waiting for its worker', asyn
 	using coordinator = new LanguageRequestCoordinator<TestLane, TestPayload, TestResult>(model, () => worker);
 	const pending = coordinator.runLatest('tokens', { label: 'closing' }, () => assert.fail('Closed model must not receive results'));
 	model.dispose();
-	assert.equal(worker.requests[0]!.signal.aborted, true);
+	assert.equal(worker.requests[0]!.token.isCancellationRequested, true);
 	assert.equal(worker.disposed, true);
 	const outcome = await pending;
 	assert.equal(outcome.status, LanguageRequestStatus.Cancelled);

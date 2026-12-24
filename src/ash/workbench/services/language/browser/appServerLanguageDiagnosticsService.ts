@@ -1,3 +1,4 @@
+import { withAbortSignal, CancellationTokenSource, CancellationToken } from '../../../../base/common/cancellation.js';
 import { ITextFileService } from '../../textfile/common/textfiles.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { Emitter } from '../../../../base/common/event.js';
@@ -48,7 +49,7 @@ interface LanguageDocumentEntry {
 	languageSynchronized: boolean;
 	languageSynchronizationInFlight: boolean;
 	codeIntelligenceSynchronized: boolean;
-	pullRequest: AbortController | undefined;
+	pullRequest: CancellationTokenSource | undefined;
 }
 
 interface PublishedDiagnostics {
@@ -68,7 +69,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 	private readonly changeEmitter = this._register(new Emitter<URI>());
 	private nextPublisherId = 1;
 	private workspaceDiagnosticsQueued = false;
-	private workspaceDiagnosticsRequest: AbortController | undefined;
+	private workspaceDiagnosticsRequest: CancellationTokenSource | undefined;
 	private permissionRefreshQueued = false;
 	private permissionRefreshGeneration = 0;
 	private languageAllowed = false;
@@ -142,7 +143,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			this.languageAllowed = false;
 			this.support = new AppServerLanguageSupport();
 			for (const entry of this.entries.values()) {
-				entry.pullRequest?.abort();
+				entry.pullRequest?.dispose(true);
 				if (entry.timer !== undefined) clearTimeout(entry.timer);
 				entry.timer = undefined;
 				// Drain the old binding before changing its relative path. A backend
@@ -163,7 +164,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 		this._register(toDisposable(() => {
 			this.alive = false;
 			this.workspaceDiagnosticsQueued = false;
-			this.workspaceDiagnosticsRequest?.abort();
+			this.workspaceDiagnosticsRequest?.dispose(true);
 			this.clearPullCapabilities();
 			for (const entry of this.entries.values()) {
 				if (entry.timer !== undefined) clearTimeout(entry.timer);
@@ -230,14 +231,14 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 		return combinedDisposable(
 			entry.model.onDidChangeContent(() => {
 				// A result for the previous text must not hold up the next synchronization.
-				entry.pullRequest?.abort();
+				entry.pullRequest?.dispose(true);
 				this.schedule(entry, false);
 			}),
 			entry.model.onDidChangeLanguage(event => {
 				if (entry.languageId === event.newLanguage) return;
 				entry.languageId = event.newLanguage;
 				entry.languageGeneration += 1;
-				entry.pullRequest?.abort();
+				entry.pullRequest?.dispose(true);
 				const key = entry.resource.toString();
 				if (this.serverSnapshots.delete(key)) this.changeEmitter.fire(entry.resource);
 				// Drain the previous language before reopening this path. Its last
@@ -351,14 +352,15 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			const capabilities = this.pullCapabilities.get(key);
 			// Synchronization and push diagnostics work even when pull is absent.
 			if (capabilities?.supported) {
-				const request = entry.pullRequest = new AbortController();
+				const request = entry.pullRequest = new CancellationTokenSource();
 				try {
-					const report = await this.api.documentDiagnostics({ document }, { signal: request.signal });
-					if (!this.alive || request.signal.aborted || generation !== this.permissionRefreshGeneration || languageGeneration !== entry.languageGeneration || entry.references === 0 || this.pullCapabilities.get(key) !== capabilities) return;
+					const report = await withAbortSignal(request.token, signal => this.api.documentDiagnostics({ document }, { signal }));
+					if (!this.alive || request.token.isCancellationRequested || generation !== this.permissionRefreshGeneration || languageGeneration !== entry.languageGeneration || entry.references === 0 || this.pullCapabilities.get(key) !== capabilities) return;
 					if (report.kind === 'full') this.acceptDiagnostics({ ...(entry.wireWorkspaceFolderId ? { dirId: entry.wireWorkspaceFolderId } : {}), path: entry.path, revision: report.revision, diagnostics: report.diagnostics }, capabilities);
 				} catch (error) {
-					if (!request.signal.aborted && !isUnsupportedDiagnosticPull(error)) throw error;
+					if (!request.token.isCancellationRequested && !isUnsupportedDiagnosticPull(error)) throw error;
 				} finally {
+					request.dispose();
 					if (entry.pullRequest === request) entry.pullRequest = undefined;
 				}
 			}
@@ -375,10 +377,11 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			if (!this.alive || this.workspaceDiagnosticsRequest) return;
 			this.workspaceDiagnosticsQueued = false;
 			if (!this.languageAllowed || !this.hasWorkspaceFolder()) return;
-			const request = this.workspaceDiagnosticsRequest = new AbortController();
-			void this.refreshWorkspaceDiagnostics(request.signal).catch(error => {
-				if (this.alive && !request.signal.aborted) reportLanguageSynchronizationError(error);
+			const request = this.workspaceDiagnosticsRequest = new CancellationTokenSource();
+			void this.refreshWorkspaceDiagnostics(request.token).catch(error => {
+				if (this.alive && !request.token.isCancellationRequested) reportLanguageSynchronizationError(error);
 			}).finally(() => {
+				request.dispose();
 				this.workspaceDiagnosticsRequest = undefined;
 				if (this.workspaceDiagnosticsQueued) {
 					this.workspaceDiagnosticsQueued = false;
@@ -395,7 +398,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 		else this.pullCapabilities.delete(key);
 		for (const entry of this.entries.values()) {
 			if (`${entry.dirId}:${entry.languageId}` !== key) continue;
-			entry.pullRequest?.abort();
+			entry.pullRequest?.dispose(true);
 			const resourceKey = entry.resource.toString();
 			if (this.serverSnapshots.get(resourceKey)?.pullCapabilities) {
 				this.serverSnapshots.delete(resourceKey);
@@ -413,18 +416,18 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 		for (const key of this.pullCapabilities.keys()) this.updatePullCapabilities(key, undefined);
 	}
 
-	private async refreshWorkspaceDiagnostics(signal: AbortSignal): Promise<void> {
+	private async refreshWorkspaceDiagnostics(token: CancellationToken): Promise<void> {
 		if (!this.languageAllowed || !this.hasWorkspaceFolder()) return;
 		const generation = this.permissionRefreshGeneration;
 		const next = new Map<string, LanguageDiagnosticSnapshot>();
 		let supported = false;
 		for (const folder of this.workspace.getWorkspace().folders) {
 			for (const languageId of this.support.workspaceLanguageIds(folder.id)) {
-				if (!this.alive || signal.aborted || !this.languageAllowed || generation !== this.permissionRefreshGeneration || !this.hasWorkspaceFolder()) return;
+				if (!this.alive || token.isCancellationRequested || !this.languageAllowed || generation !== this.permissionRefreshGeneration || !this.hasWorkspaceFolder()) return;
 				try {
 					const dirId = languageWorkspaceDirId(folder.id, this.workspace.getWorkspace().folders.length);
-					const report = await this.api.directoryDiagnostics({ ...(dirId ? { dirId } : {}), languageId }, { signal });
-					if (signal.aborted || generation !== this.permissionRefreshGeneration) return;
+					const report = await withAbortSignal(token, signal => this.api.directoryDiagnostics({ ...(dirId ? { dirId } : {}), languageId }, { signal }));
+					if (token.isCancellationRequested || generation !== this.permissionRefreshGeneration) return;
 					if (!report.supported) continue;
 					supported = true;
 					for (const snapshot of report.snapshots) {
@@ -436,11 +439,11 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 						next.set(key, Object.freeze({ resource, revision: 0, diagnostics: Object.freeze(combined) }));
 					}
 				} catch (error) {
-					if (this.alive && !signal.aborted && generation === this.permissionRefreshGeneration && !isUnsupportedDiagnosticPull(error)) reportLanguageSynchronizationError(error);
+					if (this.alive && !token.isCancellationRequested && generation === this.permissionRefreshGeneration && !isUnsupportedDiagnosticPull(error)) reportLanguageSynchronizationError(error);
 				}
 			}
 		}
-		if (!this.alive || signal.aborted || this.workspaceDiagnosticsQueued || generation !== this.permissionRefreshGeneration) return;
+		if (!this.alive || token.isCancellationRequested || this.workspaceDiagnosticsQueued || generation !== this.permissionRefreshGeneration) return;
 		if (!supported) return;
 		const changed = new Map<string, URI>();
 		for (const key of this.workspaceServerKeys) {
@@ -468,8 +471,8 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 	private queuePermissionRefresh(reason: 'access' | 'catalog' = 'access'): void {
 		if (!this.alive || !this.started) return;
 		this.permissionRefreshGeneration += 1;
-		this.workspaceDiagnosticsRequest?.abort();
-		for (const entry of this.entries.values()) entry.pullRequest?.abort();
+		this.workspaceDiagnosticsRequest?.dispose(true);
+		for (const entry of this.entries.values()) entry.pullRequest?.dispose(true);
 		if (reason === 'access') {
 			this.languageAllowed = false;
 			// Hide cached results until the current folder's authority is revalidated.
@@ -552,7 +555,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			}
 		});
 		this.pendingCloses.set(key, close);
-		entry.pullRequest?.abort();
+		entry.pullRequest?.dispose(true);
 		if (entry.timer !== undefined) {
 			clearTimeout(entry.timer);
 			entry.timer = undefined;

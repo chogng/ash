@@ -1,3 +1,4 @@
+import { CancellationTokenSource, CancellationToken } from '../../../../base/common/cancellation.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Position } from '../../../common/core/position.js';
@@ -162,7 +163,7 @@ test('Editor worker navigates an explicitly selected number without a matching w
 });
 
 function run(worker: EditorWorker, model: TextModel, requestId: number, lane: EditorWorkerLane, payload: EditorWorkerRequest): ReturnType<EditorWorker['run']> {
-	return worker.run(Object.freeze({ requestId, lane, payload, snapshot: model.createVersionedSnapshot() }), new AbortController().signal);
+	return worker.run(Object.freeze({ requestId, lane, payload, snapshot: model.createVersionedSnapshot() }), CancellationToken.None);
 }
 
 test('a single formatting response with overlapping edits is rejected without changing the model', async () => {
@@ -200,7 +201,7 @@ test('Unicode candidate scan covers every warning category and checks cancellati
 	assert.deepEqual(highlights.map(item => item.kind), [...invisible.map(() => 'invisible'), ...bidi.map(() => 'bidi'), 'confusable', 'confusable']);
 	using plain = new TextModel('const x = 1;\n'.repeat(100000));
 	assert.deepEqual(computeUnicodeHighlights(plain.createVersionedSnapshot()), []);
-	const controller = new AbortController();
-	controller.abort();
-	assert.throws(() => computeUnicodeHighlights(plain.createVersionedSnapshot(), controller.signal), /abort/i);
+	const controller = new CancellationTokenSource();
+	controller.dispose(true);
+	assert.throws(() => computeUnicodeHighlights(plain.createVersionedSnapshot(), controller.token), { name: 'CancellationError' });
 });

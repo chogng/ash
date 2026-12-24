@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { ContentWidgetPositionPreference, type ICodeEditor, type IContentWidget, type IContentWidgetPosition, type IEditorMouseEvent } from '../../../browser/editorBrowser.js';
 import './hover.css';
 import { addDisposableListener, h, ModifierKeyEmitter } from '../../../../base/browser/dom.js';
@@ -17,7 +18,7 @@ export class ContentHoverController extends Disposable implements IContentWidget
 	public readonly allowEditorOverflow = true;
 	public readonly suppressMouseDown = true;
 	private readonly element: HTMLDivElement;
-	private request: AbortController | undefined;
+	private request: CancellationTokenSource | undefined;
 	private readonly timer = this._register(new MutableDisposable<IDisposable>());
 	private readonly modifierKeys: ModifierKeyEmitter;
 	private hoverPosition: Position | undefined;
@@ -161,7 +162,7 @@ export class ContentHoverController extends Disposable implements IContentWidget
 	}
 
 	private async show(anchor: HoverAnchor): Promise<void> {
-		const request = this.request = new AbortController();
+		const request = this.request = new CancellationTokenSource();
 		const context: IEditorHoverRenderContext = {
 			container: this.element,
 			hide: () => this.hide(),
@@ -177,21 +178,21 @@ export class ContentHoverController extends Disposable implements IContentWidget
 			break;
 		}
 		for (const participant of this.participants) {
-			if (request.signal.aborted) return;
+			if (request.token.isCancellationRequested) return;
 			if (!participant.computeAsync) continue;
 			try {
 				const parts: IHoverPart[] = [];
-				for await (const part of participant.computeAsync(anchor, request.signal, this.onError)) {
-					if (request.signal.aborted) return;
+				for await (const part of participant.computeAsync(anchor, request.token, this.onError)) {
+					if (request.token.isCancellationRequested) return;
 					parts.push(part);
 				}
-				if (request.signal.aborted) return;
+				if (request.token.isCancellationRequested) return;
 				if (!parts.length) continue;
 				this.renderedAsyncParts.value = participant.renderHoverParts(context, parts);
 				this.showParts(parts[0]!);
 				return;
 			} catch (error) {
-				if (!request.signal.aborted) {
+				if (!request.token.isCancellationRequested) {
 					this.onError(error);
 				}
 			}
@@ -228,7 +229,7 @@ export class ContentHoverController extends Disposable implements IContentWidget
 	}
 
 	private cancelRequest(): void {
-		this.request?.abort();
+		this.request?.dispose(true);
 		this.request = undefined;
 	}
 }

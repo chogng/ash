@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { onActivate } from '../../../browser/editorFeatureRegistration.js';
 import { onUnexpectedExternalError } from '../../../../base/common/errors.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -21,7 +22,7 @@ function setupColorCommand(accessor: ServicesAccessor, resource: unknown): { mod
 
 onActivate(() => CommandsRegistry.register('_executeDocumentColorProvider', async (accessor, resource: unknown) => {
 	const { model, service, enablement } = setupColorCommand(accessor, resource);
-	const values = await service.provideDocumentColors(model.getLanguageId(), enablement, new AbortController().signal);
+	const values = await service.provideDocumentColors(model.getLanguageId(), enablement, CancellationToken.None);
 	return values.map(({ information: { range, color } }) => ({ range, color: [color.red, color.green, color.blue, color.alpha] }));
 }));
 
@@ -33,5 +34,5 @@ onActivate(() => CommandsRegistry.register('_executeColorPresentationProvider', 
 	const range = Range.lift(context.range);
 	model.offsetAt(range.getStartPosition());
 	model.offsetAt(range.getEndPosition());
-	return service.provideColorPresentationsFromProviders(model.getLanguageId(), range, { red: color[0], green: color[1], blue: color[2], alpha: color[3] }, enablement, new AbortController().signal);
+	return service.provideColorPresentationsFromProviders(model.getLanguageId(), range, { red: color[0], green: color[1], blue: color[2], alpha: color[3] }, enablement, CancellationToken.None);
 }));

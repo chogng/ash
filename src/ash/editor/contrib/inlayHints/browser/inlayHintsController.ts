@@ -1,7 +1,8 @@
-import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, type LanguageInlayHint } from '../../../common/languages.js';
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, type InlayHint } from '../../../common/languages.js';
 import './media/inlayHints.css';
 import { registerEditorContribution } from '../../../browser/editorFeatureRegistration.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Position } from '../../../common/core/position.js';
 import { type View } from '../../../browser/view.js';
 import { addDisposableListener, ModifierKeyEmitter } from '../../../../base/browser/dom.js';
@@ -25,12 +26,14 @@ export class InlayHintsController extends Disposable {
 
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeHints = this.changed.event;
-	private hints: readonly LanguageInlayHint[] = [];
+	private hints: readonly InlayHint[] = [];
 	private readonly decorations: IEditorDecorationsCollection;
-	private rendered: readonly LanguageInlayHint[] | undefined;
+	private rendered: readonly InlayHint[] | undefined;
 	private visible = false;
-	private request: AbortController | undefined;
+	private request: CancellationTokenSource | undefined;
 	private readonly debounce: IFeatureDebounceInformation;
+	private readonly session = this._register(new DisposableStore());
+	private readonly resolvers = new Map<InlayHint, () => Promise<InlayHint>>();
 	private readonly scheduler: RunOnceScheduler;
 	private readonly modifierKeys: ModifierKeyEmitter;
 
@@ -54,9 +57,18 @@ export class InlayHintsController extends Disposable {
 			if (!element?.classList.contains('stanza-editor-inlay-hint')) return;
 			const target = viewport.getNearestTargetAtClientPoint(event);
 			const hint = target?.injectedText?.options.attachedData;
-			if (this.hints.includes(hint as LanguageInlayHint) && (hint as LanguageInlayHint).tooltip) {
-				element.title = (hint as LanguageInlayHint).tooltip!;
-			}
+			if (!this.hints.includes(hint as InlayHint)) return;
+			const current = hint as InlayHint;
+			const show = (item: InlayHint) => {
+				if (this.hints.includes(current) && element.isConnected) {
+					element.title = typeof item.tooltip === 'string' ? item.tooltip : item.tooltip?.value ?? '';
+				}
+			};
+			show(current);
+			const resolve = this.resolvers.get(current);
+			if (resolve) void resolve().then(show, error => {
+				if (this.hints.includes(current)) this.onError(error);
+			});
 		}));
 		this._register(viewport.textModel.onDidChangeContent(() => this.schedule()));
 		this._register(viewport.textModel.onDidChangeLanguage(() => this.schedule()));
@@ -78,28 +90,41 @@ export class InlayHintsController extends Disposable {
 	}
 
 	/** Returns only the current model revision's hints, including hints hidden by a modifier. */
-	public getInlayHintsForLine(line: number): readonly LanguageInlayHint[] {
+	public getInlayHintsForLine(line: number): readonly InlayHint[] {
 		return this.hints.filter(hint => hint.position.lineNumber === line).sort((left, right) => left.position.column - right.position.column);
 	}
 
 	private async refresh(): Promise<void> {
 		const model = this.viewport.textModel;
 		if (this.isDisposed || model.isDisposed()) return;
-		const controller = this.request = new AbortController();
+		const controller = this.request = new CancellationTokenSource();
 		const request = {
-			...createLanguageFeatureRequest(model, model.getLanguageId(), controller.signal),
+			...createLanguageFeatureRequest(model, model.getLanguageId(), controller.token),
 			resource: model.uri,
 			range: model.getFullModelRange(),
 		};
 		const duration = StopWatch.create();
-		const hints: LanguageInlayHint[] = [];
+		const hints: InlayHint[] = [];
 		try {
 			for (const provider of this.languageFeaturesService.inlayHintsProvider.ordered(model)) {
 				if (!isLanguageFeatureRequestCurrent(request)) return;
 				try {
-					const result = await provider.provideInlayHints(request, controller.signal);
-					if (!isLanguageFeatureRequestCurrent(request)) return;
-					hints.push(...result.map(normalizeLanguageInlayHint));
+					if (provider.onDidChangeInlayHints) this.session.add(provider.onDidChangeInlayHints(() => this.schedule()));
+					const result = await provider.provideInlayHints(request.model, request.range, controller.token);
+					if (!result) continue;
+					if (!isLanguageFeatureRequestCurrent(request)) {
+						result.dispose();
+						return;
+					}
+					this.session.add(toDisposable(() => result.dispose()));
+					for (const original of result.hints) {
+						const hint = normalizeLanguageInlayHint(original);
+						hints.push(hint);
+						if (provider.resolveInlayHint) {
+							let pending: Promise<InlayHint> | undefined;
+							this.resolvers.set(hint, () => pending ??= (async () => await provider.resolveInlayHint!(original, controller.token) ?? original)());
+						}
+					}
 				} catch (error) {
 					if (!isLanguageFeatureRequestCurrent(request)) return;
 					this.onError(error);
@@ -115,8 +140,6 @@ export class InlayHintsController extends Disposable {
 				this.clear();
 				this.onError(error);
 			}
-		} finally {
-			if (this.request === controller) this.request = undefined;
 		}
 	}
 
@@ -132,7 +155,7 @@ export class InlayHintsController extends Disposable {
 			options: {
 				description: 'inlay-hint', showIfCollapsed: true,
 				before: {
-					content: `${hint.paddingLeft ? '\u00a0' : ''}${typeof hint.label === 'string' ? hint.label : hint.label.map(part => part.value).join('')}${hint.paddingRight ? '\u00a0' : ''}`,
+					content: `${hint.paddingLeft ? '\u00a0' : ''}${typeof hint.label === 'string' ? hint.label : hint.label.map(part => part.label).join('')}${hint.paddingRight ? '\u00a0' : ''}`,
 					inlineClassName: 'stanza-editor-inlay-hint',
 					cursorStops: InjectedTextCursorStops.None, attachedData: hint,
 				},
@@ -142,8 +165,10 @@ export class InlayHintsController extends Disposable {
 
 	private clear(): void {
 		this.scheduler.cancel();
-		this.request?.abort();
+		this.request?.dispose(true);
 		this.request = undefined;
+		this.resolvers.clear();
+		this.session.clear();
 		this.hints = [];
 		this.rendered = undefined;
 		this.decorations.clear();
@@ -151,17 +176,15 @@ export class InlayHintsController extends Disposable {
 	}
 }
 
-function normalizeLanguageInlayHint(hint: LanguageInlayHint): LanguageInlayHint {
+function normalizeLanguageInlayHint(hint: InlayHint): InlayHint {
 	if (!hint || !Number.isSafeInteger(hint.position?.lineNumber) || !Number.isSafeInteger(hint.position?.column)
 		|| hint.position.lineNumber < 1 || hint.position.column < 1) {
 		throw new TypeError('Inlay hint has invalid position');
 	}
 	return Object.freeze({
+		...hint,
 		position: new Position(hint.position.lineNumber, hint.position.column),
-		label: typeof hint.label === 'string' ? hint.label : Object.freeze(hint.label.map(part => Object.freeze({
-			value: part.value,
-			...(part.location ? { location: part.location } : {}),
-		}))),
+		label: typeof hint.label === 'string' ? hint.label : Object.freeze(hint.label.map(part => Object.freeze({ ...part }))),
 		...(hint.kind ? { kind: hint.kind } : {}),
 		...(hint.tooltip !== undefined ? { tooltip: hint.tooltip } : {}),
 		...(hint.paddingLeft !== undefined ? { paddingLeft: hint.paddingLeft } : {}),

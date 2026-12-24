@@ -2,7 +2,7 @@ import type { Event } from '../../../../../base/common/event.js';
 import type { IDisposable } from '../../../../../base/common/lifecycle.js';
 import type { IObservable, IReader } from '../../../../../base/common/observable.js';
 import type { URI } from '../../../../../base/common/uri.js';
-import type { LanguageWorkspaceEdit } from '../../../../../editor/common/languages.js';
+import type { WorkspaceEdit } from '../../../../../editor/common/languages.js';
 import type { Range } from '../../../../../editor/common/core/range.js';
 import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { ChatEditSource, ChatEditOutcome } from '../../../../services/chat/common/chatService.js';
@@ -74,7 +74,7 @@ export interface IChatEditingService {
 	readonly editingSessionsObs: IObservable<readonly IChatEditReviewSession[]>;
 	readonly onDidChange: Event<void>;
 	readonly onDidChangeAutoAccept: Event<IModifiedFileEntry>;
-	applyEdits(edit: LanguageWorkspaceEdit, signal: AbortSignal, source: ChatEditSource): Promise<{ readonly isApplied: boolean; }>;
+	applyEdits(edit: WorkspaceEdit, signal: AbortSignal, source: ChatEditSource): Promise<{ readonly isApplied: boolean; }>;
 	finishTurn(source: ChatEditSource, outcome: ChatEditOutcome): Promise<void>;
 	getAutoAcceptCountdown(entry: IModifiedFileEntry): number | undefined;
 	cancelAutoAccept(entry: IModifiedFileEntry): void;

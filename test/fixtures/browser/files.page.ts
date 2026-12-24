@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../src/ash/base/common/cancellation.js';
 import { TestWorkspaceTrustManagementService } from '../../../src/ash/workbench/test/common/workbenchTestServices.js';
 import { BrowserLifecycleService } from '../../../src/ash/workbench/services/lifecycle/browser/lifecycleService.js';
 import { LifecyclePhase } from '../../../src/ash/workbench/services/lifecycle/common/lifecycle.js';
@@ -235,12 +236,12 @@ const integration = {
 			using fixture = new BulkEditTestServices([]);
 			using workingCopyFiles = createTestWorkingCopyFileService(identity, fixture.workingCopies, browserFiles);
 			using bulk = new BulkEditService(models, fixture.workingCopies, browserFiles, fixture.configuration, fixture.dialogs, workingCopyFiles);
-			const controller = new AbortController();
+			using controller = new CancellationTokenSource();
 			let settled = false;
-			const replacing = bulk.apply({ entries: [{ kind: 'textDocument', resource: browserWatchRoot.joinPathSegment(name), edits: [{ range: new Range(1, 1, 1, 9), text: 'replacement' }] }] }, { token: controller.signal });
+			const replacing = bulk.apply({ edits: [{ resource: browserWatchRoot.joinPathSegment(name), textEdit: { range: new Range(1, 1, 1, 9), text: 'replacement' } }] }, { token: controller.token });
 			const result = replacing.then(() => { settled = true; return false; }, error => { settled = true; if (!isCancellationError(error)) throw error; return true; });
 			await started.p;
-			controller.abort();
+			controller.cancel();
 			await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 			const settledBeforeRelease = settled;
 			await release.complete();

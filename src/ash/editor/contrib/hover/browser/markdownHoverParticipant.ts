@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { h } from '../../../../base/browser/dom.js';
 import { isMarkdownString, type IMarkdownString } from '../../../../base/common/htmlContent.js';
 import { isNonEmptyArray } from '../../../../base/common/arrays.js';
@@ -42,14 +43,14 @@ export class MarkdownHoverParticipant implements IEditorHoverParticipant {
 		return result;
 	}
 
-	async *computeAsync(anchor: HoverAnchor, signal: AbortSignal, onError: (error: unknown) => void): AsyncIterable<MarkdownHover> {
+	async *computeAsync(anchor: HoverAnchor, token: CancellationToken, onError: (error: unknown) => void): AsyncIterable<MarkdownHover> {
 		const model = this.editor.getModel();
 		if (!(model instanceof TextModel)) return;
-		const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), resource: model.uri, position: anchor.position };
+		const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: model.uri, position: anchor.position };
 		for (const provider of this.languageFeatures.hoverProvider.ordered(model)) {
 			if (!isLanguageFeatureRequestCurrent(request)) return;
 			try {
-				const hover = await provider.provideHover(request, signal);
+				const hover = await provider.provideHover(request.model, request.position, token);
 				if (!isLanguageFeatureRequestCurrent(request)) return;
 				if (!hover) continue;
 				if (!isNonEmptyArray(hover.contents) || !hover.contents.every(isMarkdownString)) {
@@ -60,7 +61,7 @@ export class MarkdownHoverParticipant implements IEditorHoverParticipant {
 				yield new MarkdownHover(this, hover.range ? Range.lift(hover.range) : Range.fromPositions(anchor.position), contents);
 				return;
 			} catch (error) {
-				if (!signal.aborted) onError(error);
+				if (!token.isCancellationRequested) onError(error);
 			}
 		}
 	}

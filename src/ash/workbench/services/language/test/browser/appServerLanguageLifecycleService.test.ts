@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { suite, test } from 'mocha';
@@ -80,7 +81,7 @@ suite('Language server idle lifecycle', () => {
 			mock.timers.tick(24 * 60 * 60_000); await flush();
 			assert.equal(f.controls.length, 0, 'closing the last editor keeps the server with the opt-out');
 			const second = f.open();
-			await f.lifecycle.withActivity({ languageId: 'rust' }, undefined, async () => undefined);
+			await f.lifecycle.withActivity({ languageId: 'rust' }, CancellationToken.None, async () => undefined);
 			assert.equal(f.controls.length, 0, 'returning to Rust does not restart the server');
 			await f.workspace.updateValue('languageServers.autoSuspend', true);
 			f.close(second); await flush();
@@ -117,16 +118,16 @@ suite('Language server idle lifecycle', () => {
 			using resources = new DisposableStore();
 			const f = fixture(resources);
 			const pending = new DeferredPromise<number>();
-			const work = f.lifecycle.withActivity({ languageId: 'rust' }, undefined, () => pending.p);
+			const work = f.lifecycle.withActivity({ languageId: 'rust' }, CancellationToken.None, () => pending.p);
 			await flush(); mock.timers.tick(1_200_000);
 			assert.equal(f.controls.length, 0);
 			await pending.complete(7); assert.equal(await work, 7);
 			mock.timers.tick(600_000); await flush();
 			assert.equal(f.controls[0].action, 'suspend');
-			assert.deepEqual(await Promise.all([1, 2].map(value => f.lifecycle.withActivity({ languageId: 'rust' }, undefined, async () => value))), [1, 2]);
+			assert.deepEqual(await Promise.all([1, 2].map(value => f.lifecycle.withActivity({ languageId: 'rust' }, CancellationToken.None, async () => value))), [1, 2]);
 			assert.deepEqual(f.controls.map(control => control.action), ['suspend', 'resume']);
 			f.state('stopped');
-			await f.lifecycle.withActivity({ languageId: 'rust' }, undefined, async () => undefined);
+			await f.lifecycle.withActivity({ languageId: 'rust' }, CancellationToken.None, async () => undefined);
 			assert.equal(f.controls.length, 2, 'explicit user stop is never automatically restarted');
 		} finally { mock.timers.reset(); }
 	});
@@ -156,7 +157,7 @@ suite('Language server idle lifecycle', () => {
 		f.open(); await flush();
 		assert.equal(f.controls.length, 1);
 		await flush(); assert.equal(f.controls.length, 1);
-		await assert.rejects(f.lifecycle.withActivity({ languageId: 'rust' }, undefined, async () => undefined), /offline/);
+		await assert.rejects(f.lifecycle.withActivity({ languageId: 'rust' }, CancellationToken.None, async () => undefined), /offline/);
 		assert.equal(f.controls.length, 2);
 	});
 
@@ -166,7 +167,7 @@ suite('Language server idle lifecycle', () => {
 		f.state('idle');
 		f.serverService.control = async request => { f.controls.push(request); f.state('starting'); f.state('ready'); };
 		let called = false;
-		const pending = f.lifecycle.withActivity({ languageId: 'rust' }, undefined, async () => { called = true; return 1; });
+		const pending = f.lifecycle.withActivity({ languageId: 'rust' }, CancellationToken.None, async () => { called = true; return 1; });
 		await flush();
 		assert.equal(called, false);
 		f.capabilities();
@@ -180,7 +181,7 @@ suite('Language server idle lifecycle', () => {
 			const f = fixture(resources);
 			f.state('idle');
 			f.serverService.control = async request => { f.controls.push(request); f.state('starting'); };
-			const pending = f.lifecycle.withActivity({ languageId: 'rust' }, undefined, async () => undefined);
+			const pending = f.lifecycle.withActivity({ languageId: 'rust' }, CancellationToken.None, async () => undefined);
 			await flush();
 			const rejected = assert.rejects(pending, /workspace closed/);
 			f.lifecycle.dispose();

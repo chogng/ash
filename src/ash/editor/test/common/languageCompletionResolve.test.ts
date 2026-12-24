@@ -1,12 +1,37 @@
+import { CancellationToken } from '../../../base/common/cancellation.js';
 import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { LanguageCompletionProviderRegistry } from '../../common/languageFeatureRegistry.js';
-import { createLanguageCompletionInvokeContext, type LanguageCompletionProvider, LanguageCompletionItemKind, type LanguageCompletionResolveRequest } from '../../common/languages.js';
+import { createLanguageCompletionInvokeContext, type CompletionProviderRegistrationOptions, CompletionItemKind, type LanguageCompletionResolveRequest } from '../../common/languages.js';
 import { LanguageCompletionService } from '../../contrib/suggest/browser/suggest.js';
 import { LanguageRequestStatus } from '../../common/model/languageRequestCoordinator.js';
 import { Position } from '../../common/core/position.js';
 import { Range } from '../../common/core/range.js';
 import { TextModel } from '../../common/model/textModel.js';
+
+test('Completion lists live through resolution and dispose on replacement or shutdown', async () => {
+	using model = new TextModel('con', { languageId: 'typescript' });
+	using registry = new LanguageCompletionProviderRegistry();
+	let released = 0;
+	const original = provider({ resolveData: {}, resolve: () => ({ detail: 'resolved' }) });
+	using registration = registry.register({
+		...original,
+		async provideCompletionItems(...args) {
+			const list = await original.provideCompletionItems(...args);
+			assert.ok(list);
+			return { suggestions: list.suggestions, dispose: () => { released++; } };
+		},
+	});
+	using service = new LanguageCompletionService(model, registry);
+	await service.request('typescript', new Position(1, 4), createLanguageCompletionInvokeContext());
+	const result = service.results.result!;
+	await service.resolveCompletionItem(resolveRequest(result.requestId, result.modelVersion), CancellationToken.None);
+	assert.equal(released, 0);
+	await service.request('typescript', new Position(1, 4), createLanguageCompletionInvokeContext());
+	assert.equal(released, 1);
+	service.dispose();
+	assert.equal(released, 2);
+});
 
 test('Completion service resolves deferred details against the exact provider item', async () => {
 	using model = new TextModel('con');
@@ -15,11 +40,11 @@ test('Completion service resolves deferred details against the exact provider it
 	let resolvedData: unknown;
 	using registration = registry.register(provider({
 		resolveData,
-		resolve: request => {
-			resolvedData = request.item.resolveData;
+		resolve: item => {
+			resolvedData = item.resolveData;
 			return {
 				detail: 'global variable',
-				documentation: `Documentation for ${(request.item.resolveData as { symbol: string; }).symbol}`,
+				documentation: `Documentation for ${(item.resolveData as { symbol: string; }).symbol}`,
 			};
 		},
 	}));
@@ -28,12 +53,12 @@ test('Completion service resolves deferred details against the exact provider it
 	const outcome = await service.request('typescript', new Position((0) + 1, (3) + 1), createLanguageCompletionInvokeContext());
 	assert.equal(outcome.status, LanguageRequestStatus.Applied);
 	const result = service.results.result!;
-	const item = result.value.items[0]!;
+	const item = result.value.suggestions[0]!;
 	assert.equal(item.hasDeferredDetails, true);
 	assert.equal('resolveData' in item, false);
 	resolveData.symbol = 'mutated';
 
-	const details = await service.resolveCompletionItem(resolveRequest(result.requestId, result.modelVersion), new AbortController().signal);
+	const details = await service.resolveCompletionItem(resolveRequest(result.requestId, result.modelVersion), CancellationToken.None);
 
 	assert.deepEqual(details, {
 		detail: 'global variable',
@@ -59,14 +84,14 @@ test('Resolve requests reject stale results and removed providers', async () => 
 
 	await service.request('typescript', new Position((0) + 1, (3) + 1), createLanguageCompletionInvokeContext());
 	await assert.rejects(
-		service.resolveCompletionItem(resolveRequest(first.requestId, first.modelVersion), new AbortController().signal),
+		service.resolveCompletionItem(resolveRequest(first.requestId, first.modelVersion), CancellationToken.None),
 		/not the current deferred item/,
 	);
 
 	const current = service.results.result!;
 	registration.dispose();
 	await assert.rejects(
-		service.resolveCompletionItem(resolveRequest(current.requestId, current.modelVersion), new AbortController().signal),
+		service.resolveCompletionItem(resolveRequest(current.requestId, current.modelVersion), CancellationToken.None),
 		/cannot be resolved/,
 	);
 });
@@ -86,11 +111,11 @@ test('Resolve output cannot mutate completion edit identity', async () => {
 	const result = service.results.result!;
 
 	await assert.rejects(
-		service.resolveCompletionItem(resolveRequest(result.requestId, result.modelVersion), new AbortController().signal),
+		service.resolveCompletionItem(resolveRequest(result.requestId, result.modelVersion), CancellationToken.None),
 		/unsupported field 'insertText'/,
 	);
 
-	assert.equal(result.value.items[0]!.insertText, 'console');
+	assert.equal(result.value.suggestions[0]!.insertText, 'console');
 	assert.equal(errors[0]!.providerId, 'stanza.test');
 	assert.match((errors[0]!.error as Error).message, /unsupported field/);
 	assert.equal((await service.request('typescript', new Position((0) + 1, (3) + 1), createLanguageCompletionInvokeContext())).status, LanguageRequestStatus.Applied);
@@ -102,42 +127,42 @@ test('Provider output cannot forge deferred-details capability', async () => {
 	using registration = registry.register({
 		id: 'stanza.plain',
 		languageIds: ['typescript'],
-		provideCompletions: () => ({
-			items: [{
+		provideCompletionItems: () => ({
+			suggestions: [{
 				id: 'console',
 				label: 'console',
-				kind: LanguageCompletionItemKind.Variable,
+				kind: CompletionItemKind.Variable,
 				range: Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (3) + 1)),
 				insertText: 'console',
 				hasDeferredDetails: true,
 			} as never],
-			isIncomplete: false,
+			incomplete: false,
 		}),
 	});
 	using service = new LanguageCompletionService(model, registry);
 
 	await service.request('typescript', new Position((0) + 1, (3) + 1), createLanguageCompletionInvokeContext());
 
-	assert.equal(service.results.result!.value.items[0]!.hasDeferredDetails, undefined);
+	assert.equal(service.results.result!.value.suggestions[0]!.hasDeferredDetails, undefined);
 });
 
 function provider(options: {
 	readonly resolveData: unknown;
-	readonly resolve: NonNullable<LanguageCompletionProvider['resolveCompletionItem']>;
-}): LanguageCompletionProvider {
+	readonly resolve: NonNullable<CompletionProviderRegistrationOptions['resolveCompletionItem']>;
+}): CompletionProviderRegistrationOptions {
 	return {
 		id: 'stanza.test',
 		languageIds: ['typescript'],
-		provideCompletions: () => ({
-			items: [{
+		provideCompletionItems: () => ({
+			suggestions: [{
 				id: 'console',
 				label: 'console',
-				kind: LanguageCompletionItemKind.Variable,
+				kind: CompletionItemKind.Variable,
 				range: Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (3) + 1)),
 				insertText: 'console',
 				resolveData: options.resolveData,
 			}],
-			isIncomplete: false,
+			incomplete: false,
 		}),
 		resolveCompletionItem: options.resolve,
 	};

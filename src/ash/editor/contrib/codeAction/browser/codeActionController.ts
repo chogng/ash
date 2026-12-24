@@ -42,7 +42,7 @@ export class CodeActionController extends Disposable {
 		private readonly editor: ICodeEditor,
 		private readonly viewport: View,
 		private readonly diagnostics: TextDecorationCollection<languages.LanguageDiagnostic>,
-		private readonly applyWorkspaceEdit: ((edit: languages.LanguageWorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>) | undefined,
+		private readonly applyWorkspaceEdit: ((edit: languages.WorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>) | undefined,
 		private readonly onError: (error: unknown) => void,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IActionWidgetService private readonly actionWidgetService: IActionWidgetService,
@@ -200,20 +200,16 @@ export class CodeActionController extends Disposable {
 				// Dismissing the menu hands focus to the preview without cancelling its version-bound request.
 				this.actionWidgetService.hide(false);
 				editDispatched = true;
-				applied = (await this.bulkEditService.apply(resolved.edit, { ...options, token: context.signal })).isApplied;
+				applied = (await this.bulkEditService.apply(resolved.edit!, { ...options, token: context.token })).isApplied;
 			} else if (this.applyWorkspaceEdit) {
 				editDispatched = true;
 				applied = await this.applyWorkspaceEdit(resolved.edit, options) === true;
 			} else {
-				const documentEdit = resolved.edit.entries.find(edit => edit.kind === 'textDocument' && edit.resource.toString() === context.resource.toString());
-				if (resolved.edit.entries.length !== 1 || !documentEdit || documentEdit.kind !== 'textDocument') throw new Error('This editor host cannot apply a multi-resource code action');
-				if (documentEdit.version !== undefined && documentEdit.version !== context.snapshot.version) {
-					throw new Error('Code action edit does not match the requested document version');
-				}
-				if (documentEdit.edits.length > 0) {
+				const edits = languages.getLocalTextEdits(resolved.edit, context.model, context.snapshot.version, 'Code action');
+				if (edits.length > 0) {
 					editDispatched = true;
 					this.editor.pushUndoStop();
-					applied = this.editor.executeEdits('editor.action.codeAction', [...documentEdit.edits]);
+					applied = this.editor.executeEdits('editor.action.codeAction', edits);
 					this.editor.pushUndoStop();
 				}
 			}

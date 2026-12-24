@@ -11,7 +11,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { Range } from '../../../../../editor/common/core/range.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { TextResourceEditorModel } from '../../../../common/editor/textResourceEditorModel.js';
-import type { LanguageDocumentSymbol } from '../../../../../editor/common/languages.js';
+import { SymbolKind, type DocumentSymbol } from '../../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { LanguageFeaturesService } from '../../../../../editor/common/services/languageFeaturesService.js';
 import { ITextModelService } from '../../../../../editor/common/services/resolverService.js';
@@ -50,7 +50,7 @@ test('document symbol command resolves a closed Workbench resource and releases 
 	services.registerSingleton(ITextModelService, () => services.createInstance(TextModelResolverService));
 	using commands = new CommandService(services, CommandsRegistry);
 
-	const symbols = await commands.executeCommand<readonly LanguageDocumentSymbol[]>('_executeDocumentSymbolProvider', resource);
+	const symbols = await commands.executeCommand<readonly DocumentSymbol[]>('_executeDocumentSymbolProvider', resource);
 	assert.deepEqual(symbols.map(item => item.name), ['first', 'second']);
 	assert.equal(resolves, 1);
 	await assert.rejects(commands.executeCommand('_executeDocumentSymbolProvider', resource.toString()), TypeError);
@@ -99,9 +99,9 @@ test('provider references share text and release it after the last editor model 
 	assert.equal(second.object.isResolved(), false);
 });
 
-function symbol(name: string, startColumn: number, endColumn: number): LanguageDocumentSymbol {
+function symbol(name: string, startColumn: number, endColumn: number): DocumentSymbol {
 	const range = new Range(1, startColumn, 1, endColumn);
-	return { name, kind: 'function', range, selectionRange: range };
+	return { name, kind: SymbolKind.Function, range, selectionRange: range };
 }
 
 const codeFeatures = registerTestCodeEditorFeatures();

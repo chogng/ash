@@ -3,7 +3,7 @@ import { IAppServerApi } from '../../../src/ash/platform/agentHost/common/appSer
 import { Orientation } from '../../../src/ash/base/browser/ui/sash/sash.js';
 import { registerTestCodeEditorFeatures } from '../codeEditorFeatures.js';
 const codeFeatures = registerTestCodeEditorFeatures();
-import { LanguageCompletionItemKind } from '../../../src/ash/editor/common/languages.js';
+import { SymbolKind, createCompletionRequest, CompletionItemKind } from '../../../src/ash/editor/common/languages.js';
 import '../../../src/ash/editor/editor.all.js';
 import { ILanguageFeaturesService } from '../../../src/ash/editor/common/services/languageFeatures.js';
 import { TestWorkspaceService } from '../../../src/ash/workbench/services/configuration/test/common/testServices.js';
@@ -155,9 +155,9 @@ await editorServices.get(IConfigurationService).updateValue('diffEditor.hideUnch
 editorServices.registerInstance(IWorkingCopyService, resources.add(uriIdentityServices.createInstance(BrowserWorkingCopyService)));
 resources.add(toDisposable(resetNlsResolver));
 const symbolProvider = resources.add(editorServices.languageFeaturesService.documentSymbolProvider.register('*', {
-	provideDocumentSymbols: request => request.model.getLineCount() < 36 ? [] : [{
+	provideDocumentSymbols: (document, token) => document.getLineCount() < 36 ? [] : [{
 		name: 'Shared section',
-		kind: 'function',
+		kind: SymbolKind.Function,
 		range: new Range(5, 1, 36, 2),
 		selectionRange: new Range(5, 1, 5, 2),
 	}],
@@ -406,10 +406,10 @@ const harness = {
 			services.registerInstance(ILanguageFeaturesService, editorServices.languageFeaturesService);
 			services.registerInstance(IWorkspaceContextService, resources.add(new TestWorkspaceService({ id: 'markdown', uri: URI.file('/fixture') })));
 			resources.add(editorServices.languageFeaturesService.documentSymbolProvider.register('markdown', {
-				provideDocumentSymbols: request => [{
-					name: 'Cross-machine Desktop acceptance', kind: 'string',
-					range: new Range(1, 1, request.model.getLineCount(), request.model.getLineMaxColumn(request.model.getLineCount())),
-					selectionRange: new Range(1, 1, 1, request.model.getLineMaxColumn(1)),
+				provideDocumentSymbols: (document, token) => [{
+					name: 'Cross-machine Desktop acceptance', kind: SymbolKind.String,
+					range: new Range(1, 1, document.getLineCount(), document.getLineMaxColumn(document.getLineCount())),
+					selectionRange: new Range(1, 1, 1, document.getLineMaxColumn(1)),
 				}],
 			}));
 			await titleConfiguration.updateValue('editor.wordWrap', 'on', { overrideIdentifier: 'markdown' });
@@ -678,10 +678,13 @@ const harness = {
 		}));
 		resources.add(editorServices.languageFeaturesService.completionProvider.register({
 			id: 'markdown-diff-fixture', languageIds: ['markdown'],
-			provideCompletions: request => ({
-				items: [{ id: 'completed', label: 'completedMarkdown', kind: LanguageCompletionItemKind.Text, range: Range.fromPositions(request.position), insertText: 'completedMarkdown' }],
-				isIncomplete: false,
-			}),
+			provideCompletionItems: (document, position, context, token) => {
+				const request = createCompletionRequest(document, position, context);
+				return ({
+				suggestions: [{ id: 'completed', label: 'completedMarkdown', kind: CompletionItemKind.Text, range: Range.fromPositions(request.position), insertText: 'completedMarkdown' }],
+				incomplete: false,
+			});
+			},
 		}));
 		diff.modifiedEditor.getModel()!.setValue('# sample');
 		diff.modifiedEditor.setPosition({ lineNumber: 1, column: 9 });

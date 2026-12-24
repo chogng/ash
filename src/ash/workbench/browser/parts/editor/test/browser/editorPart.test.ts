@@ -129,7 +129,7 @@ import {
 	type IEditorPaneWithSelection,
 	type IEditorPane,
 } from '../../../../../../workbench/common/editor.js';
-import type { LanguageLocation } from '../../../../../../editor/common/languages.js';
+import type { LocationLink } from '../../../../../../editor/common/languages.js';
 import type { CommandId } from '../../../../../../platform/commands/common/commands.js';
 import { type Context } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IMenuService, MenuId } from '../../../../../../platform/actions/common/actions.js';
@@ -1051,7 +1051,7 @@ test('EditorPart opens cross-resource language targets and reveals their selecti
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const registry = new EditorPaneRegistry();
 	const panes: TestEditorPane[] = [];
-	let openLocation: ((location: LanguageLocation) => void | Promise<void>) | undefined;
+	let openLocation: ((location: LocationLink) => void | Promise<void>) | undefined;
 	registry.registerEditorPane({
 		id: 'ash.editor.navigation-test',
 		name: 'Navigation Test',
@@ -1066,12 +1066,12 @@ test('EditorPart opens cross-resource language targets and reveals their selecti
 	const target = URI.file('C:\\project\\target.ts');
 	const range = Range.fromPositions(new Position(4 + 1, 1 + 1), new Position(4 + 1, 8 + 1));
 
-	await openLocation!({ resource: target, range });
+	await openLocation!({ uri: target, range });
 
 	assert.equal(editor.activeInput?.resource.toString(), target.toString());
 	assert.deepEqual(panes[1]?.revealedRanges, [range]);
 	const narrower = Range.fromPositions(new Position(4 + 1, 3 + 1), new Position(4 + 1, 7 + 1));
-	await openLocation!({ resource: target, range, selectionRange: narrower });
+	await openLocation!({ uri: target, range, targetSelectionRange: narrower });
 	assert.deepEqual(panes[1]?.revealedRanges, [range, narrower]);
 	editor.dispose();
 	dom.window.close();

@@ -6,6 +6,7 @@ import {
 	CancellationTokenSource,
 	cancelOnDispose,
 	throwIfCancelled,
+	withAbortSignal,
 } from '../../common/cancellation.js';
 import { raceCancellationError } from '../../common/async.js';
 import { errorHandler, isCancellationError, setUnexpectedErrorHandler } from '../../common/errors.js';
@@ -252,4 +253,37 @@ test('raceCancellationError preserves settlement and classifies caller cancellat
 	await assert.rejects(tokenRace, error => (
 		isCancellationError(error) && error.message === 'Token wait cancelled'
 	));
+});
+
+test('transport cancellation is scoped to a live request', async () => {
+	const host = new AbortController();
+	using source = CancellationTokenSource.fromAbortSignal(host.signal);
+	const completed = await withAbortSignal(source.token, async signal => signal);
+	await withAbortSignal(source.token, async signal => {
+		assert.equal(signal.aborted, false);
+		host.abort();
+		assert.equal(source.token.isCancellationRequested, true);
+		assert.equal(signal.aborted, true);
+	});
+	assert.equal(completed.aborted, false);
+	using late = CancellationTokenSource.fromAbortSignal(host.signal);
+	assert.equal(late.token.isCancellationRequested, true);
+	assert.equal(await withAbortSignal(late.token, async signal => signal.aborted), true);
+});
+
+test('disposing a transport scope unlinks the host and failed operations', () => {
+	const host = new AbortController();
+	using source = CancellationTokenSource.fromAbortSignal(host.signal);
+	let failed: AbortSignal | undefined;
+	assert.throws(() => withAbortSignal(source.token, signal => {
+		failed = signal;
+		throw new Error('sync failure');
+	}), /sync failure/);
+	source.cancel();
+	assert.equal(failed?.aborted, false);
+	const detached = CancellationTokenSource.fromAbortSignal(host.signal);
+	const token = detached.token;
+	detached.dispose();
+	host.abort();
+	assert.equal(token.isCancellationRequested, false);
 });

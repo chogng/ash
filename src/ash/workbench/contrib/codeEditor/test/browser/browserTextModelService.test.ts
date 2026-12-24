@@ -183,7 +183,7 @@ test('cancelling the final file opener disposes its model during syntax loading'
 		id: 'test.cancel-readiness', languageIds: ['demo'],
 		provideTokens: (_request, signal) => {
 			void started.complete();
-			return new Promise<LanguageTokenResult>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+			return new Promise<LanguageTokenResult>((_resolve, reject) => signal.onCancellationRequested(() => reject(new Error('cancelled'))));
 		},
 	});
 	using models = uriIdentityServices.createInstance(BrowserTextModelService, new BrowserTextResourceStore(new TestTextFileService('text')), { languageService: languages, languageFeaturesService: features });

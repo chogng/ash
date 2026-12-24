@@ -1,10 +1,11 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { registerEditorContribution } from '../../../browser/editorFeatureRegistration.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
 import { Selection } from '../../../common/core/selection.js';
-import { type Range } from '../../../common/core/range.js';
+import { Range } from '../../../common/core/range.js';
 import { type View } from '../../../browser/view.js';
 import { expandSmartSelection, expandSmartSelectionToWord } from '../common/smartSelectionExpansion.js';
 import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent } from '../../../common/languages.js';
@@ -14,7 +15,7 @@ import { type ICodeEditor } from '../../../browser/editorBrowser.js';
 /** Routes the editor smart-select shortcut into the DOM-free range expansion policy. */
 export class SmartSelectController extends Disposable {
 	private readonly history: Array<readonly Selection[]> = [];
-	private request: AbortController | undefined;
+	private request: CancellationTokenSource | undefined;
 
 	constructor(
 		private readonly input: HTMLElement,
@@ -40,7 +41,7 @@ export class SmartSelectController extends Disposable {
 	}
 
 	private reset(): void {
-		this.request?.abort();
+		this.request?.dispose(true);
 		this.request = undefined;
 		this.history.length = 0;
 	}
@@ -50,7 +51,7 @@ export class SmartSelectController extends Disposable {
 		if (event.key === 'ArrowRight') {
 			stopEvent(event, { immediate: true });
 			const before = this.editor.getSelections()!;
-			this.request?.abort();
+			this.request?.dispose(true);
 			this.request = undefined;
 			const { selectSubwords } = this.editor.getOption(EditorOption.smartSelect);
 			const wordSelections = before.map(selection => expandSmartSelectionToWord(this.viewport.textModel, selection, selectSubwords));
@@ -58,11 +59,11 @@ export class SmartSelectController extends Disposable {
 				this.commitExpansion(before, wordSelections);
 				return;
 			}
-			const request = this.request = new AbortController();
+			const request = this.request = new CancellationTokenSource();
 			void this.expand(request, before);
 		} else if (event.key === 'ArrowLeft') {
 			stopEvent(event, { immediate: true });
-			this.request?.abort();
+			this.request?.dispose(true);
 			this.request = undefined;
 			const previous = this.history.pop();
 			if (previous) this.editor.setSelections(previous, 'editor.action.smartSelect.shrink');
@@ -70,30 +71,32 @@ export class SmartSelectController extends Disposable {
 		}
 	}
 
-	private async expand(request: AbortController, before: Selection[]): Promise<void> {
+	private async expand(request: CancellationTokenSource, before: Selection[]): Promise<void> {
 		const model = this.viewport.textModel;
 		const context = Object.freeze({
-			...createLanguageFeatureRequest(model, model.getLanguageId(), request.signal),
+			...createLanguageFeatureRequest(model, model.getLanguageId(), request.token),
 			resource: model.uri,
 			ranges: Object.freeze([...before]),
 		});
-		const syntaxRanges: Range[] = [];
+		const syntaxRanges = before.map(() => [] as Range[]);
 		try {
 			for (const provider of this.languageFeatures.selectionRangeProvider.ordered(model)) {
 				if (!isLanguageFeatureRequestCurrent(context)) {
 					return;
 				}
 				try {
-					syntaxRanges.push(...await provider.provideSelectionRanges(context, request.signal));
+					const groups = await provider.provideSelectionRanges(context.model, context.ranges.map(range => range.getStartPosition()), request.token);
+					if (!groups || groups.length !== before.length) continue;
+					groups.forEach((group, index) => syntaxRanges[index]!.push(...group.map(item => Range.lift(item.range))));
 				} catch (error) {
-					if (!request.signal.aborted && !isCancellationError(error)) {
+					if (!request.token.isCancellationRequested && !isCancellationError(error)) {
 						this.onError(error);
 					}
 				}
 			}
 			if (isLanguageFeatureRequestCurrent(context) && this.request === request) {
 				const { selectSubwords } = this.editor.getOption(EditorOption.smartSelect);
-				const after = before.map(selection => expandSmartSelection(model, selection, syntaxRanges, selectSubwords));
+				const after = before.map((selection, index) => expandSmartSelection(model, selection, syntaxRanges[index]!, selectSubwords));
 				this.commitExpansion(before, after);
 			}
 		} finally {

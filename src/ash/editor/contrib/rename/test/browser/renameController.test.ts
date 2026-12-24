@@ -9,7 +9,7 @@ import { JSDOM } from 'jsdom';
 import { Range } from '../../../../common/core/range.js';
 import { TextModel } from '../../../../common/model/textModel.js';
 import { LanguageFeaturesService } from '../../../../common/services/languageFeaturesService.js';
-import type { LanguageRenameRequest, LanguageWorkspaceEdit } from '../../../../common/languages.js';
+import { createLanguageFeatureRequest, type LanguageRenameRequest, WorkspaceEdit } from '../../../../common/languages.js';
 
 await import('../../browser/rename.js');
 const { createTestCodeEditor } = await import('../../../../test/browser/testCodeEditor.js');
@@ -28,22 +28,24 @@ test('rename keeps the provider that prepared the symbol and reports one undoabl
 	const { model, features, input, commands, errors } = fixture;
 	let preparation: LanguageRenameRequest | undefined;
 	using owner = features.renameProvider.register('typescript', {
-		prepareRename: request => {
+		resolveRenameLocation: (document, position, token) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position };
 			preparation = request;
-			return { range: model.getFullModelRange(), placeholder: 'value' };
+			return { range: model.getFullModelRange(), text: 'value' };
 		},
-		provideRenameEdits: (request, signal) => {
+		provideRenameEdits: (document, position, newName, token) => {
 			assert.ok(preparation);
-			assert.equal(request.snapshot, preparation.snapshot);
-			assert.equal(request.position, preparation.position);
-			assert.equal(request.resource, model.uri);
-			assert.equal(signal, preparation.signal);
-			assert.equal(request.newName, 'result');
-			return { entries: [{ kind: 'textDocument', resource: model.uri, edits: [{ range: model.getFullModelRange(), text: request.newName! }] }] };
+			assert.equal(document, preparation.model);
+			assert.equal(document.getVersionId(), preparation.snapshot.version);
+			assert.equal(position, preparation.position);
+			assert.equal(document.uri, model.uri);
+			assert.equal(token, preparation.token);
+			assert.equal(newName, 'result');
+			return { edits: [{ resource: model.uri, textEdit: { range: model.getFullModelRange(), text: newName! } }] };
 		},
 	});
 	using unrelated = features.renameProvider.register('typescript', {
-		prepareRename: () => undefined,
+		resolveRenameLocation: () => undefined,
 		provideRenameEdits: () => { throw new Error('Wrong rename provider'); },
 	});
 	await fixture.open();
@@ -58,7 +60,7 @@ test('rename keeps the provider that prepared the symbol and reports one undoabl
 test('a provider without optional preparation renames the word at the cursor', async () => {
 	using fixture = createEditor();
 	using provider = fixture.features.renameProvider.register('typescript', {
-		provideRenameEdits: request => ({ entries: [{ kind: 'textDocument', resource: request.resource, edits: [{ range: fixture.model.getFullModelRange(), text: request.newName! }] }] }),
+		provideRenameEdits: (document, position, newName, token) => ({ edits: [{ resource: document.uri, textEdit: { range: fixture.model.getFullModelRange(), text: newName! } }] }),
 	});
 	await fixture.open();
 	assert.equal(fixture.input.value, 'value');
@@ -73,13 +75,13 @@ for (const failure of ['throw', 'invalid range'] as const) {
 	test(`a preparation ${failure} is reported without blocking another provider`, async () => {
 		using fixture = createEditor();
 		using healthy = fixture.features.renameProvider.register('typescript', {
-			prepareRename: () => ({ range: fixture.model.getFullModelRange(), placeholder: 'value' }),
-			provideRenameEdits: () => ({ entries: [] }),
+			resolveRenameLocation: () => ({ range: fixture.model.getFullModelRange(), text: 'value' }),
+			provideRenameEdits: () => ({ edits: [] }),
 		});
 		using broken = fixture.features.renameProvider.register('typescript', {
-			prepareRename: () => {
+			resolveRenameLocation: () => {
 				if (failure === 'throw') throw new Error('Preparation failed');
-				return { range: new Range(1, 1, 1, 20), placeholder: 'invalid' };
+				return { range: new Range(1, 1, 1, 20), text: 'invalid' };
 			},
 			provideRenameEdits: () => { throw new Error('Invalid provider selected'); },
 		});
@@ -93,12 +95,8 @@ for (const mismatch of ['version', 'expectedText'] as const) {
 	test(`a rename edit with a mismatched ${mismatch} cannot change the model`, async () => {
 		using fixture = createEditor();
 		using provider = fixture.features.renameProvider.register('typescript', {
-			provideRenameEdits: request => ({
-				entries: [{
-					kind: 'textDocument', resource: request.resource,
-					...(mismatch === 'version' ? { version: request.snapshot.version + 1 } : { expectedText: 'outdated' }),
-					edits: [{ range: fixture.model.getFullModelRange(), text: 'wrong' }],
-				}]
+			provideRenameEdits: (document, position, newName, token) => ({
+				edits: [{ resource: document.uri, ...(mismatch === 'version' ? { versionId: document.createVersionedSnapshot().version + 1 } : { expectedText: 'outdated' }), textEdit: { range: fixture.model.getFullModelRange(), text: 'wrong' } }]
 			}),
 		});
 		await fixture.open();
@@ -115,14 +113,14 @@ for (const outcome of ['complete', 'error'] as const) {
 	test(`a dispatched rename can ${outcome} without closing a newer input session`, async () => {
 		let release!: () => void;
 		const pending = new Promise<void>(resolve => { release = resolve; });
-		const edits: LanguageWorkspaceEdit[] = [];
+		const edits: WorkspaceEdit[] = [];
 		using fixture = createEditor(async edit => {
 			edits.push(edit);
 			await pending;
 			if (outcome === 'error') throw new Error('Workspace rename failed');
 		});
 		using provider = fixture.features.renameProvider.register('typescript', {
-			provideRenameEdits: request => ({ entries: [{ kind: 'textDocument', resource: request.resource, edits: [{ range: fixture.model.getFullModelRange(), text: request.newName! }] }] }),
+			provideRenameEdits: (document, position, newName, token) => ({ edits: [{ resource: document.uri, textEdit: { range: fixture.model.getFullModelRange(), text: newName! } }] }),
 		});
 		try {
 			await fixture.open();
@@ -149,7 +147,7 @@ test('rename forwards refactoring autosave and its edit reason through the host 
 	let received: IBulkEditOptions | undefined;
 	using fixture = createEditor(async (_edit, options) => { received = options; });
 	using provider = fixture.features.renameProvider.register('typescript', {
-		provideRenameEdits: request => ({ entries: [{ kind: 'textDocument', resource: request.resource, edits: [{ range: fixture.model.getFullModelRange(), text: request.newName! }] }] }),
+		provideRenameEdits: (document, position, newName, token) => ({ edits: [{ resource: document.uri, textEdit: { range: fixture.model.getFullModelRange(), text: newName! } }] }),
 	});
 	await fixture.open();
 	fixture.input.value = 'renamed';
@@ -158,7 +156,7 @@ test('rename forwards refactoring autosave and its edit reason through the host 
 	assert.deepEqual({ autoSave: received?.respectAutoSaveConfig, label: received?.label, source: received?.reason?.metadata.source }, { autoSave: true, label: 'Rename to renamed', source: 'rename' });
 });
 
-function createEditor(onApplyWorkspaceEdit?: (edit: LanguageWorkspaceEdit, options?: IBulkEditOptions) => Promise<void>) {
+function createEditor(onApplyWorkspaceEdit?: (edit: WorkspaceEdit, options?: IBulkEditOptions) => Promise<void>) {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	const model = new TextModel('value', { languageId: 'typescript' });

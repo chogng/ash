@@ -3,7 +3,7 @@ import { after as afterCodeFeatures } from 'mocha';
 import '../../../../test/browser/testEditorDom.js';
 import { IAccessibilitySignalService } from '../../../../../platform/accessibilitySignal/browser/accessibilitySignalService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import type { LanguageInlineCompletionsProvider } from '../../../../common/languages.js';
+import { InlineCompletionTriggerKind, type InlineCompletionsProvider } from '../../../../common/languages.js';
 import { createTestLanguageConfigurationService } from '../../../../test/common/modes/testLanguageConfigurationService.js';
 import { ILanguageConfigurationService } from '../../../../common/languages/languageConfigurationRegistry.js';
 import { ILanguageFeatureDebounceService, LanguageFeatureDebounceService } from '../../../../common/services/languageFeatureDebounce.js';
@@ -19,8 +19,9 @@ import { Selection } from '../../../../common/core/selection.js';
 import { Position } from '../../../../common/core/position.js';
 import { TextModel } from '../../../../common/model/textModel.js';
 import { createTestCursorsController } from '../../../../test/common/testCursorConfiguration.js';
+import type { IModelDeltaDecoration, ICursorStateComputer, IIdentifiedSingleEditOperation } from '../../../../common/model.js';
 import { type ICodeEditor } from '../../../../browser/editorBrowser.js';
-import { type ICommand } from '../../../../common/editorCommon.js';
+import type { TextModelEditSource } from '../../../../common/textModelEditSource.js';
 import { type CursorsController } from '../../../../common/cursor/cursor.js';
 import { type ICursorSelectionChangedEvent } from '../../../../common/cursorEvents.js';
 import { type TextMeasurer } from '../../../../common/viewModel.js';
@@ -57,15 +58,15 @@ test('Registered editor commands retrigger inline completions after their edit',
 	using selections = createTestCursorsController(model, [Selection.fromPositions(new Position((0) + 1, (3) + 1))]);
 	using viewport = new View({ container, model, lineHeight: 20, textMeasurer: new FixedTextMeasurer(), selectionController: selections });
 	viewport.layout({ width: 200, height: 40 });
-	const providers = new LanguageFeatureRegistry<LanguageInlineCompletionsProvider>();
-	const requests: string[] = [];
+	const providers = new LanguageFeatureRegistry<InlineCompletionsProvider>();
+	const requests: InlineCompletionTriggerKind[] = [];
 	let provided!: () => void;
 	const ready = new Promise<void>(resolve => { provided = resolve; });
 	using provider = providers.register('plaintext', {
-		provideInlineCompletions: request => {
-			requests.push(request.triggerKind);
+		provideInlineCompletions: (_model, _position, context) => {
+			requests.push(context.triggerKind);
 			provided();
-			return [{ insertText: ' completion' }];
+			return { items: [{ insertText: ' completion' }] };
 		},
 	});
 	using inlineCompletionsService = new InlineCompletionsService();
@@ -92,11 +93,13 @@ test('Registered editor commands retrigger inline completions after their edit',
 	assert.deepEqual(requests, []);
 	await ready;
 	await flushPromises();
-	assert.deepEqual(requests, ['automatic']);
+	assert.deepEqual(requests, [InlineCompletionTriggerKind.Automatic]);
 	assert.deepEqual(cues, ['accessibility.signals.inlineSuggestion']);
-	assert.equal(viewport.domNode.domNode.querySelector('.stanza-editor-inline-completion')?.textContent, ' completion');
+	viewport.render(true, true);
+	assert.equal(model.getLineInjectedText(1)[0]?.options.content, ' completion');
+	assert.equal(model.getText(), 'abc');
 	selections.setSelections([Selection.fromPositions(new Position(1, 2))]);
-	assert.equal(viewport.domNode.domNode.querySelector<HTMLElement>('.stanza-editor-inline-completion')?.hidden, true);
+	assert.equal(model.getLineInjectedText(1).length, 0);
 	await controller.trigger();
 	assert.equal(contexts.getValue('inlineSuggestionVisible'), true);
 	controller.dispose();
@@ -105,7 +108,7 @@ test('Registered editor commands retrigger inline completions after their edit',
 		{ channelId: 'editTelemetry', eventName: 'inlineCompletion.endOfLife', accepted: false },
 	]);
 	assert.equal(contexts.getValue('inlineSuggestionVisible'), false);
-	assert.equal(viewport.domNode.domNode.querySelector('.stanza-editor-inline-completion'), null);
+	assert.equal(model.getLineInjectedText(1).length, 0);
 
 	dom.window.close();
 });
@@ -117,12 +120,14 @@ test('inline completion acceptance applies additional edits and undoes atomicall
 	using selections = createTestCursorsController(model, [Selection.fromPositions(new Position(1, 8))]);
 	using viewport = new View({ container, model, lineHeight: 20, textMeasurer: new FixedTextMeasurer(), selectionController: selections });
 	viewport.layout({ width: 200, height: 40 });
-	const providers = new LanguageFeatureRegistry<LanguageInlineCompletionsProvider>();
+	const providers = new LanguageFeatureRegistry<InlineCompletionsProvider>();
 	using provider = providers.register('plaintext', {
-		provideInlineCompletions: () => [{
-			insertText: 'value',
-			additionalTextEdits: [{ range: new Selection(1, 1, 1, 1), text: 'const ' }],
-		}],
+		provideInlineCompletions: () => ({
+			items: [{
+				insertText: 'value',
+				additionalTextEdits: [{ range: new Selection(1, 1, 1, 1), text: 'const ' }],
+			}]
+		}),
 	});
 	using service = new InlineCompletionsService();
 	using services = new InstantiationService();
@@ -192,6 +197,12 @@ function editorFor(model: TextModel, selections: CursorsController): ICodeEditor
 	return {
 		onDidChangeConfiguration: Event.None,
 		getOption: (id: EditorOption) => Object.values(EditorOptions).find(option => option.id === id)!.defaultValue,
+		onKeyDown: Event.None,
+		onDidPaste: Event.None,
+		createDecorationsCollection: (decorations: IModelDeltaDecoration[]) => {
+			const ids = model.deltaDecorations([], decorations);
+			return { clear: () => model.deltaDecorations(ids, []) };
+		},
 		onDidType: Event.None,
 		onDidCompositionStart: Event.None,
 		onDidCompositionEnd: Event.None,
@@ -214,10 +225,15 @@ function editorFor(model: TextModel, selections: CursorsController): ICodeEditor
 			});
 		},
 		getModel: () => model,
+		getContribution: () => null,
 		getSelection: () => selections.getSelection(),
 		getSelections: () => selections.getSelections(),
 		pushUndoStop: () => { model.pushStackElement(); return true; },
-		executeCommands: (source: string | null | undefined, commands: (ICommand | null)[]) => selections.executeCommands(commands, source),
+		executeEdits: (source: TextModelEditSource, edits: IIdentifiedSingleEditOperation[], compute: ICursorStateComputer) => {
+			const after = model.pushEditOperations(selections.getSelections(), edits, compute, undefined, source);
+			if (after) selections.setSelections(after);
+			return true;
+		},
 	} as unknown as ICodeEditor;
 }
 

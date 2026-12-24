@@ -6,7 +6,7 @@ import { type IContextKey } from '../../../../platform/contextkey/common/context
 import { type IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContentWidgetPositionPreference, type ICodeEditor, type IContentWidget, type IContentWidgetPosition } from '../../../browser/editorBrowser.js';
 import { type View } from '../../../browser/view.js';
-import { type LanguageParameterHints, type LanguageSignatureInformation } from '../../../common/languages.js';
+import { type SignatureHelp, type SignatureInformation } from '../../../common/languages.js';
 import { ParameterHintsModel } from './parameterHintsModel.js';
 import { Context } from './provideSignatureHelp.js';
 
@@ -16,7 +16,7 @@ export class ParameterHintsWidget extends Disposable implements IContentWidget {
 	private readonly element: HTMLDivElement;
 	private readonly visibleKey: IContextKey<boolean>;
 	private readonly multipleSignaturesKey: IContextKey<boolean>;
-	private hints: LanguageParameterHints | undefined;
+	private hints: SignatureHelp | undefined;
 
 	constructor(
 		viewport: View,
@@ -69,7 +69,7 @@ export class ParameterHintsWidget extends Disposable implements IContentWidget {
 		} : null;
 	}
 
-	private render(hints: LanguageParameterHints): void {
+	private render(hints: SignatureHelp): void {
 		const previous = this.hints;
 		this.hints = hints;
 		const activeSignature = hints.activeSignature ?? 0;
@@ -77,14 +77,14 @@ export class ParameterHintsWidget extends Disposable implements IContentWidget {
 			const previousIndex = previous.activeSignature ?? 0;
 			if (previousIndex !== activeSignature) {
 				this.renderSignature(this.element.children[previousIndex]! as HTMLElement, hints.signatures[previousIndex]!, false);
-				this.renderSignature(this.element.children[activeSignature]! as HTMLElement, hints.signatures[activeSignature]!, true);
+				this.renderSignature(this.element.children[activeSignature]! as HTMLElement, hints.signatures[activeSignature]!, true, hints.activeParameter);
 			}
 			this.editor.layoutContentWidget(this);
 			return;
 		}
 		this.element.replaceChildren(...hints.signatures.map((signature, index) => {
 			const node = h(this.element.ownerDocument, 'div');
-			this.renderSignature(node, signature, activeSignature === index);
+			this.renderSignature(node, signature, activeSignature === index, hints.activeParameter);
 			return node;
 		}));
 		this.element.setAttribute('aria-description', hints.signatures.length > 1
@@ -96,17 +96,19 @@ export class ParameterHintsWidget extends Disposable implements IContentWidget {
 		this.editor.layoutContentWidget(this);
 	}
 
-	private renderSignature(node: HTMLElement, signature: LanguageSignatureInformation, active: boolean): void {
+	private renderSignature(node: HTMLElement, signature: SignatureInformation, active: boolean, activeParameter = 0): void {
 		node.className = `stanza-editor-parameter-hints-signature${active ? ' active' : ''}`;
 		node.setAttribute('aria-current', String(active));
-		node.title = signature.documentation ?? '';
-		const parameter = active && signature.activeParameter !== undefined ? signature.parameters[signature.activeParameter] : undefined;
-		const start = parameter ? signature.label.indexOf(parameter.label) : -1;
+		node.title = typeof signature.documentation === 'string' ? signature.documentation : signature.documentation?.value ?? '';
+		const parameter = active ? signature.parameters[signature.activeParameter ?? activeParameter] : undefined;
+		const label = parameter?.label;
+		const start = typeof label === 'string' ? signature.label.indexOf(label) : label?.[0] ?? -1;
+		const end = typeof label === 'string' ? start + label.length : label?.[1] ?? -1;
 		if (parameter && start >= 0) {
 			const strong = h(this.element.ownerDocument, 'strong');
 			strong.className = 'stanza-editor-parameter-hints-parameter active';
-			strong.textContent = parameter.label;
-			node.replaceChildren(signature.label.slice(0, start), strong, signature.label.slice(start + parameter.label.length));
+			strong.textContent = signature.label.slice(start, end);
+			node.replaceChildren(signature.label.slice(0, start), strong, signature.label.slice(end));
 		} else {
 			node.textContent = signature.label;
 		}
@@ -118,7 +120,7 @@ export class ParameterHintsWidget extends Disposable implements IContentWidget {
 					continue;
 				}
 				const paragraph = h(this.element.ownerDocument, 'div');
-				paragraph.textContent = text;
+				paragraph.textContent = typeof text === 'string' ? text : text.value;
 				documentation.append(paragraph);
 			}
 			node.append(documentation);

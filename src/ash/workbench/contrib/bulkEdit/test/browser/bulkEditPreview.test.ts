@@ -1,3 +1,5 @@
+import { editsForTransaction } from './bulkEditFixtures.js';
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
 import { UriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentityService.js';
 import { IWorkingCopyFileService, WorkingCopyFileService } from '../../../../services/workingCopy/common/workingCopyFileService.js';
@@ -26,7 +28,7 @@ import { BulkEditPreviewContribution, registerBulkEditView } from '../../browser
 import { registerWindow } from '../../../../../base/browser/window.js';
 import { IFileTextModelService, ITextModelResourceService, type ITextModelSaveParticipant, type ITextModelSaveCompletionParticipant, type TextModelReference } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
 import { SaveReason } from '../../../../common/editor.js';
-import { type LanguageWorkspaceEdit } from '../../../../../editor/common/languages.js';
+import { type BulkEditTransaction } from '../../browser/bulkEditTransaction.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../../platform/files/common/files.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { ResourceFileEdit, ResourceTextEdit } from '../../../../../editor/browser/services/bulkEditService.js';
@@ -50,7 +52,7 @@ test('bulk edit preview follows ordered create and text operations without mutat
 	const created = URI.file('C:\\workspace\\created.ts');
 	using files = new PreviewFileService([[existing, 'alpha']]);
 	using models = new PreviewTextModelService([[existing, 'alpha']], [existing]);
-	const edit: LanguageWorkspaceEdit = {
+	const edit: BulkEditTransaction = {
 		entries: [
 			{ kind: 'create', resource: created, existing: 'error', contents: 'seed' },
 			{ kind: 'textDocument', resource: created, expectedText: 'seed', edits: [{ range: new Range(1, 5, 1, 5), text: 'hello' }] },
@@ -192,8 +194,8 @@ for (const outcome of ['accept', 'conflict', 'cancel', 'dispose', 'abort', 'repl
 			});
 			const edits = [{ range: new Range(1, 1, 1, 2), text: 'A' }, { range: new Range(1, 2, 1, 3), text: 'B' }];
 			const ready = waitForInput();
-			const controller = new AbortController();
-			const pending = bulkEdits.apply({ entries: [{ kind: 'textDocument', resource, expectedText: 'ab', edits }] }, { showPreview: true, token: controller.signal });
+			using controller = new CancellationTokenSource();
+			const pending = bulkEdits.apply(editsForTransaction({ entries: [{ kind: 'textDocument', resource, expectedText: 'ab', edits }] }), { showPreview: true, token: controller.token });
 			await ready;
 			assert.equal(selectedPanelId, WorkbenchViewContainerId.BulkEdit);
 			assert.equal(contextKeys.contextMatchesRules(descriptor.when), true);
@@ -213,10 +215,10 @@ for (const outcome of ['accept', 'conflict', 'cancel', 'dispose', 'abort', 'repl
 					pane.accept();
 					pane.discard();
 				} else if (outcome === 'dispose') contribution.dispose();
-				else if (outcome === 'abort') controller.abort();
+				else if (outcome === 'abort') controller.cancel();
 				else if (outcome === 'replace') {
 					const replacementReady = waitForInput();
-					const replacement = bulkEdits.apply({ entries: [{ kind: 'textDocument', resource, expectedText: 'ab', edits }] }, { showPreview: true });
+					const replacement = bulkEdits.apply(editsForTransaction({ entries: [{ kind: 'textDocument', resource, expectedText: 'ab', edits }] }), { showPreview: true });
 					await replacementReady;
 					assert.equal(enabled(), true);
 					assert.equal(selectedPanelId, WorkbenchViewContainerId.BulkEdit);
@@ -382,11 +384,11 @@ function installDomGlobals(browser: JSDOM) {
 	return registerWindow(browser.window as unknown as Window);
 }
 
-async function previewEdits(edit: LanguageWorkspaceEdit, dependencies: { files: PreviewFileService; models: PreviewTextModelService; workingCopies: IWorkingCopyService; }, signal: AbortSignal): Promise<BulkFileOperations> {
+async function previewEdits(edit: BulkEditTransaction, dependencies: { files: PreviewFileService; models: PreviewTextModelService; workingCopies: IWorkingCopyService; }, signal: AbortSignal): Promise<BulkFileOperations> {
 	using services = new InstantiationService();
 	services.registerSingleton(IFileService, () => createTestFileService(dependencies.files));
 	services.registerInstance(ITextModelResourceService, dependencies.models);
 	services.registerInstance(IFileTextModelService, dependencies.models);
 	services.registerInstance(IWorkingCopyService, dependencies.workingCopies);
-	return await services.invokeFunction(BulkFileOperations.create, ResourceEdit.convert(edit), signal);
+	return await services.invokeFunction(BulkFileOperations.create, editsForTransaction(edit), signal);
 }

@@ -1,3 +1,4 @@
+import { SymbolKind } from '../../../../../../editor/common/languages.js';
 import { ChangesActionModel, ChangesActionsBar } from '../../../../../../workbench/contrib/sessionChanges/browser/changesActionBar.js';
 import type { IChangesPickerState } from '../../../../../../workbench/contrib/sessions/common/changesViewService.js';
 import { ChangesPullRequestService } from '../../../../github/browser/changesPullRequestService.js';
@@ -487,10 +488,10 @@ window.ashChangesIntegration = {
 			reviewOriginal = 'function previous() {}\nfunction kept() {}';
 			reviewCode = 'function kept() {}\nfunction added() {}';
 			resources.add(reviewServices.get(ILanguageFeaturesService).documentSymbolProvider.register('*', {
-				provideDocumentSymbols: request => request.snapshot.getText().split('\n').flatMap((line, index) => {
+				provideDocumentSymbols: (document, token) => document.createVersionedSnapshot().getText().split('\n').flatMap((line, index) => {
 					const name = /^function (\w+)/u.exec(line)?.[1];
 					if (!name) return [];
-					return [{ name, kind: 'function', range: new Range(index + 1, 1, index + 1, line.length + 1), selectionRange: new Range(index + 1, 10, index + 1, 10 + name.length) }];
+					return [{ name, kind: SymbolKind.Function, range: new Range(index + 1, 1, index + 1, line.length + 1), selectionRange: new Range(index + 1, 10, index + 1, 10 + name.length) }];
 				}),
 			}));
 		}

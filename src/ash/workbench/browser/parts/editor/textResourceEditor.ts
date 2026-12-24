@@ -28,7 +28,7 @@ import { EditorMinimapConfiguration } from '../../../../editor/common/config/edi
 import { type IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 import { TEXT_FILE_WORKING_COPY_TYPE_ID, type IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 import { type Range } from '../../../../editor/common/core/range.js';
-import { type LanguageLocation, type LanguageWorkspaceEdit } from '../../../../editor/common/languages.js';
+import { type LocationLink, type WorkspaceEdit } from '../../../../editor/common/languages.js';
 import { type ILanguageDiagnosticsService } from '../../../services/language/common/languageDiagnosticsService.js';
 import type { Selection } from '../../../../editor/common/core/selection.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
@@ -126,8 +126,8 @@ export interface EditorPaneOptions {
 	/** Browser paragraph direction forwarded to every created editor part. */
 	readonly textDirection?: EditorTextDirection;
 	readonly onExecuteEditorCommand?: CodeEditorWidgetOptions['onExecuteEditorCommand'];
-	readonly onOpenLocation?: (location: LanguageLocation) => void | Promise<void>;
-	readonly onApplyWorkspaceEdit?: (edit: LanguageWorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>;
+	readonly onOpenLocation?: (location: LocationLink) => void | Promise<void>;
+	readonly onApplyWorkspaceEdit?: (edit: WorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>;
 	readonly placeholder?: string;
 	readonly showUnicodeHighlights?: boolean;
 	readonly onSave?: () => Promise<void | boolean>;

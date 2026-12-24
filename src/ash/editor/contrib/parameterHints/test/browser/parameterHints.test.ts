@@ -1,3 +1,5 @@
+import { noneDisposable } from '../../../../../base/common/lifecycle.js';
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import '../../../../test/browser/testEditorDom.js';
@@ -7,14 +9,14 @@ import { JSDOM } from 'jsdom';
 import { Position } from '../../../../common/core/position.js';
 import { TextModel } from '../../../../common/model/textModel.js';
 import { LanguageFeaturesService } from '../../../../common/services/languageFeaturesService.js';
-import type { LanguageParameterHints, LanguageParameterHintsRequest } from '../../../../common/languages.js';
+import { SignatureHelpTriggerKind, createLanguageFeatureRequest, type SignatureHelp, LanguageParameterHintsRequest } from '../../../../common/languages.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 
 await import('../../browser/parameterHints.js');
 const { createTestCodeEditor } = await import('../../../../test/browser/testCodeEditor.js');
 
-const hints: LanguageParameterHints = {
-	signatures: [{ label: 'call(value)', parameters: [{ label: 'value' }], activeParameter: 0 }],
+const hints: SignatureHelp = {
+	activeSignature: 0, activeParameter: 0, signatures: [{ label: 'call(value)', parameters: [{ label: 'value' }], activeParameter: 0 }],
 };
 
 test('signature actions follow provider availability, language and model attachment', async () => {
@@ -24,7 +26,7 @@ test('signature actions follow provider availability, language and model attachm
 	const context = fixture.editor.invokeWithinContext(accessor => accessor.get(IContextKeyService));
 	const read = () => [action.isSupported(), context.getValue('editorHasSignatureHelpProvider')];
 	assert.deepEqual(read(), [false, false]);
-	using provider = fixture.features.signatureHelpProvider.register('typescript', { provideParameterHints: () => hints });
+	using provider = fixture.features.signatureHelpProvider.register('typescript', { provideSignatureHelp: () => ({ value: hints, ...noneDisposable }) });
 	assert.deepEqual(read(), [true, true]);
 	fixture.model.setLanguage('plaintext');
 	assert.deepEqual(read(), [false, false]);
@@ -44,9 +46,9 @@ test('signature commands switch the returned result without querying or moving t
 	using fixture = createEditor();
 	let calls = 0;
 	using provider = fixture.features.signatureHelpProvider.register('typescript', {
-		provideParameterHints: () => {
+		provideSignatureHelp: () => {
 			calls++;
-			return { signatures: [...hints.signatures, { label: 'call(other)', parameters: [{ label: 'other' }], activeParameter: 0 }] };
+			return { value: { activeSignature: 0, activeParameter: 0, signatures: [...hints.signatures, { label: 'call(other)', parameters: [{ label: 'other' }], activeParameter: 0 }] }, ...noneDisposable };
 		},
 	});
 	await fixture.invoke();
@@ -71,13 +73,14 @@ test('signature help uses the editor snapshot and stops after the first usable p
 	using fixture = createEditor();
 	const requests: LanguageParameterHintsRequest[] = [];
 	using unused = fixture.features.signatureHelpProvider.register('typescript', {
-		provideParameterHints: () => { throw new Error('Lower priority provider was called'); },
+		provideSignatureHelp: () => { throw new Error('Lower priority provider was called'); },
 	});
 	using owner = fixture.features.signatureHelpProvider.register('typescript', {
-		provideParameterHints: (request, signal) => {
-			assert.equal(signal, request.signal);
+		provideSignatureHelp: (document, position, token, context) => {
+			const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position, context };
+			assert.equal(token, request.token);
 			requests.push(request);
-			return hints;
+			return { value: hints, ...noneDisposable };
 		},
 	});
 	await fixture.invoke();
@@ -90,7 +93,7 @@ test('signature help uses the editor snapshot and stops after the first usable p
 		position: request.position.toString(), language: request.languageId, context: request.context,
 	}, {
 		text: 'call(', version: fixture.model.version,
-		position: '(1,6)', language: 'typescript', context: { kind: 'invoke', isRetrigger: false },
+		position: '(1,6)', language: 'typescript', context: { triggerKind: SignatureHelpTriggerKind.Invoke, isRetrigger: false },
 	});
 	assert.equal(fixture.dialog.hidden, false);
 	assert.equal(fixture.dialog.querySelector('.active')?.textContent, 'call(value)');
@@ -101,22 +104,22 @@ test('signature help uses the editor snapshot and stops after the first usable p
 for (const result of ['empty', 'throw', 'invalid label', 'invalid signature index', 'invalid parameter index'] as const) {
 	test(`a provider returning ${result} does not block another signature provider`, async () => {
 		using fixture = createEditor();
-		using healthy = fixture.features.signatureHelpProvider.register('typescript', { provideParameterHints: () => hints });
+		using healthy = fixture.features.signatureHelpProvider.register('typescript', { provideSignatureHelp: () => ({ value: hints, ...noneDisposable }) });
 		using first = fixture.features.signatureHelpProvider.register('typescript', {
-			provideParameterHints: () => {
+			provideSignatureHelp: () => {
 				if (result === 'throw') {
 					throw new Error('Signature provider failed');
 				}
 				if (result === 'empty') {
-					return { signatures: [] };
+					return { value: { activeSignature: 0, activeParameter: 0, signatures: [] }, ...noneDisposable };
 				}
 				if (result === 'invalid label') {
-					return { signatures: [{ label: 42, parameters: [] }] } as unknown as LanguageParameterHints;
+					return { value: { activeSignature: 0, activeParameter: 0, signatures: [{ label: 42, parameters: [] }] } as unknown as SignatureHelp, ...noneDisposable };
 				}
 				if (result === 'invalid signature index') {
-					return { ...hints, activeSignature: 2 };
+					return { value: { ...hints, activeSignature: 2 }, ...noneDisposable };
 				}
-				return { signatures: [{ ...hints.signatures[0]!, activeParameter: -1 }] };
+				return { value: { activeSignature: 0, activeParameter: 0, signatures: [{ ...hints.signatures[0]!, activeParameter: -1 }] }, ...noneDisposable };
 			},
 		});
 		await fixture.invoke();
@@ -129,9 +132,9 @@ test('signature help can be enabled after an initially disabled editor is create
 	using fixture = createEditor(false);
 	let calls = 0;
 	using provider = fixture.features.signatureHelpProvider.register('typescript', {
-		provideParameterHints: () => {
+		provideSignatureHelp: () => {
 			calls++;
-			return hints;
+			return { value: hints, ...noneDisposable };
 		},
 	});
 	await fixture.invoke();
@@ -148,17 +151,17 @@ test('disposing a model cancels signature help before trying another provider', 
 	using fixture = createEditor();
 	let release!: () => void;
 	const pending = new Promise<void>(resolve => { release = resolve; });
-	let signal: AbortSignal | undefined;
+	let token: CancellationToken | undefined;
 	let laterCalls = 0;
 	using later = fixture.features.signatureHelpProvider.register('typescript', {
-		provideParameterHints: () => {
+		provideSignatureHelp: () => {
 			laterCalls++;
-			return hints;
+			return { value: hints, ...noneDisposable };
 		},
 	});
 	using first = fixture.features.signatureHelpProvider.register('typescript', {
-		provideParameterHints: async (_request, cancellation) => {
-			signal = cancellation;
+		provideSignatureHelp: async (document, position, cancellation, context) => {
+			token = cancellation;
 			await pending;
 			return undefined;
 		},
@@ -166,7 +169,7 @@ test('disposing a model cancels signature help before trying another provider', 
 	try {
 		await fixture.invoke();
 		fixture.model.dispose();
-		assert.equal(signal?.aborted, true);
+		assert.equal(token?.isCancellationRequested, true);
 		release();
 		await flushPromises();
 		assert.equal(laterCalls, 0);

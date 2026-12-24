@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../base/common/cancellation.js';
 import { createTextModelFeatures } from '../../common/model/modelFeatures.js';
 import { registerTextModelFeatures } from '../../common/model/textModelFeatures.js';
 import { after as afterModelFeatures } from 'mocha';
@@ -77,7 +78,7 @@ test('Syntax wire rejects malformed lane DTOs in the client realm', async () => 
 		lane: SYNTAX_TOKEN_LANE,
 		snapshot: model.createVersionedSnapshot(),
 		payload: { languageId: 'typescript' },
-	}, new AbortController().signal);
+	}, CancellationToken.None);
 	await turn();
 	serverPort.send({
 		protocol: 'ash.text-model',
@@ -144,14 +145,14 @@ test('Syntax wire falls back to full when the client missed the server result ba
 	const [clientPort, serverPort] = createPortPair();
 	using server = new WorkerTextModelSyncServer(serverPort, syntaxWireCodec, new SyntaxProviderWorker(registry));
 	using client = new WorkerTextModelSyncClient(clientPort, syntaxWireCodec);
-	const signal = new AbortController().signal;
+	const token = CancellationToken.None;
 	const request = (requestId: number): LanguageWorkerRequest<SyntaxLane, SyntaxRequest> => ({
 		requestId,
 		lane: SYNTAX_TOKEN_LANE,
 		snapshot: model.createVersionedSnapshot(),
 		payload: { languageId: 'typescript' },
 	});
-	await client.run(request(1), signal);
+	await client.run(request(1), token);
 	client.settleResult(1, LanguageWorkerResultDisposition.Applied);
 	const snapshot = model.createVersionedSnapshot();
 	clientPort.send({
@@ -172,7 +173,7 @@ test('Syntax wire falls back to full when the client missed the server result ba
 	await turn();
 	await turn();
 
-	const result = await client.run(request(3), signal);
+	const result = await client.run(request(3), token);
 
 	assert.equal(result.lane, SYNTAX_TOKEN_LANE);
 	const thirdRequest = (clientPort.sentMessages as WireMessage[]).find(message => message.requestId === 3);
@@ -291,10 +292,10 @@ test('hypothetical syntax travels across the wire without changing the shared sn
 			}
 		}
 	});
-	const signal = new AbortController().signal;
-	const tokens = await model.tokenization.tokenizeLinesAtAsync(1, ['longer than x', 'second line'], signal);
+	const token = CancellationToken.None;
+	const tokens = await model.tokenization.tokenizeLinesAtAsync(1, ['longer than x', 'second line'], token);
 	assert.deepEqual(tokens!.map(line => line.getLineContent()), ['longer than x', 'second line']);
-	await model.tokenization.tokenizeLinesAtAsync(1, ['another'], signal);
+	await model.tokenization.tokenizeLinesAtAsync(1, ['another'], token);
 	assert.ok(observed.length >= 2);
 	assert.ok(observed.every(text => text === 'x'));
 	const requests = (clientPort.sentMessages as WireMessage[]).filter(message => message.lane === SYNTAX_TOKENIZE_LANE);

@@ -1,8 +1,9 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { onUnexpectedExternalError } from '../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { observableValue, type IReader } from '../../../../base/common/observable.js';
 import { LineRange } from '../../../common/core/ranges/lineRange.js';
-import { type LanguageDocumentSymbol, type LanguageSymbolKind } from '../../../common/languages.js';
+import { type DocumentSymbol, type SymbolKind } from '../../../common/languages.js';
 import { type TextModel } from '../../../common/model/textModel.js';
 import { ILanguageFeaturesService } from '../../../common/services/languageFeatures.js';
 import { HideUnchangedRegionsFeature, type IDiffEditorBreadcrumbsSource } from '../../../browser/widget/diffEditor/features/hideUnchangedRegionsFeature.js';
@@ -10,14 +11,14 @@ import { OutlineModel } from '../../documentSymbols/browser/outlineModel.js';
 
 interface BreadcrumbItem {
 	readonly name: string;
-	readonly kind: LanguageSymbolKind;
+	readonly kind: SymbolKind;
 	readonly startLineNumber: number;
 }
 
 /** Keeps the symbol outline tied to the modified model and current provider set. */
 class DiffEditorBreadcrumbsSource extends Disposable implements IDiffEditorBreadcrumbsSource {
 	private readonly outline = observableValue<OutlineModel | undefined>(this, undefined);
-	private activeRequest: AbortController | undefined;
+	private activeRequest: CancellationTokenSource | undefined;
 
 	constructor(
 		private readonly textModel: TextModel,
@@ -28,7 +29,7 @@ class DiffEditorBreadcrumbsSource extends Disposable implements IDiffEditorBread
 		this._register(textModel.onDidChangeLanguage(() => this.refresh()));
 		this._register(languageFeaturesService.documentSymbolProvider.onDidChange(() => this.refresh()));
 		this._register(textModel.onWillDispose(() => this.dispose()));
-		this._register(toDisposable(() => this.activeRequest?.abort()));
+		this._register(toDisposable(() => this.activeRequest?.dispose(true)));
 		this.refresh();
 	}
 
@@ -47,28 +48,28 @@ class DiffEditorBreadcrumbsSource extends Disposable implements IDiffEditorBread
 	}
 
 	private refresh(): void {
-		this.activeRequest?.abort();
-		const request = new AbortController();
+		this.activeRequest?.dispose(true);
+		const request = new CancellationTokenSource();
 		this.activeRequest = request;
 		this.outline.set(undefined, undefined);
 		void OutlineModel.create(
 			this.languageFeaturesService.documentSymbolProvider,
 			this.textModel,
-			request.signal,
+			request.token,
 			onUnexpectedExternalError,
 		).then(outline => {
-			if (!request.signal.aborted && !this.isDisposed) this.outline.set(outline ?? undefined, undefined);
+			if (!request.token.isCancellationRequested && !this.isDisposed) this.outline.set(outline ?? undefined, undefined);
 		}, error => {
-			if (!request.signal.aborted && !this.isDisposed) onUnexpectedExternalError(error);
+			if (!request.token.isCancellationRequested && !this.isDisposed) onUnexpectedExternalError(error);
 		});
 	}
 }
 
-function byWiderRangeFirst(left: LanguageDocumentSymbol, right: LanguageDocumentSymbol): number {
+function byWiderRangeFirst(left: DocumentSymbol, right: DocumentSymbol): number {
 	return (right.range.endLineNumber - right.range.startLineNumber) - (left.range.endLineNumber - left.range.startLineNumber);
 }
 
-function toBreadcrumbItem(symbol: LanguageDocumentSymbol): BreadcrumbItem {
+function toBreadcrumbItem(symbol: DocumentSymbol): BreadcrumbItem {
 	return { name: symbol.name, kind: symbol.kind, startLineNumber: symbol.range.startLineNumber };
 }
 

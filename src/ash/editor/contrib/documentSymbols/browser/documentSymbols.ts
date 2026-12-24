@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { onActivate } from '../../../browser/editorFeatureRegistration.js';
 import { onUnexpectedExternalError } from '../../../../base/common/errors.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -16,7 +17,7 @@ onActivate(() => CommandsRegistry.register('_executeDocumentSymbolProvider', asy
 	try {
 		const model = reference.object.textEditorModel;
 		if (!(model instanceof TextModel)) throw new TypeError('Document symbol command requires an Ash text model');
-		const outline = await OutlineModel.create(registry, model, new AbortController().signal, onUnexpectedExternalError);
+		const outline = await OutlineModel.create(registry, model, CancellationToken.None, onUnexpectedExternalError);
 		if (!outline) throw new Error('Document changed during symbol request');
 		return outline.getTopLevelSymbols();
 	} finally {

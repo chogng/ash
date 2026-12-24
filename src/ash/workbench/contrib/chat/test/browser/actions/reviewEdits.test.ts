@@ -35,7 +35,7 @@ class Fixture extends Disposable {
 			applyEdits: async (edit, _signal, source) => {
 				this.sources.push(source);
 				const reason = EditSources.chatApplyEdits({ codeBlockSuggestionId: source.codeBlockSuggestionId, sessionId: source.sessionId, requestId: source.turnId, languageId: this.model.getLanguageId(), modelId: undefined, mode: undefined, extensionId: undefined });
-				for (const entry of edit.entries) if (entry.kind === 'textDocument') this.model.applyEdits([...entry.edits], reason);
+				this.model.applyEdits(edit.edits.flatMap(entry => 'textEdit' in entry ? [entry.textEdit] : []), reason);
 				this.afterApply?.();
 				await this.applied.complete(undefined);
 				return { isApplied: true };

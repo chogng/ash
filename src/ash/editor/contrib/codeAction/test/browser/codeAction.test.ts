@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import '../../../../test/browser/testEditorDom.js';
@@ -14,7 +15,7 @@ import { IBulkEditService } from '../../../../browser/services/bulkEditService.j
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { BulkEditTestServices } from '../../../../../workbench/contrib/bulkEdit/test/browser/bulkEditTestServices.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { toDisposable } from '../../../../../base/common/lifecycle.js';
+import { noneDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 
 await import('../../browser/codeActionContributions.js');
@@ -27,7 +28,7 @@ test('code actions leave the lightbulb unallocated for empty results and model r
 	using first = new TextModel('first', { languageId: 'typescript' });
 	using second = new TextModel('second', { languageId: 'typescript' });
 	using features = new LanguageFeaturesService();
-	using provider = features.codeActionProvider.register('typescript', { provideCodeActions: () => [] });
+	using provider = features.codeActionProvider.register('typescript', { provideCodeActions: () => ({ actions: [], ...noneDisposable }) });
 	using editor = createTestCodeEditor({
 		container: dom.window.document.querySelector<HTMLElement>('main')!, model: first,
 		languageFeaturesService: features, dimension: { width: 320, height: 80 },
@@ -54,10 +55,12 @@ for (const [command, kind] of [['editor.action.refactor', 'refactor.extract'], [
 			using features = new LanguageFeaturesService();
 			using provider = features.codeActionProvider.register('typescript', {
 				providedCodeActionKinds: [kind],
-				provideCodeActions: () => [false, true].map(isPreferred => ({
-					title: isPreferred ? 'Preferred' : 'Other', kind, isPreferred,
-					edit: { entries: [{ kind: 'textDocument' as const, resource: model.uri, edits: [{ range: new Range(1, 1, 1, 7), text: isPreferred ? 'preferred' : 'other' }] }] },
-				})),
+				provideCodeActions: () => ({
+					actions: [false, true].map(isPreferred => ({
+						title: isPreferred ? 'Preferred' : 'Other', kind, isPreferred,
+						edit: { edits: [{ resource: model.uri, textEdit: { range: new Range(1, 1, 1, 7), text: isPreferred ? 'preferred' : 'other' } }] },
+					})), ...noneDisposable
+				}),
 			});
 			using editor = createTestCodeEditor({
 				container: dom.window.document.querySelector<HTMLElement>('main')!, model,
@@ -86,14 +89,14 @@ test('CodeActionController resolves an action with its original provider before 
 	const providers = features.codeActionProvider;
 	const originalAction = { title: 'Rename value', data: { id: 1 } };
 	using provider = providers.register('typescript', {
-		provideCodeActions: () => [originalAction],
+		provideCodeActions: () => ({ actions: [originalAction], ...noneDisposable }),
 		resolveCodeAction: action => {
 			assert.equal(action, originalAction);
-			return { ...action, edit: { entries: [{ kind: 'textDocument', resource, edits: [{ range: new Range(1, 7, 1, 12), text: 'result' }] }] } };
+			return { ...action, edit: { edits: [{ resource, textEdit: { range: new Range(1, 7, 1, 12), text: 'result' } }] } };
 		},
 	});
 	using unrelated = providers.register('typescript', {
-		provideCodeActions: () => [],
+		provideCodeActions: () => ({ actions: [], ...noneDisposable }),
 		resolveCodeAction: () => { throw new Error('Unrelated provider must not resolve this action'); },
 	});
 	const container = dom.window.document.querySelector<HTMLElement>('main')!;
@@ -125,9 +128,9 @@ test('Code actions without a resolver never use another provider resolver', asyn
 	using model = new TextModel('value', { languageId: 'typescript' });
 	using features = new LanguageFeaturesService();
 	const providers = features.codeActionProvider;
-	using owner = providers.register('typescript', { provideCodeActions: () => [{ title: 'Unresolved action' }] });
+	using owner = providers.register('typescript', { provideCodeActions: () => ({ actions: [{ title: 'Unresolved action' }], ...noneDisposable }) });
 	using unrelated = providers.register('typescript', {
-		provideCodeActions: () => [],
+		provideCodeActions: () => ({ actions: [], ...noneDisposable }),
 		resolveCodeAction: () => { throw new Error('Unrelated resolver called'); },
 	});
 	const container = dom.window.document.querySelector<HTMLElement>('main')!;
@@ -156,10 +159,12 @@ for (const outcome of ['complete', 'canceled', 'error'] as const) {
 		using model = new TextModel('value', { languageId: 'typescript' });
 		using features = new LanguageFeaturesService();
 		using provider = features.codeActionProvider.register('typescript', {
-			provideCodeActions: () => [{
-				title: 'Workspace edit',
-				edit: { entries: [{ kind: 'textDocument', resource: model.uri, edits: [{ range: model.getFullModelRange(), text: 'result' }] }] },
-			}],
+			provideCodeActions: () => ({
+				actions: [{
+					title: 'Workspace edit',
+					edit: { edits: [{ resource: model.uri, textEdit: { range: model.getFullModelRange(), text: 'result' } }] },
+				}], ...noneDisposable
+			}),
 		});
 		let release!: () => void;
 		const pending = new Promise<void>(resolve => { release = resolve; });
@@ -214,7 +219,7 @@ test('a failing code action provider does not prevent another provider from retu
 	using model = new TextModel('value', { languageId: 'typescript' });
 	using features = new LanguageFeaturesService();
 	using healthy = features.codeActionProvider.register('typescript', {
-		provideCodeActions: () => [{ title: 'Healthy action' }],
+		provideCodeActions: () => ({ actions: [{ title: 'Healthy action' }], ...noneDisposable }),
 	});
 	using broken = features.codeActionProvider.register('typescript', {
 		provideCodeActions: () => { throw new Error('Provider failed'); },
@@ -250,16 +255,16 @@ for (const outcome of ['accept', 'cancel', 'change', 'dispose', 'commit error'] 
 			using features = new LanguageFeaturesService();
 			let released = 0;
 			using provider = features.codeActionProvider.register('typescript', {
-				provideCodeActions: () => ({ actions: [{ title: 'Replace value', kind: 'refactor.rewrite', isAI: true, edit: { entries: [{ kind: 'textDocument', resource: model.uri, version: model.getVersionId(), edits: [{ range: model.getFullModelRange(), text: 'result' }] }] } }], ...toDisposable(() => released++) }),
+				provideCodeActions: () => ({ actions: [{ title: 'Replace value', kind: 'refactor.rewrite', isAI: true, edit: { edits: [{ resource: model.uri, versionId: model.getVersionId(), textEdit: { range: model.getFullModelRange(), text: 'result' } }] } }], ...toDisposable(() => released++) }),
 			});
 			const bulkEdits = fixture.service;
 			if (outcome === 'commit error') {
 				fixture.store.failNextSave = new Error('Approved edit failed after retiring its request');
 			}
 			let finish!: (accepted: boolean) => void;
-			let previewSignal: AbortSignal | undefined;
+			let previewToken: CancellationToken | undefined;
 			using handler = bulkEdits.setPreviewHandler((edits, options) => {
-				previewSignal = options!.token;
+				previewToken = options!.token;
 				return new Promise(resolve => { finish = accepted => resolve(accepted ? edits : []); });
 			});
 			using services = new InstantiationService();
@@ -274,7 +279,7 @@ for (const outcome of ['accept', 'cancel', 'change', 'dispose', 'commit error'] 
 			action.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', ctrlKey: true }));
 			await flushPromises();
 			assert.deepEqual(fixture.store.saved, []);
-			assert.equal(previewSignal?.aborted, false);
+			assert.equal(previewToken?.isCancellationRequested, false);
 			assert.equal(released, 0, 'preview retains provider resources while awaiting approval');
 			assert.equal(dom.window.document.querySelector('.ash-action-widget'), null);
 			if (outcome === 'change') model.setValue('changed');
@@ -284,7 +289,7 @@ for (const outcome of ['accept', 'cancel', 'change', 'dispose', 'commit error'] 
 			await flushPromises();
 			await new Promise<void>(resolve => setImmediate(resolve));
 			assert.equal(fixture.store.saved.length, outcome === 'accept' || outcome === 'commit error' ? 1 : 0);
-			assert.equal(previewSignal!.aborted, true);
+			assert.equal(previewToken!.isCancellationRequested, true);
 			assert.equal(released, 1);
 			assert.deepEqual(errors.map(error => (error as Error).message), outcome === 'commit error' ? ['Approved edit failed after retiring its request'] : []);
 		} finally {

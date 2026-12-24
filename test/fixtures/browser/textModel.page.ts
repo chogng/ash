@@ -1,3 +1,4 @@
+import { noneDisposable } from '../../../src/ash/base/common/lifecycle.js';
 import { DefaultFormatter } from '../../../src/ash/workbench/contrib/format/browser/formatActionsMultiple.js';
 import '../../../src/ash/workbench/contrib/format/browser/format.contribution.js';
 import { ExtensionIdentifier } from '../../../src/ash/platform/extensions/common/extensions.js';
@@ -266,12 +267,12 @@ window.ashTextModelIntegration = {
 	enableSaveCodeActions: async () => {
 		await configurationService.updateValue('editor.codeActionsOnSave', { 'source.fixAll': 'explicit', 'source.organizeImports': 'explicit' });
 		disposables.add(languageFeaturesService.codeActionProvider.register('rust', {
-			provideCodeActions: request => {
-				const kind = request.only?.[0];
+			provideCodeActions: (document, range, context, token) => {
+				const kind = context.only?.[0];
 				const text = kind === 'source.fixAll'
-					? request.snapshot.getText().replace('let unused = 1;', 'let _unused = 1;')
-					: request.snapshot.getText().replace('use z;\nuse a;', 'use a;\nuse z;');
-				return [{ title: kind!, kind, edit: { entries: [{ kind: 'textDocument', resource: request.resource, version: request.snapshot.version, edits: [{ range: request.range, text }] }] } }];
+					? document.createVersionedSnapshot().getText().replace('let unused = 1;', 'let _unused = 1;')
+					: document.createVersionedSnapshot().getText().replace('use z;\nuse a;', 'use a;\nuse z;');
+				return { actions: [{ title: kind!, kind, edit: { edits: [{ resource: document.uri, versionId: document.createVersionedSnapshot().version, textEdit: { range: range, text } }] } }], ...noneDisposable };
 			},
 		}));
 	},

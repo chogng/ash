@@ -1,5 +1,5 @@
 import type { URI } from '../../../../base/common/uri.js';
-import type { LanguageTextDocumentEdit } from '../../../../editor/common/languages.js';
+import type { TextDocumentStep } from './bulkEditTransaction.js';
 import { WorkspaceEditConflictError } from '../../../../editor/browser/services/bulkEditService.js';
 import type { ITextModelResourceService, TextModelReference } from '../../../services/textmodelResolver/common/textModelResourceService.js';
 import type { TextModelEditSource } from '../../../../editor/common/textModelEditSource.js';
@@ -15,7 +15,7 @@ export interface BulkTextEditModel {
 }
 
 interface TextOperation {
-	readonly entry: LanguageTextDocumentEdit;
+	readonly entry: TextDocumentStep;
 	readonly model: BulkTextEditModel;
 	readonly before: string;
 	readonly after: string;

@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { editorLanguageForSyntaxLanguage, syntaxLanguageForEditorLanguage } from '../../../../platform/syntax/common/syntaxApi.js';
 import { treeSitterChannel } from '../../../../editor/common/services/treeSitter/treeSitterLibraryService.js';
 import { start } from '../../../../editor/editor.worker.start.js';
@@ -27,5 +28,11 @@ start(({ port, resources }) => {
 		if (!runtime) throw new Error(`Missing Tree-sitter grammar for ${languageId}`);
 		return runtime;
 	}));
-	const server = resources.add(new WebWorkerServer(port, treeSitterChannel, worker));
+	const server = resources.add(new WebWorkerServer(port, treeSitterChannel, {
+		handleNotification: message => worker.handleNotification(message),
+		async handleRequest(message, signal) {
+			using source = CancellationTokenSource.fromAbortSignal(signal);
+			return await worker.handleRequest(message, source.token);
+		},
+	}));
 });

@@ -39,11 +39,11 @@ test('Smart select requests syntax ranges for a caret outside a word', async () 
 	const { editor, languageFeatures, press } = createEditor(resources, 'prefix <one | two> suffix');
 	const caret = Selection.fromPositions(new Position(1, 13));
 	const scope = new Range(1, 8, 1, 19);
-	let requested: readonly Range[] | undefined;
+	let requested: readonly Position[] | undefined;
 	resources.add(languageFeatures.selectionRangeProvider.register('*', {
-		provideSelectionRanges(request) {
-			requested = request.ranges;
-			return [scope];
+		provideSelectionRanges(document, positions, token) {
+			requested = positions;
+			return [[{ range: scope }]];
 		},
 	}));
 	editor.setSelection(caret);
@@ -54,7 +54,7 @@ test('Smart select requests syntax ranges for a caret outside a word', async () 
 	press('ArrowRight');
 	await changed;
 
-	assert.deepEqual(requested, [caret]);
+	assert.deepEqual(requested, [caret.getPosition()]);
 	assert.deepEqual(editor.getSelection(), new Selection(1, 8, 1, 19));
 });
 

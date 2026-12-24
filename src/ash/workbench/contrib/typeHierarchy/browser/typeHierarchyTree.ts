@@ -1,9 +1,9 @@
 import { type AsyncTreeDataSource } from '../../../../base/browser/ui/tree/tree.js';
-import { type LanguageHierarchyItem } from '../../../../editor/common/languages.js';
+import { type TypeHierarchyItem } from '../../../../editor/common/languages.js';
 import { TypeHierarchyModel, TypeHierarchyDirection } from '../common/typeHierarchy.js';
 
 export class Type {
-	constructor(public readonly item: LanguageHierarchyItem, public readonly model: TypeHierarchyModel, public readonly parent: Type | undefined) { }
+	constructor(public readonly item: TypeHierarchyItem, public readonly model: TypeHierarchyModel, public readonly parent: Type | undefined) { }
 }
 
 /** Detects cycles along the current ancestry so independent branches remain expandable. */
@@ -30,6 +30,6 @@ export class DataSource implements AsyncTreeDataSource<TypeHierarchyModel, Type>
 	}
 }
 
-function itemIdentity(item: LanguageHierarchyItem): string {
-	return item.resource.toString() + '\0' + item.selectionRange.startLineNumber + ':' + item.selectionRange.startColumn;
+function itemIdentity(item: TypeHierarchyItem): string {
+	return item.uri.toString() + '\0' + item.selectionRange.startLineNumber + ':' + item.selectionRange.startColumn;
 }

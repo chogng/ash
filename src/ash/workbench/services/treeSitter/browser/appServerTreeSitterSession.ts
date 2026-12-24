@@ -1,3 +1,4 @@
+import { withAbortSignal, throwIfCancelled, CancellationToken } from '../../../../base/common/cancellation.js';
 import type {
 	TreeSitterSyntaxSession,
 	TreeSitterFacts,
@@ -35,9 +36,9 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 	// document resource serializes execution; waiting for each acknowledgement here
 	// would put a second scheduling barrier behind synchronous input listeners.
 	void opened.catch(error => { failure = error; });
-	function send<T>(action: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+	function send<T>(action: () => Promise<T>, token?: CancellationToken): Promise<T> {
 		const invoke = (): Promise<T> => {
-			signal?.throwIfAborted();
+			if (token) throwIfCancelled(token);
 			if (disposed || api.generation !== generation) {
 				throw new Error('Syntax session is unavailable');
 			}
@@ -85,28 +86,28 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 				queueMicrotask(() => { queued = false; flush(); });
 			}
 		},
-		request: async (operation, data, signal): Promise<TreeSitterSyntaxResult> => {
+		request: async (operation, data, token): Promise<TreeSitterSyntaxResult> => {
 			const revision = model.version;
 			// Synchronous content listeners may request intermediate versions. Let
 			// their cancellation win before flushing or querying that input burst.
 			await Promise.resolve();
-			signal.throwIfAborted();
+			throwIfCancelled(token);
 			if (revision !== model.version) throw new CancellationError('Obsolete syntax query');
 			flush();
 			if (operation === 'selection') {
 				const { ranges } = data as { ranges: readonly IRange[]; };
-				const result = await raceCancellationError(send(() => api.selectionRanges({ documentId, revision, ranges: ranges.map(toSyntaxRange) }), signal), signal, 'Syntax selection cancelled');
+				const result = await raceCancellationError(send(() => api.selectionRanges({ documentId, revision, ranges: ranges.map(toSyntaxRange) }), token), token, 'Syntax selection cancelled');
 				return { revision: result.revision, selections: result.ranges.map(value => fromSyntaxRange(value.range)), measures: [] };
 			}
 			const values = data as { ranges?: readonly { startLineNumber: number; endLineNumber: number; }[]; line?: number; lines?: readonly string[]; };
 			const base = facts, requestedTabSize = tabSize;
-			const result = await raceCancellationError(send(() => api.query({
+			const result = await raceCancellationError(send(() => withAbortSignal(token, signal => api.query({
 				documentId, revision, kind: operation, tabSize: requestedTabSize, factsRevision: base?.revision, factsTabSize: base?.tabSize,
 				ranges: values.ranges?.map(range => ({ startLineIndex: range.startLineNumber - 1, endLineIndex: range.endLineNumber })) ?? [],
 				lineIndex: values.line === undefined ? undefined : values.line - 1,
 				lines: values.lines ?? [],
-			}, signal), signal), signal, 'Syntax query cancelled');
-			signal.throwIfAborted();
+			}, signal)), token), token, 'Syntax query cancelled');
+			throwIfCancelled(token);
 			if (disposed || api.generation !== generation) {
 				throw new Error('Syntax session is unavailable');
 			}

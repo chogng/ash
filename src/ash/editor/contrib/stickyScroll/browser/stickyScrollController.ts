@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Position } from '../../../common/core/position.js';
 import { type ICodeEditor } from '../../../browser/editorBrowser.js';
@@ -32,7 +33,7 @@ export class StickyScrollController extends Disposable {
 	private changingFold = false;
 	private menuOpen = false;
 	private pointer: { x: number; y: number; } | undefined;
-	private definitionRequest: AbortController | undefined;
+	private definitionRequest: CancellationTokenSource | undefined;
 	private definitionTarget: { node: HTMLElement; lineNumber: number; startColumn: number; endColumn: number; } | undefined;
 
 	constructor(
@@ -330,17 +331,17 @@ export class StickyScrollController extends Disposable {
 		}
 		this.clearDefinitionLink();
 		this.definitionTarget = { node, lineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn };
-		const controller = this.definitionRequest = new AbortController();
+		const controller = this.definitionRequest = new CancellationTokenSource();
 		void this.checkDefinition(position, controller);
 	}
 
-	private async checkDefinition(position: Position, controller: AbortController): Promise<void> {
+	private async checkDefinition(position: Position, controller: CancellationTokenSource): Promise<void> {
 		const model = this.viewport.textModel;
-		const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), controller.signal), resource: model.uri, position };
+		const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), controller.token), resource: model.uri, position };
 		const results = await Promise.all(this.languageFeatures.definitionProvider.ordered(model).map(async provider => {
 			try {
-				const locations = await provider.provideDefinition(request, controller.signal);
-				return locations.length > 0;
+				const locations = await provider.provideDefinition(request.model, request.position, controller.token);
+				return Array.isArray(locations) ? locations.length > 0 : !!locations;
 			} catch (error) {
 				if (isLanguageFeatureRequestCurrent(request)) {
 					this.onError(error);
@@ -354,7 +355,7 @@ export class StickyScrollController extends Disposable {
 	}
 
 	private clearDefinitionLink(): void {
-		this.definitionRequest?.abort();
+		this.definitionRequest?.dispose(true);
 		this.definitionRequest = undefined;
 		this.definitionTarget = undefined;
 		this.widget.getDomNode().classList.remove('definition-link');

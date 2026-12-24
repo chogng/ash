@@ -1,8 +1,9 @@
+import { CancellationToken } from '../../../base/common/cancellation.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 import { type IDisposable } from '../../../base/common/lifecycle.js';
 import { type URI } from '../../../base/common/uri.js';
 import { createServiceIdentifier } from '../../../platform/instantiation/common/instantiation.js';
-import { type TextEdit, normalizeLanguageWorkspaceEdit, type LanguageWorkspaceEdit, type LanguageWorkspaceEditEntry, type LanguageTextDocumentEdit, type WorkspaceEdit } from '../../common/languages.js';
+import { type TextEdit, type WorkspaceEdit } from '../../common/languages.js';
 import { type ICodeEditor } from '../editorBrowser.js';
 import type { TextModelEditSource } from '../../common/textModelEditSource.js';
 
@@ -22,6 +23,7 @@ export interface WorkspaceFileEditOptions {
 }
 
 interface ResourceTextEditLike {
+	readonly expectedText?: string;
 	readonly resource: URI;
 	readonly textEdit: TextEdit;
 	readonly versionId?: number;
@@ -38,19 +40,16 @@ interface ResourceFileEditLike {
 export abstract class ResourceEdit {
 	protected constructor(readonly metadata?: WorkspaceEditMetadata) { }
 
-	static convert(edit: LanguageWorkspaceEdit | WorkspaceEdit): ResourceEdit[] {
-		if ('edits' in edit) {
-			return edit.edits.map(entry => {
-				if (ResourceTextEdit.is(entry)) {
-					return ResourceTextEdit.lift(entry);
-				}
-				if (ResourceFileEdit.is(entry)) {
-					return ResourceFileEdit.lift(entry);
-				}
-				throw new TypeError('Unsupported workspace edit');
-			});
-		}
-		return normalizeLanguageWorkspaceEdit(edit).entries.flatMap(entry => resourceEdits(entry));
+	static convert(edit: WorkspaceEdit): (ResourceTextEdit | ResourceFileEdit)[] {
+		return edit.edits.map(entry => {
+			if (ResourceTextEdit.is(entry)) {
+				return ResourceTextEdit.lift(entry);
+			}
+			if (ResourceFileEdit.is(entry)) {
+				return ResourceFileEdit.lift(entry);
+			}
+			throw new TypeError('Unsupported workspace edit');
+		});
 	}
 }
 
@@ -63,7 +62,7 @@ export class ResourceTextEdit extends ResourceEdit {
 	static lift(edit: ResourceTextEdit | ResourceTextEditLike): ResourceTextEdit {
 		return edit instanceof ResourceTextEdit
 			? edit
-			: new ResourceTextEdit(edit.resource, edit.textEdit, edit.versionId, edit.metadata);
+			: new ResourceTextEdit(edit.resource, edit.textEdit, edit.versionId, edit.metadata, undefined, edit.expectedText);
 	}
 
 	constructor(
@@ -72,7 +71,8 @@ export class ResourceTextEdit extends ResourceEdit {
 		readonly versionId: number | undefined = undefined,
 		metadata?: WorkspaceEditMetadata,
 		/** Ordered language edits capture the baseline of each document step. */
-		readonly snapshot?: LanguageTextDocumentEdit,
+		readonly snapshot?: { readonly expectedText?: string; },
+		readonly expectedText: string | undefined = snapshot?.expectedText,
 	) {
 		super(metadata);
 	}
@@ -104,7 +104,7 @@ export class ResourceFileEdit extends ResourceEdit {
 export interface IBulkEditOptions {
 	readonly editor?: ICodeEditor;
 	readonly progress?: { report(value: unknown): void; };
-	readonly token?: AbortSignal;
+	readonly token?: CancellationToken;
 	/** Checks application authority after preview and preflight, immediately before mutation. */
 	readonly validateBeforeCommit?: () => Promise<void>;
 	readonly showPreview?: boolean;
@@ -136,30 +136,7 @@ export interface IBulkEditService {
 	readonly _serviceBrand: undefined;
 	hasPreviewHandler(): boolean;
 	setPreviewHandler(handler: IBulkEditPreviewHandler): IDisposable;
-	apply(edit: ResourceEdit[] | WorkspaceEdit | LanguageWorkspaceEdit, options?: IBulkEditOptions): Promise<IBulkEditResult>;
-}
-
-function resourceEdits(entry: LanguageWorkspaceEditEntry): ResourceEdit[] {
-	switch (entry.kind) {
-		case 'textDocument':
-			return entry.edits.map(edit => new ResourceTextEdit(entry.resource, edit, entry.version, undefined, entry));
-		case 'create':
-			return [new ResourceFileEdit(undefined, entry.resource, {
-				...(entry.contents !== undefined ? { contents: Promise.resolve(VSBuffer.fromString(entry.contents)) } : {}),
-				overwrite: entry.existing === 'overwrite',
-				ignoreIfExists: entry.existing === 'ignore',
-			})];
-		case 'rename':
-			return [new ResourceFileEdit(entry.source, entry.target, {
-				overwrite: entry.existing === 'overwrite',
-				ignoreIfExists: entry.existing === 'ignore',
-			})];
-		case 'delete':
-			return [new ResourceFileEdit(entry.resource, undefined, {
-				ignoreIfNotExists: entry.missing === 'ignore',
-				recursive: entry.mode === 'recursive',
-			})];
-	}
+	apply(edit: ResourceEdit[] | WorkspaceEdit, options?: IBulkEditOptions): Promise<IBulkEditResult>;
 }
 
 /** A captured document version or content no longer matches the shared model. */

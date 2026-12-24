@@ -8,7 +8,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import type { ICodeEditor } from '../../../../browser/editorBrowser.js';
 import { EditorOption, type EditorStickyScrollOptions } from '../../../../common/config/editorOptions.js';
 import { Range } from '../../../../common/core/range.js';
-import type { LanguageDocumentSymbol } from '../../../../common/languages.js';
+import { SymbolKind, type DocumentSymbol } from '../../../../common/languages.js';
 import { TextModel } from '../../../../common/model/textModel.js';
 import { ILanguageFeaturesService } from '../../../../common/services/languageFeatures.js';
 import { LanguageFeaturesService } from '../../../../common/services/languageFeaturesService.js';
@@ -30,8 +30,8 @@ suite('Sticky scroll scope sources', () => {
 		using fixture = new Fixture();
 		using registration = fixture.features.documentSymbolProvider.register('*', {
 			provideDocumentSymbols: () => [{
-				name: 'scope', kind: 'class', range: new Range(1, 1, 7, 2), selectionRange: new Range(2, 1, 2, 6),
-				children: [{ name: 'body', kind: 'function', range: new Range(2, 1, 5, 2), selectionRange: new Range(3, 1, 3, 2) }],
+				name: 'scope', kind: SymbolKind.Class, range: new Range(1, 1, 7, 2), selectionRange: new Range(2, 1, 2, 6),
+				children: [{ name: 'body', kind: SymbolKind.Function, range: new Range(2, 1, 5, 2), selectionRange: new Range(3, 1, 3, 2) }],
 			}],
 		});
 		const model = await fixture.provider.update(CancellationToken.None);
@@ -125,7 +125,7 @@ suite('Sticky scroll scope sources', () => {
 
 	test('an empty preferred outline provider yields to a remaining nonempty provider', async () => {
 		using fixture = new Fixture();
-		let original: readonly LanguageDocumentSymbol[] = [symbol(1, 7)];
+		let original: readonly DocumentSymbol[] = [symbol(1, 7)];
 		using first = fixture.features.documentSymbolProvider.register('*', { provideDocumentSymbols: () => original });
 		using second = fixture.features.documentSymbolProvider.register('*', { provideDocumentSymbols: () => [symbol(2, 7)] });
 		const before = await fixture.provider.update(CancellationToken.None);
@@ -136,17 +136,17 @@ suite('Sticky scroll scope sources', () => {
 
 	test('overlapping updates cancel all previous providers and keep the newer selection', async () => {
 		using fixture = new Fixture();
-		const pending: { signal: AbortSignal; finish: (symbols: readonly LanguageDocumentSymbol[]) => void; }[] = [];
+		const pending: { token: CancellationToken; finish: (symbols: readonly DocumentSymbol[]) => void; }[] = [];
 		using first = fixture.features.documentSymbolProvider.register('*', {
-			provideDocumentSymbols: request => new Promise(resolve => { pending.push({ signal: request.signal, finish: resolve }); }),
+			provideDocumentSymbols: (document, token) => new Promise(resolve => { pending.push({ token: token, finish: resolve }); }),
 		});
 		using second = fixture.features.documentSymbolProvider.register('*', {
-			provideDocumentSymbols: request => new Promise(resolve => { pending.push({ signal: request.signal, finish: resolve }); }),
+			provideDocumentSymbols: (document, token) => new Promise(resolve => { pending.push({ token: token, finish: resolve }); }),
 		});
 		const previous = fixture.provider.update(CancellationToken.None);
 		assert.equal(pending.length, 2);
 		const current = fixture.provider.update(CancellationToken.None);
-		assert.deepEqual(pending.map(request => request.signal.aborted), [true, true, false, false]);
+		assert.deepEqual(pending.map(request => request.token.isCancellationRequested), [true, true, false, false]);
 		pending[2]!.finish([]);
 		pending[3]!.finish([symbol(2, 7)]);
 		const model = await current;
@@ -159,11 +159,11 @@ suite('Sticky scroll scope sources', () => {
 
 	test('cancellation reaches a waiting symbol provider and its late result is discarded', async () => {
 		using fixture = new Fixture();
-		let finish!: (symbols: readonly LanguageDocumentSymbol[]) => void;
-		let signal!: AbortSignal;
+		let finish!: (symbols: readonly DocumentSymbol[]) => void;
+		let token!: CancellationToken;
 		using registration = fixture.features.documentSymbolProvider.register('*', {
-			provideDocumentSymbols: request => {
-				signal = request.signal;
+			provideDocumentSymbols: (_document, cancellationToken) => {
+				token = cancellationToken;
 				return new Promise(resolve => { finish = resolve; });
 			},
 		});
@@ -172,7 +172,7 @@ suite('Sticky scroll scope sources', () => {
 		cancellation.cancel();
 		finish([]);
 		assert.equal(await pending, null);
-		assert.equal(signal.aborted, true);
+		assert.equal(token.isCancellationRequested, true);
 	});
 
 	test('indentation selection ignores registered symbols and works with folding disabled', async () => {
@@ -207,8 +207,8 @@ class Fixture extends Disposable {
 	}
 }
 
-function symbol(start: number, end: number): LanguageDocumentSymbol {
-	return { name: 'scope', kind: 'function', range: new Range(start, 1, end, 2), selectionRange: new Range(start, 1, start, 2) };
+function symbol(start: number, end: number): DocumentSymbol {
+	return { name: 'scope', kind: SymbolKind.Function, range: new Range(start, 1, end, 2), selectionRange: new Range(start, 1, start, 2) };
 }
 
 const codeFeatures = registerTestCodeEditorFeatures();

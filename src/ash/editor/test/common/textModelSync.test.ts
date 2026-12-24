@@ -1,8 +1,9 @@
+import { CancellationTokenSource, CancellationToken } from '../../../base/common/cancellation.js';
 import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
-import { createLanguageCompletionInvokeContext, type LanguageCompletionRequest, LanguageCompletionItemKind, LANGUAGE_COMPLETION_LANE, type LanguageCompletionWorker } from '../../common/languages.js';
+import { createLanguageCompletionInvokeContext, type LanguageCompletionRequest, CompletionItemKind, LANGUAGE_COMPLETION_LANE, type LanguageCompletionWorker } from '../../common/languages.js';
 import { LanguageCompletionProviderRegistry } from '../../common/languageFeatureRegistry.js';
 import { LanguageCompletionProviderWorker, LanguageCompletionService } from '../../contrib/suggest/browser/suggest.js';
 import { languageCompletionWireCodec, createLanguageWordCompletionProvider } from '../../common/services/editorWebWorker.js';
@@ -24,7 +25,7 @@ test('Completion service crosses a structured-clone worker boundary', async () =
 	using server = new WorkerTextModelSyncServer(
 		serverPort,
 		languageCompletionWireCodec,
-		new LanguageCompletionProviderWorker(remoteRegistry),
+		new LanguageCompletionProviderWorker(model, remoteRegistry),
 	);
 	using service = new LanguageCompletionService(model, localRegistry, {
 		workerFactory: () => new WorkerTextModelSyncClient(clientPort, languageCompletionWireCodec),
@@ -36,11 +37,11 @@ test('Completion service crosses a structured-clone worker boundary', async () =
 
 	assert.equal(outcome.status, LanguageRequestStatus.Applied);
 	const result = service.results.result!.value;
-	assert.deepEqual(result.items.map(item => item.label), ['connection', 'console', 'const']);
-	assert.equal(result.items.every(item => item.providerId === 'language.word'), true);
+	assert.deepEqual(result.suggestions.map(item => item.label), ['connection', 'console', 'const']);
+	assert.equal(result.suggestions.every(item => item.providerId === 'language.word'), true);
 	assert.equal(result.position instanceof Position, true);
-	assert.equal(result.items[0]!.range instanceof Range, true);
-	assert.deepEqual(result.items[0]!.range, Range.fromPositions(
+	assert.equal(result.suggestions[0]!.range instanceof Range, true);
+	assert.deepEqual(result.suggestions[0]!.range, Range.fromPositions(
 		new Position((1) + 1, (line.length - 3) + 1),
 		position,
 	));
@@ -55,7 +56,7 @@ test('Completion wire synchronizes model changes and then references the mirror'
 	using server = new WorkerTextModelSyncServer(
 		serverPort,
 		languageCompletionWireCodec,
-		new LanguageCompletionProviderWorker(remoteRegistry),
+		new LanguageCompletionProviderWorker(model, remoteRegistry),
 	);
 	using service = new LanguageCompletionService(model, localRegistry, {
 		workerFactory: () => new WorkerTextModelSyncClient(clientPort, languageCompletionWireCodec),
@@ -70,7 +71,7 @@ test('Completion wire synchronizes model changes and then references the mirror'
 	const secondPosition = new Position((0) + 1, (model.getText().length) + 1);
 	assert.equal((await service.request('plaintext', secondPosition, createLanguageCompletionInvokeContext())).status, LanguageRequestStatus.Applied);
 
-	assert.deepEqual(service.results.result!.value.items.map(item => item.label), ['alpha']);
+	assert.deepEqual(service.results.result!.value.suggestions.map(item => item.label), ['alpha']);
 	const messages = clientPort.sentMessages as WireMessage[];
 	assert.deepEqual(messages.map(message => message.kind), ['request', 'sync', 'request']);
 	assert.equal(messages[0]!.snapshot?.kind, 'full');
@@ -89,17 +90,17 @@ test('A skipped model version makes the next wire request send a full snapshot',
 	using server = new WorkerTextModelSyncServer(
 		serverPort,
 		languageCompletionWireCodec,
-		new LanguageCompletionProviderWorker(registry),
+		new LanguageCompletionProviderWorker(model, registry),
 	);
 	using client = new WorkerTextModelSyncClient(clientPort, languageCompletionWireCodec);
-	await client.run(request(model, 1), new AbortController().signal);
+	await client.run(request(model, 1), CancellationToken.None);
 	let skipped: TextModelChange | undefined;
 	using listener = model.onDidChangeContent(change => { skipped = change; });
 	model.applyEdits([{ range: Range.fromPositions(new Position((0) + 1, (8) + 1)), text: 'p' }]);
 	model.applyEdits([{ range: Range.fromPositions(new Position((0) + 1, (9) + 1)), text: 'h' }]);
 
 	client.synchronizeModel(skipped!);
-	await client.run(request(model, 2), new AbortController().signal);
+	await client.run(request(model, 2), CancellationToken.None);
 
 	const messages = clientPort.sentMessages as WireMessage[];
 	assert.deepEqual(messages.map(message => message.kind), ['request', 'request']);
@@ -117,34 +118,34 @@ test('Cancelling a computation preserves the synchronized document for the next 
 	const aborted = new Promise<void>(resolve => {
 		observeAbort = resolve;
 	});
-	const worker = new TestCompletionWorker(async (request, signal) => {
+	const worker = new TestCompletionWorker(async (request, token) => {
 		if (request.requestId === 2) {
 			assert.equal(request.snapshot.getText(), 'value!');
-			return { position: request.payload.position, items: [], isIncomplete: false };
+			return { position: request.payload.position, suggestions: [], incomplete: false };
 		}
 		startRequest();
 		await new Promise<void>((_resolve, reject) => {
-			signal.addEventListener('abort', () => {
+			token.onCancellationRequested(() => {
 				observeAbort();
 				reject(new Error('remote cancelled'));
-			}, { once: true });
+			});
 		});
 		throw new Error('unreachable');
 	});
 	using server = new WorkerTextModelSyncServer(serverPort, languageCompletionWireCodec, worker);
 	using client = new WorkerTextModelSyncClient(clientPort, languageCompletionWireCodec);
 	using model = new TextModel('value');
-	const controller = new AbortController();
-	const promise = client.run(request(model, 1), controller.signal);
+	const controller = new CancellationTokenSource();
+	const promise = client.run(request(model, 1), controller.token);
 	await started;
 
 	using listener = model.onDidChangeContent(change => client.synchronizeModel(change));
-	controller.abort('superseded');
+	controller.cancel();
 	model.applyEdits([{ range: new Range(1, 6, 1, 6), text: '!' }]);
 
 	await assert.rejects(promise, error => error instanceof Error && error.name === 'AbortError');
 	await aborted;
-	await client.run(request(model, 2), new AbortController().signal);
+	await client.run(request(model, 2), CancellationToken.None);
 	const messages = clientPort.sentMessages as WireMessage[];
 	assert.deepEqual(messages.map(message => message.kind), ['request', 'cancel', 'sync', 'request']);
 	assert.equal(messages[0]!.snapshot?.kind, 'full');
@@ -163,15 +164,15 @@ test('Remote failures and invalid DTO results reject in the client realm', async
 	await assertRemoteFailure(
 		new TestCompletionWorker(async request => ({
 			position: request.payload.position,
-			items: [{
+			suggestions: [{
 				providerId: 'broken',
 				id: 'outside',
 				label: 'outside',
-				kind: LanguageCompletionItemKind.Text,
+				kind: CompletionItemKind.Text,
 				range: Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (99) + 1)),
 				insertText: 'outside',
 			}],
-			isIncomplete: false,
+			incomplete: false,
 		})),
 		error => error instanceof RangeError &&
 			error.message.includes('outside its snapshot'),
@@ -193,7 +194,7 @@ test('Completion service replaces a failed wire worker on the next request', asy
 				? new TestCompletionWorker(async () => {
 					throw new Error('first worker failed');
 				})
-				: new LanguageCompletionProviderWorker(remoteRegistry);
+				: new LanguageCompletionProviderWorker(model, remoteRegistry);
 			servers.add(new WorkerTextModelSyncServer(serverPort, languageCompletionWireCodec, worker));
 			return new WorkerTextModelSyncClient(clientPort, languageCompletionWireCodec);
 		},
@@ -205,7 +206,7 @@ test('Completion service replaces a failed wire worker on the next request', asy
 
 	assert.equal(outcome.status, LanguageRequestStatus.Applied);
 	assert.equal(workerCount, 2);
-	assert.deepEqual(service.results.result!.value.items.map(item => item.label), ['console']);
+	assert.deepEqual(service.results.result!.value.suggestions.map(item => item.label), ['console']);
 });
 
 test('Wire rejects inconsistent snapshots and unsupported protocol responses', async () => {
@@ -232,7 +233,7 @@ test('Wire rejects inconsistent snapshots and unsupported protocol responses', a
 	using peer = peerPort;
 	using client = new WorkerTextModelSyncClient(clientPort, languageCompletionWireCodec);
 	using model = new TextModel('value');
-	const pending = client.run(request(model, 1), new AbortController().signal);
+	const pending = client.run(request(model, 1), CancellationToken.None);
 	peerPort.send({
 		protocol: 'ash.text-model',
 		version: 2,
@@ -252,10 +253,10 @@ test('Invalid incremental synchronization drops the mirror and poisons its clien
 	using server = new WorkerTextModelSyncServer(
 		serverPort,
 		languageCompletionWireCodec,
-		new LanguageCompletionProviderWorker(registry),
+		new LanguageCompletionProviderWorker(model, registry),
 	);
 	using client = new WorkerTextModelSyncClient(clientPort, languageCompletionWireCodec);
-	await client.run(request(model, 1), new AbortController().signal);
+	await client.run(request(model, 1), CancellationToken.None);
 
 	clientPort.send({
 		protocol: 'ash.text-model',
@@ -269,7 +270,7 @@ test('Invalid incremental synchronization drops the mirror and poisons its clien
 	await new Promise<void>(resolve => setImmediate(resolve));
 
 	assert.throws(
-		() => client.run(request(model, 2), new AbortController().signal),
+		() => client.run(request(model, 2), CancellationToken.None),
 		/inside the mirror/,
 	);
 });
@@ -279,12 +280,12 @@ test('Wire ports fail pending requests and validate service factory options', as
 	using unusedPeer = peerPort;
 	using client = new WorkerTextModelSyncClient(clientPort, languageCompletionWireCodec);
 	using model = new TextModel('value');
-	const pending = client.run(request(model, 1), new AbortController().signal);
+	const pending = client.run(request(model, 1), CancellationToken.None);
 
 	clientPort.fail(new Error('worker process crashed'));
 
 	await assert.rejects(pending, /worker process crashed/);
-	assert.throws(() => client.run(request(model, 2), new AbortController().signal), /worker process crashed/);
+	assert.throws(() => client.run(request(model, 2), CancellationToken.None), /worker process crashed/);
 	using registry = new LanguageCompletionProviderRegistry();
 	assert.throws(() => new LanguageCompletionService(model, registry, {
 		workerFactory: () => client,
@@ -297,7 +298,7 @@ async function assertRemoteFailure(worker: LanguageCompletionWorker, predicate: 
 	using server = new WorkerTextModelSyncServer(serverPort, languageCompletionWireCodec, worker);
 	using client = new WorkerTextModelSyncClient(clientPort, languageCompletionWireCodec);
 	using model = new TextModel('value');
-	await assert.rejects(client.run(request(model, 1), new AbortController().signal), predicate);
+	await assert.rejects(client.run(request(model, 1), CancellationToken.None), predicate);
 }
 
 function request(model: TextModel, requestId: number): LanguageWorkerRequest<typeof LANGUAGE_COMPLETION_LANE, LanguageCompletionRequest> {
@@ -384,11 +385,11 @@ class MemoryWirePort extends Disposable implements WebWorkerClientPort {
 }
 
 class TestCompletionWorker extends Disposable implements LanguageCompletionWorker {
-	constructor(private readonly runRequest: (request: LanguageWorkerRequest<typeof LANGUAGE_COMPLETION_LANE, LanguageCompletionRequest>, signal: AbortSignal) => ReturnType<LanguageCompletionWorker['run']>) {
+	constructor(private readonly runRequest: (request: LanguageWorkerRequest<typeof LANGUAGE_COMPLETION_LANE, LanguageCompletionRequest>, token: CancellationToken) => ReturnType<LanguageCompletionWorker['run']>) {
 		super();
 	}
 
-	run(request: LanguageWorkerRequest<typeof LANGUAGE_COMPLETION_LANE, LanguageCompletionRequest>, signal: AbortSignal): ReturnType<LanguageCompletionWorker['run']> {
-		return this.runRequest(request, signal);
+	run(request: LanguageWorkerRequest<typeof LANGUAGE_COMPLETION_LANE, LanguageCompletionRequest>, token: CancellationToken): ReturnType<LanguageCompletionWorker['run']> {
+		return this.runRequest(request, token);
 	}
 }

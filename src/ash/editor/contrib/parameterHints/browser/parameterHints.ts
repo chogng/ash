@@ -10,7 +10,7 @@ import { KeybindingWeight } from '../../../../platform/keybinding/common/keybind
 import { type View } from '../../../browser/view.js';
 import { type ICodeEditor } from '../../../browser/editorBrowser.js';
 import { EditorContextKeys } from '../../../common/editorContextKeys.js';
-import { type LanguageParameterHintsContext } from '../../../common/languages.js';
+import { SignatureHelpTriggerKind, type SignatureHelpContext } from '../../../common/languages.js';
 import { ILanguageFeaturesService } from '../../../common/services/languageFeatures.js';
 import { ParameterHintsModel } from './parameterHintsModel.js';
 import { ParameterHintsWidget } from './parameterHintsWidget.js';
@@ -68,7 +68,7 @@ class ParameterHintsController extends Disposable {
 		this._register(viewport.textModel.onWillDispose(() => this.dispose()));
 	}
 
-	trigger(context: LanguageParameterHintsContext): Promise<void> {
+	trigger(context: Omit<SignatureHelpContext, 'isRetrigger'> & { isRetrigger?: boolean; }): Promise<void> {
 		return this.model.trigger(context);
 	}
 
@@ -103,7 +103,7 @@ class TriggerParameterHintsAction extends EditorAction {
 		const controller = ParameterHintsController.get(editor);
 		if (controller) {
 			editor.focus();
-			await controller.trigger({ kind: 'invoke' });
+			await controller.trigger({ triggerKind: SignatureHelpTriggerKind.Invoke });
 		}
 	}
 }

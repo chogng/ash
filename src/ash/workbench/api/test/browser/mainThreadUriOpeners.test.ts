@@ -7,7 +7,7 @@ import { CancellationToken, CancellationTokenSource } from '../../../../base/com
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
-import { ExternalUriOpenerPriority, LanguageCompletionTriggerKind } from '../../../../editor/common/languages.js';
+import { ExternalUriOpenerPriority, CompletionTriggerKind } from '../../../../editor/common/languages.js';
 import { Position } from '../../../../editor/common/core/position.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
 import { createCodeEditorServices } from '../../../../editor/test/browser/testCodeEditor.js';
@@ -92,12 +92,9 @@ test('configured extension opener receives resolved and original URLs without a 
 	const schemas = jsonRegistry;
 	schemas.registerSchema(ConfigurationSchemaId, createConfigurationSchema(), schemaStore);
 	using association = schemas.registerSchemaAssociation(ConfigurationSchemaId, UserSettingsResource.toString());
-	using settings = new TextModel('{"workbench.externalUriOpeners":{"*":""}}');
-	const suggestions = await createJsonCompletionProvider(schemas).provideCompletions({
-		requestId: 1, languageId: 'jsonc', resource: UserSettingsResource, position: new Position(1, 39),
-		context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: settings.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(suggestions?.items.map(item => [item.label, item.documentation]), [
+	using settings = new TextModel('{"workbench.externalUriOpeners":{"*":""}}', { resource: UserSettingsResource, languageId: 'jsonc' });
+	const suggestions = await createJsonCompletionProvider(schemas).provideCompletionItems(settings, new Position(1, 39), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(suggestions?.suggestions.map(item => [item.label, item.documentation]), [
 		['"default"', 'Open in default browser'], ['"ash.browser.open"', 'Open in Ash browser'], [JSON.stringify(openerId), 'Acme browser'],
 	]);
 });

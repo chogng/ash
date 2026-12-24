@@ -1,9 +1,9 @@
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
-import { throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { extUri } from '../../../../base/common/resources.js';
 import type { IContentSearchQuery } from '../../../../platform/search/common/search.js';
 import { IBulkEditService, WorkspaceEditConflictError } from '../../../../editor/browser/services/bulkEditService.js';
-import type { LanguageTextDocumentEdit } from '../../../../editor/common/languages.js';
+import type { IWorkspaceTextEdit } from '../../../../editor/common/languages.js';
 import { parseReplaceString, ReplacePattern } from '../../../../editor/contrib/find/browser/replacePattern.js';
 import { ITextModelResourceService, type TextModelReference } from '../../../services/textmodelResolver/common/textModelResourceService.js';
 import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
@@ -33,7 +33,7 @@ export class ReplaceService implements IReplaceService {
 		const expression = query.patternKind === 'regex'
 			? new RegExp(query.text.replace(/\r\n|\r/g, '\n').replaceAll('\n', '\\r?\\n'), sensitive ? 'myu' : 'miyu')
 			: undefined;
-		const edits: LanguageTextDocumentEdit[] = [];
+		const edits: IWorkspaceTextEdit[] = [];
 		const acquired: TextModelReference[] = [];
 		for (const entries of grouped.values()) {
 			throwIfCancelled(options.signal);
@@ -64,10 +64,11 @@ export class ReplaceService implements IReplaceService {
 				}
 				return { range, text: pattern.buildReplaceString(captures, options.preserveCase) };
 			});
-			edits.push({ kind: 'textDocument', resource, version, expectedText: text, edits: textEdits });
+			for (const textEdit of textEdits) edits.push({ resource, versionId: version, expectedText: text, textEdit });
 		}
-		const result = await this.bulkEdits.apply({ entries: edits }, {
-			token: options.signal,
+		using editSource = CancellationTokenSource.fromAbortSignal(options.signal);
+		const result = await this.bulkEdits.apply({ edits }, {
+			token: editSource.token,
 			showPreview: options.preview,
 			label: localize('search.replaceLabel', 'Replace search results'),
 			skipSaveForResources: acquired.filter(reference => reference.resource.scheme === Schemas.untitled).map(reference => reference.resource),

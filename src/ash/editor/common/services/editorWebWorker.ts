@@ -1,3 +1,5 @@
+import { ITextModel } from '../model.js';
+import { throwIfCancelled, CancellationToken } from '../../../base/common/cancellation.js';
 import * as languages from '../languages.js';
 import { pushMany } from '../../../base/common/arrays.js';
 import { Range, type IRange } from '../core/range.js';
@@ -14,7 +16,6 @@ import { isInteriorPositionAfterHighSurrogate } from '../core/text/positionToOff
 import { TextReplacement } from '../core/edits/textEdit.js';
 import { TokenizationStateStore } from '../model/textModelTokens.js';
 import type { TextModel } from '../model/textModel.js';
-import { StandardTokenType } from '../encodedTokenAttributes.js';
 import { appendLanguageTokens } from '../languages/supports/tokenization.js';
 import { getWordAtText } from '../core/wordHelper.js';
 import { BasicInplaceReplace } from '../languages/supports/inplaceReplaceSupport.js';
@@ -26,25 +27,25 @@ const MINIMAL_EDIT_LIMIT = 100_000;
 
 /** Executes model-versioned editor computations inside a dedicated Worker or in-process host. */
 export class EditorWorker extends AbstractDisposable implements EditorWorkerImplementation {
-	private readonly wordProvider = createLanguageWordCompletionProvider();
+	private readonly wordProviderId = 'language.word';
 
-	public async run(request: LanguageWorkerRequest<EditorWorkerLane, EditorWorkerRequest>, signal: AbortSignal): Promise<EditorWorkerResult> {
+	public async run(request: LanguageWorkerRequest<EditorWorkerLane, EditorWorkerRequest>, token: CancellationToken): Promise<EditorWorkerResult> {
 		this.assertNotDisposed();
-		signal.throwIfAborted();
+		throwIfCancelled(token);
 		switch (request.lane) {
 			case EDITOR_WORKER_TEXTUAL_SUGGEST_LANE: {
 				const payload = request.payload as languages.LanguageCompletionRequest;
-				const result = await this.wordProvider.provideCompletions({ ...payload, requestId: request.requestId, snapshot: request.snapshot }, signal);
+				const result = computeWords(request.snapshot, payload.position, DEFAULT_MAXIMUM_WORD_COMPLETIONS, token);
 				return {
 					position: payload.position,
-					items: (result?.items ?? []).map(item => ({ ...item, providerId: this.wordProvider.id, hasDeferredDetails: false })),
-					isIncomplete: result?.isIncomplete ?? false,
+					suggestions: (result?.suggestions ?? []).map(item => ({ ...item, providerId: this.wordProviderId, hasDeferredDetails: false })),
+					incomplete: result?.incomplete ?? false,
 				};
 			}
 			case EDITOR_WORKER_UNICODE_HIGHLIGHTS_LANE:
-				return computeUnicodeHighlights(request.snapshot, signal);
+				return computeUnicodeHighlights(request.snapshot, token);
 			case EDITOR_WORKER_MINIMAL_EDITS_LANE:
-				return computeMoreMinimalEdits(request.snapshot, request.payload as EditorWorkerMinimalEditsRequest, signal);
+				return computeMoreMinimalEdits(request.snapshot, request.payload as EditorWorkerMinimalEditsRequest, token);
 			case EDITOR_WORKER_NAVIGATE_VALUE_LANE:
 				return navigateValueSet(request.snapshot, request.payload as EditorWorkerNavigateValueRequest);
 		}
@@ -53,13 +54,13 @@ export class EditorWorker extends AbstractDisposable implements EditorWorkerImpl
 	protected disposeCore(): void { }
 }
 
-function computeMoreMinimalEdits(snapshot: TextSnapshot, request: EditorWorkerMinimalEditsRequest, signal: AbortSignal): readonly languages.TextEdit[] {
+function computeMoreMinimalEdits(snapshot: TextSnapshot, request: EditorWorkerMinimalEditsRequest, token: CancellationToken): readonly languages.TextEdit[] {
 	const document = new StringText(snapshot.getText());
 	const edits = mergeAdjacentEdits(request.edits);
 	const result: languages.TextEdit[] = [];
 	const eol = [...request.edits].reverse().find(edit => edit.eol !== undefined)?.eol;
 	for (const edit of edits) {
-		signal.throwIfAborted();
+		throwIfCancelled(token);
 		const text = normalizeTextLineEndings(edit.text);
 		const range = Range.lift(edit.range);
 		const original = document.getValueOfRange(range);
@@ -139,7 +140,7 @@ export interface LanguageWordCompletionProviderOptions {
 }
 
 /** Creates a snapshot-local lexical word provider suitable for a worker realm. */
-export function createLanguageWordCompletionProvider(options: LanguageWordCompletionProviderOptions = {}): languages.LanguageCompletionProvider {
+export function createLanguageWordCompletionProvider(options: LanguageWordCompletionProviderOptions = {}): languages.CompletionProviderRegistrationOptions {
 	const id = options.id ?? 'language.word';
 	const languageIds = Object.freeze([...(options.languageIds ?? ['*'])]);
 	const maximumItems = options.maximumItems ?? DEFAULT_MAXIMUM_WORD_COMPLETIONS;
@@ -149,50 +150,52 @@ export function createLanguageWordCompletionProvider(options: LanguageWordComple
 	return Object.freeze({
 		id,
 		languageIds,
-		provideCompletions: (request: languages.LanguageCompletionProviderRequest, signal: AbortSignal): languages.LanguageCompletionProviderResult | undefined => {
-			signal.throwIfAborted();
-			const lines = request.snapshot.getText().split('\n');
-			const columnIndex = request.position.column - 1;
-			const triggerLine = lines[request.position.lineNumber - 1];
-			if (triggerLine === undefined || columnIndex < 0 || columnIndex > triggerLine.length) {
-				throw new RangeError('Word completion position is outside its snapshot');
-			}
-			const active = getTextWordSegments(triggerLine).find(segment => (
-				segment.wordLike &&
-				columnIndex > segment.start &&
-				columnIndex <= segment.end
-			));
-			if (!active) return undefined;
-			const prefix = triggerLine.slice(active.start, columnIndex);
-			if (prefix.length === 0) return undefined;
-			const currentWord = triggerLine.slice(active.start, active.end);
-			const words = new Set<string>();
-			for (const line of lines) {
-				signal.throwIfAborted();
-				for (const segment of getTextWordSegments(line)) {
-					if (!segment.wordLike) continue;
-					const word = line.slice(segment.start, segment.end);
-					if (word !== currentWord && word.startsWith(prefix)) words.add(word);
-				}
-			}
-			const candidates = [...words].sort().slice(0, maximumItems);
-			if (candidates.length === 0) return undefined;
-			const range = Range.fromPositions(
-				new Position(request.position.lineNumber, active.start + 1),
-				new Position(request.position.lineNumber, active.end + 1),
-			);
-			return Object.freeze({
-				items: Object.freeze(candidates.map(word => Object.freeze({
-					id: wordIdentity(word),
-					label: word,
-					kind: languages.LanguageCompletionItemKind.Text,
-					range,
-					insertText: word,
-					sortText: word,
-				}))),
-				isIncomplete: words.size > maximumItems,
-			});
-		},
+		provideCompletionItems: (model: ITextModel, position: Position, _context: languages.CompletionContext, token: CancellationToken) => computeWords(model.createVersionedSnapshot(), position, maximumItems, token),
+	});
+}
+
+function computeWords(snapshot: TextSnapshot, position: Position, maximumItems: number, token: CancellationToken): languages.CompletionCandidateList | undefined {
+	throwIfCancelled(token);
+	const lines = snapshot.getText().split('\n');
+	const columnIndex = position.column - 1;
+	const triggerLine = lines[position.lineNumber - 1];
+	if (triggerLine === undefined || columnIndex < 0 || columnIndex > triggerLine.length) {
+		throw new RangeError('Word completion position is outside its snapshot');
+	}
+	const active = getTextWordSegments(triggerLine).find(segment => (
+		segment.wordLike &&
+		columnIndex > segment.start &&
+		columnIndex <= segment.end
+	));
+	if (!active) return undefined;
+	const prefix = triggerLine.slice(active.start, columnIndex);
+	if (prefix.length === 0) return undefined;
+	const currentWord = triggerLine.slice(active.start, active.end);
+	const words = new Set<string>();
+	for (const line of lines) {
+		throwIfCancelled(token);
+		for (const segment of getTextWordSegments(line)) {
+			if (!segment.wordLike) continue;
+			const word = line.slice(segment.start, segment.end);
+			if (word !== currentWord && word.startsWith(prefix)) words.add(word);
+		}
+	}
+	const candidates = [...words].sort().slice(0, maximumItems);
+	if (candidates.length === 0) return undefined;
+	const range = Range.fromPositions(
+		new Position(position.lineNumber, active.start + 1),
+		new Position(position.lineNumber, active.end + 1),
+	);
+	return Object.freeze({
+		suggestions: Object.freeze(candidates.map(word => Object.freeze({
+			id: wordIdentity(word),
+			label: word,
+			kind: languages.CompletionItemKind.Text,
+			range,
+			insertText: word,
+			sortText: word,
+		}))),
+		incomplete: words.size > maximumItems,
 	});
 }
 
@@ -222,23 +225,23 @@ export class SyntaxProviderWorker implements languages.SyntaxWorker, LanguageWor
 		}
 	}
 
-	async run(request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, signal: AbortSignal): Promise<languages.SyntaxResult> {
+	async run(request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, token: CancellationToken): Promise<languages.SyntaxResult> {
 		this.ensureAlive();
-		signal.throwIfAborted();
+		throwIfCancelled(token);
 		languages.assertSyntaxRequest(request.payload);
 		if (request.lane === languages.SYNTAX_TOKEN_LANE) {
 			return Object.freeze({
 				lane: languages.SYNTAX_TOKEN_LANE,
-				value: await this.runTokens(request, signal),
+				value: await this.runTokens(request, token),
 			});
 		}
 		if (request.lane === languages.SYNTAX_TOKENIZE_LANE) {
-			return Object.freeze({ lane: languages.SYNTAX_TOKENIZE_LANE, value: await this.runTokenization(request, signal) });
+			return Object.freeze({ lane: languages.SYNTAX_TOKENIZE_LANE, value: await this.runTokenization(request, token) });
 		}
 		if (request.lane === languages.SYNTAX_DIAGNOSTIC_LANE) {
 			return Object.freeze({
 				lane: languages.SYNTAX_DIAGNOSTIC_LANE,
-				value: await this.runDiagnostics(request, signal),
+				value: await this.runDiagnostics(request, token),
 			});
 		}
 		throw new RangeError(`Unknown syntax lane '${request.lane}'`);
@@ -264,20 +267,20 @@ export class SyntaxProviderWorker implements languages.SyntaxWorker, LanguageWor
 		}
 	}
 
-	private async runTokens(request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, signal: AbortSignal): Promise<LanguageTokenResult> {
+	private async runTokens(request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, token: CancellationToken): Promise<LanguageTokenResult> {
 		const providers = this.registry.getTokenProviders(request.payload.languageId);
 		const support = await this.getTokenizationSupport(request.payload.languageId);
-		signal.throwIfAborted();
-		if (support) return this.tokenizeDocument(support, request, signal);
+		throwIfCancelled(token);
+		if (support) return this.tokenizeDocument(support, request, token);
 		if (providers.length === 0) return EMPTY_TOKENS;
 		const normalize = createLanguageTokenSnapshotNormalizer(request.snapshot);
 		for (const provider of providers) {
 			try {
-				const value = await provider.provideTokens!(providerRequest(request, this.model), signal);
-				signal.throwIfAborted();
+				const value = await provider.provideTokens!(providerRequest(request, this.model), token);
+				throwIfCancelled(token);
 				if (value !== undefined) return normalize(value);
 			} catch (error) {
-				if (signal.aborted) throw error;
+				if (token.isCancellationRequested) throw error;
 				this.reportProviderError(provider.id, languages.SYNTAX_TOKEN_LANE, error);
 			}
 		}
@@ -290,7 +293,7 @@ export class SyntaxProviderWorker implements languages.SyntaxWorker, LanguageWor
 			? null : await languages.TokenizationRegistry.getOrCreate(languageId));
 	}
 
-	private tokenizeDocument(support: languages.ITokenizationSupport, request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, signal: AbortSignal): LanguageTokenResult {
+	private tokenizeDocument(support: languages.ITokenizationSupport, request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, token: CancellationToken): LanguageTokenResult {
 		const tokens: LanguageToken[] = [];
 		const cached = this.tokenizationCache?.support === support && this.tokenizationCache.languageId === request.payload.languageId
 			? this.tokenizationCache
@@ -301,7 +304,7 @@ export class SyntaxProviderWorker implements languages.SyntaxWorker, LanguageWor
 		const initialState = state.clone();
 		const lines = request.snapshot.getText().split('\n');
 		for (let index = 0; index < lines.length; index++) {
-			signal.throwIfAborted();
+			throwIfCancelled(token);
 			const line = lines[index]!;
 			const hasEOL = index < lines.length - 1;
 			const previous = cached?.lines[index];
@@ -322,18 +325,18 @@ export class SyntaxProviderWorker implements languages.SyntaxWorker, LanguageWor
 	}
 
 
-	private async runTokenization(request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, signal: AbortSignal): Promise<LanguageTokenResult | null> {
+	private async runTokenization(request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, token: CancellationToken): Promise<LanguageTokenResult | null> {
 		const proposed = request.payload.tokenize;
 		if (!proposed || proposed.lineNumber > request.snapshot.lineCount) throw new RangeError('Hypothetical tokenization requires a start line in the document');
 		const support = await this.getTokenizationSupport(request.payload.languageId);
-		signal.throwIfAborted();
+		throwIfCancelled(token);
 		if (support) {
-			this.tokenizeDocument(support, request, signal);
+			this.tokenizeDocument(support, request, token);
 			const cache = this.tokenizationCache!;
 			let state = proposed.lineNumber === 1 ? cache.initialState : cache.states.getEndState(proposed.lineNumber - 1)!;
 			const tokens: LanguageToken[] = [];
 			for (let index = 0; index < proposed.lines.length; index++) {
-				signal.throwIfAborted();
+				throwIfCancelled(token);
 				const line = proposed.lines[index]!;
 				const result = support.tokenize(line, index < proposed.lines.length - 1, state.clone());
 				state = result.endState;
@@ -353,14 +356,14 @@ export class SyntaxProviderWorker implements languages.SyntaxWorker, LanguageWor
 		for (const provider of this.registry.getTokenProviders(request.payload.languageId)) {
 			try {
 				const realRequest = providerRequest(request, this.model);
-				const realTokens = await provider.provideTokens!(realRequest, signal);
-				signal.throwIfAborted();
+				const realTokens = await provider.provideTokens!(realRequest, token);
+				throwIfCancelled(token);
 				if (realTokens === undefined) continue;
-				const value = await provider.provideTokensForLines?.({ ...realRequest, tokenize: proposed }, signal);
-				signal.throwIfAborted();
+				const value = await provider.provideTokensForLines?.({ ...realRequest, tokenize: proposed }, token);
+				throwIfCancelled(token);
 				return value ?? null;
 			} catch (error) {
-				if (signal.aborted) throw error;
+				if (token.isCancellationRequested) throw error;
 				this.reportProviderError(provider.id, languages.SYNTAX_TOKENIZE_LANE, error);
 				return null;
 			}
@@ -368,12 +371,12 @@ export class SyntaxProviderWorker implements languages.SyntaxWorker, LanguageWor
 		return null;
 	}
 
-	private async runDiagnostics(request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, signal: AbortSignal): Promise<languages.LanguageDiagnosticResult> {
+	private async runDiagnostics(request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, token: CancellationToken): Promise<languages.LanguageDiagnosticResult> {
 		const providers = this.registry.getDiagnosticProviders(request.payload.languageId);
 		if (providers.length === 0) return EMPTY_DIAGNOSTICS;
 		const normalize = languages.createLanguageDiagnosticSnapshotNormalizer(request.snapshot);
-		const batches = await Promise.all(providers.map(provider => this.runDiagnosticProvider(provider, request, signal, normalize)));
-		signal.throwIfAborted();
+		const batches = await Promise.all(providers.map(provider => this.runDiagnosticProvider(provider, request, token, normalize)));
+		throwIfCancelled(token);
 		const diagnostics: languages.LanguageDiagnostic[] = [];
 		for (const batch of batches) if (batch) pushMany(diagnostics, batch.diagnostics);
 		return normalize({ diagnostics });
@@ -382,15 +385,15 @@ export class SyntaxProviderWorker implements languages.SyntaxWorker, LanguageWor
 	private async runDiagnosticProvider(
 		provider: languages.RegisteredSyntaxProvider,
 		request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>,
-		signal: AbortSignal,
+		token: CancellationToken,
 		normalize: (value: languages.LanguageDiagnosticResult) => languages.LanguageDiagnosticResult,
 	): Promise<languages.LanguageDiagnosticResult | undefined> {
 		try {
-			const value = await provider.provideDiagnostics!(providerRequest(request, this.model), signal);
-			signal.throwIfAborted();
+			const value = await provider.provideDiagnostics!(providerRequest(request, this.model), token);
+			throwIfCancelled(token);
 			return value === undefined ? undefined : normalize(value);
 		} catch (error) {
-			if (signal.aborted) throw error;
+			if (token.isCancellationRequested) throw error;
 			this.reportProviderError(provider.id, languages.SYNTAX_DIAGNOSTIC_LANE, error);
 			return undefined;
 		}
@@ -616,23 +619,23 @@ function decodeCompletionRequest(value: unknown, snapshot: TextSnapshot): langua
 function encodeCompletionResult(result: languages.LanguageCompletionResult): unknown {
 	return Object.freeze({
 		position: encodePosition(result.position),
-		items: Object.freeze(result.items.map(encodeItem)),
-		isIncomplete: result.isIncomplete,
+		suggestions: Object.freeze(result.suggestions.map(encodeItem)),
+		incomplete: result.incomplete,
 	});
 }
 
 function decodeCompletionResult(value: unknown, snapshot: TextSnapshot): languages.LanguageCompletionResult {
 	assertRecord(value, 'Completion wire result');
-	if (!Array.isArray(value.items)) {
+	if (!Array.isArray(value.suggestions)) {
 		throw new TypeError('Completion wire result must contain an items array');
 	}
-	if (typeof value.isIncomplete !== 'boolean') {
-		throw new TypeError('Completion wire isIncomplete must be a boolean');
+	if (typeof value.incomplete !== 'boolean') {
+		throw new TypeError('Completion wire incomplete must be a boolean');
 	}
 	return languages.normalizeLanguageCompletionSnapshotResult({
 		position: decodePosition(value.position, 'Completion wire result position'),
-		items: value.items.map(decodeItem),
-		isIncomplete: value.isIncomplete,
+		suggestions: value.suggestions.map(decodeItem),
+		incomplete: value.incomplete,
 	}, snapshot);
 }
 
@@ -647,7 +650,7 @@ function encodeItem(item: languages.LanguageCompletionItem): unknown {
 			end: encodePosition(item.range.getEndPosition()),
 		}),
 		insertText: item.insertText,
-		...(item.insertTextFormat === undefined ? {} : { insertTextFormat: item.insertTextFormat }),
+		...(item.insertTextRules === undefined ? {} : { insertTextRules: item.insertTextRules }),
 		...(item.detail === undefined ? {} : { detail: item.detail }),
 		...(item.documentation === undefined ? {} : { documentation: item.documentation }),
 		...(item.filterText === undefined ? {} : { filterText: item.filterText }),
@@ -662,6 +665,11 @@ function encodeItem(item: languages.LanguageCompletionItem): unknown {
 		}),
 		...(item.hasDeferredDetails === undefined ? {} : { hasDeferredDetails: item.hasDeferredDetails }),
 	});
+}
+
+function decodeCompletionKind(value: unknown): languages.CompletionItemKind {
+	if (typeof value !== 'number' || !Number.isInteger(value) || value < languages.CompletionItemKind.Method || value > languages.CompletionItemKind.Snippet) throw new TypeError('Invalid completion kind');
+	return value;
 }
 
 function decodeItem(value: unknown): languages.LanguageCompletionItem {
@@ -684,13 +692,13 @@ function decodeItem(value: unknown): languages.LanguageCompletionItem {
 		providerId: decodeString(value.providerId, 'Completion wire provider ID'),
 		id: decodeString(value.id, 'Completion wire item ID'),
 		label: decodeString(value.label, 'Completion wire item label'),
-		kind: decodeString(value.kind, 'Completion wire item kind') as languages.LanguageCompletionItem['kind'],
+		kind: decodeCompletionKind(value.kind),
 		range: Range.fromPositions(
 			decodePosition(range.start, 'Completion wire item range start'),
 			decodePosition(range.end, 'Completion wire item range end'),
 		),
 		insertText: decodeString(value.insertText, 'Completion wire item insertion text'),
-		...(value.insertTextFormat === undefined ? {} : { insertTextFormat: decodeString(value.insertTextFormat, 'Completion wire item insert text format') as languages.LanguageCompletionItem['insertTextFormat'] }),
+		...(value.insertTextRules === undefined ? {} : { insertTextRules: decodeNonNegativeSafeInteger(value.insertTextRules, 'Completion wire item insert text rules') }),
 		...(detail === undefined ? {} : { detail }),
 		...(documentation === undefined ? {} : { documentation }),
 		...(filterText === undefined ? {} : { filterText }),
@@ -724,26 +732,26 @@ function decodeOptionalAdditionalTextEdits(value: unknown): readonly { readonly 
 	});
 }
 
-function encodeContext(context: languages.LanguageCompletionContext): unknown {
-	return context.kind === languages.LanguageCompletionTriggerKind.TriggerCharacter
-		? Object.freeze({ kind: context.kind, triggerCharacter: context.triggerCharacter })
-		: Object.freeze({ kind: context.kind });
+function encodeContext(context: languages.CompletionContext): unknown {
+	return context.triggerKind === languages.CompletionTriggerKind.TriggerCharacter
+		? Object.freeze({ triggerKind: context.triggerKind, triggerCharacter: context.triggerCharacter })
+		: Object.freeze({ triggerKind: context.triggerKind });
 }
 
-function decodeContext(value: unknown): languages.LanguageCompletionContext {
+function decodeContext(value: unknown): languages.CompletionContext {
 	assertRecord(value, 'Completion wire context');
-	if (value.kind === languages.LanguageCompletionTriggerKind.Invoke) {
+	if (value.triggerKind === languages.CompletionTriggerKind.Invoke) {
 		return languages.createLanguageCompletionInvokeContext();
 	}
-	if (value.kind === languages.LanguageCompletionTriggerKind.IncompleteRefresh) {
+	if (value.triggerKind === languages.CompletionTriggerKind.TriggerForIncompleteCompletions) {
 		return languages.createLanguageCompletionIncompleteRefreshContext();
 	}
-	if (value.kind === languages.LanguageCompletionTriggerKind.TriggerCharacter) {
+	if (value.triggerKind === languages.CompletionTriggerKind.TriggerCharacter) {
 		return languages.createLanguageCompletionTriggerCharacterContext(
 			decodeString(value.triggerCharacter, 'Completion wire trigger character'),
 		);
 	}
-	throw new TypeError(`Unknown completion wire trigger kind '${String(value.kind)}'`);
+	throw new TypeError(`Unknown completion wire trigger kind '${String(value.triggerKind)}'`);
 }
 
 function encodePosition(position: Position): unknown {
@@ -790,12 +798,12 @@ class SyntaxProviderOverlayWorker implements languages.SyntaxWorker, LanguageWor
 		this.providers = new SyntaxProviderWorker(registry, undefined, languageIdCodec, model);
 	}
 
-	run(request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, signal: AbortSignal): Promise<languages.SyntaxResult> {
+	run(request: LanguageWorkerRequest<languages.SyntaxLane, languages.SyntaxRequest>, token: CancellationToken): Promise<languages.SyntaxResult> {
 		const languageId = request.payload.languageId;
 		const preferred = request.lane !== languages.SYNTAX_DIAGNOSTIC_LANE
 			? languages.TokenizationRegistry.get(languageId) !== null || !languages.TokenizationRegistry.isResolved(languageId) || this.registry.getTokenProviders(languageId).some(provider => provider.tokenPriority > 0)
 			: this.registry.getDiagnosticProviders(languageId).some(provider => provider.diagnosticPriority > 0);
-		return preferred ? this.providers.run(request, signal) : this.fallback.run(request, signal);
+		return preferred ? this.providers.run(request, token) : this.fallback.run(request, token);
 	}
 
 	synchronizeModel(change: Parameters<LanguageWorkerModelSynchronizer['synchronizeModel']>[0]): void {

@@ -1,8 +1,8 @@
 import { IAgentHostInputCompletionService } from '../../../../../../../platform/agentHost/common/agentService.js';
-import { TrackedRangeStickiness } from '../../../../../../../editor/common/model.js';
+import { ITextModel, TrackedRangeStickiness } from '../../../../../../../editor/common/model.js';
 import { Disposable, toDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { canceled } from '../../../../../../../base/common/errors.js';
-import { CancellationTokenSource } from '../../../../../../../base/common/cancellation.js';
+import { withAbortSignal, CancellationToken, CancellationTokenSource } from '../../../../../../../base/common/cancellation.js';
 import { createUuid } from '../../../../../../../base/common/uuid.js';
 import { basename, dirname, extUri } from '../../../../../../../base/common/resources.js';
 import { URI } from '../../../../../../../base/common/uri.js';
@@ -18,7 +18,7 @@ import type { ChatContextAttachment } from '../../../../../../services/chat/comm
 import { IChatSessionNavigationService } from '../../../../../../services/chat/common/chatSessionNavigationService.js';
 import { IChatAttachmentResolveService } from '../../../attachments/chatAttachmentResolveService.js';
 import type { IChatInputEditor } from '../chatInputEditorRegistry.js';
-import { LanguageCompletionItemKind, type LanguageCompletionProviderCommandRequest, type LanguageCompletionProvider, type LanguageCompletionProviderRequest, type LanguageCompletionProviderResult } from '../../../../../../../editor/common/languages.js';
+import { createCompletionRequest, CompletionContext, CompletionItemKind, type LanguageCompletionProviderCommandRequest, type CompletionProviderRegistrationOptions, type CompletionCandidateList } from '../../../../../../../editor/common/languages.js';
 import { Position } from '../../../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../../../editor/common/core/range.js';
 import { matchedCharacterIndices, type SlashCommandCatalog } from '../../../../common/slashCommands.js';
@@ -87,7 +87,8 @@ export class ChatConversationCompletions extends Disposable {
 			id: `ash.chat.conversationReference.${createUuid()}`,
 			languageIds: [CHAT_INPUT_LANGUAGE_ID],
 			triggerCharacters: ['@', '#'],
-			provideCompletions: request => {
+			provideCompletionItems: (document, position, context, _token) => {
+				const request = createCompletionRequest(document, position, context);
 				const destination = host.getDestination();
 				if (!destination || !isCurrent(request.resource?.toString(), request.snapshot.version)) return undefined;
 				const ranges = computeCompletionRanges(model, request.position, /[@#][^\s#@]*/u, true);
@@ -114,38 +115,41 @@ export class ChatConversationCompletions extends Disposable {
 						: mention ? source.providerLabel ?? updated : updated;
 					return [{
 						id: JSON.stringify([source.sessionId, source.threadId]), label: title, labelMatchIndices: matches,
-						kind: LanguageCompletionItemKind.Reference, range, insertText: text, filterText: token,
+						kind: CompletionItemKind.Reference, range, insertText: text, filterText: token,
 						detail,
 						group: mention ? { order: 0, label: localize('chat.input.completion.conversations', 'Sessions') } : undefined,
 						command: { id: 'ash.chat.acceptConversationCompletion', title: localize('chat.context.add', 'Add context'), arguments: [selection] },
 					}];
 				});
-				return { items: items.slice(0, mention ? 50 : 100), isIncomplete: true };
+				return { suggestions: items.slice(0, mention ? 50 : 100), incomplete: true };
 			},
-			executeCompletionCommand: async (request, signal) => {
-				const selection = request.command.arguments[0] as ConversationCompletionSelection;
-				const destination = host.getDestination();
-				if (signal.aborted || !isCurrent(request.resource?.toString(), request.snapshot.version)
-					|| !destination || !sameConversationDestination(destination, selection.destination)
-					|| request.snapshot.getText().slice(selection.start, selection.end) !== selection.text) return;
-				const cursor = input.getSelection();
-				if (cursor.anchor !== selection.end || cursor.active !== selection.end) return;
-				const source = getSources(destination, selection.mention).find(item => item.sessionId === selection.sessionId && item.threadId === selection.threadId);
-				if (!source) return;
-				const attachment = createChatReferenceVariableEntry(source.sessionId, source.threadId, conversationCompletionTitle(source.title));
-				await host.accept(selection, { ...attachment, id: `${attachment.id}:${createUuid()}` }, signal);
+			executeCompletionCommand: async (request, token) => {
+				return withAbortSignal(token, async signal => {
+					const selection = request.command.arguments[0] as ConversationCompletionSelection;
+					const destination = host.getDestination();
+					if (signal.aborted || !isCurrent(request.resource?.toString(), request.snapshot.version)
+						|| !destination || !sameConversationDestination(destination, selection.destination)
+						|| request.snapshot.getText().slice(selection.start, selection.end) !== selection.text) return;
+					const cursor = input.getSelection();
+					if (cursor.anchor !== selection.end || cursor.active !== selection.end) return;
+					const source = getSources(destination, selection.mention).find(item => item.sessionId === selection.sessionId && item.threadId === selection.threadId);
+					if (!source) return;
+					const attachment = createChatReferenceVariableEntry(source.sessionId, source.threadId, conversationCompletionTitle(source.title));
+					await host.accept(selection, { ...attachment, id: `${attachment.id}:${createUuid()}` }, signal);
+				});
 			},
 		}));
 	}
 }
 
 /** Adapts the Chat slash-command catalog to Stanza's completion contract. */
-export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog): LanguageCompletionProvider {
+export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog): CompletionProviderRegistrationOptions {
 	return Object.freeze({
 		id: 'ash.chat.commands',
 		languageIds: Object.freeze([CHAT_INPUT_LANGUAGE_ID]),
 		triggerCharacters: Object.freeze(['/']),
-		provideCompletions: (request: LanguageCompletionProviderRequest) => {
+		provideCompletionItems: (document: ITextModel, position: Position, context: CompletionContext, _token: CancellationToken) => {
+			const request = createCompletionRequest(document, position, context);
 			const lines = request.snapshot.getText().split('\n');
 			const lineNumber = request.position.lineNumber;
 			// Submission trims the draft. Suggestions must admit the same leading whitespace.
@@ -162,7 +166,7 @@ export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog
 			const commandEnd = commandStart + line.slice(commandStart).search(/\s|$/u);
 			const existingCommand = query ? line.slice(commandStart + 1, commandEnd) : undefined;
 			return Object.freeze({
-				items: Object.freeze(matches.map((command, index) => {
+				suggestions: Object.freeze(matches.map((command, index) => {
 					const end = command.name === existingCommand ? commandEnd : cursor;
 					const replacementEnd = end + (/\s/u.test(line[end] ?? '') ? 1 : 0);
 					const range = new Range(lineNumber, commandStart + 1, lineNumber, replacementEnd + 1);
@@ -170,7 +174,7 @@ export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog
 						id: command.name,
 						label: `/${command.name}`,
 						labelMatchIndices: matchedCharacterIndices(command.name, query).map(position => position + 1),
-						kind: LanguageCompletionItemKind.Function,
+						kind: CompletionItemKind.Function,
 						range,
 						insertText: `/${command.name} `,
 						detail: command.description,
@@ -180,14 +184,14 @@ export function createChatCommandCompletionProvider(catalog: SlashCommandCatalog
 						preselect: selectFirst && index === 0,
 					});
 				})),
-				isIncomplete: true,
+				incomplete: true,
 			});
 		},
 	});
 }
 
-function emptyCompletionResult(): LanguageCompletionProviderResult {
-	return Object.freeze({ items: Object.freeze([]), isIncomplete: false });
+function emptyCompletionResult(): CompletionCandidateList {
+	return Object.freeze({ suggestions: Object.freeze([]), incomplete: false });
 }
 
 interface ChatSkillCompletionOptions {
@@ -199,12 +203,13 @@ interface ChatSkillCompletionOptions {
 export function createChatSkillCompletionProvider(
 	catalog: SkillSelectorCatalog,
 	options: ChatSkillCompletionOptions = { id: 'ash.chat.skills', languageId: CHAT_INPUT_LANGUAGE_ID },
-): LanguageCompletionProvider {
+): CompletionProviderRegistrationOptions {
 	return Object.freeze({
 		id: options.id,
 		languageIds: Object.freeze([options.languageId]),
 		triggerCharacters: Object.freeze(['$']),
-		provideCompletions: (request: LanguageCompletionProviderRequest) => {
+		provideCompletionItems: (document: ITextModel, position: Position, context: CompletionContext, _token: CancellationToken) => {
+			const request = createCompletionRequest(document, position, context);
 			const line = request.snapshot.getText().split('\n')[request.position.lineNumber - 1] ?? '';
 			const token = activeSkillToken(line, request.position.column - 1);
 			if (!token) {
@@ -216,10 +221,10 @@ export function createChatSkillCompletionProvider(
 				new Position(request.position.lineNumber, token.endColumn + 1),
 			);
 			return Object.freeze({
-				items: Object.freeze(matches.map((skill, index) => Object.freeze({
+				suggestions: Object.freeze(matches.map((skill, index) => Object.freeze({
 					id: `${skill.source}:${skill.name}`,
 					label: `$${skill.name}`,
-					kind: LanguageCompletionItemKind.Reference,
+					kind: CompletionItemKind.Reference,
 					range,
 					insertText: `$${skill.name} `,
 					detail: skill.description,
@@ -227,7 +232,7 @@ export function createChatSkillCompletionProvider(
 					sortText: skill.name,
 					...(index === 0 ? { preselect: true } : {}),
 				}))),
-				isIncomplete: true,
+				incomplete: true,
 			});
 		},
 	});
@@ -284,17 +289,18 @@ export class BuiltinDynamicCompletions extends Disposable {
 			id,
 			languageIds: [CHAT_INPUT_LANGUAGE_ID],
 			triggerCharacters: ['@', '#'],
-			provideCompletions: async (request, signal) => {
-				if (request.resource?.toString() !== model.uri.toString() || lifetime.signal.aborted
+			provideCompletionItems: async (document, position, context, token) => {
+				const request = createCompletionRequest(document, position, context);
+				if (token.isCancellationRequested || request.resource?.toString() !== model.uri.toString() || lifetime.signal.aborted
 					|| request.snapshot.version !== model.getVersionId()) { return undefined; }
 				const text = request.snapshot.getText();
 				const line = text.split('\n')[request.position.lineNumber - 1] ?? '';
 				const ranges = computeCompletionRanges(model, request.position, /[@#][^\s@#]*/u, true);
-				const token = ranges && getCompletionRangeWord(ranges);
-				if (!token) { return emptyCompletionResult(); }
+				const word = ranges && getCompletionRangeWord(ranges);
+				if (!word) { return emptyCompletionResult(); }
 				// The connected host owns resource capture and stale-draft admission when advertised.
-				if (hostCompletions.getTriggerCharacters(host.getSessionId()).includes(token[0]!)) return emptyCompletionResult();
-				const query = token.slice(1);
+				if (hostCompletions.getTriggerCharacters(host.getSessionId()).includes(word[0]!)) return emptyCompletionResult();
+				const query = word.slice(1);
 				const startColumn = ranges!.replace.startColumn;
 				const endColumn = ranges!.replace.endColumn;
 				const separatorLength = /[ \t]/u.test(line[endColumn - 1] ?? '') ? 1 : 0;
@@ -316,75 +322,69 @@ export class BuiltinDynamicCompletions extends Disposable {
 				const folders = workspace.getWorkspace().folders;
 				for (const folder of folders) { add({ key: folder.uri.toString(), name: folder.name, resource: folder.uri, directory: true }); }
 				if (query && folders.length) {
-					const cancellation = new CancellationTokenSource();
-					const combined = AbortSignal.any([signal, lifetime.signal]);
-					const cancel = (): void => cancellation.cancel();
-					combined.addEventListener('abort', cancel, { once: true });
-					if (combined.aborted) { cancel(); }
-					try {
-						const found = await search.fileSearch(new QueryBuilder().file(folders.map(folder => folder.uri), { filePattern: query, sortByScore: true, maxResults: 50 }), cancellation.token);
-						for (const file of found.results) {
-							add({ key: file.resource.toString(), name: basename(file.resource), resource: file.resource }, true);
-							let parent = dirname(file.resource);
-							const folder = folders.find(folder => extUri.isEqualOrParent(parent, folder.uri));
-							while (folder && extUri.isEqualOrParent(parent, folder.uri)) {
-								add({ key: parent.toString(), name: basename(parent), resource: parent, directory: true });
-								if (extUri.isEqual(parent, folder.uri)) { break; }
-								parent = dirname(parent);
-							}
+					using cancellation = CancellationTokenSource.fromAbortSignal(lifetime.signal);
+					using listener = token.onCancellationRequested(() => cancellation.cancel());
+					const found = await search.fileSearch(new QueryBuilder().file(folders.map(folder => folder.uri), { filePattern: query, sortByScore: true, maxResults: 50 }), cancellation.token);
+					for (const file of found.results) {
+						add({ key: file.resource.toString(), name: basename(file.resource), resource: file.resource }, true);
+						let parent = dirname(file.resource);
+						const folder = folders.find(folder => extUri.isEqualOrParent(parent, folder.uri));
+						while (folder && extUri.isEqualOrParent(parent, folder.uri)) {
+							add({ key: parent.toString(), name: basename(parent), resource: parent, directory: true });
+							if (extUri.isEqual(parent, folder.uri)) { break; }
+							parent = dirname(parent);
 						}
-					} finally {
-						combined.removeEventListener('abort', cancel);
-						cancellation.dispose();
 					}
 				}
-				if (signal.aborted || lifetime.signal.aborted) { throw canceled(); }
+				if (token.isCancellationRequested || lifetime.signal.aborted) { throw canceled(); }
 				return {
-					items: candidates.slice(0, 50).map((candidate, index) => ({
-						id: candidate.key, label: candidate.name, kind: candidate.directory ? LanguageCompletionItemKind.Folder : candidate.resource ? LanguageCompletionItemKind.File : LanguageCompletionItemKind.Reference,
-						group: token.startsWith('@') ? candidate.resource ? chatResourceCompletionGroup(!!candidate.directory)
+					suggestions: candidates.slice(0, 50).map((candidate, index) => ({
+						id: candidate.key, label: candidate.name, kind: candidate.directory ? CompletionItemKind.Folder : candidate.resource ? CompletionItemKind.File : CompletionItemKind.Reference,
+						group: word.startsWith('@') ? candidate.resource ? chatResourceCompletionGroup(!!candidate.directory)
 							: { order: 3, label: localize('chat.input.completion.attached', 'Attached context') } : undefined,
 						detail: candidate.resource?.path, range, insertText: `${candidate.name} `,
-						filterText: token, preselect: index === 0, sortText: String(index).padStart(3, '0'),
+						filterText: word, preselect: index === 0, sortText: String(index).padStart(3, '0'),
 						command: { id: 'chat.attachContext', title: localize('chat.context.add', 'Add context'), arguments: [{ ...candidate, resource: candidate.resource?.toString(), start }] },
 					})),
-					isIncomplete: true,
+					incomplete: true,
 				};
 			},
-			executeCompletionCommand: async (request: LanguageCompletionProviderCommandRequest, signal: AbortSignal) => {
-				if (request.resource?.toString() !== model.uri.toString() || lifetime.signal.aborted) { throw canceled(); }
-				const candidate = request.command.arguments[0] as Omit<ContextCompletion, 'resource'> & { resource?: string; start: number; };
-				if (model.getVersionId() !== request.snapshot.version) { throw canceled(); }
-				// Track only the accepted label so typing elsewhere can continue during the read.
-				const [decoration] = model.deltaDecorations([], [{
-					range: Range.fromPositions(model.getPositionAt(candidate.start), model.getPositionAt(candidate.start + candidate.name.length)),
-					options: { description: 'chat-pending-context', stickiness: TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges },
-				}]);
-				const current = (): Range => {
-					if (this.isDisposed || model.isDisposed() || signal.aborted) { throw canceled(); }
-					const range = model.getDecorationRange(decoration!);
-					if (!range || model.getValueInRange(range) !== candidate.name) { throw canceled(); }
-					return range;
-				};
-				try {
-					await host.acquire(async draftSignal => {
-						current();
-						const source = candidate.attachmentId ? host.getAttachments().find(attachment => attachment.id === candidate.attachmentId) : undefined;
-						const resource = candidate.resource ? URI.parse(candidate.resource) : undefined;
-						const editor = resource ? groups.groups.flatMap(group => group.inputs).find(editor => extUri.isEqual(editor.resource, resource)) : undefined;
-						let attachment = source;
-						if (!attachment && editor) {
-							attachment = await resolver.resolveEditorAttachContext(editor, draftSignal);
-						} else if (!attachment && resource) {
-							attachment = await resolver.resolveResourceAttachContext(resource, candidate.directory ?? false, draftSignal);
-						}
-						const range = current();
-						if (!attachment || draftSignal.aborted) { throw canceled(); }
-						return [{ ...attachment, name: candidate.name, reference: { start: model.getOffsetAt(range.getStartPosition()), end: model.getOffsetAt(range.getEndPosition()) } }];
-					}, AbortSignal.any([signal, lifetime.signal]));
-				} finally {
-					if (!model.isDisposed()) { model.deltaDecorations([decoration!], []); }
-				}
+			executeCompletionCommand: async (request: LanguageCompletionProviderCommandRequest, token: CancellationToken) => {
+				return withAbortSignal(token, async signal => {
+					if (request.resource?.toString() !== model.uri.toString() || lifetime.signal.aborted) { throw canceled(); }
+					const candidate = request.command.arguments[0] as Omit<ContextCompletion, 'resource'> & { resource?: string; start: number; };
+					if (model.getVersionId() !== request.snapshot.version) { throw canceled(); }
+					// Track only the accepted label so typing elsewhere can continue during the read.
+					const [decoration] = model.deltaDecorations([], [{
+						range: Range.fromPositions(model.getPositionAt(candidate.start), model.getPositionAt(candidate.start + candidate.name.length)),
+						options: { description: 'chat-pending-context', stickiness: TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges },
+					}]);
+					const current = (): Range => {
+						if (this.isDisposed || model.isDisposed() || signal.aborted) { throw canceled(); }
+						const range = model.getDecorationRange(decoration!);
+						if (!range || model.getValueInRange(range) !== candidate.name) { throw canceled(); }
+						return range;
+					};
+					try {
+						await host.acquire(async draftSignal => {
+							current();
+							const source = candidate.attachmentId ? host.getAttachments().find(attachment => attachment.id === candidate.attachmentId) : undefined;
+							const resource = candidate.resource ? URI.parse(candidate.resource) : undefined;
+							const editor = resource ? groups.groups.flatMap(group => group.inputs).find(editor => extUri.isEqual(editor.resource, resource)) : undefined;
+							let attachment = source;
+							if (!attachment && editor) {
+								attachment = await resolver.resolveEditorAttachContext(editor, draftSignal);
+							} else if (!attachment && resource) {
+								attachment = await resolver.resolveResourceAttachContext(resource, candidate.directory ?? false, draftSignal);
+							}
+							const range = current();
+							if (!attachment || draftSignal.aborted) { throw canceled(); }
+							return [{ ...attachment, name: candidate.name, reference: { start: model.getOffsetAt(range.getStartPosition()), end: model.getOffsetAt(range.getEndPosition()) } }];
+						}, AbortSignal.any([signal, lifetime.signal]));
+					} finally {
+						if (!model.isDisposed()) { model.deltaDecorations([decoration!], []); }
+					}
+				});
 			},
 		}));
 	}

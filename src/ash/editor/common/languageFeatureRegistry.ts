@@ -5,7 +5,7 @@ import { type LanguageFilter, type LanguageSelector, score, selectLanguageIds } 
 import { type URI } from '../../base/common/uri.js';
 import { isNonEmptyArray } from '../../base/common/arrays.js';
 import { assertLanguageId } from './languages/language.js';
-import { type LanguageCompletionContext, type LanguageCompletionProvider, type LanguageCompletionProviderCatalog, type LanguageCompletionProviderCatalogSource, type RegisteredLanguageCompletionProvider, type LanguageCompletionProviderRegistration, languageCompletionProviderMatches, assertLanguageCompletionContext, assertLanguageProviderId, normalizeCompletionProvider, type SyntaxProvider, type RegisteredSyntaxProvider, normalizeSyntaxProvider } from './languages.js';
+import { type CompletionContext, type CompletionProviderRegistrationOptions, type LanguageCompletionProviderCatalog, type LanguageCompletionProviderCatalogSource, type RegisteredLanguageCompletionProvider, type LanguageCompletionProviderRegistration, languageCompletionProviderMatches, assertLanguageCompletionContext, assertLanguageProviderId, normalizeCompletionProvider, type SyntaxProvider, type RegisteredSyntaxProvider, normalizeSyntaxProvider } from './languages.js';
 
 interface Entry<T> {
 	readonly selector: LanguageSelector;
@@ -250,11 +250,11 @@ export class LanguageCompletionProviderRegistry extends Disposable implements La
 		}));
 	}
 
-	register(provider: LanguageCompletionProvider): IDisposable {
+	register(provider: CompletionProviderRegistrationOptions): IDisposable {
 		return this.registerMany([provider]);
 	}
 
-	registerMany(providers: readonly LanguageCompletionProvider[]): IDisposable {
+	registerMany(providers: readonly CompletionProviderRegistrationOptions[]): IDisposable {
 		this.assertNotDisposed();
 		if (!isNonEmptyArray(providers)) {
 			throw new TypeError('Language completion provider batch must not be empty');
@@ -262,7 +262,7 @@ export class LanguageCompletionProviderRegistry extends Disposable implements La
 		return this.registerGroup(providers);
 	}
 
-	registerGroup(providers: readonly LanguageCompletionProvider[]): LanguageCompletionProviderRegistration {
+	registerGroup(providers: readonly CompletionProviderRegistrationOptions[]): LanguageCompletionProviderRegistration {
 		this.assertNotDisposed();
 		const owner = Object.freeze({});
 		this.replace(owner, providers);
@@ -289,7 +289,7 @@ export class LanguageCompletionProviderRegistry extends Disposable implements La
 		return Promise.resolve(this.providerCatalog);
 	}
 
-	getProviders(languageId: string, context: LanguageCompletionContext): readonly RegisteredLanguageCompletionProvider[] {
+	getProviders(languageId: string, context: CompletionContext): readonly RegisteredLanguageCompletionProvider[] {
 		this.assertNotDisposed();
 		assertLanguageId(languageId);
 		assertLanguageCompletionContext(context);
@@ -316,7 +316,7 @@ export class LanguageCompletionProviderRegistry extends Disposable implements La
 		this.catalogEmitter.fire(this.catalog);
 	}
 
-	private replace(owner: object, providers: readonly LanguageCompletionProvider[]): void {
+	private replace(owner: object, providers: readonly CompletionProviderRegistrationOptions[]): void {
 		if (!Array.isArray(providers)) throw new TypeError('Language completion providers must be an array');
 		const registered = providers.map(normalizeCompletionProvider);
 		const identities = new Set<string>();

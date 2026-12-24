@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { Position } from '../../../common/core/position.js';
@@ -34,7 +35,7 @@ export interface IEditorHoverParticipant {
 	/** Supplies a model anchor for a participant-owned widget that has no text hit position. */
 	suggestHoverAnchor?(mouseEvent: IEditorMouseEvent): HoverAnchor | null;
 	computeSync(anchor: HoverAnchor): IHoverPart[];
-	computeAsync?(anchor: HoverAnchor, signal: AbortSignal, onError: (error: unknown) => void): AsyncIterable<IHoverPart>;
+	computeAsync?(anchor: HoverAnchor, token: CancellationToken, onError: (error: unknown) => void): AsyncIterable<IHoverPart>;
 	renderHoverParts(context: IEditorHoverRenderContext, parts: IHoverPart[]): IRenderedHoverParts;
 }
 

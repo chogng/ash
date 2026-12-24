@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
@@ -233,7 +234,8 @@ export class ReviewComparisonWidget extends Disposable {
 		const { signal } = controller;
 		const timeout = setTimeout(() => controller.abort(), 500);
 		try {
-			const [before, after] = await raceCancellationError(Promise.all([original, modified].map(model => OutlineModel.create(registry, model, signal, () => { }))), signal);
+			using source = CancellationTokenSource.fromAbortSignal(signal);
+			const [before, after] = await raceCancellationError(Promise.all([original, modified].map(model => OutlineModel.create(registry, model, source.token, () => { }))), signal);
 			if (signal.aborted || !before || !after || before.version !== original.getVersionId() || after.version !== modified.getVersionId()) return;
 			const common = [...after.children.keys()].find(id => before.children.has(id));
 			if (!common && before.children.size && after.children.size) return;

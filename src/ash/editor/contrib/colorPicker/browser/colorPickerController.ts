@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import './colorPicker.css';
 import { addDisposableListener, isNode, stopEvent } from '../../../../base/browser/dom.js';
 import { trackFocus } from '../../../../base/browser/focus.js';
@@ -39,8 +40,8 @@ export class ColorPickerController extends Disposable {
 	private updatingEditor = false;
 	private pendingPresentations: Promise<void> | undefined;
 	private commitSequence = 0;
-	private presentationRequest: AbortController | undefined;
-	private documentColorRequest: AbortController | undefined;
+	private presentationRequest: CancellationTokenSource | undefined;
+	private documentColorRequest: CancellationTokenSource | undefined;
 	private activeData: ColorData | undefined;
 	private insertionRanges: readonly Range[] | undefined;
 	private originalText = '';
@@ -139,14 +140,14 @@ export class ColorPickerController extends Disposable {
 	}
 
 	async showAtPosition(position: Position, focus = true): Promise<void> {
-		this.documentColorRequest?.abort();
-		const request = this.documentColorRequest = new AbortController();
+		this.documentColorRequest?.dispose(true);
+		const request = this.documentColorRequest = new CancellationTokenSource();
 		try {
 			let insertionRanges: readonly Range[] | undefined;
 			let data = this.detector.getColorData(position) ?? undefined;
 			if (!data) {
-				const colors = await this.service.provideDocumentColors(this.viewport.textModel.getLanguageId(), 'auto', request.signal);
-				if (request.signal.aborted) return;
+				const colors = await this.service.provideDocumentColors(this.viewport.textModel.getLanguageId(), 'auto', request.token);
+				if (request.token.isCancellationRequested) return;
 				data = colors.find(candidate => candidate.information.range.containsPosition(position));
 			}
 			if (!data) {
@@ -160,7 +161,7 @@ export class ColorPickerController extends Disposable {
 			this.documentColorRequest = undefined;
 			await this.show(data, focus, insertionRanges);
 		} catch (error) {
-			if (!request.signal.aborted) this.onError(error);
+			if (!request.token.isCancellationRequested) this.onError(error);
 		}
 	}
 
@@ -219,9 +220,9 @@ export class ColorPickerController extends Disposable {
 	}
 
 	private initializeModel(data: ColorData, insertionRanges?: readonly Range[]): void {
-		this.documentColorRequest?.abort();
+		this.documentColorRequest?.dispose(true);
 		this.documentColorRequest = undefined;
-		this.presentationRequest?.abort();
+		this.presentationRequest?.dispose(true);
 		this.activeData = data;
 		this.insertionRanges = insertionRanges;
 		this.originalText = this.viewport.textModel.getTextInRange(data.information.range);
@@ -242,13 +243,13 @@ export class ColorPickerController extends Disposable {
 	private async loadPresentations(model: ColorPickerModel, color: Color): Promise<void> {
 		const data = this.activeData;
 		if (!data) return;
-		this.presentationRequest?.abort();
-		const request = this.presentationRequest = new AbortController();
+		this.presentationRequest?.dispose(true);
+		const request = this.presentationRequest = new CancellationTokenSource();
 		// Formats contain concrete edits for one color. Invalidate them before requesting another.
 		model.colorPresentations = [];
 		try {
-			const presentations = await this.service.provideColorPresentations(this.viewport.textModel.getLanguageId(), data, toLanguageColor(color), request.signal);
-			if (request.signal.aborted || this.model.value !== model) return;
+			const presentations = await this.service.provideColorPresentations(this.viewport.textModel.getLanguageId(), data, toLanguageColor(color), request.token);
+			if (request.token.isCancellationRequested || this.model.value !== model) return;
 			model.colorPresentations = [...presentations];
 			if (this.shouldGuessPresentation && presentations.length > 0) {
 				model.guessColorPresentation(color, this.originalText);
@@ -256,7 +257,7 @@ export class ColorPickerController extends Disposable {
 			}
 			this.hoverContext?.onContentsChanged();
 		} catch (error) {
-			if (!request.signal.aborted) this.onError(error);
+			if (!request.token.isCancellationRequested) this.onError(error);
 		}
 	}
 
@@ -309,9 +310,9 @@ export class ColorPickerController extends Disposable {
 		this.commitSequence++;
 		const hoverContext = this.hoverContext;
 		this.hoverContext = undefined;
-		this.documentColorRequest?.abort();
+		this.documentColorRequest?.dispose(true);
 		this.documentColorRequest = undefined;
-		this.presentationRequest?.abort();
+		this.presentationRequest?.dispose(true);
 		this.presentationRequest = undefined;
 		this.pendingPresentations = undefined;
 		this.modelListeners.clear();

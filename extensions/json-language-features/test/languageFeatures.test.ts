@@ -8,7 +8,7 @@ import { URI } from '../../../src/ash/base/common/uri.js';
 import { type JsonSchema } from '../../../src/ash/base/common/jsonSchema.js';
 import { Position } from '../../../src/ash/editor/common/core/position.js';
 import { Range } from '../../../src/ash/editor/common/core/range.js';
-import { LanguageCompletionItemKind, LanguageCompletionTriggerKind, createLanguageFeatureRequest, type LanguageDiagnostic, type LanguageDiagnosticsPublisher } from '../../../src/ash/editor/common/languages.js';
+import { CompletionItemKind, CompletionTriggerKind, createLanguageFeatureRequest, type LanguageDiagnostic, type LanguageDiagnosticsPublisher } from '../../../src/ash/editor/common/languages.js';
 import { TextModel } from '../../../src/ash/editor/common/model/textModel.js';
 import { Extensions as JSONExtensions, type IJSONContributionRegistry } from '../../../src/ash/platform/jsonschemas/common/jsonContributionRegistry.js';
 import { acquireJsonLanguageDiagnostics } from '../../../test/fixtures/jsonLanguageFeatures.js';
@@ -33,36 +33,18 @@ test('generic JSON language features resolve nested schema completion, hover, an
 	using schemaStore = new DisposableStore();
 	const registry = associatedRegistry(schemaStore);
 	const completion = createJsonCompletionProvider(registry);
-	using completionModel = new TextModel('{ "editor": { "en\n}');
+	using completionModel = new TextModel('{ "editor": { "en\n}', { resource, languageId: 'jsonc' });
 	const completionPosition = new Position((0) + 1, (completionModel.getLineLength((0) + 1)) + 1);
-	const completionResult = await completion.provideCompletions({
-		requestId: 1,
-		languageId: 'jsonc',
-		resource,
-		position: completionPosition,
-		context: { kind: LanguageCompletionTriggerKind.Invoke },
-		snapshot: completionModel.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(completionResult?.items.map(item => item.label), ['enabled']);
+	const completionResult = await completion.provideCompletionItems(completionModel, completionPosition, { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(completionResult?.suggestions.map(item => item.label), ['enabled']);
 
-	using valueCompletionModel = new TextModel('{ "editor": { "enabled": ');
-	const valueCompletionResult = await completion.provideCompletions({
-		requestId: 2,
-		languageId: 'jsonc',
-		resource,
-		position: new Position((0) + 1, (valueCompletionModel.getLineLength((0) + 1)) + 1),
-		context: { kind: LanguageCompletionTriggerKind.Invoke },
-		snapshot: valueCompletionModel.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(valueCompletionResult?.items.map(item => item.label), ['true', 'false']);
+	using valueCompletionModel = new TextModel('{ "editor": { "enabled": ', { resource, languageId: 'jsonc' });
+	const valueCompletionResult = await completion.provideCompletionItems(valueCompletionModel, new Position((0) + 1, (valueCompletionModel.getLineLength((0) + 1)) + 1), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(valueCompletionResult?.suggestions.map(item => item.label), ['true', 'false']);
 
-	using validModel = new TextModel('{"editor":{"enabled":true,// note\n},}');
-	const signal = new AbortController().signal;
-	const hover = await createJsonHoverProvider(registry).provideHover({
-		...createLanguageFeatureRequest(validModel, 'jsonc', signal),
-		resource,
-		position: new Position((0) + 1, (13) + 1),
-	}, signal);
+	using validModel = new TextModel('{"editor":{"enabled":true,// note\n},}', { resource, languageId: 'jsonc' });
+	const token = CancellationToken.None;
+	const hover = await createJsonHoverProvider(registry).provideHover(validModel, new Position((0) + 1, (13) + 1), token);
 	assert.match(hover?.contents.map(content => content.value).join('\n').replaceAll('&nbsp;', ' ') ?? '', /Enabled[\s\S]*Controls the editor/u);
 
 	validModel.setLanguage('jsonc');
@@ -131,17 +113,13 @@ for (const [label, source, expected] of [
 			type: 'object', properties: { preferences: { type: 'array', items: itemSchema } },
 		}, schemaStore);
 		using association = registry.registerSchemaAssociation('test://schema/array', resource.toString());
-		using model = new TextModel(source.replace('|', ''));
-		const result = await createJsonCompletionProvider(registry).provideCompletions({
-			requestId: 1, languageId: 'jsonc', resource,
-			position: model.getPositionAt(source.indexOf('|')),
-			context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: model.createVersionedSnapshot(),
-		}, new AbortController().signal);
-		assert.deepEqual(result?.items.map(item => [item.label, item.kind, item.documentation]), [
-			['"text"', LanguageCompletionItemKind.Value, 'Plain content'],
-			['"html"', LanguageCompletionItemKind.Value, 'Markup'],
+		using model = new TextModel(source.replace('|', ''), { resource, languageId: 'jsonc' });
+		const result = await createJsonCompletionProvider(registry).provideCompletionItems(model, model.getPositionAt(source.indexOf('|')), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+		assert.deepEqual(result?.suggestions.map(item => [item.label, item.kind, item.documentation]), [
+			['"text"', CompletionItemKind.Value, 'Plain content'],
+			['"html"', CompletionItemKind.Value, 'Markup'],
 		]);
-		const item = result!.items[0]!;
+		const item = result!.suggestions[0]!;
 		model.applyEdits([{ range: item.range!, text: item.insertText! }]);
 		assert.equal(model.getValue(), expected);
 	});
@@ -154,13 +132,10 @@ test('JSON completion resolves nested and root array items through oneOf schemas
 		type: 'array', items: { type: 'array', items: { oneOf: [{ enum: [true] }, { enum: [false] }] } },
 	}, schemaStore);
 	using association = registry.registerSchemaAssociation('test://schema/root-array', resource.toString());
-	using model = new TextModel('[[true],[]]');
-	const result = await createJsonCompletionProvider(registry).provideCompletions({
-		requestId: 1, languageId: 'jsonc', resource, position: model.getPositionAt(9),
-		context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: model.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(result?.items.map(item => item.label), ['true', 'false']);
-	const item = result!.items[1]!;
+	using model = new TextModel('[[true],[]]', { resource, languageId: 'jsonc' });
+	const result = await createJsonCompletionProvider(registry).provideCompletionItems(model, model.getPositionAt(9), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(result?.suggestions.map(item => item.label), ['true', 'false']);
+	const item = result!.suggestions[1]!;
 	model.applyEdits([{ range: item.range!, text: item.insertText! }]);
 	assert.equal(model.getValue(), '[[true],[false]]');
 });
@@ -172,11 +147,8 @@ test('JSON completion does not replace a populated array with its default after 
 		type: 'object', properties: { preferences: { type: 'array', default: [], items: { enum: ['text'] } } },
 	}, schemaStore);
 	using association = registry.registerSchemaAssociation('test://schema/array-default', resource.toString());
-	using model = new TextModel('{"preferences":["text"]}');
-	const result = await createJsonCompletionProvider(registry).provideCompletions({
-		requestId: 1, languageId: 'jsonc', resource, position: model.getPositionAt(model.getValue().indexOf(']') + 1),
-		context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: model.createVersionedSnapshot(),
-	}, new AbortController().signal);
+	using model = new TextModel('{"preferences":["text"]}', { resource, languageId: 'jsonc' });
+	const result = await createJsonCompletionProvider(registry).provideCompletionItems(model, model.getPositionAt(model.getValue().indexOf(']') + 1), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
 	assert.equal(result, undefined);
 });
 
@@ -201,14 +173,14 @@ for (const marked of [
 	test(`JSONC schema features leave comment content alone: ${JSON.stringify(marked)}`, async () => {
 		using store = new DisposableStore();
 		const registry = associatedRegistry(store);
-		using model = new TextModel(marked.replace('|', ''));
-		const signal = new AbortController().signal;
+		using model = new TextModel(marked.replace('|', ''), { resource, languageId: 'jsonc' });
+		const token = CancellationToken.None;
 		const request = {
-			...createLanguageFeatureRequest(model, 'jsonc', signal), requestId: 1, resource,
+			...createLanguageFeatureRequest(model, 'jsonc', token), requestId: 1, resource,
 			position: model.getPositionAt(marked.indexOf('|')),
 		};
-		assert.equal(await createJsonCompletionProvider(registry).provideCompletions({ ...request, context: { kind: LanguageCompletionTriggerKind.Invoke } }, signal), undefined);
-		assert.equal(await createJsonHoverProvider(registry).provideHover(request, signal), undefined);
+		assert.equal(await createJsonCompletionProvider(registry).provideCompletionItems(model, request.position, { triggerKind: CompletionTriggerKind.Invoke }, token), undefined);
+		assert.equal(await createJsonHoverProvider(registry).provideHover(request.model, request.position, token), undefined);
 	});
 }
 
@@ -224,12 +196,9 @@ for (const [marked, expected] of [
 	test(`JSONC property completion inserts only the needed separator: ${marked}`, async () => {
 		using store = new DisposableStore();
 		const registry = associatedRegistry(store);
-		using model = new TextModel(marked.replace('|', ''));
-		const result = await createJsonCompletionProvider(registry).provideCompletions({
-			requestId: 1, resource, languageId: 'jsonc', position: model.getPositionAt(marked.indexOf('|')),
-			context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: model.createVersionedSnapshot(),
-		}, new AbortController().signal);
-		const item = result?.items.find(item => item.label === 'enabled');
+		using model = new TextModel(marked.replace('|', ''), { resource, languageId: 'jsonc' });
+		const result = await createJsonCompletionProvider(registry).provideCompletionItems(model, model.getPositionAt(marked.indexOf('|')), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+		const item = result?.suggestions.find(item => item.label === 'enabled');
 		assert.ok(item);
 		model.applyEdits([{ range: item.range!, text: item.insertText! }]);
 		assert.deepEqual(parseJsonc(model.getValue()), expected);
@@ -241,12 +210,9 @@ test('strict JSON completion does not add a trailing comma before an enclosing p
 	using store = new DisposableStore();
 	const registry = associatedRegistry(store);
 	const marked = '{ "editor": { | }, "other":42 }';
-	using model = new TextModel(marked.replace('|', ''));
-	const result = await createJsonCompletionProvider(registry).provideCompletions({
-		requestId: 1, resource, languageId: 'json', position: model.getPositionAt(marked.indexOf('|')),
-		context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: model.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	const item = result!.items[0]!;
+	using model = new TextModel(marked.replace('|', ''), { resource, languageId: 'jsonc' });
+	const result = await createJsonCompletionProvider(registry).provideCompletionItems(model, model.getPositionAt(marked.indexOf('|')), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	const item = result!.suggestions[0]!;
 	model.applyEdits([{ range: item.range!, text: item.insertText! }]);
 	assert.deepEqual(JSON.parse(model.getValue()), { editor: { enabled: true }, other: 42 });
 });
@@ -255,24 +221,18 @@ test('JSONC comment detection keeps schema completion inside strings containing 
 	using store = new DisposableStore();
 	const registry = associatedRegistry(store);
 	const marked = '{ "editor": { "enabled": "https://example.com/*keep*/|" } }';
-	using model = new TextModel(marked.replace('|', ''));
-	const result = await createJsonCompletionProvider(registry).provideCompletions({
-		requestId: 1, resource, languageId: 'jsonc', position: model.getPositionAt(marked.indexOf('|')),
-		context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: model.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(result?.items.map(item => item.label), ['true', 'false']);
+	using model = new TextModel(marked.replace('|', ''), { resource, languageId: 'jsonc' });
+	const result = await createJsonCompletionProvider(registry).provideCompletionItems(model, model.getPositionAt(marked.indexOf('|')), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(result?.suggestions.map(item => item.label), ['true', 'false']);
 });
 
 test('JSONC hover preserves UTF-16 ranges after comments containing emoji', async () => {
 	using store = new DisposableStore();
 	const registry = associatedRegistry(store);
-	using model = new TextModel('{ "editor": { /* 💡 */ "enabled": true } }');
-	const signal = new AbortController().signal;
+	using model = new TextModel('{ "editor": { /* 💡 */ "enabled": true } }', { resource, languageId: 'jsonc' });
+	const token = CancellationToken.None;
 	const start = model.getValue().indexOf('"enabled"');
-	const hover = await createJsonHoverProvider(registry).provideHover({
-		...createLanguageFeatureRequest(model, 'jsonc', signal), resource,
-		position: model.getPositionAt(start + 3),
-	}, signal);
+	const hover = await createJsonHoverProvider(registry).provideHover(model, model.getPositionAt(start + 3), token);
 	assert.match(hover?.contents.map(content => content.value).join('\n').replaceAll('&nbsp;', ' ') ?? '', /Controls the editor/u);
 	assert.deepEqual(hover?.range, Range.fromPositions(model.getPositionAt(start), model.getPositionAt(start + '"enabled"'.length)));
 });
@@ -302,15 +262,12 @@ test('JSON pattern associations refresh completion, hover and diagnostics while 
 		[Symbol.dispose](): void { },
 	}))!;
 	assert.equal(diagnostics.length, 2);
-	using incomplete = new TextModel('{"mode":');
-	const completion = await createJsonCompletionProvider().provideCompletions({
-		requestId: 1, resource: target, languageId: 'jsonc', position: incomplete.getPositionAt(incomplete.length),
-		context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: incomplete.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(completion?.items.map(item => item.label), ['"on"', '"off"']);
-	assert.equal(new Set(completion!.items.map(item => item.id)).size, completion!.items.length);
-	const signal = new AbortController().signal;
-	const hover = await createJsonHoverProvider().provideHover({ ...createLanguageFeatureRequest(model, 'jsonc', signal), resource: target, position: new Position(1, 3) }, signal);
+	using incomplete = new TextModel('{"mode":', { resource: target, languageId: 'jsonc' });
+	const completion = await createJsonCompletionProvider().provideCompletionItems(incomplete, incomplete.getPositionAt(incomplete.length), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(completion?.suggestions.map(item => item.label), ['"on"', '"off"']);
+	assert.equal(new Set(completion!.suggestions.map(item => item.id)).size, completion!.suggestions.length);
+	const token = CancellationToken.None;
+	const hover = await createJsonHoverProvider().provideHover(model, new Position(1, 3), token);
 	assert.deepEqual(hover?.contents.map(content => content.value.replaceAll('&nbsp;', ' ')), ['First mode']);
 	first.definitions.mode.enum = ['other'];
 	jsonRegistry.notifySchemaChanged('test://schema/events-first');
@@ -348,11 +305,8 @@ for (const [label, markedSource, expected] of [
 		}, schemaStore);
 		using association = registry.registerSchemaAssociation('test://conditional-keybindings', resource.toString());
 		const offset = markedSource.indexOf('|');
-		using model = new TextModel(markedSource.replace('|', ''));
-		const result = await createJsonCompletionProvider(registry).provideCompletions({
-			requestId: 1, resource, languageId: 'jsonc', position: model.getPositionAt(offset),
-			context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: model.createVersionedSnapshot(),
-		}, new AbortController().signal);
-		assert.deepEqual(result?.items.map(item => item.label) ?? [], expected);
+		using model = new TextModel(markedSource.replace('|', ''), { resource, languageId: 'jsonc' });
+		const result = await createJsonCompletionProvider(registry).provideCompletionItems(model, model.getPositionAt(offset), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+		assert.deepEqual(result?.suggestions.map(item => item.label) ?? [], expected);
 	});
 }

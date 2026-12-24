@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { disposableWindowTimeout } from '../../../../base/browser/scheduler.js';
 import { MutableDisposable, Disposable, DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { type ICodeEditor } from '../../../browser/editorBrowser.js';
@@ -22,7 +23,7 @@ export class ColorDetector extends Disposable {
 	private readonly dynamicCssRules: DynamicCssRules;
 	private readonly colorDecorationClassRefs: DisposableStore;
 	private readonly refreshTimer = this._register(new MutableDisposable<IDisposable>());
-	private request: AbortController | undefined;
+	private request: CancellationTokenSource | undefined;
 
 	constructor(
 		private readonly editor: ICodeEditor,
@@ -45,7 +46,7 @@ export class ColorDetector extends Disposable {
 		};
 		this._register(model.onDidChangeLanguage(refreshProviders));
 		this._register(model.onWillDispose(() => {
-			this.request?.abort();
+			this.request?.dispose(true);
 			this.refreshTimer.clear();
 		}));
 		this._register(service.onDidChange(refreshProviders));
@@ -73,16 +74,16 @@ export class ColorDetector extends Disposable {
 	refresh(): void {
 		this.assertNotDisposed();
 		this.refreshTimer.clear();
-		this.request?.abort();
+		this.request?.dispose(true);
 		if (!this.editor.getOption(EditorOption.colorDecorators) || this.model.largeFile.tooLargeForTokenization) {
 			this.limitReporter.update(0, false);
 			this.colorDecorationClassRefs.clear();
 			this.decorations.clear();
 			return;
 		}
-		const request = this.request = new AbortController();
-		void this.service.provideDocumentColors(this.model.getLanguageId(), this.editor.getOption(EditorOption.defaultColorDecorators), request.signal).then(colors => {
-			if (request.signal.aborted || this.isDisposed) return;
+		const request = this.request = new CancellationTokenSource();
+		void this.service.provideDocumentColors(this.model.getLanguageId(), this.editor.getOption(EditorOption.defaultColorDecorators), request.token).then(colors => {
+			if (request.token.isCancellationRequested || this.isDisposed) return;
 			this.colorDecorationClassRefs.clear();
 			this.decorations.replaceAll(colors.slice(0, this.editor.getOption(EditorOption.colorDecoratorsLimit)).map(data => {
 				const ref = this.colorDecorationClassRefs.add(this.dynamicCssRules.createClassNameRef({
@@ -110,12 +111,12 @@ export class ColorDetector extends Disposable {
 			const limit = this.editor.getOption(EditorOption.colorDecoratorsLimit);
 			this.limitReporter.update(colors.length, colors.length > limit ? limit : false);
 		}, error => {
-			if (!request.signal.aborted) this.onError(error);
+			if (!request.token.isCancellationRequested) this.onError(error);
 		});
 	}
 
 	private scheduleRefresh(delay: number): void {
-		this.request?.abort();
+		this.request?.dispose(true);
 		this.limitReporter.update(0, false);
 		if (this.model.isDisposed()) return;
 		this.refreshTimer.value = disposableWindowTimeout(this.targetWindow, () => {
@@ -125,7 +126,7 @@ export class ColorDetector extends Disposable {
 	}
 
 	protected override disposeCore(): void {
-		this.request?.abort();
+		this.request?.dispose(true);
 		this.request = undefined;
 		if (ColorDetector.byEditor.get(this.editor) === this) ColorDetector.byEditor.delete(this.editor);
 		super.disposeCore();

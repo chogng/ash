@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -6,7 +7,7 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { Position } from '../../../../../editor/common/core/position.js';
-import { createLanguageFeatureRequest, LanguageCompletionTriggerKind } from '../../../../../editor/common/languages.js';
+import { CompletionTriggerKind } from '../../../../../editor/common/languages.js';
 import { LanguageFeaturesService } from '../../../../../editor/common/services/languageFeaturesService.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { FoldingController } from '../../../../../editor/contrib/folding/browser/folding.js';
@@ -114,17 +115,17 @@ test('changing the default folding provider cancels pending results and refreshe
 	await configuration.updateValue(configName, 'test.pending');
 	using host = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.folding']);
 	host.advance(WorkbenchPhase.AfterRestored);
-	const pending: { signal: AbortSignal; resolve: (ranges: { startLineIndex: number; endLineIndex: number; }[]) => void; }[] = [];
+	const pending: { token: CancellationToken; resolve: (ranges: { start: number; end: number; }[]) => void; }[] = [];
 	let readyRequests = 0;
 	resources.add(features.foldingRangeProvider.register('plaintext', {
 		id: 'test.pending',
-		provideFoldingRanges: (_request, signal) => new Promise(resolve => pending.push({ signal, resolve })),
+		provideFoldingRanges: (document, context, token) => new Promise(resolve => pending.push({ token, resolve })),
 	}));
 	resources.add(features.foldingRangeProvider.register('plaintext', {
 		id: 'test.ready',
 		provideFoldingRanges: () => {
 			readyRequests++;
-			return [{ startLineIndex: 1, endLineIndex: 3 }];
+			return [{ start: 2, end: 4 }];
 		},
 	}));
 	using model = new TextModel('one\ntwo\nthree\nfour\nfive');
@@ -143,8 +144,8 @@ test('changing the default folding provider cancels pending results and refreshe
 	await configuration.updateValue(configName, 'test.ready');
 	await changed;
 	assert.ok(pending.length > 0);
-	assert.ok(pending.every(request => request.signal.aborted));
-	for (const request of pending) request.resolve([{ startLineIndex: 0, endLineIndex: 4 }]);
+	assert.ok(pending.every(request => request.token.isCancellationRequested));
+	for (const request of pending) request.resolve([{ start: 1, end: 5 }]);
 	await Promise.all(pending.map(() => Promise.resolve()));
 	assert.deepEqual(foldingRanges(), [[2, 4]]);
 	editor.setPosition({ lineNumber: 2, column: 1 });
@@ -173,15 +174,9 @@ test('folding candidates follow providers and extension labels and use Chinese c
 	resources.add(schemas.registerSchemaAssociation('test.settings', model.uri.toString()));
 	const completion = createJsonCompletionProvider(schemas);
 	const complete = async (): Promise<readonly string[]> => {
-		const signal = new AbortController().signal;
-		const result = await completion.provideCompletions({
-			...createLanguageFeatureRequest(model, 'json', signal),
-			requestId: 1,
-			resource: model.uri,
-			position: new Position(1, source.length - 1),
-			context: { kind: LanguageCompletionTriggerKind.Invoke },
-		}, signal);
-		return result?.items.map(item => item.label) ?? [];
+		const token = CancellationToken.None;
+		const result = await completion.provideCompletionItems(model, new Position(1, source.length - 1), { triggerKind: CompletionTriggerKind.Invoke }, token);
+		return result?.suggestions.map(item => item.label) ?? [];
 	};
 	assert.deepEqual(await complete(), ['null', '"test.extension"']);
 	registration.dispose();

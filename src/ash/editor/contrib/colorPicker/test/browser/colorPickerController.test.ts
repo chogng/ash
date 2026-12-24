@@ -1,7 +1,8 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import '../../../../test/browser/testEditorDom.js';
-import type { LanguageColorProvider } from '../../../../common/languages.js';
+import type { DocumentColorProvider } from '../../../../common/languages.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -51,10 +52,10 @@ test('color hover waits for the committed color presentation and rejects it afte
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	using model = new TextModel('#f00');
 	using features = new LanguageFeaturesService();
-	const requests: { signal: AbortSignal; complete: () => void; }[] = [];
+	const requests: { token: CancellationToken; complete: () => void; }[] = [];
 	using registration = features.colorProvider.register('*', {
 		provideDocumentColors: () => [{ range: new Range(1, 1, 1, 5), color: { red: 1, green: 0, blue: 0, alpha: 1 } }],
-		provideColorPresentations: (request, signal) => new Promise(resolve => requests.push({ signal, complete: () => resolve([{ label: request.color.green > 0.5 ? '#00ff00' : '#ff0000', textEdit: { range: request.range, text: request.color.green > 0.5 ? '#00ff00' : '#ff0000' } }]) })),
+		provideColorPresentations: (document, colorInfo, token) => new Promise(resolve => requests.push({ token, complete: () => resolve([{ label: colorInfo.color.green > 0.5 ? '#00ff00' : '#ff0000', textEdit: { range: Range.lift(colorInfo.range), text: colorInfo.color.green > 0.5 ? '#00ff00' : '#ff0000' } }]) })),
 	});
 	using editor = createTestCodeEditor({ container: dom.window.document.querySelector<HTMLElement>('main')!, model, languageFeaturesService: features });
 	editor.layout({ width: 500, height: 160 });
@@ -86,7 +87,7 @@ test('color hover waits for the committed color presentation and rejects it afte
 	hue.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 	hue.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 	editor.getContribution<ColorPickerController>('editor.contrib.colorPicker')!.hide();
-	assert.equal(requests[3]!.signal.aborted, true);
+	assert.equal(requests[3]!.token.isCancellationRequested, true);
 	requests[3]!.complete();
 	await new Promise<void>(resolve => queueMicrotask(resolve));
 	assert.equal(model.getText(), '#00ff00');
@@ -147,7 +148,7 @@ test('color detector returns the tracked range before its debounced provider ref
 		ariaLabel: 'tracked.css',
 		model,
 	});
-	const providers = new LanguageFeatureRegistry<LanguageColorProvider>();
+	const providers = new LanguageFeatureRegistry<DocumentColorProvider>();
 	const service = new ColorService(model, providers);
 	using detector = new ColorDetector(editor, model, service, dom.window as unknown as Window, (error: unknown) => assert.fail(String(error)));
 	detector.refresh();
@@ -191,15 +192,15 @@ for (const change of ['language', 'provider', 'readOnly', 'dispose'] as const) {
 		using features = new LanguageFeaturesService();
 		const languages: string[] = [];
 		let finish!: () => void;
-		let signal!: AbortSignal;
+		let token!: CancellationToken;
 		using provider = features.colorProvider.register('*', {
-			provideDocumentColors: request => {
-				languages.push(request.languageId);
+			provideDocumentColors: (document, token) => {
+				languages.push(document.getLanguageId());
 				return [{ range: new Range(1, 1, 1, 5), color: { red: 1, green: 0, blue: 0, alpha: 1 } }];
 			},
-			provideColorPresentations: (request, cancellation) => {
-				languages.push(request.languageId);
-				signal = cancellation;
+			provideColorPresentations: (document, colorInfo, cancellation) => {
+				languages.push(document.getLanguageId());
+				token = cancellation;
 				return new Promise(resolve => { finish = () => resolve([{ label: '#0f0' }]); });
 			},
 		});
@@ -213,14 +214,14 @@ for (const change of ['language', 'provider', 'readOnly', 'dispose'] as const) {
 		await waitFor(() => container.querySelector('.colorpicker-color-decoration') !== null);
 		const controller = editor.getContribution<ColorPickerController>('editor.contrib.colorPicker')!;
 		const pending = controller.showAtPosition(new Position(1, 2));
-		await waitFor(() => signal !== undefined);
+		await waitFor(() => token !== undefined);
 		assert.ok(languages.length >= 2);
 		assert.ok(languages.every(language => language === 'scss'));
 		if (change === 'language') model.setLanguage('less');
 		if (change === 'provider') provider.dispose();
 		if (change === 'readOnly') editor.updateOptions({ readOnly: true });
 		if (change === 'dispose') editor.dispose();
-		assert.equal(signal.aborted, true);
+		assert.equal(token.isCancellationRequested, true);
 		if (change === 'language' || change === 'provider') {
 			assert.equal(model.getAllDecorations().filter(decoration => decoration.options.description === 'colorDetector').length, 0);
 		}
@@ -250,11 +251,11 @@ test('color picker disables old edits while a provider resolves the latest color
 	let requestCount = 0;
 	using registration = features.colorProvider.register('*', {
 		provideDocumentColors: () => [{ range: new Range(1, 1, 1, 4), color: { red: 1, green: 0, blue: 0, alpha: 1 } }],
-		provideColorPresentations: request => {
-			const green = request.color.green > 0.5;
+		provideColorPresentations: (document, colorInfo, token) => {
+			const green = colorInfo.color.green > 0.5;
 			const values = [{ label: green ? 'green' : 'red' }, {
 				label: green ? 'GREEN' : 'RED',
-				textEdit: { range: request.range, text: green ? 'GREEN' : 'RED' },
+				textEdit: { range: Range.lift(colorInfo.range), text: green ? 'GREEN' : 'RED' },
 				additionalTextEdits: [{ range: new Range(1, 6, 1, 11), text: 'updated' }],
 			}];
 			if (requestCount++ === 0) { return values; }
@@ -319,12 +320,12 @@ test('color picker guesses the document format from the first current result aft
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	using model = new TextModel('#f00');
 	using features = new LanguageFeaturesService();
-	const requests: { signal: AbortSignal; complete: () => void; }[] = [];
+	const requests: { token: CancellationToken; complete: () => void; }[] = [];
 	using registration = features.colorProvider.register('*', {
 		provideDocumentColors: () => [{ range: new Range(1, 1, 1, 5), color: { red: 1, green: 0, blue: 0, alpha: 1 } }],
-		provideColorPresentations: (request, signal) => new Promise(resolve => requests.push({
-			signal,
-			complete: () => resolve([{ label: `rgb(0, ${Math.round(request.color.green * 255)}, 0)` }, { label: request.color.green > 0.5 ? '#00ff00' : '#ff0000' }]),
+		provideColorPresentations: (document, colorInfo, token) => new Promise(resolve => requests.push({
+			token,
+			complete: () => resolve([{ label: `rgb(0, ${Math.round(colorInfo.color.green * 255)}, 0)` }, { label: colorInfo.color.green > 0.5 ? '#00ff00' : '#ff0000' }]),
 		})),
 	});
 	using editor = createTestCodeEditor({ container: dom.window.document.querySelector<HTMLElement>('main')!, model, languageFeaturesService: features });
@@ -335,7 +336,7 @@ test('color picker guesses the document format from the first current result aft
 	const hue = dialog.querySelector<HTMLInputElement>('.ash-color-picker-hue')!;
 	hue.value = '120';
 	hue.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-	assert.equal(requests[0]!.signal.aborted, true);
+	assert.equal(requests[0]!.token.isCancellationRequested, true);
 	requests[1]!.complete();
 	await waitFor(() => dialog.querySelector<HTMLSelectElement>('.stanza-editor-color-picker-presentation')!.value === '#00ff00');
 	requests[0]!.complete();

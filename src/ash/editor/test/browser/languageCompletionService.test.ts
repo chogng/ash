@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import { h } from '../../../base/browser/dom.js';
@@ -7,7 +8,7 @@ import { JSDOM } from 'jsdom';
 import { SuggestModel } from '../../contrib/suggest/browser/suggestModel.js';
 import { LanguageCompletionService } from '../../contrib/suggest/browser/suggest.js';
 import { LanguageCompletionProviderRegistry } from '../../common/languageFeatureRegistry.js';
-import { LanguageCompletionTriggerKind, createLanguageCompletionIncompleteRefreshContext, createLanguageCompletionInvokeContext, createLanguageCompletionTriggerCharacterContext, type LanguageCompletionContext, type LanguageCompletionProvider, type LanguageCompletionProviderItem, type LanguageCompletionProviderRequest, type LanguageCompletionProviderResult, LanguageCompletionItemKind, LanguageCompletionInsertTextFormat } from '../../common/languages.js';
+import { CompletionTriggerKind, createLanguageCompletionIncompleteRefreshContext, createLanguageCompletionInvokeContext, createLanguageCompletionTriggerCharacterContext, type CompletionContext, type CompletionProviderRegistrationOptions, type CompletionCandidate, type CompletionCandidateList, CompletionItemKind, CompletionItemInsertTextRule } from '../../common/languages.js';
 import { LanguageRequestCancellationReason, LanguageRequestStatus } from '../../common/model/languageRequestCoordinator.js';
 import { Position } from '../../common/core/position.js';
 import { Range } from '../../common/core/range.js';
@@ -24,8 +25,8 @@ suiteTeardown(() => {
 
 test('Completion service runs providers concurrently and merges deterministically', async () => {
 	using registry = new LanguageCompletionProviderRegistry();
-	const first = deferred<LanguageCompletionProviderResult>();
-	const second = deferred<LanguageCompletionProviderResult>();
+	const first = deferred<CompletionCandidateList>();
+	const second = deferred<CompletionCandidateList>();
 	const started: string[] = [];
 	using firstRegistration = registry.register(provider('first', async () => {
 		started.push('first');
@@ -44,12 +45,12 @@ test('Completion service runs providers concurrently and merges deterministicall
 	);
 	assert.deepEqual(started, ['first', 'second']);
 	second.resolve({
-		items: [item('same', 'console', true)],
-		isIncomplete: true,
+		suggestions: [item('same', 'console', true)],
+		incomplete: true,
 	});
 	first.resolve({
-		items: [item('same', 'const', true)],
-		isIncomplete: false,
+		suggestions: [item('same', 'const', true)],
+		incomplete: false,
 	});
 
 	assert.deepEqual(await request, {
@@ -57,7 +58,7 @@ test('Completion service runs providers concurrently and merges deterministicall
 		requestId: 1,
 		modelVersion: 1,
 	});
-	assert.deepEqual(service.results.result!.value.items.map(entry => ({
+	assert.deepEqual(service.results.result!.value.suggestions.map(entry => ({
 		providerId: entry.providerId,
 		id: entry.id,
 		label: entry.label,
@@ -73,22 +74,22 @@ test('Completion service runs providers concurrently and merges deterministicall
 		label: 'console',
 		preselect: undefined,
 	}]);
-	assert.equal(service.results.result!.value.isIncomplete, true);
+	assert.equal(service.results.result!.value.incomplete, true);
 });
 
 test('Trigger characters filter providers while invoke and refresh call all', async () => {
 	using registry = new LanguageCompletionProviderRegistry();
-	const calls: Array<{ id: string; context: LanguageCompletionContext; }> = [];
-	using dotRegistration = registry.register(provider('dot', request => {
-		calls.push({ id: 'dot', context: request.context });
+	const calls: Array<{ id: string; context: CompletionContext; }> = [];
+	using dotRegistration = registry.register(provider('dot', (_model, _position, context) => {
+		calls.push({ id: 'dot', context });
 		return result('dot');
 	}, ['.']));
-	using colonRegistration = registry.register(provider('colon', request => {
-		calls.push({ id: 'colon', context: request.context });
+	using colonRegistration = registry.register(provider('colon', (_model, _position, context) => {
+		calls.push({ id: 'colon', context });
 		return result('colon');
 	}, [':']));
-	using plainRegistration = registry.register(provider('plain', request => {
-		calls.push({ id: 'plain', context: request.context });
+	using plainRegistration = registry.register(provider('plain', (_model, _position, context) => {
+		calls.push({ id: 'plain', context });
 		return result('plain');
 	}));
 	using model = new TextModel('con');
@@ -96,7 +97,7 @@ test('Trigger characters filter providers while invoke and refresh call all', as
 
 	await service.request('typescript', new Position((0) + 1, (3) + 1), createLanguageCompletionTriggerCharacterContext('.'));
 	assert.deepEqual(calls.map(call => call.id), ['dot']);
-	assert.equal(calls[0]!.context.kind, LanguageCompletionTriggerKind.TriggerCharacter);
+	assert.equal(calls[0]!.context.triggerKind, CompletionTriggerKind.TriggerCharacter);
 
 	calls.length = 0;
 	await service.request('typescript', new Position((0) + 1, (3) + 1), createLanguageCompletionInvokeContext());
@@ -105,7 +106,7 @@ test('Trigger characters filter providers while invoke and refresh call all', as
 	calls.length = 0;
 	await service.request('typescript', new Position((0) + 1, (3) + 1), createLanguageCompletionIncompleteRefreshContext());
 	assert.deepEqual(calls.map(call => call.id), ['dot', 'colon', 'plain']);
-	assert.equal(calls[0]!.context.kind, LanguageCompletionTriggerKind.IncompleteRefresh);
+	assert.equal(calls[0]!.context.triggerKind, CompletionTriggerKind.TriggerForIncompleteCompletions);
 });
 
 test('Provider failures and invalid snapshots are isolated from healthy results', async () => {
@@ -114,11 +115,11 @@ test('Provider failures and invalid snapshots are isolated from healthy results'
 		throw new Error('provider crash');
 	}));
 	using invalidRegistration = registry.register(provider('invalid', () => ({
-		items: [item('invalid', 'invalid', false, Range.fromPositions(
+		suggestions: [item('invalid', 'invalid', false, Range.fromPositions(
 			new Position((0) + 1, (0) + 1),
 			new Position((0) + 1, (4) + 1),
 		))],
-		isIncomplete: false,
+		incomplete: false,
 	})));
 	using healthyRegistration = registry.register(provider('healthy', () => result('healthy')));
 	using model = new TextModel('con');
@@ -136,18 +137,18 @@ test('Provider failures and invalid snapshots are isolated from healthy results'
 	assert.equal(outcome.status, LanguageRequestStatus.Applied);
 	assert.deepEqual(errors.map(entry => entry.providerId), ['rejected', 'invalid']);
 	assert.deepEqual(
-		service.results.result!.value.items.map(entry => entry.providerId),
+		service.results.result!.value.suggestions.map(entry => entry.providerId),
 		['healthy'],
 	);
 });
 
 test('Model changes cancel provider work without reporting an external failure', async () => {
 	using registry = new LanguageCompletionProviderRegistry();
-	let observedSignal: AbortSignal | undefined;
-	using registration = registry.register(provider('slow', (_request, signal) => {
-		observedSignal = signal;
+	let observedSignal: CancellationToken | undefined;
+	using registration = registry.register(provider('slow', (_model, _position, _context, token) => {
+		observedSignal = token;
 		return new Promise((_resolve, reject) => {
-			signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+			token.onCancellationRequested(() => reject(new Error('cancelled')));
 		});
 	}));
 	using model = new TextModel('con');
@@ -166,7 +167,7 @@ test('Model changes cancel provider work without reporting an external failure',
 		text: 's',
 	}]);
 
-	assert.equal(observedSignal!.aborted, true);
+	assert.equal(observedSignal!.isCancellationRequested, true);
 	assert.deepEqual(await request, {
 		status: LanguageRequestStatus.Cancelled,
 		requestId: 1,
@@ -179,12 +180,12 @@ test('Model changes cancel provider work without reporting an external failure',
 
 test('Provider request flows through store, session, acceptance, and undo', async () => {
 	using registry = new LanguageCompletionProviderRegistry();
-	using registration = registry.register(provider('typescript', request => {
-		assert.equal(request.snapshot.getText(), 'con');
-		assert.equal(Position.compare(request.position, new Position((0) + 1, (3) + 1)), 0);
+	using registration = registry.register(provider('typescript', (document, position) => {
+		assert.equal(document.getValue(), 'con');
+		assert.equal(Position.compare(position, new Position((0) + 1, (3) + 1)), 0);
 		return {
-			items: [item('console', 'console', true)],
-			isIncomplete: false,
+			suggestions: [item('console', 'console', true)],
+			incomplete: false,
 		};
 	}));
 	using model = new TextModel('con');
@@ -225,8 +226,8 @@ test('Completion service disposal owns neither registry nor model', () => {
 test('Suggest rejects malformed snippet providers while keeping valid completions', async () => {
 	using registry = new LanguageCompletionProviderRegistry();
 	using invalid = registry.register(provider('invalid', () => ({
-		items: [{ ...item('broken', 'broken'), insertText: '${1', insertTextFormat: LanguageCompletionInsertTextFormat.Snippet }],
-		isIncomplete: false,
+		suggestions: [{ ...item('broken', 'broken'), insertText: '${1', insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet }],
+		incomplete: false,
 	})));
 	using valid = registry.register(provider('valid', () => result('console')));
 	using model = new TextModel('con');
@@ -237,27 +238,27 @@ test('Suggest rejects malformed snippet providers while keeping valid completion
 
 	assert.deepEqual({
 		failures,
-		items: service.results.result?.value.items.map(item => item.label),
+		items: service.results.result?.value.suggestions.map(item => item.label),
 	}, { failures: ['invalid'], items: ['console'] });
 });
 
 function provider(
 	id: string,
-	provideCompletions: LanguageCompletionProvider['provideCompletions'],
+	provideCompletionItems: CompletionProviderRegistrationOptions['provideCompletionItems'],
 	triggerCharacters: readonly string[] = [],
-): LanguageCompletionProvider {
+): CompletionProviderRegistrationOptions {
 	return {
 		id,
 		languageIds: ['typescript'],
 		triggerCharacters,
-		provideCompletions,
+		provideCompletionItems,
 	};
 }
 
-function result(label: string): LanguageCompletionProviderResult {
+function result(label: string): CompletionCandidateList {
 	return {
-		items: [item(label, label)],
-		isIncomplete: false,
+		suggestions: [item(label, label)],
+		incomplete: false,
 	};
 }
 
@@ -266,11 +267,11 @@ function item(
 	label: string,
 	preselect = false,
 	range = Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (3) + 1)),
-): LanguageCompletionProviderItem {
+): CompletionCandidate {
 	return {
 		id,
 		label,
-		kind: LanguageCompletionItemKind.Keyword,
+		kind: CompletionItemKind.Keyword,
 		range,
 		insertText: label,
 		...(preselect ? { preselect } : {}),

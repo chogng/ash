@@ -7,8 +7,8 @@ import { Position } from '../../core/position.js';
 import { type Range } from '../../core/range.js';
 import { countEOL } from '../../core/misc/eolCounter.js';
 import { ColorId, FontStyle, LanguageId, MetadataConsts, StandardTokenType } from '../../encodedTokenAttributes.js';
-import { SYNTAX_TOKEN_LANE, SYNTAX_TOKENIZE_LANE, assertSyntaxRequest, type SyntaxLane, type SyntaxRequest, type SyntaxResult, TokenizationRegistry, type ILanguageIdCodec, type LanguageSemanticTokensProvider, type SyntaxServiceOptions } from '../../languages.js';
-import { type LanguageFeatureRegistry, SyntaxProviderRegistry } from '../../languageFeatureRegistry.js';
+import { SYNTAX_TOKEN_LANE, SYNTAX_TOKENIZE_LANE, assertSyntaxRequest, type SyntaxLane, type SyntaxRequest, type SyntaxResult, TokenizationRegistry, type ILanguageIdCodec } from '../../languages.js';
+import { SyntaxProviderRegistry } from '../../languageFeatureRegistry.js';
 import { createLanguageTokenStore, createLanguageTokenSnapshotNormalizer, type LanguageTokenizationSource, type LanguageToken, type SemanticTokenModelSource, type SemanticTokenSource } from '../../tokens/languageTokens.js';
 import { BackgroundTokenizationState, type ITokenizationTextModelPart, SynchronousTokenizationUnavailableError } from '../../tokenizationTextModelPart.js';
 import { LanguageTokenLineIndex, StyledTokenSource, overlayTokenSources, type LanguageTokenLine } from '../../tokens/languageTokenLineIndex.js';
@@ -24,7 +24,7 @@ import { toStandardTokenType } from '../../languages/supports/tokenization.js';
 import { PLAINTEXT_LANGUAGE_ID } from '../../languages/modesRegistry.js';
 import { Color } from '../../../../base/common/color.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
-import { throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { CancellationToken, throwIfCancelled } from '../../../../base/common/cancellation.js';
 
 export type { TextModelTokenizationOptions as TokenizationTextModelPartOptions } from '../../tokenizationTextModelPart.js';
 import type { TextModelTokenizationOptions as TokenizationTextModelPartOptions, ISyntaxTreeTextModelPart } from '../../tokenizationTextModelPart.js';
@@ -186,21 +186,21 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 		this.scheduleAnalysis();
 	}
 
-	async whenReady(signal: AbortSignal): Promise<void> {
+	async whenReady(token: CancellationToken): Promise<void> {
 		while (true) {
-			throwIfCancelled(signal);
+			throwIfCancelled(token);
 			this.assertNotDisposed();
 			const backend = this.lineBackend.value;
 			if (backend && 'getFacts' in backend) {
 				try {
-					await backend.whenReady(signal);
+					await backend.whenReady(token);
 				} catch (error) {
-					if (signal.aborted || backend === this.lineBackend.value) throw error;
+					if (token.isCancellationRequested || backend === this.lineBackend.value) throw error;
 				}
 				// File acquisition belongs to the model. A language/provider change
 				// can retire its backend while the first syntax request is in flight.
 				if (backend !== this.lineBackend.value) continue;
-				throwIfCancelled(signal);
+				throwIfCancelled(token);
 				this.assertNotDisposed();
 				return;
 			}
@@ -208,9 +208,9 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 			if (this.hasAccurateTokensForLine(1)) return;
 			const analysis = this.pendingAnalysis;
 			try {
-				await raceCancellationError(analysis, signal);
+				await raceCancellationError(analysis, token);
 			} catch (error) {
-				if (signal.aborted || analysis === this.pendingAnalysis) {
+				if (token.isCancellationRequested || analysis === this.pendingAnalysis) {
 					throw error;
 				}
 			}
@@ -273,14 +273,14 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 		return backend ? backend.tokenizeLinesAt(lineNumber, lines).map((tokens, index) => createLineTokens(lines[index]!, tokens, this.textModel.getLanguageId(), this.languageIdCodec)) : null;
 	}
 
-	async tokenizeLinesAtAsync(lineNumber: number, lines: readonly string[], signal: AbortSignal): Promise<LineTokens[] | null> {
+	async tokenizeLinesAtAsync(lineNumber: number, lines: readonly string[], token: CancellationToken): Promise<LineTokens[] | null> {
 		this.validateLineNumber(lineNumber);
 		const languageId = this.textModel.getLanguageId();
 		const payload = { languageId, tokenize: { lineNumber, lines: [...lines] } };
 		assertSyntaxRequest(payload);
-		if (!this.hasTokenProvider() || signal.aborted) return null;
+		if (!this.hasTokenProvider() || token.isCancellationRequested) return null;
 		if (this.lineBackend.value && 'getFacts' in this.lineBackend.value) {
-			const tokens = await this.lineBackend.value.tokenizeLinesAtAsync(lineNumber, lines, signal);
+			const tokens = await this.lineBackend.value.tokenizeLinesAtAsync(lineNumber, lines, token);
 			return tokens.map((value, index) => createLineTokens(lines[index]!, value, languageId, this.languageIdCodec));
 		}
 		if (this.lineBackend.value) return this.tokenizeLinesAt(lineNumber, [...lines]);
@@ -301,7 +301,7 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 				byLine.set(token.range.startLineNumber, group);
 			}
 			result = payload.tokenize.lines.map((line, index) => createLineTokens(line, byLine.get(index + 1) ?? [], languageId, this.languageIdCodec));
-		}, { signal });
+		}, { token });
 		return result;
 	}
 

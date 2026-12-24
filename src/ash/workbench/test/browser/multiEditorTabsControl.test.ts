@@ -15,7 +15,7 @@ import { URI } from '../../../base/common/uri.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Position } from '../../../editor/common/core/position.js';
 import { Range } from '../../../editor/common/core/range.js';
-import type { LanguageDocumentSymbol } from '../../../editor/common/languages.js';
+import { SymbolKind, type DocumentSymbol } from '../../../editor/common/languages.js';
 import { TextModel } from '../../../editor/common/model/textModel.js';
 import { LanguageFeaturesService } from '../../../editor/common/services/languageFeaturesService.js';
 import { InMemoryConfigurationService } from '../../../platform/configuration/common/inMemoryConfigurationService.js';
@@ -153,7 +153,7 @@ test('Editor breadcrumbs keep historical paths separate from comparison behavior
 			label: 'method.ts (a684989)', readOnly: true,
 		};
 		const range = new Range(1, 1, 2, 1);
-		const symbol = new SymbolElement({ name: 'run', kind: 'method', range, selectionRange: range });
+		const symbol = new SymbolElement({ name: 'run', kind: SymbolKind.Method, range, selectionRange: range });
 		control.setInput(historical);
 		control.setSymbols([symbol]);
 		const labels = (): (string | null)[] => [...control.domNode.querySelectorAll('.ash-breadcrumb-item')].map(button => button.textContent);
@@ -519,12 +519,12 @@ test('EditorTitleControl follows nested document symbols and opens outline selec
 	using features = new LanguageFeaturesService();
 	const outerRange = new Range(1, 1, 2, 14);
 	const innerRange = new Range(2, 3, 2, 14);
-	const inner: LanguageDocumentSymbol = { name: 'Beta', kind: 'method', range: innerRange, selectionRange: innerRange };
-	const outer: LanguageDocumentSymbol = { name: 'Alpha', kind: 'function', range: outerRange, selectionRange: outerRange, children: [inner] };
+	const inner: DocumentSymbol = { name: 'Beta', kind: SymbolKind.Method, range: innerRange, selectionRange: innerRange };
+	const outer: DocumentSymbol = { name: 'Alpha', kind: SymbolKind.Function, range: outerRange, selectionRange: outerRange, children: [inner] };
 	using provider = features.documentSymbolProvider.register('*', { provideDocumentSymbols: () => [outer] });
 	const cursorChanges = new Emitter<void>();
 	let position = new Position(2, 5);
-	let chosen: LanguageDocumentSymbol | undefined;
+	let chosen: DocumentSymbol | undefined;
 	let revealed: Range | undefined;
 	const pane = {
 		getControl: () => ({ getModel: () => model, getPosition: () => position, onDidChangeCursorSelection: cursorChanges.event }),
@@ -533,7 +533,7 @@ test('EditorTitleControl follows nested document symbols and opens outline selec
 	const group = new EditorGroupModel();
 	using services = createTestEditorServices(configuration);
 	const control = services.createInstance(EditorTitleControl, dom.window.document.body, inertDelegate, group, undefined, configuration, undefined, undefined, undefined, features,
-		(_symbols: readonly LanguageDocumentSymbol[], selected: LanguageDocumentSymbol, reveal: (range: Range) => void) => { chosen = selected; reveal(selected.selectionRange); }, {});
+		(_symbols: readonly DocumentSymbol[], selected: DocumentSymbol, reveal: (range: Range) => void) => { chosen = selected; reveal(selected.selectionRange); }, {});
 	const resource = input('folder/symbols.ts');
 	group.openEditor(resource);
 	control.setEditors([descriptor(resource)], resource, pane);

@@ -5,7 +5,7 @@ import { EditorWorkingCopy } from './textResourceEditor.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { type IDimension } from '../../../../base/browser/dom.js';
-import { throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
@@ -173,10 +173,11 @@ export class TextDiffEditor extends EditorPane implements IEditorPaneWithSelecti
 			);
 			// The host keeps this candidate hidden. Build its controls while syntax
 			// initializes, then publish only when both lexical sides and the diff are ready.
+			using syntax = CancellationTokenSource.fromAbortSignal(acquisitionSignal);
 			await Promise.all([
 				next.waitForDiff(acquisitionSignal),
-				original.model.tokenization.whenReady(acquisitionSignal),
-				modified.model.tokenization.whenReady(acquisitionSignal),
+				original.model.tokenization.whenReady(syntax.token),
+				modified.model.tokenization.whenReady(syntax.token),
 			]);
 			throwIfCancelled(signal, 'Diff editor input loading was cancelled');
 		} catch (error) {

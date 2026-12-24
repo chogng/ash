@@ -1,18 +1,17 @@
+import { createCompletionRequest, CompletionContext } from '../../../../../../editor/common/languages.js';
+import { Position } from '../../../../../../editor/common/core/position.js';
+import { ITextModel } from '../../../../../../editor/common/model.js';
+import { CancellationToken } from '../../../../../../base/common/cancellation.js';
 import { Schemas } from '../../../../../../base/common/network.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
-import {
-	LanguageCompletionItemKind,
-	type LanguageCompletionProvider,
-	type LanguageCompletionProviderRequest,
-	type LanguageCompletionProviderResult,
-} from '../../../../../../editor/common/languages.js';
+import { CompletionItemKind, type CompletionProviderRegistrationOptions, type CompletionCandidateList } from '../../../../../../editor/common/languages.js';
 import { FileKind, IFileService } from '../../../../../../platform/files/common/files.js';
 import { IPathService } from '../../../../../../platform/path/common/pathService.js';
 import { PromptFileParser } from '../promptFileParser.js';
 import { getPromptFileType } from '../promptTypes.js';
 
 /** Completes native #file references; the Markdown extension owns Markdown link completion. */
-export class PromptBodyAutocompletion implements LanguageCompletionProvider {
+export class PromptBodyAutocompletion implements CompletionProviderRegistrationOptions {
 	public readonly id = 'ash.prompt.body';
 	public readonly languageIds = ['markdown'];
 	public readonly triggerCharacters = [':', '/', '.'];
@@ -23,9 +22,10 @@ export class PromptBodyAutocompletion implements LanguageCompletionProvider {
 		@IPathService private readonly paths: IPathService,
 	) { }
 
-	public async provideCompletions(request: LanguageCompletionProviderRequest, signal: AbortSignal): Promise<LanguageCompletionProviderResult | undefined> {
+	public async provideCompletionItems(document: ITextModel, position: Position, context: CompletionContext, token: CancellationToken): Promise<CompletionCandidateList | undefined> {
+		const request = createCompletionRequest(document, position, context);
 		const resource = request.resource;
-		if (signal.aborted || request.languageId !== 'markdown' || !resource || !getPromptFileType(resource)) return undefined;
+		if (token.isCancellationRequested || request.languageId !== 'markdown' || !resource || !getPromptFileType(resource)) return undefined;
 		// Package reads are revision-pinned by PromptsService, not exposed as a filesystem.
 		if (resource.scheme === Schemas.internal || !this.files.hasProvider(resource)) return undefined;
 		const source = request.snapshot.getText().replace(/\r\n|\r/gu, '\n');
@@ -66,9 +66,9 @@ export class PromptBodyAutocompletion implements LanguageCompletionProvider {
 		const replacement = range;
 		try {
 			const entries = await this.files.readDirectory(directory);
-			if (signal.aborted) return undefined;
+			if (token.isCancellationRequested) return undefined;
 			return {
-				items: entries.filter(entry => entry.name.startsWith(name) && (entry.kind === FileKind.File || entry.kind === FileKind.Directory))
+				suggestions: entries.filter(entry => entry.name.startsWith(name) && (entry.kind === FileKind.File || entry.kind === FileKind.Directory))
 					.map(entry => {
 						const isDirectory = entry.kind === FileKind.Directory;
 						const encoded = encodeURIComponent(entry.name).replace(/[()]/gu, value => value === '(' ? '%28' : '%29');
@@ -76,10 +76,10 @@ export class PromptBodyAutocompletion implements LanguageCompletionProvider {
 						return {
 							id: entry.resource.toString(), label: entry.name + (isDirectory ? '/' : ''),
 							insertText, filterText: insertText, range: replacement,
-							kind: isDirectory ? LanguageCompletionItemKind.Folder : LanguageCompletionItemKind.File,
+							kind: isDirectory ? CompletionItemKind.Folder : CompletionItemKind.File,
 						};
 					}),
-				isIncomplete: true,
+				incomplete: true,
 			};
 		} catch {
 			// A missing or unauthorized directory offers no candidate and grants no access.

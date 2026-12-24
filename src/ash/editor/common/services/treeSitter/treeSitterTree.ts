@@ -3,7 +3,7 @@ import { prepareInjectedTrees, disposeInjectedTrees, type InjectedTree } from '.
 import type { Language, Node, Parser, Query, Range as SyntaxRange } from '@vscode/tree-sitter-wasm';
 import { raceCancellationError, runWhenGlobalIdle } from '../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
-import { throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { CancellationToken, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Range } from '../../core/range.js';
 import { Position } from '../../core/position.js';
@@ -104,8 +104,8 @@ export class TreeSitterTree extends Disposable {
 		return [...this.rows.keys()].sort((a, b) => a - b).map(row => ({ lineIndex: row, tokens: this.getLanguageTokens(row + 1) }));
 	}
 
-	async whenReady(signal: AbortSignal): Promise<void> {
-		throwIfCancelled(signal);
+	async whenReady(token: CancellationToken): Promise<void> {
+		throwIfCancelled(token);
 		if (this.isDisposed) throw new Error('Syntax backend was disposed');
 		if (this.failure) throw this.failure;
 		if (this.parsedVersion !== this.model.version) {
@@ -118,10 +118,10 @@ export class TreeSitterTree extends Disposable {
 				const disposed = this.disposedEmitter.event(() => reject(new Error('Syntax backend was disposed')));
 				cleanup = () => { changed.dispose(); error.dispose(); disposed.dispose(); };
 			});
-			try { await raceCancellationError(ready, signal, 'Tree-sitter preparation was cancelled'); }
+			try { await raceCancellationError(ready, token, 'Tree-sitter preparation was cancelled'); }
 			finally { cleanup(); }
 		}
-		await raceCancellationError(this.injectionPreparation, signal, 'Embedded syntax preparation was cancelled');
+		await raceCancellationError(this.injectionPreparation, token, 'Embedded syntax preparation was cancelled');
 		this.forceTokenization(1);
 	}
 
@@ -212,7 +212,7 @@ export class TreeSitterTree extends Disposable {
 	}
 
 	/** Preview embedded syntax against a temporary view of the same buffer. */
-	async tokenizeLinesAtAsync(lineNumber: number, lines: readonly string[], signal: AbortSignal): Promise<readonly (readonly LanguageToken[])[]> {
+	async tokenizeLinesAtAsync(lineNumber: number, lines: readonly string[], token: CancellationToken): Promise<readonly (readonly LanguageToken[])[]> {
 		if (!this.runtime || !lines.length) return lines.map(() => []);
 		const lastLine = Math.min(this.model.getLineCount(), lineNumber + lines.length - 1);
 		const start = this.model.getOffsetAt({ lineNumber, column: 1 });
@@ -252,7 +252,7 @@ export class TreeSitterTree extends Disposable {
 		};
 		const preview = new TreeSitterTree(source, Promise.resolve(this.runtime), this.resolveStyle);
 		try {
-			await preview.whenReady(signal);
+			await preview.whenReady(token);
 			preview.refreshRange(lineNumber, lineNumber + lines.length - 1);
 			return lines.map((_, index) => preview.getLanguageTokens(lineNumber + index).map(token => ({ ...token, range: new Range(index + 1, token.range.startColumn, index + 1, token.range.endColumn) })));
 		} finally { preview.dispose(); }

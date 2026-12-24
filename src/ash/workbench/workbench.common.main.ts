@@ -66,6 +66,8 @@ import './contrib/folding/browser/folding.contribution.js';
 import './contrib/inlayHints/browser/inlayHintsAccessibilty.js';
 import './contrib/limitIndicator/browser/limitIndicator.contribution.js';
 import './contrib/inlineChat/browser/inlineChat.contribution.js';
+import './contrib/inlineCompletions/browser/renameSymbolTrackerService.js';
+import './contrib/inlineCompletions/browser/inlineCompletions.contribution.js';
 import './contrib/languageStatus/browser/languageStatus.contribution.js';
 import './contrib/opener/browser/opener.contribution.js';
 import './contrib/snippets/browser/snippets.contribution.js';

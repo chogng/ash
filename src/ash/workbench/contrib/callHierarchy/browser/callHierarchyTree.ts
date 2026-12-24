@@ -1,9 +1,9 @@
 import { type AsyncTreeDataSource } from '../../../../base/browser/ui/tree/tree.js';
-import { type LanguageHierarchyItem } from '../../../../editor/common/languages.js';
+import { type CallHierarchyItem } from '../../../../editor/common/languages.js';
 import { CallHierarchyModel, CallHierarchyDirection } from '../common/callHierarchy.js';
 
 export class Call {
-	constructor(public readonly item: LanguageHierarchyItem, public readonly model: CallHierarchyModel, public readonly parent: Call | undefined) { }
+	constructor(public readonly item: CallHierarchyItem, public readonly model: CallHierarchyModel, public readonly parent: Call | undefined) { }
 }
 
 /** Detects cycles along the current ancestry so independent branches remain expandable. */
@@ -31,6 +31,6 @@ export class DataSource implements AsyncTreeDataSource<CallHierarchyModel, Call>
 	}
 }
 
-function itemIdentity(item: LanguageHierarchyItem): string {
-	return item.resource.toString() + '\0' + item.selectionRange.startLineNumber + ':' + item.selectionRange.startColumn;
+function itemIdentity(item: CallHierarchyItem): string {
+	return item.uri.toString() + '\0' + item.selectionRange.startLineNumber + ':' + item.selectionRange.startColumn;
 }

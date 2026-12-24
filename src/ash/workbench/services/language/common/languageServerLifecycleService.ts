@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { localize } from '../../../../nls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
@@ -37,7 +38,7 @@ registry.registerConfiguration({
 /** Editor-owned eligibility and activity leases for connection-local LSP processes. */
 export interface ILanguageServerLifecycleService {
 	start(): void;
-	withActivity<T>(document: { readonly dirId?: string; readonly languageId: string; }, signal: AbortSignal | undefined, operation: () => Promise<T>): Promise<T>;
+	withActivity<T>(document: { readonly dirId?: string; readonly languageId: string; }, token: CancellationToken, operation: () => Promise<T>): Promise<T>;
 }
 
 export const ILanguageServerLifecycleService = createServiceIdentifier<ILanguageServerLifecycleService>('languageServerLifecycleService');

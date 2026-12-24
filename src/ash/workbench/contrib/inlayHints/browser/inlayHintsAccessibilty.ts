@@ -52,7 +52,7 @@ export class InlayHintsAccessibility extends Disposable {
 						const parts: string[] = [];
 						for (const hint of hints.getInlayHintsForLine(line)) {
 							const column = Math.min(text.length, hint.position.column - 1);
-							parts.push(text.slice(offset, column), ' ', typeof hint.label === 'string' ? hint.label : hint.label.map(part => part.value).join(''), ' ');
+							parts.push(text.slice(offset, column), ' ', typeof hint.label === 'string' ? hint.label : hint.label.map(part => part.label).join(''), ' ');
 							offset = column;
 						}
 						parts.push(text.slice(offset));

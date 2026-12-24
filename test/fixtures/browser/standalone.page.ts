@@ -36,7 +36,7 @@ import { LinkDetector } from '../../../src/ash/editor/contrib/links/browser/link
 import { observableCodeEditor } from '../../../src/ash/editor/browser/observableCodeEditor.js';
 import { FindController, FindStartFocusAction } from '../../../src/ash/editor/contrib/find/browser/findController.js';
 import { StickyScrollController } from '../../../src/ash/editor/contrib/stickyScroll/browser/stickyScrollController.js';
-import { DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
+import { noneDisposable, DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
 import { IClipboardService } from '../../../src/ash/platform/clipboard/common/clipboardService.js';
 import { CutAction, PasteAction } from '../../../src/ash/editor/contrib/clipboard/browser/clipboard.js';
 import { FontStyle, MetadataConsts, TokenMetadata } from '../../../src/ash/editor/common/encodedTokenAttributes.js';
@@ -46,7 +46,7 @@ import { DefaultFormatter } from '../../../src/ash/workbench/contrib/format/brow
 import '../../../src/ash/workbench/contrib/format/browser/format.contribution.js';
 import { ExtensionIdentifier } from '../../../src/ash/platform/extensions/common/extensions.js';
 import { FoldingController } from '../../../src/ash/editor/contrib/folding/browser/folding.js';
-import { type CancellationToken } from '../../../src/ash/base/common/cancellation.js';
+import { withAbortSignal, type CancellationToken } from '../../../src/ash/base/common/cancellation.js';
 import { scheduleAtNextAnimationFrame } from '../../../src/ash/base/browser/scheduler.js';
 import { addDisposableListener, h } from '../../../src/ash/base/browser/dom.js';
 import { type Range } from '../../../src/ash/editor/common/core/range.js';
@@ -58,12 +58,12 @@ import { HierarchicalKind } from '../../../src/ash/base/common/hierarchicalKind.
 import { StandaloneServices } from '../../../src/ash/editor/standalone/browser/standaloneServices.js';
 import { IConfigurationService } from '../../../src/ash/platform/configuration/common/configuration.js';
 import { Color } from '../../../src/ash/base/common/color.js';
-import { type LanguageFeatureRequest, TokenizationRegistry } from '../../../src/ash/editor/common/languages.js';
+import { SymbolKind, createCompletionRequest, createLanguageFeatureRequest, type LanguageFeatureRequest, type LanguageRenameRequest, type LanguageCodeActionRequest, TokenizationRegistry } from '../../../src/ash/editor/common/languages.js';
 import * as stanza from '../../../src/ash/editor/editor.main.js';
 import { EditorOption } from '../../../src/ash/editor/common/config/editorOptions.js';
 import { ScrollType } from '../../../src/ash/editor/common/editorCommon.js';
 import { EditorExtensionsRegistry } from '../../../src/ash/editor/browser/editorExtensions.js';
-import { IMenuService, MenusRegistry, MenuId } from '../../../src/ash/platform/actions/common/actions.js';
+import { MenusRegistry, MenuId } from '../../../src/ash/platform/actions/common/actions.js';
 import { KeybindingsRegistry } from '../../../src/ash/platform/keybinding/common/keybindingsRegistry.js';
 import { Keybinding, logicalKey } from '../../../src/ash/base/common/keybindings.js';
 import { IKeybindingService } from '../../../src/ash/platform/keybinding/common/keybinding.js';
@@ -219,7 +219,7 @@ interface ParameterHintRequestState {
 	text: string;
 	languageId: string;
 	position: string;
-	context: stanza.LanguageParameterHintsContext;
+	context: stanza.SignatureHelpContext;
 	aborted: boolean;
 }
 
@@ -289,7 +289,7 @@ interface StandaloneHarness {
 	changeLanguageRequest(reason: LanguageRequestChange): void;
 	prepareParameterHints(enabled?: boolean, cycle?: boolean, triggers?: readonly string[], retriggers?: readonly string[]): void;
 	readParameterHintRequests(): ParameterHintRequestState[];
-	finishParameterHintRequest(index: number, outcome: 'hints' | 'empty' | 'error', hints?: stanza.LanguageParameterHints): Promise<void>;
+	finishParameterHintRequest(index: number, outcome: 'hints' | 'empty' | 'error', hints?: stanza.SignatureHelp): Promise<void>;
 	runParameterHintCommand(id: string, global?: boolean): Promise<void>;
 	readParameterHintContext(): { supported: boolean; visible: boolean | undefined; multiple: boolean | undefined; };
 	changeParameterHintsState(reason: 'text' | 'selection' | 'language' | 'provider' | 'off' | 'on' | 'model' | 'contribution' | 'dispose' | 'blur'): void;
@@ -309,6 +309,7 @@ interface StandaloneHarness {
 	changeInlayState(reason: 'text' | 'shrink' | 'language' | 'provider' | 'off' | 'on' | 'contribution' | 'model' | 'dispose' | 'layout'): void;
 	addBrokenInlayProvider(): void;
 	prepareBracketCompletion(value: string, insertText: string, column: number, tokenType: 'other' | 'string' | 'comment' | 'unavailable', completeBracketPairs: boolean, replaceLength?: number): void;
+	prepareInlineEdit(): Promise<void>;
 	prepareInlineRequests(): void;
 	readInlineRequests(): InlineRequestState;
 	finishInlineRequest(index: number): Promise<void>;
@@ -565,31 +566,31 @@ const languageRequestProviders = new DisposableStore();
 const tokenThemeResources = new DisposableStore();
 let finishTokenProvider: (() => void) | undefined;
 let tokenFactoryCalls = 0;
-const languageRequests: { languageId: string; signal: AbortSignal; finish: () => void; }[] = [];
+const languageRequests: { languageId: string; signal: CancellationToken; finish: () => void; }[] = [];
 let definitionPosition: { lineNumber: number; column: number; } | null = null;
 let referenceRegistration: { dispose(): void; } | undefined;
 let parameterHintsRegistration: ReturnType<typeof stanza.languages.registerSignatureHelpProvider> | undefined;
 const parameterHintRequests: {
 	state: Omit<ParameterHintRequestState, 'aborted'>;
-	signal: AbortSignal;
-	finish: (outcome: 'hints' | 'empty' | 'error', hints?: stanza.LanguageParameterHints) => void;
+	signal: CancellationToken;
+	finish: (outcome: 'hints' | 'empty' | 'error', hints?: stanza.SignatureHelp) => void;
 }[] = [];
 let renameRegistration: ReturnType<typeof stanza.languages.registerRenameProvider> | undefined;
 const renameRequests: {
 	state: Omit<RenameRequestState, 'aborted'>;
-	signal: AbortSignal;
+	signal: CancellationToken;
 	finish: (outcome: RenameOutcome) => void;
 }[] = [];
 let codeActionRegistration: ReturnType<typeof stanza.languages.registerCodeActionProvider> | undefined;
 const actionPreviewResources = new DisposableStore();
 const codeActionRequests: {
 	state: Omit<CodeActionRequestState, 'aborted'>;
-	signal: AbortSignal;
+	signal: CancellationToken;
 	finish: (outcome: CodeActionOutcome) => void;
 }[] = [];
 let inlineRegistration: ReturnType<typeof stanza.languages.registerInlineCompletionsProvider> | undefined;
 const inlineBracketResources = new DisposableStore();
-const inlineRequests: { kind: string; text: string; languageId: string; signal: AbortSignal; resolve: () => void; }[] = [];
+const inlineRequests: { kind: string; text: string; languageId: string; token: CancellationToken; resolve: () => void; }[] = [];
 let inlayRegistration: ReturnType<typeof stanza.languages.registerInlayHintsProvider> | undefined;
 let brokenInlayRegistration: ReturnType<typeof stanza.languages.registerInlayHintsProvider> | undefined;
 const inlayRequests: {
@@ -597,8 +598,8 @@ const inlayRequests: {
 	languageId: string;
 	resource: string | undefined;
 	range: string;
-	signal: AbortSignal;
-	resolve: (hints: readonly stanza.LanguageInlayHint[]) => void;
+	signal: CancellationToken;
+	resolve: (hints: readonly stanza.InlayHint[]) => void;
 }[] = [];
 let semanticRegistration: ReturnType<typeof stanza.languages.registerDocumentSemanticTokensProvider> | undefined;
 let completionRegistration: ReturnType<typeof stanza.languages.registerCompletionItemProvider> | undefined;
@@ -893,21 +894,21 @@ window.ashStandaloneIntegration = {
 		callerEditor.setValue(['// leading comment', 'class Outer {', '  // method comment', '  method() {', ...Array.from({ length: 80 }, () => `    ${'body '.repeat(40)}`), '  }', '}'].join('\n'));
 		callerEditor.setScrollTop(200);
 		languageRequestProviders.add(stanza.languages.registerDocumentSymbolProvider('*', {
-			provideDocumentSymbols: request => new Promise(resolve => {
+			provideDocumentSymbols: (document, token) => new Promise(resolve => {
 				languageRequests.push({
-					languageId: request.languageId,
-					signal: request.signal,
+					languageId: document.getLanguageId(),
+					signal: token,
 					finish: () => resolve([{
-						name: 'Outer', kind: 'class', range: new stanza.Range(1, 1, 86, 2), selectionRange: new stanza.Range(2, 1, 2, 6),
-						children: [{ name: 'method', kind: 'function', range: new stanza.Range(3, 1, 85, 4), selectionRange: new stanza.Range(4, 3, 4, 9) }],
+						name: 'Outer', kind: SymbolKind.Class, range: new stanza.Range(1, 1, 86, 2), selectionRange: new stanza.Range(2, 1, 2, 6),
+						children: [{ name: 'method', kind: SymbolKind.Function, range: new stanza.Range(3, 1, 85, 4), selectionRange: new stanza.Range(4, 3, 4, 9) }],
 					}]),
 				});
 			}),
 		}));
 	},
 	changeStickySources: change => {
-		const symbol = (start: number, end: number): stanza.LanguageDocumentSymbol => ({
-			name: `scope${start}`, kind: 'function', range: new stanza.Range(start, 1, end, 2), selectionRange: new stanza.Range(start, 1, start, 2),
+		const symbol = (start: number, end: number): stanza.DocumentSymbol => ({
+			name: `scope${start}`, kind: SymbolKind.Function, range: new stanza.Range(start, 1, end, 2), selectionRange: new stanza.Range(start, 1, start, 2),
 		});
 		if (change === 'initial') {
 			languageRequestProviders.clear();
@@ -1038,16 +1039,18 @@ window.ashStandaloneIntegration = {
 		const selector = ['typescript', 'javascript'];
 		if (kind === 'completion') {
 			contributionProviders.add(stanza.languages.registerCompletionItemProvider(selector, {
-				id: 'standalone.contribution',
 				triggerCharacters,
-				provideCompletions: (request, signal) => deferContributionRequest<stanza.LanguageCompletionProviderResult>(request.languageId, () => signal.aborted, {
-					items: [{ id: 'item', label: `completion: ${request.languageId}`, kind: stanza.languages.LanguageCompletionItemKind.Text, range: stanza.Range.fromPositions(request.position), insertText: 'result' }],
-					isIncomplete: true,
-				}, { items: [], isIncomplete: false }),
+				provideCompletionItems: (document, position, context, signal) => {
+					const request = createCompletionRequest(document, position, context);
+					return deferContributionRequest<stanza.CompletionList>(request.languageId, () => signal.isCancellationRequested, {
+					suggestions: [{ label: `completion: ${request.languageId}`, kind: stanza.languages.CompletionItemKind.Text, range: stanza.Range.fromPositions(request.position), insertText: 'result' }],
+					incomplete: true,
+				}, { suggestions: [], incomplete: false });
+				},
 			}));
 		} else if (kind === 'colors') {
 			contributionProviders.add(stanza.languages.registerColorProvider(selector, {
-				provideDocumentColors: (request, signal) => deferContributionRequest(request.languageId, () => signal.aborted, [
+				provideDocumentColors: (document, signal) => deferContributionRequest(document.getLanguageId(), () => signal.isCancellationRequested, [
 					{ range: new stanza.Range(1, 1, 1, 6), color: { red: 1, green: 0, blue: 0, alpha: 1 } },
 					{ range: new stanza.Range(3, 1, 3, 6), color: { red: 0, green: 1, blue: 0, alpha: 1 } },
 				], []),
@@ -1064,11 +1067,11 @@ window.ashStandaloneIntegration = {
 			}));
 		} else if (kind === 'folding') {
 			contributionProviders.add(stanza.languages.registerFoldingRangeProvider(selector, {
-				provideFoldingRanges: (request, signal) => deferContributionRequest(request.languageId, () => signal.aborted, [{ startLineIndex: 0, endLineIndex: 2 }], []),
+				provideFoldingRanges: (document, context, signal) => deferContributionRequest(document.getLanguageId(), () => signal.isCancellationRequested, [{ start: 1, end: 3 }], []),
 			}));
 		} else if (kind === 'links') {
 			contributionProviders.add(stanza.languages.registerLinkProvider(selector, {
-				provideLinks: (request, signal) => deferContributionRequest(request.languageId, () => signal.aborted, [{ range: new stanza.Range(1, 1, 1, 6), target: `https://example.invalid/${request.languageId}` }], []),
+				provideLinks: async (document, signal) => ({ links: await deferContributionRequest(document.getLanguageId(), () => signal.isCancellationRequested, [{ range: new stanza.Range(1, 1, 1, 6), url: `https://example.invalid/${document.getLanguageId()}` }], []) }),
 			}));
 		} else if (kind === 'codelens') {
 			contributionProviders.add(stanza.languages.registerCodeLensProvider(selector, {
@@ -1078,8 +1081,8 @@ window.ashStandaloneIntegration = {
 			}));
 		} else {
 			contributionProviders.add(stanza.languages.registerHoverProvider(selector, {
-				provideHover: request => {
-					if (request.position.column >= 6) {
+				provideHover: (document, position, token) => {
+					if (position.column >= 6) {
 						return undefined;
 					}
 					return { contents: [{ value: 'alpha documentation' }] };
@@ -1092,7 +1095,7 @@ window.ashStandaloneIntegration = {
 		openedLinks.length = 0;
 		callerEditor.setValue('https://one.test https://two.test');
 		contributionProviders.add(stanza.languages.registerLinkProvider('*', {
-			provideLinks: () => [{ range: new stanza.Range(1, 1, 1, 17), target: 'https://resolved.test' }],
+			provideLinks: () => ({ links: [{ range: new stanza.Range(1, 1, 1, 17), url: 'https://resolved.test' }] }),
 		}));
 	},
 	readContributionRequests: () => contributionRequests.map(request => ({ languageId: request.languageId, aborted: request.isAborted() })),
@@ -1129,10 +1132,10 @@ window.ashStandaloneIntegration = {
 		callerEditor.setPosition(new stanza.Position(1, 1));
 		callerEditor.updateOptions({ foldingStrategy: 'auto' });
 		contributionProviders.add(stanza.languages.registerFoldingRangeProvider('plaintext', {
-			id: 'test.first', provideFoldingRanges: request => request.model === callerModel && request.model.lineCount > 2 ? [{ startLineIndex: 0, endLineIndex: 2 }] : [],
+			id: 'test.first', provideFoldingRanges: (document, context, token) => document === callerModel && document.getLineCount() > 2 ? [{ start: 1, end: 3 }] : [],
 		}));
 		contributionProviders.add(stanza.languages.registerFoldingRangeProvider('plaintext', {
-			id: 'test.second', provideFoldingRanges: request => request.model === callerModel && request.model.lineCount > 3 ? [{ startLineIndex: 1, endLineIndex: 3 }] : [],
+			id: 'test.second', provideFoldingRanges: (document, context, token) => document === callerModel && document.getLineCount() > 3 ? [{ start: 2, end: 4 }] : [],
 		}));
 	},
 	selectFoldingProvider: id => {
@@ -1170,20 +1173,20 @@ window.ashStandaloneIntegration = {
 		callerEditor.setSelection(new stanza.Selection(1, 1, 1, 6));
 		callerEditor.focus();
 		if (!providers) return;
-		const location = { resource: callerResource, range: new stanza.Range(1, 7, 1, 11) };
+		const location = { uri: callerResource, range: new stanza.Range(1, 7, 1, 11) };
 		languageRequestProviders.add(stanza.languages.registerDefinitionProvider('plaintext', { provideDefinition: () => [location] }));
 		languageRequestProviders.add(stanza.languages.registerDeclarationProvider('plaintext', { provideDeclaration: () => [location] }));
 		languageRequestProviders.add(stanza.languages.registerTypeDefinitionProvider('plaintext', { provideTypeDefinition: () => [location] }));
 		languageRequestProviders.add(stanza.languages.registerImplementationProvider('plaintext', { provideImplementation: () => [location] }));
 		languageRequestProviders.add(stanza.languages.registerReferenceProvider('plaintext', { provideReferences: () => [location] }));
-		const item = { name: 'alpha', symbolKind: 12, ...location, selectionRange: location.range };
+		const item = { name: 'alpha', _sessionId: 'session', _itemId: 'root', kind: SymbolKind.Function, uri: location.uri, range: location.range, selectionRange: location.range };
 		languageRequestProviders.add(stanza.languages.registerCallHierarchyProvider('plaintext', {
-			prepareCallHierarchy: () => [item],
-			provideIncomingCalls: () => [{ item: { ...item, name: 'caller' }, fromRanges: [item.range] }],
+			prepareCallHierarchy: () => ({ roots: [item], ...noneDisposable }),
+			provideIncomingCalls: () => [{ from: { ...item, _itemId: 'caller', name: 'caller' }, fromRanges: [item.range] }],
 			provideOutgoingCalls: () => [],
 		}));
 		languageRequestProviders.add(stanza.languages.registerTypeHierarchyProvider('plaintext', {
-			prepareTypeHierarchy: () => [item],
+			prepareTypeHierarchy: () => ({ roots: [item], ...noneDisposable }),
 			provideSupertypes: () => [{ ...item, name: 'base' }],
 			provideSubtypes: () => [],
 		}));
@@ -1194,15 +1197,15 @@ window.ashStandaloneIntegration = {
 			provideDocumentRangeFormattingEdits: (_model, range) => [{ range, text: 'selection' }],
 		}));
 		languageRequestProviders.add(stanza.languages.registerRenameProvider('plaintext', {
-			prepareRename: () => ({ range: new stanza.Range(1, 1, 1, 6), placeholder: 'alpha' }),
-			provideRenameEdits: request => ({ entries: [{ kind: 'textDocument', resource: request.resource, edits: [{ range: new stanza.Range(1, 1, 1, 6), text: request.newName! }] }] }),
+			resolveRenameLocation: () => ({ range: new stanza.Range(1, 1, 1, 6), text: 'alpha' }),
+			provideRenameEdits: (document, position, newName, token) => ({ edits: [{ resource: document.uri, textEdit: { range: new stanza.Range(1, 1, 1, 6), text: newName! } }] }),
 		}));
 		languageRequestProviders.add(stanza.languages.registerCodeActionProvider('plaintext', {
-			provideCodeActions: request => ['quickfix', 'refactor.extract', 'refactoring', 'source.organizeImports'].map(kind => ({
+			provideCodeActions: (document, range, context, token) => ({ actions: ['quickfix', 'refactor.extract', 'refactoring', 'source.organizeImports'].map(kind => ({
 				title: `Apply ${kind}`,
 				kind,
-				edit: { entries: [{ kind: 'textDocument', resource: request.resource, edits: [{ range: request.range, text: kind }] }] },
-			})),
+				edit: { edits: [{ resource: document.uri, textEdit: { range: range, text: kind } }] },
+			})), ...noneDisposable }),
 		}));
 	},
 	changeEditorContextMenuState: change => {
@@ -1220,41 +1223,57 @@ window.ashStandaloneIntegration = {
 		callerEditor.setValue('first second');
 		callerEditor.setSelection(new stanza.Selection(1, 1, 1, 6));
 		callerEditor.focus();
-		const defer = <T>(request: LanguageFeatureRequest, value: T): Promise<T> => new Promise(resolve => {
-			languageRequests.push({ languageId: request.languageId, signal: request.signal, finish: () => resolve(value) });
+		const defer = <T>(request: Pick<LanguageFeatureRequest, 'languageId' | 'token'>, value: T): Promise<T> => new Promise(resolve => {
+			languageRequests.push({ languageId: request.languageId, signal: request.token, finish: () => resolve(value) });
 		});
 		if (kind === 'hover') {
 			languageRequestProviders.add(stanza.languages.registerHoverProvider('*', {
-				provideHover: request => defer(request, { contents: [new stanza.MarkdownString().appendText(`hover: ${request.languageId}`)] }),
+				provideHover: (document, position, token) => {
+					const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position };
+					return defer(request, { contents: [new stanza.MarkdownString().appendText(`hover: ${request.languageId}`)] });
+				},
 			}));
 		} else if (kind === 'selection') {
 			languageRequestProviders.add(stanza.languages.registerSelectionRangeProvider('*', {
-				provideSelectionRanges: request => defer(request, [new stanza.Range(1, 1, 1, 13)]),
+				provideSelectionRanges: (document, positions, token) => {
+					const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, ranges: positions.map(position => stanza.Range.fromPositions(position)) };
+					return defer(request, positions.map(() => [{ range: new stanza.Range(1, 1, 1, 13) }]));
+				},
 			}));
 		} else if (kind === 'definition') {
 			languageRequestProviders.add(stanza.languages.registerDefinitionProvider('*', {
-				provideDefinition: request => {
+				provideDefinition: (document, position, token) => {
+					const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position };
 					definitionPosition = { lineNumber: request.position.lineNumber, column: request.position.column };
-					return defer(request, emptyDefinition ? [] : [{ resource: callerResource, range: new stanza.Range(1, 7, 1, 13) }]);
+					return defer(request, emptyDefinition ? [] : [{ uri: callerResource, range: new stanza.Range(1, 7, 1, 13) }]);
 				},
 			}));
 		} else if (kind === 'symbols') {
 			languageRequestProviders.add(stanza.languages.registerDocumentSymbolProvider('*', {
-				provideDocumentSymbols: request => defer(request, [{ name: 'second', kind: 'function', range: new stanza.Range(1, 7, 1, 13), selectionRange: new stanza.Range(1, 7, 1, 13) }]),
+				provideDocumentSymbols: (document, token) => {
+					const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri };
+					return defer(request, [{ name: 'second', kind: SymbolKind.Function, range: new stanza.Range(1, 7, 1, 13), selectionRange: new stanza.Range(1, 7, 1, 13) }]);
+				},
 			}));
 		} else {
-			const item = { name: 'root', symbolKind: 12, resource: callerResource, range: new stanza.Range(1, 1, 1, 6), selectionRange: new stanza.Range(1, 1, 1, 6), data: { opaque: 'root' } };
+			const item = { name: 'root', _sessionId: 'session', _itemId: 'root', kind: SymbolKind.Function, uri: callerResource, range: new stanza.Range(1, 1, 1, 6), selectionRange: new stanza.Range(1, 1, 1, 6), data: { opaque: 'root' } };
 			if (kind === 'call') {
 				languageRequestProviders.add(stanza.languages.registerCallHierarchyProvider('*', {
-					prepareCallHierarchy: request => defer(request, [item]),
-					provideIncomingCalls: request => defer(request, [{ item: { ...item, name: 'caller' }, fromRanges: [item.range] }]),
-					provideOutgoingCalls: request => defer(request, [{ item: { ...item, name: 'callee' }, fromRanges: [item.range] }]),
+					prepareCallHierarchy: (document, position, token) => {
+						const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position };
+						return defer(request, { roots: [item], ...noneDisposable });
+					},
+					provideIncomingCalls: (_item, token) => defer({ languageId: callerModel.getLanguageId(), token }, [{ from: { ...item, _itemId: 'caller', name: 'caller' }, fromRanges: [item.range] }]),
+					provideOutgoingCalls: (_item, token) => defer({ languageId: callerModel.getLanguageId(), token }, [{ to: { ...item, _itemId: 'callee', name: 'callee' }, fromRanges: [item.range] }]),
 				}));
 			} else {
 				languageRequestProviders.add(stanza.languages.registerTypeHierarchyProvider('*', {
-					prepareTypeHierarchy: request => defer(request, [item]),
-					provideSupertypes: request => defer(request, [{ ...item, name: 'base' }]),
-					provideSubtypes: request => defer(request, [{ ...item, name: 'derived' }]),
+					prepareTypeHierarchy: (document, position, token) => {
+						const request = { ...createLanguageFeatureRequest(document, document.getLanguageId(), token), resource: document.uri, position };
+						return defer(request, { roots: [item], ...noneDisposable });
+					},
+					provideSupertypes: (_item, token) => defer({ languageId: callerModel.getLanguageId(), token }, [{ ...item, name: 'base' }]),
+					provideSubtypes: (_item, token) => defer({ languageId: callerModel.getLanguageId(), token }, [{ ...item, name: 'derived' }]),
 				}));
 			}
 		}
@@ -1264,14 +1283,14 @@ window.ashStandaloneIntegration = {
 		callerEditor.setValue('first second');
 		callerEditor.focus();
 		languageRequestProviders.add(stanza.languages.registerDocumentSymbolProvider('*', {
-			provideDocumentSymbols: () => [{ name: 'first', kind: 'function', range: new stanza.Range(1, 1, 1, 6), selectionRange: new stanza.Range(1, 1, 1, 6) }],
+			provideDocumentSymbols: () => [{ name: 'first', kind: SymbolKind.Function, range: new stanza.Range(1, 1, 1, 6), selectionRange: new stanza.Range(1, 1, 1, 6) }],
 		}));
 		languageRequestProviders.add(stanza.languages.registerDocumentSymbolProvider('*', {
-			provideDocumentSymbols: () => [{ name: 'second', kind: 'function', range: new stanza.Range(1, 7, 1, 13), selectionRange: new stanza.Range(1, 7, 1, 13) }],
+			provideDocumentSymbols: () => [{ name: 'second', kind: SymbolKind.Function, range: new stanza.Range(1, 7, 1, 13), selectionRange: new stanza.Range(1, 7, 1, 13) }],
 		}));
 	},
 	readDocumentSymbolCommand: async () => {
-		const symbols = await StandaloneServices.get(ICommandService).executeCommand<readonly stanza.LanguageDocumentSymbol[]>(
+		const symbols = await StandaloneServices.get(ICommandService).executeCommand<readonly stanza.DocumentSymbol[]>(
 			'_executeDocumentSymbolProvider', callerModel.uri,
 		);
 		return symbols.map(symbol => symbol.name);
@@ -1281,7 +1300,7 @@ window.ashStandaloneIntegration = {
 		const point = callerEditor.getScrolledVisiblePosition(new stanza.Position(1, 3))!;
 		return { x: bounds.left + point.left + 2, y: bounds.top + point.top + point.height / 2 };
 	},
-	readLanguageRequests: () => languageRequests.map(request => ({ languageId: request.languageId, aborted: request.signal.aborted })),
+	readLanguageRequests: () => languageRequests.map(request => ({ languageId: request.languageId, aborted: request.signal.isCancellationRequested })),
 	readDefinitionPosition: () => definitionPosition,
 	prepareStickyMenu: () => {
 		contributionProviders.add(CommandsRegistry.register('test.sticky.fail', () => { throw new Error('Sticky command failed'); }));
@@ -1330,31 +1349,32 @@ window.ashStandaloneIntegration = {
 		parameterHintsRegistration = stanza.languages.registerSignatureHelpProvider('*', {
 			signatureHelpTriggerCharacters: triggers,
 			signatureHelpRetriggerCharacters: retriggers,
-			provideParameterHints: (request, signal) => new Promise((resolve, reject) => parameterHintRequests.push({
+			provideSignatureHelp: (document, position, signal, context) => new Promise((resolve, reject) => parameterHintRequests.push({
 				state: {
-					text: request.snapshot.getText(),
-					languageId: request.languageId,
-					position: request.position.toString(),
-					context: request.context,
+					text: document.createVersionedSnapshot().getText(),
+					languageId: document.getLanguageId(),
+					position: position.toString(),
+					context: context,
 				},
 				signal,
 				finish: (outcome, hints) => {
 					if (outcome === 'error') {
 						reject(new Error('parameter hints failed'));
 					} else {
-						resolve(hints ?? {
+						resolve({ value: hints ?? {
+							activeSignature: 0, activeParameter: 0,
 							signatures: outcome === 'empty' ? [] : [{
-								label: `call(value): ${request.languageId}`,
+								label: `call(value): ${document.getLanguageId()}`,
 								parameters: [{ label: 'value' }],
 								activeParameter: 0,
 							}]
-						});
+						}, ...noneDisposable });
 					}
 				},
 			})),
 		});
 	},
-	readParameterHintRequests: () => parameterHintRequests.map(request => ({ ...request.state, aborted: request.signal.aborted })),
+	readParameterHintRequests: () => parameterHintRequests.map(request => ({ ...request.state, aborted: request.signal.isCancellationRequested })),
 	finishParameterHintRequest: async (index, outcome, hints) => {
 		parameterHintRequests[index]!.finish(outcome, hints);
 		await Promise.resolve();
@@ -1408,8 +1428,8 @@ window.ashStandaloneIntegration = {
 		callerEditor.setValue('value');
 		callerEditor.setPosition(new stanza.Position(1, 3));
 		callerEditor.focus();
-		let preparation: stanza.LanguageRenameRequest;
-		const wait = (requestPhase: 'prepare' | 'edit', context: stanza.LanguageRenameRequest, signal: AbortSignal): Promise<RenameOutcome> => {
+		let preparation: LanguageRenameRequest;
+		const wait = (requestPhase: 'prepare' | 'edit', context: LanguageRenameRequest, signal: CancellationToken): Promise<RenameOutcome> => {
 			return new Promise((resolve, reject) => renameRequests.push({
 				state: {
 					phase: requestPhase,
@@ -1417,7 +1437,7 @@ window.ashStandaloneIntegration = {
 					version: context.snapshot.version,
 					position: context.position.toString(),
 					newName: context.newName,
-					sameSnapshot: context.snapshot === preparation.snapshot && context.position === preparation.position && signal === preparation.signal,
+					sameSnapshot: context.model === preparation.model && context.snapshot.version === preparation.snapshot.version && context.position.equals(preparation.position) && signal === preparation.token,
 				},
 				signal,
 				finish: outcome => {
@@ -1427,24 +1447,22 @@ window.ashStandaloneIntegration = {
 			}));
 		};
 		renameRegistration = stanza.languages.registerRenameProvider('*', {
-			prepareRename: async (context, signal) => {
+			resolveRenameLocation: async (document, position, signal) => {
+				const context = { ...createLanguageFeatureRequest(document, document.getLanguageId(), signal), resource: document.uri, position };
 				preparation = context;
 				if (phase === 'prepare' && await wait('prepare', context, signal) === 'empty') return undefined;
-				return { range: new stanza.Range(1, 1, 1, 6), placeholder: 'value' };
+				return { range: new stanza.Range(1, 1, 1, 6), text: 'value' };
 			},
-			provideRenameEdits: async (context, signal) => {
+			provideRenameEdits: async (document, position, newName, signal) => {
+				const context = { ...createLanguageFeatureRequest(document, document.getLanguageId(), signal), resource: document.uri, position, newName };
 				const outcome = phase === 'edit' ? await wait('edit', context, signal) : 'edit';
 				return {
-					entries: outcome === 'empty' ? [] : [{
-						kind: 'textDocument', resource: context.resource,
-						version: context.snapshot.version + (outcome === 'stale' ? 1 : 0),
-						edits: [{ range: new stanza.Range(1, 1, 1, 6), text: context.newName! }],
-					}]
+					edits: outcome === 'empty' ? [] : [{ resource: context.resource, versionId: context.snapshot.version + (outcome === 'stale' ? 1 : 0), textEdit: { range: new stanza.Range(1, 1, 1, 6), text: context.newName! } }]
 				};
 			},
 		});
 	},
-	readRenameRequests: () => renameRequests.map(request => ({ ...request.state, aborted: request.signal.aborted })),
+	readRenameRequests: () => renameRequests.map(request => ({ ...request.state, aborted: request.signal.isCancellationRequested })),
 	finishRenameRequest: async (index, outcome) => {
 		renameRequests[index]!.finish(outcome);
 		await Promise.resolve();
@@ -1468,13 +1486,13 @@ window.ashStandaloneIntegration = {
 		callerEditor.setSelection(new stanza.Selection(1, 1, 1, 6));
 		callerEditor.focus();
 		const original = { title: 'Replace value', data: { id: 1 } };
-		let queryContext: stanza.LanguageCodeActionRequest;
+		let queryContext: LanguageCodeActionRequest;
 		const wait = (
 			requestPhase: 'query' | 'resolve',
-			context: stanza.LanguageCodeActionRequest,
-			signal: AbortSignal,
-			action: stanza.LanguageCodeAction,
-		): Promise<stanza.LanguageCodeAction> => {
+			context: LanguageCodeActionRequest,
+			signal: CancellationToken,
+			action: stanza.CodeAction,
+		): Promise<stanza.CodeAction> => {
 			return new Promise((resolve, reject) => codeActionRequests.push({
 				state: {
 					phase: requestPhase,
@@ -1482,7 +1500,7 @@ window.ashStandaloneIntegration = {
 					version: context.snapshot.version,
 					range: context.range.toString(),
 					original: action === original,
-					sameContext: context === queryContext && signal === queryContext.signal,
+					sameContext: context === queryContext && signal === queryContext.token,
 				},
 				signal,
 				finish: outcome => {
@@ -1494,25 +1512,22 @@ window.ashStandaloneIntegration = {
 						...action,
 						...(outcome === 'disabled' ? { disabledReason: 'Action is unavailable' } : {}),
 						edit: {
-							entries: [{
-								kind: 'textDocument', resource: context.resource,
-								version: context.snapshot.version + (outcome === 'stale' ? 1 : 0),
-								edits: [{ range: context.range, text: 'result' }],
-							}]
+							edits: [{ resource: context.resource, versionId: context.snapshot.version + (outcome === 'stale' ? 1 : 0), textEdit: { range: context.range, text: 'result' } }]
 						},
 					});
 				},
 			}));
 		};
 		codeActionRegistration = stanza.languages.registerCodeActionProvider('*', {
-			provideCodeActions: async (context, signal) => {
+			provideCodeActions: async (document, range, actionContext, signal) => {
+				const context = { ...createLanguageFeatureRequest(document, document.getLanguageId(), signal), resource: document.uri, range, ...actionContext };
 				queryContext = context;
-				return phase === 'query' ? [await wait('query', context, signal, original)] : [original];
+				return { actions: phase === 'query' ? [await wait('query', context, signal, original)] : [original], ...noneDisposable };
 			},
-			resolveCodeAction: (action, context, signal) => wait('resolve', context, signal, action),
+			resolveCodeAction: (action, token) => wait('resolve', queryContext, token, action),
 		});
 	},
-	readCodeActionRequests: () => codeActionRequests.map(request => ({ ...request.state, aborted: request.signal.aborted })),
+	readCodeActionRequests: () => codeActionRequests.map(request => ({ ...request.state, aborted: request.signal.isCancellationRequested })),
 	finishCodeActionRequest: async (index, outcome) => {
 		codeActionRequests[index]!.finish(outcome);
 		await Promise.resolve();
@@ -1534,20 +1549,20 @@ window.ashStandaloneIntegration = {
 		callerEditor.setValue('call(value)');
 		callerEditor.focus();
 		inlayRegistration = stanza.languages.registerInlayHintsProvider('*', {
-			provideInlayHints: (request, signal) => {
-				if (request.model !== callerModel) return [];
+			provideInlayHints: (document, range, signal) => {
+				if (document !== callerModel) return { hints: [], ...noneDisposable };
 				return new Promise(resolve => inlayRequests.push({
-					text: request.model.getValue(),
-					languageId: request.languageId,
-					resource: request.resource?.toString(),
-					range: request.range.toString(),
+					text: document.getValue(),
+					languageId: document.getLanguageId(),
+					resource: document.uri?.toString(),
+					range: range.toString(),
 					signal,
-					resolve,
+					resolve: hints => resolve({ hints, ...noneDisposable }),
 				}));
 			},
 		});
 	},
-	readInlayRequests: () => inlayRequests.map(({ resolve: _resolve, signal, ...request }) => ({ ...request, aborted: signal.aborted })),
+	readInlayRequests: () => inlayRequests.map(({ resolve: _resolve, signal, ...request }) => ({ ...request, aborted: signal.isCancellationRequested })),
 	finishInlayRequest: async (index, label, padding) => {
 		inlayRequests[index]!.resolve([{ position: new stanza.Position(1, 6), label, tooltip: 'inlay detail', ...padding }]);
 		await Promise.resolve();
@@ -1583,16 +1598,9 @@ window.ashStandaloneIntegration = {
 		semanticRegistration = undefined;
 		if (tokenType === null) return;
 		semanticRegistration = stanza.languages.registerDocumentSemanticTokensProvider('plaintext', {
-			provideSemanticTokens: request => {
-				if (request.model !== callerModel) return undefined;
-				return {
-					tokens: [{
-						range: new stanza.Range(1, 1, 1, 7),
-						tokenType,
-						modifiers: ['readonly'],
-					}],
-				};
-			},
+			getLegend: () => ({ tokenTypes: [tokenType], tokenModifiers: ['readonly'] }),
+			releaseDocumentSemanticTokens() { },
+			provideDocumentSemanticTokens: model => model === callerModel ? { data: new Uint32Array([0, 0, 6, 0, 1]) } : undefined,
 		});
 	},
 	prepareLanguageWorkers: () => {
@@ -1627,12 +1635,24 @@ window.ashStandaloneIntegration = {
 			}));
 		}
 		inlineRegistration = stanza.languages.registerInlineCompletionsProvider('typescript', {
-			provideInlineCompletions: () => [{
+			provideInlineCompletions: () => ({ items: [{
 				insertText, completeBracketPairs, range: new stanza.Range(1, column, 1, column + replaceLength),
 				additionalTextEdits: [{ range: new stanza.Range(1, 1, 1, 1), text: '/* accepted */ ' }],
-			}]
+			}] })
 		});
 		callerEditor.focus();
+	},
+	prepareInlineEdit: async () => {
+		inlineRegistration?.dispose();
+		callerEditor.setValue('one' + '\n'.repeat(40) + 'old');
+		callerEditor.setPosition(new stanza.Position(1, 1));
+		callerEditor.focus();
+		inlineRegistration = stanza.languages.registerInlineCompletionsProvider('*', {
+			provideInlineCompletions: (_model, _position, context) => context.includeInlineCompletions
+				? ({ items: [{ isInlineEdit: true, range: new stanza.Range(41, 1, 41, 4), insertText: 'new' }] })
+				: ({ items: [{ isInlineEdit: true, range: new stanza.Range(1, 1, 1, 4), insertText: 'two' }] }),
+		});
+		await InlineCompletionsController.get(callerEditor)!.trigger();
 	},
 	prepareInlineRequests: () => {
 		inlineRegistration?.dispose();
@@ -1640,15 +1660,15 @@ window.ashStandaloneIntegration = {
 		callerEditor.setValue('');
 		callerEditor.focus();
 		inlineRegistration = stanza.languages.registerInlineCompletionsProvider('*', {
-			provideInlineCompletions: async (request, signal) => {
+			provideInlineCompletions: async (model, _position, context, token) => {
 				await new Promise<void>(resolve => inlineRequests.push({
-					kind: request.triggerKind,
-					text: request.model.getValue(),
-					languageId: request.languageId,
-					signal,
+					kind: context.triggerKind === stanza.InlineCompletionTriggerKind.Automatic ? 'automatic' : 'explicit',
+					text: model.getValue(),
+					languageId: model.getLanguageId(),
+					token,
 					resolve,
 				}));
-				return [{ insertText: ' suggestion' }];
+				return { items: [{ insertText: ' suggestion' }] };
 			},
 		});
 	},
@@ -1657,7 +1677,7 @@ window.ashStandaloneIntegration = {
 		const other = ownedEditor.invokeWithinContext(accessor => accessor.get(ILanguageFeatureDebounceService));
 		const features = StandaloneServices.get(ILanguageFeaturesService);
 		return {
-			requests: inlineRequests.map(request => ({ kind: request.kind, text: request.text, languageId: request.languageId, aborted: request.signal.aborted })),
+			requests: inlineRequests.map(request => ({ kind: request.kind, text: request.text, languageId: request.languageId, aborted: request.token.isCancellationRequested })),
 			delay: service.for(features.inlineCompletionsProvider, 'Inline completions', { min: 50, max: 500 }).get(callerModel),
 			shared: service === other,
 		};
@@ -1683,17 +1703,20 @@ window.ashStandaloneIntegration = {
 		using provider = stanza.languages.registerInlineCompletionsProvider('*', {
 			provideInlineCompletions: () => {
 				calls++;
-				return [{ insertText: ' suggestion' }];
+				return { items: [{ insertText: ' suggestion' }] };
 			},
 		});
 		const trigger = (editor: ICodeEditor): Promise<void> => InlineCompletionsController.get(editor)!.trigger();
-		const visible = (): number => document.querySelectorAll('.stanza-editor-inline-completion:not([hidden])').length;
+		const visible = async (): Promise<number> => {
+			await new Promise(resolve => requestAnimationFrame(resolve));
+			return document.querySelectorAll('.stanza-editor-inline-completion:not([hidden])').length;
+		};
 		try {
 			await trigger(callerEditor);
 			await trigger(ownedEditor);
-			const visibleBefore = visible();
+			const visibleBefore = await visible();
 			service.snooze(10_000);
-			const visibleAfter = visible();
+			const visibleAfter = await visible();
 			const previousCalls = calls;
 			await trigger(callerEditor);
 			await trigger(ownedEditor);
@@ -1702,7 +1725,7 @@ window.ashStandaloneIntegration = {
 			const pausedAfterDispose = service.isSnoozing();
 			service.cancelSnooze();
 			await trigger(callerEditor);
-			return { shared: service === other, visibleBefore, visibleAfter, callsWhilePaused, pausedAfterDispose, resumed: visible() === 1 };
+			return { shared: service === other, visibleBefore, visibleAfter, callsWhilePaused, pausedAfterDispose, resumed: await visible() === 1 };
 		} finally {
 			service.cancelSnooze();
 		}
@@ -1715,25 +1738,25 @@ window.ashStandaloneIntegration = {
 	runDisposedLanguageRequest: async kind => {
 		const features = callerEditor.invokeWithinContext(accessor => accessor.get(ILanguageFeaturesService));
 		let calls = 0;
-		let signal: AbortSignal | undefined;
+		let signal: CancellationToken | undefined;
 		let release!: () => void;
 		let started!: () => void;
 		const pending = new Promise<void>(resolve => { release = resolve; });
 		const ready = new Promise<void>(resolve => { started = resolve; });
-		const wait = async (requestSignal: AbortSignal): Promise<void> => {
+		const wait = async (requestSignal: CancellationToken): Promise<void> => {
 			calls++;
 			signal = requestSignal;
 			started();
 			await pending;
 		};
 		using provider = kind === 'codeAction'
-			? features.codeActionProvider.register('plaintext', { provideCodeActions: async (_request, signal) => { await wait(signal); return []; } })
+			? features.codeActionProvider.register('plaintext', { provideCodeActions: async (document, range, context, signal) => { await wait(signal); return { actions: [], ...noneDisposable }; } })
 			: kind === 'rename'
 				? features.renameProvider.register('plaintext', {
-					prepareRename: async (_request, signal) => { await wait(signal); return undefined; },
-					provideRenameEdits: () => ({ entries: [] }),
+					resolveRenameLocation: async (document, position, signal) => { await wait(signal); return undefined; },
+					provideRenameEdits: () => ({ edits: [] }),
 				})
-				: features.signatureHelpProvider.register('plaintext', { signatureHelpTriggerCharacters: ['('], provideParameterHints: async (_request, signal) => { await wait(signal); return undefined; } });
+				: features.signatureHelpProvider.register('plaintext', { signatureHelpTriggerCharacters: ['('], provideSignatureHelp: async (document, position, signal, context) => { await wait(signal); return undefined; } });
 		try {
 			callerEditor.focus();
 			const hints = kind === 'parameterHints' || kind === 'queuedParameterHints' ? callerEditor.getContribution('editor.controller.parameterHints') : undefined;
@@ -1747,11 +1770,11 @@ window.ashStandaloneIntegration = {
 				await ready;
 			}
 			hints?.dispose();
-			const aborted = signal?.aborted ?? false;
+			const aborted = signal?.isCancellationRequested ?? false;
 			if (!hints) callerEditor.dispose();
 			release();
 			await new Promise<void>(resolve => setTimeout(resolve, 0));
-			return { calls, aborted: hints ? aborted : signal?.aborted ?? false };
+			return { calls, aborted: hints ? aborted : signal?.isCancellationRequested ?? false };
 		} finally {
 			release();
 		}
@@ -2692,8 +2715,8 @@ window.ashStandaloneIntegration = {
 		referenceRegistration?.dispose();
 		referenceRegistration = stanza.languages.registerReferenceProvider('plaintext', {
 			provideReferences: () => [
-				{ resource: callerResource, range: new stanza.Range(1, 1, 1, 6) },
-				{ resource: callerResource, range: new stanza.Range(2, 1, 2, 6) },
+				{ uri: callerResource, range: new stanza.Range(1, 1, 1, 6) },
+				{ uri: callerResource, range: new stanza.Range(2, 1, 2, 6) },
 			],
 		});
 	},
@@ -2972,12 +2995,12 @@ window.ashStandaloneIntegration = {
 	enableCodeActions: (kind = 'single') => {
 		codeActionRegistration?.dispose();
 		codeActionRegistration = stanza.languages.registerCodeActionProvider('plaintext', {
-			provideCodeActions: () => kind === 'single' ? [{ title: 'Example code action' }] : [
+			provideCodeActions: () => ({ actions: kind === 'single' ? [{ title: 'Example code action' }] : [
 				{ title: 'Unavailable first action', kind: kind === 'grouped' ? 'quickfix' : undefined, disabledReason: 'Read only' },
-				{ title: 'First action', kind: kind === 'grouped' ? 'quickfix' : undefined, edit: { entries: [{ kind: 'textDocument', resource: callerEditor.getModel()!.uri, edits: [{ range: callerEditor.getModel()!.getFullModelRange(), text: 'first' }] }] } },
+				{ title: 'First action', kind: kind === 'grouped' ? 'quickfix' : undefined, edit: { edits: [{ resource: callerEditor.getModel()!.uri, textEdit: { range: callerEditor.getModel()!.getFullModelRange(), text: 'first' } }] } },
 				{ title: 'Unavailable middle action', kind: kind === 'grouped' ? 'refactor.extract' : undefined, disabledReason: 'Read only' },
-				{ title: 'Last action', kind: kind === 'grouped' ? 'refactor.rewrite' : undefined, edit: { entries: [{ kind: 'textDocument', resource: callerEditor.getModel()!.uri, edits: [{ range: callerEditor.getModel()!.getFullModelRange(), text: 'last' }] }] } },
-			],
+				{ title: 'Last action', kind: kind === 'grouped' ? 'refactor.rewrite' : undefined, edit: { edits: [{ resource: callerEditor.getModel()!.uri, textEdit: { range: callerEditor.getModel()!.getFullModelRange(), text: 'last' } }] } },
+			], ...noneDisposable }),
 		});
 	},
 	prepareCodeActionPreview: (kind = 'single') => {
@@ -3061,20 +3084,18 @@ window.ashStandaloneIntegration = {
 		paneHost.append(pane.element);
 		pane.setVisible(true);
 		actionPreviewResources.add(bulkEdits.setPreviewHandler(async (edits, options) => {
-			return await pane.setInput(edits, options!.token!) ?? [];
+			return await withAbortSignal(options!.token!, signal => pane.setInput(edits, signal)) ?? [];
 		}));
 		const previewEditor = actionPreviewResources.add(services.createInstance(StandaloneEditor, { container: editorHost, model: callerModel, ariaLabel: 'preview.ts', dimension: { width: 640, height: 100 } }, callerModel, false));
 		actionPreviewResources.add(StandaloneServices.get(ILanguageFeaturesService).codeActionProvider.register('plaintext', {
-			provideCodeActions: () => [{
+			provideCodeActions: () => ({ actions: [{
 				title: 'Replace value with result', kind: 'refactor.rewrite', edit: {
-					entries: [{
-						kind: 'textDocument', resource: callerModel.uri, version: callerModel.getVersionId(), edits: kind === 'multiple' ? [
+					edits: [...(kind === 'multiple' ? [
 							{ range: new stanza.Range(1, 1, 1, 3), text: 're' },
 							{ range: new stanza.Range(1, 3, 1, 6), text: 'sult' },
-						] : [{ range: callerModel.getFullModelRange(), text: 'result' }]
-					}]
+						] : [{ range: callerModel.getFullModelRange(), text: 'result' }]).map(textEdit => ({ resource: callerModel.uri, versionId: callerModel.getVersionId(), textEdit }))]
 				}
-			}],
+			}], ...noneDisposable }),
 		}));
 		previewEditor.focus();
 	},
@@ -3107,18 +3128,19 @@ window.ashStandaloneIntegration = {
 	enableCompletionNavigation: (snippet, reset = true) => {
 		completionRegistration?.dispose();
 		completionRegistration = stanza.languages.registerCompletionItemProvider('plaintext', {
-			id: 'standalone.keyboard-navigation',
-			provideCompletions: request => ({
-				items: ['constant', 'console'].map(label => ({
-					id: label,
+			provideCompletionItems: (document, position, context, token) => {
+				const request = createCompletionRequest(document, position, context);
+				return ({
+				suggestions: ['constant', 'console'].map(label => ({
 					label,
-					kind: stanza.languages.LanguageCompletionItemKind.Text,
+					kind: stanza.languages.CompletionItemKind.Text,
 					range: stanza.Range.fromPositions(request.position),
 					insertText: snippet ?? label,
-					insertTextFormat: snippet !== undefined ? stanza.languages.LanguageCompletionInsertTextFormat.Snippet : stanza.languages.LanguageCompletionInsertTextFormat.PlainText,
+					insertTextRules: snippet !== undefined ? stanza.languages.CompletionItemInsertTextRule.InsertAsSnippet : stanza.languages.CompletionItemInsertTextRule.None,
 				})),
-				isIncomplete: false,
-			}),
+				incomplete: false,
+			});
+			},
 		});
 		if (reset) {
 			callerEditor.setValue('con');

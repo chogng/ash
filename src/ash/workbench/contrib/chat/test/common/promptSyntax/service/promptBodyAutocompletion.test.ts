@@ -1,10 +1,11 @@
+import { CancellationTokenSource, CancellationToken } from '../../../../../../../base/common/cancellation.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../../../base/common/async.js';
 import { URI } from '../../../../../../../base/common/uri.js';
 import { Position } from '../../../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../../../editor/common/core/range.js';
-import { LanguageCompletionTriggerKind } from '../../../../../../../editor/common/languages.js';
+import { CompletionTriggerKind } from '../../../../../../../editor/common/languages.js';
 import { TextModel } from '../../../../../../../editor/common/model/textModel.js';
 import { FileService } from '../../../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../../../platform/files/common/inMemoryFilesystemProvider.js';
@@ -23,15 +24,12 @@ class RecordingProvider extends InMemoryFileSystemProvider {
 	}
 }
 
-function complete(files: FileService, text: string, resource = URI.file('/project/.ash/agents/reviewer.md'), signal = new AbortController().signal) {
+function complete(files: FileService, text: string, resource = URI.file('/project/.ash/agents/reviewer.md'), token = CancellationToken.None) {
 	const caret = text.indexOf('|');
 	assert.notEqual(caret, -1);
 	const prefix = text.slice(0, caret).replace(/\r\n|\r/gu, '\n').split('\n');
 	using model = new TextModel(text.slice(0, caret) + text.slice(caret + 1), { resource, languageId: 'markdown' });
-	return new PromptBodyAutocompletion(files, { resolvedUserHome: undefined } as IPathService).provideCompletions({
-		requestId: 1, resource, languageId: 'markdown', snapshot: model.createVersionedSnapshot(),
-		position: new Position(prefix.length, prefix.at(-1)!.length + 1), context: { kind: LanguageCompletionTriggerKind.Invoke },
-	}, signal);
+	return new PromptBodyAutocompletion(files, { resolvedUserHome: undefined } as IPathService).provideCompletionItems(model, new Position(prefix.length, prefix.at(-1)!.length + 1), { triggerKind: CompletionTriggerKind.Invoke }, token);
 }
 
 test('body completion replaces the entire native file reference path including the suffix after the cursor', async () => {
@@ -41,7 +39,7 @@ test('body completion replaces the entire native file reference path including t
 	await files.createDirectory(URI.file('/project'));
 	await files.createFile(URI.file('/project/guide.md'), 'error');
 	const result = await complete(files, 'Read #file:../../gu|ide.md');
-	assert.deepEqual(result?.items.map(item => ({ label: item.label, insertText: item.insertText, range: item.range })), [
+	assert.deepEqual(result?.suggestions.map(item => ({ label: item.label, insertText: item.insertText, range: item.range })), [
 		{ label: 'guide.md', insertText: '../../guide.md', range: new Range(1, 12, 1, 26) },
 	]);
 	assert.equal(provider.reads[0]?.toString(), URI.file('/project/').toString());
@@ -54,7 +52,7 @@ for (const text of ['#file:../../gu|', '#file:<../../gu|>', '#file:<../../gu|'])
 	await files.createDirectory(URI.file('/project/guides'));
 	await files.createFile(URI.file('/project/guide (draft).md'), 'error');
 	const result = await complete(files, text);
-	assert.deepEqual(result?.items.map(item => item.insertText), ['../../guides/', '../../guide%20%28draft%29.md']);
+	assert.deepEqual(result?.suggestions.map(item => item.insertText), ['../../guides/', '../../guide%20%28draft%29.md']);
 });
 
 test('an empty native reference lists the definition directory without inserting an extra syntax delimiter', async () => {
@@ -63,7 +61,7 @@ test('an empty native reference lists the definition directory without inserting
 	using registration = files.registerProvider('file', provider);
 	await files.createDirectory(URI.file('/project/.ash/agents/references'));
 	const result = await complete(files, 'Read #file:|');
-	assert.deepEqual(result?.items.map(item => ({ insertText: item.insertText, range: item.range })), [
+	assert.deepEqual(result?.suggestions.map(item => ({ insertText: item.insertText, range: item.range })), [
 		{ insertText: 'references/', range: new Range(1, 12, 1, 12) },
 	]);
 });
@@ -92,8 +90,8 @@ test('body completion keeps the original remote authority and supports CRLF coor
 	await files.createDirectory(root);
 	await files.createFile(URI.joinPath(root, 'guide.md'), 'error');
 	const result = await complete(files, '---\r\nload: global\r\n---\r\n#file:../../gu|', URI.joinPath(root, '.ash/instructions/style.md'));
-	assert.equal(result?.items[0]?.insertText, '../../guide.md');
-	assert.equal(result?.items[0]?.range.startLineNumber, 4);
+	assert.equal(result?.suggestions[0]?.insertText, '../../guide.md');
+	assert.equal(result?.suggestions[0]?.range.startLineNumber, 4);
 	assert.equal(provider.reads[0]?.toString(), root.with({ path: '/project/' }).toString());
 });
 
@@ -102,15 +100,15 @@ test('body completion drops cancelled replies and does not turn an unreadable di
 	using provider = new RecordingProvider();
 	using registration = files.registerProvider('file', provider);
 	await files.createDirectory(URI.file('/project'));
-	const cancellation = new AbortController();
-	cancellation.abort();
-	assert.equal(await complete(files, '#file:../../gu|', undefined, cancellation.signal), undefined);
+	const cancellation = new CancellationTokenSource();
+	cancellation.dispose(true);
+	assert.equal(await complete(files, '#file:../../gu|', undefined, cancellation.token), undefined);
 	assert.equal(provider.reads.length, 0);
 	provider.pending = new DeferredPromise<void>();
-	const controller = new AbortController();
-	const pending = complete(files, '#file:../../gu|', undefined, controller.signal);
+	const controller = new CancellationTokenSource();
+	const pending = complete(files, '#file:../../gu|', undefined, controller.token);
 	assert.equal(provider.reads.length, 1);
-	controller.abort();
+	controller.dispose(true);
 	await provider.pending.complete();
 	assert.equal(await pending, undefined);
 	provider.pending = undefined;

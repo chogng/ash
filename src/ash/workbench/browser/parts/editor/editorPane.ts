@@ -13,7 +13,7 @@ import type { IFileService } from '../../../../platform/files/common/files.js';
 import type { IDiffService } from '../../../services/diff/common/diffService.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
-import { type LanguageLocation, type LanguageWorkspaceEdit } from '../../../../editor/common/languages.js';
+import { type LocationLink, type WorkspaceEdit } from '../../../../editor/common/languages.js';
 import type { ILanguageDiagnosticsService } from '../../../services/language/common/languageDiagnosticsService.js';
 import type { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import type { IKeyboardLayoutService } from '../../../../platform/keyboardLayout/common/keyboardLayout.js';
@@ -141,8 +141,8 @@ export interface EditorPaneCreationOptions {
 	readonly languageDiagnosticsService?: ILanguageDiagnosticsService;
 	readonly workingCopyService?: IWorkingCopyService;
 	readonly onSave?: () => Promise<void | boolean>;
-	readonly onOpenLocation?: (location: LanguageLocation) => void | Promise<void>;
-	readonly onApplyWorkspaceEdit?: (edit: LanguageWorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>;
+	readonly onOpenLocation?: (location: LocationLink) => void | Promise<void>;
+	readonly onApplyWorkspaceEdit?: (edit: WorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>;
 }
 
 export enum EditorPaneMatch {

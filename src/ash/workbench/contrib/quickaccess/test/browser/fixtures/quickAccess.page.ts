@@ -1,3 +1,4 @@
+import { SymbolKind } from '../../../../../../editor/common/languages.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
 import { ModernUIContribution } from '../../../../modernUI/browser/modernUI.contribution.js';
 import { IAuxiliaryWindowService, type IAuxiliaryWindow } from '../../../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
@@ -212,7 +213,7 @@ resources.add(languageFeatures.workspaceSymbolProvider.register('*', {
 			holdNext = false;
 			await new Promise<void>(resolve => { releaseHeld = resolve; });
 		}
-		return [{ name: `${query}Symbol`, kind: 'function', resource: URI.file('/workspace/symbol.ts'), range: new Range(2, 1, 2, 4) }];
+		return [{ name: `${query}Symbol`, kind: SymbolKind.Function, location: { uri: URI.file('/workspace/symbol.ts'), range: new Range(2, 1, 2, 4) } }];
 	},
 }));
 const github: Partial<IGitHubService> = {

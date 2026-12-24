@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import { h } from '../../../../../base/browser/dom.js';
@@ -9,7 +10,7 @@ import { LanguageCompletionDetailsStatus, LanguageCompletionSessionChangeReason,
 import { SnippetController2 } from '../../../snippet/browser/snippetController2.js';
 import { EditorContributionInstantiation } from '../../../../browser/editorExtensions.js';
 import { LanguageResultAcceptance } from '../../../../common/model/languageResultStore.js';
-import { LanguageCompletionInsertTextFormat, LanguageCompletionItemKind, type LanguageCompletionItem, type LanguageCompletionItemDetails, type LanguageCompletionItemResolver, type LanguageCompletionResolveRequest } from '../../../../common/languages.js';
+import { CompletionItemInsertTextRule, CompletionItemKind, type LanguageCompletionItem, type LanguageCompletionItemDetails, type LanguageCompletionItemResolver, type LanguageCompletionResolveRequest } from '../../../../common/languages.js';
 import { createLanguageCompletionStore } from '../../browser/suggest.js';
 import { Selection } from '../../../../common/core/selection.js';
 import { Position } from '../../../../common/core/position.js';
@@ -169,11 +170,11 @@ test('Completion acceptance applies additional edits and maps the caret through 
 		modelVersion: model.version,
 		value: {
 			position: new Position((0) + 1, (4) + 1),
-			items: [{
+			suggestions: [{
 				...completion('console', 'console', false, Range.fromPositions(new Position((0) + 1, (1) + 1), new Position((0) + 1, (4) + 1))),
 				additionalTextEdits: [{ range: Range.fromPositions(new Position((0) + 1, (0) + 1)), text: 'import ' }],
 			}],
-			isIncomplete: false,
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
 
@@ -196,12 +197,12 @@ test('Completion snippets select grouped tabstops and leave them without changin
 		modelVersion: model.version,
 		value: {
 			position: new Position((0) + 1, (2) + 1),
-			items: [{
+			suggestions: [{
 				...completion('function', 'function', false, Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (2) + 1))),
 				insertText: 'function ${1:name}(${2:value}) { $0 }',
-				insertTextFormat: LanguageCompletionInsertTextFormat.Snippet,
+				insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
 			}],
-			isIncomplete: false,
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
 
@@ -231,12 +232,12 @@ for (const transform of [false, true]) {
 			modelVersion: model.version,
 			value: {
 				position: new Position((0) + 1, (1) + 1),
-				items: [{
+				suggestions: [{
 					...completion('choice', 'choice', false, Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (1) + 1))),
 					insertText: transform ? '${1|a,long|}-$1 => ${1/(.*)/${1:/upcase}/}$0' : '${1|a,long|}-$1$0',
-					insertTextFormat: LanguageCompletionInsertTextFormat.Snippet,
+					insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
 				}],
-				isIncomplete: false,
+				incomplete: false,
 			},
 		}), LanguageResultAcceptance.Applied);
 
@@ -288,12 +289,12 @@ test('Completion snippets refresh tabstop transforms when navigation leaves a so
 		modelVersion: model.version,
 		value: {
 			position: new Position((0) + 1, (1) + 1),
-			items: [{
+			suggestions: [{
 				...completion('transform', 'transform', false, Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (1) + 1))),
 				insertText: '${1:name} => ${1/(.*)/${1:/upcase}/}$0',
-				insertTextFormat: LanguageCompletionInsertTextFormat.Snippet,
+				insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
 			}],
-			isIncomplete: false,
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
 
@@ -325,12 +326,12 @@ test('Completion snippets resolve caller-provided editor variables on acceptance
 		modelVersion: model.version,
 		value: {
 			position: new Position((0) + 1, (1) + 1),
-			items: [{
+			suggestions: [{
 				...completion('file', 'file', false, Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((0) + 1, (1) + 1))),
 				insertText: '${1:$TM_FILENAME_BASE}.test',
-				insertTextFormat: LanguageCompletionInsertTextFormat.Snippet,
+				insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
 			}],
-			isIncomplete: false,
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
 
@@ -412,7 +413,7 @@ test('Completion session resolves only the focused item and cancels superseded d
 	assert.deepEqual(resolver.requests.map(entry => entry.request.itemId), ['one']);
 	session.selectIndex(1);
 	await turn();
-	assert.equal(resolver.requests[0]!.signal.aborted, true);
+	assert.equal(resolver.requests[0]!.token.isCancellationRequested, true);
 	assert.deepEqual(resolver.requests.map(entry => entry.request.itemId), ['one', 'two']);
 
 	resolver.complete('two', {
@@ -460,11 +461,11 @@ test('Switching the editor model cancels completion resolution and releases the 
 	using otherModel = new TextModel('other');
 	using editor = editorAt(model, new Position(1, 4));
 	using store = createLanguageCompletionStore(model);
-	let signal: AbortSignal | undefined;
+	let token: CancellationToken | undefined;
 	let complete: ((details: LanguageCompletionItemDetails) => void) | undefined;
 	const resolver: LanguageCompletionItemResolver = {
 		resolveCompletionItem(_request, requestSignal) {
-			signal = requestSignal;
+			token = requestSignal;
 			return new Promise(resolve => { complete = resolve; });
 		},
 	};
@@ -473,7 +474,7 @@ test('Switching the editor model cancels completion resolution and releases the 
 	await turn();
 	editor.setModel(otherModel);
 	assert.equal(session.isDisposed, true);
-	assert.equal(signal?.aborted, true);
+	assert.equal(token?.isCancellationRequested, true);
 	assert.ok(complete);
 	complete({ detail: 'late result' });
 	await turn();
@@ -493,8 +494,8 @@ function accept(
 		modelVersion: model.version,
 		value: {
 			position: new Position((0) + 1, (3) + 1),
-			items,
-			isIncomplete: false,
+			suggestions: items,
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
 }
@@ -504,7 +505,7 @@ function completion(id: string, label: string, preselect = false, range = Range.
 		providerId: 'test',
 		id,
 		label,
-		kind: LanguageCompletionItemKind.Keyword,
+		kind: CompletionItemKind.Keyword,
 		range,
 		insertText: label,
 		...(preselect ? { preselect } : {}),
@@ -537,15 +538,15 @@ function turn(): Promise<void> {
 class ControlledResolver implements LanguageCompletionItemResolver {
 	readonly requests: Array<{
 		readonly request: LanguageCompletionResolveRequest;
-		readonly signal: AbortSignal;
+		readonly token: CancellationToken;
 		readonly resolve: (details: LanguageCompletionItemDetails) => void;
 		readonly reject: (error: unknown) => void;
 	}> = [];
 
-	resolveCompletionItem(request: LanguageCompletionResolveRequest, signal: AbortSignal): Promise<LanguageCompletionItemDetails> {
+	resolveCompletionItem(request: LanguageCompletionResolveRequest, token: CancellationToken): Promise<LanguageCompletionItemDetails> {
 		return new Promise((resolve, reject) => {
-			this.requests.push({ request, signal, resolve, reject });
-			signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+			this.requests.push({ request, token, resolve, reject });
+			token.onCancellationRequested(() => reject(new Error('cancelled')));
 		});
 	}
 
@@ -558,7 +559,7 @@ class ControlledResolver implements LanguageCompletionItemResolver {
 	}
 
 	private pending(itemId: string): (typeof this.requests)[number] {
-		const request = this.requests.find(entry => entry.request.itemId === itemId && !entry.signal.aborted);
+		const request = this.requests.find(entry => entry.request.itemId === itemId && !entry.token.isCancellationRequested);
 		assert.ok(request);
 		return request;
 	}
@@ -580,8 +581,8 @@ test('completion placeholder navigation selects all text typed one character at 
 		modelVersion: model.version,
 		value: {
 			position: new Position(1, 3),
-			items: [{ ...completion('function', 'function', false, new Range(1, 1, 1, 3)), insertText: '${1:name}(${2:value})$0', insertTextFormat: LanguageCompletionInsertTextFormat.Snippet }],
-			isIncomplete: false,
+			suggestions: [{ ...completion('function', 'function', false, new Range(1, 1, 1, 3)), insertText: '${1:name}(${2:value})$0', insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet }],
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
 	assert.equal(session.acceptSelected(), true);
@@ -607,8 +608,8 @@ test('adjacent empty placeholders track only the active input and keep later ran
 		modelVersion: model.version,
 		value: {
 			position: new Position(1, 2),
-			items: [{ ...completion('adjacent', 'adjacent', false, new Range(1, 1, 1, 2)), insertText: '$1$2$0', insertTextFormat: LanguageCompletionInsertTextFormat.Snippet }],
-			isIncomplete: false,
+			suggestions: [{ ...completion('adjacent', 'adjacent', false, new Range(1, 1, 1, 2)), insertText: '$1$2$0', insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet }],
+			incomplete: false,
 		},
 	}), LanguageResultAcceptance.Applied);
 	assert.equal(session.acceptSelected(), true);
@@ -642,8 +643,8 @@ for (const undo of [false, true]) {
 		const accept = (text: string, range: Range) => {
 			assert.equal(store.accept({
 				requestId: ++requestId, textModel: model, modelVersion: model.version, value: {
-					position: editor.getPosition()!, isIncomplete: false,
-					items: [{ ...completion('nested', text, false, range), insertTextFormat: LanguageCompletionInsertTextFormat.Snippet }],
+					position: editor.getPosition()!, incomplete: false,
+					suggestions: [{ ...completion('nested', text, false, range), insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet }],
 				}
 			}), LanguageResultAcceptance.Applied);
 			assert.equal(session.acceptSelected(), true);

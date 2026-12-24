@@ -1,5 +1,5 @@
 import { HierarchicalKind } from '../../../../base/common/hierarchicalKind.js';
-import { CodeActionTriggerType, normalizeLanguageWorkspaceEdit, type LanguageCodeAction, type LanguageCodeActionProvider, type LanguageCodeActionRequest, } from '../../../common/languages.js';
+import { CodeActionTriggerType, type CodeAction, type CodeActionProvider, type LanguageCodeActionRequest, } from '../../../common/languages.js';
 import { localize } from '../../../../nls.js';
 import type { ActionSet } from '../../../../platform/actionWidget/common/actionWidget.js';
 
@@ -59,7 +59,7 @@ export class CodeActionCommandArgs {
 	}
 }
 
-export function filtersAction(filter: CodeActionFilter, action: LanguageCodeAction): boolean {
+export function filtersAction(filter: CodeActionFilter, action: CodeAction): boolean {
 	const kind = new HierarchicalKind(action.kind ?? '');
 	if (filter.include && !filter.include.contains(kind)) { return false; }
 	if (filter.excludes?.some(excluded => excluded.contains(kind) && !excluded.contains(filter.include ?? HierarchicalKind.None))) { return false; }
@@ -69,18 +69,18 @@ export function filtersAction(filter: CodeActionFilter, action: LanguageCodeActi
 
 /** Keeps the original object for its provider; the menu only reads validated immutable values. */
 export class CodeActionItem {
-	public action: LanguageCodeAction;
+	public action: CodeAction;
 	private resolved: Promise<this> | undefined;
 
-	constructor(private readonly original: LanguageCodeAction, public readonly provider: LanguageCodeActionProvider) {
+	constructor(private readonly original: CodeAction, public readonly provider: CodeActionProvider) {
 		this.action = normalizeAction(original);
 	}
 
 	public async resolve(request: LanguageCodeActionRequest): Promise<this> {
 		if (this.action.edit || !this.provider.resolveCodeAction) { return this; }
 		if (!this.resolved) {
-			this.resolved = Promise.resolve(this.provider.resolveCodeAction(this.original, request, request.signal))
-				.then(action => { this.action = normalizeAction(action); return this; })
+			this.resolved = Promise.resolve(this.provider.resolveCodeAction(this.original, request.token))
+				.then(action => { if (action) this.action = normalizeAction(action); return this; })
 				.catch(error => { this.resolved = undefined; throw error; });
 		}
 		return this.resolved;
@@ -89,7 +89,7 @@ export class CodeActionItem {
 
 export interface CodeActionSet extends ActionSet<CodeActionItem> { }
 
-function normalizeAction(action: LanguageCodeAction): LanguageCodeAction {
+function normalizeAction(action: CodeAction): CodeAction {
 	if (!action || typeof action.title !== 'string' || action.title.trim().length === 0) {
 		throw new TypeError('Code action title must be a non-empty string');
 	}
@@ -98,6 +98,6 @@ function normalizeAction(action: LanguageCodeAction): LanguageCodeAction {
 	}
 	return Object.freeze({
 		...action,
-		...(action.edit ? { edit: normalizeLanguageWorkspaceEdit(action.edit) } : {}),
+		...(action.edit ? { edit: { edits: Object.freeze([...action.edit.edits]) } } : {}),
 	});
 }

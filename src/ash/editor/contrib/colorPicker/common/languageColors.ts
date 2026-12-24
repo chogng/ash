@@ -1,16 +1,18 @@
+import { ITextModel } from '../../../common/model.js';
+import { throwIfCancelled, CancellationToken } from '../../../../base/common/cancellation.js';
 import { Color, RGBA } from '../../../../base/common/color.js';
 import { type Event } from '../../../../base/common/event.js';
 import { type URI } from '../../../../base/common/uri.js';
 import { Range } from '../../../common/core/range.js';
 import { computeDefaultDocumentColors, computeDefaultDocumentColorsAsync } from '../../../common/languages/defaultDocumentColorsComputer.js';
 
-import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, type IColor, type IColorInformation, type IColorPresentation, type LanguageColorRequest, type LanguageColorPresentationRequest, type LanguageColorProvider } from '../../../common/languages.js';
+import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent, type IColor, type IColorInformation, type IColorPresentation, type LanguageColorRequest, type LanguageColorPresentationRequest, type DocumentColorProvider } from '../../../common/languages.js';
 import { LanguageFeatureRegistry } from '../../../common/languageFeatureRegistry.js';
 import { type TextModel } from '../../../common/model/textModel.js';
 
 export interface ColorData {
 	readonly information: IColorInformation & { readonly range: Range; };
-	readonly provider: LanguageColorProvider;
+	readonly provider: DocumentColorProvider;
 }
 
 export type DefaultColorDecoratorsEnablement = 'auto' | 'always' | 'never';
@@ -22,19 +24,19 @@ export class ColorService {
 
 	constructor(
 		private readonly model: TextModel,
-		private readonly providers: LanguageFeatureRegistry<LanguageColorProvider>,
+		private readonly providers: LanguageFeatureRegistry<DocumentColorProvider>,
 		private readonly resource?: URI,
 		private readonly onError: (error: unknown) => void = error => console.error('Stanza document color provider failed', error),
 	) {
 		this.onDidChange = providers.onDidChange;
 	}
 
-	async provideDocumentColors(languageId: string, enablement: DefaultColorDecoratorsEnablement, signal: AbortSignal): Promise<readonly ColorData[]> {
-		const request = this.createRequest(languageId, signal);
+	async provideDocumentColors(languageId: string, enablement: DefaultColorDecoratorsEnablement, token: CancellationToken): Promise<readonly ColorData[]> {
+		const request = this.createRequest(languageId, token);
 		const result: ColorData[] = [];
 		let validProviderFound = false;
 		for (const provider of this.providers.ordered(this.model)) {
-			const colors = await this.requestDocumentColors(provider, request, signal);
+			const colors = await this.requestDocumentColors(provider, request, token);
 			if (!isLanguageFeatureRequestCurrent(request)) return Object.freeze([]);
 			if (!colors) continue;
 			validProviderFound = true;
@@ -43,7 +45,7 @@ export class ColorService {
 			for (const color of normalized) result.push(color);
 		}
 		if (enablement === 'always' || enablement === 'auto' && !validProviderFound) {
-			const colors = await this.defaultProvider.provideDocumentColors(request, signal);
+			const colors = await this.defaultProvider.provideDocumentColors(this.model, token);
 			if (!isLanguageFeatureRequestCurrent(request)) return Object.freeze([]);
 			const normalized = await this.normalizeColors(colors, this.defaultProvider, request);
 			if (!isLanguageFeatureRequestCurrent(request)) return Object.freeze([]);
@@ -52,37 +54,37 @@ export class ColorService {
 		return Object.freeze(result);
 	}
 
-	async provideColorPresentations(languageId: string, data: ColorData, color: IColor, signal: AbortSignal): Promise<readonly IColorPresentation[]> {
-		return await this.requestColorPresentations(languageId, data, color, signal) ?? Object.freeze([]);
+	async provideColorPresentations(languageId: string, data: ColorData, color: IColor, token: CancellationToken): Promise<readonly IColorPresentation[]> {
+		return await this.requestColorPresentations(languageId, data, color, token) ?? Object.freeze([]);
 	}
 
-	public async provideColorPresentationsFromProviders(languageId: string, range: Range, color: IColor, enablement: DefaultColorDecoratorsEnablement, signal: AbortSignal): Promise<readonly IColorPresentation[]> {
-		const request = this.createRequest(languageId, signal);
+	public async provideColorPresentationsFromProviders(languageId: string, range: Range, color: IColor, enablement: DefaultColorDecoratorsEnablement, token: CancellationToken): Promise<readonly IColorPresentation[]> {
+		const request = this.createRequest(languageId, token);
 		const result: IColorPresentation[] = [];
 		let validProviderFound = false;
 		for (const provider of this.providers.ordered(this.model)) {
-			const values = await this.requestColorPresentations(languageId, { provider, information: { range, color } }, color, signal);
+			const values = await this.requestColorPresentations(languageId, { provider, information: { range, color } }, color, token);
 			if (!isLanguageFeatureRequestCurrent(request)) { return Object.freeze([]); }
 			if (!values) { continue; }
 			validProviderFound = true;
 			result.push(...values);
 		}
 		if (enablement === 'always' || enablement === 'auto' && !validProviderFound) {
-			const values = await this.provideColorPresentations(languageId, { provider: this.defaultProvider, information: { range, color } }, color, signal);
+			const values = await this.provideColorPresentations(languageId, { provider: this.defaultProvider, information: { range, color } }, color, token);
 			if (!isLanguageFeatureRequestCurrent(request)) { return Object.freeze([]); }
 			result.push(...values);
 		}
 		return Object.freeze(result);
 	}
 
-	private async requestColorPresentations(languageId: string, data: ColorData, color: IColor, signal: AbortSignal): Promise<readonly IColorPresentation[] | undefined> {
+	private async requestColorPresentations(languageId: string, data: ColorData, color: IColor, token: CancellationToken): Promise<readonly IColorPresentation[] | undefined> {
 		const request: LanguageColorPresentationRequest = Object.freeze({
-			...this.createRequest(languageId, signal),
+			...this.createRequest(languageId, token),
 			color,
 			range: data.information.range,
 		});
 		try {
-			const values = await data.provider.provideColorPresentations(request, signal);
+			const values = await data.provider.provideColorPresentations(this.model, request, token);
 			if (!isLanguageFeatureRequestCurrent(request)) return Object.freeze([]);
 			return values ? Object.freeze(values.map(normalizePresentation)) : undefined;
 		} catch (error) {
@@ -92,23 +94,23 @@ export class ColorService {
 		}
 	}
 
-	private createRequest(languageId: string, signal: AbortSignal): LanguageColorRequest {
+	private createRequest(languageId: string, token: CancellationToken): LanguageColorRequest {
 		return Object.freeze({
-			...createLanguageFeatureRequest(this.model, languageId, signal),
+			...createLanguageFeatureRequest(this.model, languageId, token),
 			...(this.resource ? { resource: this.resource } : {}),
 		});
 	}
 
-	private async requestDocumentColors(provider: LanguageColorProvider, request: LanguageColorRequest, signal: AbortSignal): Promise<readonly IColorInformation[] | undefined> {
+	private async requestDocumentColors(provider: DocumentColorProvider, request: LanguageColorRequest, token: CancellationToken): Promise<readonly IColorInformation[] | undefined> {
 		try {
-			return await provider.provideDocumentColors(request, signal);
+			return await provider.provideDocumentColors(this.model, token) ?? undefined;
 		} catch (error) {
-			if (!signal.aborted) this.onError(error);
+			if (!token.isCancellationRequested) this.onError(error);
 			return undefined;
 		}
 	}
 
-	private async normalizeColors(values: readonly IColorInformation[], provider: LanguageColorProvider, request: LanguageColorRequest): Promise<readonly ColorData[]> {
+	private async normalizeColors(values: readonly IColorInformation[], provider: DocumentColorProvider, request: LanguageColorRequest): Promise<readonly ColorData[]> {
 		const result: ColorData[] = [];
 		for (let index = 0; index < values.length; index++) {
 			if (index > 0 && index % 512 === 0) {
@@ -130,10 +132,10 @@ export class ColorService {
 }
 
 /** Detects common CSS color literals when a language does not provide document colors. */
-export class DefaultDocumentColorProvider implements LanguageColorProvider {
-	provideDocumentColors(request: LanguageColorRequest, signal: AbortSignal): readonly IColorInformation[] | Promise<readonly IColorInformation[]> {
-		signal.throwIfAborted();
-		const text = request.snapshot.getText();
+export class DefaultDocumentColorProvider implements DocumentColorProvider {
+	provideDocumentColors(document: ITextModel, token: CancellationToken): readonly IColorInformation[] | Promise<readonly IColorInformation[]> {
+		throwIfCancelled(token);
+		const text = document.createVersionedSnapshot().getText();
 		let lineNumber = 1, lineStart = 0, nextLineBreak: number | undefined;
 		// Regex matches arrive in order. Advance snapshot coordinates only as far
 		// as a match instead of allocating a second whole-document line index.
@@ -141,7 +143,7 @@ export class DefaultDocumentColorProvider implements LanguageColorProvider {
 			getValue: () => text,
 			findMatches: (regex: RegExp) => text.matchAll(regex),
 			positionAt: (offset: number) => {
-				signal.throwIfAborted();
+				throwIfCancelled(token);
 				nextLineBreak ??= text.indexOf('\n', lineStart);
 				while (nextLineBreak !== -1 && nextLineBreak < offset) {
 					lineNumber++;
@@ -153,11 +155,11 @@ export class DefaultDocumentColorProvider implements LanguageColorProvider {
 		};
 		return text.length < 65_536
 			? Object.freeze(computeDefaultDocumentColors(target))
-			: computeDefaultDocumentColorsAsync(target, signal).then(colors => Object.freeze(colors));
+			: computeDefaultDocumentColorsAsync(target, token).then(colors => Object.freeze(colors));
 	}
 
-	provideColorPresentations(request: LanguageColorPresentationRequest): readonly IColorPresentation[] {
-		return createColorPresentations(request.range, request.color);
+	provideColorPresentations(document: ITextModel, colorInfo: IColorInformation, token: CancellationToken): readonly IColorPresentation[] {
+		return createColorPresentations(Range.lift(colorInfo.range), colorInfo.color);
 	}
 }
 

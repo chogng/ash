@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { toDisposable, Disposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
@@ -8,13 +9,13 @@ import { IQuickInputService, type IQuickPickItem } from '../../../../platform/qu
 import { EditorAction, registerEditorAction, type ServicesAccessor } from '../../../browser/editorFeatureRegistration.js';
 import type { ICodeEditor } from '../../../browser/editorBrowser.js';
 import { EditorContextKeys } from '../../../common/editorContextKeys.js';
-import type { LanguageDocumentSymbol } from '../../../common/languages.js';
+import type { DocumentSymbol } from '../../../common/languages.js';
 import { TextModel } from '../../../common/model/textModel.js';
 import { ILanguageFeaturesService } from '../../../common/services/languageFeatures.js';
 import { OutlineModel } from '../../../contrib/documentSymbols/browser/outlineModel.js';
 
 interface SymbolPick extends IQuickPickItem {
-	readonly symbol: LanguageDocumentSymbol;
+	readonly symbol: DocumentSymbol;
 }
 
 /** Owns one editor's symbol request while its Quick Pick is visible. */
@@ -62,8 +63,8 @@ export class StandaloneGotoSymbolQuickAccessProvider extends Disposable {
 
 		}));
 
-		const request = new AbortController();
-		this._register(toDisposable(() => request.abort()));
+		const request = new CancellationTokenSource();
+		this._register(toDisposable(() => request.dispose(true)));
 		const close = () => this.dispose();
 		this._register(this.editor.onDidChangeModelContent(close));
 		this._register(this.editor.onDidChangeModel(close));
@@ -75,15 +76,15 @@ export class StandaloneGotoSymbolQuickAccessProvider extends Disposable {
 		void OutlineModel.create(
 			this.languageFeatures.documentSymbolProvider,
 			model,
-			request.signal,
+			request.token,
 			error => this.notifications.error(String(error)),
 		).then(outline => {
-			if (request.signal.aborted || !outline) {
+			if (request.token.isCancellationRequested || !outline) {
 				return;
 			}
 			picker.items = outline.asListOfDocumentSymbols().map(symbol => ({ symbol, label: symbol.name, description: symbol.detail }));
 		}).catch(error => {
-			if (!request.signal.aborted) {
+			if (!request.token.isCancellationRequested) {
 				this.notifications.error(String(error));
 			}
 		});

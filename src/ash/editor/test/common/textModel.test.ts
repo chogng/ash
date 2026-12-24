@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../base/common/cancellation.js';
 import { createTextModelFeatures } from '../../common/model/modelFeatures.js';
 import { registerTextModelFeatures } from '../../common/model/textModelFeatures.js';
 import { after as afterModelFeatures } from 'mocha';
@@ -263,7 +264,7 @@ test('TextModel setValue advances the version and flushes even when the text is 
 	model.applyOperations([{ range: new Range(1, 5, 1, 5), text: '!' }]);
 	model.undo();
 	const previousSnapshot = model.createVersionedSnapshot();
-	const request = createLanguageFeatureRequest(model, model.getLanguageId(), new AbortController().signal);
+	const request = createLanguageFeatureRequest(model, model.getLanguageId(), CancellationToken.None);
 	assert.equal(isLanguageFeatureRequestCurrent(request), true);
 	const previousVersion = model.getVersionId();
 	const events: Array<{ readonly version: number; readonly reason: TextModelChangeReason; readonly changes: number; }> = [];

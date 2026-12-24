@@ -121,12 +121,7 @@ async function runFormatting(editor: ICodeEditor, worker: IVersionedEditorWorker
 	const source = new EditorStateCancellationTokenSource(editor, CodeEditorStateFlag.Value | CodeEditorStateFlag.Position | CodeEditorStateFlag.Selection);
 	requests.set(editor, source);
 	using resources = new DisposableStore();
-	const abort = new AbortController();
-	resources.add(toDisposable(() => {
-		abort.abort();
-		source.dispose(true);
-	}));
-	resources.add(source.token.onCancellationRequested(() => abort.abort()));
+	resources.add(toDisposable(() => source.dispose(true)));
 	resources.add(token.onCancellationRequested(() => source.cancel()));
 	resources.add(model.onDidChangeLanguage(() => source.cancel()));
 	resources.add(editor.onDidChangeConfiguration(() => {
@@ -134,17 +129,17 @@ async function runFormatting(editor: ICodeEditor, worker: IVersionedEditorWorker
 	}));
 	try {
 		const edits = await raceCancellationError(provide(model, source.token), source.token);
-		if (abort.signal.aborted || !edits?.length) {
+		if (source.token.isCancellationRequested || !edits?.length) {
 			return false;
 		}
-		const minimalEdits = await worker.computeMoreMinimalEdits(edits, abort.signal);
-		if (!abort.signal.aborted && minimalEdits) {
+		const minimalEdits = await worker.computeMoreMinimalEdits(edits, source.token);
+		if (!source.token.isCancellationRequested && minimalEdits) {
 			FormattingEdit.execute(editor, [...minimalEdits], addUndoStops);
 			return minimalEdits.length > 0;
 		}
 		return false;
 	} catch (error) {
-		if (!abort.signal.aborted) {
+		if (!source.token.isCancellationRequested) {
 			throw error;
 		}
 		return false;

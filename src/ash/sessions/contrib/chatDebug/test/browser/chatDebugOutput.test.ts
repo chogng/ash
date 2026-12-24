@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -96,13 +97,13 @@ test('Agent Output reads bounded execution summaries and opens exact saved event
 	assert.doesNotMatch(channel.getText(), /private tool|message body/);
 	const model = await channel.loadModel();
 	assert.ok(model instanceof TextModel);
-	const signal = new AbortController().signal;
-	const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), resource: channel.uri };
+	const token = CancellationToken.None;
+	const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), token), resource: channel.uri };
 	const providers = fixture.services.get(ILanguageFeaturesService).linkProvider.all(model);
-	const links = (await Promise.all(providers.map(provider => provider.provideLinks(request, signal)))).flat();
-	const target = links.find(link => link.target.includes('eventId=event-4'));
+	const links = (await Promise.all(providers.map(provider => provider.provideLinks(request.model, token)))).flatMap(result => result?.links ?? []);
+	const target = links.find(link => link.url?.toString().includes('eventId=event-4'));
 	assert.ok(target);
-	await fixture.services.get(IOpenerService).open(URI.parse(target.target), { fromUserGesture: true });
+	await fixture.services.get(IOpenerService).open(URI.parse(target.url!.toString()), { fromUserGesture: true });
 	assert.deepEqual(fixture.commands, [{ id: 'workbench.action.chat.openAgentDebugPanelForSession', args: [{ sessionId: 'first', threadId: 'root', turnId: 'turn', eventId: 'event-4' }] }]);
 });
 

@@ -17,7 +17,7 @@ import { isCancellationError } from '../../../../../base/common/errors.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { Position } from '../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../editor/common/core/range.js';
-import { LanguageDiagnosticSeverity, createLanguageCompletionInvokeContext, createLanguageFeatureRequest } from '../../../../../editor/common/languages.js';
+import { SignatureHelpTriggerKind, LanguageDiagnosticSeverity, createLanguageCompletionInvokeContext, createLanguageFeatureRequest } from '../../../../../editor/common/languages.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { LanguageCompletionService } from '../../../../../editor/contrib/suggest/browser/suggest.js';
 import { getWorkspaceSymbols } from '../../../../contrib/search/common/search.js';
@@ -28,7 +28,7 @@ import { IWorkspaceTrustManagementService, type WorkspaceTrustPermission } from 
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { type LanguageServerFeatureDto, type ServerNotification } from '../../../../../../../.build/protocol/typescript/index.js';
 import { TestWorkspaceService } from '../../../configuration/test/common/testServices.js';
 import { AppServerLanguageProviders } from '../../browser/appServerLanguageProviders.js';
@@ -146,7 +146,7 @@ test('retained adapters filter every request after capability revocation and acr
 	await tick();
 	using first = new TextModel('value', { languageId: 'rust', resource: URI.file('/one/main.rs') });
 	using second = new TextModel('value', { languageId: 'rust', resource: URI.file('/two/main.rs') });
-	const signal = new AbortController().signal;
+	const signal = CancellationToken.None;
 	const hover = languages.hoverProvider.ordered(first)[0]!;
 	const completion = languages.completionProvider.getProvider('ash.appServer.completions')!;
 	const declaration = languages.declarationProvider.ordered(first)[0]!;
@@ -171,31 +171,31 @@ test('retained adapters filter every request after capability revocation and acr
 	const workspaceSymbols = languages.workspaceSymbolProvider.allNoModel()[0]!;
 	const invokeAll = async (model: TextModel) => {
 		const request = { ...createLanguageFeatureRequest(model, 'rust', signal), requestId: 1, resource: model.uri, position: new Position(1, 2), range: model.getFullModelRange() };
-		await hover.provideHover(request, signal);
-		await completion.provideCompletions({ ...request, requestId: 1, context: createLanguageCompletionInvokeContext() }, signal);
+		await hover.provideHover(request.model, request.position, signal);
+		await completion.provideCompletionItems(model, request.position, createLanguageCompletionInvokeContext(), signal);
 		await completion.executeCompletionCommand!({ ...request, command: { id: 'test.command', title: 'Test', arguments: [] } }, signal);
-		await declaration.provideDeclaration(request, signal);
-		await definition.provideDefinition(request, signal);
-		await implementation.provideImplementation(request, signal);
-		await typeDefinition.provideTypeDefinition(request, signal);
-		await references.provideReferences({ ...request, includeDeclaration: true }, signal);
-		await callHierarchy.prepareCallHierarchy(request, signal);
-		await typeHierarchy.prepareTypeHierarchy(request, signal);
-		await rename.prepareRename!(request, signal);
-		await rename.provideRenameEdits({ ...request, newName: 'newValue' }, signal);
+		await declaration.provideDeclaration(request.model, request.position, signal);
+		await definition.provideDefinition(request.model, request.position, signal);
+		await implementation.provideImplementation(request.model, request.position, signal);
+		await typeDefinition.provideTypeDefinition(request.model, request.position, signal);
+		await references.provideReferences(request.model, request.position, { includeDeclaration: true }, signal);
+		await callHierarchy.prepareCallHierarchy(request.model, request.position, signal);
+		await typeHierarchy.prepareTypeHierarchy(request.model, request.position, signal);
+		await rename.resolveRenameLocation!(request.model, request.position, signal);
+		await rename.provideRenameEdits(request.model, request.position, 'newValue', signal);
 		await formatting.provideDocumentFormattingEdits(model, { tabSize: 4, insertSpaces: true }, CancellationToken.None);
 		await rangeFormatting.provideDocumentRangeFormattingEdits(model, model.getFullModelRange(), { tabSize: 4, insertSpaces: true }, CancellationToken.None);
-		await signature.provideParameterHints({ ...request, context: { kind: 'invoke' } }, signal);
-		await inlay.provideInlayHints(request, signal);
+		await signature.provideSignatureHelp(request.model, request.position, signal, { triggerKind: SignatureHelpTriggerKind.Invoke, isRetrigger: false });
+		await inlay.provideInlayHints(request.model, request.range, signal);
 		await linked.provideLinkedEditingRanges(model, request.position, CancellationToken.None);
-		await semantic.provideSemanticTokens(request, signal);
-		await symbols.provideDocumentSymbols(request, signal);
+		await semantic.provideDocumentSemanticTokens(model, null, signal);
+		await symbols.provideDocumentSymbols(request.model, signal);
 		await lenses.provideCodeLenses(model, CancellationToken.None);
 		await lenses.resolveCodeLens!(model, { range: model.getFullModelRange() }, CancellationToken.None);
-		await links.provideLinks(request, signal);
-		await colors.provideDocumentColors(request, signal);
-		await colors.provideColorPresentations({ ...request, color: { red: 1, green: 0, blue: 0, alpha: 1 } }, signal);
-		await folding.provideFoldingRanges(request, signal);
+		await links.provideLinks(request.model, signal);
+		await colors.provideDocumentColors(request.model, signal);
+		await colors.provideColorPresentations(request.model, { color: { red: 1, green: 0, blue: 0, alpha: 1 }, range: request.range }, signal);
+		await folding.provideFoldingRanges(request.model, {}, signal);
 		await workspaceSymbols.provideWorkspaceSymbols('value', signal);
 	};
 	calls.length = 0;
@@ -266,21 +266,21 @@ test('optional prepare and resolve capabilities preserve direct rename, lens and
 	const events = new FakeServerEvents();
 	using providers = createProviders(languages, api, workspace, { events });
 	using model = new TextModel('value', { languageId: 'rust', resource: URI.file('/one/main.rs') });
-	const signal = new AbortController().signal;
+	const signal = CancellationToken.None;
 	const request = { ...createLanguageFeatureRequest(model, 'rust', signal), resource: model.uri, position: new Position(1, 2) };
 	const lens = { range: model.getFullModelRange() };
 	notifyFeatures(events, ['rename', 'codeLens', 'documentLinks']);
 	await tick();
-	assert.deepEqual(await languages.renameProvider.ordered(model)[0]!.prepareRename!(request, signal), { range: new Range(1, 1, 1, 6), placeholder: 'value' });
+	assert.deepEqual(await languages.renameProvider.ordered(model)[0]!.resolveRenameLocation!(request.model, request.position, signal), { range: new Range(1, 1, 1, 6), text: 'value' });
 	assert.equal(await languages.codeLensProvider.ordered(model)[0]!.resolveCodeLens!(model, lens, CancellationToken.None), lens);
-	assert.deepEqual(await languages.linkProvider.ordered(model)[0]!.provideLinks(request, signal), []);
+	assert.deepEqual(await languages.linkProvider.ordered(model)[0]!.provideLinks(request.model, signal), { links: [] });
 	assert.deepEqual([prepared, resolvedLenses, resolvedLinks], [0, 0, 0]);
 	notifyFeatures(events, ['rename', 'renamePrepare', 'codeLens', 'codeLensResolve', 'documentLinks', 'documentLinkResolve']);
 	await tick();
-	assert.equal((await languages.renameProvider.ordered(model)[0]!.prepareRename!(request, signal))?.placeholder, 'prepared');
+	assert.equal((await languages.renameProvider.ordered(model)[0]!.resolveRenameLocation!(request.model, request.position, signal))?.text, 'prepared');
 	await languages.codeLensProvider.ordered(model)[0]!.resolveCodeLens!(model, lens, CancellationToken.None);
-	const links = await languages.linkProvider.ordered(model)[0]!.provideLinks(request, signal);
-	assert.equal(links?.[0]?.target, 'https://example.com');
+	const links = await languages.linkProvider.ordered(model)[0]!.provideLinks(request.model, signal);
+	assert.equal(links?.links[0]?.url, 'https://example.com');
 	assert.deepEqual([prepared, resolvedLenses, resolvedLinks], [1, 1, 1]);
 });
 
@@ -295,12 +295,12 @@ test('capability retirement aborts backend operations, ignores late replies and 
 	const events = new FakeServerEvents();
 	using providers = createProviders(languages, api, workspace, { events });
 	using model = new TextModel('value', { languageId: 'rust', resource: URI.file('/one/main.rs') });
-	const signal = new AbortController().signal;
+	const signal = CancellationToken.None;
 	const request = { ...createLanguageFeatureRequest(model, 'rust', signal), resource: model.uri, position: new Position(1, 2) };
 	notifyFeatures(events, ['hover']);
 	await tick();
 	const provider = languages.hoverProvider.ordered(model)[0]!;
-	const pending = provider.provideHover(request, signal);
+	const pending = provider.provideHover(request.model, request.position, signal);
 	notifyFeatures(events, []);
 	assert.equal(requestSignal?.aborted, true);
 	complete({ revision: 1, contents: 'late', range: DTO_RANGE });
@@ -310,7 +310,7 @@ test('capability retirement aborts backend operations, ignores late replies and 
 	const error = new Error('real language failure');
 	api.hover = async () => { throw error; };
 	api.directorySymbols = async () => { throw error; };
-	await assert.rejects(async () => languages.hoverProvider.ordered(model)[0]!.provideHover(request, signal), candidate => candidate === error);
+	await assert.rejects(async () => languages.hoverProvider.ordered(model)[0]!.provideHover(request.model, request.position, signal), candidate => candidate === error);
 	await assert.rejects(async () => languages.workspaceSymbolProvider.allNoModel()[0]!.provideWorkspaceSymbols('value', signal), candidate => candidate === error);
 });
 
@@ -331,13 +331,13 @@ test('language features wait for the previous document close and can cancel whil
 	using model = new TextModel('fn main() {}', { resource, languageId: 'rust' });
 	await tick();
 	const provider = languages.hoverProvider.ordered(model)[0]!;
-	const request = (signal: AbortSignal) => ({ ...createLanguageFeatureRequest(model, 'rust', signal), resource, position: new Position(1, 4) });
-	const controller = new AbortController();
-	const cancelled = Promise.resolve(provider.provideHover(request(controller.signal), controller.signal));
-	controller.abort();
+	const request = (signal: CancellationToken) => ({ ...createLanguageFeatureRequest(model, 'rust', signal), resource, position: new Position(1, 4) });
+	const controller = new CancellationTokenSource();
+	const cancelled = Promise.resolve(provider.provideHover(request(controller.token).model, request(controller.token).position, controller.token));
+	controller.cancel();
 	await assert.rejects(cancelled, isCancellationError);
-	const signal = new AbortController().signal;
-	const hover = provider.provideHover(request(signal), signal);
+	const signal = CancellationToken.None;
+	const hover = provider.provideHover(request(signal).model, request(signal).position, signal);
 	await tick();
 	assert.deepEqual(opened, []);
 	await close.complete();
@@ -359,10 +359,12 @@ const baselineFeatures: readonly LanguageServerFeatureDto[] = ['hover', 'complet
 
 const DTO_RANGE = Object.freeze({ start: Object.freeze({ lineIndex: 0, columnIndex: 0 }), end: Object.freeze({ lineIndex: 0, columnIndex: 5 }) });
 
-function definition(languages: LanguageFeaturesService, model: TextModel, resource: URI, position: Position) {
-	const signal = new AbortController().signal;
+async function definition(languages: LanguageFeaturesService, model: TextModel, resource: URI, position: Position) {
+	const signal = CancellationToken.None;
 	const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), resource, position };
-	return languages.definitionProvider.ordered(model)[0]!.provideDefinition(request, signal);
+	const result = await languages.definitionProvider.ordered(model)[0]!.provideDefinition(request.model, request.position, signal);
+	assert.ok(Array.isArray(result));
+	return result;
 }
 
 test('App Server language providers map cross-resource locations without double-encoding paths', async () => {
@@ -380,8 +382,8 @@ test('App Server language providers map cross-resource locations without double-
 	assert.equal(api.locationRequests[0]!.document.path, 'main file.ts');
 	assert.equal(api.locationRequests[0]!.document.text, 'value');
 	assert.deepEqual(api.locationRequests[0]!.position, { lineIndex: 0, columnIndex: 2 });
-	assert.equal(locations[0]!.resource.toString(), 'file:///C:/project/src/with%20space.ts');
-	assert.equal(locations[0]!.selectionRange!.endColumn, 6);
+	assert.equal(locations[0]!.uri.toString(), 'file:///C:/project/src/with%20space.ts');
+	assert.equal(locations[0]!.targetSelectionRange!.endColumn, 6);
 });
 
 test('App Server Shell registration uses the editor grammar language identity', async () => {
@@ -416,7 +418,7 @@ test('App Server language providers route resources through their owning Workspa
 
 	assert.equal(api.locationRequests[0]!.document.dirId, 'backend');
 	assert.equal(api.locationRequests[0]!.document.path, 'main.ts');
-	assert.equal(locations[0]!.resource.toString(), 'file:///C:/backend/src/with%20space.ts');
+	assert.equal(locations[0]!.uri.toString(), 'file:///C:/backend/src/with%20space.ts');
 });
 
 test('App Server workspace symbols query every supported Code language and deduplicate results', async () => {
@@ -430,7 +432,7 @@ test('App Server workspace symbols query every supported Code language and dedup
 
 	assert.deepEqual(api.workspaceSymbolLanguages.sort(), ['json', 'rust', 'shellscript', 'typescript']);
 	assert.equal(result.length, 1);
-	assert.equal(result[0]!.resource.toString(), 'file:///C:/project/src/with%20space.ts');
+	assert.equal(result[0]!.location.uri.toString(), 'file:///C:/project/src/with%20space.ts');
 });
 
 test('App Server hover and completion providers keep revision, resource, and insertion semantics', async () => {
@@ -446,44 +448,32 @@ test('App Server hover and completion providers keep revision, resource, and ins
 	using model = new TextModel('pri', { languageId: 'rust', resource });
 	using completions = new LanguageCompletionService(model, languages.completionProvider, { resource });
 
-	const hoverSignal = new AbortController().signal;
-	const hoverResult = await languages.hoverProvider.ordered(model)[0]!.provideHover({
-		...createLanguageFeatureRequest(model, model.getLanguageId(), hoverSignal),
-		resource,
-		position: new Position(1, 2),
-	}, hoverSignal);
+	const hoverSignal = CancellationToken.None;
+	const hoverResult = await languages.hoverProvider.ordered(model)[0]!.provideHover(model, new Position(1, 2), hoverSignal);
 	await completions.request('rust', new Position((0) + 1, (3) + 1), createLanguageCompletionInvokeContext());
 	const completionResult = completions.results.result!;
-	const completionItem = completionResult.value.items[0]!;
-	const resolved = await completions.resolveCompletionItem({ completionRequestId: completionResult.requestId, modelVersion: completionResult.modelVersion, providerId: completionItem.providerId, itemId: completionItem.id }, new AbortController().signal);
-	await completions.executeCompletionCommand('rust', completionItem, new AbortController().signal);
-	const signal = new AbortController().signal;
-	const hints = await languages.signatureHelpProvider.ordered(model)[0]!.provideParameterHints({
-		...createLanguageFeatureRequest(model, model.getLanguageId(), signal),
-		resource,
-		position: new Position(1, 4),
-		context: { kind: 'triggerCharacter', triggerCharacter: '(' },
-	}, signal);
-	const inlays = await languages.inlayHintsProvider.ordered(model)[0]!.provideInlayHints({
-		...createLanguageFeatureRequest(model, model.getLanguageId(), signal),
-		resource,
-		range: model.getFullModelRange(),
-	}, signal);
+	const completionItem = completionResult.value.suggestions[0]!;
+	const resolved = await completions.resolveCompletionItem({ completionRequestId: completionResult.requestId, modelVersion: completionResult.modelVersion, providerId: completionItem.providerId, itemId: completionItem.id }, CancellationToken.None);
+	await completions.executeCompletionCommand('rust', completionItem, CancellationToken.None);
+	const signal = CancellationToken.None;
+	const hints = await languages.signatureHelpProvider.ordered(model)[0]!.provideSignatureHelp(model, new Position(1, 4), signal, { triggerKind: SignatureHelpTriggerKind.TriggerCharacter, isRetrigger: false, triggerCharacter: '(' });
+	const inlays = await languages.inlayHintsProvider.ordered(model)[0]!.provideInlayHints(model, model.getFullModelRange(), signal);
 	const linkedEditing = languages.linkedEditingRangeProvider.ordered(model)[0]!;
 	const linked = await linkedEditing.provideLinkedEditingRanges(model, new Position((0) + 1, (1) + 1), CancellationToken.None);
 
 	assert.equal(hoverResult?.contents[0]?.value, 'hover&nbsp;docs');
 	assert.equal(api.hoverRequests[0]!.document.path, 'main.rs');
 	assert.equal(api.completionRequests[0]!.document.text, 'pri');
-	assert.equal(completions.results.result?.value.items[0]!.insertText, 'println!($0)');
-	assert.equal(completions.results.result?.value.items[0]!.range.getEndPosition().column, 4);
+	assert.equal(completions.results.result?.value.suggestions[0]!.insertText, 'println!($0)');
+	assert.equal(completions.results.result?.value.suggestions[0]!.range.getEndPosition().column, 4);
 	assert.equal(completionItem.hasDeferredDetails, true);
 	assert.equal(completionItem.command?.id, 'rust-analyzer.runSingle');
 	assert.equal(resolved.documentation, 'Resolved completion docs');
 	assert.equal(api.executeCommandRequests[0]!.document.text, 'pri');
-	assert.equal(hints?.signatures[0]!.parameters[1]!.label, 'value');
+	assert.equal(hints?.value.signatures[0]!.parameters[1]!.label, 'value');
 	assert.equal(api.signatureHelpRequests[0]!.triggerCharacter, '(');
-	assert.equal(inlays[0]!.label, ': &str');
+	assert.ok(inlays);
+	assert.equal(inlays.hints[0]!.label, ': &str');
 	assert.equal(Range.lift(linked?.ranges[1]!).getStartPosition().column, 9);
 	assert.equal(linked?.wordPattern?.test('value'), true);
 });
@@ -498,27 +488,26 @@ test('App Server rename and code actions preserve ordered workspace file operati
 	await tick();
 	const resource = URI.file('C:/project/main.ts');
 	using model = new TextModel('value', { languageId: 'typescript', resource });
-	const signal = new AbortController().signal;
+	const signal = CancellationToken.None;
 	const request = {
 		...createLanguageFeatureRequest(model, model.getLanguageId(), signal),
 		resource,
 		position: new Position(1, 3),
 	};
 	const rename = languages.renameProvider.ordered(model)[0]!;
-	const preparation = await rename.prepareRename!(request, signal);
-	const edit = await rename.provideRenameEdits({ ...request, newName: 'renamed' }, signal);
-	const available = await languages.codeActionProvider.ordered(model)[0]!.provideCodeActions({
-		...createLanguageFeatureRequest(model, model.getLanguageId(), signal),
-		resource,
-		range: model.getFullModelRange(),
+	const preparation = await rename.resolveRenameLocation!(request.model, request.position, signal);
+	const edit = await rename.provideRenameEdits(request.model, request.position, 'renamed', signal);
+	const available = await languages.codeActionProvider.ordered(model)[0]!.provideCodeActions(model, model.getFullModelRange(), {
 		diagnostics: [{ range: model.getFullModelRange(), severity: LanguageDiagnosticSeverity.Warning, message: 'demo', source: 'test' }],
 	}, signal);
 
-	assert.equal(preparation?.placeholder, 'value');
-	assert.equal(edit.entries[0]!.kind, 'create');
-	assert.equal(edit.entries[1]!.kind, 'textDocument');
-	assert.ok(Array.isArray(available), 'the App Server provider continues to return an action array');
-	assert.equal(available[0]!.edit?.entries[0]!.kind, 'rename');
+	assert.equal(preparation?.text, 'value');
+	assert.ok(edit);
+	assert.ok('newResource' in edit.edits[0]!);
+	assert.ok('textEdit' in edit.edits[1]!);
+	assert.ok(available);
+	const renameEdit = available.actions[0]!.edit!.edits[0]!;
+	assert.ok('oldResource' in renameEdit && renameEdit.newResource);
 	assert.equal(api.codeActionRequests[0]!.diagnostics[0]!.severity, 'warning');
 });
 
@@ -544,8 +533,8 @@ test('code actions and resolve follow negotiated capabilities and directory life
 	using providers = createProviders(languages, api, workspace, { events });
 	using first = new TextModel('value', { resource: URI.file('/one/main.ts'), languageId: 'typescript' });
 	using second = new TextModel('value', { resource: URI.file('/two/main.ts'), languageId: 'typescript' });
-	const signal = new AbortController().signal;
-	const request = (model: TextModel) => ({ ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), resource: model.uri, range: model.getFullModelRange(), diagnostics: [] });
+	const signal = CancellationToken.None;
+	const context = { diagnostics: [] };
 	await tick();
 	assert.equal(languages.codeActionProvider.has(first), false);
 	notifyCodeActions(events, 'typescript', true, false, 'one');
@@ -554,20 +543,23 @@ test('code actions and resolve follow negotiated capabilities and directory life
 	assert.equal(languages.codeActionProvider.has(first), true);
 	assert.equal(languages.codeActionProvider.has(second), false);
 	const provider = languages.codeActionProvider.ordered(first)[0]!;
-	const actions = await provider.provideCodeActions(request(first), signal);
-	assert.ok(Array.isArray(actions));
-	const action = actions[0]!;
-	assert.equal(await provider.resolveCodeAction!(action, request(first), signal), action);
+	const actions = await provider.provideCodeActions(first, first.getFullModelRange(), context, signal);
+	assert.ok(actions);
+	const action = actions.actions[0]!;
+	assert.equal(await provider.resolveCodeAction!(action, signal), action);
 	assert.equal(api.resolvedCodeActions, 0);
-	assert.deepEqual(await provider.provideCodeActions(request(second), signal), []);
+	assert.deepEqual((await provider.provideCodeActions(second, second.getFullModelRange(), context, signal))?.actions, []);
 	assert.equal(api.codeActionRequests.length, 1);
 	notifyCodeActions(events, 'typescript', true, true, 'one');
 	await tick();
-	await languages.codeActionProvider.ordered(first)[0]!.resolveCodeAction!(action, request(first), signal);
+	await languages.codeActionProvider.ordered(first)[0]!.resolveCodeAction!(action, signal);
+	assert.equal(api.resolvedCodeActions, 1);
+	actions.dispose();
+	assert.equal(await provider.resolveCodeAction!(action, signal), action);
 	assert.equal(api.resolvedCodeActions, 1);
 	notifyCodeActions(events, 'typescript', false, false, 'one');
-	assert.deepEqual(await provider.provideCodeActions(request(first), signal), []);
-	assert.equal(await provider.resolveCodeAction!(action, request(first), signal), action);
+	assert.deepEqual((await provider.provideCodeActions(first, first.getFullModelRange(), context, signal))?.actions, []);
+	assert.equal(await provider.resolveCodeAction!(action, signal), action);
 	await tick();
 	assert.equal(languages.codeActionProvider.has(first), false);
 	assert.equal(api.codeActionRequests.length, 1);
@@ -587,21 +579,21 @@ test('code actions discard responses from retired capabilities and still report 
 	notifyCodeActions(events, 'typescript', true, true);
 	await tick();
 	using model = new TextModel('value', { resource: URI.file('/project/main.ts'), languageId: 'typescript' });
-	const signal = new AbortController().signal;
+	const signal = CancellationToken.None;
 	const request = { ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), resource: model.uri, range: model.getFullModelRange(), diagnostics: [] };
 	const provider = languages.codeActionProvider.ordered(model)[0]!;
 	let release!: () => void;
 	const blocked = new Promise<void>(resolve => { release = resolve; });
 	const codeActions = api.codeActions.bind(api);
 	api.codeActions = async params => { await blocked; return codeActions(params); };
-	const pending = provider.provideCodeActions(request, signal);
+	const pending = provider.provideCodeActions(request.model, request.range, request, signal);
 	notifyCodeActions(events, 'typescript', false, false);
 	release();
-	assert.deepEqual(await pending, []);
+	assert.deepEqual((await pending)?.actions, []);
 	notifyCodeActions(events, 'typescript', true, true);
 	const error = new Error('real code action failure');
 	api.codeActions = async () => { throw error; };
-	await assert.rejects(async () => provider.provideCodeActions(request, signal), candidate => candidate === error);
+	await assert.rejects(async () => provider.provideCodeActions(request.model, request.range, request, signal), candidate => candidate === error);
 });
 
 test('App Server formatting providers preserve snapshot, options, range, and edits', async () => {
@@ -832,8 +824,8 @@ test('unrelated profile changes preserve language provider registrations', async
 	assert.equal(discoveries, 5, 'profile updates still discover changed server routes');
 	assert.equal(invalidations, 0, 'unchanged routes and capabilities retain editor registrations');
 	assert.equal(languages.hoverProvider.ordered(model)[0], provider);
-	const signal = new AbortController().signal;
-	const hover = await provider.provideHover({ ...createLanguageFeatureRequest(model, 'rust', signal), resource: model.uri, position: new Position(1, 4) }, signal);
+	const signal = CancellationToken.None;
+	const hover = await provider.provideHover(model, new Position(1, 4), signal);
 	assert.ok(hover);
 	assert.equal(api.hoverRequests.length, 1, 'the retained provider still executes semantic requests');
 });
@@ -872,8 +864,8 @@ for (const change of ['removed', 'replaced'] as const) {
 		events.fire({ method: 'extensions/changed', params: { instanceId: 'catalog', generation: 2 } });
 		await tick();
 		assert.equal(languages.definitionProvider.has(model), false);
-		const signal = new AbortController().signal;
-		assert.equal(await provider.provideHover({ ...createLanguageFeatureRequest(model, 'rust', signal), resource: model.uri, position: new Position(1, 2) }, signal), undefined);
+		const signal = CancellationToken.None;
+		assert.equal(await provider.provideHover(model, new Position(1, 2), signal), undefined);
 		assert.equal(api.hoverRequests.length, 0);
 	});
 }
@@ -1161,7 +1153,7 @@ test('document colors require negotiated support in the exact directory and reti
 	using first = new TextModel('paint', { languageId: 'rust', resource: URI.file('/first/main.rs') });
 	using second = new TextModel('paint', { languageId: 'rust', resource: URI.file('/second/main.rs') });
 	using history = new TextModel('paint', { languageId: 'rust', resource: URI.parse('git:/first/main.rs') });
-	const signal = new AbortController().signal;
+	const signal = CancellationToken.None;
 	const request = (model: TextModel) => ({ ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), resource: model.uri });
 	const notify = (dirId: string, documentColors: boolean) => events.fire({
 		method: 'language/serverCapabilities', params: {
@@ -1178,16 +1170,16 @@ test('document colors require negotiated support in the exact directory and reti
 	assert.equal(languages.colorProvider.has(second), false);
 	assert.equal(languages.colorProvider.has(history), false);
 	const provider = languages.colorProvider.ordered(first)[0]!;
-	const colors = await provider.provideDocumentColors(request(first), signal);
+	const colors = await provider.provideDocumentColors(request(first).model, signal);
 	assert.deepEqual(colors, [{ range: new Range(1, 1, 1, 6), color: { red: 1, green: 128 / 255, blue: 0, alpha: 1 } }]);
-	await provider.provideColorPresentations({ ...request(first), range: new Range(1, 1, 1, 2), color: colors![0]!.color }, signal);
+	await provider.provideColorPresentations(request(first).model, { color: colors![0]!.color, range: new Range(1, 1, 1, 2) }, signal);
 	assert.equal(api.documentColorRequests[0]!.document.dirId, 'first');
 	assert.equal(api.colorPresentationRequests.length, 1);
-	assert.deepEqual(await provider.provideDocumentColors(request(second), signal), []);
+	assert.deepEqual(await provider.provideDocumentColors(request(second).model, signal), []);
 	assert.equal(api.documentColorRequests.length, 1, 'another directory must not reach the RPC');
 	notify('first', false);
-	assert.deepEqual(await provider.provideDocumentColors(request(first), signal), [], 'revocation also applies to retained adapters before refresh');
-	assert.deepEqual(await provider.provideColorPresentations({ ...request(first), range: new Range(1, 1, 1, 2), color: colors![0]!.color }, signal), []);
+	assert.deepEqual(await provider.provideDocumentColors(request(first).model, signal), [], 'revocation also applies to retained adapters before refresh');
+	assert.deepEqual(await provider.provideColorPresentations(request(first).model, { color: colors![0]!.color, range: new Range(1, 1, 1, 2) }, signal), []);
 	await tick();
 	assert.equal(languages.colorProvider.has(first), false);
 	notify('first', true);
@@ -1203,7 +1195,7 @@ test('document colors require negotiated support in the exact directory and reti
 	assert.equal(languages.colorProvider.has(first), true);
 	providers.dispose();
 	assert.equal(languages.colorProvider.has(first), false);
-	assert.deepEqual(await provider.provideDocumentColors(request(first), signal), []);
+	assert.deepEqual(await provider.provideDocumentColors(request(first).model, signal), []);
 	assert.equal(api.documentColorRequests.length, 1);
 	assert.equal(api.colorPresentationRequests.length, 1);
 });
@@ -1217,9 +1209,9 @@ test('a negotiated color provider preserves real language request errors', async
 	events.fire({ method: 'language/serverCapabilities', params: { server: 'rust', languageIds: ['rust'], features: ['documentColors'], completionTriggerCharacters: [], onTypeFormattingTriggerCharacters: [], signatureHelpTriggerCharacters: [], signatureHelpRetriggerCharacters: [] } });
 	await tick();
 	using model = new TextModel('paint', { languageId: 'rust', resource: URI.file('/project/main.rs') });
-	const signal = new AbortController().signal;
+	const signal = CancellationToken.None;
 	api.documentColorsError = new Error('LanguageRequestFailed');
-	await assert.rejects(async () => languages.colorProvider.ordered(model)[0]!.provideDocumentColors({ ...createLanguageFeatureRequest(model, model.getLanguageId(), signal), resource: model.uri }, signal), api.documentColorsError);
+	await assert.rejects(async () => languages.colorProvider.ordered(model)[0]!.provideDocumentColors(model, signal), api.documentColorsError);
 });
 
 
@@ -1247,14 +1239,13 @@ test('cross-file rename preserves its request baseline so bulk edit rejects a ne
 			}
 		}]
 	});
-	const signal = new AbortController().signal;
+	const signal = CancellationToken.None;
 	const provider = languages.renameProvider.ordered(model)[0]!;
-	const edit = await provider.provideRenameEdits({
-		...createLanguageFeatureRequest(model, 'typescript', signal), resource: source, position: new Position(1, 1), newName: 'renamed'
-	}, signal);
-	assert.equal(edit.entries[0]!.kind, 'textDocument');
-	if (edit.entries[0]!.kind !== 'textDocument') assert.fail('expected a target text edit');
-	assert.equal(edit.entries[0]!.expectedText, original);
+	const edit = await provider.provideRenameEdits(model, new Position(1, 1), 'renamed', signal);
+	assert.ok(edit);
+	assert.ok('textEdit' in edit.edits[0]!);
+	assert.ok(edit);
+	assert.equal(edit.edits[0]!.expectedText, original);
 	await assert.rejects(fixture.service.apply(edit), /stale/u);
 	assert.equal(reference.model.getText(), changed);
 	assert.equal(model.getText(), 'target()');

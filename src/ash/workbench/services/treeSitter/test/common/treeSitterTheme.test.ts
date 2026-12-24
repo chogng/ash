@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Event } from '../../../../../base/common/event.js';
@@ -35,7 +36,7 @@ test('Tree-sitter resolves capture styles directly through the current theme, in
 	};
 	const configuration = { getValue: () => false } as unknown as IConfigurationService;
 	using backend = createTreeSitterSyntaxTokenBackend(model, configuration, library, themes)!;
-	await backend.whenReady(new AbortController().signal);
+	await backend.whenReady(CancellationToken.None);
 	const tokens = backend.getLanguageTokens(1);
 	assert.deepEqual(tokens.map(token => ({ type: token.tokenType, modifiers: token.modifiers, style: token.presentation })), [
 		{ type: 'function', modifiers: ['builtin'], style: { foreground: '#112233' } },

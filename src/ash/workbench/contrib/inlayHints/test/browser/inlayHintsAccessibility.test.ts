@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { registerTestCodeEditorFeatures } from '../../../../../../../test/fixtures/codeEditorFeatures.js';
-import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { noneDisposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Position } from '../../../../../editor/common/core/position.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { LanguageFeaturesService } from '../../../../../editor/common/services/languageFeaturesService.js';
@@ -30,7 +30,7 @@ test('reads current sorted hints in Chinese without changing text and discards h
 	resources.add(features.inlayHintsProvider.register('*', {
 		provideInlayHints: () => {
 			requests++;
-			return [{ position: new Position(1, 9), label: [{ value: ': void' }] }, { position: new Position(1, 6), label: 'value:' }];
+			return { hints: [{ position: new Position(1, 9), label: [{ label: ': void' }] }, { position: new Position(1, 6), label: 'value:' }], ...noneDisposable };
 		},
 	}));
 	let provider: IAccessibleViewContentProvider | undefined;

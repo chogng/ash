@@ -13,7 +13,7 @@ import { Position, type IPosition } from '../../../common/core/position.js';
 import { CursorColumns } from '../../../common/core/cursorColumns.js';
 import { Range, type IRange } from '../../../common/core/range.js';
 import { TextModel } from '../../../common/model/textModel.js';
-import { type ICursorStateComputer, type IIdentifiedSingleEditOperation, type IModelDecoration, type IModelDecorationsChangeAccessor, type IModelDeltaDecoration, type ITextModel } from '../../../common/model.js';
+import { type ICursorStateComputer, type IIdentifiedSingleEditOperation, type IModelDecoration, type IModelDecorationsChangeAccessor, type IModelDeltaDecoration } from '../../../common/model.js';
 import { type IModelContentChangedEvent, type IModelDecorationsChangedEvent } from '../../../common/textModelEvents.js';
 import { EditorType, Handler, ScrollType, type CompositionTypePayload, type ICommand, type IEditorAction, type ICodeEditorViewState, type IEditorDecorationsCollection, type IEditorModel, type IEditorViewState, type IModelChangedEvent, type INewScrollPosition, type ReplacePreviousCharPayload, type TypePayload, type IContentSizeChangedEvent } from '../../../common/editorCommon.js';
 import { VerticalRevealType } from '../../../common/viewEvents.js';
@@ -30,9 +30,9 @@ import { EditorWorker } from '../../../common/services/editorWebWorker.js';
 import { ILanguageConfigurationService } from '../../../common/languages/languageConfigurationRegistry.js';
 import { ILanguageFeaturesService } from '../../../common/services/languageFeatures.js';
 import { type EditorIndentationOptions } from '../../../common/core/misc/indentation.js';
-import { type ConfigurationChangedEvent, EditorLineWrapping, EditorOption, type EditorLayoutInfo, type FindComputedEditorOptionValueById, type IComputedEditorOptions, type IEditorOptions, WrappingIndent } from '../../../common/config/editorOptions.js';
-import { type LanguageCompletionProvider, type LanguageCompletionWorkerFactory, type LanguageLocation, type LanguageWorkspaceEdit, type LanguageDiagnosticsHost } from '../../../common/languages.js';
-import { isCompletionsEnablement, type CompletionsEnablement } from '../../../common/services/completionsEnablement.js';
+import { type ConfigurationChangedEvent, EditorLineWrapping, EditorOption, type EditorLayoutInfo, type FindComputedEditorOptionValueById, type IComputedEditorOptions, type IEditorOptions } from '../../../common/config/editorOptions.js';
+import { type CompletionProviderRegistrationOptions, type LanguageCompletionWorkerFactory, type LocationLink, type WorkspaceEdit, type LanguageDiagnosticsHost } from '../../../common/languages.js';
+import { type CompletionsEnablement } from '../../../common/services/completionsEnablement.js';
 import { ICodeEditorService } from '../../services/codeEditorService.js';
 import { applyFontInfo } from '../../config/domFontInfo.js';
 import { type URI } from '../../../../base/common/uri.js';
@@ -66,13 +66,13 @@ export interface CodeEditorWidgetOptions extends IEditorConstructionOptions {
 	readonly ownerId?: string;
 	readonly editorWorkerFactory?: VersionedEditorWorkerFactory;
 	readonly completionWorkerFactory?: LanguageCompletionWorkerFactory;
-	readonly completionProviders?: readonly LanguageCompletionProvider[];
+	readonly completionProviders?: readonly CompletionProviderRegistrationOptions[];
 	readonly languageDiagnosticsService?: LanguageDiagnosticsHost;
 	readonly onLanguageError?: (error: unknown) => void;
 	readonly onExecuteEditorCommand?: (id: string, args: readonly unknown[] | undefined) => void | Promise<void>;
-	readonly onOpenLocation?: (location: LanguageLocation) => void | Promise<void>;
+	readonly onOpenLocation?: (location: LocationLink) => void | Promise<void>;
 	/** Return whether the edit was applied when the host can distinguish cancellation from success. */
-	readonly onApplyWorkspaceEdit?: (edit: LanguageWorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>;
+	readonly onApplyWorkspaceEdit?: (edit: WorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>;
 	readonly registerBeforeSave?: (hook: () => void | Promise<void>) => IDisposable;
 	readonly onContributionError?: (error: unknown) => void;
 	/** Omit to use the registered set; an array selects exactly those contributions. */

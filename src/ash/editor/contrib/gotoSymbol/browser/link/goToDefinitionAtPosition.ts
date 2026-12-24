@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import './goToDefinitionAtPosition.css';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { type ICodeEditor, MouseTargetType } from '../../../../browser/editorBrowser.js';
@@ -17,7 +18,7 @@ export class GotoDefinitionAtPositionEditorContribution extends Disposable {
 		return editor.getContribution<GotoDefinitionAtPositionEditorContribution>(GotoDefinitionAtPositionEditorContribution.ID);
 	}
 	private readonly decorations;
-	private request: AbortController | undefined;
+	private request: CancellationTokenSource | undefined;
 	private word: string | undefined;
 
 	constructor(private readonly editor: ICodeEditor, private readonly viewport: View, private readonly onError: (error: unknown) => void, @ILanguageFeaturesService private readonly features: ILanguageFeaturesService) {
@@ -53,17 +54,17 @@ export class GotoDefinitionAtPositionEditorContribution extends Disposable {
 		if (identity === this.word) { return; }
 		this.clear();
 		this.word = identity;
-		const request = this.request = new AbortController();
+		const request = this.request = new CancellationTokenSource();
 		try {
-			const links = await getDefinitionsAtPosition(this.features.definitionProvider, model, position, false, request.signal, this.onError);
-			if (request.signal.aborted || links.length === 0) { return; }
+			const links = await getDefinitionsAtPosition(this.features.definitionProvider, model, position, false, request.token, this.onError);
+			if (request.token.isCancellationRequested || links.length === 0) { return; }
 			this.decorations.set([{ range: new Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn), options: { description: 'definition-link', inlineClassName: 'stanza-editor-definition-link' } }]);
 		} catch (error) {
-			if (!request.signal.aborted) { this.onError(error); }
+			if (!request.token.isCancellationRequested) { this.onError(error); }
 		}
 	}
 	private clear(): void {
-		this.request?.abort();
+		this.request?.dispose(true);
 		this.request = undefined;
 		this.word = undefined;
 		this.decorations.clear();

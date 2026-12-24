@@ -1,5 +1,5 @@
 import { raceCancellationError } from '../../../../base/common/async.js';
-import { throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { CancellationTokenSource, CancellationToken, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import * as strings from '../../../../base/common/strings.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { HierarchicalKind } from '../../../../base/common/hierarchicalKind.js';
@@ -102,27 +102,26 @@ class CodeActionOnSaveParticipant implements ITextModelSaveParticipant {
 		const kinds = selected.filter(kind => !selected.some(parent => !parent.equals(kind) && parent.contains(kind)));
 		kinds.sort((left, right) => Number(CodeActionKind.SourceFixAll.contains(right)) - Number(CodeActionKind.SourceFixAll.contains(left)));
 		const excludes = Object.entries(settings).filter(([, mode]) => mode === 'never').map(([kind]) => new HierarchicalKind(kind));
-		const lifetime = new AbortController();
-		using release = combinedDisposable(model.onWillDispose(() => lifetime.abort()), toDisposable(() => lifetime.abort()));
-		const requestSignal = AbortSignal.any([signal, lifetime.signal, ...(contribution.providerSignal ? [contribution.providerSignal] : [])]);
+		using source = CancellationTokenSource.fromAbortSignal(contribution.providerSignal ? AbortSignal.any([signal, contribution.providerSignal]) : signal);
+		using release = combinedDisposable(model.onWillDispose(() => source.cancel()), toDisposable(() => source.cancel()));
 		const { getCodeActions } = await import('../../../../editor/contrib/codeAction/browser/codeAction.js');
-		requestSignal.throwIfAborted();
+		throwIfCancelled(source.token);
 		for (const kind of kinds) {
 			// Providers must query after preceding providers' edits, rather than share stale versions.
 			for (const provider of this.features.codeActionProvider.ordered(model)) {
-				const context = this.request(model, kind, requestSignal);
+				const context = this.request(model, kind, source.token);
 				using actions = await raceCancellationError(getCodeActions({ ordered: () => [provider] }, context, {
 					include: kind, excludes, includeSourceActions: true,
-				}, error => { throw error; }), requestSignal);
+				}, error => { throw error; }), source.token);
 				assertCurrent(context);
 				for (const item of actions.validActions) {
 					// Each resolver receives the current model after preceding save actions have applied.
-					const actionContext = this.request(model, kind, requestSignal);
-					const action = (await raceCancellationError(item.resolve(actionContext), requestSignal)).action;
+					const actionContext = this.request(model, kind, source.token);
+					const action = (await raceCancellationError(item.resolve(actionContext), source.token)).action;
 					assertCurrent(actionContext);
 					if (!action.edit || action.disabledReason !== undefined) { continue; }
 					await this.edits.apply(action.edit, {
-						token: requestSignal, label: action.title, code: 'undoredo.codeActionOnSave',
+						token: source.token, label: action.title, code: 'undoredo.codeActionOnSave',
 						reason: EditSources.codeAction({ kind: action.kind, providerId: undefined }),
 						respectAutoSaveConfig: false,
 						skipSaveForResources: [model.uri],
@@ -133,9 +132,9 @@ class CodeActionOnSaveParticipant implements ITextModelSaveParticipant {
 		}
 	}
 
-	private request(model: TextModel, kind: HierarchicalKind, signal: AbortSignal): LanguageCodeActionRequest {
+	private request(model: TextModel, kind: HierarchicalKind, token: CancellationToken): LanguageCodeActionRequest {
 		return {
-			...createLanguageFeatureRequest(model, model.getLanguageId(), signal),
+			...createLanguageFeatureRequest(model, model.getLanguageId(), token),
 			resource: model.uri, range: model.getFullModelRange(), only: [kind.value],
 			diagnostics: this.markers.read({ resource: model.uri }).map(marker => ({
 				range: new Range(marker.startLineNumber, marker.startColumn, marker.endLineNumber, marker.endColumn),

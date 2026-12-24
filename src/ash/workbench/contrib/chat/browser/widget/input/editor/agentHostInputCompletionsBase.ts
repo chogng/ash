@@ -1,8 +1,9 @@
+import { throwIfCancelled, CancellationTokenSource, CancellationToken } from '../../../../../../../base/common/cancellation.js';
 import { raceCancellationError } from '../../../../../../../base/common/async.js';
 import { isCancellationError } from '../../../../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { createUuid } from '../../../../../../../base/common/uuid.js';
-import type { LanguageCompletionProvider, LanguageCompletionProviderRegistration, LanguageCompletionProviderRequest, LanguageCompletionProviderResult } from '../../../../../../../editor/common/languages.js';
+import { createCompletionRequest, type CompletionProviderRegistrationOptions, LanguageCompletionProviderRegistration, LanguageCompletionProviderRequest, CompletionCandidateList } from '../../../../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../../../../editor/common/services/languageFeatures.js';
 import type { ITextModel } from '../../../../../../../editor/common/model.js';
 import { CHAT_INPUT_LANGUAGE_ID } from './chatInputCompletions.js';
@@ -25,19 +26,25 @@ export abstract class AgentHostInputCompletionsBase extends Disposable {
 		this._register(toDisposable(() => this.lifetime.abort()));
 	}
 
-	protected registerProvider(provider: Omit<LanguageCompletionProvider, 'id' | 'languageIds'>): void {
+	protected registerProvider(provider: Omit<CompletionProviderRegistrationOptions, 'id' | 'languageIds'>): void {
 		this.registration.replace([{
 			...provider,
 			triggerCharacters: provider.triggerCharacters,
 			id: this.providerId,
 			languageIds: [CHAT_INPUT_LANGUAGE_ID],
-			provideCompletions: (request, signal) => this.provide(request, signal, provider),
+			provideCompletionItems: (document, position, context, signal) => {
+				const request = createCompletionRequest(document, position, context);
+				return this.provide(request, signal, provider);
+			},
 			executeCompletionCommand: async (request, signal) => {
 				if (!this.isCurrentInput(request.resource?.toString())) {
 					return;
 				}
 				try {
-					await provider.executeCompletionCommand?.(request, AbortSignal.any([signal, this.currentLifecycle(), this.lifetime.signal]));
+					using source = CancellationTokenSource.fromAbortSignal(AbortSignal.any([this.currentLifecycle(), this.lifetime.signal]));
+					using listener = signal.onCancellationRequested(() => source.cancel());
+					throwIfCancelled(signal);
+					await provider.executeCompletionCommand?.(request, source.token);
 				} catch (error) {
 					if (!isCancellationError(error)) {
 						throw error;
@@ -53,23 +60,26 @@ export abstract class AgentHostInputCompletionsBase extends Disposable {
 
 	private async provide(
 		request: LanguageCompletionProviderRequest,
-		signal: AbortSignal,
-		provider: Omit<LanguageCompletionProvider, 'id' | 'languageIds'>,
-	): Promise<LanguageCompletionProviderResult | undefined> {
+		token: CancellationToken,
+		provider: Omit<CompletionProviderRegistrationOptions, 'id' | 'languageIds'>,
+	): Promise<CompletionCandidateList | undefined> {
 		if (!this.isCurrentInput(request.resource?.toString()) || this.model.getVersionId() !== request.snapshot.version
 			|| !isAtTriggerCharacterToken(this.model, request.position, provider.triggerCharacters ?? [])) {
 			return undefined;
 		}
 		const draft = this.currentLifecycle();
-		const cancellation = AbortSignal.any([signal, draft, this.lifetime.signal]);
+		using source = CancellationTokenSource.fromAbortSignal(AbortSignal.any([draft, this.lifetime.signal]));
+		using listener = token.onCancellationRequested(() => source.cancel());
+		throwIfCancelled(token);
+		const cancellation = source.token;
 		try {
-			const result = await raceCancellationError(Promise.resolve(provider.provideCompletions(request, cancellation)), cancellation);
-			if (cancellation.aborted || draft !== this.currentLifecycle() || !this.isCurrentInput(request.resource?.toString()) || this.model.getVersionId() !== request.snapshot.version) {
+			const result = await raceCancellationError(Promise.resolve(provider.provideCompletionItems(this.model, request.position, request.context, cancellation)), cancellation);
+			if (cancellation.isCancellationRequested || draft !== this.currentLifecycle() || !this.isCurrentInput(request.resource?.toString()) || this.model.getVersionId() !== request.snapshot.version) {
 				return undefined;
 			}
-			return result;
+			return result ?? undefined;
 		} catch (error) {
-			if (cancellation.aborted || isCancellationError(error)) {
+			if (cancellation.isCancellationRequested || isCancellationError(error)) {
 				return undefined;
 			}
 			throw error;

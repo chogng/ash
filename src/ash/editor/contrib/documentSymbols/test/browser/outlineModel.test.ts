@@ -1,9 +1,10 @@
+import { CancellationTokenSource, CancellationToken } from '../../../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { Range } from '../../../../common/core/range.js';
-import type { LanguageDocumentSymbol } from '../../../../common/languages.js';
+import { SymbolKind, type DocumentSymbol } from '../../../../common/languages.js';
 import { TextModel } from '../../../../common/model/textModel.js';
 import { LanguageFeaturesService } from '../../../../common/services/languageFeaturesService.js';
 import { OutlineModel } from '../../browser/outlineModel.js';
@@ -15,8 +16,8 @@ suite('OutlineModel', () => {
 		using provider = features.documentSymbolProvider.register('*', { provideDocumentSymbols: () => Array.from({ length: 5000 }, (_, index) => symbol(`item${index}`, index + 1, 1, index + 1, 2)) });
 		const timer = setTimeout(() => model.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'y' }]), 0);
 		try {
-			assert.equal(await OutlineModel.create(features.documentSymbolProvider, model, new AbortController().signal, error => { throw error; }), null);
-			const current = await OutlineModel.create(features.documentSymbolProvider, model, new AbortController().signal, error => { throw error; });
+			assert.equal(await OutlineModel.create(features.documentSymbolProvider, model, CancellationToken.None, error => { throw error; }), null);
+			const current = await OutlineModel.create(features.documentSymbolProvider, model, CancellationToken.None, error => { throw error; });
 			assert.equal(current?.version, model.version);
 			assert.equal(current?.asListOfDocumentSymbols().length, 5000);
 		} finally { clearTimeout(timer); }
@@ -31,7 +32,7 @@ suite('OutlineModel', () => {
 			provideDocumentSymbols: () => [{ ...symbol('first', 1, 1, 2, 7), children: [symbol('nested', 2, 1, 2, 7)] }],
 		});
 		const errors: unknown[] = [];
-		const outline = await OutlineModel.create(features.documentSymbolProvider, model, new AbortController().signal, error => errors.push(error));
+		const outline = await OutlineModel.create(features.documentSymbolProvider, model, CancellationToken.None, error => errors.push(error));
 		assert.ok(outline);
 		assert.deepEqual({
 			groups: outline.children.size,
@@ -47,7 +48,7 @@ suite('OutlineModel', () => {
 		using features = new LanguageFeaturesService();
 		const names = ['section', 'section_1', 'section', 'section_2', ...Array<string>(10_000).fill('section')];
 		using provider = features.documentSymbolProvider.register('*', { provideDocumentSymbols: () => names.map((name, index) => symbol(name, index + 1, 1, index + 1, 2)) });
-		const create = () => OutlineModel.create(features.documentSymbolProvider, model, new AbortController().signal, error => { throw error; });
+		const create = () => OutlineModel.create(features.documentSymbolProvider, model, CancellationToken.None, error => { throw error; });
 		const first = await create();
 		const second = await create();
 		const ids = (outline: OutlineModel) => [...outline.children.values()].flatMap(group => [...group.children.keys()]);
@@ -63,16 +64,16 @@ suite('OutlineModel', () => {
 	test('cancels concurrent providers and rejects their late results', async () => {
 		using model = new TextModel('first second');
 		using features = new LanguageFeaturesService();
-		const pending: Array<(symbols: readonly LanguageDocumentSymbol[]) => void> = [];
+		const pending: Array<(symbols: readonly DocumentSymbol[]) => void> = [];
 		const provider = {
-			provideDocumentSymbols: () => new Promise<readonly LanguageDocumentSymbol[]>(resolve => pending.push(resolve)),
+			provideDocumentSymbols: () => new Promise<readonly DocumentSymbol[]>(resolve => pending.push(resolve)),
 		};
 		using first = features.documentSymbolProvider.register('*', provider);
 		using second = features.documentSymbolProvider.register('*', provider);
-		const controller = new AbortController();
-		const outline = OutlineModel.create(features.documentSymbolProvider, model, controller.signal, error => { throw error; });
+		const controller = new CancellationTokenSource();
+		const outline = OutlineModel.create(features.documentSymbolProvider, model, controller.token, error => { throw error; });
 		assert.equal(pending.length, 2);
-		controller.abort();
+		controller.dispose(true);
 		for (const finish of pending) finish([symbol('first', 1, 1, 1, 6)]);
 		assert.equal(await outline, null);
 	});
@@ -83,7 +84,7 @@ suite('OutlineModel', () => {
 		const provider = { provideDocumentSymbols: () => [symbol('first', 1, 1, 1, 6)] };
 		using first = features.documentSymbolProvider.register('*', provider);
 		using second = features.documentSymbolProvider.register('*', provider);
-		const outline = await OutlineModel.create(features.documentSymbolProvider, model, new AbortController().signal, error => { throw error; });
+		const outline = await OutlineModel.create(features.documentSymbolProvider, model, CancellationToken.None, error => { throw error; });
 		assert.equal(outline?.children.size, 2);
 	});
 
@@ -98,14 +99,14 @@ suite('OutlineModel', () => {
 			provideDocumentSymbols: () => { throw failure; },
 		});
 		const errors: unknown[] = [];
-		const outline = await OutlineModel.create(features.documentSymbolProvider, model, new AbortController().signal, error => errors.push(error));
+		const outline = await OutlineModel.create(features.documentSymbolProvider, model, CancellationToken.None, error => errors.push(error));
 		assert.deepEqual({ symbols: outline?.getTopLevelSymbols().map(entry => entry.name), errors }, { symbols: ['first'], errors: [failure] });
 	});
 });
 
-function symbol(name: string, startLine: number, startColumn: number, endLine: number, endColumn: number): LanguageDocumentSymbol {
+function symbol(name: string, startLine: number, startColumn: number, endLine: number, endColumn: number): DocumentSymbol {
 	const range = new Range(startLine, startColumn, endLine, endColumn);
-	return { name, kind: 'function', range, selectionRange: range };
+	return { name, kind: SymbolKind.Function, range, selectionRange: range };
 }
 
 const codeFeatures = registerTestCodeEditorFeatures();

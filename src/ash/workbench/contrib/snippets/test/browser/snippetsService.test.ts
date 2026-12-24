@@ -9,7 +9,7 @@ import { Position } from '../../../../../editor/common/core/position.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { Selection } from '../../../../../editor/common/core/selection.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
-import { LanguageCompletionItemKind, LanguageCompletionTriggerKind } from '../../../../../editor/common/languages.js';
+import { CompletionItemKind, CompletionTriggerKind } from '../../../../../editor/common/languages.js';
 import { ILanguageService } from '../../../../../editor/common/languages/language.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { LanguageService } from '../../../../../editor/common/services/languageService.js';
@@ -35,12 +35,12 @@ import { SnippetsService } from '../../browser/snippetsService.js';
 import { ISnippetsService } from '../../browser/snippets.js';
 import '../../browser/snippets.contribution.js';
 
-const invoke = { kind: LanguageCompletionTriggerKind.Invoke } as const;
+const invoke = { triggerKind: CompletionTriggerKind.Invoke } as const;
 
 test('extension snippets reach completion acceptance, placeholder navigation and one-step undo', async () => {
 	using fixture = createFixture({ Log: { prefix: ['log', 'loop'], body: 'console.${1:method}(${2:value})$0' } });
 	await fixture.extensions.start();
-	using model = new TextModel('first line\n  lo');
+	using model = new TextModel('first line\n  lo', { languageId: 'typescript' });
 	const container = document.body.appendChild(document.createElement('div'));
 	using editor = createTestCodeEditor({
 		container,
@@ -120,9 +120,9 @@ test('onlySnippets yields to an existing suggestion and can replace an exact sel
 	using preferred = fixture.features.completionProvider.register({
 		id: 'test.preferred',
 		languageIds: ['typescript'],
-		provideCompletions: () => ({
-			items: [{ id: 'generic', label: 'generic', kind: LanguageCompletionItemKind.Keyword, insertText: 'generic', range: new Range(1, 1, 1, 4), preselect: true }],
-			isIncomplete: false,
+		provideCompletionItems: () => ({
+			suggestions: [{ id: 'generic', label: 'generic', kind: CompletionItemKind.Keyword, insertText: 'generic', range: new Range(1, 1, 1, 4), preselect: true }],
+			incomplete: false,
 		}),
 	});
 	using completion = new LanguageCompletionService(model, fixture.features.completionProvider);
@@ -190,10 +190,10 @@ test('punctuated snippets rank the exact case first in either registration order
 		using fixture = createFixture({ Symbol: { prefix: prefixes, body: 'symbol' } });
 		await fixture.extensions.start();
 		for (const prefix of prefixes) {
-			using model = new TextModel('  ' + prefix);
+			using model = new TextModel('  ' + prefix, { languageId: 'typescript' });
 			using completion = new LanguageCompletionService(model, fixture.features.completionProvider);
 			await completion.request('typescript', new Position(1, 5), invoke);
-			const items = completion.results.result?.value.items;
+			const items = completion.results.result?.value.suggestions;
 			assert.equal(items?.length, 2);
 			assert.equal(items[0].label, prefix);
 			assert.deepEqual(items[0].range, new Range(1, 3, 1, 5));
@@ -309,23 +309,23 @@ test('scope lists, alternate prefixes and punctuation retain their own ranges an
 		Foreign: { prefix: 'loop', scope: 'python', body: 'foreign' },
 	}, true);
 	await fixture.extensions.start();
-	using model = new TextModel('loo');
+	using model = new TextModel('loo', { languageId: 'typescript' });
 	using completion = new LanguageCompletionService(model, fixture.features.completionProvider);
 	await completion.request('typescript', new Position(1, 4), invoke);
-	assert.deepEqual(completion.results.result?.value.items.map(item => ({ label: item.label, range: item.range })), [{ label: 'loop', range: new Range(1, 1, 1, 4) }]);
-	const identity = completion.results.result!.value.items[0].id;
+	assert.deepEqual(completion.results.result?.value.suggestions.map(item => ({ label: item.label, range: item.range })), [{ label: 'loop', range: new Range(1, 1, 1, 4) }]);
+	const identity = completion.results.result!.value.suggestions[0].id;
 	fixture.replace({ Earlier: { prefix: 'early', body: 'earlier' }, ...fixture.contents });
 	await fixture.extensions.reload();
 	await completion.request('typescript', new Position(1, 4), invoke);
-	assert.equal(completion.results.result!.value.items[0].id, identity);
+	assert.equal(completion.results.result!.value.suggestions[0].id, identity);
 	for (const [text, label] of [['  <?p', '<?php'], ['  #reg', '#region']] as const) {
 		model.setValue(text);
 		await completion.request('typescript', new Position(1, text.length + 1), invoke);
-		assert.deepEqual(completion.results.result?.value.items.map(item => ({ label: item.label, range: item.range })), [{ label, range: new Range(1, 3, 1, text.length + 1) }]);
+		assert.deepEqual(completion.results.result?.value.suggestions.map(item => ({ label: item.label, range: item.range })), [{ label, range: new Range(1, 3, 1, text.length + 1) }]);
 	}
 	model.setValue('catalog');
 	await completion.request('typescript', new Position(1, 8), invoke);
-	assert.deepEqual(completion.results.result?.value.items, []);
+	assert.deepEqual(completion.results.result?.value.suggestions, []);
 	assert.equal(fixture.snippets.getSnippetsSync('javascript').filter(snippet => snippet.name === 'Log').length, 2);
 });
 

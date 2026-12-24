@@ -1,15 +1,15 @@
 import type { LineDiff } from '../../../../editor/common/diff/lineDiff.js';
-import type { LanguageDocumentSymbol } from '../../../../editor/common/languages.js';
+import { SymbolKind, type DocumentSymbol } from '../../../../editor/common/languages.js';
 
 export interface ReviewSymbolChange {
 	readonly kind: 'added' | 'removed' | 'moved';
 	readonly name: string;
 }
 
-const declarationKinds = new Set<LanguageDocumentSymbol['kind']>(['class', 'struct', 'method', 'function', 'test', 4, 5, 11, 22]);
+const declarationKinds = new Set<DocumentSymbol['kind']>([SymbolKind.Class, SymbolKind.Struct, SymbolKind.Method, SymbolKind.Function]);
 
 /** Compares declaration identities without treating ordinary line offsets as moves. */
-export function compareReviewSymbols(original: readonly LanguageDocumentSymbol[], modified: readonly LanguageDocumentSymbol[], diff?: LineDiff): readonly ReviewSymbolChange[] {
+export function compareReviewSymbols(original: readonly DocumentSymbol[], modified: readonly DocumentSymbol[], diff?: LineDiff): readonly ReviewSymbolChange[] {
 	const before = indexSymbols(original);
 	const after = indexSymbols(modified);
 	const changes: ReviewSymbolChange[] = [];
@@ -25,8 +25,8 @@ export function compareReviewSymbols(original: readonly LanguageDocumentSymbol[]
 	return changes;
 }
 
-function indexSymbols(symbols: readonly LanguageDocumentSymbol[]): Map<string, LanguageDocumentSymbol | undefined> {
-	const result = new Map<string, LanguageDocumentSymbol | undefined>();
+function indexSymbols(symbols: readonly DocumentSymbol[]): Map<string, DocumentSymbol | undefined> {
+	const result = new Map<string, DocumentSymbol | undefined>();
 	const pending = [{ symbols, parents: [] as readonly string[] }];
 	while (pending.length) {
 		const entry = pending.pop()!;
@@ -42,8 +42,8 @@ function indexSymbols(symbols: readonly LanguageDocumentSymbol[]): Map<string, L
 	return result;
 }
 
-function wasMoved(before: LanguageDocumentSymbol, after: LanguageDocumentSymbol, diff: LineDiff): boolean {
-	const covers = (symbol: LanguageDocumentSymbol, start: number, count: number): boolean => {
+function wasMoved(before: DocumentSymbol, after: DocumentSymbol, diff: LineDiff): boolean {
+	const covers = (symbol: DocumentSymbol, start: number, count: number): boolean => {
 		const end = symbol.range.endLineNumber - Number(symbol.range.endColumn === 1 && symbol.range.endLineNumber > symbol.range.startLineNumber);
 		return start <= symbol.range.startLineNumber && end < start + count;
 	};

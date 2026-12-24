@@ -217,10 +217,8 @@ export class PostEditWidgetManager<T extends TransferEdit> extends Disposable {
 		let anchor: Range;
 		let insertionStarts: number[];
 		let undo: () => Promise<void>;
-		const abort = new AbortController();
-		const cancellation = token.onCancellationRequested(() => abort.abort());
 		try {
-			const result = await this.bulkEdits.apply(resourceEdits, { editor: this.editor, token: abort.signal, showPreview: false });
+			const result = await this.bulkEdits.apply(resourceEdits, { editor: this.editor, token, showPreview: false });
 			if (!result.isApplied || token.isCancellationRequested) return;
 			undo = result.undo;
 			// Workspace edits force markers to the insertion end. Recover the inserted
@@ -237,7 +235,6 @@ export class PostEditWidgetManager<T extends TransferEdit> extends Disposable {
 			this.notifications.error(localize('dropOrPaste.applyFailed', 'Could not apply edit: {0}', String(error)));
 			return;
 		} finally {
-			cancellation.dispose();
 			model.deltaDecorations(tracking, []);
 		}
 

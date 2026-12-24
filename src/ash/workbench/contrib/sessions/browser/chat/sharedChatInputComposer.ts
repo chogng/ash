@@ -28,7 +28,7 @@ import { AccessibilityVerbositySettingId } from '../../../../../platform/accessi
 import { createUuid } from '../../../../../base/common/uuid.js';
 import { EditorOption } from '../../../../../editor/common/config/editorOptions.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
-import { LanguageCompletionItemKind } from '../../../../../editor/common/languages.js';
+import { createCompletionRequest, CompletionItemKind } from '../../../../../editor/common/languages.js';
 import { Range } from '../../../../../editor/common/core/range.js';
 import { CHAT_INPUT_LANGUAGE_ID } from '../../../chat/browser/widget/input/editor/chatInputCompletions.js';
 import { computeCompletionRanges, getCompletionRangeWord } from '../../../chat/browser/widget/input/editor/chatInputCompletionUtils.js';
@@ -175,8 +175,9 @@ export class SharedChatInputComposer extends Disposable {
 		if (!text) return;
 		this._register(languageFeatures.completionProvider.register({
 			id: `ash.chat.agents.${createUuid()}`, languageIds: [CHAT_INPUT_LANGUAGE_ID], triggerCharacters: ['@'],
-			provideCompletions: async (request, signal) => {
-				const isCurrent = () => !signal.aborted && !this.isDisposed && !text.isDisposed()
+			provideCompletionItems: async (document, position, context, cancellation) => {
+				const request = createCompletionRequest(document, position, context);
+				const isCurrent = () => !cancellation.isCancellationRequested && !this.isDisposed && !text.isDisposed()
 					&& request.resource?.toString() === text.uri.toString() && request.snapshot.version === text.getVersionId()
 					&& !editor.codeEditor.getOption(EditorOption.readOnly);
 				if (!isCurrent() || request.position.lineNumber !== 1) return undefined;
@@ -193,7 +194,7 @@ export class SharedChatInputComposer extends Disposable {
 					counts.set(key, (counts.get(key) ?? 0) + 1);
 				}
 				return {
-					isIncomplete: true, items: bots.flatMap((bot, index) => {
+					incomplete: true, suggestions: bots.flatMap((bot, index) => {
 						const handle = handles[index]!;
 						if (!`@${handle}`.toLowerCase().startsWith(token.toLowerCase())) return [];
 						const qualified = qualifiedAgentBotHandle(bot);
@@ -202,7 +203,7 @@ export class SharedChatInputComposer extends Disposable {
 							id: qualified, label: `@${handle}`,
 							insertText: `${mention} `, range: ranges.replace, filterText: `@${handle}`,
 							detail: bot.kind === 'member' ? bot.projectName : bot.description,
-							kind: LanguageCompletionItemKind.Reference, group: { order: -1, label: localize('sessions.projectBots.completions', 'Agents') }
+							kind: CompletionItemKind.Reference, group: { order: -1, label: localize('sessions.projectBots.completions', 'Agents') }
 						}];
 					})
 				};

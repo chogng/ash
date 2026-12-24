@@ -3,7 +3,6 @@ import { Disposable, toDisposable, type IDisposable } from '../../../base/common
 import { LanguageFeatureRegistry, type NotebookInfo, type NotebookInfoResolver, LanguageCompletionProviderRegistry, SyntaxProviderRegistry } from '../languageFeatureRegistry.js';
 import { type URI } from '../../../base/common/uri.js';
 import type * as languages from '../languages.js';
-import type { ILanguageConfigurationService } from '../languages/languageConfigurationRegistry.js';
 import type { ILanguageFeaturesService, LanguageProviderBatch, LanguageProviderBatchEntry, LanguageProviderBatchRegistration } from './languageFeatures.js';
 
 /** Owns the Editor provider registries without knowing their Workbench implementations. */
@@ -11,31 +10,31 @@ export class LanguageFeaturesService extends Disposable implements ILanguageFeat
 	declare readonly _serviceBrand: undefined;
 	public readonly syntaxProvider: SyntaxProviderRegistry;
 	public readonly completionProvider: LanguageCompletionProviderRegistry;
-	public readonly codeActionProvider: LanguageFeatureRegistry<languages.LanguageCodeActionProvider>;
+	public readonly codeActionProvider: LanguageFeatureRegistry<languages.CodeActionProvider>;
 	public readonly codeLensProvider: LanguageFeatureRegistry<languages.CodeLensProvider>;
-	public readonly documentSymbolProvider: LanguageFeatureRegistry<languages.LanguageDocumentSymbolProvider>;
+	public readonly documentSymbolProvider: LanguageFeatureRegistry<languages.DocumentSymbolProvider>;
 	public readonly documentFormattingEditProvider: LanguageFeatureRegistry<languages.DocumentFormattingEditProvider>;
 	public readonly documentRangeFormattingEditProvider: LanguageFeatureRegistry<languages.DocumentRangeFormattingEditProvider>;
 	public readonly onTypeFormattingEditProvider: LanguageFeatureRegistry<languages.OnTypeFormattingEditProvider>;
-	public readonly hoverProvider: LanguageFeatureRegistry<languages.LanguageHoverProvider>;
-	public readonly inlayHintsProvider: LanguageFeatureRegistry<languages.LanguageInlayHintsProvider>;
-	public readonly inlineCompletionsProvider: LanguageFeatureRegistry<languages.LanguageInlineCompletionsProvider>;
+	public readonly hoverProvider: LanguageFeatureRegistry<languages.HoverProvider>;
+	public readonly inlayHintsProvider: LanguageFeatureRegistry<languages.InlayHintsProvider>;
+	public readonly inlineCompletionsProvider: LanguageFeatureRegistry<languages.InlineCompletionsProvider>;
 	public readonly linkedEditingRangeProvider: LanguageFeatureRegistry<languages.LinkedEditingRangeProvider>;
-	public readonly linkProvider: LanguageFeatureRegistry<languages.LanguageLinkProvider>;
-	public readonly signatureHelpProvider: LanguageFeatureRegistry<languages.LanguageParameterHintsProvider>;
-	public readonly renameProvider: LanguageFeatureRegistry<languages.LanguageRenameProvider>;
-	public readonly colorProvider: LanguageFeatureRegistry<languages.LanguageColorProvider>;
-	public readonly definitionProvider: LanguageFeatureRegistry<languages.LanguageDefinitionProvider>;
-	public readonly declarationProvider: LanguageFeatureRegistry<languages.LanguageDeclarationProvider>;
-	public readonly implementationProvider: LanguageFeatureRegistry<languages.LanguageImplementationProvider>;
-	public readonly typeDefinitionProvider: LanguageFeatureRegistry<languages.LanguageTypeDefinitionProvider>;
-	public readonly referenceProvider: LanguageFeatureRegistry<languages.LanguageReferenceProvider>;
-	public readonly workspaceSymbolProvider: LanguageFeatureRegistry<languages.LanguageWorkspaceSymbolProvider>;
-	public readonly callHierarchyProvider: LanguageFeatureRegistry<languages.LanguageCallHierarchyProvider>;
-	public readonly typeHierarchyProvider: LanguageFeatureRegistry<languages.LanguageTypeHierarchyProvider>;
-	public readonly documentSemanticTokensProvider: LanguageFeatureRegistry<languages.LanguageSemanticTokensProvider>;
-	public readonly foldingRangeProvider: LanguageFeatureRegistry<languages.LanguageFoldingRangeProvider>;
-	public readonly selectionRangeProvider: LanguageFeatureRegistry<languages.LanguageSelectionRangeProvider>;
+	public readonly linkProvider: LanguageFeatureRegistry<languages.LinkProvider>;
+	public readonly signatureHelpProvider: LanguageFeatureRegistry<languages.SignatureHelpProvider>;
+	public readonly renameProvider: LanguageFeatureRegistry<languages.RenameProvider>;
+	public readonly colorProvider: LanguageFeatureRegistry<languages.DocumentColorProvider>;
+	public readonly definitionProvider: LanguageFeatureRegistry<languages.DefinitionProvider>;
+	public readonly declarationProvider: LanguageFeatureRegistry<languages.DeclarationProvider>;
+	public readonly implementationProvider: LanguageFeatureRegistry<languages.ImplementationProvider>;
+	public readonly typeDefinitionProvider: LanguageFeatureRegistry<languages.TypeDefinitionProvider>;
+	public readonly referenceProvider: LanguageFeatureRegistry<languages.ReferenceProvider>;
+	public readonly workspaceSymbolProvider: LanguageFeatureRegistry<languages.IWorkspaceSymbolProvider>;
+	public readonly callHierarchyProvider: LanguageFeatureRegistry<languages.CallHierarchyProvider>;
+	public readonly typeHierarchyProvider: LanguageFeatureRegistry<languages.TypeHierarchyProvider>;
+	public readonly documentSemanticTokensProvider: LanguageFeatureRegistry<languages.DocumentSemanticTokensProvider>;
+	public readonly foldingRangeProvider: LanguageFeatureRegistry<languages.FoldingRangeProvider>;
+	public readonly selectionRangeProvider: LanguageFeatureRegistry<languages.SelectionRangeProvider>;
 	public readonly documentHighlightProvider: LanguageFeatureRegistry<languages.DocumentHighlightProvider>;
 	public readonly multiDocumentHighlightProvider: LanguageFeatureRegistry<languages.MultiDocumentHighlightProvider>;
 	public readonly documentPasteEditProvider: LanguageFeatureRegistry<languages.DocumentPasteEditProvider>;
@@ -185,24 +184,24 @@ export class LanguageFeaturesService extends Disposable implements ILanguageFeat
 interface LanguageProviderRegistrations {
 	readonly documentHighlights: LanguageFeatureBatchRegistration<languages.DocumentHighlightProvider>;
 	readonly syntax: IDisposable & { replace(providers: readonly languages.SyntaxProvider[]): void; };
-	readonly workspaceSymbols: LanguageFeatureBatchRegistration<languages.LanguageWorkspaceSymbolProvider>;
-	readonly definitions: LanguageFeatureBatchRegistration<languages.LanguageDefinitionProvider>;
-	readonly references: LanguageFeatureBatchRegistration<languages.LanguageReferenceProvider>;
-	readonly renames: LanguageFeatureBatchRegistration<languages.LanguageRenameProvider>;
-	readonly documentSymbols: LanguageFeatureBatchRegistration<languages.LanguageDocumentSymbolProvider>;
-	readonly foldingRanges: LanguageFeatureBatchRegistration<languages.LanguageFoldingRangeProvider>;
-	readonly documentLinks: LanguageFeatureBatchRegistration<languages.LanguageLinkProvider>;
-	readonly codeActions: LanguageFeatureBatchRegistration<languages.LanguageCodeActionProvider>;
-	readonly selectionRanges: LanguageFeatureBatchRegistration<languages.LanguageSelectionRangeProvider>;
+	readonly workspaceSymbols: LanguageFeatureBatchRegistration<languages.IWorkspaceSymbolProvider>;
+	readonly definitions: LanguageFeatureBatchRegistration<languages.DefinitionProvider>;
+	readonly references: LanguageFeatureBatchRegistration<languages.ReferenceProvider>;
+	readonly renames: LanguageFeatureBatchRegistration<languages.RenameProvider>;
+	readonly documentSymbols: LanguageFeatureBatchRegistration<languages.DocumentSymbolProvider>;
+	readonly foldingRanges: LanguageFeatureBatchRegistration<languages.FoldingRangeProvider>;
+	readonly documentLinks: LanguageFeatureBatchRegistration<languages.LinkProvider>;
+	readonly codeActions: LanguageFeatureBatchRegistration<languages.CodeActionProvider>;
+	readonly selectionRanges: LanguageFeatureBatchRegistration<languages.SelectionRangeProvider>;
 
 	readonly completions: languages.LanguageCompletionProviderRegistration;
-	readonly hovers: LanguageFeatureBatchRegistration<languages.LanguageHoverProvider>;
+	readonly hovers: LanguageFeatureBatchRegistration<languages.HoverProvider>;
 	readonly documentFormatting: LanguageFeatureBatchRegistration<languages.DocumentFormattingEditProvider>;
 	readonly documentRangeFormatting: LanguageFeatureBatchRegistration<languages.DocumentRangeFormattingEditProvider>;
 	readonly onTypeFormatting: LanguageFeatureBatchRegistration<languages.OnTypeFormattingEditProvider>;
-	readonly inlayHints: LanguageFeatureBatchRegistration<languages.LanguageInlayHintsProvider>;
+	readonly inlayHints: LanguageFeatureBatchRegistration<languages.InlayHintsProvider>;
 	readonly linkedEditing: LanguageFeatureBatchRegistration<languages.LinkedEditingRangeProvider>;
-	readonly parameterHints: LanguageFeatureBatchRegistration<languages.LanguageParameterHintsProvider>;
+	readonly parameterHints: LanguageFeatureBatchRegistration<languages.SignatureHelpProvider>;
 }
 
 class LanguageFeatureBatchRegistration<TProvider> implements IDisposable {

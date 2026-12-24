@@ -1,6 +1,6 @@
 import type { TextModelTokenizationOptions as TokenizationTextModelPartOptions } from '../../../../editor/common/tokenizationTextModelPart.js';
 import type { ILanguageConfigurationService } from '../../../../editor/common/languages/languageConfigurationRegistry.js';
-import { throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { type URI } from '../../../../base/common/uri.js';
@@ -359,7 +359,8 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 		try {
 			// Ordinary callers receive lexical support before the viewport. Hidden
 			// panes can overlap their construction and retain this gate at publication.
-			if (options?.waitForSyntax !== false) await entry.model.tokenization.whenReady(signal);
+			using syntax = CancellationTokenSource.fromAbortSignal(signal);
+			if (options?.waitForSyntax !== false) await entry.model.tokenization.whenReady(syntax.token);
 			throwIfCancelled(signal, 'Text model acquisition was cancelled');
 			return reference;
 		} catch (error) {

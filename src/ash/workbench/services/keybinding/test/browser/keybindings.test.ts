@@ -1,9 +1,10 @@
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { StatusbarService } from '../../../../browser/parts/statusbar/statusbarPart.js';
 import { Registry } from '../../../../../platform/registry/common/platform.js';
 import { createJsonCompletionProvider } from '../../../../../../../test/fixtures/jsonLanguageFeatures.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { Position } from '../../../../../editor/common/core/position.js';
-import { LanguageCompletionTriggerKind } from '../../../../../editor/common/languages.js';
+import { CompletionTriggerKind } from '../../../../../editor/common/languages.js';
 import '../../../../contrib/commands/common/commands.contribution.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../localization/common/localizationCatalogs.js';
@@ -1207,15 +1208,11 @@ test('registered command metadata drives nested batch validation, completion and
 		assert.deepEqual(kind?.enum, ['text', 'html']);
 		const names = jsonSchemaAtPath(schema, [0, 'args', 'commands', 0, 'command'], node.root);
 		assert.deepEqual(names?.anyOf?.[0].enum, ['runCommands', 'test.argument']);
-		assert.deepEqual(names?.anyOf?.[0].enumDescriptions, ['Run several commands', 'Choose a kind']);
+		assert.deepEqual(names?.anyOf?.[0].enumDescriptions, ['依次运行多个命令', 'Choose a kind']);
 		const source = JSON.stringify([value]).replace('"kind":"text"', '"kind":""');
-		using model = new TextModel(source);
-		const completion = await createJsonCompletionProvider().provideCompletions({
-			requestId: 1, languageId: 'jsonc', resource: profileFixture.profiles.currentProfile.keybindingsResource,
-			position: new Position(1, source.indexOf('"kind":""') + '"kind":"'.length + 1),
-			context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: model.createVersionedSnapshot(),
-		}, new AbortController().signal);
-		assert.deepEqual(completion?.items.map(item => item.label), ['"text"', '"html"']);
+		using model = new TextModel(source, { resource: profileFixture.profiles.currentProfile.keybindingsResource, languageId: 'jsonc' });
+		const completion = await createJsonCompletionProvider().provideCompletionItems(model, new Position(1, source.indexOf('"kind":""') + '"kind":"'.length + 1), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+		assert.deepEqual(completion?.suggestions.map(item => item.label), ['"text"', '"html"']);
 		assert.match(validate({ key: 'ctrl+p', command: ['first', 'second'] })[0]!, /运行多个命令.*runCommands/u);
 		target.replace([{ id: 'test.argument', handler: () => undefined, metadata: { description: 'A count', args: [{ name: 'count', schema: { type: 'number' } }] } }]);
 		assert.equal(validate(value).length, 1);

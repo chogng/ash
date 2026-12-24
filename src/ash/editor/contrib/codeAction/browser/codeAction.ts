@@ -1,20 +1,20 @@
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { type LanguageFeatureRegistry } from '../../../common/languageFeatureRegistry.js';
-import { isLanguageFeatureRequestCurrent, type LanguageCodeActionProvider, type LanguageCodeActionRequest } from '../../../common/languages.js';
+import { isLanguageFeatureRequestCurrent, type CodeActionProvider, type LanguageCodeActionRequest } from '../../../common/languages.js';
 import { CodeActionItem, CodeActionKind, filtersAction, type CodeActionFilter, type CodeActionSet } from '../common/types.js';
 import { HierarchicalKind } from '../../../../base/common/hierarchicalKind.js';
-import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { Disposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import type { LanguageCodeAction, LanguageCodeActionList } from '../../../common/languages.js';
+import type { CodeActionList } from '../../../common/languages.js';
 
 /** Owns provider lists and the cancellation subscription, including while queries are pending. */
 class CodeActionResults extends Disposable implements CodeActionSet {
 	public allActions: readonly CodeActionItem[] = [];
 	public validActions: readonly CodeActionItem[] = [];
 
-	constructor(signal: AbortSignal) {
+	constructor(token: CancellationToken) {
 		super();
-		this._register(addDisposableListener(signal, 'abort', () => this.dispose(), { once: true }));
-		if (signal.aborted) { this.dispose(); }
+		this._register(token.onCancellationRequested(() => this.dispose()));
+		if (token.isCancellationRequested) { this.dispose(); }
 	}
 
 	public retain(resource: IDisposable): void {
@@ -39,37 +39,25 @@ class CodeActionResults extends Disposable implements CodeActionSet {
 }
 
 export async function getCodeActions(
-	registry: Pick<LanguageFeatureRegistry<LanguageCodeActionProvider>, 'ordered'>,
+	registry: Pick<LanguageFeatureRegistry<CodeActionProvider>, 'ordered'>,
 	request: LanguageCodeActionRequest,
 	filter: CodeActionFilter,
 	onError: (error: unknown) => void,
 
 ): Promise<CodeActionSet> {
 	const actions: CodeActionItem[] = [];
-	const result = new CodeActionResults(request.signal);
+	const result = new CodeActionResults(request.token);
 	try {
 		for (const provider of registry.ordered(request.model)) {
 			if (!isLanguageFeatureRequestCurrent(request)) { break; }
-			let list: LanguageCodeActionList | undefined;
+			let list: CodeActionList | undefined;
 			try {
-				const provided: unknown = await provider.provideCodeActions(request, request.signal);
-				let entries: readonly LanguageCodeAction[];
-				if (Array.isArray(provided)) {
-					entries = provided;
-				} else {
-					if (!provided || typeof provided !== 'object' || !('dispose' in provided) || typeof provided.dispose !== 'function'
-						|| !(Symbol.dispose in provided) || typeof provided[Symbol.dispose] !== 'function') {
-						throw new TypeError('Code action provider must return an array or a disposable action list');
-					}
-					list = provided as LanguageCodeActionList;
-					if (!Array.isArray(list.actions)) {
-						throw new TypeError('Code action provider list must contain an action array');
-					}
-					entries = list.actions;
-				}
+				list = await provider.provideCodeActions(request.model, request.range, { diagnostics: request.diagnostics, only: request.only }, request.token) ?? undefined;
+				if (!list) continue;
+				if (!Array.isArray(list.actions) || typeof list.dispose !== 'function') throw new TypeError('Invalid code action list');
 				if (!isLanguageFeatureRequestCurrent(request)) { break; }
 				const accepted: CodeActionItem[] = [];
-				for (const original of entries) {
+				for (const original of list.actions) {
 					const item = new CodeActionItem(original, provider);
 					if (request.only && !request.only.some(kind => item.action.kind === kind || item.action.kind?.startsWith(kind + '.'))) { continue; }
 					if (filtersAction(filter, item.action)) { accepted.push(item); }

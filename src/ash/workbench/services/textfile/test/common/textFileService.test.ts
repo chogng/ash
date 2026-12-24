@@ -1,3 +1,4 @@
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
 import { Disposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { Event } from '../../../../../base/common/event.js';
@@ -152,13 +153,13 @@ test('cancelled replacement waits for an in-flight provider write before restori
 	using fixture = new BulkEditTestServices([]);
 	using workingCopyFiles = createTestWorkingCopyFileService(uriIdentityServices, fixture.workingCopies, files);
 	using bulk = new BulkEditService(models, fixture.workingCopies, files, fixture.configuration, fixture.dialogs, workingCopyFiles);
-	const controller = new AbortController();
-	const replacing = bulk.apply({ entries: [{ kind: 'textDocument', resource, edits: [{ range: new Range(1, 1, 1, 10), text: 'replacement' }] }] }, { token: controller.signal });
+	using controller = new CancellationTokenSource();
+	const replacing = bulk.apply({ edits: [{ resource, textEdit: { range: new Range(1, 1, 1, 10), text: 'replacement' } }] }, { token: controller.token });
 	const rejected = assert.rejects(replacing, isCancellationError);
 	let settled = false;
 	void replacing.then(() => { settled = true; }, () => { settled = true; });
 	await started.promise;
-	controller.abort();
+	controller.cancel();
 	try {
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.deepEqual({ settled, disk, writes }, { settled: false, disk: 'workspace', writes: [] });

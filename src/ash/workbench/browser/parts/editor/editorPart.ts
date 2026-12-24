@@ -48,8 +48,8 @@ import { AutoLockGroupsConfiguration, DefaultBinaryEditorConfiguration, EditorLa
 import type { FileElement } from './breadcrumbsModel.js';
 import type { IBreadcrumbsService } from './breadcrumbs.js';
 import type { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
-import type { LanguageDocumentSymbol } from '../../../../editor/common/languages.js';
-import type { Range } from '../../../../editor/common/core/range.js';
+import type { DocumentSymbol } from '../../../../editor/common/languages.js';
+import { Range } from '../../../../editor/common/core/range.js';
 import { EditorDropTarget } from './editorDropTarget.js';
 import { EditorsObserver } from './editorsObserver.js';
 import { EditorTabDragAndDropController, type EditorTabDropEvent } from './editorTabDragAndDrop.js';
@@ -183,7 +183,7 @@ export interface IEditorPartOptions {
 	readonly showBreadcrumbPicker?: (element: FileElement, openFile: (resource: URI) => Promise<void>) => void;
 	readonly breadcrumbsService?: IBreadcrumbsService;
 	readonly languageFeaturesService?: ILanguageFeaturesService;
-	readonly showBreadcrumbSymbolPicker?: (symbols: readonly LanguageDocumentSymbol[], selected: LanguageDocumentSymbol, reveal: (range: Range) => void) => void;
+	readonly showBreadcrumbSymbolPicker?: (symbols: readonly DocumentSymbol[], selected: DocumentSymbol, reveal: (range: Range) => void) => void;
 	readonly saveAsResource?: (defaultName: string) => Promise<URI | undefined>;
 	readonly replaceEditorResource?: (source: IEditorGroupView, input: IResourceEditorInput, replacement: IResourceEditorInput) => Promise<void>;
 	readonly inputSerializers?: EditorInputSerializerRegistry;
@@ -286,7 +286,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			languageDiagnosticsService: options.languageDiagnosticsService,
 			workingCopyService: options.workingCopyService,
 			onWillCloseEditor: (group, input, pane, closingGroups, closingEditors, discards) => this.confirmEditorClose(group, input, pane, closingGroups, closingEditors, discards),
-			onOpenLocation: location => this.openEditor({ resource: location.resource }, { selection: location.selectionRange ?? location.range, selectionSource: TextEditorSelectionSource.JUMP }).then(() => undefined),
+			onOpenLocation: location => this.openEditor({ resource: location.uri }, { selection: Range.lift(location.targetSelectionRange ?? location.range), selectionSource: TextEditorSelectionSource.JUMP }).then(() => undefined),
 			onApplyWorkspaceEdit: options.bulkEditService ? (edit, bulkOptions) => options.bulkEditService!.apply(edit, bulkOptions).then(result => result.isApplied) : undefined,
 			titleActions: options.titleActions,
 			showBreadcrumbPicker: options.showBreadcrumbPicker,
@@ -344,7 +344,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 				accessibilityService: options.accessibilityService,
 				languageDiagnosticsService: options.languageDiagnosticsService,
 				workingCopyService: options.workingCopyService,
-				onOpenLocation: location => this.openEditor({ resource: location.resource }, { selection: location.selectionRange ?? location.range, selectionSource: TextEditorSelectionSource.JUMP }).then(() => undefined),
+				onOpenLocation: location => this.openEditor({ resource: location.uri }, { selection: Range.lift(location.targetSelectionRange ?? location.range), selectionSource: TextEditorSelectionSource.JUMP }).then(() => undefined),
 				onApplyWorkspaceEdit: options.bulkEditService ? (edit, bulkOptions) => options.bulkEditService!.apply(edit, bulkOptions).then(result => result.isApplied) : undefined,
 				...(options.titleActions ? {
 					actionServices: {

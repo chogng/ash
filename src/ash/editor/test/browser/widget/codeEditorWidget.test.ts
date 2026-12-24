@@ -1,3 +1,4 @@
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { registerTestCodeEditorFeatures } from '../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after } from 'mocha';
 import '../testEditorDom.js';
@@ -341,7 +342,7 @@ test('an editor without contributions renders model tokens across model replacem
 	using registration = providers.register({ id: 'test.core-tokens', languageIds: ['core-tokens'], provideTokens: () => ({ tokens: [{ range: new Range(1, 1, 1, 6), tokenType, modifiers: [] }] }) });
 	using model = new TextModel('value', { languageId: 'core-tokens', tokenization: { syntaxProviderRegistry: providers } });
 	using replacement = new TextModel('other', { languageId: 'core-tokens', tokenization: { syntaxProviderRegistry: providers } });
-	await Promise.all([model.tokenization.whenReady(new AbortController().signal), replacement.tokenization.whenReady(new AbortController().signal)]);
+	await Promise.all([model.tokenization.whenReady(CancellationToken.None), replacement.tokenization.whenReady(CancellationToken.None)]);
 	const dom = new JSDOM('<!doctype html><body><main></main><aside></aside></body>');
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	using cleanup = toDisposable(() => dom.window.close());
@@ -357,12 +358,12 @@ test('an editor without contributions renders model tokens across model replacem
 	editor.setModel(replacement);
 	tokenType = 'string';
 	model.tokenization.resetTokenization();
-	await model.tokenization.whenReady(new AbortController().signal);
+	await model.tokenization.whenReady(CancellationToken.None);
 	editor.view.render(true, false);
 	assert.equal(editor.getDomNode().querySelector('.token-keyword')?.textContent, 'other');
 	assert.equal(editor.getDomNode().querySelector('.token-string'), null);
 	replacement.tokenization.resetTokenization();
-	await replacement.tokenization.whenReady(new AbortController().signal);
+	await replacement.tokenization.whenReady(CancellationToken.None);
 	editor.view.render(true, false);
 	assert.equal(editor.getDomNode().querySelector('.token-string')?.textContent, 'other');
 });
@@ -380,7 +381,7 @@ for (const wordWrap of ['off', 'wordWrapColumn'] as const) {
 			}),
 		});
 		using model = new TextModel('let value = "hello";', { languageId: 'injected-tokens', tokenization: { syntaxProviderRegistry: providers } });
-		await model.tokenization.whenReady(new AbortController().signal);
+		await model.tokenization.whenReady(CancellationToken.None);
 		const dom = new JSDOM('<!doctype html><body><main></main></body>');
 		dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 		using cleanup = toDisposable(() => dom.window.close());

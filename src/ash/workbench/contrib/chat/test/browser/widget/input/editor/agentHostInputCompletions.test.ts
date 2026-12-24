@@ -1,3 +1,4 @@
+import { CancellationTokenSource, CancellationToken } from '../../../../../../../../base/common/cancellation.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { expect } from '@playwright/test';
@@ -70,8 +71,8 @@ suite('AgentHostInputCompletions', () => {
 			{ ...file, label: '$review', value: { kind: 'skill', skill } },
 		], { skills });
 		assert.deepEqual(value.provider.triggerCharacters, skills ? ['$', '@', '#'] : ['@', '#']);
-		const result = await value.provider.provideCompletions(value.request(), new AbortController().signal);
-		assert.deepEqual(result?.items.map(item => item.label), skills ? [file.label, '$review'] : [file.label]);
+		const result = await value.provider.provideCompletionItems(value.model, value.request().position, value.request().context, CancellationToken.None);
+		assert.deepEqual(result?.suggestions.map(item => item.label), skills ? [file.label, '$review'] : [file.label]);
 	});
 
 	test('sends full context and UTF-16 cursor to the host and admits a remote resource without an early edit', async () => {
@@ -82,10 +83,10 @@ suite('AgentHostInputCompletions', () => {
 		await service.request('ash-chat-input', value.request().position, createLanguageCompletionInvokeContext());
 		const result = service.results.result?.value;
 		assert.deepEqual(calls, [{ text: 'Review #src/ma.ts after', offset: 14, sessionId: 'session', threadId: 'thread', directories: [{ resource: URI.parse('vscode-remote://ssh-remote+test/project'), target: { type: 'workspace', dirId: 'authorized-dir' } }] }]);
-		const item = result!.items[0]!;
+		const item = result!.suggestions[0]!;
 		assert.equal(item.insertText, '#src/ma.ts');
 		assert.deepEqual([item.range.startColumn, item.range.endColumn], [8, 18]);
-		await service.executeCompletionCommand('ash-chat-input', item, new AbortController().signal);
+		await service.executeCompletionCommand('ash-chat-input', item, CancellationToken.None);
 		assert.deepEqual(value.accepted, [[resource, false, { start: 7, end: 17 }]]);
 	});
 
@@ -95,9 +96,9 @@ suite('AgentHostInputCompletions', () => {
 		const value = fixture(resources, async () => [{ label: '$review', insertText: '$review ', start: 0, end: 4, preselect: true, value: { kind: 'skill', skill } }]);
 		value.model.setValue('$rev');
 		const request = { ...value.request(), position: new Position(1, 5) };
-		const result = await value.provider.provideCompletions(request, new AbortController().signal);
+		const result = await value.provider.provideCompletionItems(value.model, request.position, request.context, CancellationToken.None);
 		value.model.setValue('$review ');
-		await value.provider.executeCompletionCommand!({ ...request, snapshot: value.model.createVersionedSnapshot(), command: result!.items[0]!.command! }, new AbortController().signal);
+		await value.provider.executeCompletionCommand!({ ...request, snapshot: value.model.createVersionedSnapshot(), command: result!.suggestions[0]!.command! }, CancellationToken.None);
 		assert.deepEqual(value.accepted, [skill]);
 	});
 
@@ -153,7 +154,7 @@ suite('AgentHostInputCompletions', () => {
 		const value = fixture(resources, async () => { queries++; return []; });
 		const request = value.request();
 		value.model.setValue('Ordinary text');
-		assert.equal(await value.provider.provideCompletions(request, new AbortController().signal), undefined);
+		assert.equal(await value.provider.provideCompletionItems(value.model, request.position, request.context, CancellationToken.None), undefined);
 		assert.equal(queries, 0);
 	});
 
@@ -163,13 +164,13 @@ suite('AgentHostInputCompletions', () => {
 			const pending = new DeferredPromise<readonly AgentHostInputCompletionItem[]>();
 			let backendSignal: AbortSignal | undefined;
 			const value = fixture(resources, async (_request, signal) => { backendSignal = signal; return pending.p; });
-			const cancellation = new AbortController();
-			const request = value.provider.provideCompletions(value.request(), cancellation.signal);
+			const cancellation = new CancellationTokenSource();
+			const request = value.provider.provideCompletionItems(value.model, value.request().position, value.request().context, cancellation.token);
 			if (retirement === 'draft') value.switchDraft();
 			if (retirement === 'workspace') value.switchWorkspace();
 			if (retirement === 'connection') value.reconnect();
 			if (retirement === 'dispose') value.completions.dispose();
-			if (retirement === 'request') cancellation.abort();
+			if (retirement === 'request') cancellation.cancel();
 			assert.equal(await request, undefined);
 			assert.equal(backendSignal?.aborted, true);
 			await pending.complete([]);
@@ -192,9 +193,10 @@ suite('AgentHostInputCompletions', () => {
 		using resources = new DisposableStore();
 		let queries = 0;
 		const value = fixture(resources, async () => { queries++; return []; });
-		assert.equal(await value.provider.provideCompletions({ ...value.request(), resource: URI.parse('inmemory:/another-input') }, new AbortController().signal), undefined);
+		using other = new TextModel(value.model.getValue(), { resource: URI.parse('inmemory:/another-input') });
+		assert.equal(await value.provider.provideCompletionItems(other, value.request().position, value.request().context, CancellationToken.None), undefined);
 		value.disable();
-		assert.equal(await value.provider.provideCompletions(value.request(), new AbortController().signal), undefined);
+		assert.equal(await value.provider.provideCompletionItems(value.model, value.request().position, value.request().context, CancellationToken.None), undefined);
 		assert.equal(queries, 0);
 		value.completions.dispose();
 		assert.deepEqual(value.features.completionProvider.providerCatalog.providers, []);

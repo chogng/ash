@@ -16,9 +16,8 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import './media/multiDiffEditorPane.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { type IDimension } from '../../../../base/browser/dom.js';
-import { throwIfCancelled } from '../../../../base/common/cancellation.js';
+import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import type { IAction } from '../../../../base/common/actions.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { assertDefined, isRecord } from '../../../../base/common/types.js';
 import { MultiDiffEditorWidget } from '../../../../editor/browser/widget/multiDiffEditor/multiDiffEditorWidget.js';
@@ -585,9 +584,10 @@ class MultiDiffEditorSession extends Disposable {
 		await this.editor?.resolveVisible();
 		// Build the hidden candidate and compute its diff while lexical providers
 		// initialize. Publishing still waits for the same fully ready text models.
+		using syntax = CancellationTokenSource.fromAbortSignal(this.abortController.signal);
 		await Promise.all([...this.models].flatMap(model => [
-			model.original.tokenization.whenReady(this.abortController.signal),
-			model.modified.tokenization.whenReady(this.abortController.signal),
+			model.original.tokenization.whenReady(syntax.token),
+			model.modified.tokenization.whenReady(syntax.token),
 		]));
 	}
 

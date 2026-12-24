@@ -1,3 +1,4 @@
+import { noneDisposable } from '../../../base/common/lifecycle.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
@@ -14,13 +15,13 @@ test('disposing the language service releases provider registrations and change 
 	using service = new LanguageFeaturesService();
 	let changes = 0;
 	using listener = service.codeActionProvider.onDidChange(() => changes++);
-	using registration = service.codeActionProvider.register('*', { provideCodeActions: () => [] });
+	using registration = service.codeActionProvider.register('*', { provideCodeActions: () => ({ actions: [], ...noneDisposable }) });
 	assert.equal(changes, 1);
 	service.dispose();
 	assert.deepEqual(service.codeActionProvider.allNoModel(), []);
 	registration.dispose();
 	assert.equal(changes, 1);
-	assert.throws(() => service.codeActionProvider.register('*', { provideCodeActions: () => [] }), /disposed/);
+	assert.throws(() => service.codeActionProvider.register('*', { provideCodeActions: () => ({ actions: [], ...noneDisposable }) }), /disposed/);
 });
 
 test('language identity, configuration, and feature providers have separate owners', () => {

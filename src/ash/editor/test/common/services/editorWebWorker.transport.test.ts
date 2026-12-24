@@ -1,7 +1,7 @@
 import { mock } from 'node:test';
 import { registerTestCodeEditorFeatures } from '../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
-import { LanguageCompletionTriggerKind } from '../../../common/languages.js';
+import { CompletionTriggerKind } from '../../../common/languages.js';
 import { LanguageCompletionProviderRegistry } from '../../../common/languageFeatureRegistry.js';
 import { LanguageCompletionService } from '../../../contrib/suggest/browser/suggest.js';
 import { WordBasedCompletionItemProvider, VersionedEditorWorkerClient } from '../../../browser/services/editorWorkerService.js';
@@ -114,13 +114,13 @@ test('word completion shares the general editor worker and retains dynamic provi
 	using client = new VersionedEditorWorkerClient(model, () => new WorkerTextModelSyncClient(clientPort, editorWorkerWireCodec));
 	using registry = new LanguageCompletionProviderRegistry();
 	using completions = new LanguageCompletionService(model, registry, { providers: [new WordBasedCompletionItemProvider(client)] });
-	await completions.request('typescript', new Position(2, 3), { kind: LanguageCompletionTriggerKind.Invoke });
-	assert.deepEqual(completions.results.result?.value.items.map(item => item.label), ['alpha', 'alphabet']);
-	using provider = registry.register({ id: 'test.dynamic', languageIds: ['typescript'], provideCompletions: () => undefined });
+	await completions.request('typescript', new Position(2, 3), { triggerKind: CompletionTriggerKind.Invoke });
+	assert.deepEqual(completions.results.result?.value.suggestions.map(item => item.label), ['alpha', 'alphabet']);
+	using provider = registry.register({ id: 'test.dynamic', languageIds: ['typescript'], provideCompletionItems: () => undefined });
 	assert.deepEqual(completions.providerCatalog.providers.map(provider => provider.id), ['language.word', 'test.dynamic']);
 	model.setValue('alpine\nal');
-	await completions.request('typescript', new Position(2, 3), { kind: LanguageCompletionTriggerKind.Invoke });
-	assert.deepEqual(completions.results.result?.value.items.map(item => item.label), ['alpine']);
+	await completions.request('typescript', new Position(2, 3), { triggerKind: CompletionTriggerKind.Invoke });
+	assert.deepEqual(completions.results.result?.value.suggestions.map(item => item.label), ['alpine']);
 	assert.ok(clientPort.sentMessages.some(message => message.kind === 'sync'));
 });
 

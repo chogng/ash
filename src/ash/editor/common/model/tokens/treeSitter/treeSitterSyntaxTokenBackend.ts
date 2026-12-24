@@ -1,3 +1,4 @@
+import { throwIfCancelled, CancellationTokenSource, CancellationToken } from '../../../../../base/common/cancellation.js';
 import type {
 	TreeSitterSyntaxSession,
 	TreeSitterBracket,
@@ -27,9 +28,9 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	private readonly styles = new Map<string, TreeSitterTokenStyle | undefined>();
 	private visible: readonly LineRange[] = [new LineRange(1, 2)];
 	private pending: Promise<void> = Promise.resolve();
-	private controller: AbortController | undefined;
-	private factsQuery: AbortController | undefined;
-	private factsRequest: { version: number; controller: AbortController; promise: Promise<TreeSitterFacts>; } | undefined;
+	private controller: CancellationTokenSource | undefined;
+	private factsQuery: CancellationTokenSource | undefined;
+	private factsRequest: { version: number; controller: CancellationTokenSource; promise: Promise<TreeSitterFacts>; } | undefined;
 	private parsedVersion = -1;
 	private coveredRanges = new LineRangeSet();
 	private brackets: readonly TreeSitterBracket[] = [];
@@ -72,9 +73,9 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		this.queueRefresh();
 	}
 	private invalidateQueries(): void {
-		this.controller?.abort();
+		this.controller?.dispose(true);
 		this.controller = undefined;
-		this.factsRequest?.controller.abort();
+		this.factsRequest?.controller.dispose(true);
 		this.factsRequest = undefined;
 		this.coveredRanges = new LineRangeSet();
 		this.brackets = [];
@@ -84,15 +85,15 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	get tokenCount(): number { return this.count; }
 	get backgroundTokenizationState(): BackgroundTokenizationState { return this.parsedVersion === this.model.version && this.visible.every(range => { for (let line = range.startLineNumber; line < range.endLineNumberExclusive; line++) if (!this.accurate.has(line - 1)) return false; return true; }) ? BackgroundTokenizationState.Completed : BackgroundTokenizationState.InProgress; }
 	get lines(): readonly { lineIndex: number; tokens: readonly LanguageToken[]; }[] { return [...this.rows.keys()].sort((a, b) => a - b).map(row => ({ lineIndex: row, tokens: this.getLanguageTokens(row + 1) })); }
-	async whenReady(signal: AbortSignal): Promise<void> {
+	async whenReady(token: CancellationToken): Promise<void> {
 		let pending: Promise<void>;
 		do {
-			signal.throwIfAborted();
+			throwIfCancelled(token);
 			if (this.isDisposed) throw new Error('Syntax backend was disposed');
 			if (this.failure) throw this.failure;
 			await Promise.resolve();
 			pending = this.pending;
-			await raceCancellationError(pending, signal, 'Syntax preparation cancelled');
+			await raceCancellationError(pending, token, 'Syntax preparation cancelled');
 			if (this.failure) throw this.failure;
 		} while (this.parsedVersion !== this.model.version || pending !== this.pending);
 	}
@@ -132,8 +133,8 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	}
 	resetStyles(): void { this.styles.clear(); this.changeEmitter.fire(this.visible.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumberExclusive - 1 }))); }
 	tokenizeLinesAt(line: number, _lines: readonly string[]): readonly LanguageToken[][] { throw new SynchronousTokenizationUnavailableError(line); }
-	async tokenizeLinesAtAsync(line: number, lines: readonly string[], signal: AbortSignal): Promise<readonly (readonly LanguageToken[])[]> {
-		const result = await this.session.request('preview', { line, lines }, signal);
+	async tokenizeLinesAtAsync(line: number, lines: readonly string[], token: CancellationToken): Promise<readonly (readonly LanguageToken[])[]> {
+		const result = await this.session.request('preview', { line, lines }, token);
 		if (result.revision !== this.model.version) throw new Error('Obsolete hypothetical syntax');
 		return (result.preview ?? []).map(tokens => tokens.flatMap(token => {
 			const style = this.resolveStyle(token.tokenType, token.languageId ?? this.model.getLanguageId());
@@ -146,14 +147,14 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		return this.brackets.filter(pair => Range.areIntersectingOrTouching(pair.range, range));
 	}
 
-	async getFacts(signal: AbortSignal): Promise<TreeSitterFacts> {
+	async getFacts(token: CancellationToken): Promise<TreeSitterFacts> {
 		this.assertNotDisposed();
 		// Content listeners can ask for folds before the renderer's queued paint
 		// request runs. Put visible syntax on the wire before bulk structure work.
 		this.queueRefresh(true);
 		if (this.factsRequest?.version !== this.model.version) {
-			const controller = new AbortController(), version = this.model.version;
-			const promise = this.requestFacts(controller.signal).then(result => {
+			const controller = new CancellationTokenSource(), version = this.model.version;
+			const promise = this.requestFacts(controller.token).then(result => {
 				for (const sample of result.measures) this.measure?.(sample);
 				if (result.revision !== this.model.version || !result.facts) throw new Error('Obsolete syntax facts');
 				return result.facts;
@@ -161,35 +162,33 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 			void promise.catch(() => undefined);
 			this.factsRequest = { version, controller, promise };
 		}
-		return raceCancellationError(this.factsRequest.promise, signal, 'Syntax facts cancelled');
+		return raceCancellationError(this.factsRequest.promise, token, 'Syntax facts cancelled');
 	}
-	private async requestFacts(signal: AbortSignal): Promise<TreeSitterSyntaxResult> {
+	private async requestFacts(token: CancellationToken): Promise<TreeSitterSyntaxResult> {
 		while (true) {
-			signal.throwIfAborted();
-			const query = this.factsQuery = new AbortController();
-			const abort = (): void => query.abort();
-			signal.addEventListener('abort', abort, { once: true });
+			throwIfCancelled(token);
+			const query = this.factsQuery = new CancellationTokenSource(token);
 			try {
-				const result = await this.session.request('facts', {}, query.signal);
-				query.signal.throwIfAborted();
+				const result = await this.session.request('facts', {}, query.token);
+				throwIfCancelled(query.token);
 				return result;
 			} catch (error) {
 				// A new viewport preempts lower-priority structure work. Keep the
 				// callers' shared promise and retry after its highlight was submitted.
-				if (!query.signal.aborted || signal.aborted) throw error;
+				if (!query.token.isCancellationRequested || token.isCancellationRequested) throw error;
 			} finally {
-				signal.removeEventListener('abort', abort);
+				query.dispose();
 				if (this.factsQuery === query) this.factsQuery = undefined;
 			}
 		}
 	}
-	async getSelectionRanges(ranges: readonly Range[], signal: AbortSignal): Promise<readonly Range[]> {
-		const result = await this.session.request('selection', { ranges }, signal);
+	async getSelectionRanges(ranges: readonly Range[], token: CancellationToken): Promise<readonly Range[]> {
+		const result = await this.session.request('selection', { ranges }, token);
 		if (result.revision !== this.model.version) return [];
 		return (result.selections ?? []).map(range => Range.lift(range));
 	}
 	private coversCurrentViewport(): boolean {
-		const covered = this.controller && !this.controller.signal.aborted ? this.requestedRanges : this.coveredRanges.ranges;
+		const covered = this.controller && !this.controller.token.isCancellationRequested ? this.requestedRanges : this.coveredRanges.ranges;
 		return this.visible.every(range => covered.some(requested => requested.containsRange(range)));
 	}
 	private queueRefresh(immediate = false): void {
@@ -213,28 +212,28 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		}
 		const missing = viewport.ranges.flatMap(range => this.coveredRanges.subtractFrom(range).ranges);
 		if (!missing.length) {
-			this.controller?.abort();
+			this.controller?.dispose(true);
 			this.controller = undefined;
 			return;
 		}
 		// The Worker allows at most 1,000 ranges. Subtraction can create more ranges than the viewport supplied.
 		const requested = missing.length > 1000 ? viewport.ranges : missing;
 		const ranges = requested.map(range => ({ startLineNumber: range.startLineNumber, endLineNumber: range.endLineNumberExclusive - 1 }));
-		this.controller?.abort();
+		this.controller?.dispose(true);
 		// Rust observes cancellation during its traversal. A worker can only
 		// receive cancellation after its synchronous query has already finished.
-		if (this.session.execution === 'rust') this.factsQuery?.abort();
-		const controller = this.controller = new AbortController();
+		if (this.session.execution === 'rust') this.factsQuery?.dispose(true);
+		const controller = this.controller = new CancellationTokenSource();
 		this.requestedRanges = viewport.ranges;
-		this.pending = this.session.request('highlight', { ranges }, controller.signal).then(result => {
-			if (controller.signal.aborted || this.isDisposed || result.revision !== this.model.version) return;
+		this.pending = this.session.request('highlight', { ranges }, controller.token).then(result => {
+			if (controller.token.isCancellationRequested || this.isDisposed || result.revision !== this.model.version) return;
 			this.controller = undefined;
 			for (const row of result.rows ?? []) { this.count += row.tokens.length - (this.rows.get(row.row)?.length ?? 0); this.rows.set(row.row, row.tokens); this.accurate.add(row.row); }
 			this.parsedVersion = result.revision;
 			this.applyBracketCoverage(viewport, result.brackets ?? []);
 			for (const sample of result.measures) this.measure?.(sample);
 			this.changeEmitter.fire(ranges.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumber })));
-		}, error => { if (!controller.signal.aborted && !this.isDisposed) { this.failure = error; this.errorEmitter.fire(error); } });
+		}, error => { if (!controller.token.isCancellationRequested && !this.isDisposed) { this.failure = error; this.errorEmitter.fire(error); } });
 	}
 	private applyBracketCoverage(coverage: LineRangeSet, brackets: readonly TreeSitterBracket[]): void {
 		// A query can return ancestors whose opening delimiter is outside the requested lines.
@@ -251,5 +250,5 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		this.coveredRanges = coverage;
 	}
 
-	override dispose(): void { if (this.isDisposed) return; this.controller?.abort(); this.factsRequest?.controller.abort(); this.rows.clear(); super.dispose(); }
+	override dispose(): void { if (this.isDisposed) return; this.controller?.dispose(true); this.factsRequest?.controller.dispose(true); this.rows.clear(); super.dispose(); }
 }

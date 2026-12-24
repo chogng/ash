@@ -1,3 +1,4 @@
+import { CancellationTokenSource, CancellationToken } from '../../../base/common/cancellation.js';
 import { type TextSnapshot, type TextModelChange } from '../core/textChange.js';
 import { type IDisposable, Disposable, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { type TextModel } from './textModel.js';
@@ -15,12 +16,12 @@ export interface LanguageWorkerRequest<TLane extends string, TPayload> {
 /**
  * Executes language work for one coordinator-owned worker instance.
  *
- * Implementations must observe `signal`, tolerate cancellation of one request,
+ * Implementations must observe `token`, tolerate cancellation of one request,
  * and remain reusable until disposed. A rejected active request is treated as
  * worker failure and causes the coordinator to replace the instance.
  */
 export interface LanguageWorker<TLane extends string, TPayload, TResult> extends IDisposable {
-	run(request: LanguageWorkerRequest<TLane, TPayload>, signal: AbortSignal): Promise<TResult>;
+	run(request: LanguageWorkerRequest<TLane, TPayload>, token: CancellationToken): Promise<TResult>;
 }
 
 /**
@@ -80,25 +81,23 @@ export interface LanguageRequestCancelled {
 	readonly requestId: number;
 	readonly modelVersion: number;
 	readonly reason: LanguageRequestCancellationReason;
-	readonly cause?: unknown;
 }
 
 export type LanguageRequestOutcome = LanguageRequestApplied | LanguageRequestCancelled;
 
 export interface LanguageRequestOptions {
-	readonly signal?: AbortSignal;
+	readonly token?: CancellationToken;
 }
 
 interface RequestCancellation {
 	readonly reason: LanguageRequestCancellationReason;
-	readonly cause?: unknown;
 }
 
 interface ActiveLanguageRequest<TLane extends string> {
 	readonly requestId: number;
 	readonly lane: TLane;
 	readonly modelVersion: number;
-	readonly controller: AbortController;
+	readonly controller: CancellationTokenSource;
 	cancellation?: RequestCancellation;
 }
 
@@ -157,10 +156,9 @@ export class LanguageRequestCoordinator<TLane extends string, TPayload, TResult>
 
 		const requestId = this.nextRequestId++;
 		const snapshot = this.model.createVersionedSnapshot();
-		if (options.signal?.aborted) {
+		if (options.token?.isCancellationRequested) {
 			return cancelledOutcome(requestId, snapshot.version, {
 				reason: LanguageRequestCancellationReason.Caller,
-				cause: options.signal.reason,
 			});
 		}
 
@@ -186,14 +184,14 @@ export class LanguageRequestCoordinator<TLane extends string, TPayload, TResult>
 			requestId,
 			lane,
 			modelVersion: snapshot.version,
-			controller: new AbortController(),
+			controller: new CancellationTokenSource(),
 		};
 		this.activeRequests.set(lane, active);
 		const cancelFromCaller = (): void => {
-			this.cancelRequest(active, LanguageRequestCancellationReason.Caller, options.signal?.reason);
+			this.cancelRequest(active, LanguageRequestCancellationReason.Caller);
 		};
-		options.signal?.addEventListener('abort', cancelFromCaller, { once: true });
-		if (options.signal?.aborted) cancelFromCaller();
+		const listener = options.token?.onCancellationRequested(cancelFromCaller);
+		if (options.token?.isCancellationRequested) cancelFromCaller();
 		const request = Object.freeze<LanguageWorkerRequest<TLane, TPayload>>({
 			requestId,
 			lane,
@@ -205,8 +203,8 @@ export class LanguageRequestCoordinator<TLane extends string, TPayload, TResult>
 			let value: TResult;
 			let computation: Promise<TResult> | undefined;
 			try {
-				computation = worker.run(request, active.controller.signal);
-				value = await raceCancellationError(computation, active.controller.signal);
+				computation = worker.run(request, active.controller.token);
+				value = await raceCancellationError(computation, active.controller.token);
 			} catch (error) {
 				if (active.cancellation) {
 					void computation?.then(() => settleWorkerResult(worker, requestId, LanguageWorkerResultDisposition.Discarded), () => undefined).catch(onUnexpectedError);
@@ -262,7 +260,8 @@ export class LanguageRequestCoordinator<TLane extends string, TPayload, TResult>
 				modelVersion: snapshot.version,
 			});
 		} finally {
-			options.signal?.removeEventListener('abort', cancelFromCaller);
+			listener?.dispose();
+			active.controller.dispose();
 			if (this.activeRequests.get(lane) === active) {
 				this.activeRequests.delete(lane);
 			}
@@ -317,10 +316,10 @@ export class LanguageRequestCoordinator<TLane extends string, TPayload, TResult>
 		}
 	}
 
-	private cancelRequest(active: ActiveLanguageRequest<TLane>, reason: LanguageRequestCancellationReason, cause?: unknown): void {
+	private cancelRequest(active: ActiveLanguageRequest<TLane>, reason: LanguageRequestCancellationReason): void {
 		if (active.cancellation) return;
-		active.cancellation = cause === undefined ? { reason } : { reason, cause };
-		active.controller.abort(cause ?? reason);
+		active.cancellation = { reason };
+		active.controller.cancel();
 	}
 
 	private readModelVersion(): number | undefined {
@@ -354,17 +353,11 @@ function settleWorkerResult(value: IDisposable, requestId: number, disposition: 
 }
 
 function cancelledOutcome(requestId: number, modelVersion: number, cancellation: RequestCancellation): LanguageRequestCancelled {
-	return Object.freeze(cancellation.cause === undefined ? {
+	return Object.freeze({
 		status: LanguageRequestStatus.Cancelled,
 		requestId,
 		modelVersion,
 		reason: cancellation.reason,
-	} : {
-		status: LanguageRequestStatus.Cancelled,
-		requestId,
-		modelVersion,
-		reason: cancellation.reason,
-		cause: cancellation.cause,
 	});
 }
 

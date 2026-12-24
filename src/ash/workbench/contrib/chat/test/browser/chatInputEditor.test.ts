@@ -1,9 +1,10 @@
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { ChatAttachmentModel } from '../../browser/attachments/chatAttachmentModel.js';
 import { SCMHistoryItemUri } from '../../../scm/common/history.js';
 import { LocalChatSessionUri } from '../../common/model/chatUri.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import assert from 'node:assert/strict';
-import { setup, teardown, test, suite, suiteSetup, suiteTeardown } from 'mocha';
+import { setup, teardown, test, suite, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
@@ -39,7 +40,7 @@ const { EndOfLineSequence } = await import('../../../../../editor/common/model.j
 const { EditorOption } = await import('../../../../../editor/common/config/editorOptions.js');
 const { FontMeasurements } = await import('../../../../../editor/browser/config/fontMeasurements.js');
 const { Range } = await import('../../../../../editor/common/core/range.js');
-const { LanguageCompletionTriggerKind } = await import('../../../../../editor/common/languages.js');
+const { CompletionTriggerKind } = await import('../../../../../editor/common/languages.js');
 const { TextModel } = await import('../../../../../editor/common/model/textModel.js');
 const { ICodeEditorService } = await import('../../../../../editor/browser/services/codeEditorService.js');
 const { ICommandService } = await import('../../../../../platform/commands/common/commands.js');
@@ -1077,14 +1078,8 @@ test('Chat completion providers use one-based editor positions and ranges', asyn
 	const slashCommands = new SlashCommandCatalog(DesktopSlashCommands, []);
 	using slashModel = new TextModel('/ne');
 	const slashPosition = new Position(1, 4);
-	const slashResult = await createChatCommandCompletionProvider(slashCommands).provideCompletions({
-		requestId: 1,
-		languageId: 'ash-chat-input',
-		position: slashPosition,
-		context: { kind: LanguageCompletionTriggerKind.Invoke },
-		snapshot: slashModel.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(slashResult?.items[0]?.range, new Range(1, 1, 1, 4));
+	const slashResult = await createChatCommandCompletionProvider(slashCommands).provideCompletionItems(slashModel, slashPosition, { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(slashResult?.suggestions[0]?.range, new Range(1, 1, 1, 4));
 
 	const skills = new SkillSelectorCatalog();
 	skills.setSkills([{
@@ -1095,14 +1090,8 @@ test('Chat completion providers use one-based editor positions and ranges', asyn
 	}]);
 	using skillModel = new TextModel('first line\nuse $com here');
 	const skillPosition = new Position(2, 9);
-	const skillResult = await createChatSkillCompletionProvider(skills).provideCompletions({
-		requestId: 2,
-		languageId: 'ash-chat-input',
-		position: skillPosition,
-		context: { kind: LanguageCompletionTriggerKind.Invoke },
-		snapshot: skillModel.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(skillResult?.items[0]?.range, new Range(2, 5, 2, 10));
+	const skillResult = await createChatSkillCompletionProvider(skills).provideCompletionItems(skillModel, skillPosition, { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(skillResult?.suggestions[0]?.range, new Range(2, 5, 2, 10));
 });
 
 test('Chat slash provider finds description text without preselecting it', async () => {
@@ -1111,14 +1100,8 @@ test('Chat slash provider finds description text without preselecting it', async
 		{ name: 'config', description: 'Open workspace settings', argumentMode: 'none' },
 	]);
 	using model = new TextModel('/workspace');
-	const result = await createChatCommandCompletionProvider(catalog).provideCompletions({
-		requestId: 1,
-		languageId: 'ash-chat-input',
-		position: new Position(1, 11),
-		context: { kind: LanguageCompletionTriggerKind.Invoke },
-		snapshot: model.createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(result?.items.map(item => [item.label, item.preselect, item.detailMatchIndices]), [
+	const result = await createChatCommandCompletionProvider(catalog).provideCompletionItems(model, new Position(1, 11), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(result?.suggestions.map(item => [item.label, item.preselect, item.detailMatchIndices]), [
 		['/config', false, [5, 6, 7, 8, 9, 10, 11, 12, 13]],
 		['/doctor', false, [8, 9, 10, 11, 12, 13, 14, 15, 16]],
 	]);
@@ -1372,21 +1355,15 @@ test('Command completion respects whitespace trimmed by submission and rejects l
 		composer.editor.value = text;
 		const model = composer.editor.getModel();
 		const position = model.getPositionAt(cursor);
-		const result = await provider.provideCompletions({
-			requestId: 1, languageId: 'ash-chat-input', position,
-			context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: model.createVersionedSnapshot(),
-		}, new AbortController().signal);
-		const command = result?.items.find(item => item.insertText === '/new ');
+		const result = await provider.provideCompletionItems(model, position, { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+		const command = result?.suggestions.find(item => item.insertText === '/new ');
 		assert.ok(command);
 		composer.editor.codeEditor.executeEdits('completion', [{ range: command.range, text: command.insertText }]);
 		assert.equal(composer.editor.value, expected);
 	}
 	composer.editor.value = 'Message\n/ne';
-	const result = await provider.provideCompletions({
-		requestId: 2, languageId: 'ash-chat-input', position: new Position(2, 4),
-		context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: composer.editor.getModel().createVersionedSnapshot(),
-	}, new AbortController().signal);
-	assert.deepEqual(result?.items, []);
+	const result = await provider.provideCompletionItems(composer.editor.getModel(), new Position(2, 4), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
+	assert.deepEqual(result?.suggestions, []);
 });
 
 test('Skill completion consumes its existing separator while preserving following text', async () => {
@@ -1433,16 +1410,17 @@ test('Session link detection uses its captured snapshot and leaves nested, malfo
 	assert.equal(context.contextMatchesRules(menu.when), true);
 	const target = buildOpenSessionLinkUri('session / &', 'thread? =', 'local').toString();
 	composer.editor.value = `(${target})\nhttps://example.test/?next=${target}\nprefix${target}\n${target}&threadId=forged\n${target}#fragment\n${target}\n"${target}"`;
-	const cancellation = new AbortController();
-	const request = createLanguageFeatureRequest(model, model.getLanguageId(), cancellation.signal);
+	const cancellation = new CancellationTokenSource();
+	const request = createLanguageFeatureRequest(model, model.getLanguageId(), cancellation.token);
+	const captured = provider.provideLinks(request.model, cancellation.token).links;
 	composer.editor.value = 'Changed after the request';
-	assert.deepEqual(provider.provideLinks(request, cancellation.signal), [
-		{ range: new Range(1, 2, 1, target.length + 2), target, tooltip: 'Open session' },
-		{ range: new Range(6, 1, 6, target.length + 1), target, tooltip: 'Open session' },
-		{ range: new Range(7, 2, 7, target.length + 2), target, tooltip: 'Open session' },
+	assert.deepEqual(captured, [
+		{ range: new Range(1, 2, 1, target.length + 2), url: target, tooltip: 'Open session' },
+		{ range: new Range(6, 1, 6, target.length + 1), url: target, tooltip: 'Open session' },
+		{ range: new Range(7, 2, 7, target.length + 2), url: target, tooltip: 'Open session' },
 	]);
-	cancellation.abort();
-	assert.deepEqual(provider.provideLinks(request, cancellation.signal), []);
+	cancellation.cancel();
+	assert.deepEqual(provider.provideLinks(request.model, cancellation.token).links, []);
 	using file = new TextModel(target, { languageId: 'typescript' });
 	assert.ok(!features.linkProvider.ordered(file).includes(provider));
 	provider.dispose();
@@ -1744,12 +1722,14 @@ function createContextComposer(resources: DisposableStore) {
 	const provider = registry.getProvider(metadata.id)!;
 	const suggest = async (text: string, resource = target.editor.getModel().uri, offset = text.length) => {
 		target.editor.value = text;
-		return provider.provideCompletions({ requestId: 1, languageId: 'ash-chat-input', resource, position: target.editor.getModel().getPositionAt(offset), context: { kind: LanguageCompletionTriggerKind.Invoke }, snapshot: target.editor.getModel().createVersionedSnapshot() }, new AbortController().signal);
+		using other = resource.toString() === target.editor.getModel().uri.toString() ? undefined : new TextModel(text, { resource, languageId: 'ash-chat-input' });
+		const document = other ?? target.editor.getModel();
+		return await provider.provideCompletionItems(document, document.getPositionAt(offset), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
 	};
-	const accept = async (item: import('../../../../../editor/common/languages.js').LanguageCompletionProviderItem) => {
+	const accept = async (item: import('../../../../../editor/common/languages.js').CompletionCandidate) => {
 		const model = target.editor.getModel();
 		target.editor.codeEditor.executeEdits('test.completion', [{ range: item.range, text: item.insertText }]);
-		await provider.executeCompletionCommand!({ languageId: 'ash-chat-input', resource: model.uri, snapshot: model.createVersionedSnapshot(), command: item.command! }, new AbortController().signal);
+		await provider.executeCompletionCommand!({ languageId: 'ash-chat-input', resource: model.uri, snapshot: model.createVersionedSnapshot(), command: item.command! }, CancellationToken.None);
 	};
 	return { ...target, context, provider, suggest, accept, setFailure: () => { fail = true; }, defer: (value: Promise<void>) => { pending = value; }, get reads() { return reads; } };
 }
@@ -1759,10 +1739,10 @@ test('Context completion keeps @ and # separate from commands and Skills and sco
 	const fixture = createContextComposer(resources);
 	for (const prefix of ['@', '#']) {
 		const result = await fixture.suggest(`Read ${prefix}notes`);
-		assert.equal(result?.items[0]?.label, '中文 notes.ts');
-		assert.deepEqual(result?.items[0]?.range, new Range(1, 6, 1, 12));
+		assert.equal(result?.suggestions[0]?.label, '中文 notes.ts');
+		assert.deepEqual(result?.suggestions[0]?.range, new Range(1, 6, 1, 12));
 	}
-	for (const text of ['mail@example', '/notes', '$notes']) assert.deepEqual((await fixture.suggest(text))?.items, []);
+	for (const text of ['mail@example', '/notes', '$notes']) assert.deepEqual((await fixture.suggest(text))?.suggestions, []);
 	assert.equal(await fixture.suggest('@notes', URI.file('/another-input')), undefined);
 	assert.equal(fixture.reads, 0);
 	fixture.context.dispose();
@@ -1772,7 +1752,7 @@ test('Context completion keeps @ and # separate from commands and Skills and sco
 test('Context completion captures a reference without sending and restores it through undo and redo', async () => {
 	using resources = new DisposableStore();
 	const fixture = createContextComposer(resources);
-	const item = (await fixture.suggest('Read @notes'))!.items[0]!;
+	const item = (await fixture.suggest('Read @notes'))!.suggestions[0]!;
 	await fixture.accept(item);
 	assert.equal(fixture.editor.value, 'Read 中文 notes.ts ');
 	assert.deepEqual(fixture.references.variables[0]?.reference, { start: 5, end: 16 });
@@ -1787,23 +1767,23 @@ test('Context completion captures a reference without sending and restores it th
 test('Context completion resolves an open editor snapshot and a directory through their existing owners', async () => {
 	using resources = new DisposableStore();
 	const fixture = createContextComposer(resources);
-	await fixture.accept((await fixture.suggest('@open'))!.items[0]!);
+	await fixture.accept((await fixture.suggest('@open'))!.suggestions[0]!);
 	assert.equal((await fixture.references.variables[0]!.resolve()).content, 'Unsaved text');
 	const result = await fixture.suggest('@workspace');
-	assert.equal(result!.items.find(item => item.label === 'workspace')!.kind, 'folder');
+	assert.equal(result!.suggestions.find(item => item.label === 'workspace')!.kind, 'folder');
 });
 
 test('Context completion leaves read failures unbound and cancels late reads after a draft switch', async () => {
 	using resources = new DisposableStore();
 	const failure = createContextComposer(resources);
 	failure.setFailure();
-	await assert.rejects(failure.accept((await failure.suggest('@notes'))!.items[0]!), /Read failed/);
+	await assert.rejects(failure.accept((await failure.suggest('@notes'))!.suggestions[0]!), /Read failed/);
 	assert.equal(failure.references.variables.length, 0);
 	failure.context.dispose();
 	const fixture = createContextComposer(resources);
 	const read = new DeferredPromise<void>();
 	fixture.defer(read.p);
-	const pending = fixture.accept((await fixture.suggest('@notes'))!.items[0]!);
+	const pending = fixture.accept((await fixture.suggest('@notes'))!.suggestions[0]!);
 	await waitFor(() => fixture.reads === 1);
 	fixture.lifecycle.abort();
 	fixture.editor.value = 'Next draft';
@@ -1847,8 +1827,10 @@ test('Context completion ignores a retired snapshot instead of reading ranges fr
 		position: model.getPositionAt(model.getValueLength()),
 		context: createLanguageCompletionInvokeContext(), snapshot: model.createVersionedSnapshot(),
 	};
+	using source = new CancellationTokenSource();
+	using listener = model.onDidChangeContent(() => source.cancel());
 	fixture.editor.value = 'Replacement draft';
-	assert.equal(await fixture.provider.provideCompletions(request, new AbortController().signal), undefined);
+	assert.equal(await fixture.provider.provideCompletionItems(model, request.position, request.context, source.token), undefined);
 	assert.equal(fixture.editor.value, 'Replacement draft');
 	assert.equal(fixture.reads, 0);
 });
@@ -1857,7 +1839,7 @@ test('Context completion replaces its whole token and reuses the separator befor
 	using resources = new DisposableStore();
 	const fixture = createContextComposer(resources);
 	const result = await fixture.suggest('Read @notes now', fixture.editor.getModel().uri, 'Read @not'.length);
-	await fixture.accept(result!.items[0]!);
+	await fixture.accept(result!.suggestions[0]!);
 	assert.equal(fixture.editor.value, 'Read 中文 notes.ts now');
 	assert.equal((await fixture.references.variables[0]!.resolve()).content, 'Captured source');
 });
@@ -1868,7 +1850,7 @@ test('Context completion follows edits outside a pending label and rejects a cha
 	const fixture = createContextComposer(resources);
 	const read = new DeferredPromise<void>();
 	fixture.defer(read.p);
-	const pending = fixture.accept((await fixture.suggest('@notes'))!.items[0]!);
+	const pending = fixture.accept((await fixture.suggest('@notes'))!.suggestions[0]!);
 	await waitFor(() => fixture.reads === 1);
 	fixture.editor.codeEditor.executeEdits('test.prefix', [{ range: new Range(1, 1, 1, 1), text: 'Read ' }]);
 	await read.complete();
@@ -1878,7 +1860,7 @@ test('Context completion follows edits outside a pending label and rejects a cha
 	assert.equal((await fixture.references.variables[0]!.resolve()).content, 'Captured source');
 	const changed = new DeferredPromise<void>();
 	fixture.defer(changed.p);
-	const rejected = fixture.accept((await fixture.suggest('@notes'))!.items[0]!);
+	const rejected = fixture.accept((await fixture.suggest('@notes'))!.suggestions[0]!);
 	await waitFor(() => fixture.reads === 2);
 	fixture.editor.codeEditor.executeEdits('test.label', [{ range: new Range(1, 1, 1, 2), text: 'X' }]);
 	await changed.complete();
