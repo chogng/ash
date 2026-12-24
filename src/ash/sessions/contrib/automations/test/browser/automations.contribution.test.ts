@@ -884,6 +884,15 @@ test('An offline automation host does not suppress another host failure or dupli
 	} finally { value.resources.dispose(); }
 });
 
+function placeholderSlack(node: HTMLInputElement): number {
+	const style = getComputedStyle(node);
+	const placeholder = getComputedStyle(node, '::placeholder');
+	const context = document.createElement('canvas').getContext('2d')!;
+	// Chromium returns an empty font shorthand for tabular-nums.
+	context.font = `${placeholder.fontStyle} ${placeholder.fontWeight} ${placeholder.fontSize} ${placeholder.fontFamily}`;
+	return node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - context.measureText(node.placeholder).width;
+}
+
 suite('automations browser component', () => {
 	const browserTests = useBrowserTests();
 
@@ -1735,12 +1744,7 @@ suite('automations browser component', () => {
 		const once = dialog.getByLabel('Date and time', { exact: true });
 		await expect(once).toHaveAttribute('placeholder', 'MM/DD/YYYY HH:mm');
 		await once.locator('..').screenshot({ path: browserTests.info.outputPath('schedule-once.png') });
-		const onceSlack = await once.evaluate((node: HTMLInputElement) => {
-			const style = getComputedStyle(node);
-			const context = document.createElement('canvas').getContext('2d')!;
-			context.font = style.font;
-			return node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - context.measureText(node.placeholder).width;
-		});
+		const onceSlack = await once.evaluate(placeholderSlack);
 		expect(onceSlack).toBeGreaterThanOrEqual(0);
 		expect(onceSlack).toBeLessThanOrEqual(20);
 		await once.fill('12/31/2032 23:59');
@@ -1769,13 +1773,9 @@ suite('automations browser component', () => {
 			await dates.first().hover();
 			for (const input of await dates.all()) {
 				await expect(input).toHaveAttribute('placeholder', hint);
-				expect(await input.evaluate((node: HTMLInputElement, isEnglish: boolean) => {
-					const style = getComputedStyle(node);
-					const context = document.createElement('canvas').getContext('2d')!;
-					context.font = style.font;
-					const slack = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - context.measureText(node.placeholder).width;
-					return slack >= 0 && (!isEnglish || slack <= 20);
-				}, locale === 'en')).toBe(true);
+				const slack = await input.evaluate(placeholderSlack);
+				expect(slack).toBeGreaterThanOrEqual(0);
+				if (locale === 'en') expect(slack).toBeLessThanOrEqual(20);
 			}
 			await dates.first().focus();
 			await page.locator('.ash-automation-range').screenshot({ path: browserTests.info.outputPath('schedule-dates-' + locale + '.png') });
