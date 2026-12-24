@@ -221,6 +221,7 @@ class PendingSessionService implements ISessionsManagementService {
 	selectUntitledSession(untitledSessionId: string): void { this._activeUntitledSessionId = untitledSessionId; }
 	restoreUntitledSession(session: IUntitledChatSession): void { this._untitledSessions = [session, ...this._untitledSessions]; }
 	discardUntitledSession(_untitledSessionId: string): void { }
+	canEditUntitledSessionContext(): boolean { return false; }
 	setUntitledSessionCreationKind(): never { throw new Error('Unexpected artifact draft edit'); }
 	setUntitledSessionModel(_untitledSessionId: string, _model: ModelRef): void { }
 	setUntitledSessionDefaultModel(_untitledSessionId: string, _model: ModelRef | undefined): void { }

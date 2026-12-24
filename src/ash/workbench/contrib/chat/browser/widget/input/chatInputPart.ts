@@ -361,7 +361,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private confirmationCarousel: ChatToolConfirmationCarouselPart | undefined;
 	private readonly elicitationFocused: IContextKey<boolean>;
 	private readonly stagedFiles: StagedFileList;
-	private filePicker?: HTMLInputElement;
 	private applyingModelDraft = false;
 	private readonly attachContext = this._register(new MutableDisposable<AttachContextAction>());
 	private readonly attachMenu = this._register(new MutableDisposable<ChatInputAttachMenu>());
@@ -599,18 +598,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				announceStatus(localize('chat.context.removed', 'Removed {0}', image.name));
 			},
 		} : undefined, instantiationService));
-		if (delegate.draft) {
-			const filePicker = this.filePicker = h(ownerDocument, 'input');
-			filePicker.type = 'file';
-			filePicker.multiple = true;
-			filePicker.hidden = true;
-			this.inputContainer.append(filePicker);
-			this._register(addDisposableListener(filePicker, 'change', () => {
-				const files = [...filePicker.files ?? []];
-				filePicker.value = '';
-				void this.attachFiles(files);
-			}));
-		}
 		this.inputToolbar = surface.toolbar;
 		this.inlineActionsToolbar = surface.inlineActionsToolbar;
 		this.inputFooter = surface.footer;
@@ -1248,13 +1235,19 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (!this.isDisposed && this.visible && !signal?.aborted) announceStatus(localize('chat.context.filesAdded', 'Added {0} attachments', files.length));
 	}
 
-	private getImageAnnotationTarget(): IChatImageAnnotationTarget | undefined {
+	/** Capture the owner before a dialog or preview yields control to another composer. */
+	private captureInputTarget() {
 		const signal = this.inputLifecycle.signal;
 		const identity = this.state.draftIdentity;
 		const conversation = this.state.conversation;
 		const current = () => !signal.aborted && !this.isDisposed && this.visible
 			&& this.state.draftIdentity?.id === identity?.id && this.state.draftIdentity?.generation === identity?.generation
 			&& this.state.conversation?.sessionId === conversation?.sessionId && this.state.conversation?.threadId === conversation?.threadId;
+		return { signal, current };
+	}
+
+	private getImageAnnotationTarget(): IChatImageAnnotationTarget | undefined {
+		const { signal, current } = this.captureInputTarget();
 		const canAttach = () => !this.state.aiDisabled && (this.delegate.draft ? this.state.draft?.canAttachFiles === true : this.supportsImages());
 		if (!current() || !canAttach()) return undefined;
 		return {
@@ -1609,21 +1602,20 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 
 	public triggerUploadOrAddFiles(): void {
-		if (this.filePicker) {
-			this.filePicker.click();
-			return;
-		}
 		void this.showFilePicker();
 	}
 
 	private async showFilePicker(): Promise<void> {
+		const { signal, current } = this.captureInputTarget();
+		if (!current() || this.state.aiDisabled) return;
 		const files = await pickFiles({
 			ownerDocument: this.inputContainer.ownerDocument,
 			selection: 'multiple',
+			signal,
 			ariaLabel: localize('chat.attach.files', 'Attach files'),
 		});
-		if (files && files.length && !this.isDisposed) {
-			await this.attachFiles(files);
+		if (files?.length && current() && !this.state.aiDisabled) {
+			await this.attachFiles(files, signal);
 		}
 	}
 

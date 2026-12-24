@@ -1318,6 +1318,8 @@ class FakeSessionService implements ISessionsManagementService {
 		this._onDidChange.fire();
 	}
 
+	canEditUntitledSessionContext(): boolean { return false; }
+
 	setUntitledSessionCreationKind(): never { throw new Error('Unexpected artifact draft edit'); }
 	setUntitledSessionModel(_untitledSessionId: string, _model: ModelRef): void { }
 	setUntitledSessionDefaultModel(_untitledSessionId: string, _model: ModelRef | undefined): void { }

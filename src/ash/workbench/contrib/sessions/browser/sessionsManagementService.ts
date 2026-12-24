@@ -546,13 +546,6 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
-	setUntitledSessionCreationKind(untitledSessionId: string, kind: IUntitledChatSession['creationKind']): void {
-		const current = this._untitledSessions.find(session => session.untitledSessionId === untitledSessionId);
-		if (!current || current.creationKind === kind) return;
-		this._untitledSessions = this._untitledSessions.map(session => session === current ? { ...session, creationKind: kind } : session);
-		this._onDidChange.fire();
-	}
-
 	setUntitledSessionModel(untitledSessionId: string, model: ModelRef | undefined, effort?: IUntitledChatSession['reasoningEffortSelection']): void {
 		const current = this._untitledSessions.find(session => session.untitledSessionId === untitledSessionId);
 		if (!current) throw new Error(`Untitled Chat Session is not available: ${untitledSessionId}`);
@@ -594,11 +587,31 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
+	canEditUntitledSessionContext(untitledSessionId: string, field: 'projectId' | 'creationKind'): boolean {
+		return !!this.editableChatDraft(untitledSessionId, field);
+	}
+
+	setUntitledSessionCreationKind(untitledSessionId: string, kind: IUntitledChatSession['creationKind']): boolean {
+		return this.updateChatDraft(untitledSessionId, 'creationKind', kind);
+	}
+
 	setUntitledSessionProject(untitledSessionId: string, projectId: string | undefined): boolean {
+		return this.updateChatDraft(untitledSessionId, 'projectId', projectId);
+	}
+
+	private editableChatDraft(untitledSessionId: string, field: 'projectId' | 'creationKind'): IUntitledChatSession | undefined {
 		const current = this._untitledSessions.find(draft => draft.untitledSessionId === untitledSessionId);
-		if (!current || current.forkSource || this.materializations.has(untitledSessionId) || this.materializedSessions.get().has(untitledSessionId)) return false;
-		if (current.projectId !== projectId) {
-			this._untitledSessions = this._untitledSessions.map(draft => draft === current ? { ...draft, projectId } : draft);
+		if (!current || current.forkSource || this.materializedSessions.get().has(untitledSessionId)) return undefined;
+		const creation = this.materializations.get(untitledSessionId);
+		if (creation && (field === 'projectId' || !creation.settled)) return undefined;
+		return current;
+	}
+
+	private updateChatDraft<K extends 'projectId' | 'creationKind'>(untitledSessionId: string, key: K, value: IUntitledChatSession[K]): boolean {
+		const current = this.editableChatDraft(untitledSessionId, key);
+		if (!current) return false;
+		if (current[key] !== value) {
+			this._untitledSessions = this._untitledSessions.map(draft => draft === current ? { ...draft, [key]: value } : draft);
 			this._onDidChange.fire();
 		}
 		return true;

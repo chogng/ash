@@ -30,7 +30,7 @@ import { sessionIdentity } from '../../../src/ash/workbench/services/sessions/co
 import { installMultiHostSessionsFixture } from './multiHostSessionsFixture.js';
 import { errorHandler } from '../../../src/ash/base/common/errors.js';
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
-import { derived, observableValue } from '../../../src/ash/base/common/observable.js';
+import { constObservable, derived, observableValue } from '../../../src/ash/base/common/observable.js';
 import { Lxicon } from '../../../src/ash/base/common/lxicons.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import type { Project } from '../../../src/ash/platform/projects/common/projectService.js';
@@ -58,6 +58,19 @@ if (new URL(location.href).searchParams.get('locale') === 'zh-CN') {
 	setNlsMessages('zh-CN', productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!.bundles);
 }
 await import('../../../src/ash/sessions/sessions.web.main.js');
+if (new URL(location.href).searchParams.has('compactChat')) {
+	const { ChatWorkspaceContribution, registerChatWorkspaceNavigation } = await import('../../../src/ash/sessions/contrib/chat/electron-browser/chatWorkspace.contribution.js');
+	const navigation = registerChatWorkspaceNavigation();
+	window.addEventListener('pagehide', () => navigation.dispose(), { once: true });
+	registerWorkbenchServiceContribution({
+		service: createServiceIdentifier('test.compactChat'),
+		dependencies: [ICommandService],
+		install: ({ container, register }) => {
+			register(CommandsRegistry.register('sessions.open.new', (accessor, origin) => accessor.get(ICommandService).executeCommand('sessions.chat.newAshChat', origin)));
+			return register(container.createInstance(ChatWorkspaceContribution, constObservable([])));
+		},
+	});
+}
 if (new URL(location.href).searchParams.has('customizeSection')) {
 	await import('../../../src/ash/sessions/contrib/customize/test/browser/fixtures/customizeSection.contribution.js');
 }

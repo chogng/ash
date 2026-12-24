@@ -25,9 +25,13 @@ import { ISessionPrimaryProviderServices, type ISessionProviderServices } from '
 import { SessionsManagementService } from '../../../../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import type { IActiveSessionThread } from '../../../../../workbench/services/sessions/common/session.js';
+import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browser/chat.js';
+import { chatCreationKinds, type IActiveSessionThread } from '../../../../../workbench/services/sessions/common/session.js';
+import { getArtifactRequestContext } from '../../../../common/chatCreation.js';
+import { openChatDraftWith } from '../../../chat/browser/chatDraftContext.js';
 import { ProjectChatModel } from '../../browser/projectChatModel.js';
 
 class ProjectChatFixture extends Disposable {
@@ -179,7 +183,7 @@ class ProjectChatFixture extends Disposable {
 		} as unknown as IProjectService;
 		const providers = this._register(new SessionsProvidersService());
 		const provider: Partial<ISessionsProvider> = {
-			id: 'local', order: 0, onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
+			id: LOCAL_AGENT_HOST_PROVIDER_ID, order: 0, onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
 			currentWorkspace: () => ({ type: 'current' }),
 			create: async (_title, workspace, _agent, creationId, options) => {
 				assert.deepEqual(workspace, { type: 'current' });
@@ -190,9 +194,9 @@ class ProjectChatFixture extends Disposable {
 			},
 		};
 		this._register(providers.registerProvider(provider as ISessionsProvider));
-		const management = this._register(new SessionsManagementService('local', providers, undefined, undefined, undefined, projects));
+		const management = this._register(new SessionsManagementService(LOCAL_AGENT_HOST_PROVIDER_ID, providers, undefined, undefined, undefined, projects));
 		this.services.registerInstance(ISessionsManagementService, management);
-		const draft = management.createUntitledSession(undefined, { type: 'current' }, 'local', false, undefined, { mode: 'chat', projectId: this.project.id });
+		const draft = management.createUntitledSession(undefined, { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat', projectId: this.project.id });
 		management.setUntitledSessionModel(draft.untitledSessionId, this.preferredModel);
 		this.services.registerInstance(ISessionsService, {} as ISessionsService);
 		this.services.registerInstance(ICommandService, {} as ICommandService);
@@ -216,6 +220,20 @@ class ProjectChatFixture extends Disposable {
 }
 
 suite('Project chat submission', () => {
+	for (const kind of chatCreationKinds) {
+		test(`project links the chat before sending the ${kind} request with its attachment`, async () => {
+			using fixture = new ProjectChatFixture();
+			const attachment = { name: 'Notes', content: 'Attached notes' };
+			assert.equal(fixture.model.setCreationKind(kind), true);
+			assert.deepEqual(fixture.calls, []);
+			await fixture.model.send('Use my notes', undefined, [attachment]);
+			await fixture.revealed.p;
+			assert.deepEqual(fixture.calls, ['create', 'link:1', 'send', 'open']);
+			assert.deepEqual(fixture.project.sessionIds, ['session']);
+			assert.deepEqual(fixture.turns[0].contexts, [attachment, getArtifactRequestContext(kind)]);
+		});
+	}
+
 	for (const text of ['/advisor Question', '/advisor off', '/compact', '/config', '/init', '/team Request', '/unknown']) {
 		test(`project sends ${text} as a literal first message with membership and navigation`, async () => {
 			using fixture = new ProjectChatFixture();
@@ -271,12 +289,27 @@ suite('Project chat submission', () => {
 
 	test('a failed send keeps project membership and retries without creating or linking again', async () => {
 		using fixture = new ProjectChatFixture();
+		const draftId = fixture.model.untitledSessionId!;
+		const management = fixture.services.get(ISessionsManagementService);
+		fixture.services.get(IContextKeyService).createKey('sessions.activity.projectsSelected', true);
+		fixture.services.registerInstance(IChatWidgetService, {
+			getAllWidgets: () => [{
+				model: fixture.model, input: {}, visible: true, domNode: { checkVisibility: () => true }, focusInput() { },
+			}],
+		} as unknown as IChatWidgetService);
+		assert.equal(fixture.model.setCreationKind('design'), true);
 		fixture.sendFailure = new Error('Request unavailable');
 		await assert.rejects(fixture.model.send('Retry this task'), /Request unavailable/);
 		assert.equal(fixture.model.submitted, false);
+		assert.equal(management.canEditUntitledSessionContext(draftId, 'projectId'), false);
+		assert.equal(management.setUntitledSessionProject(draftId, 'other'), false);
+		await fixture.services.invokeFunction(openChatDraftWith, { creationKind: 'slides' });
+		assert.equal(fixture.model.untitledSessionId, draftId);
+		assert.equal(fixture.model.creationKind, 'slides');
 		fixture.sendFailure = undefined;
 		await fixture.model.send('Retry this task');
 		await fixture.revealed.p;
+		assert.deepEqual(fixture.turns[0].contexts, [getArtifactRequestContext('slides')]);
 		assert.deepEqual(fixture.calls, ['create', 'link:1', 'send', 'send', 'open']);
 	});
 

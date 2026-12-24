@@ -234,7 +234,8 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 			if (activeUntitledSessionId === untitledSessionId) activeUntitledSessionId = untitledSessions[0]?.untitledSessionId;
 			onDidChange.fire();
 		},
-		setUntitledSessionCreationKind() { throw new Error('Unexpected artifact draft edit'); },
+		canEditUntitledSessionContext(): boolean { return false; },
+		setUntitledSessionCreationKind(): never { throw new Error('Unexpected artifact draft edit'); },
 		setUntitledSessionModel() { },
 		setUntitledSessionDefaultModel() { },
 		setUntitledSessionReasoningEffort() { },

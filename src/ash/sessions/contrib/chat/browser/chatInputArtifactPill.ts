@@ -2,6 +2,7 @@ import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/acti
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { SubmenuAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { onDidChangeLanguage, localize, localize2 } from '../../../../nls.js';
@@ -9,17 +10,19 @@ import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actio
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
-import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import { chatCreationKinds, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { creationIcons, getArtifactTitle } from '../../artifact/browser/artifactKindPresentation.js';
+import { canChangeChatContext } from './chatDraftContext.js';
 import './media/chatInputArtifactPill.css';
 
 export interface ChatCreationModel {
 	readonly creationKind: ChatCreationKind | undefined;
+	readonly isNestedDraft?: boolean;
 	setCreationKind(kind: ChatCreationKind | undefined): boolean;
 }
 
 export function getChatCreationHelp(): string {
-	return localize('sessions.artifacts.draftHelp', 'If a draft has an artifact type, Tab to its Remove button and press Enter or Space to clear the type and return to the message input. Your draft text and attachments stay in place.');
+	return localize('sessions.artifacts.draftHelp', 'In a new chat, open Add context, then Artifacts to choose a type. To clear it, Tab to its Remove button and press Enter or Space. The project, draft text and attachments stay in place.');
 }
 
 const removeId = 'sessions.chat.removeCreationType';
@@ -58,14 +61,14 @@ export class ChatInputArtifactPill extends Disposable {
 	private kind?: ChatCreationKind;
 	readonly actionViewItemProvider: ActionViewItemProvider;
 
-	constructor(context: IContextKeyService, model: IChatWidgetModel & Partial<ChatCreationModel>) {
+	constructor(context: IContextKeyService, private readonly model: IChatWidgetModel & Partial<ChatCreationModel>) {
 		super();
 		const visible = creationVisible.bindTo(context);
 		this.actionViewItemProvider = action => {
 			if (action.id !== removeId || !this.kind) return undefined;
 			return this.item = new CreationActionItem(this.kind, () => {
 				const kind = model.creationKind;
-				if (!kind || !model.setCreationKind?.(undefined)) return;
+				if (!kind || !canChangeChatContext(model.inputState) || !model.setCreationKind?.(undefined)) return;
 				this.input?.focus();
 				status(localize('sessions.artifacts.draftRemoved', 'Removed {0} from this draft.', chatCreationTitle(kind)));
 			});
@@ -85,6 +88,28 @@ export class ChatInputArtifactPill extends Disposable {
 		this._register(model.onDidChange(() => render()));
 		this._register(onDidChangeLanguage(() => render(true)));
 		render();
+	}
+
+	get menu(): SubmenuAction | undefined {
+		const model = this.model;
+		const draftId = model.untitledSessionId;
+		const generation = model.composerGeneration;
+		if (!draftId || model.isNestedDraft || !model.setCreationKind) return undefined;
+		const canSelect = () => {
+			return !this.isDisposed && model.untitledSessionId === draftId && model.composerGeneration === generation && canChangeChatContext(model.inputState);
+		};
+		const enabled = canSelect();
+		return new SubmenuAction('artifacts', localize('sessions.artifacts.title', 'Artifacts'), chatCreationKinds.map(kind => ({
+			id: `sessions.chat.selectCreationType.${kind}`,
+			label: getArtifactTitle(kind),
+			icon: creationIcons[kind],
+			tooltip: '',
+			enabled,
+			checked: model.creationKind === kind,
+			run: () => {
+				if (canSelect() && model.setCreationKind?.(kind)) this.input?.focus();
+			},
+		})), Lxicon.artifacts);
 	}
 
 	bind(input: ChatInputPart): void {

@@ -29,6 +29,7 @@ export interface ChatInputAttachMenuOptions {
 	readonly host?: {
 		readonly mode?: 'chat' | 'code';
 		readonly additionalActions?: readonly IAction[];
+		readonly artifactMenu?: SubmenuAction;
 	};
 	readonly onSelectProject?: (projectId: string) => void;
 	readonly focusInput?: () => void;
@@ -95,6 +96,7 @@ export class ChatInputAttachMenu extends Disposable {
 	}
 
 	private createMenuAction(item: MenuItemDef): IAction {
+		if (item instanceof SubmenuAction) return item;
 		if (item.id === 'divider') return new Separator();
 		const getSubmenuItems = item.getSubmenuItems;
 		if (getSubmenuItems) {
@@ -171,7 +173,7 @@ export class ChatInputAttachMenu extends Disposable {
 			}
 			if (host.mode) {
 				attachments.push(divider);
-				if (host.mode === 'chat') attachments.push(design);
+				if (host.mode === 'chat') attachments.push(host.artifactMenu ?? design);
 				attachments.push(plugins, skills);
 			} else if (this.options.getSkills?.().length && this.options.onAttachSkill) {
 				attachments.push(skills);

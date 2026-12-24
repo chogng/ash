@@ -67,6 +67,7 @@ export class ReplyChatInputFactory {
 			stageImages: !delegate.draft,
 			useWorkbenchModelManagement: options.useWorkbenchModelManagement === true,
 			chatModelSlider: true,
+			attachMenuHost: { mode: 'chat', get artifactMenu() { return creation?.menu; } },
 			renderCompactControls: hosts => {
 				const draftPicker = createDraftPicker?.(hosts);
 				if (options.creationModel) creation = new ChatInputArtifactPill(hosts.contextKeyService, options.creationModel);
@@ -106,6 +107,7 @@ export class ReplyChatInputFactory {
 		}, () => '', {
 			replyOnly: true,
 			replySideChat: true,
+			attachMenuHost: { mode: 'chat', get artifactMenu() { return creation?.menu; } },
 			renderCompactControls: hosts => creation = new ChatInputArtifactPill(hosts.contextKeyService, model),
 			accessibilityHelp: () => `${getNativeChatAccessibilityHelp()}\n${getChatCreationHelp()}`,
 			statusText: (state, _contexts, text) => !state.aiDisabled && model.untitledSessionId !== undefined && state.phase === 'loading' && !state.error ? '' : text,
@@ -170,7 +172,6 @@ export class ReplyChatInputFactory {
 			}),
 		}, [], {
 			...options,
-			attachMenuHost: { mode: 'chat' },
 			layout: 'compact',
 			modelPickerPosition: 'inline',
 			separateSendButton: true,

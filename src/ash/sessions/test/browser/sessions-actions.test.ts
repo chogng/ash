@@ -211,10 +211,12 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 			assert.equal(id, 'draft');
 			assert.equal(selected, kind);
 			calls.push('select');
+			return true;
 		},
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(ISessionsService, {
 		chatSelection: constObservable({ kind: 'thread', sessionId: 'session', threadId: 'thread' }),
+		getChatSelection: () => ({ kind: 'session' }),
 		openChatDraft(_model: unknown, prepare: (id: string) => void) { prepare('draft'); },
 	} as unknown as ISessionsService);
 	services.registerInstance(IFileService, {} as IFileService);

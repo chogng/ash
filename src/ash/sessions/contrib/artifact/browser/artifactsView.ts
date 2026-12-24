@@ -33,6 +33,7 @@ import { createArtifactCatalogSources, type ArtifactCard, type ArtifactCatalogSo
 import { appendArtifactIcon, getArtifactTitle } from './artifactKindPresentation.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { NewArtifactWidget } from './newArtifactWidget.js';
+import type { ChatDraftTarget } from '../../chat/browser/chatDraftContext.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 
 type ArtifactFilter = 'all' | 'yours' | 'shared';
@@ -44,6 +45,7 @@ const artifactResultsIds = new IdGenerator('ash-artifacts-results-');
 export class ArtifactsView extends EditorPane {
 	public static readonly ID = 'sessions.editor.artifactsHome';
 	public readonly id = ArtifactsView.ID;
+	public draftTarget: ChatDraftTarget | undefined;
 	public domNode!: HTMLElement;
 	private readonly catalogSources: readonly ArtifactCatalogSource[];
 	private artifactsDomNode!: HTMLElement;
@@ -385,6 +387,7 @@ export class ArtifactsView extends EditorPane {
 	public override setVisible(visible: boolean): void {
 		super.setVisible(visible);
 		if (!visible) {
+			this.draftTarget = undefined;
 			this.catalogToolbar.hide();
 			this.openCardMenu?.hide();
 		}

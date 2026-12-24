@@ -4,7 +4,7 @@ import { getArtifactIcon, getArtifactTitle } from '../../../artifact/browser/art
 import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext, ChatNavigationSelectedContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
+import { openChatDraftWith } from '../../../chat/browser/chatDraftContext.js';
 import { ISessionsListModelService, type ISessionsListRecentItem, type ISessionsListTreeNode, type SessionGrouping } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
@@ -51,8 +51,7 @@ import { INotificationService, Severity } from '../../../../../platform/notifica
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { projectFolders, IProjectService, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
-import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, renameProject, bindProjectMenuContext, type SidebarProjectMenuTarget, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
@@ -557,16 +556,6 @@ export class SessionsList extends DomWidget {
 	private openCatalogConversation(open: () => void | Promise<void>): void {
 		this.openingCatalogItem.clear();
 		void open();
-	}
-
-	private async startLocalProjectChat(projectId: string): Promise<void> {
-		if (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
-			const draft = this.sessionService.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { mode: 'chat', projectId });
-			await this.viewService.openUntitledSession(draft.untitledSessionId);
-		} else {
-			this.viewService.openNewSession('', { projectId, providerId: LOCAL_AGENT_HOST_PROVIDER_ID, workspace: { type: 'current' } });
-			await this.commands.executeCommand('sessions.open.chat');
-		}
 	}
 
 	private get visibleNavigation(): WorkbenchList<SessionShortcut> | undefined {
@@ -1212,7 +1201,7 @@ export class SessionsList extends DomWidget {
 						if (signal.aborted) return;
 						if (this.mode === 'code') await this.commands.executeCommand(NEW_CODE_SESSION_IN_PROJECT_COMMAND, { projectId });
 						else if (this.contextKeys?.getValue(AgentWindowModeContext.key) !== 'code') {
-							if (project) await this.startLocalProjectChat(projectId);
+							if (project) await this.instantiation.invokeFunction(openChatDraftWith, { projectId });
 							else await start?.(signal);
 						}
 					});

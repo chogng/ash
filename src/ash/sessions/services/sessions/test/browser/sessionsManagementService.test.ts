@@ -467,15 +467,24 @@ test('Ash Chat project selection preserves draft execution settings and locks du
 	const draft = management.createUntitledSession('Chat', workspace, undefined, true, undefined, { mode: 'chat', projectId: 'old-project' });
 	const id = draft.untitledSessionId;
 	management.setUntitledSessionWorkspace(id, workspace, { branchName: 'review/topic' });
+	assert.equal(management.setUntitledSessionCreationKind(id, 'design'), true);
 	assert.equal(management.setUntitledSessionProject(code.untitledSessionId, project.id), true);
 	assert.equal(management.setUntitledSessionProject(id, undefined), true);
 	assert.equal(management.activeUntitledSession?.projectId, undefined);
+	assert.equal(management.activeUntitledSession?.creationKind, 'design');
 	assert.equal(management.activeUntitledSession?.workspace, workspace);
 	assert.equal(management.setUntitledSessionProject(id, project.id), true);
+	assert.equal(management.setUntitledSessionCreationKind(id, 'slides'), true);
+	assert.equal(management.activeUntitledSession?.projectId, project.id);
 	const creation = management.materializeUntitledSession(id);
 	assert.equal(management.setUntitledSessionProject(id, undefined), false);
+	assert.equal(management.canEditUntitledSessionContext(id, 'creationKind'), false);
+	assert.equal(management.setUntitledSessionCreationKind(id, 'docs'), false);
 	const active = await creation;
 	assert.deepEqual(project.sessionIds, [active.session.sessionId]);
+	assert.equal(management.canEditUntitledSessionContext(id, 'projectId'), false);
+	assert.equal(management.canEditUntitledSessionContext(id, 'creationKind'), true);
+	assert.equal(management.setUntitledSessionCreationKind(id, 'docs'), true);
 });
 
 test('an environment requiring variables cannot send when its saved secret is missing', async () => {

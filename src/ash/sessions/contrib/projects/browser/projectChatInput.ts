@@ -78,6 +78,7 @@ export class ProjectChatInput extends Disposable {
 					...delegate, voiceConversation: undefined, responseProgressInTranscript: false,
 				}, model, {
 					inputLabel,
+					creationModel: model instanceof ProjectChatModel ? model : undefined,
 					explicitModelSelection: true,
 					useWorkbenchModelManagement: local ? true : undefined,
 					persistentDraftScope: local ? 'ash-chat' : undefined,

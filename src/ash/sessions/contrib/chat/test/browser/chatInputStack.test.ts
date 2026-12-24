@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { QuickAccess } from '../../../../../../../test/automation/quickaccess.js';
+import { chatCreationKinds } from '../../../../../workbench/services/sessions/common/session.js';
 import type { } from '../../../github/test/browser/fixtures/sessionGitHub.page.js';
 
 suite('Sessions input stack browser layout', () => {
@@ -72,7 +73,7 @@ suite('Sessions input stack browser layout', () => {
 		await navigation.getByRole('button', { name: chinese ? '新建聊天' : 'New Chat', exact: true }).click();
 		await add.press('Enter');
 		await expect(menu.getByRole('menuitem', { name: upload, exact: true })).toBeFocused();
-		expect(await rows()).toEqual([upload, folder, null, chinese ? '设计系统' : 'Design system', ...catalogs]);
+		expect(await rows()).toEqual([upload, folder, null, 'Artifacts', ...catalogs]);
 		await expect(uploadIcon).toBeVisible();
 		await page.screenshot({ path: browserTests.info.outputPath(`chat-add-${locale}.png`) });
 		await page.keyboard.press('Escape');
@@ -98,6 +99,237 @@ suite('Sessions input stack browser layout', () => {
 		await expect(search).toBeFocused();
 		await search.press('Escape');
 		await expect(input).toBeFocused();
+	});
+
+	test('the Chat add menu selects all artifact types in place and keeps draft content', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true }).click();
+		const form = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container');
+		const input = form.getByRole('textbox');
+		await input.focus();
+		await page.keyboard.insertText('Keep this draft');
+		const add = form.getByRole('button', { name: 'Add context' });
+		const pill = form.locator('.ash-chat-input-artifact-pill');
+		for (const kind of chatCreationKinds) {
+			await add.press('Enter');
+			await page.getByRole('menuitem', { name: 'Artifacts', exact: true }).press('ArrowRight');
+			const types = page.getByRole('menu', { name: 'Artifacts', exact: true });
+			await types.locator(`[data-ash-icon-id="${kind}"]`).click();
+			await expect(input).toBeFocused();
+			await expect(pill).toHaveAttribute('data-artifact-kind', kind);
+			await expect(form.locator('.view-lines')).toHaveText('Keep this draft');
+			await expect(page.locator('.ash-artifacts')).toBeHidden();
+		}
+		await pill.getByRole('button').click();
+		await expect(pill).toHaveCount(0);
+		await expect(form.locator('.view-lines')).toHaveText('Keep this draft');
+	});
+
+	test('compact Chat keeps the project and artifact in either order across sidebar and library actions', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&search&compactChat');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const navigation = page.locator('.ash-sessions-activity-content');
+		await navigation.getByRole('button', { name: 'New Chat', exact: true }).click();
+		const form = page.locator('.ash-compact-chat-view .ash-chat-input-container');
+		const input = form.getByRole('textbox');
+		const project = form.locator('.ash-chat-input-workspace-picker');
+		const pill = form.locator('.ash-chat-input-artifact-pill');
+		await page.evaluate(() => {
+			Object.defineProperty(window, 'showDirectoryPicker', {
+				value: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('References', { create: true }),
+			});
+		});
+		const add = form.getByRole('button', { name: 'Add context' });
+		await add.click();
+		await page.getByRole('menuitem', { name: 'Add folder', exact: true }).click();
+		const attachment = form.locator('.ash-chat-code-reference');
+		await expect(attachment).toHaveText('References');
+		await input.focus();
+		await page.keyboard.insertText('Keep this draft');
+		await navigation.getByRole('button', { name: 'Artifacts', exact: true }).hover();
+		await navigation.getByRole('button', { name: 'New artifact', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Design', exact: true }).click();
+		await expect(pill).toHaveAttribute('data-artifact-kind', 'design');
+		const row = page.locator('.ash-sessions-list[data-mode="chat"] [data-project-id="search-project"]');
+		await row.hover();
+		await row.getByRole('button', { name: 'New chat in this project' }).click();
+		await expect(input).toBeFocused();
+		await expect(project).toContainText('Search project fixture');
+		await expect(pill).toHaveAttribute('data-artifact-kind', 'design');
+		await expect(form.locator('.view-lines')).toContainText('Keep this draft');
+		await expect(attachment).toHaveText('References');
+		await pill.getByRole('button').click();
+		await expect(project).toContainText('Search project fixture');
+		await expect(input).toBeFocused();
+		await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-new-artifact-button[data-creation-kind="slides"]').click();
+		await expect(project).toContainText('Search project fixture');
+		await expect(pill).toHaveAttribute('data-artifact-kind', 'slides');
+		await expect(form.locator('.view-lines')).toContainText('Keep this draft');
+		await expect(attachment).toHaveText('References');
+		await navigation.getByRole('button', { name: 'New Chat', exact: true }).click();
+		await expect(pill).toHaveCount(0);
+		await expect(project).not.toContainText('Search project fixture');
+		await expect(form.locator('.view-lines')).not.toContainText('Keep this draft');
+		await expect(attachment).toHaveCount(0);
+	});
+
+	test('the project shortcut keeps text, files and folders without requiring an artifact type', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&search&compactChat');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const nav = page.locator('.ash-sessions-activity-content');
+		const form = page.locator('.ash-compact-chat-view .ash-chat-input-container');
+		const row = page.locator('.ash-sessions-list[data-mode="chat"] [data-project-id="search-project"]');
+		const add = form.getByRole('button', { name: 'Add context' });
+		const references = form.locator('.ash-chat-code-reference');
+		await page.evaluate(() => {
+			Object.defineProperty(window, 'showDirectoryPicker', {
+				value: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('References', { create: true }),
+			});
+		});
+		for (const content of ['text', 'file', 'folder']) {
+			await nav.getByRole('button', { name: 'New Chat', exact: true }).click();
+			if (content === 'text') {
+				await form.getByRole('textbox').focus();
+				await page.keyboard.insertText('Keep this draft');
+			} else {
+				await add.click();
+				if (content === 'file') {
+					const chooser = page.waitForEvent('filechooser');
+					await page.getByRole('menuitem', { name: /^Upload/ }).click();
+					await (await chooser).setFiles({ name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('notes') });
+				} else {
+					await page.getByRole('menuitem', { name: 'Add folder', exact: true }).click();
+				}
+				await expect(references).toHaveCount(1);
+			}
+			await row.hover();
+			await row.getByRole('button', { name: 'New chat in this project' }).click();
+			await expect(form.locator('.ash-chat-input-workspace-picker')).toContainText('Search project fixture');
+			if (content === 'text') await expect(form.locator('.view-lines')).toContainText('Keep this draft');
+			else await expect(references).toHaveText(content === 'file' ? 'notes.md' : 'References');
+		}
+	});
+
+	test('a late file choice cannot enter the next chat', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&search&compactChat');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const fresh = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true });
+		await fresh.click();
+		const form = page.locator('.ash-compact-chat-view .ash-chat-input-container');
+		await form.getByRole('button', { name: 'Add context' }).click();
+		const opening = page.waitForEvent('filechooser');
+		await page.getByRole('menuitem', { name: /^Upload/ }).click();
+		const chooser = await opening;
+		await fresh.click();
+		await form.getByRole('textbox').focus();
+		await page.keyboard.insertText('Second draft');
+		expect(await chooser.element().evaluate(input => input.isConnected)).toBe(false);
+		await chooser.setFiles({ name: 'late.md', mimeType: 'text/markdown', buffer: Buffer.from('first draft only') });
+		await expect(form.locator('.view-lines')).toHaveText('Second draft');
+		await expect(form.locator('.ash-chat-code-reference')).toHaveCount(0);
+	});
+
+	test('a gallery opened without a composer cannot borrow the parked chat', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&search&compactChat');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const nav = page.locator('.ash-sessions-activity-content');
+		await nav.getByRole('button', { name: 'New Chat', exact: true }).click();
+		const form = page.locator('.ash-compact-chat-view .ash-chat-input-container');
+		await form.getByRole('textbox').focus();
+		await page.keyboard.insertText('Parked draft');
+		await nav.getByRole('button', { name: 'Projects', exact: true }).click();
+		await expect(page.locator('.ash-projects-view .ash-project-card-open')).toBeVisible();
+		await nav.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-new-artifact-button[data-creation-kind="docs"]').click();
+		await expect(form.locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'docs');
+		await expect(form.locator('.view-lines')).not.toContainText('Parked draft');
+	});
+
+	test('the session Chat gallery returns to the selected draft', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&search');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const nav = page.locator('.ash-sessions-activity-content');
+		await nav.getByRole('button', { name: 'New Chat', exact: true }).click();
+		const form = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container');
+		await form.getByRole('textbox').focus();
+		await page.keyboard.insertText('Session draft');
+		await nav.getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.locator('.ash-new-artifact-button[data-creation-kind="motion"]').click();
+		await expect(form.locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'motion');
+		await expect(form.locator('.view-lines')).toContainText('Session draft');
+	});
+
+	test('the gallery and sidebar edit the project composer that opened them', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&search&compactChat');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const nav = page.locator('.ash-sessions-activity-content');
+		await nav.getByRole('button', { name: 'New Chat', exact: true }).click();
+		const chat = page.locator('.ash-compact-chat-view .ash-chat-input-container');
+		await chat.getByRole('textbox').focus();
+		await page.keyboard.insertText('Unrelated chat');
+		await nav.getByRole('button', { name: 'Projects', exact: true }).click();
+		await page.locator('.ash-projects-view .ash-project-card-open').click();
+		const project = page.locator('.ash-projects-composer');
+		await project.getByRole('textbox').focus();
+		await page.keyboard.insertText('Project draft');
+		const gallery = nav.getByRole('button', { name: 'Artifacts', exact: true });
+		await gallery.hover();
+		await nav.getByRole('button', { name: 'New artifact', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Design', exact: true }).click();
+		const pill = project.locator('.ash-chat-input-artifact-pill');
+		await expect(pill).toHaveAttribute('data-artifact-kind', 'design');
+		await gallery.click();
+		await page.locator('.ash-new-artifact-button[data-creation-kind="slides"]').click();
+		await expect(project.getByRole('textbox')).toBeFocused();
+		await expect(pill).toHaveAttribute('data-artifact-kind', 'slides');
+		await expect(project.locator('.view-lines')).toContainText('Project draft');
+		await expect(chat).not.toBeVisible();
+		await expect(chat.locator('.ash-chat-input-artifact-pill')).toHaveCount(0);
+	});
+
+	test('a new project chat can select Design in place and clear the project independently', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&search&compactChat');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const row = page.locator('.ash-sessions-list[data-mode="chat"] [data-project-id="search-project"]');
+		await row.hover();
+		await row.getByRole('button', { name: 'New chat in this project' }).click();
+		const form = page.locator('.ash-compact-chat-view .ash-chat-input-container');
+		const project = form.locator('.ash-chat-input-workspace-picker');
+		await expect(project).toContainText('Search project fixture');
+		await form.getByRole('button', { name: 'Add context' }).click();
+		await page.getByRole('menuitem', { name: 'Artifacts' }).hover();
+		await page.getByRole('menuitemcheckbox', { name: 'Design', exact: true }).click();
+		await expect(form.getByRole('textbox')).toBeFocused();
+		await expect(project).toContainText('Search project fixture');
+		await expect(form.getByText('What should this design show?', { exact: true })).toBeVisible();
+		await form.getByRole('button', { name: 'Clear project' }).click();
+		await expect(project).not.toContainText('Search project fixture');
+		await expect(form.locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'design');
+		await expect(form.getByText('What should this design show?', { exact: true })).toBeVisible();
+	});
+
+	test('the project page selects an artifact on its own composer', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&search');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Projects', exact: true }).click();
+		await page.locator('.ash-projects-view .ash-project-card-open').click();
+		const form = page.locator('.ash-projects-composer');
+		await form.getByRole('button', { name: 'Add context' }).click();
+		await page.getByRole('menuitem', { name: 'Artifacts' }).hover();
+		await page.getByRole('menuitemcheckbox', { name: 'Docs', exact: true }).click();
+		await expect(form.locator('.ash-chat-input-artifact-pill')).toHaveAttribute('data-artifact-kind', 'docs');
+		await expect(form.getByRole('textbox')).toBeFocused();
 	});
 
 	test('New project in the Code picker opens the project form and keeps the draft', async () => {
@@ -129,7 +361,7 @@ suite('Sessions input stack browser layout', () => {
 		await expect(add).toHaveAttribute('aria-expanded', 'false');
 		const menu = page.getByRole('menu', { name: 'Add content or context' });
 		const upload = menu.getByRole('menuitem', { name: 'Upload', exact: true });
-		const design = menu.getByRole('menuitem', { name: 'Design system' });
+		const artifacts = menu.getByRole('menuitem', { name: 'Artifacts' });
 		await add.click();
 		await expect(menu).toBeFocused();
 		await add.click();
@@ -137,10 +369,10 @@ suite('Sessions input stack browser layout', () => {
 		await expect(add).toHaveAttribute('aria-expanded', 'false');
 		await add.click();
 		await expect(menu).toBeFocused();
-		await design.hover();
-		await expect(design).toHaveAttribute('aria-expanded', 'true');
+		await artifacts.hover();
+		await expect(artifacts).toHaveAttribute('aria-expanded', 'true');
 		const shortcut = (await upload.locator('.ash-menu-keybinding kbd').boundingBox())!;
-		const arrow = (await design.locator('.ash-submenu-indicator').boundingBox())!;
+		const arrow = (await artifacts.locator('.ash-submenu-indicator').boundingBox())!;
 		expect(shortcut.width).toBeGreaterThan(arrow.width);
 		expect(shortcut.x + shortcut.width).toBeCloseTo(arrow.x + arrow.width, 0);
 	});

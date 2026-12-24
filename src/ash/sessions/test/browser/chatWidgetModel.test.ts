@@ -578,6 +578,7 @@ function creationDraftFixture(kind: ChatCreationKind = 'docs') {
 		materializeUntitledSession: async () => ({ session: f.session, threadId: 'A' }),
 		setUntitledSessionCreationKind: (_id: string, creationKind: ChatCreationKind | undefined) => {
 			drafts = drafts.map(value => ({ ...value, creationKind }));
+			return true;
 		},
 		promoteUntitledSession: (_id: string, active: { session: ISession; threadId: string; }) => {
 			writePendingCreationKind(f.storage, active, drafts[0]?.creationKind);

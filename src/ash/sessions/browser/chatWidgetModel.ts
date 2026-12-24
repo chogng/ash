@@ -494,7 +494,7 @@ export class ChatWidgetModel extends Disposable {
 			return true;
 		}
 		if (this.isNestedDraft) return false;
-		this.sessionService.setUntitledSessionCreationKind(this.selection.session.untitledSessionId, kind);
+		if (!this.sessionService.setUntitledSessionCreationKind(this.selection.session.untitledSessionId, kind)) return false;
 		this.refreshUntitledSelection();
 		return this.creationKind === kind;
 	}
