@@ -1457,9 +1457,9 @@ suite('diff browser component', () => {
 			await expect(page.locator('#single .stanza-diff-editor-accessibility-status')).toContainText('2');
 			await page.locator('#multi .stanza-multi-diff-editor').focus();
 			await page.keyboard.press('F7');
-			await expect(page.locator('#multi .stanza-multi-diff-editor-accessibility-status')).toContainText(localized(locale, 'Change 2 of 2, second.ts', '第 2 处差异，共 2 处，second.ts'));
+			await expect(page.locator('#multi > .ash-aria-live')).toContainText(localized(locale, 'Change 2 of 2, second.ts', '第 2 处差异，共 2 处，second.ts'));
 			await page.keyboard.press('F7');
-			await expect(page.locator('#multi .stanza-multi-diff-editor-accessibility-status')).toContainText(localized(locale, 'Change 1 of 2, first.ts', '第 1 处差异，共 2 处，first.ts'));
+			await expect(page.locator('#multi > .ash-aria-live')).toContainText(localized(locale, 'Change 1 of 2, first.ts', '第 1 处差异，共 2 处，first.ts'));
 			await expect(page.locator('#multi .stanza-multi-diff-editor')).toHaveAttribute('aria-label', localized(locale, 'Multi-file diff editor with 2 files', '多文件差异编辑器，共 2 个文件'));
 			expect(errors).toEqual([]);
 		});
@@ -2681,6 +2681,22 @@ suite('diff browser component', () => {
 		await expect(removed).toBeInViewport();
 	});
 
+	test('multi diff only scrolls vertically when file sections exceed the viewport', async function () {
+		const { page } = browserTests;
+		await openDiffPage(page);
+		const editor = page.locator('#multi .stanza-multi-diff-editor');
+		const headers = editor.locator('.stanza-multi-diff-editor-header-toggle');
+		await expect(headers).toHaveCount(2);
+		for (const header of await headers.all()) {
+			await header.click();
+			await expect(header).toHaveAttribute('aria-expanded', 'false');
+		}
+		const overflow = () => editor.evaluate(element => element.scrollHeight - element.clientHeight);
+		await expect.poll(overflow).toBe(0);
+		await page.locator('#multi').evaluate(element => { element.style.height = '60px'; });
+		await expect.poll(overflow).toBeGreaterThan(0);
+	});
+
 	test('multi diff wraps editable columns and repositions sections through resize and collapse', async function () {
 		const { page } = browserTests;
 
@@ -2711,7 +2727,7 @@ suite('diff browser component', () => {
 		await page.keyboard.press('F7');
 		await expect(sections.first().locator('.stanza-multi-diff-editor-header-toggle')).toHaveAttribute('aria-expanded', 'true');
 		await page.keyboard.press('F7');
-		await expect(editor.locator('.stanza-multi-diff-editor-accessibility-status')).toContainText('Change 2 of 2');
+		await expect(page.locator('#multi > .ash-aria-live')).toContainText('Change 2 of 2');
 		await expect(sections.nth(1).locator('.stanza-diff-line-removed')).toBeVisible();
 		await expect(sections.nth(1)).toHaveClass(/\bactive\b/);
 		await editor.focus();
@@ -2902,7 +2918,7 @@ suite('diff browser component', () => {
 		const editor = page.locator('#many .stanza-multi-diff-editor');
 		await editor.focus();
 		await page.keyboard.press('Shift+F7');
-		await expect(editor.locator('.stanza-multi-diff-editor-accessibility-status')).toHaveText('Change in lazy-99.ts');
+		await expect(page.locator('#many > .ash-aria-live')).toHaveText('Change in lazy-99.ts');
 		await expect(editor.locator('.stanza-multi-diff-editor-title').last()).toHaveText('lazy-99.ts');
 		const loads = await page.evaluate(() => window.ashDiffIntegration.lazyLoads);
 		expect(loads).toContain(99);

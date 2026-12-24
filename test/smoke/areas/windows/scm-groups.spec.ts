@@ -1019,7 +1019,7 @@ test.describe('SCM editor groups', () => {
 			expect((await workbench.menus.inspect(application, () => more.click())).find(item => item.label === unchangedLabel)?.checked).toBe(false);
 			await workbench.menus.select(application, () => more.click(), [unchangedLabel]);
 			await expect.poll(() => multi.locator('.ash-diff-hidden-region').count()).toBeGreaterThan(0);
-			const location = multi.locator('.stanza-multi-diff-editor-accessibility-status');
+			const location = group.content.locator('.stanza-multi-diff-editor-scrollbar ~ .ash-aria-live');
 			await expect(location).toContainText('main.ts');
 			await next.click();
 			await expect(location).toContainText(locale === 'zh-CN' ? '第 2 处差异' : 'Change 2 of');
@@ -1168,7 +1168,9 @@ test.describe('SCM editor groups', () => {
 			await workbench.quickaccess.runCommand('workbench.action.toggleSideBar');
 			const group = workbench.editors.groupAt(0);
 			const comparison = group.content.locator(multiDiff ? '.stanza-multi-diff-editor' : '.stanza-diff-editor:visible');
-			const location = comparison.locator(multiDiff ? '.stanza-multi-diff-editor-accessibility-status' : '.stanza-diff-editor-accessibility-status');
+			const location = multiDiff
+				? group.content.locator('.stanza-multi-diff-editor-scrollbar ~ .ash-aria-live')
+				: comparison.locator('.stanza-diff-editor-accessibility-status');
 			await expect(location).toContainText('Change 1 of');
 			const tabId = await group.title.locator('[role="tab"][aria-selected="true"]').getAttribute('id');
 			if (!multiDiff) {

@@ -1,7 +1,8 @@
 .ash-aria-live {
 	position: fixed;
-	width: 1px;
-	height: 1px;
+	/* A transformed ancestor can make even fixed descendants part of its scroll extent. */
+	width: 0;
+	height: 0;
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;

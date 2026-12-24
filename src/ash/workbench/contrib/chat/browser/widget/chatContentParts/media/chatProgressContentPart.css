@@ -60,6 +60,8 @@
 	> .ash-chat-working-logo.atlas:not(.still)
 	+ .ash-chat-progress-label {
 	position: absolute;
+	width: 0;
+	height: 0;
 	clip-path: inset(50%);
 }
 

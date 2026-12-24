@@ -2,9 +2,53 @@ import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { chatArtifactDotKinds, chatDotFrames, chatDotGrow } from '../../browser/widget/chatWorkingLogoDraw.js';
+import { ChatMarkdownRichContentBuilder } from '../../common/model/chatMarkdownRichContent.js';
 
 suite('chatTranscript browser component', () => {
 	const browserTests = useBrowserTests();
+	test('live announcements in a transformed scroll container leave its height unchanged', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?richInput&sessions');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.prepareRequestEditing(false));
+		const region = page.locator('.ash-aria-live').filter({ has: page.locator('.ash-aria-status') }).first();
+		expect(await region.evaluate(element => {
+			const viewport = document.createElement('div');
+			viewport.style.cssText = 'transform: translateY(0); overflow: auto; height: 48px';
+			const content = document.createElement('div');
+			content.style.height = '100%';
+			viewport.append(content, element);
+			document.body.append(viewport);
+			element.querySelector('.ash-aria-status')!.textContent = 'Message copied.';
+			return viewport.scrollHeight - viewport.clientHeight;
+		})).toBe(0);
+	});
+
+	test('hidden chat labels do not extend the scroll range at the edge of a row', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?richInput&sessions');
+		const builder = new ChatMarkdownRichContentBuilder('');
+		const text = builder.add({ kind: 'icon', icon: { id: 'check' }, label: 'Completed', style: {}, block: false, fallback: { href: '', label: 'Completed' } });
+		await page.evaluate(item => {
+			const app = window.ashChatTranscriptIntegration;
+			app.prepareRequestEditing(false);
+			app.appendChatItem(item);
+			app.setResponseWorking(true);
+		}, { id: 'icon', type: 'agentMessage' as const, transient: false, text, markdown: { supportHtml: true, richContent: builder.content } });
+		const icon = page.locator('#app-chat .ash-chat-rich-icon');
+		await expect(icon.locator('.ash-icon-label-inline-icon')).toHaveCount(1);
+		await expect(icon).toHaveText('Completed');
+		const progress = page.locator('#app-chat .ash-chat-progress-row');
+		await expect(progress.locator('.ash-chat-working-logo.atlas:not(.still)')).toHaveCount(1);
+		for (const row of [icon, progress]) {
+			expect(await row.evaluate(element => {
+				const host = element as HTMLElement;
+				host.style.cssText = 'position: relative; overflow: auto; inline-size: max-content';
+				if (host.classList.contains('ash-chat-rich-icon')) host.style.display = 'block';
+				return host.scrollWidth - host.clientWidth;
+			})).toBe(0);
+		}
+	});
+
 	test('IDE chat aligns the transcript and input at the configured content width', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?richInput');

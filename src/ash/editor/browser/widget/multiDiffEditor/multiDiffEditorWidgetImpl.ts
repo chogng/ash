@@ -1,7 +1,8 @@
 import './style.css';
 import './colors.js';
-import { addDisposableListener, getClientArea, getWindow, h, isNode, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getClientArea, getWindow, isNode, stopEvent } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
+import { AriaLiveRegion } from '../../../../base/browser/ui/aria/aria.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
@@ -71,7 +72,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 	private readonly scrollView: CompressedVirtualizedScrollView<DiffEditorItemTemplate>;
 	private readonly editorPool: DisposableMap<DiffEditorWidget, DiffEditorWidget>;
 	private readonly idleEditors: DiffEditorWidget[] = [];
-	private readonly accessibilityStatusDomNode: HTMLDivElement;
+	private readonly announcements: AriaLiveRegion;
 	private items: readonly IDocumentDiffItem[];
 	private readonly itemListeners = this._register(new DisposableStore());
 	private readonly sections: VirtualizedItemManager<DiffEditorItemTemplate>;
@@ -203,11 +204,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		this.domNode.tabIndex = 0;
 		this.domNode.setAttribute('role', 'region');
 		this.domNode.setAttribute('aria-label', options.ariaLabel ?? formatNlsMessage(localize('multiDiffEditor.ariaLabel', 'Multi-file diff editor with {0} files'), { 0: this.items.length }));
-		this.accessibilityStatusDomNode = h(ownerDocument, 'div');
-		this.accessibilityStatusDomNode.className = 'stanza-multi-diff-editor-accessibility-status';
-		this.accessibilityStatusDomNode.setAttribute('aria-live', 'polite');
-		this.accessibilityStatusDomNode.setAttribute('aria-atomic', 'true');
-		this.domNode.append(this.accessibilityStatusDomNode);
+		this.announcements = this._register(new AriaLiveRegion(ownerDocument, options.container));
 		this._register(this.scrollView.onDidScroll(scrollTop => this.project(scrollTop, this.allCollapsed)));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => this.handleKeydown(event), true));
 		// Explicit scrolling supersedes a header whose short last file could not
@@ -219,7 +216,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		this._register(addDisposableListener<FocusEvent>(this.domNode, 'focusin', event => {
 			if (this.previewEnabled && (!isNode(event.relatedTarget) || !this.domNode.contains(event.relatedTarget))
 				&& configuration.getValue<boolean>(AccessibilityVerbositySettingId.DiffEditor)) {
-				this.accessibilityStatusDomNode.textContent = localize('multiDiff.preview.hint', 'Press Alt+F1 for review help or Alt+F2 to read differences.');
+				this.announcements.status(localize('multiDiff.preview.hint', 'Press Alt+F1 for review help or Alt+F2 to read differences.'));
 			}
 		}));
 		this.bindItems();
@@ -473,9 +470,9 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 	public toggleWordWrap(): void {
 		this.temporaryWordWrap = this.temporaryWordWrap === undefined ? (this.wordWrap ? 'off' : 'on') : undefined;
 		this.updateWordWrap();
-		this.accessibilityStatusDomNode.textContent = this.wordWrap
+		this.announcements.status(this.wordWrap
 			? localize('wordWrap.enabled', 'Word wrap on')
-			: localize('wordWrap.disabled', 'Word wrap off');
+			: localize('wordWrap.disabled', 'Word wrap off'));
 	}
 
 	public layout(size: IDimension = getClientArea(this.domNode)): void {
@@ -902,7 +899,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 
 	private async selectRelativeChange(delta: -1 | 1, focus = true): Promise<MultiDiffEditorLocation | undefined> {
 		if (this.items.length === 0) {
-			this.accessibilityStatusDomNode.textContent = localize('diffEditor.noChanges', 'No differences');
+			this.announcements.status(localize('diffEditor.noChanges', 'No differences'));
 			return undefined;
 		}
 		const generation = ++this.navigationGeneration;
@@ -927,7 +924,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 					await this.waitForReady(model, signal);
 				} catch {
 					if (!this.isDisposed && generation === this.navigationGeneration) {
-						this.accessibilityStatusDomNode.textContent = formatNlsMessage(localize('multiDiffEditor.loadError', 'Could not load {0}'), { 0: item.label });
+						this.announcements.status(formatNlsMessage(localize('multiDiffEditor.loadError', 'Could not load {0}'), { 0: item.label }));
 					}
 					return undefined;
 				}
@@ -948,7 +945,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 			} finally { retention?.dispose(); }
 		}
 		if (active && !this.loopChanges) return active;
-		this.accessibilityStatusDomNode.textContent = localize('diffEditor.noChanges', 'No differences');
+		this.announcements.status(localize('diffEditor.noChanges', 'No differences'));
 		return undefined;
 	}
 
@@ -986,10 +983,10 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		if (this.items.every(candidate => candidate.binary || candidate.unavailableMessage || this.comparison(candidate)?.state.kind === 'ready')) {
 			const changes = this.items.flatMap(candidate => candidate.binary || candidate.unavailableMessage ? [] : Array.from(this.comparison(candidate)!.diff!.rows.changedEntries(), ([rowIndex]) => ({ itemId: candidate.id, rowIndex })));
 			const selectedIndex = changes.findIndex(change => change.itemId === location.itemId && change.rowIndex === location.rowIndex);
-			this.accessibilityStatusDomNode.textContent = formatNlsMessage(localize('multiDiffEditor.changeLocation', 'Change {0} of {1}, {2}'), { 0: selectedIndex + 1, 1: changes.length, 2: item.label });
+			this.announcements.status(formatNlsMessage(localize('multiDiffEditor.changeLocation', 'Change {0} of {1}, {2}'), { 0: selectedIndex + 1, 1: changes.length, 2: item.label }));
 			return;
 		}
-		this.accessibilityStatusDomNode.textContent = formatNlsMessage(localize('multiDiffEditor.changeInFile', 'Change in {0}'), { 0: item.label });
+		this.announcements.status(formatNlsMessage(localize('multiDiffEditor.changeInFile', 'Change in {0}'), { 0: item.label }));
 	}
 
 	private revealChange(location: MultiDiffEditorLocation, focus = true): void {
@@ -1074,7 +1071,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 			reveal();
 		} catch {
 			if (!this.isDisposed && generation === this.navigationGeneration) {
-				this.accessibilityStatusDomNode.textContent = formatNlsMessage(localize('multiDiffEditor.loadError', 'Could not load {0}'), { 0: item.label });
+				this.announcements.status(formatNlsMessage(localize('multiDiffEditor.loadError', 'Could not load {0}'), { 0: item.label }));
 			}
 		} finally { retention?.dispose(); }
 	}

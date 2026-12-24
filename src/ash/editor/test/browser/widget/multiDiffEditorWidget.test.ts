@@ -858,9 +858,9 @@ test('MultiDiffEditorWidget presents ordered file sections with one outer viewpo
 	const keyboardNavigation = new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'F7' });
 	editor.domNode.dispatchEvent(keyboardNavigation);
 	assert.equal(keyboardNavigation.defaultPrevented, true);
-	await waitForText(editor.domNode.querySelector('.stanza-multi-diff-editor-accessibility-status')!, 'Change 2 of 101');
+	const announcements = requiredElement(container, ':scope > .ash-aria-live');
+	await waitForText(announcements, 'Change 2 of 101');
 	assert.equal(editor.currentChange?.itemId, 'second');
-	assert.match(editor.domNode.querySelector('.stanza-multi-diff-editor-accessibility-status')?.textContent ?? '', /Change 2 of 101/);
 	editor.domNode.scrollTop = 52;
 	const currentChange = editor.currentChange;
 	const viewState: unknown = JSON.parse(JSON.stringify(editor.saveViewState()));
