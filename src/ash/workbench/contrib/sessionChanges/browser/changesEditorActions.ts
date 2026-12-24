@@ -11,7 +11,7 @@ import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import { ActiveEditorContext, ResourceContext, SessionsCodeEditorContext } from '../../../common/contextkeys.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { sessionWorkspaceUri, SessionChangesetOperationStatus } from '../../../services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
 import { ISessionChangesService } from '../../../services/sessions/common/sessionChangesService.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { IChangesViewService } from '../../sessions/common/changesViewService.js';
@@ -42,7 +42,7 @@ class OpenChangedFileAction extends Action2 {
 		const change = await pane.getFileChange(resource);
 		if (!change) { return; }
 		const owner = 'summary' in change ? change.summary : change;
-		const session = accessor.get(ISessionsManagementService).sessions.find(session => session.sessionId === owner.sessionId);
+		const session = getSessionById(accessor.get(ISessionsManagementService), owner.sessionId);
 		const workspace = session?.chats.find(chat => chat.threadId === owner.threadId)?.workspace ?? session?.workspace;
 		if (!workspace) { return; }
 		const root = sessionWorkspaceUri(workspace);

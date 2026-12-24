@@ -157,6 +157,13 @@ export class IconLabel extends Disposable {
 		separator: string,
 		domId: string | undefined,
 	): void {
+		// Buttons frequently publish the same plain label as their state changes.
+		// Reuse only an unadorned segment, never a highlighted or multi-part name.
+		const segment = this.labelElement.firstElementChild;
+		if (typeof label === 'string' && !supportIcons && !matches?.length && !domId
+			&& !this.labelElement.id && !this.labelElement.classList.contains('multiple')
+			&& this.labelElement.childNodes.length === 1 && segment?.className === 'ash-icon-label-segment'
+			&& !segment.childElementCount && segment.textContent === label) return;
 		this.labelElement.replaceChildren();
 		const labels = typeof label === 'string' ? [label] : label ?? [''];
 		this.labelElement.classList.toggle('multiple', typeof label !== 'string');

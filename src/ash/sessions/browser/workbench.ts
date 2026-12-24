@@ -1761,7 +1761,12 @@ export abstract class Workbench extends Disposable {
 		this._register(toDisposable(() => agentWindow.dispose()));
 		// Configuration initialization above owns its first load and reports unavailable workspace settings.
 		// Re-reading all workspace files here would turn a disconnected backend into a fatal startup error.
-		const whenRestored = Promise.all(ready).then(async () => {
+		// Fetch the catalog while keybindings and editor declarations load. The
+		// view still restores drafts and selection only after configuration is ready.
+		const catalogReady = Promise.resolve(options.initialWorkspaceReady).then(() => {
+			if (!this.isDisposed) return sessions.initialize();
+		});
+		const whenRestored = Promise.all([...ready, catalogReady]).then(async () => {
 			if (!this.isDisposed && options.initialWorkspaceReady) this.configurationService.updateWorkspace(options.workspace());
 			await this.restoreSession(agentWindow, contributions, () => {
 				// Terminal editors can wait on PTY recovery during layout restore. Publish the

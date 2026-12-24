@@ -11,7 +11,7 @@ import { IStorageService, StorageScope } from '../../../platform/storage/common/
 import type { ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import './media/sessionsPart.css';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../../base/browser/dom.js';
-import { observeResize } from '../../../base/browser/observer.js';
+import { observeElementSize } from '../../../base/browser/observer.js';
 import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -78,6 +78,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	// Keep only the last two displaced, materialized conversations. Their hidden lists
 	// retain rendered rows and reading position until remounted or evicted.
 	private readonly recentViews = new Map<string, AgentSessionView>();
+	private lastHostSize: IDimension | undefined;
 	private activeAgentView: AgentSessionView | undefined;
 	private readonly splitActive: IContextKey<boolean>;
 	private readonly infoAvailable: IContextKey<boolean>;
@@ -201,12 +202,9 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		if (options.createSessionActivityBar) {
 			this._register(options.createSessionActivityBar(this.content, this.hasDesktopChatSource));
 		}
-		if (options.createComparisonControls || options.createSessionActivityBar) {
-			this._register(observeResize(this.grid.element, () => {
-				const { width, height } = this.grid.element.getBoundingClientRect();
-				if (width && height) this.grid.layout(width, height);
-			}));
-		}
+		this._register(observeElementSize(this.grid.element, ({ width, height }) => {
+			if (width && height) this.grid.layout(width, height);
+		}));
 		this._register(
 			storageService.onDidChangeValue(event => {
 				if (event.scope === StorageScope.PROFILE && event.key === WELCOME_COMPLETE_KEY)
@@ -615,7 +613,11 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	}
 
 	layout(dimension: IDimension): void {
+		// Reconciliation already lays out new slots. Flex changes arrive via the
+		// grid observer even when the outer allocation stays the same.
+		if (this.lastHostSize?.width === dimension.width && this.lastHostSize.height === dimension.height) return;
 		const bounds = this.grid.element.getBoundingClientRect();
+		if (bounds.width && bounds.height && this.grid.element.ownerDocument.defaultView?.ResizeObserver) this.lastHostSize = dimension;
 		this.grid.layout(bounds.width || dimension.width, bounds.height || dimension.height);
 	}
 

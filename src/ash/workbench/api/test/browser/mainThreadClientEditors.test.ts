@@ -248,6 +248,20 @@ test('temporary client resource failures can retry within the same live capabili
 	assert.equal(attempts, 2);
 });
 
+test('fleets without editor channels only query the catalog including disabled packages', async () => {
+	const reads: boolean[] = [];
+	using bridge = new MainThreadClientEditors(30_000, async () => { throw new Error('must not load'); }, {} as IExtensionHostApi, {
+		list: async (_mode: string, options?: { includeDisabled?: boolean; }) => {
+			reads.push(!!options?.includeDisabled);
+			return { generation: 1, extensions: [], diagnostics: [] };
+		},
+	} as unknown as IExtensionApi, emptyEditorDeclarations);
+	await bridge.update({ generation: 1, extensions: [{ ...runtime, registrations: [] }] });
+	assert.deepEqual(reads, [true]);
+	await bridge.update({ generation: 2, extensions: [runtime] });
+	assert.deepEqual(reads, [true, true, false]);
+});
+
 test('disabled installed declarations protect document routing and uninstall removes their reservation', async () => {
 	const manifestJson = JSON.stringify({
 		name: 'academy', publisher: 'ash', version: '1.0.0', ashRuntime: { kind: 'rust' },

@@ -9,6 +9,7 @@ import {
 	defaultSelectBoxStyles,
 } from '../../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { groupByMap } from '../../../../base/common/collections.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js';
@@ -267,6 +268,7 @@ class ExtensionsContent extends Disposable {
 
 	private async load(force = false): Promise<void> {
 		const generation = ++this.generation;
+		const stale = () => this.isDisposed || generation !== this.generation;
 		this.loadingChanged.fire(true);
 		const query = this.query.trim();
 		const isInstalled = this.options.mode === 'installed' || this.options.mode === undefined && !query && !this.options.capabilityKind && !this.options.languageId;
@@ -274,20 +276,28 @@ class ExtensionsContent extends Disposable {
 		this.domNode.setAttribute('aria-busy', 'true');
 		try {
 			const installed = this.options.mode === 'builtIn' ? [] : (await this.extensionManagement.listInstalled()).filter(entry => !isAcademyExtension(entry.package.id));
+			if (stale()) { return; }
 			// Package execution policy applies to marketplace installations. Local
 			// plugins have their own owner and remain manageable from a Web client.
 			const policies = installed.length ? await this.extensionManagement.listEditorExtensions() : { extensions: [] };
+			if (stale()) { return; }
+			const policiesById = new Map(policies.extensions.map(policy => [policy.installationId, policy]));
 			let items: ExtensionListItem[];
 			let editorCatalog: ExtensionCatalog | undefined;
+			let editorsById: Map<string, ExtensionCatalog['extensions'][number][]> | undefined;
 			const builtInItems: ExtensionListItem[] = [];
 			if (this.options.mode === 'builtIn' || isInstalled) {
 				const catalog = await this.extensionCatalog.list('cached', { includeDisabled: true });
+				if (stale()) { return; }
 				editorCatalog = catalog;
+				editorsById = groupByMap(catalog.extensions, extension => extension.id);
 				const providers = await this.extensionManagement.listBuiltInProviders().catch(() => undefined);
+				if (stale()) { return; }
+				const providersById = new Map(providers?.providers.map(provider => [provider.id, provider]));
 				const disabled = new Set(this.enablement.getDisabledExtensions().map(value => value.id));
 				builtInItems.push(...await Promise.all(catalog.extensions.filter(extension => extension.sourceKind === 'builtIn' && (!this.options.capabilityKind || this.options.capabilityKind === 'editorExtension' || this.options.capabilityKind === 'localization' && JSON.parse(extension.manifestJson).contributes?.localizations?.length)).map(async extension => {
 					const manifest = JSON.parse(await this.localization.localizeManifest(extension.id, extension.manifestJson, catalog.generation));
-					const provider = providers?.providers.find(value => value.id === extension.id);
+					const provider = providersById.get(extension.id);
 					const isProvider = (manifest.ashRuntime?.kind === 'rust' && !manifest.browser) || !!manifest.ashLanguageServers;
 					return {
 						attribution: getExtensionAttribution(manifest),
@@ -297,6 +307,7 @@ class ExtensionsContent extends Disposable {
 					};
 				})));
 			}
+			if (stale()) { return; }
 			if (this.options.mode === 'builtIn') {
 				items = builtInItems;
 			} else if (isInstalled) {
@@ -306,39 +317,43 @@ class ExtensionsContent extends Disposable {
 					!replaced.has(entry.package.id)
 					&& (!this.options.capabilityKind || entry.capabilities.some(capability => capability.kind === this.options.capabilityKind))
 				).map(async installation => {
-					const policy = policies.extensions.find(value => value.installationId === installation.installationId);
+					const policy = policiesById.get(installation.installationId);
 					const { identifier } = getPackageDisplayIdentity(installation.package.id);
-					const editor = editorCatalog?.extensions.find(value => value.sourceKind === 'registry' && value.id === identifier && value.version === installation.package.version);
+					const editor = editorsById?.get(identifier)?.find(value => value.sourceKind === 'registry' && value.version === installation.package.version);
 					const manifest = editor && editorCatalog ? JSON.parse(await this.localization.localizeManifest(editor.id, editor.manifestJson, editorCatalog.generation)) : undefined;
-					const details = installation.summary ?? await this.extensionManagement.get(installation.package.id, installation.package.version).catch(() => undefined);
+					const details = installation.summary ?? (stale() ? undefined : await this.extensionManagement.get(installation.package.id, installation.package.version).catch(() => undefined));
 					return { installation, attribution: getExtensionAttribution(manifest), enabled: policy?.enabled, canChangeEnablement: !!policy, summary: { id: installation.package.id, version: installation.package.version, displayName: typeof manifest?.displayName === 'string' && !manifest.displayName.startsWith('%') ? manifest.displayName : editor?.displayName ?? details?.displayName ?? identifier, packageType: 'installed', uiTargets: details?.uiTargets, description: typeof manifest?.description === 'string' && !manifest.description.startsWith('%') ? manifest.description : installation.capabilities.map(capability => capability.kind === 'editorExtension' ? localize({ bundle: 'ash.extensions', key: 'pluginEditorTag' }, 'Editor') : capability.kind).join(' · ') } };
 				}));
 				items.push(...builtInItems);
 				if (this.isPluginsPane || !this.options.capabilityKind || this.options.capabilityKind === 'editorExtension') {
+					if (stale()) { return; }
 					const catalog = await this.plugins.list();
 					items.push(...catalog.packages.filter(plugin => this.isPluginsPane || !this.options.capabilityKind || plugin.hasEditorExtensions).map(localAgentPluginItem));
 				}
 			} else {
 				const options = { limit: 200, packageType: this.isPluginsPane ? 'plugin' : undefined, capabilityKind: this.options.capabilityKind, languageId: this.options.languageId };
 				const snapshot = await (force ? this.extensionManagement.refreshBrowse(query, options) : this.extensionManagement.browse(query, options));
+				if (stale()) { return; }
 				// Search already shows bundled providers in the installed plugins pane.
 				const providers = snapshot.packages.some(summary => builtInPluginRegistry.forRegistryId(summary.id))
 					? await this.extensionManagement.listBuiltInProviders().catch(() => undefined) : undefined;
+				if (stale()) { return; }
 				const replaced = new Set(providers?.providers.flatMap(provider => builtInPluginRegistry.get(provider.id)?.registryIds ?? []));
+				const installedById = groupByMap(installed, entry => entry.package.id);
 				items = snapshot.packages.filter(summary => !isAcademyExtension(summary.id)
 					&& !replaced.has(summary.id)).map(summary => {
-						const installation = installed.find(value => value.package.id === summary.id && value.package.version === summary.version);
-						const policy = policies.extensions.find(value => value.installationId === installation?.installationId);
+						const installation = installedById.get(summary.id)?.find(entry => entry.package.version === summary.version);
+						const policy = installation && policiesById.get(installation.installationId);
 						return { summary, installation, enabled: policy?.enabled, canChangeEnablement: !!policy };
 					});
 			}
-			if (this.isDisposed || generation !== this.generation) { return; }
+			if (stale()) { return; }
 			const catalog = editorCatalog;
 			if (catalog) {
 				items = items.map(item => {
 					const { identifier } = getPackageDisplayIdentity(item.summary.id);
 					const sourceKind = item.source === ExtensionsInputSource.Local ? 'plugin' : item.source ?? ExtensionsInputSource.Registry;
-					const extension = catalog.extensions.find(value => value.sourceKind === sourceKind && value.id === identifier && value.version === item.summary.version);
+					const extension = editorsById?.get(identifier)?.find(value => value.sourceKind === sourceKind && value.version === item.summary.version);
 					if (!extension) { return item; }
 					const path = JSON.parse(extension.manifestJson).icon;
 					return isPackageIconPath(path)
@@ -353,9 +368,9 @@ class ExtensionsContent extends Disposable {
 			this.loaded = true;
 			this.status.textContent = '';
 			this.changed.fire(this.list.items.length);
-		} catch (error) { if (!this.isDisposed && generation === this.generation) { throw error; } }
+		} catch (error) { if (!stale()) { throw error; } }
 		finally {
-			if (!this.isDisposed && generation === this.generation) {
+			if (!stale()) {
 				this.domNode.setAttribute('aria-busy', 'false');
 				this.loadingChanged.fire(false);
 			}
@@ -906,8 +921,9 @@ async function readMarketplaceItems(marketplace: ICustomizationMarketplaceServic
 		extensions.listInstalled(),
 	]);
 	if (signal.aborted) { throw new CancellationError(); }
+	const installedById = groupByMap(installed, entry => entry.package.id);
 	const items = page.items.map(resource => {
-		const installation = installed.find(entry => entry.package.id === resource.identifier && entry.package.version === resource.version);
+		const installation = installedById.get(resource.identifier)?.find(entry => entry.package.version === resource.version);
 		return {
 			target: { kind: 'marketplace' as const, resource },
 			name: resource.displayName,
@@ -925,7 +941,7 @@ async function readMarketplaceItems(marketplace: ICustomizationMarketplaceServic
 		items,
 		nextCursor: page.nextCursor, total: page.total, sources: marketplace.allSources,
 		note: () => [
-			!marketplace.sources.length ? localize({ bundle: 'ash.extensions', key: 'marketplaceDisabled' }, 'Discovery is disabled in Settings.') : '',
+			page.disabled || !marketplace.sources.length ? localize({ bundle: 'ash.extensions', key: 'marketplaceDisabled' }, 'Discovery is disabled in Settings.') : '',
 			...(page.sourceErrors?.map(error => error.message) ?? []),
 		].filter(Boolean).join(' · '),
 	};

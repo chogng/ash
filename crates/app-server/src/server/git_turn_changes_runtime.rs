@@ -1,4 +1,5 @@
 use super::fs_watcher::FileSystemWatcher;
+use super::fs_watcher::ManagedWatchers;
 use super::git_turn_changes_commit::spawn_commit_job;
 use super::git_turn_changes_message::selected_message_model;
 use super::git_turn_changes_message::spawn_message_job;
@@ -97,6 +98,7 @@ pub(super) struct GitTurnChangesRuntime {
     pub(super) tool_result_refreshes: RwLock<BTreeMap<(ThreadId, TurnId, ToolCallId), SessionId>>,
     pub(super) write_lifecycles: WriteLifecycleTracker,
     pub(super) watchers: RwLock<BTreeMap<ThreadId, GitTurnChangeWatcher>>,
+    managed_watchers: ManagedWatchers,
     file_watchers: RwLock<BTreeMap<ThreadId, FileSystemWatcher>>,
     checkpoint_diffs: CheckpointDiffCache,
     pub(super) history_restorations: std::path::PathBuf,
@@ -158,6 +160,7 @@ impl GitTurnChangesRuntime {
             tool_result_refreshes: RwLock::new(BTreeMap::new()),
             write_lifecycles: WriteLifecycleTracker::default(),
             watchers: RwLock::new(BTreeMap::new()),
+            managed_watchers: ManagedWatchers::default(),
             file_watchers: RwLock::new(BTreeMap::new()),
             checkpoint_diffs: BlockingLruCache::new(CHECKPOINT_DIFF_CACHE_ENTRIES),
             history_restorations,
@@ -212,6 +215,7 @@ impl GitTurnChangesRuntime {
             publish_records(updates.as_ref(), records);
         });
         let watcher = GitTurnChangeWatcher::start(
+            self.managed_watchers.git_backend()?,
             thread_id.clone(),
             roots.into_iter().collect(),
             self.ledger.clone(),
@@ -249,8 +253,13 @@ impl GitTurnChangesRuntime {
         let dir =
             ash_file_access::Dir::open_local(binding.dir()).map_err(|error| error.to_string())?;
         let id = dir.id().to_string();
-        let watcher = FileSystemWatcher::start_for_dir(dir, Arc::clone(&self.updates), id)
-            .map_err(|error| error.to_string())?;
+        let watcher = FileSystemWatcher::start_for_dir(
+            &self.managed_watchers,
+            dir,
+            Arc::clone(&self.updates),
+            id,
+        )
+        .map_err(|error| error.to_string())?;
         watchers.insert(thread_id.clone(), watcher);
         Ok(())
     }

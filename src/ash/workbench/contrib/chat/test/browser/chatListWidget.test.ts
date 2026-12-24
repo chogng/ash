@@ -95,6 +95,22 @@ function createChatListTestServices(resources: DisposableStore, parent?: Paramet
 	return services;
 }
 
+test('revealing an empty transcript defers measurement and still renders the first reply', () => {
+	using resources = new DisposableStore();
+	const services = resources.add(createChatListTestServices(resources));
+	using widget = services.createInstance(ChatListWidget, document.createElement('main'), {});
+	widget.render([]);
+	widget.setVisible(false);
+	const viewport = widget.element.querySelector<HTMLElement>('.ash-scrollbar-viewport')!;
+	let reads = 0;
+	Object.defineProperty(viewport, 'clientHeight', { get: () => { reads++; return 300; } });
+	widget.setVisible(true);
+	assert.equal(reads, 0);
+	widget.render([{ id: 'reply', type: 'agentMessage', text: 'Ready', transient: false }]);
+	assert.ok(widget.getRowElement('reply'));
+	assert.ok(reads > 0);
+});
+
 test('restoring mounted disclosures before native toggle preserves independent advisor and reasoning state', () => {
 	using resources = new DisposableStore();
 	const services = resources.add(createChatListTestServices(resources));

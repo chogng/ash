@@ -1,3 +1,4 @@
+import { structuralEquals } from '../../../../base/common/equals.js';
 import { IAdapterManager, createStaticDebugAdapterFactory, type DebugAdapterFactory, type DebugAdapterFactoryRegistration } from '../../../contrib/debug/common/debug.js';
 import type { IExtensionPointUser } from '../common/extensionsRegistry.js';
 import type { ExtensionManifest } from '../common/extensionManifest.js';
@@ -93,7 +94,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 	});
 	private loading: Promise<void> | undefined;
 	private readonly editorDeclarationsReady = new DeferredPromise<void>();
-	private activeCatalogSignature: string | undefined;
+	private activeCatalog: { readonly language: string; readonly snapshot: TransportExtensionCatalog; } | undefined;
 	private activationHandler: ((event: string, signal?: AbortSignal) => Promise<void>) | undefined;
 	private reloadQueued: ExtensionCatalogReload | undefined;
 	private readonly languageRegistration: LanguageDescriptionRegistration | undefined;
@@ -140,7 +141,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 	) {
 		super();
 		this._register(onDidChangeLanguage(() => {
-			if (this.loading || this.activeCatalogSignature !== undefined) {
+			if (this.loading || this.activeCatalog !== undefined) {
 				void this.requestReload('cached').catch(error => console.error('Extension translation refresh failed', error));
 			}
 		}));
@@ -222,7 +223,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 
 	whenEditorContributionsReady(): Promise<void> {
 		const loading = this.start();
-		return this.options.loadStartupAssetsAfter && this.activeCatalogSignature === undefined
+		return this.options.loadStartupAssetsAfter && this.activeCatalog === undefined
 			? Promise.race([this.editorDeclarationsReady.p, loading])
 			: loading;
 	}
@@ -252,7 +253,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 		// providers can resolve their package while restoration holds that asset gate.
 		// Later reloads still await the catalog owner's atomic commit.
 		if (this.loading) await this.whenEditorContributionsReady();
-		else if (this.activeCatalogSignature === undefined) await this.start();
+		else if (this.activeCatalog === undefined) await this.start();
 		this.assertNotDisposed();
 		return this.catalog.extensions.find(extension => extension.id.toLowerCase() === id.toLowerCase());
 	}
@@ -339,8 +340,11 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 			// Frozen package digests identify every resource in this snapshot. An
 			// unchanged scan must preserve factory identities and pending Debug launches.
 			const language = getNLSLanguage();
-			const signature = language + '\0' + JSON.stringify(transportCatalog);
-			if (signature === this.activeCatalogSignature && snippetOwnerRevision === this.activeSnippetOwnerRevision) return;
+			// Compare the immutable transport snapshot directly. Serializing it again
+			// copies every manifest, including on unchanged connection checks.
+			if (this.activeCatalog?.language === language
+				&& snippetOwnerRevision === this.activeSnippetOwnerRevision
+				&& structuralEquals(this.activeCatalog.snapshot, transportCatalog)) return;
 			const indexedDeclarations = await declarationIndex;
 			if (this.isDisposed) return;
 			const catalog = projectExtensionCatalog(transportCatalog);
@@ -633,7 +637,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 					this.activeDebugAdapterFactories = Object.freeze([...debugAdapterFactories]);
 					this.manifests = Object.freeze(manifests);
 					this.catalog = catalog;
-					this.activeCatalogSignature = signature;
+					this.activeCatalog = { language, snapshot: transportCatalog };
 					this.activeSnippetOwnerRevision = snippetOwnerRevision;
 					this.options.replaceTreeSitterGrammars?.(treeSitterGrammars);
 					this.changeEmitter.fire(catalog);

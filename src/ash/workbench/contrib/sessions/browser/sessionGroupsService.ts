@@ -1,6 +1,6 @@
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
-import { ISessionsManagementService } from '../common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../common/sessionsManagement.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../base/common/observable.js';
@@ -53,8 +53,13 @@ export class SessionGroupsService extends Disposable implements ISessionGroupsSe
 		}));
 	}
 	private removeArchivedMembership(): void {
-		const archived = new Set(this.sessions.sessions.filter(session => session.status === 'archived').map(session => session.sessionId));
-		if (this.getGroups().some(group => group.sessionIds.some(id => archived.has(id)))) {
+		const archived = new Set<string>();
+		for (const group of this.getGroups()) {
+			for (const id of group.sessionIds) {
+				if (getSessionById(this.sessions, id)?.status === 'archived') { archived.add(id); }
+			}
+		}
+		if (archived.size) {
 			void this.change(groups => groups.map(group => ({ ...group, sessionIds: group.sessionIds.filter(id => !archived.has(id)) }))).catch(onUnexpectedError);
 		}
 	}
@@ -133,17 +138,17 @@ export class SessionGroupsService extends Disposable implements ISessionGroupsSe
 			if (restoredOnce || groups.some(group => group.sectionId === sectionId)) return groups;
 			if (groups.length >= 100) throw new Error('Maximum session groups reached');
 			const unavailable = new Set(groups.flatMap(group => group.sessionIds));
-			for (const session of this.sessions.sessions) {
-				if (session.status === 'archived') unavailable.add(session.sessionId);
-			}
-			const restored = { ...deleted, sessionIds: deleted.sessionIds.filter(id => !unavailable.has(id)) };
+			const restored = {
+				...deleted, sessionIds: deleted.sessionIds.filter(id =>
+					!unavailable.has(id) && getSessionById(this.sessions, id)?.status !== 'archived')
+			};
 			return [...groups.slice(0, index), restored, ...groups.slice(index)];
 		}).then(() => { restoredOnce = true; });
 	}
 	async move(sessionId: string, sectionId: string | null, signal?: AbortSignal): Promise<void> {
 		if (!sessionId) throw new Error('Session ID is required');
 		await this.change(groups => {
-			if (sectionId !== null && this.sessions.sessions.some(session => session.sessionId === sessionId && session.status === 'archived')) throw new Error('Restore the archived task before assigning a group');
+			if (sectionId !== null && getSessionById(this.sessions, sessionId)?.status === 'archived') throw new Error('Restore the archived task before assigning a group');
 			if (sectionId !== null) {
 				const target = findGroup(groups, sectionId);
 				if (target.sessionIds.includes(sessionId)) return groups;

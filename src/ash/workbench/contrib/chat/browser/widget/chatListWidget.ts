@@ -1149,10 +1149,17 @@ export class ChatListWidget extends DomWidget {
 			row.setVisible(visible);
 		}
 		if (visible) {
-			if (this.pendingReadingPosition) {
+			// Empty lists have no anchor to restore before paint. Coalesce their
+			// scrollbar measurement with any pending content or resize work.
+			if (!this.items.length && !this.working && !this.pendingReadingPosition?.anchor) {
+				this.pendingReadingPosition = undefined;
+				this.relayout.schedule();
+				return;
+			}
+			if (this.pendingReadingPosition && !this.shouldFollow) {
 				const { top, anchor } = this.pendingReadingPosition;
 				const index = anchor && this.virtualRows?.indexOf(anchor.id);
-				if (this.virtualRows && !this.shouldFollow) {
+				if (this.virtualRows) {
 					const target = anchor && typeof index === 'number' ? this.virtualRows.positionAt(index) + this.virtualPadding - anchor.viewportTop : top;
 					this.moveVirtualViewport(target);
 				} else {

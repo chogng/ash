@@ -39,7 +39,7 @@ test('auto reload settings independently control file and localhost watchers', a
 		},
 	}]));
 	services.registerInstance(IBrowserViewWorkbenchService, {
-		onDidChangeBrowserViews: Event.None, initialize: async () => { }, getKnownBrowserViews: () => pages,
+		onDidChangeBrowserViews: Event.None, initialize: async () => { }, getKnownBrowserView: (id: string) => pages.get(id), getKnownBrowserViews: () => pages,
 	} as unknown as IBrowserViewWorkbenchService);
 	const host = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.browserView.autoReload']));
 	host.advance(WorkbenchPhase.BlockRestore);

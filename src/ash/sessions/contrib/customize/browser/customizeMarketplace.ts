@@ -93,7 +93,7 @@ export async function readMarketplace(
 		}),
 		cursor: page.nextCursor,
 		sourceFailed: !!page.sourceErrors?.length,
-		note: !marketplace.sources.length
+		note: page.disabled || !marketplace.sources.length
 			? localize('customize.discoveryUnavailable', 'Discovery is disabled or no catalog sources are available.')
 			: page.sourceErrors?.map(error => error.message).join(' · '),
 	};

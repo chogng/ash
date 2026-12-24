@@ -9,7 +9,7 @@ import { isInlineFollowUp, type IChat, type ISession } from '../../../../workben
 import { sessionKey, type SessionGroupingContext } from '../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
 import { getSessionListStatus } from '../../../../workbench/contrib/sessions/browser/views/sessionsListHelpers.js';
 import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import type { Event } from '../../../../base/common/event.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -396,7 +396,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					rename: title => management.renameSession(id, title),
 					copy: sessionCopyOperations({ session, threadId: selectedThreadId ?? thread.threadId }, commands),
 					getActions: (signal, sidebarContainerId) => {
-						const saved = management.sessions.find(session => session.sessionId === id);
+						const saved = getSessionById(management, id);
 						const codeThreadId = selectedThreadId ?? thread.threadId;
 						const codeThread = saved?.chats.find(chat => chat.threadId === codeThreadId);
 						const navigation: IAction[] = [];

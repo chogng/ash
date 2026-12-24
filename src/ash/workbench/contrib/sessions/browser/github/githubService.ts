@@ -24,7 +24,7 @@ import type { GitRepositoryContext } from '../../../../../platform/git/common/lo
 type RepositoryIdentity = NonNullable<GitRepositoryContext['remotes'][number]['identity']>;
 import { getPullRequestResourceStatus } from '../../../github/browser/githubResourceHover.js';
 import { ISessionsService } from '../sessionsService.js';
-import { ISessionsManagementService } from '../../common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../providers/agentHost/browser/sessionProviderScopeService.js';
 import { linkKey } from '../../common/sessionLinks.js';
 import { agentHostSessionWorkspaceKey } from '../../common/agentHostSessionWorkspace.js';
@@ -449,20 +449,22 @@ export class GitHubService extends Disposable implements IGitHubService {
 
 	private updateSelection(): void {
 		for (const [sessionId, entry] of this.requests) {
-			const session = this.management.sessions.find(candidate => candidate.sessionId === sessionId);
+			const session = getSessionById(this.management, sessionId);
 			if (!session || directoryKey(session) !== entry.directory) {
 				this.requests.delete(sessionId);
 				this.branches.delete(sessionId);
 				this.changed.fire();
 			}
 		}
-		const retainedIssues = new Map(this.issues.get());
-		for (const sessionId of retainedIssues.keys()) {
-			if (!this.management.sessions.some(session => session.sessionId === sessionId)) {
+		const issues = this.issues.get();
+		let retainedIssues: Map<SessionId, readonly IResolvedSessionIssue[]> | undefined;
+		for (const sessionId of issues.keys()) {
+			if (!getSessionById(this.management, sessionId)) {
+				retainedIssues ??= new Map(issues);
 				retainedIssues.delete(sessionId);
 			}
 		}
-		if (retainedIssues.size !== this.issues.get().size) {
+		if (retainedIssues) {
 			this.issues.set(retainedIssues, undefined);
 			this.changed.fire();
 		}
@@ -511,11 +513,11 @@ export class GitHubService extends Disposable implements IGitHubService {
 		const accounts = new Map<ISessionProviderScope, Promise<readonly GitHubAccount[]>>();
 		try {
 			if (active) await this.resolveSession(active, true, accounts, token);
-			for (const session of this.management.sessions) {
+			for (const id of [...this.watched.keys()]) {
 				if (token.isCancellationRequested) break;
-				if (session.sessionId !== active?.sessionId && this.watched.has(session.sessionId)) {
-					await this.resolveSession(session, false, accounts, token);
-				}
+				if (id === active?.sessionId || !this.watched.has(id)) continue;
+				const session = getSessionById(this.management, id);
+				if (session) await this.resolveSession(session, false, accounts, token);
 			}
 		} finally {
 			this.resolving = false;
@@ -587,9 +589,10 @@ export class GitHubService extends Disposable implements IGitHubService {
 			});
 			const discovered = await resolvePullRequestsInBatches(candidates, token, ({ identity, branch, identities, accountId }) =>
 				this.resolveRepository(binding, identity, branch, identities, accountId, token, references));
-			if (token.isCancellationRequested || this.isDisposed || (!selected && !this.management.sessions.some(candidate =>
-				candidate.sessionId === session.sessionId && this.watched.has(candidate.sessionId) && directoryKey(candidate) === directory))) {
-				return;
+			if (token.isCancellationRequested || this.isDisposed) return;
+			if (!selected) {
+				const current = getSessionById(this.management, session.sessionId);
+				if (!current || !this.watched.has(session.sessionId) || directoryKey(current) !== directory) return;
 			}
 			binding.assertCurrent();
 			const values = new Map(discovered.map(value => [linkKey(value.uri.toString()), value]));

@@ -45,7 +45,7 @@ import { selectionFromResource, selectionFromWorkspace, type SessionExecutionTar
 import { sessionWorkspaceUri, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionFolderTrustRetryService } from '../../../services/workspace/browser/sessionFolderTrustRetryService.js';
 
@@ -353,7 +353,7 @@ export class SessionWorkspacePicker extends Disposable {
 		const draft = this.draft;
 		if (this.trustRetry.value && !this.trustRetry.value.isCurrent()) this.trustRetry.clear();
 		this.host.hidden = !draft;
-		const session = this.sessions.sessions.find(session => session.sessionId === this.model.sessionId);
+		const session = getSessionById(this.sessions, this.model.sessionId);
 		const selection = draft?.workspace;
 		const root = selection && 'root' in selection ? selection.root : session?.workspace?.root;
 		const folderName = root?.replace(/[/\\]+$/, '').split(/[/\\]/).pop()

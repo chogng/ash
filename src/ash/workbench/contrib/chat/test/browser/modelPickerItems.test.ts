@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
+import { createModelItem } from '../../browser/widget/input/modelPicker/modelPickerItemPrimitives.js';
 import { buildModelPickerItems } from '../../browser/widget/input/modelPicker/modelPickerItems.js';
 
 test('The unified catalog shows only model names while preserving order, exact identities and selection', () => {
@@ -42,4 +43,15 @@ test('GLM rows identify the provider and select only the requested route', () =>
 	}));
 	const items = buildModelPickerItems(models, models[1].model);
 	assert.deepEqual(items.map(item => [item.description, item.checked]), [['BigModel', false], ['Z.AI', true]]);
+});
+
+test('The host supplies the notice without changing model identity or selection', () => {
+	const entry: ModelCatalogEntry = { model: { provider: 'team', model: 'sample' }, displayName: 'Sample', longContext: null, retirement: {} };
+	const [catalog] = buildModelPickerItems([entry], entry.model);
+	assert.match(catalog.detail!, /Retiring soon/);
+	const custom = createModelItem(entry, entry.model, 'Team notice');
+	assert.equal(custom.detail, 'team · sample · Team notice · Current');
+	assert.equal(custom.checked, true);
+	assert.equal(custom.item, entry);
+	assert.equal(createModelItem(entry, undefined, undefined).detail, 'team · sample');
 });

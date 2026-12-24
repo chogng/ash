@@ -58,6 +58,7 @@ import { ContextKeyService, IContextKeyService } from '../../../../../../platfor
 import { HoverService, IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ChatAIDisabledSettingId } from '../../../../../../platform/chat/common/chatSettings.js';
 import { IConfigurationService, type IConfigurationChangeEvent } from '../../../../../../platform/configuration/common/configuration.js';
 import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
@@ -142,6 +143,7 @@ if (new URLSearchParams(window.location.search).get('locale') === 'zh-CN') {
 
 const disposables = new DisposableStore();
 const services = disposables.add(new InstantiationService());
+services.registerInstance(IClipboardService, disposables.add(new BrowserClipboardService(navigator.clipboard)));
 services.registerInstance(INotificationService, disposables.add(new TestNotificationService()));
 services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
@@ -156,6 +158,7 @@ let rejectSearch: ((error: Error) => void) | undefined;
 let heldOpen: Promise<void> | undefined;
 const configurationChanged = disposables.add(new Emitter<IConfigurationChangeEvent>());
 let discoveryEnabled = true;
+let aiDisabled = false;
 let installed: ExtensionsInstalledPackage[] = [];
 
 function installedDto({ summary, capabilities, ...entry }: ExtensionsInstalledPackage) {
@@ -395,7 +398,7 @@ const api: IExtensionManagementApi = {
 };
 services.registerInstance(IExtensionManagementService, disposables.add(new AppServerExtensionManagementService(api, { subscribe: listener => changed.event(() => listener({ method: 'extensions/changed', params: { instanceId: 'fixture', generation } })) })));
 services.registerInstance(IConfigurationService, {
-	getValue: (key: string) => key === 'chat.customizations.marketplace.enabled' ? discoveryEnabled : key === 'workbench.view.alwaysShowHeaderActions' ? false : true,
+	getValue: (key: string) => key === 'chat.customizations.marketplace.enabled' ? discoveryEnabled : key === ChatAIDisabledSettingId ? aiDisabled : key !== 'workbench.view.alwaysShowHeaderActions',
 	onDidChangeConfiguration: configurationChanged.event,
 } as unknown as IConfigurationService);
 services.registerSingleton(ICustomizationMarketplaceService, () => services.createInstance(CustomizationMarketplaceWorkbenchService));
@@ -769,7 +772,7 @@ function prepareSettings(): void {
 	const settingServices = disposables.add(new InstantiationService());
 	settingServices.registerInstance(IConfigurationService, settingsConfiguration);
 	settingServices.registerInstance(IContextViewService, services.get(IContextViewService));
-	settingServices.registerInstance(IClipboardService, disposables.add(new BrowserClipboardService(navigator.clipboard)));
+	settingServices.registerInstance(IClipboardService, services.get(IClipboardService));
 	settingServices.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
 	settingServices.registerInstance(IHoverService, disposables.add(new HoverService(settingsConfiguration, settingServices.get(IContextViewService), settingServices.get(IContextMenuService))));
 	const layout = createSettingsLayout(new DefaultSettings(registry).all).filter(entry => entry.id.startsWith('extension.'));
@@ -872,6 +875,10 @@ window.ashExtensionsIntegration = {
 	startHeldSearch: () => { holdSearch = true; heldOpen = extensionsContainer.open({ query: 'old query' }); },
 	holdDiscoverySearch: () => { holdSearch = true; },
 	discoverySearchStarted: () => !!rejectSearch,
+	setAIDisabled: value => {
+		aiDisabled = value;
+		configurationChanged.fire({ source: 1, affectedKeys: new Set([ChatAIDisabledSettingId]), change: { keys: [ChatAIDisabledSettingId], overrides: [] }, affectsConfiguration: key => key === ChatAIDisabledSettingId });
+	},
 	setDiscoveryEnabled: value => {
 		discoveryEnabled = value;
 		configurationChanged.fire({ source: 1, affectedKeys: new Set(['chat.customizations.marketplace.enabled']), change: { keys: ['chat.customizations.marketplace.enabled'], overrides: [] }, affectsConfiguration: key => key === 'chat.customizations.marketplace.enabled' });
@@ -886,7 +893,7 @@ window.ashExtensionsIntegration = {
 declare global {
 	interface Window {
 
-		ashExtensionsIntegration: { setDisplayLanguage(locale: 'en' | 'zh-CN'): void; holdIcons(): (result: IconResult) => void; holdSkillEnablement(): void; skillEnablementStarted(): boolean; completeSkillEnablement(): void; managementReads(): { installed: number; skills: number; connectors: number; }; installationSnapshot(): ExtensionsInstalledPackage[]; notifyConnectorsChanged(): void; setConnectors(entries: readonly ConnectorView[]): void; failConnectorList(fail: boolean): void; addConnector(binding?: { declarationId: string; serverId: string | null; }): void; enableMcpOAuth(): void; completeMcpLogin(): void; mcpLoginWaiting(): boolean; holdDiscoverySearch(): void; discoverySearchStarted(): boolean; setDiscoveryEnabled(value: boolean): void; changeMcpRevision(): void; setMcpConnectFailure(): void; deferMcpConnection(): void; configureMcp(server: McpServerConfiguration): void; setMcpServers(servers: readonly McpServerStatus[]): void; failMcpStatus(): void; failMcpTools(): void; setMcpSupported(supported: boolean): void; refreshMcp(): Promise<void>; holdMcpStatus(): void; mcpStatusStarted(): boolean; completeMcpStatus(): void; prepareSettings(): void; readSetting(key: string): unknown; openGuide(): Promise<void>; openEditorExtension(): Promise<void>; holdUpdate(): void; completeUpdate(): void; holdReadme(): void; readmeStarted(): boolean; completeReadme(): void; recommendResource(resource: string): void; setRecommendations(content: string): Promise<void>; leaveWorkspace(): void; holdInstructions(): void; instructionsStarted(): boolean; instructionsAborted(): boolean; completeInstructions(): void; setSession(id: string): void; addMcpPackage(): void; addSkillOnlyPlugin(): void; requests: unknown[]; startCommand(id: string): void; waitCommand(): Promise<void>; changePluginRevision(): void; removeEditorEntrypoint(): void; localPackages(): PluginPackageDto[]; replaceLocalPluginDigest(): void; open(options: ExtensionsOpenOptions): Promise<void>; setOffline(): void; changeRevision(): void; startHeldSearch(): void; startHeldCommand(): Promise<void>; executeCommand(id: string): Promise<void>; failHeldSearch(): Promise<void>; addOtherPackage(): void; addSecondVersion(): void; dispose(): void; };
+		ashExtensionsIntegration: { setDisplayLanguage(locale: 'en' | 'zh-CN'): void; holdIcons(): (result: IconResult) => void; holdSkillEnablement(): void; skillEnablementStarted(): boolean; completeSkillEnablement(): void; managementReads(): { installed: number; skills: number; connectors: number; }; installationSnapshot(): ExtensionsInstalledPackage[]; notifyConnectorsChanged(): void; setConnectors(entries: readonly ConnectorView[]): void; failConnectorList(fail: boolean): void; addConnector(binding?: { declarationId: string; serverId: string | null; }): void; enableMcpOAuth(): void; completeMcpLogin(): void; mcpLoginWaiting(): boolean; holdDiscoverySearch(): void; discoverySearchStarted(): boolean; setAIDisabled(value: boolean): void; setDiscoveryEnabled(value: boolean): void; changeMcpRevision(): void; setMcpConnectFailure(): void; deferMcpConnection(): void; configureMcp(server: McpServerConfiguration): void; setMcpServers(servers: readonly McpServerStatus[]): void; failMcpStatus(): void; failMcpTools(): void; setMcpSupported(supported: boolean): void; refreshMcp(): Promise<void>; holdMcpStatus(): void; mcpStatusStarted(): boolean; completeMcpStatus(): void; prepareSettings(): void; readSetting(key: string): unknown; openGuide(): Promise<void>; openEditorExtension(): Promise<void>; holdUpdate(): void; completeUpdate(): void; holdReadme(): void; readmeStarted(): boolean; completeReadme(): void; recommendResource(resource: string): void; setRecommendations(content: string): Promise<void>; leaveWorkspace(): void; holdInstructions(): void; instructionsStarted(): boolean; instructionsAborted(): boolean; completeInstructions(): void; setSession(id: string): void; addMcpPackage(): void; addSkillOnlyPlugin(): void; requests: unknown[]; startCommand(id: string): void; waitCommand(): Promise<void>; changePluginRevision(): void; removeEditorEntrypoint(): void; localPackages(): PluginPackageDto[]; replaceLocalPluginDigest(): void; open(options: ExtensionsOpenOptions): Promise<void>; setOffline(): void; changeRevision(): void; startHeldSearch(): void; startHeldCommand(): Promise<void>; executeCommand(id: string): Promise<void>; failHeldSearch(): Promise<void>; addOtherPackage(): void; addSecondVersion(): void; dispose(): void; };
 	}
 }
 

@@ -91,7 +91,7 @@ export class AppServerProtocolClient {
 	private readonly readyWaiters = new Set<(error?: Error) => void>();
 	private readonly notificationListeners = new Set<(notification: ServerNotification) => void>();
 	private readonly pending = new Map<number, PendingRequest>();
-	private pendingConfigRead: Promise<MethodResult<AppServerMethod>> | undefined;
+	private readonly pendingSnapshots = new Map<AppServerMethod, Promise<MethodResult<AppServerMethod>>>();
 	private lastConfigChange: ConfigChanged | undefined;
 	private readonly handlers = new Map<AppServerServerRequestMethod, (params: never, context: AppServerRequestContext) => unknown | Promise<unknown>>();
 	private readonly inbound = new Map<JsonRpcId, AbortController>();
@@ -269,12 +269,18 @@ export class AppServerProtocolClient {
 		if (options?.signal?.aborted) return Promise.reject(canceled());
 		if (this.restartDrain) return Promise.reject(new AppServerConnectionStoppedError('App Server connection replaced'));
 		if (!this.isReady) return Promise.reject(new Error(`App Server is not ready: ${this.isClosing || this.receiving?.closed ? 'closing' : this._state}`));
-		const shareConfigRead = definition.method === 'config/read' && !options && isRecord(params) && !Object.keys(params).length;
-		if (shareConfigRead && this.pendingConfigRead) return this.pendingConfigRead;
+		// Configuration and MCP status are independent reads. Any other request may
+		// mutate either snapshot, so reads after it must go back to the server.
+		const shareSnapshot = (definition.method === 'config/read' || definition.method === 'mcp/server/status')
+			&& !options && isRecord(params) && !Object.keys(params).length;
+		if (shareSnapshot) {
+			const pending = this.pendingSnapshots.get(definition.method);
+			if (pending) { return pending; }
+		} else {
+			this.pendingSnapshots.clear();
+		}
 		const timeout = options ? positiveInteger(options.timeoutMs, this.options.requestTimeoutMs, 'timeoutMs') : this.options.requestTimeoutMs;
-		// A later read must stay behind any intervening request that can change configuration.
-		this.pendingConfigRead = undefined;
-		return this.requestRaw(definition, params, timeout, options?.signal, shareConfigRead, options?.timeoutBehavior);
+		return this.requestRaw(definition, params, timeout, options?.signal, shareSnapshot, options?.timeoutBehavior);
 	}
 
 	onStateChange(listener: (state: AppServerConnectionState, error?: Error) => void): IDisposable {
@@ -312,7 +318,7 @@ export class AppServerProtocolClient {
 		}
 	}
 
-	private requestRaw<M extends AppServerMethod>(definition: AppServerMethodDefinition<M>, params: MethodParams<M>, timeoutMs: number, signal?: AbortSignal, shareConfigRead = false, timeoutBehavior: AppServerRequestOptions['timeoutBehavior'] = 'failConnection'): Promise<MethodResult<M>> {
+	private requestRaw<M extends AppServerMethod>(definition: AppServerMethodDefinition<M>, params: MethodParams<M>, timeoutMs: number, signal?: AbortSignal, shareSnapshot = false, timeoutBehavior: AppServerRequestOptions['timeoutBehavior'] = 'failConnection'): Promise<MethodResult<M>> {
 		if (this.pending.size >= 128) {
 			return Promise.reject(new Error('App Server request limit reached'));
 		}
@@ -361,10 +367,10 @@ export class AppServerProtocolClient {
 				pending.abortListener = toDisposable(() => signal.removeEventListener('abort', abort));
 			}
 		});
-		if (shareConfigRead) {
-			this.pendingConfigRead = promise;
+		if (shareSnapshot) {
+			this.pendingSnapshots.set(definition.method, promise);
 			const clear = () => {
-				if (this.pendingConfigRead === promise) this.pendingConfigRead = undefined;
+				if (this.pendingSnapshots.get(definition.method) === promise) this.pendingSnapshots.delete(definition.method);
 			};
 			void promise.then(clear, clear);
 		}
@@ -587,7 +593,7 @@ export class AppServerProtocolClient {
 			const change = notification.params;
 			if (this.lastConfigChange?.revision === change.revision && this.lastConfigChange.generation === change.generation) return;
 			this.lastConfigChange = change;
-			this.pendingConfigRead = undefined;
+			this.pendingSnapshots.clear();
 		}
 		for (const listener of this.notificationListeners) {
 			try {
@@ -639,7 +645,7 @@ export class AppServerProtocolClient {
 			// Retire every request before notifying cancellation listeners, which can
 			// synchronously dispose this client or complete another host operation.
 			this.pending.clear();
-			this.pendingConfigRead = undefined;
+			this.pendingSnapshots.clear();
 			this.lastConfigChange = undefined;
 			this.inbound.clear();
 			void this.restartDrain?.complete();

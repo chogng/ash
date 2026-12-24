@@ -1,7 +1,7 @@
 import { IExtensionService } from '../../services/extensions/common/extensionService.js';
 import type { ExtensionCustomEditorContribution } from '../../services/extensions/common/extensionManifest.js';
 import { DocumentTypes } from '../../services/documentEditor/common/documentTypes.js';
-import { parseExtensionManifest } from '../../services/extensions/common/extensionManifest.js';
+import { parseExtensionManifest, parseExtensionManifestValue } from '../../services/extensions/common/extensionManifest.js';
 import { getNLSLanguage, localize } from '../../../nls.js';
 import { createDocumentEditorPane } from '../../contrib/documentEditor/browser/editorProfile.js';
 import { match } from '../../../base/common/glob.js';
@@ -57,9 +57,13 @@ export class MainThreadClientEditors extends Disposable {
 		if (snapshot.generation < this.generation) return;
 		this.generation = snapshot.generation;
 		const epoch = this.epoch;
+		const needsEnabledCatalog = snapshot.extensions.some(runtime =>
+			(['dormant', 'starting', 'handshaking'].includes(runtime.lifecycle) && runtime.activation?.events.includes('onDemand:dataChannel'))
+			|| (runtime.lifecycle === 'ready' && runtime.incarnation !== undefined && runtime.registrations.some(registration =>
+				registration.kind === 'dataChannel' && ['editor.client.v1', 'editor.resource.v1'].includes(registration.channelId))));
 		const [catalog, enabledCatalog] = await Promise.all([
 			this.packages.list('cached', { includeDisabled: true }),
-			this.packages.list('cached'),
+			needsEnabledCatalog ? this.packages.list('cached') : undefined,
 		]);
 		if (epoch !== this.epoch || snapshot.generation < this.generation || this.isDisposed) return;
 		const reservations = new Set<string>();
@@ -69,15 +73,16 @@ export class MainThreadClientEditors extends Disposable {
 			reservations.add(reservationKey);
 			if (this.reservedPackages.has(reservationKey)) continue;
 			const raw = JSON.parse(owner.manifestJson);
-			if (raw.ashRuntime?.kind !== 'rust') continue;
-			const manifest = parseExtensionManifest(owner.manifestJson, owner);
+			if (raw.ashRuntime?.kind !== 'rust') {
+				this.reservedPackages.set(reservationKey, Disposable.None);
+				continue;
+			}
+			const manifest = parseExtensionManifestValue(raw, owner);
 			const types = manifest.contributes.customEditors.filter(editor => editor.priority === 'default').flatMap(editor => {
 				const extensions = editor.selector.flatMap(selector => selector.filenamePattern && /^\*\.[A-Za-z0-9-]+$/u.test(selector.filenamePattern) ? [selector.filenamePattern.slice(1).toLowerCase()] : []);
 				return [...new Set(editor.selector.flatMap(selector => selector.mimeType ? [selector.mimeType] : []))].map(contentType => ({ contentType, extensions }));
 			});
-			if (types.length) {
-				this.reservedPackages.set(reservationKey, DocumentTypes.reserveTypes(types));
-			}
+			this.reservedPackages.set(reservationKey, types.length ? DocumentTypes.reserveTypes(types) : Disposable.None);
 		}
 		for (const key of this.reservedPackages.keys()) {
 			if (!reservations.has(key)) this.reservedPackages.deleteAndDispose(key);
@@ -86,7 +91,7 @@ export class MainThreadClientEditors extends Disposable {
 		const declarations = this.extensions.getExtensionPointContributions<readonly ExtensionCustomEditorContribution[]>('customEditors');
 		for (const runtime of snapshot.extensions) {
 			if (!['dormant', 'starting', 'handshaking'].includes(runtime.lifecycle) || !runtime.activation?.events.includes('onDemand:dataChannel')) { continue; }
-			const owner = findRuntimePackage(enabledCatalog.extensions, runtime);
+			const owner = findRuntimePackage(enabledCatalog?.extensions ?? [], runtime);
 			if (!owner?.rendererClient) continue;
 			const editors = declarations.find(entry => entry.description.id === owner.id)?.value.filter(editor =>
 				!editor.documentType || !EditorPanes.hasStaticEditor(editor.viewType)
@@ -114,7 +119,7 @@ export class MainThreadClientEditors extends Disposable {
 				if (registration.kind !== 'dataChannel' || !['editor.client.v1', 'editor.resource.v1'].includes(registration.channelId)) continue;
 				const key = `${runtime.id}\0${registration.registrationId}`;
 				active.add(key);
-				const owner = findRuntimePackage(enabledCatalog.extensions, runtime);
+				const owner = findRuntimePackage(enabledCatalog?.extensions ?? [], runtime);
 				const identity = clientEditorIdentity(runtime, registration, owner);
 				const current = this.registrations.get(key);
 				if (current?.identity === identity) {

@@ -8,7 +8,7 @@ import type { IMultiDiffSourceResolver, IResolvedMultiDiffSource } from '../../m
 import { IChatService as ChatServiceId, canPreviewTurnChange, type IChatService } from '../../../services/chat/common/chatService.js';
 import type { TurnCommitSelection } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IEditorService, type IEditorService as IEditorServiceContract } from '../../../services/editor/common/editorService.js';
-import { ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
 import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput, type TurnMultiDiffScope } from './turnMultiDiffSource.js';
 
 export class ChangesMultiDiffSourceResolver implements IMultiDiffSourceResolver {
@@ -41,7 +41,7 @@ export class ChangesMultiDiffSourceResolver implements IMultiDiffSourceResolver 
 		}
 		const identity = turnSourceIdentity(uri);
 		if (!identity) throw new Error(localize('sessions.changes.sourceInvalid', 'The multi-diff source does not belong to Sessions.'));
-		const session = this.sessions.sessions.find(candidate => candidate.sessionId === identity.sessionId);
+		const session = getSessionById(this.sessions, identity.sessionId);
 		if (!session) throw new Error(localize('sessions.changes.sourceUnavailable', 'The Turn source Session is no longer available.'));
 		const input = await createTurnMultiDiffEditorInput(this.chat, { session, threadId: identity.threadId }, identity.scope, identity.changeSetIds);
 		return { resource: input.resource, resources: input.items, label: input.label, source: input.source };

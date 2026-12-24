@@ -25,7 +25,7 @@ import type { ISession } from '../../../../workbench/services/sessions/common/se
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { hasSessionWorkspaceProjection } from '../../../services/workspace/browser/workspaceContextService.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY, conversationWorkingSetKey, isConversationWorkingSet, type ISessionEditorWorkingSetHost, type ISessionEditorWorkingSetRestoreState, type ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 
 const conversationEditorsKey = 'sessions.layout.conversationEditors';
@@ -429,7 +429,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 
 	private materializedKey(created: { readonly sessionId: string; readonly threadId: string; }): string | undefined {
 		// Promotion publishes the new session before the catalog index is refreshed.
-		const session = this.management.getSession?.(created.sessionId) ?? this.management.sessions.find(candidate => candidate.sessionId === created.sessionId);
+		const session = getSessionById(this.management, created.sessionId);
 		return session && this.persistedSessionKey(session, created.threadId);
 	}
 

@@ -26,6 +26,7 @@ export abstract class CompositePart<T extends Composite> extends Part {
 	private readonly composites = this._register(new DisposableMap<string, T>());
 	private readonly progressIndicators = this._register(new DisposableMap<string, IDisposable & { readonly indicator: IProgressIndicator; }>());
 	private activeComposite: T | undefined;
+	private lastHostSize: IDimension | undefined;
 	private lastLayout: { readonly composite: T; readonly dimension: IDimension; } | undefined;
 	private readonly titleAreaListener = this._register(new MutableDisposable());
 	private readonly constraintsListener = this._register(new MutableDisposable());
@@ -50,6 +51,13 @@ export abstract class CompositePart<T extends Composite> extends Part {
 	) {
 		super(container, id, themeService, storageService);
 		this.contentDomNode.classList.add('ash-composite-content');
+		// A retained pane can reattach its title without synchronously measuring
+		// flex layout. Observe the actual content area for title-only size changes.
+		if (typeof ResizeObserver !== 'undefined') {
+			const observer = new ResizeObserver(() => this.layoutActiveComposite());
+			observer.observe(this.contentDomNode);
+			this._register(toDisposable(() => observer.disconnect()));
+		}
 	}
 
 	addComposite(composite: T): void {
@@ -168,7 +176,7 @@ export abstract class CompositePart<T extends Composite> extends Part {
 			}
 			// Reopening the retained Composite must reattach its title renderer after the old host was restored.
 			this.updateTitleArea();
-			this.layoutActiveComposite();
+			if (focus || !this.lastLayout || typeof ResizeObserver === 'undefined') this.layoutActiveComposite();
 			if (focus && composite.isVisible()) {
 				this.pendingFocus = false;
 				composite.focus();
@@ -176,6 +184,7 @@ export abstract class CompositePart<T extends Composite> extends Part {
 			return;
 		}
 		const previousMinimumWidth = this.minimumWidth;
+		const previousSize = this.lastLayout?.dimension;
 		if (this.activeComposite) {
 			const previous = this.activeComposite;
 			const visible = previous.isVisible();
@@ -193,8 +202,16 @@ export abstract class CompositePart<T extends Composite> extends Part {
 		this.updateTitleArea();
 		// Only a changed constraint requires Grid to redistribute the Workbench.
 		// Publish title changes first so that pass measures the final content area.
-		if (this.minimumWidth !== previousMinimumWidth) this.notifyConstraintsChanged();
-		this.layoutActiveComposite();
+		const constraintsChanged = this.minimumWidth !== previousMinimumWidth;
+		if (constraintsChanged) this.notifyConstraintsChanged();
+		// An unfocused replacement can use the current allocation. The content
+		// observer corrects title or flex changes before paint.
+		if (!focus && !constraintsChanged && previousSize && !this.lastLayout && composite.isVisible() && typeof ResizeObserver !== 'undefined') {
+			this.lastLayout = { composite, dimension: previousSize };
+			composite.layout(previousSize);
+		} else {
+			this.layoutActiveComposite();
+		}
 		if (!this.domNode.hidden) {
 			this.compositeOpened.fire({ composite, focus });
 			this.pendingFocus = false;
@@ -216,12 +233,17 @@ export abstract class CompositePart<T extends Composite> extends Part {
 		this.pendingFocus = false;
 	}
 
-	public override layout(_dimension: IDimension): void {
-		this.layoutActiveComposite();
+	public override layout(dimension: IDimension): void {
+		this.layoutActiveComposite(dimension);
 	}
 
-	protected layoutActiveComposite(): void {
+	protected layoutActiveComposite(host?: IDimension): void {
 		if (!this.activeComposite?.isVisible() || this.domNode.hidden) { return; }
+		// Grid can repeat the same allocation while switching sessions. Flex-only
+		// changes are reported by the content observer before painting.
+		if (host && this.lastLayout && this.lastHostSize?.width === host.width
+			&& this.lastHostSize.height === host.height && typeof ResizeObserver !== 'undefined') return;
+		if (host) this.lastHostSize = host;
 		// Flex owns the space left by borders, title slots and activity bars. Publish it
 		// during the host layout, before focus or paint can use the previous pane size.
 		const { clientWidth, clientHeight } = this.contentDomNode;

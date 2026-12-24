@@ -117,6 +117,19 @@ test('AI configuration closes setup, updates both context keys, and releases the
 	assert.deepEqual(f.opened, []);
 });
 
+test('Setup publishes a single coherent context change per AI preference transition', async () => {
+	using resources = new DisposableStore();
+	const f = setup(resources);
+	const states: unknown[] = [];
+	resources.add(f.contexts.onDidChangeContext(() => states.push([
+		f.contexts.getValue(ChatContextKeys.Setup.hidden.key), f.contexts.getValue(ChatContextKeys.enabled.key),
+	])));
+	await f.configuration.updateValue(ChatAIDisabledSettingId, true);
+	await f.configuration.updateValue(ChatAIDisabledSettingId, true);
+	await f.configuration.updateValue(ChatAIDisabledSettingId, false);
+	assert.deepEqual(states, [[true, false], [false, true]]);
+});
+
 test('Setup assembly fails when the required common service is absent', () => {
 	using services = new InstantiationService();
 	using contexts = new ContextKeyService();

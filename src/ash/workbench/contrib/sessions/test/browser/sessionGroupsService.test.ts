@@ -71,11 +71,20 @@ test('archiving removes group membership and restoring permits reassignment', as
 	try {
 		using changed = new Emitter<void>();
 		let sessions = [{ sessionId: 'session-1', status: 'active' }];
-		const management = { get sessions() { return sessions; }, onDidChange: changed.event } as unknown as ISessionsManagementService;
+		const management = {
+			getSession: (id: string) => sessions.find(session => session.sessionId === id),
+			get sessions() { throw new Error('Group changes must not enumerate the catalog'); },
+			onDidChange: changed.event,
+		} as unknown as ISessionsManagementService;
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'archived-groups', flushInterval: 0 });
 		using groups = new SessionGroupsService(storage, management);
 		const group = await groups.createGroup('Review');
 		await groups.move('session-1', group.sectionId);
+		await groups.move('not-yet-loaded', group.sectionId);
+		changed.fire();
+		await groups.renameGroup(group.sectionId, 'In progress');
+		assert.deepEqual(groups.getGroups()[0].sessionIds, ['session-1', 'not-yet-loaded']);
+		await groups.move('not-yet-loaded', null);
 		sessions = [{ sessionId: 'session-1', status: 'archived' }];
 		changed.fire();
 		await groups.renameGroup(group.sectionId, 'Review later');

@@ -115,7 +115,7 @@ services.registerInstance(IExternalUriOpenerService, { _serviceBrand: undefined,
 services.registerInstance(IBrowserViewWorkbenchService, {
 	onDidChangeBrowserViews: Event.None,
 	initialize: async () => { },
-	getKnownBrowserViews: () => new Map(),
+	getKnownBrowserView: () => undefined, getKnownBrowserViews: () => new Map(),
 	getContextualBrowserViews: () => new Map(),
 	registerContextualFilter: () => toDisposable(() => { }),
 	registerOpenHandler: () => toDisposable(() => { }),

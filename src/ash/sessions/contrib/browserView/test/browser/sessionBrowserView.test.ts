@@ -141,6 +141,30 @@ suite('Session browser page policy', () => {
 		assert.deepEqual([...f.views.getContextualBrowserViews().values()], [firstTab]);
 	});
 
+	test('a working set reset keeps a live page until the user closes its restored tab', async () => {
+		using f = fixture();
+		const input = await f.create('thread-one');
+		const model = await input.resolve();
+		const close = (reason: 'reset' | 'close') => {
+			f.groupInputs.length = 0;
+			f.editorEvents.fire({
+				kind: 'groupChanged', groupId: 1, event: {
+					kind: 'editorClosed', reason, editor: {
+						input, groupId: 1, instanceId: 'browser', paneId: 'browser', index: 0,
+						isActive: true, isPreview: false, isSticky: false, isDirty: false, canRevert: false, hasExternalChange: false,
+					},
+				},
+			});
+		};
+		close('reset');
+		assert.equal(await f.views.getKnownBrowserView(input.id)?.resolve(), model);
+		assert.deepEqual(f.destroyed, []);
+		f.groupInputs.push(input);
+		close('close');
+		assert.deepEqual(f.destroyed, [input.id]);
+		assert.equal(f.views.getKnownBrowserView(input.id), undefined);
+	});
+
 	test('a Main close supersedes queued archive cleanup instead of destroying the page twice', async () => {
 		using f = fixture();
 		const input = await f.create();
@@ -233,6 +257,20 @@ suite('Session browser page policy', () => {
 		assert.deepEqual([...f.views.getContextualBrowserViews().values()], [child]);
 	});
 
+	test('moving a nested thread refreshes page ownership without closing the page', async () => {
+		using f = fixture();
+		const tree = [node('peer', [node('moved')])];
+		f.catalog = [first, { ...second, agentTree: tree }];
+		f.catalogChanged.fire();
+		const input = await f.create('moved');
+		assert.equal(f.views.getContextualBrowserViews().size, 0);
+		f.catalog = [{ ...first, agentTree: tree }, { ...second, status: 'archived' }];
+		f.catalogChanged.fire();
+		await f.controller.onWorkspaceRestored();
+		assert.deepEqual([...f.views.getContextualBrowserViews().values()], [input]);
+		assert.deepEqual(f.destroyed, []);
+	});
+
 	test('catalog discovery resolves background ownership without opening a tab during loading', async () => {
 		using f = fixture();
 		f.state = 'loading';
@@ -302,7 +340,13 @@ suite('Session browser networks', () => {
 		const local: IUntitledChatSession = { ...draft('local', 'unused', '/repo'), workspace: { type: 'local', root: '/repo' } };
 		f.drafts = [local]; f.selection.set({ kind: 'untitled', session: local });
 		const input = await f.create();
-		f.catalogChanged.fire(); await flush();
+		await flush();
+		let serializations = 0;
+		const serialize = input.serialize.bind(input);
+		input.serialize = () => { serializations++; return serialize(); };
+		for (let i = 0; i < 50; i++) { f.catalogChanged.fire(); }
+		await flush();
+		assert.equal(serializations, 1);
 		assert.equal(f.replacements.length, 0);
 		assert.deepEqual(input.model!.info.session, { scope: BrowserViewStorageScope.Workspace, affinity: '["local","/repo"]' });
 	});
@@ -473,6 +517,7 @@ function fixture() {
 	}
 	const management = {
 		onDidChange: catalogChanged.event, materializedSessions: materialized,
+		getSession: (id: string) => f.catalog.find(session => session.sessionId === id),
 		get sessions() { return f.catalog; }, get untitledSessions() { return f.drafts; }, get state() { return f.state; },
 	} as unknown as ISessionsManagementService;
 	const sessions = {

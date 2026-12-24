@@ -114,7 +114,7 @@ class BrowserAutoReloadService extends Disposable {
 		for (const [id, watcher] of this.active) { watcher.update(this.isEnabled(id)); }
 	}
 	private isEnabled(id: string): boolean {
-		const model = this.browsers.getKnownBrowserViews().get(id)?.model;
+		const model = this.browsers.getKnownBrowserView(id)?.model;
 		if (!model) { return false; }
 		const key = new URL(model.state.url).protocol === 'file:' ? settingId : localhostSettingId;
 		return this.configuration.getValue<boolean>(key);

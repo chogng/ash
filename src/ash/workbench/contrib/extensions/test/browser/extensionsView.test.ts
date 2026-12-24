@@ -867,6 +867,22 @@ suite('extensions browser component', () => {
 		await expect(pane.getByRole('option')).not.toContainText('Web tools');
 	});
 
+	test('MCP discovery skips disabled requests and resumes in the open pane', async function () {
+		const { page } = browserTests;
+		await page.goto('/extensions.html?marketplace');
+		const pane = page.locator('[data-view-id="ash.extensions.mcp"]');
+		await pane.getByRole('button', { name: 'Connections', exact: true }).click();
+		await page.evaluate(async () => {
+			window.ashExtensionsIntegration.setAIDisabled(true);
+			await window.ashExtensionsIntegration.open({ view: 'mcp', mode: 'browse', query: 'Docs' });
+		});
+		await expect(pane.getByRole('status')).toContainText('Discovery is disabled in Settings.');
+		expect(await page.evaluate(() => window.ashExtensionsIntegration.requests.some((entry: any) =>
+			entry[0] === 'searchPage' && entry[1].capabilityKind === 'mcp'))).toBe(false);
+		await page.evaluate(() => window.ashExtensionsIntegration.setAIDisabled(false));
+		await expect(pane.getByRole('option')).toContainText('Docs MCP');
+	});
+
 	test('Marketplace visibility changes clear discovery while preserving installed resources', async function () {
 		const { page } = browserTests;
 
@@ -1473,6 +1489,18 @@ suite('extensions browser component', () => {
 		await expect(editor.getByRole('switch')).not.toBeChecked();
 	});
 
+	test('Only the newest of concurrent extension searches reaches the registry', async () => {
+		const { page } = browserTests;
+		await page.goto('/extensions.html');
+		await expect(page.locator('[data-view-id="ash.extensions.view"] .ash-extensions').getByRole('option')).toHaveCount(1);
+		const queries = await page.evaluate(async () => {
+			const fixture = window.ashExtensionsIntegration;
+			await Promise.all(Array.from({ length: 20 }, (_, i) => fixture.open({ mode: 'browse', query: 'burst-' + i })));
+			return fixture.requests.flatMap(entry => Array.isArray(entry) && entry[0] === 'search' && entry[1].query.startsWith('burst-') ? [entry[1].query] : []);
+		});
+		expect(queries).toEqual(['burst-19']);
+	});
+
 	for (const trigger of ['command', 'view']) {
 		test(`Extensions ${trigger} navigation ignores a failed stale search`, async function () {
 			const { page } = browserTests;
@@ -1543,7 +1571,7 @@ suite('extensions browser component', () => {
 		const review = page.getByRole('dialog', { name: 'Install', exact: true });
 		await expect(review).toContainText('executable: typescript-language-server');
 		await expect(review).toContainText('Skill: review');
-		await expect(review).toContainText('Requested permissions: process');
+		await expect(review).toContainText('Requested permissions: Run a packaged program');
 		await review.getByRole('button', { name: 'Cancel', exact: true }).click();
 		expect(await page.evaluate(() => window.ashExtensionsIntegration.requests.filter((entry: any) => entry[0] === 'install'))).toEqual([]);
 		await installFixture(page);

@@ -19,7 +19,7 @@ import { IBrowserViewWorkbenchService, type IBrowserViewNetworkResolver, type IB
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { resolveBrowserOwnerSession } from './sessionBrowserView.js';
@@ -36,6 +36,7 @@ export class SessionBrowserNetworkContribution extends Disposable implements IWo
 	private readonly draftTabs = new Map<BrowserEditorInput, string>();
 	private readonly tabListeners = this._register(new DisposableMap<BrowserEditorInput>());
 	private moves: Promise<void> = Promise.resolve();
+	private movesQueued = false;
 
 	constructor(
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
@@ -159,12 +160,16 @@ export class SessionBrowserNetworkContribution extends Disposable implements IWo
 	}
 
 	private scheduleMoves(): void {
+		if (!this.draftTabs.size || this.movesQueued || this.isDisposed) { return; }
+		this.movesQueued = true;
 		this.moves = this.moves.then(async () => {
+			// Updates during an asynchronous replacement need one follow-up pass.
+			this.movesQueued = false;
 			for (const [input, draftId] of [...this.draftTabs]) {
 				if (this.isDisposed) { return; }
 				const promotion = this.management.materializedSessions.get().get(draftId);
-				const session = promotion && this.management.sessions.find(session => session.sessionId === promotion.sessionId);
-				const draft = this.management.untitledSessions.find(draft => draft.untitledSessionId === draftId);
+				const session = promotion && getSessionById(this.management, promotion.sessionId);
+				const draft = session ? undefined : this.management.untitledSessions.find(draft => draft.untitledSessionId === draftId);
 				if (!session && !draft) {
 					// Discard leaves the page on its current network; promotion may still be hydrating.
 					if (!promotion) { this.untrack(input); }

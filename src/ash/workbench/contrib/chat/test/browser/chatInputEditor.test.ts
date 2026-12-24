@@ -1015,6 +1015,22 @@ test('Chat registers its focused editor for global commands and removes it on di
 	assert.deepEqual(lifecycle, ['will', 'add', 'remove']);
 });
 
+test('replaying an empty chat context does not force editor measurement', () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	using domCleanup = { [Symbol.dispose]: () => dom.window.close() };
+	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+	using editorServices = new DisposableStore();
+	const services = createChatInputServices(editorServices);
+	using editor = services.createInstance(ChatInputEditor, { container: requiredElement<HTMLElement>(dom.window.document, 'main'), placeholder: 'Ask Ash', ariaLabel: 'Chat message' });
+	let reads = 0;
+	Object.defineProperty(editor.element, 'clientWidth', { get() { reads++; return 480; } });
+	editor.renderContextReferences([], () => { });
+	editor.renderContextReferences([], () => { });
+	assert.equal(reads, 0);
+	editor.layout();
+	assert.ok(reads > 0);
+});
+
 test('Chat typography updates preserve the draft and selection, resize the input, and reset independently of file fonts', async () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	using domCleanup = { [Symbol.dispose]: () => dom.window.close() };

@@ -62,6 +62,7 @@ export interface IBrowserViewOpenOptions {
 export interface IBrowserViewWorkbenchService {
 	readonly onDidChangeBrowserViews: Event<void>;
 	initialize(): Promise<void>;
+	getKnownBrowserView(id: string): BrowserEditorInput | undefined;
 	getKnownBrowserViews(): ReadonlyMap<string, BrowserEditorInput>;
 	getContextualBrowserViews(context?: IBrowserViewFilterContext): Map<string, BrowserEditorInput>;
 	registerContextualFilter(filter: IBrowserViewContextualFilter): IDisposable;

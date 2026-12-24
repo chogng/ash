@@ -10,6 +10,20 @@ import { h } from '../../browser/dom.js';
 import { registerLxicon } from '../../common/lxiconsUtil.js';
 import { setHoverDelegate, type IManagedHover } from '../../browser/ui/hover/hoverDelegate.js';
 
+test('IconLabel retains plain text across description changes and clears highlights', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using label = new IconLabel(dom.window.document.body, { label: 'File' });
+	const segment = label.labelElement.firstChild;
+	label.setLabel('File', 'src');
+	assert.equal(label.labelElement.firstChild, segment);
+	assert.equal(label.element.textContent, 'Filesrc');
+	label.setLabel('File', undefined, { matches: [{ start: 0, end: 2 }] });
+	assert.ok(label.labelElement.querySelector('.ash-icon-label-highlight'));
+	label.setLabel('File');
+	assert.equal(label.labelElement.querySelector('.ash-icon-label-highlight'), null);
+	assert.equal(label.labelElement.textContent, 'File');
+});
+
 test('IconLabel updates name, description, suffix, and semantic icons in place', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const icon = registerLxicon('test-icon-label-inline', { fontCharacter: 'A' });

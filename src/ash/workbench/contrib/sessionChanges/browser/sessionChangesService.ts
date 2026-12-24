@@ -8,12 +8,12 @@ import { localize } from '../../../../nls.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { TextEditorSelectionSource } from '../../../../platform/editor/common/editor.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { IChatService, canPreviewTurnChange, createThreadChangeFileResource } from '../../../services/chat/common/chatService.js';
+import { IChatService, canPreviewTurnChange, createThreadChangeFileResource, hasTurnChangePath } from '../../../services/chat/common/chatService.js';
 import type { TurnCommitSelection } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IDecorationsService } from '../../../services/decorations/common/decorations.js';
 import { IEditorService, type EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import { IEditorGroupsService, type IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
-import { ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
 import {
 	createSessionFileChange, matchesSessionFileChange, SessionChangesetOperationScope, SessionChangesetOperationStatus,
 	type ISessionChangeset, type ISessionFileChange,
@@ -80,8 +80,9 @@ export class SessionChangesService extends Disposable implements ISessionChanges
 		const details = await this.chat.readTurnChange(sessionId, threadId, id);
 		const changes = details.files.map(file => createSessionFileChange(details.summary, file));
 		const remaining = changes.filter(change => canPreviewTurnChange(details.summary, change.file.path));
-		const busy = details.summary.captureState === 'sealed' && changes.some(change => !details.summary.committedPaths.includes(change.file.path))
-			&& (details.summary.commitState === 'queued' || details.summary.commitState === 'committing');
+		const busy = details.summary.captureState === 'sealed'
+			&& (details.summary.commitState === 'queued' || details.summary.commitState === 'committing')
+			&& changes.some(change => !hasTurnChangePath(details.summary.committedPaths, change.file.path));
 		const status = busy ? SessionChangesetOperationStatus.Running
 			: !remaining.length ? SessionChangesetOperationStatus.Disabled : details.summary.commitState === 'failed' ? SessionChangesetOperationStatus.Error : SessionChangesetOperationStatus.Idle;
 		return {
@@ -225,7 +226,7 @@ export class SessionChangesService extends Disposable implements ISessionChanges
 	private getConversation(resource: URI): { readonly sessionId: string; readonly threadId: string; } {
 		const sessionId = resource.path.slice(1);
 		const threadId = new URLSearchParams(resource.query).get('thread');
-		const session = this.sessions.sessions.find(candidate => candidate.sessionId === sessionId);
+		const session = getSessionById(this.sessions, sessionId);
 		if (!threadId || !session?.chats.some(chat => chat.threadId === threadId)) {
 			throw new Error(localize('sessions.changes.sourceUnavailable', 'The Turn source Session is no longer available.'));
 		}

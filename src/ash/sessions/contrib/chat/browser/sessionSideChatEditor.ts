@@ -10,7 +10,7 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { NewChatView } from './chatView.js';
 import { SessionSideChatEditorInput } from './sessionSideChatEditorInput.js';
 
@@ -55,7 +55,7 @@ export class SessionSideChatEditor extends EditorPane {
 				await this.sessions.prepareThread(reference.sessionId, reference.threadId);
 				signal.throwIfAborted();
 				if (this.mount.value !== resources) return;
-				const session = this.sessions.sessions.find(candidate => candidate.sessionId === reference.sessionId);
+				const session = getSessionById(this.sessions, reference.sessionId);
 				if (!session) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
 				selection = { kind: 'session', active: { session, threadId: reference.threadId } };
 			}

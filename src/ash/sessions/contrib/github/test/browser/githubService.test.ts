@@ -108,7 +108,10 @@ function fixture(overrides: Partial<IGitHubService> = {}, gitOverrides: Partial<
 	const artifactIntegrations = resources.add(new ArtifactIntegrationService(integrations));
 	const service = resources.add(new GitHubService(
 		{ get activeSelection() { return selection; }, onDidChange: selectionChanged.event } as ISessionsService,
-		{ get sessions() { return catalog; } } as unknown as ISessionsManagementService,
+		{
+			getSession: (id: string) => catalog.find(item => item.sessionId === id),
+			get sessions() { throw new Error('GitHub refresh must only look up watched sessions'); },
+		} as unknown as ISessionsManagementService,
 		scm, scopes, new NullLoggerService(), integrations, artifactIntegrations, resources.add(new TestConfigurationService()),
 	));
 	const nextChange = (): Promise<void> => new Promise(resolve => {

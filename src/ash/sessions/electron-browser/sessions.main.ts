@@ -160,9 +160,11 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 	let restoreEntry: boolean;
 	let promptForWorkspaceTrust: boolean;
 	try {
-		const windowId = await invoke<unknown>('ash:ipc:window-id');
+		const [windowId, startupIntent] = await Promise.all([
+			invoke<unknown>('ash:ipc:window-id'),
+			invoke<{ mode?: unknown; restoreEntry?: unknown; promptForWorkspaceTrust?: unknown; } | undefined>(AGENTS_WINDOW_STARTUP_INTENT_CHANNEL),
+		]);
 		if (!Number.isSafeInteger(windowId) || (windowId as number) <= 0) { throw new TypeError('Invalid Main IPC window ID'); }
-		const startupIntent = await invoke<{ mode?: unknown; restoreEntry?: unknown; promptForWorkspaceTrust?: unknown; } | undefined>(AGENTS_WINDOW_STARTUP_INTENT_CHANNEL);
 		if (!startupIntent || (startupIntent.mode !== undefined && !isAgentWindowMode(startupIntent.mode)) || typeof startupIntent.restoreEntry !== 'boolean' || typeof startupIntent.promptForWorkspaceTrust !== 'boolean') {
 			throw new TypeError('Invalid Agents startup intent');
 		}
@@ -218,7 +220,14 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 		sessions.add(profileFiles.registerProvider(api.userDataHome.scheme, api.localFiles));
 		profileServices.registerInstance(IFileService, profileFiles);
 		const { loadUserThemes } = await import('../../workbench/services/themes/browser/workbenchThemeService.js');
-		sessions.add(await loadUserThemes(profileServices, URI.parse(api.userDataHome.toString().replace(/\/$/u, '') + '/themes')));
+		const workspaceContext = createWorkspaceContextApi();
+		const [workspaceData] = await Promise.all([
+			workspaceContext.getWorkspace(),
+			loadUserThemes(profileServices, URI.parse(api.userDataHome.toString().replace(/\/$/u, '') + '/themes')).then(themes => {
+				if (sessions.isDisposed) themes.dispose();
+				else sessions.add(themes);
+			}),
+		]);
 		const setFullscreen = (fullscreen: boolean): void => { container.classList.toggle('ash-sessions-fullscreen', fullscreen); };
 		setFullscreen(await invoke<boolean>(WINDOW_OPERATION_CHANNEL, { kind: 'getFullscreen' }));
 		sessions.add(toDisposable(() => container.classList.remove('ash-sessions-fullscreen')));
@@ -233,8 +242,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 		const zoomSubscription = subscribe<number>(WINDOW_ZOOM_CHANGED_CHANNEL, () => { void updateZoomFactor().catch(onUnexpectedError); });
 		sessions.add(toDisposable(() => zoomSubscription.dispose()));
 		let lifecycleService!: ElectronLifecycleService;
-		const workspaceContext = createWorkspaceContextApi();
-		const initialWorkspace = parseWorkspace(await workspaceContext.getWorkspace());
+		const initialWorkspace = parseWorkspace(workspaceData);
 		const workspaceAuthority = getWorkspaceRemoteAuthority(initialWorkspace);
 		mainProcessService.registerChannel(AGENTS_WINDOW_WORKSPACE_CHANNEL, {
 			listen: () => { throw new Error('Agents workspace authorization has no events'); },

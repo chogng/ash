@@ -14,7 +14,7 @@ import type { ThreadChangesSummary } from '../../../../platform/agentHost/common
 import type { ISessionProviderScopeService } from '../providers/agentHost/browser/sessionProviderScopeService.js';
 import { agentHostSessionWorkspaceKey } from '../common/agentHostSessionWorkspace.js';
 import { chatExecutionWorkspace, type IChat, type ISession, type ISessionGitBranch, type SessionId, type ThreadId } from '../../../services/sessions/common/session.js';
-import type { ISessionsManagementService } from '../common/sessionsManagement.js';
+import { getSessionById, type ISessionsManagementService } from '../common/sessionsManagement.js';
 
 interface ConversationPreview {
 	readonly title: string;
@@ -256,7 +256,7 @@ async function loadSessionHoverMetadata(
 	threadId: ThreadId,
 	token: CancellationToken,
 ): Promise<{ branch?: string; changes?: ThreadChangesSummary; } | undefined> {
-	const findSession = (): ISession | undefined => management.sessions.find(session => session.sessionId === sessionId);
+	const findSession = (): ISession | undefined => getSessionById(management, sessionId);
 	const session = findSession();
 	const chat = session?.chats.find(chat => chat.threadId === threadId);
 	if (!session || !chat || token.isCancellationRequested) {

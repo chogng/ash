@@ -1722,9 +1722,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.updateNoticeHosts();
 		this.renderStatus();
 		this.renderFollowups();
-		if (visible) {
-			this.input.layout();
-		}
+		// Both editor implementations observe their host. Measuring here forces
+		// a layout before the enclosing pane finishes its visibility changes.
 		if (!visible) {
 			this.invalidatePendingInput();
 			this.contextUsageWidget?.hide();

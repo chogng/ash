@@ -537,7 +537,12 @@ export class WorkspaceService extends Disposable implements IConfigurationServic
 	private fireLayerChange(previous: ConfigurationState, target: ConfigurationTarget): void {
 		if (this.stopped) return;
 		const current = this.state();
-		const models = [previous.base, previous.workspace, previous.policy, ...previous.folders.map(folder => folder.model), current.base, current.workspace, current.policy, ...current.folders.map(folder => folder.model)];
+		// Switching between projects without settings cannot affect any default,
+		// user or policy value. Avoid merging and comparing the entire registry.
+		const workspaceModels = [previous.workspace, current.workspace, ...previous.folders.map(folder => folder.model), ...current.folders.map(folder => folder.model)];
+		if (previous.base === current.base && previous.policy === current.policy
+			&& workspaceModels.every(model => !model.keys.length && !model.overrides.length)) return;
+		const models = [previous.base, previous.policy, current.base, current.policy, ...workspaceModels];
 		const resources = [undefined, ...previous.folders.map(folder => folder.root), ...current.folders.map(folder => folder.root)];
 		const identifiers = [...new Set(models.flatMap(model => model.overrides.flatMap(block => block.identifiers)))];
 		// Each scope uses the same merged models for every key in this comparison.

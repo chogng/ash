@@ -21,8 +21,10 @@ try {
 	document.documentElement.lang = catalog.locale;
 	await invoke<void>(NLS_ACTIVATE_CHANNEL, catalog);
 	canShowSplash = false;
-	const { chatContributionIds } = await import('../sessions.desktop.main.js');
-	const { main } = await import('./sessions.main.js');
+	const [{ chatContributionIds }, { main }] = await Promise.all([
+		import('../sessions.desktop.main.js'),
+		import('./sessions.main.js'),
+	]);
 	await main(createSessionsProfile(import.meta.env.ASH_SESSIONS_PROFILE as SessionsProfile), chatContributionIds);
 } catch (error) {
 	canShowSplash = false;

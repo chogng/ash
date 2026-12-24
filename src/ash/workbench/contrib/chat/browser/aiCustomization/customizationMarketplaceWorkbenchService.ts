@@ -3,6 +3,7 @@ import { CancellationTokenSource, type CancellationToken } from '../../../../../
 import { CancellationError } from '../../../../../base/common/errors.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import {
 	CustomizationMarketplaceMediaType, CustomizationMarketplaceService,
@@ -32,7 +33,7 @@ export class CustomizationMarketplaceWorkbenchService extends Disposable impleme
 			this.changedSources.fire();
 		};
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(CustomizationMarketplaceConfiguration.MarketplaceEnabled)) { invalidate(); }
+			if (event.affectsConfiguration(CustomizationMarketplaceConfiguration.MarketplaceEnabled) || event.affectsConfiguration(ChatAIDisabledSettingId)) { invalidate(); }
 		}));
 		this._register(extensions.onDidChangeInstalled(invalidate));
 	}
@@ -45,13 +46,16 @@ export class CustomizationMarketplaceWorkbenchService extends Disposable impleme
 	async query(options: ICustomizationMarketplaceQuery, token: CancellationToken): Promise<ICustomizationMarketplacePage> {
 		if (token.isCancellationRequested || this.isDisposed) { throw new CancellationError(); }
 		if (!this.configuration.getValue<boolean>(CustomizationMarketplaceConfiguration.MarketplaceEnabled)) { return { items: [] }; }
+		if (options.mediaType === CustomizationMarketplaceMediaType.McpServer && this.configuration.getValue<boolean>(ChatAIDisabledSettingId)) {
+			return { items: [], disabled: true };
+		}
 		using lifetime = new DisposableStore();
 		const cancellation = new CancellationTokenSource(token);
 		lifetime.add(toDisposable(() => cancellation.dispose(true)));
 		lifetime.add(this.shutdown.token.onCancellationRequested(() => cancellation.cancel()));
 		lifetime.add(this.onDidChangeSources(() => cancellation.cancel()));
 		const snapshot = await raceCancellationError(this.extensions.sources(), cancellation.token);
-		if (this.isDisposed) { throw new CancellationError(); }
+		if (this.isDisposed || cancellation.token.isCancellationRequested) { throw new CancellationError(); }
 		const metadata = snapshot.sources.map(source => ({
 			id: source.id, displayName: source.id, enabled: source.enabled,
 			enablementSetting: CustomizationMarketplaceConfiguration.MarketplaceEnabled,

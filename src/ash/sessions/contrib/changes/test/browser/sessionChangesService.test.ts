@@ -228,6 +228,17 @@ suite('Session Changes opening and capture contract', () => {
 		assert.equal(unsealed.operations.get()[0]?.status, SessionChangesetOperationStatus.Disabled);
 		await assert.rejects(unsealed.invokeOperation('preview'), /sealed file changes/u);
 		assert.equal(prepared.length, 1);
+		for (const [commitState, committedPaths, conflictPaths, expected] of [
+			['queued', ['a', 'b'], [], SessionChangesetOperationStatus.Running],
+			['queued', ['a', 'deleted.ts'], [], SessionChangesetOperationStatus.Disabled],
+			['recoveryUnavailable', [], ['a', 'deleted.ts'], SessionChangesetOperationStatus.Disabled],
+			['recoveryUnavailable', [], ['a', 'b'], SessionChangesetOperationStatus.Idle],
+			['partiallyCommitted', ['a', 'deleted.ts'], [], SessionChangesetOperationStatus.Disabled],
+			['partiallyCommitted', ['a', 'b'], [], SessionChangesetOperationStatus.Idle],
+		] as const) {
+			currentDetails = { ...details, summary: { ...details.summary, commitState, committedPaths, conflictPaths } };
+			assert.equal((await service.resolveChangeset(session, 'capture')).operations.get()[0]?.status, expected);
+		}
 		const changed: string[][] = [];
 		using listener = provider!.onDidChange(resources => changed.push(resources.map(resource => resource.toString())));
 		service.setChangesCount(editor, 1);

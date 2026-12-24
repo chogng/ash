@@ -1553,7 +1553,10 @@ suite('Customize page', () => {
 		expect(await card.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 		await expect(details.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await expect(details.locator('.extension-summary')).not.toHaveText(/fixture\.package-0/u);
-		await expect(details.getByRole('complementary').getByText('fixture.package-0', { exact: true })).toBeVisible();
+		await expect(details.getByRole('complementary').getByText('fixture.package-0', { exact: true })).toHaveCount(0);
+		await details.getByRole('button', { name: 'More Actions', exact: true }).click();
+		await expect(page.getByRole('menuitem', { name: 'Copy identifier', exact: true })).toBeEnabled();
+		await page.keyboard.press('Escape');
 		await expect(details.getByRole('tabpanel').getByRole('heading', { name: 'About' })).toHaveCount(0);
 		const info = details.getByRole('complementary');
 		await expect(info.locator('dt').filter({ hasText: 'Last updated' })).toHaveCount(0);
@@ -2174,6 +2177,13 @@ suite('Customize page', () => {
 			const install = toolbar.getByRole('button', { name: 'Install ' + name, exact: true });
 			await root.getByRole('button', { name, exact: true }).hover();
 			await install.click();
+			const review = page.getByRole('dialog', { name: 'Install', exact: true });
+			if (name === 'Data explorer') {
+				await expect(review).toContainText('The registry did not provide the permissions for this MCP server.');
+				await review.getByRole('button', { name: 'Install', exact: true }).click();
+			} else {
+				await expect(review).toHaveCount(0);
+			}
 			await expect(toolbar.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
 			await expect(install).toHaveCount(0);
 		}

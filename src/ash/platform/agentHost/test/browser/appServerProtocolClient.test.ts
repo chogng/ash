@@ -161,6 +161,27 @@ test('Concurrent config reads share one request and retry after rejection', asyn
 	await retry;
 });
 
+test('Interleaved MCP and config snapshots share requests only until a write or invalidation', async () => {
+	const transport = new ProtocolTransport();
+	const client = new AppServerProtocolClient(transport);
+	using cleanup = toDisposable(() => client.dispose());
+	await client.connect();
+	const pending: Promise<unknown>[] = [];
+	const read = () => pending.push(appServerRequest(client, 'config/read', {}), appServerRequest(client, 'mcp/server/status', {}));
+	const count = () => transport.frames.filter(frame => frame.method === 'mcp/server/status' || frame.method === 'config/read').length;
+	for (let i = 0; i < 50; i++) { read(); }
+	assert.equal(count(), 2);
+	pending.push(appServerRequest(client, 'mcp/server/connect', { serverId: 'sample' }));
+	read();
+	assert.equal(count(), 4);
+	transport.frame({ method: 'config/changed', params: { revision: 2, generation: 2 } });
+	read();
+	assert.equal(count(), 6);
+	const rejected = Promise.all(pending.map(request => assert.rejects(request, /connection replaced/)));
+	client.disconnect();
+	await rejected;
+});
+
 test('Config reads stay ordered across writes, change notifications and reconnects', async () => {
 	const transport = new ProtocolTransport();
 	const client = new AppServerProtocolClient(transport);

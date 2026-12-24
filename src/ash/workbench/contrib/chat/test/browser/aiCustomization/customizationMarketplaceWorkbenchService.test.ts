@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
+import { promiseWithResolvers } from '../../../../../../base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { Emitter, Event } from '../../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
+import { ChatAIDisabledSettingId } from '../../../../../../platform/chat/common/chatSettings.js';
 import { IConfigurationService, type IConfigurationChangeEvent } from '../../../../../../platform/configuration/common/configuration.js';
 import { CustomizationMarketplaceMediaType } from '../../../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import { CustomizationMarketplaceConfiguration } from '../../../../../../platform/customizationMarketplace/common/customizationMarketplaceSources.js';
@@ -16,17 +18,19 @@ function fixture(read?: (query: string, options: ExtensionsSearchOptions) => Pro
 	const services = lifetime.add(new InstantiationService());
 	const configurationChanged = lifetime.add(new Emitter<IConfigurationChangeEvent>());
 	let enabled = true;
+	let aiDisabled = false;
+	let sourceReads = 0;
 	const requests: unknown[] = [];
 	let details = 0;
 	const summary = { id: 'review@ash', displayName: 'Review', description: 'Review changes', version: '1.0.0', packageType: 'plugin' };
 	const configuration = {
-		getValue: () => enabled,
+		getValue: (key: string) => key === ChatAIDisabledSettingId ? aiDisabled : enabled,
 		onDidChangeConfiguration: configurationChanged.event,
 	} as unknown as IConfigurationService;
 	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(IExtensionManagementService, {
 		onDidChangeInstalled: Event.None,
-		sources: async () => ({ revision: 1, sources: [{ id: 'ash', kind: 'ash', enabled: true }, { id: 'offline', kind: 'ash', enabled: true }] }),
+		sources: async () => ({ revision: ++sourceReads, sources: [{ id: 'ash', kind: 'ash', enabled: true }, { id: 'offline', kind: 'ash', enabled: true }] }),
 		get: async () => { details++; return { capabilities: [{ kind: 'skill' }, { kind: 'mcp' }] }; },
 		searchPage: async (query: string, options: ExtensionsSearchOptions & { sourceId: string; }) => {
 			requests.push([query, options]);
@@ -37,6 +41,15 @@ function fixture(read?: (query: string, options: ExtensionsSearchOptions) => Pro
 	const service = lifetime.add(services.createInstance(CustomizationMarketplaceWorkbenchService));
 	return {
 		service, requests, summary, get details() { return details; },
+		get sourceReads() { return sourceReads; },
+		setAIDisabled(value: boolean) {
+			aiDisabled = value;
+			configurationChanged.fire({
+				source: 1, affectedKeys: new Set([ChatAIDisabledSettingId]),
+				change: { keys: [ChatAIDisabledSettingId], overrides: [] },
+				affectsConfiguration: key => key === ChatAIDisabledSettingId,
+			});
+		},
 		setEnabled(value: boolean) {
 			enabled = value;
 			configurationChanged.fire({
@@ -78,6 +91,25 @@ suite('Customization marketplace backend catalog', () => {
 		assert.equal(combined.items.length, 1);
 		assert.equal(owner.details, 1);
 		assert.equal(combined.sourceErrors?.length, 1);
+	});
+
+	test('AI opt-out retires MCP discovery, preserves metadata and resumes on opt-in', async () => {
+		const started = promiseWithResolvers<void>();
+		const search = promiseWithResolvers<ExtensionsSearchPage>();
+		using owner = fixture(() => { started.resolve(); return search.promise; });
+		const query = () => owner.service.query({ mediaType: CustomizationMarketplaceMediaType.McpServer }, CancellationToken.None);
+		const pending = assert.rejects(query(), isCancellationError);
+		await started.promise;
+		owner.setAIDisabled(true);
+		await pending;
+		search.resolve({ packages: [owner.summary], total: 1 });
+		assert.deepEqual(await query(), { items: [], disabled: true });
+		assert.equal(owner.sourceReads, 1);
+		assert.equal(owner.requests.length, 2);
+		assert.equal(owner.service.allSources.length, 2);
+		assert.equal((await owner.service.query({ mediaType: CustomizationMarketplaceMediaType.Skill }, CancellationToken.None)).items.length, 1);
+		owner.setAIDisabled(false);
+		assert.equal((await query()).items.length, 1);
 	});
 
 	test('standalone MCP discovery excludes plugin bundles at the source', async () => {

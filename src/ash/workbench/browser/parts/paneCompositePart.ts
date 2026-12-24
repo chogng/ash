@@ -224,14 +224,14 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 		this.updateTitleVisibility();
 	}
 
-	override layout(_dimension: IDimension): void {
-		this.layoutComposite();
+	override layout(dimension: IDimension): void {
+		this.layoutComposite(dimension);
 	}
 
 	/** Reflow title changes using the content geometry owned by the hosted view. */
-	protected layoutComposite(): void {
+	protected layoutComposite(dimension?: IDimension): void {
 		this.compositeBar.layout();
-		this.layoutActiveComposite();
+		this.layoutActiveComposite(dimension);
 	}
 
 	private updateTitleVisibility(): void {

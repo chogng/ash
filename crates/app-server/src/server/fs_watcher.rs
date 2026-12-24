@@ -54,6 +54,7 @@ pub(crate) trait SessionDirFileChangeSink: Send + Sync {
 
 enum FileSystemWatcherObservers {
     Required,
+    Managed(Arc<WatchGroup>),
     Workspace,
     ExactFile {
         relative: PathBuf,
@@ -297,15 +298,17 @@ impl FileSystemWatcher {
     }
 
     pub(super) fn start_for_dir(
+        managed: &ManagedWatchers,
         dir: Dir,
         updates: Arc<UpdateBroker>,
         dir_id: String,
     ) -> Result<Self, FileSystemWatcherError> {
+        let group = managed.acquire(watcher_backend(&dir));
         Self::start_inner(
             dir,
             updates,
             Some(dir_id),
-            FileSystemWatcherObservers::Required,
+            FileSystemWatcherObservers::Managed(group),
         )
     }
 
@@ -442,6 +445,38 @@ impl Drop for FileSystemWatcher {
     }
 }
 
+// Only server-managed thread directories share this failure domain. Each subscriber
+// still registers its own paths. The last lease releases the helper and event loop.
+#[derive(Default)]
+pub(super) struct ManagedWatchers(Mutex<Vec<Weak<WatchGroup>>>);
+
+impl ManagedWatchers {
+    fn acquire(&self, backend: FileWatcherBackend) -> Arc<WatchGroup> {
+        let mut groups = self.0.lock().unwrap();
+        groups.retain(|group| group.strong_count() > 0);
+        if let Some(group) = groups
+            .iter()
+            .filter_map(Weak::upgrade)
+            .find(|group| group.backend == backend)
+        {
+            return group;
+        }
+        let group = Arc::new(WatchGroup {
+            backend,
+            paths: Vec::new(),
+            watcher: Arc::default(),
+        });
+        groups.push(Arc::downgrade(&group));
+        group
+    }
+
+    pub(super) fn git_backend(&self) -> Result<Arc<FileWatcher>, String> {
+        let _entered = watch_runtime().map_err(|error| error.to_string())?.enter();
+        self.acquire(FileWatcherBackend::Recommended)
+            .backend_watcher()
+    }
+}
+
 // Track live scopes separately from the helper. A released ancestor
 // must not attract unrelated sibling roots to the same failure domain.
 struct WatchGroup {
@@ -502,6 +537,23 @@ struct ActiveWatch {
 pub(super) static FAIL_NEXT_WATCH: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 fn register(backend: FileWatcherBackend, paths: &[WatchPath]) -> Result<ActiveWatch, String> {
+    register_group(WatchGroup::acquire(backend, paths), paths)
+}
+
+impl WatchGroup {
+    fn backend_watcher(&self) -> Result<Arc<FileWatcher>, String> {
+        let backend = self.backend;
+        self.watcher
+            .get_or_init(|| {
+                FileWatcher::new_with_backend(backend)
+                    .map(Arc::new)
+                    .map_err(|error| format!("failed to initialize {backend:?} watcher: {error}"))
+            })
+            .clone()
+    }
+}
+
+fn register_group(group: Arc<WatchGroup>, paths: &[WatchPath]) -> Result<ActiveWatch, String> {
     #[cfg(test)]
     if paths
         .iter()
@@ -509,16 +561,8 @@ fn register(backend: FileWatcherBackend, paths: &[WatchPath]) -> Result<ActiveWa
     {
         return Err("injected watcher registration failure".into());
     }
-    let group = WatchGroup::acquire(backend, paths);
-    let watcher = group
-        .watcher
-        .get_or_init(|| {
-            FileWatcher::new_with_backend(backend)
-                .map(Arc::new)
-                .map_err(|error| format!("failed to initialize {backend:?} watcher: {error}"))
-        })
-        .as_ref()
-        .map_err(Clone::clone)?;
+    let backend = group.backend;
+    let watcher = group.backend_watcher()?;
     let (subscriber, receiver) = watcher.add_subscriber();
     let registration = subscriber
         .register_paths(paths.to_vec())
@@ -578,8 +622,14 @@ async fn watch_dir(
 ) {
     let optional = !matches!(
         observers,
-        FileSystemWatcherObservers::Required | FileSystemWatcherObservers::ExactFile { .. }
+        FileSystemWatcherObservers::Required
+            | FileSystemWatcherObservers::Managed(_)
+            | FileSystemWatcherObservers::ExactFile { .. }
     );
+    let managed = match &observers {
+        FileSystemWatcherObservers::Managed(group) => Some(group.clone()),
+        _ => None,
+    };
     let exact_file = match &observers {
         FileSystemWatcherObservers::ExactFile {
             relative,
@@ -590,6 +640,7 @@ async fn watch_dir(
     };
     let (codebase, symbol_index, codebase_semantic, changes, session_changes) = match observers {
         FileSystemWatcherObservers::Required
+        | FileSystemWatcherObservers::Managed(_)
         | FileSystemWatcherObservers::Workspace
         | FileSystemWatcherObservers::ExactFile { .. } => (None, None, None, None, None),
         FileSystemWatcherObservers::EnvironmentRuntime {
@@ -633,7 +684,12 @@ async fn watch_dir(
         ]
     };
     let backend = watcher_backend(&dir);
-    let register_backend = |backend| tokio::task::block_in_place(|| register(backend, &paths));
+    let register_backend = |backend| {
+        tokio::task::block_in_place(|| match &managed {
+            Some(group) => register_group(group.clone(), &paths),
+            None => register(backend, &paths),
+        })
+    };
     let watch = match register_backend(backend) {
         Err(error) if !optional => {
             let _ = startup.send(Err(error));

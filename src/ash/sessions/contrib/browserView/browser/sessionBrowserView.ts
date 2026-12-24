@@ -11,8 +11,8 @@ import { BrowserEditorInput } from '../../../../workbench/contrib/browserView/co
 import { IBrowserViewWorkbenchService, type IBrowserViewFilterContext } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
-import type { AgentTreeNode, ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { findAgentNode, type AgentTreeNode, type ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IAgentWindowService, type IConversationWorkingSet } from '../../../services/agentWindow/common/agentWindowService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { AgentWindowModeContext, SessionBrowserTabsAvailableContext } from '../../../common/contextkeys.js';
@@ -29,11 +29,48 @@ export async function restoreLegacyCodeBrowserEditors(editor: EditorParts, stora
 	await editor.applyWorkingSet(JSON.parse(saved) as EditorWorkingSet, { preserveFocus: true, preserveGroups: editor.groups.map(group => group.id) });
 }
 
-/** Agent page owners can name a root Session, a Chat or any nested Agent Thread. */
+// SessionsManagementService replaces the snapshot when membership or agent trees change.
+// A single page only needs its own result. Build a shared index for multiple owners.
+const threadOwners = new WeakMap<readonly ISession[], Map<string, ISession> | { id: string; session: ISession | undefined; }>();
+
 export function resolveBrowserOwnerSession(management: ISessionsManagementService, ownerId: string): ISession | undefined {
-	const contains = (nodes: readonly AgentTreeNode[]): boolean => nodes.some(node => node.threadId === ownerId || contains(node.children));
-	return management.sessions.find(session => session.sessionId === ownerId
-		|| session.chats.some(chat => chat.threadId === ownerId) || contains(session.agentTree ?? []));
+	const root = management.getSession?.(ownerId);
+	if (root) { return root; }
+	const catalog = management.sessions;
+	const cached = threadOwners.get(catalog);
+	if (!cached) {
+		const session = findBrowserOwner(catalog, ownerId);
+		threadOwners.set(catalog, { id: ownerId, session });
+		return session;
+	}
+	if (cached instanceof Map) { return cached.get(ownerId); }
+	if (cached.id === ownerId) { return cached.session; }
+	const index = new Map<string, ISession>();
+	for (const session of catalog) {
+		if (!management.getSession) { index.set(session.sessionId, session); }
+		for (const chat of session.chats) { index.set(chat.threadId, session); }
+		if (session.agentTree) { indexAgentThreads(index, session, session.agentTree); }
+	}
+	threadOwners.set(catalog, index);
+	return index.get(ownerId);
+}
+
+function findBrowserOwner(catalog: readonly ISession[], ownerId: string): ISession | undefined {
+	for (const session of catalog) {
+		if (session.sessionId === ownerId) { return session; }
+		for (const chat of session.chats) {
+			if (chat.threadId === ownerId) { return session; }
+		}
+		if (session.agentTree && findAgentNode(session.agentTree, ownerId)) { return session; }
+	}
+	return undefined;
+}
+
+function indexAgentThreads(index: Map<string, ISession>, session: ISession, nodes: readonly AgentTreeNode[]): void {
+	for (const node of nodes) {
+		index.set(node.threadId, session);
+		indexAgentThreads(index, session, node.children);
+	}
 }
 
 /** Capture the working-set owner before asynchronous creation can outlive its editor group. */
@@ -111,9 +148,12 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 					}
 				}
 			}
+			sessions.getSelection(reader);
+			this.contextChanges.fire();
+		}));
+		this._register(autorun(reader => {
 			catalogChanges.read(reader);
 			management.materializedSessions.read(reader);
-			sessions.getSelection(reader);
 			this.reconcile();
 			this.contextChanges.fire();
 		}));
@@ -188,8 +228,9 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		}
 		const thread = owner.kind === 'conversation' ? owner.thread : undefined;
 		if (owner.kind === 'conversation' && !thread) return true;
-		return this.management.sessions.some(session => session.sessionId === (thread?.sessionId ?? owner.id)
-			&& session.status === 'active' && (!thread || session.chats.some(chat => chat.threadId === thread.threadId && chat.status === 'active')));
+		const id = thread?.sessionId ?? owner.id;
+		const session = getSessionById(this.management, id);
+		return session?.status === 'active' && (!thread || session.chats.some(chat => chat.threadId === thread.threadId && chat.status === 'active'));
 	}
 
 	private reconcile(): void {
@@ -204,7 +245,7 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 			if (!owner || this.management.state !== 'ready' || this.closing.has(input.id) || this.isLive(owner)) { continue; }
 			// Queue the command before invoking Main: its close notification can arrive synchronously.
 			const closing = Promise.resolve().then(() => {
-				if (!this.isDisposed && this.browsers.getKnownBrowserViews().get(input.id) === input) {
+				if (!this.isDisposed && this.browsers.getKnownBrowserView(input.id) === input) {
 					return this.pages.destroyBrowserView(input.id);
 				}
 			}).catch(error => {

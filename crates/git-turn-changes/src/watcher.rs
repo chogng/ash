@@ -125,6 +125,7 @@ pub struct GitTurnChangeWatcher {
 
 impl GitTurnChangeWatcher {
     pub fn start(
+        watcher: Arc<FileWatcher>,
         thread_id: ThreadId,
         roots: Vec<PathBuf>,
         ledger: TurnChangeLedger,
@@ -141,6 +142,7 @@ impl GitTurnChangeWatcher {
             .name("git-turn-change-watcher".into())
             .spawn(move || {
                 watch_thread(
+                    watcher,
                     thread_id,
                     roots,
                     ledger,
@@ -186,6 +188,7 @@ impl Drop for GitTurnChangeWatcher {
 
 #[allow(clippy::too_many_arguments)]
 fn watch_thread(
+    watcher: Arc<FileWatcher>,
     thread_id: ThreadId,
     roots: Vec<PathBuf>,
     ledger: TurnChangeLedger,
@@ -205,15 +208,6 @@ fn watch_thread(
         return;
     };
     runtime.block_on(async move {
-        let watcher = match FileWatcher::new() {
-            Ok(watcher) => Arc::new(watcher),
-            Err(error) => {
-                let _ = startup.send(Err(format!(
-                    "failed to initialize Git Turn change watcher backend: {error}"
-                )));
-                return;
-            }
-        };
         let (subscriber, receiver) = watcher.add_subscriber();
         let paths = roots
             .into_iter()

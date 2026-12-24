@@ -45,6 +45,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	private readonly editor: CodeEditorWidget;
 	private readonly verticalScrollbarSize: number;
 	private scrollbarInset = 0;
+	private hasContextReferences = false;
 	public get codeEditor(): CodeEditorWidget { return this.editor; }
 	private readonly _onDidChange = this._register(new Emitter<string>());
 	private readonly _onDidSubmit = this._register(new Emitter<void>());
@@ -160,6 +161,8 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	}
 
 	renderContextReferences(references: readonly ChatContextAttachment[], remove: (id: string) => void): void {
+		if (!references.length && !this.hasContextReferences) return;
+		this.hasContextReferences = references.length > 0;
 		this.inlineAttachments.refresh(references, remove);
 		this.editor.updateOptions({ ...this.getFontOptions(), tabFocusMode: this.tabFocusMode || this.inlineAttachments.getPillReferences().length > 0 });
 		this.layout();

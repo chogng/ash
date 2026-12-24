@@ -227,13 +227,26 @@ export interface SteerTurnOptions extends ChatSubmissionOptions { readonly sessi
 export interface InterruptTurnOptions { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly turnId: string; readonly expectedSequence: number; }
 export interface ResolveInteractionOptions extends InterruptTurnOptions { readonly requestId: string; readonly response: AgentInteractionDecision; }
 
+// Path lists are immutable capture snapshots shared by preview, file rows and multi-diff.
+const turnPathIndexes = new WeakMap<readonly string[], ReadonlySet<string>>();
+
+export function hasTurnChangePath(paths: readonly string[], path: string): boolean {
+	if (paths.length < 2) { return paths[0] === path; }
+	let index = turnPathIndexes.get(paths);
+	if (!index) {
+		index = new Set(paths);
+		turnPathIndexes.set(paths, index);
+	}
+	return index.has(path);
+}
+
 export function canPreviewTurnChange(summary: TurnChangeSetSummary, path: string): boolean {
 	return summary.captureState === 'sealed'
 		&& summary.commitState !== 'queued'
 		&& summary.commitState !== 'committing'
 		&& summary.commitState !== 'recovering'
-		&& !summary.committedPaths.includes(path)
-		&& (summary.commitState !== 'recoveryUnavailable' || !summary.conflictPaths.includes(path));
+		&& !hasTurnChangePath(summary.committedPaths, path)
+		&& (summary.commitState !== 'recoveryUnavailable' || !hasTurnChangePath(summary.conflictPaths, path));
 }
 
 /** Stable review identity for one file in an exact conversation checkpoint. */

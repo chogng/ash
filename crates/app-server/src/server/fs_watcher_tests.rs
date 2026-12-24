@@ -543,3 +543,105 @@ fn released_ancestors_do_not_join_independent_native_scopes() {
     assert!(!Arc::ptr_eq(&nested.watcher, &acquire("root/b").watcher));
     assert!(Arc::ptr_eq(&nested, &acquire("root/a")));
 }
+
+#[test]
+fn managed_threads_share_only_the_runtime_backend_until_last_release() {
+    let managed = ManagedWatchers::default();
+    let backend = FileWatcherBackend::Polling {
+        interval: Duration::from_millis(50),
+    };
+    let a = managed.acquire(backend);
+    let b = managed.acquire(backend);
+    assert!(Arc::ptr_eq(&a, &b));
+    assert!(!Arc::ptr_eq(
+        &a,
+        &ManagedWatchers::default().acquire(backend)
+    ));
+    assert!(!Arc::ptr_eq(
+        &a,
+        &managed.acquire(FileWatcherBackend::Recommended)
+    ));
+    let weak = Arc::downgrade(&a);
+    drop(a);
+    assert!(weak.upgrade().is_some());
+    drop(b);
+    assert!(weak.upgrade().is_none());
+}
+
+#[test]
+fn managed_siblings_receive_only_their_own_changes_after_a_peer_drops() {
+    let scratch = tempfile::tempdir().unwrap();
+    let base = scratch.path().canonicalize().unwrap();
+    let runtime = watch_runtime().unwrap();
+    let _entered = runtime.enter();
+    let managed = ManagedWatchers::default();
+    let watch = |name: &str| {
+        let path = base.join(name);
+        std::fs::create_dir(&path).unwrap();
+        let group = managed.acquire(FileWatcherBackend::Polling {
+            interval: Duration::from_millis(50),
+        });
+        register_group(
+            group,
+            &[WatchPath {
+                path,
+                recursive: true,
+            }],
+        )
+        .unwrap()
+    };
+    // On macOS a changed root set starts a new polling scan. Its baseline
+    // rescan covers earlier writes, which need not get individual path events.
+    #[cfg(target_os = "macos")]
+    let baseline = |watch: &mut ActiveWatch, name: &str| {
+        runtime.block_on(async {
+            let event = tokio::time::timeout(Duration::from_secs(5), watch.receiver.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                event,
+                FileWatcherEvent::RescanRequired {
+                    watched_paths: vec![base.join(name)]
+                }
+            );
+        });
+    };
+    let mut a = watch("a");
+    #[cfg(target_os = "macos")]
+    baseline(&mut a, "a");
+    let mut b = watch("b");
+    #[cfg(target_os = "macos")]
+    {
+        baseline(&mut a, "a");
+        baseline(&mut b, "b");
+    }
+    let check = |watch: &mut ActiveWatch, name: &str, file: &str| {
+        let root = base.join(name);
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if let FileWatcherEvent::PathsChanged { paths } =
+                        watch.receiver.recv().await.unwrap()
+                    {
+                        assert!(paths.iter().all(|p| p.starts_with(&root)));
+                        if paths.contains(&root.join(file)) {
+                            break;
+                        }
+                    }
+                }
+            })
+            .await
+            .unwrap();
+        });
+    };
+    std::fs::write(base.join("a/first"), "a").unwrap();
+    std::fs::write(base.join("b/first"), "b").unwrap();
+    check(&mut a, "a", "first");
+    check(&mut b, "b", "first");
+    drop(a);
+    #[cfg(target_os = "macos")]
+    baseline(&mut b, "b");
+    std::fs::write(base.join("b/second"), "b").unwrap();
+    check(&mut b, "b", "second");
+}

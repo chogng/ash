@@ -66,6 +66,7 @@ export interface ICustomizationMarketplaceSourceError {
 }
 
 export interface ICustomizationMarketplacePage {
+	readonly disabled?: boolean;
 	readonly items: readonly ICustomizationMarketplaceResource[];
 	readonly total?: number;
 	readonly nextCursor?: ICustomizationMarketplaceCursor;

@@ -113,6 +113,12 @@ export interface ISessionsManagementService {
 
 export const ISessionsManagementService = createServiceIdentifier<ISessionsManagementService>('sessionsManagementService');
 
+/** An indexed miss is authoritative for the current catalog, even while more pages are loading. */
+export function getSessionById(management: ISessionsManagementService, id: SessionId | undefined): ISession | undefined {
+	if (id === undefined) { return undefined; }
+	return management.getSession ? management.getSession(id) : management.sessions.find(session => session.sessionId === id);
+}
+
 /** A folder allocated at first send is unavailable to pre-send file tools. */
 export function hasSelectedCodeWorkspace({ providerId, projectId, workspace }: IUntitledChatSession): boolean {
 	return (isWeb || !!projectId || (!!providerId && providerId !== LOCAL_AGENT_HOST_PROVIDER_ID))

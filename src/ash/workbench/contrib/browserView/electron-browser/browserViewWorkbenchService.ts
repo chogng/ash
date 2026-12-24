@@ -109,6 +109,8 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 		this.assertNotDisposed();
 	}
 
+	public getKnownBrowserView(id: string): BrowserEditorInput | undefined { return this.inputs.get(id); }
+
 	public getKnownBrowserViews(): ReadonlyMap<string, BrowserEditorInput> {
 		return new Map(this.inputs);
 	}

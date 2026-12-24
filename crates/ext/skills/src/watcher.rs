@@ -21,16 +21,14 @@ pub struct SkillWatcher {
 impl SkillRuntime {
     pub fn start_watching(self: &Arc<Self>) -> SkillWatcher {
         let (shutdown, shutdown_rx) = tokio::sync::oneshot::channel();
-        let (ready, ready_rx) = std::sync::mpsc::channel();
         let runtime = Arc::downgrade(self);
         let thread = std::thread::Builder::new()
             .name("ash-skill-watcher".into())
-            .spawn(move || watch_skill_sources(runtime, shutdown_rx, ready))
+            .spawn(move || watch_skill_sources(runtime, shutdown_rx))
             .ok();
         if thread.is_none() {
             return SkillWatcher::default();
         }
-        let _ = ready_rx.recv_timeout(Duration::from_secs(1));
         SkillWatcher {
             shutdown: Some(shutdown),
             thread,
@@ -52,7 +50,6 @@ impl Drop for SkillWatcher {
 fn watch_skill_sources(
     runtime: std::sync::Weak<SkillRuntime>,
     mut shutdown: tokio::sync::oneshot::Receiver<()>,
-    ready: std::sync::mpsc::Sender<()>,
 ) {
     let Ok(tokio_runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_time()
@@ -82,7 +79,13 @@ fn watch_skill_sources(
         // Dynamic sources can change without a config commit or filesystem event.
         let mut sources = tokio::time::interval(Duration::from_secs(2));
         sources.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let _ = ready.send(());
+        // Registration can block on an OS probe. Reconcile once under live coverage
+        // so edits made during asynchronous startup cannot leave the catalog stale.
+        if let Some(skill_runtime) = runtime.upgrade() {
+            let _ = skill_runtime.list(SkillCatalogReload::Refresh);
+        } else {
+            return;
+        }
         loop {
             tokio::select! {
                 _ = &mut shutdown => break,

@@ -15,7 +15,7 @@ import { localize } from '../../../../nls.js';
 import { IChatService, createThreadChangeFileResource } from '../../../services/chat/common/chatService.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import type { IEditorPaneWithViewState } from '../../../browser/parts/editor/editorWithViewState.js';
-import { ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
 import { createTurnChangesSelectionInput, createTurnMultiDiffEditorInput } from './turnMultiDiffSource.js';
 import { createThreadMultiDiffEditorInput } from '../../chat/browser/chatEditing/chatEditingActions.js';
 import type { MultiDiffEditorInput, MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
@@ -392,7 +392,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			}
 			return;
 		}
-		const session = this.sessions.sessions.find(session => input.resource.path === `/${session.sessionId}`);
+		const session = getSessionById(this.sessions, input.resource.path.slice(1));
 		if (!session) return;
 		const controller = new AbortController();
 		const request = toDisposable(() => controller.abort());
@@ -643,7 +643,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		this.messageDomNode.hidden = !!this.comparisonInput;
 		if (!background) this.changesService.setChangesCount(input.resource, undefined);
 		const threadId = new URLSearchParams(input.resource.query).get('thread');
-		const session = threadId ? this.sessions.sessions.find(session => input.resource.path === `/${session.sessionId}`) : undefined;
+		const session = threadId ? getSessionById(this.sessions, input.resource.path.slice(1)) : undefined;
 		const draft = this.getDraftTarget(input.resource);
 		if (!structuralEquals(this.draftTarget, draft)) {
 			this.draftTarget = draft;
@@ -750,7 +750,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 					createFileActions: (container: HTMLElement, item: MultiDiffEditorInputItem) => {
 						const resource = this.input!.resource;
 						const thread = new URLSearchParams(resource.query).get('thread');
-						const owner = thread && this.sessions.sessions.find(candidate => resource.path === '/' + candidate.sessionId);
+						const owner = thread && getSessionById(this.sessions, resource.path.slice(1));
 						const workspace = owner && chatExecutionWorkspace(owner, owner.chats.find(chat => chat.threadId === thread));
 						return createChangesFileActions(this.instantiation, container, item, {
 							root: workspace ? sessionWorkspaceUri(workspace) : undefined,

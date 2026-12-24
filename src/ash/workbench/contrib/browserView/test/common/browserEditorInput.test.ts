@@ -247,7 +247,7 @@ function fixture() {
 	const input = (inputData: IBrowserEditorInputData) => store.add(instantiation.createInstance(BrowserEditorInput, inputData));
 	instantiation.registerInstance(IBrowserViewWorkbenchService, {
 		onDidChangeBrowserViews: Event.None,
-		initialize: async () => { }, getKnownBrowserViews: () => new Map(), getContextualBrowserViews: () => new Map(),
+		initialize: async () => { }, getKnownBrowserView: () => undefined, getKnownBrowserViews: () => new Map(), getContextualBrowserViews: () => new Map(),
 		registerContextualFilter: () => Disposable.None, registerOpenHandler: () => Disposable.None,
 		registerNetworkResolver: () => Disposable.None, resolveNetwork: () => f.network,
 		getNetworkStatus: network => ({ label: network.authority, connected: true, proxySupported: true }),
