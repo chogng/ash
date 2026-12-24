@@ -1,6 +1,5 @@
 import { localize } from '../../../../nls.js';
 import type { URI } from '../../../../base/common/uri.js';
-import type { DocumentNode } from '../common/documentCodec.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { AbstractDisposable, Disposable } from '../../../../base/common/lifecycle.js';
 import { extUri } from '../../../../base/common/resources.js';
@@ -30,7 +29,7 @@ export class DocumentEditorTextModelService extends Disposable implements IDocum
 		const existing = this.workingCopies.get(input.resource);
 		if (existing) { return this.reference(existing, input); }
 		// Untitled documents have no file provider. Their durable content comes from
-		// a working-copy backup or the collaboration room after the pane opens.
+		// a working-copy backup after the pane opens.
 		const initialText = input.initialText ?? (input.resource.scheme === 'untitled' ? '' : undefined);
 		const content = await this.textFiles.resolve({
 			resource: input.resource,
@@ -57,10 +56,6 @@ export class DocumentEditorTextModelService extends Disposable implements IDocum
 		const entry = new DocumentModelEntry(model, workingCopy, input.modelCompatibility ?? input.codec.documentType);
 		this.workingCopies.add(entry);
 		return this.reference(entry, input);
-	}
-
-	acceptCollaborationSnapshot(resource: URI, document: DocumentNode): void {
-		this.workingCopies.get(resource)?.workingCopy.acceptCollaborationSnapshot(document);
 	}
 
 	private reference(entry: DocumentModelEntry, input: TextModelBlockInput): TextModelWorkingCopyReference {

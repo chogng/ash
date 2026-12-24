@@ -40,8 +40,6 @@ import { FileNotFoundError, type IFileService } from '../../../../platform/files
 import type { IDiffService } from '../../../services/diff/common/diffService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import type { ICollabApi } from '../../../../platform/collab/common/collabApi.js';
-import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import { Part } from '../../part.js';
 import { WorkbenchWindowBarHeight } from '../workbenchPartDimensions.js';
 import { EditorGroupView, EditorOpenSupersededError, type EditorGroupOptions } from './editorGroupView.js';
@@ -173,8 +171,6 @@ export interface IEditorPartOptions {
 	readonly diffService?: IDiffService;
 	readonly accessibilityService?: IAccessibilityService;
 	readonly languageDiagnosticsService?: ILanguageDiagnosticsService;
-	readonly collabApi?: ICollabApi;
-	readonly serverEvents?: IServerEventApi;
 	readonly workingCopyService?: IWorkingCopyService;
 	readonly dialogService?: IDialogService;
 	readonly fileDialogService?: IFileDialogService;
@@ -288,8 +284,6 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			diffService: options.diffService,
 			accessibilityService: options.accessibilityService,
 			languageDiagnosticsService: options.languageDiagnosticsService,
-			collabApi: options.collabApi,
-			serverEvents: options.serverEvents,
 			workingCopyService: options.workingCopyService,
 			onWillCloseEditor: (group, input, pane, closingGroups, closingEditors, discards) => this.confirmEditorClose(group, input, pane, closingGroups, closingEditors, discards),
 			onOpenLocation: location => this.openEditor({ resource: location.resource }, { selection: location.selectionRange ?? location.range, selectionSource: TextEditorSelectionSource.JUMP }).then(() => undefined),
@@ -349,8 +343,6 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 				diffService: options.diffService,
 				accessibilityService: options.accessibilityService,
 				languageDiagnosticsService: options.languageDiagnosticsService,
-				collabApi: options.collabApi,
-				serverEvents: options.serverEvents,
 				workingCopyService: options.workingCopyService,
 				onOpenLocation: location => this.openEditor({ resource: location.resource }, { selection: location.selectionRange ?? location.range, selectionSource: TextEditorSelectionSource.JUMP }).then(() => undefined),
 				onApplyWorkspaceEdit: options.bulkEditService ? (edit, bulkOptions) => options.bulkEditService!.apply(edit, bulkOptions).then(result => result.isApplied) : undefined,

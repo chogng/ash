@@ -1,5 +1,3 @@
-import type { DocumentNode } from './documentCodec.js';
-import type { ChannelReference } from '../../../../platform/collab/common/channelService.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -7,10 +5,10 @@ import type { ITextModelResourceService, TextModelBlockInput, TextModelWorkingCo
 import type { IEditorPane } from '../../../common/editor.js';
 import type { CallDocument } from '../../../../platform/call/common/callService.js';
 
-/** Document-pane operations used by Calls and Channels. Models remain editor-owned. */
+/** Document-pane operations used by Calls. Models remain editor-owned. */
 export interface ICollabEditor extends IEditorPane {
 	getCollaborationDocument(): CallDocument | undefined;
-	joinCollaborationDocument(document: CallDocument, channel?: ChannelReference): Promise<void>;
+	joinCollaborationDocument(document: CallDocument): Promise<void>;
 }
 
 export function isCollabEditor(pane: IEditorPane | undefined): pane is ICollabEditor {
@@ -81,8 +79,5 @@ class DocumentTypeRegistry {
 
 export const DocumentTypes = new DocumentTypeRegistry();
 
-export interface IDocumentEditorTextModelService extends ITextModelResourceService<TextModelBlockInput, TextModelWorkingCopyReference> {
-	/** A remote authority saved this exact snapshot; newer local edits remain dirty. */
-	acceptCollaborationSnapshot(resource: URI, document: DocumentNode): void;
-}
+export type IDocumentEditorTextModelService = ITextModelResourceService<TextModelBlockInput, TextModelWorkingCopyReference>;
 export const IDocumentEditorTextModelService = createServiceIdentifier<IDocumentEditorTextModelService>('documentEditorTextModelService');

@@ -417,7 +417,7 @@ export const SettingsNavigation = [
 						id: 'file-opening',
 						label: localize('settings.editor.fileOpening.label', 'File opening'),
 						description: localize('settings.editor.fileOpening.description', 'Choose how files open and how opening failures are reported.'),
-						settings: ['workbench.editor.openErrorDialog', 'workbench.editor.defaultBinaryEditor', 'workbench.editorLargeFileConfirmation', 'workbench.editor.defaultNewDocumentEditor'],
+						settings: ['workbench.editor.openErrorDialog', 'workbench.editor.defaultBinaryEditor', 'workbench.editorLargeFileConfirmation'],
 					},
 					{
 						id: 'files',

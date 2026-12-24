@@ -5,6 +5,7 @@ use crate::RoomPresenceReadParams;
 use crate::RoomReplay;
 use crate::RoomSubmitParams;
 use crate::RoomSubmitResult;
+use crate::markdown_tests::document;
 
 #[test]
 fn in_memory_rooms_order_updates_and_replay_stale_clients() {
@@ -15,7 +16,7 @@ fn in_memory_rooms_order_updates_and_replay_stale_clients() {
             lease: None,
             room_id: None,
             client_id: "client-a".into(),
-            schema_id: "stanza-document-v1".into(),
+            schema_id: "arkdown-markdown-v1".into(),
             document,
         })
         .unwrap();
@@ -52,62 +53,31 @@ fn collaboration_authorities_reject_invalid_document_and_transaction_envelopes()
         lease: None,
         room_id: None,
         client_id: "client-a".into(),
-        schema_id: "stanza-document-v1".into(),
+        schema_id: "arkdown-markdown-v1".into(),
         document: "{}".into(),
     });
-    assert!(invalid_document.unwrap_err().contains("ash.document v1"));
+    assert!(
+        invalid_document
+            .unwrap_err()
+            .contains("Invalid Markdown room payload")
+    );
 
     let room_id = open_room(&mut rooms);
-    let invalid_transaction = RoomSubmitParams { epoch: None,
+    let invalid_transaction = RoomSubmitParams {
+        epoch: None,
         room_id,
         client_id: "client-a".into(),
         sequence: 1,
         base_version: 0,
-        transaction: r#"{"format":"ash.document.transaction","version":1,"transaction":{"steps":[{"kind":"unknown"}],"addToHistory":true,"selectionSet":false,"storedMarksSet":false,"metadata":[]}}"#.into(),
+        transaction: "{}".into(),
         document: document("first"),
     };
     assert!(
         rooms
             .submit(invalid_transaction)
             .unwrap_err()
-            .contains("unknown Document Engine step kind")
+            .contains("Invalid Markdown room payload")
     );
-}
-
-#[test]
-fn collaboration_accepts_typed_v2_snapshots_and_rejects_invalid_kinds() {
-    for document_type in ["general", "academy"] {
-        let mut rooms = MemoryRoomStore::default();
-        let mut envelope: serde_json::Value = serde_json::from_str(&document("initial")).unwrap();
-        envelope["version"] = 2.into();
-        envelope["documentType"] = document_type.into();
-        let encoded = envelope.to_string();
-        let opened = rooms
-            .open(RoomOpenParams {
-                lease: None,
-                room_id: None,
-                client_id: "client-a".into(),
-                schema_id: "test-schema".into(),
-                document: encoded.clone(),
-            })
-            .unwrap();
-        assert_eq!(opened.snapshot.document, encoded);
-        let mut update = submit(&opened.snapshot.room_id, "client-a", 1, 0, "first");
-        update.document = encoded;
-        assert_eq!(accepted_version(&rooms.submit(update).unwrap()), 1);
-    }
-    for document_type in [serde_json::Value::Null, "unknown".into(), 1.into()] {
-        let mut envelope: serde_json::Value = serde_json::from_str(&document("initial")).unwrap();
-        envelope["version"] = 2.into();
-        envelope["documentType"] = document_type;
-        assert!(crate::room::validate_document(&envelope.to_string()).is_err());
-    }
-    let mut envelope: serde_json::Value = serde_json::from_str(&document("initial")).unwrap();
-    envelope["version"] = 2.into();
-    assert!(crate::room::validate_document(&envelope.to_string()).is_err());
-    envelope["version"] = 1.into();
-    envelope["documentType"] = "academy".into();
-    assert!(crate::room::validate_document(&envelope.to_string()).is_err());
 }
 
 #[test]
@@ -150,7 +120,7 @@ fn open_room(rooms: &mut MemoryRoomStore) -> String {
             lease: None,
             room_id: None,
             client_id: "client-a".into(),
-            schema_id: "stanza-document-v1".into(),
+            schema_id: "arkdown-markdown-v1".into(),
             document: document("initial"),
         })
         .unwrap()
@@ -171,23 +141,13 @@ fn submit(
         client_id: client_id.into(),
         sequence,
         base_version,
-        transaction: transaction(),
+        transaction: document(value),
         document: document(value),
     }
 }
 
-fn transaction() -> String {
-    r#"{"format":"ash.document.transaction","version":1,"transaction":{"steps":[],"addToHistory":true,"selectionSet":false,"storedMarksSet":false,"metadata":[]}}"#.into()
-}
-
 fn selection() -> &'static str {
     r#"{"kind":"text","anchor":{"nodeId":"text-1","offset":0},"head":{"nodeId":"text-1","offset":1}}"#
-}
-
-fn document(value: &str) -> String {
-    format!(
-        r#"{{"format":"ash.document","version":1,"document":{{"id":"document-1","type":"doc","attrs":{{}},"marks":[],"content":[{{"id":"text-1","type":"text","attrs":{{}},"marks":[],"content":[],"text":"{value}"}}]}}}}"#
-    )
 }
 
 fn accepted_version(result: &RoomSubmitResult) -> u64 {

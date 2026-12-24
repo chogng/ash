@@ -45,7 +45,7 @@ const test = base.extend<{ selfHostToolchain: void; }>({
 		}
 	}, { auto: true }],
 	testWorkspace: async ({ }, use) => {
-		await use({ directory: repository, file: join(repository, 'src/main.ts'), rustFile: join(repository, 'crates/app-server-host/src/main.rs'), academyFile: '', largeFile: '', pdfFile: '' });
+		await use({ directory: repository, file: join(repository, 'src/main.ts'), rustFile: join(repository, 'crates/app-server-host/src/main.rs'), largeFile: '', pdfFile: '' });
 	},
 });
 
@@ -110,7 +110,7 @@ const desktopTest = test.extend<{ debugTarget: { directory: string; profile: str
 		}
 	},
 	testWorkspace: async ({ debugTarget }, use) => {
-		await use({ directory: debugTarget.directory, file: join(debugTarget.directory, 'selfhost.txt'), rustFile: '', academyFile: '', largeFile: '', pdfFile: '' });
+		await use({ directory: debugTarget.directory, file: join(debugTarget.directory, 'selfhost.txt'), rustFile: '', largeFile: '', pdfFile: '' });
 	},
 });
 

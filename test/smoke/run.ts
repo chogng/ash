@@ -4,7 +4,7 @@ import { collectTests, playwrightArguments } from '../../build/playwright.ts';
 
 const desktopDirectory = resolve(import.meta.dirname, '../..');
 const project = process.argv[2];
-const projects = ['browser-ui', 'browser-app-server', 'electron-ui', 'electron-app-server', 'electron-editor-app-server', 'electron-pdf-corpus-app-server', 'electron-release'];
+const projects = ['browser-ui', 'browser-app-server', 'electron-ui', 'electron-app-server', 'electron-editor-app-server', 'electron-release'];
 if (!projects.includes(project)) throw new Error(`Unknown smoke project: ${project}`);
 const args = playwrightArguments(process.argv.slice(3));
 const browserMode = process.env.ASH_PLAYWRIGHT_SERVER === 'development' ? 'development' : 'disconnected';

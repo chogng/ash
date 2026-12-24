@@ -19,11 +19,11 @@ test('browser integration entrypoints narrow file filters within their suite', (
 	assert.equal(editor.status, 0, editor.output);
 	assert.match(editor.output, /textModel\.integration\.spec\.ts/u);
 	assert.match(editor.output, /Total: \d+ tests in 1 file/u);
-	assert.doesNotMatch(editor.output, /(?:academy|themes|tokenization)\.integration\.spec\.ts/u);
+	assert.doesNotMatch(editor.output, /(?:pdfPreview|themes|tokenization)\.integration\.spec\.ts/u);
 	const outsideEditor = list(true, 'webview.integration.spec.ts');
 	assert.equal(outsideEditor.status, 1, outsideEditor.output);
 	assert.match(outsideEditor.output, /No tests found/u);
-	for (const file of ['academy.integration.spec.ts', 'pdfExtension.integration.spec.ts', 'referenceManager.integration.spec.ts']) {
+	for (const file of ['pdfPreview.integration.spec.ts']) {
 		const extension = list(true, file);
 		assert.equal(extension.status, 1, extension.output);
 		assert.match(extension.output, /No tests found/u);

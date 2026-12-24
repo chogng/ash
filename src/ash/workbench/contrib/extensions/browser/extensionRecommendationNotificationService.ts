@@ -5,7 +5,6 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IExtensionManagementService, OPEN_EXTENSIONS_COMMAND_ID, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import { isAcademyExtension } from '../common/academyExtension.js';
 import { IExtensionRecommendationNotificationService, RecommendationSource, RecommendationsNotificationResult, type IExtensionRecommendations } from '../../../../platform/extensionRecommendations/common/extensionRecommendations.js';
 import { INotificationService, NotificationPriority, Severity } from '../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -135,7 +134,7 @@ export class ExtensionRecommendationNotificationService extends Disposable imple
 				await this.commands.executeCommand(OPEN_EXTENSIONS_COMMAND_ID, candidates.length > 1 ? { query: '@recommended' } : {
 					mode: 'browse',
 					query: request.searchValue ?? candidates[0].displayName,
-					...(candidates[0].packageType === 'plugin' || isAcademyExtension(candidates[0].id) ? { view: 'plugins' } : {}),
+					...(candidates[0].packageType === 'plugin' ? { view: 'plugins' } : {}),
 					...(request.languageId ? { languageId: request.languageId } : {}),
 				});
 			});

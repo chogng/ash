@@ -29,7 +29,7 @@ for (const [key, value] of Object.entries({ window: browser.window, document: br
 }
 const { ExtensionRecommendationNotificationService } = await import('../../browser/extensionRecommendationNotificationService.js');
 await import('../../browser/extensions.contribution.js');
-const recommendation = { source: RecommendationSource.FILE, extensions: ['ash.academy@ash'], name: 'Docs' };
+const recommendation = { source: RecommendationSource.FILE, extensions: ['ash.sample@ash'], name: 'Docs' };
 
 function fixture(options: { installed?: boolean; excluded?: boolean; offline?: boolean; installedError?: boolean; lookup?: DeferredPromise<void>; } = {}) {
 	browser.window.localStorage.clear();
@@ -50,16 +50,16 @@ function fixture(options: { installed?: boolean; excluded?: boolean; offline?: b
 	services.registerInstance(IExtensionService, { currentCatalog: { extensions: [], generation: 1, diagnostics: [] } } as unknown as IExtensionService);
 	services.registerInstance(IWorkspaceExtensionsConfigService, {
 		onDidChangeExtensionsConfigs: Event.None, refresh() { },
-		getExtensionsConfigs: async () => options.excluded ? [{ resource: URI.file('/fixture/.ash/extensions.json'), recommendations: [], unwantedRecommendations: ['ASH.ACADEMY'] }] : [],
+		getExtensionsConfigs: async () => options.excluded ? [{ resource: URI.file('/fixture/.ash/extensions.json'), recommendations: [], unwantedRecommendations: ['ASH.SAMPLE'] }] : [],
 	});
 	services.registerInstance(IExtensionManagementService, {
 		onDidChangeInstalled: installedChanged.event,
-		listInstalled: async () => { if (options.installedError) { throw new Error('Connection unavailable'); } return options.installed ? [{ package: { id: 'ash.academy@ash' } }] : []; },
+		listInstalled: async () => { if (options.installedError) { throw new Error('Connection unavailable'); } return options.installed ? [{ package: { id: 'ash.sample@ash' } }] : []; },
 		get: async (id: string) => {
 			++lookupCount;
 			if (options.lookup) { await options.lookup.p; }
 			if (options.offline) { throw new Error('offline registry'); }
-			return { package: { id, version: '1' }, displayName: id.toLowerCase() === 'ash.academy@ash' ? 'Rich documents' : id, description: '', packageType: 'editor' };
+			return { package: { id, version: '1' }, displayName: id.toLowerCase() === 'ash.sample@ash' ? 'Rich documents' : id, description: '', packageType: id.toLowerCase() === 'ash.sample@ash' ? 'plugin' : 'editor' };
 		},
 	} as unknown as IExtensionManagementService);
 	const ignored = lifetime.add(services.createInstance(ExtensionIgnoredRecommendationsService));
@@ -74,7 +74,7 @@ function nextNotification(notifications: TestNotificationService): Promise<Notif
 }
 
 suite('Contextual extension recommendation notifications', () => {
-	test('suggests Academy once and routes discovery to Plugins on explicit action', async () => {
+	test('suggests Sample once and routes discovery to Plugins on explicit action', async () => {
 		const f = fixture(); using lifetime = f.lifetime;
 		const service = f.create();
 		const added = nextNotification(f.notifications);
@@ -108,7 +108,7 @@ suite('Contextual extension recommendation notifications', () => {
 		await item.actions?.secondary?.[0].run();
 		await result;
 		const reopened = f.create();
-		assert.deepEqual(reopened.ignoredRecommendations, ['ash.academy']);
+		assert.deepEqual(reopened.ignoredRecommendations, ['ash.sample']);
 		assert.equal(await reopened.promptImportantExtensionsInstallNotification(recommendation), RecommendationsNotificationResult.Ignored);
 		f.storage.store('extensionsAssistant/importantRecommendationsIgnore', '{broken', StorageScope.PROFILE, StorageTarget.USER);
 		assert.deepEqual(reopened.ignoredRecommendations, []);
@@ -133,7 +133,7 @@ suite('Contextual extension recommendation notifications', () => {
 		const service = f.create();
 		const added = nextNotification(f.notifications);
 		const file = service.promptImportantExtensionsInstallNotification(recommendation);
-		const workspace = service.promptWorkspaceRecommendations(['ASH.ACADEMY@ash']);
+		const workspace = service.promptWorkspaceRecommendations(['ASH.SAMPLE@ash']);
 		const item = await added;
 		await workspace;
 		assert.equal(f.lookupCount, 1);
@@ -201,10 +201,10 @@ suite('Contextual extension recommendation notifications', () => {
 	test('global ignores suppress notifications and undo restores eligibility', async () => {
 		const f = fixture(); using lifetime = f.lifetime;
 		const service = f.create();
-		f.ignored.toggleGlobalIgnoredRecommendation('ASH.ACADEMY', true);
+		f.ignored.toggleGlobalIgnoredRecommendation('ASH.SAMPLE', true);
 		assert.equal(await service.promptImportantExtensionsInstallNotification(recommendation), RecommendationsNotificationResult.Ignored);
 		assert.equal(f.lookupCount, 0);
-		f.ignored.toggleGlobalIgnoredRecommendation('ash.academy', false);
+		f.ignored.toggleGlobalIgnoredRecommendation('ash.sample', false);
 		const added = nextNotification(f.notifications);
 		const result = service.promptImportantExtensionsInstallNotification(recommendation);
 		const item = await added; f.notifications.model.remove(item.id); await result;
@@ -252,7 +252,7 @@ suite('Contextual extension recommendation notifications', () => {
 	test('restores dismissed notification preferences without overwriting global settings', async () => {
 		const f = fixture(); using lifetime = f.lifetime;
 		const service = f.create();
-		f.storage.store('extensionsAssistant/importantRecommendationsIgnore', '["ash.academy"]', StorageScope.PROFILE, StorageTarget.USER);
+		f.storage.store('extensionsAssistant/importantRecommendationsIgnore', '["ash.sample"]', StorageScope.PROFILE, StorageTarget.USER);
 		f.storage.store('extensionsAssistant/workspaceRecommendationsIgnore', true, StorageScope.WORKSPACE, StorageTarget.USER);
 		service.resetIgnoredRecommendations();
 		assert.deepEqual(service.ignoredRecommendations, []);

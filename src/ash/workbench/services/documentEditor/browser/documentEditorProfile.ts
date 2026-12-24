@@ -2,10 +2,8 @@ import type { IEditorExtensionApi } from '../../../common/editor.js';
 import type { DocumentCodec, DocumentNode, DocumentTextFormat, DocumentTextModel, DocumentSelection, DocumentOutline } from '../common/documentCodec.js';
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import type { URI } from '../../../../base/common/uri.js';
-import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IDimension } from '../../../../base/browser/dom.js';
-import type { RoomTransport } from '../../collab/common/collabService.js';
 
 /** Optional host for the same editor-owned controls outside the document body. */
 export interface DocumentEditorControlsHost {
@@ -16,7 +14,7 @@ export interface DocumentEditorControlsHost {
 export interface DocumentEditorWidget extends IDisposable {
 	readonly isDisposed: boolean;
 	create(parent: HTMLElement, controls?: DocumentEditorControlsHost): void;
-	/** Allows a retained document to release its projection while keeping its model and collaboration alive. */
+	/** Allows a retained document to release its projection while keeping its model alive. */
 	setVisible?(visible: boolean): void;
 	setModel(model: DocumentTextModel, input: { readonly resource: URI; readonly readOnly?: boolean; }): void;
 	setReadOnly(readOnly: boolean): void;
@@ -29,12 +27,6 @@ export interface DocumentEditorWidget extends IDisposable {
 	getDocument(): DocumentNode;
 	getDocumentSelection(): DocumentSelection | undefined;
 	getOutline(): DocumentOutline;
-	clearCollaboration(): void;
-	setCollaborationConnection(connection: RoomTransport): {
-		readonly onDidChangeState: Event<{ readonly state: 'connected' | 'resyncRequired' | 'error'; readonly message?: string; }>;
-		readonly onDidConfirmDocument: Event<DocumentNode>;
-		invalidate(message: string): void;
-	};
 }
 
 /** Package-private schema, plugins and UI options are already captured by these closures. */
@@ -55,6 +47,5 @@ export interface EditorProfile {
 	readonly editorId?: string;
 	readonly id: string;
 	readonly contentType: string;
-	readonly collaborationSchemaId?: string;
 	create(): DocumentEditorConfiguration;
 }

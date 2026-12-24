@@ -13,7 +13,7 @@ import { TestConfigurationService } from '../../../../services/configuration/tes
 import { emptyEditorServiceState } from '../../../../test/common/testEditorService.js';
 import { CallWidget } from '../../browser/callWidget.js';
 
-const shared: CallDocument = { serverUrl: 'https://documents.example', roomId: 'document-1', schemaId: 'stanza-document-v1', contentType: 'application/test-document', title: 'Shared notes' };
+const shared: CallDocument = { serverUrl: 'https://documents.example', roomId: 'document-1', schemaId: 'arkdown-markdown-v1', contentType: 'application/test-document', title: 'Shared notes' };
 
 function fixture() {
 	const browser = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });

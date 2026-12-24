@@ -1,4 +1,4 @@
-import { documentCodec, bindDocumentCodec } from '../../../../../../../extensions/academy/common/model/documentCodec.js';
+import { codec, note, schemaId } from './roomFixture.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import type { RoomOpenParams } from '../../../../../../../.build/protocol/typescript/index.js';
@@ -10,23 +10,17 @@ import type { RoomSubmitParams } from '../../../../../../../.build/protocol/type
 import type { RoomSubmitResult } from '../../../../../../../.build/protocol/typescript/index.js';
 import type { RoomUpdate } from '../../../../../../../.build/protocol/typescript/index.js';
 import type { ServerNotification } from '../../../../../../../.build/protocol/typescript/index.js';
-import { textSelection } from '../../../../../../../extensions/academy/common/core/documentSelection.js';
-import type { DocumentNode } from '../../../../../../../extensions/academy/common/model/document.js';
-import { createDefaultDocumentSchema, type DocumentSchema } from '../../../../../../../extensions/academy/common/model/documentSchema.js';
-import { applyDocumentTransaction, DocumentTransaction } from '../../../../../../../extensions/academy/common/model/documentTransaction.js';
-import { serializeDocumentTransaction } from '../../../../../../../extensions/academy/common/model/documentTransactionSerialization.js';
 import type { RemoteRoomEnvelope } from '../../common/collabService.js';
 import type { IServerEventApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { ICollabApi } from '../../../../../platform/collab/common/collabApi.js';
 import { AppServerCollabService } from '../../browser/appServerCollabService.js';
 
-test('Stanza App Server collaboration adapter uses JSON-safe ordered versions and delivers room updates', async () => {
-	const schema = createDefaultDocumentSchema();
-	const document = createDocument(schema);
+test('App Server collaboration adapter uses JSON-safe ordered versions and delivers room updates', async () => {
+	const document = note();
 	const events = new FakeServerEvents();
 	const api = new FakeCollabApi();
 	using service = new AppServerCollabService(api, events);
-	using connection = await service.open({ codec: bindDocumentCodec(schema), clientId: 'client-a', schemaId: 'stanza-document-v1', document }, new AbortController().signal);
+	using connection = await service.open({ codec, clientId: 'client-a', schemaId, document }, new AbortController().signal);
 
 	assert.equal(connection.roomId, 'room-a');
 	assert.equal(connection.canEdit, true);
@@ -38,15 +32,15 @@ test('Stanza App Server collaboration adapter uses JSON-safe ordered versions an
 	assert.equal(connection.currentPresence[0]?.clientId, 'client-c');
 	const received: RemoteRoomEnvelope[] = [];
 	connection.onDidReceiveUpdate(update => received.push(update));
-	const remote = new DocumentTransaction().replaceText('text-1', 0, 0, 'R');
-	events.fire({ roomId: 'room-a', clientId: 'client-b', sequence: 1, baseVersion: 0, version: 1, transaction: serializeDocumentTransaction(remote, schema) });
+	const remote = note('R');
+	events.fire({ roomId: 'room-a', clientId: 'client-b', sequence: 1, baseVersion: 0, version: 1, transaction: codec.serializeTransaction(remote) });
 	assert.equal(received.length, 1);
 	assert.equal(received[0]?.version, 1);
-	assert.ok(received[0]?.transaction instanceof DocumentTransaction);
-	assert.deepEqual(received[0].transaction.steps, remote.steps);
 
-	const local = new DocumentTransaction().replaceText('text-1', 0, 0, 'A');
-	const localDocument = applyDocumentTransaction(document, schema, local).document;
+	assert.deepEqual(received[0].transaction, remote);
+
+	const local = note('A');
+	const localDocument = note('A');
 	const outcome = await connection.submit({ clientId: 'client-a', sequence: 1, baseVersion: 0, transaction: local }, localDocument, new AbortController().signal);
 	assert.equal(api.submissions[0]?.sequence, 1);
 	assert.equal(api.submissions[0]?.baseVersion, 0);
@@ -61,9 +55,6 @@ test('Stanza App Server collaboration adapter uses JSON-safe ordered versions an
 	assert.deepEqual(receivedPresence, ['client-b']);
 });
 
-function createDocument(schema: DocumentSchema): DocumentNode {
-	return schema.createDocument([schema.createNode('paragraph', { id: 'paragraph-1', content: [schema.createText('Hello', { id: 'text-1' })] })], 'document-1');
-}
 
 class FakeCollabApi implements ICollabApi {
 	async readStatus(params: { roomId: string; clientId: string; }) { return { roomId: params.roomId, epoch: "epoch-test", version: 0, canEdit: true }; }
@@ -118,4 +109,8 @@ class FakeServerEvents implements IServerEventApi {
 		const event: ServerNotification = { method: 'document/collaboration/presence', params: presence };
 		for (const listener of this.listeners) listener(event);
 	}
+}
+
+function textSelection(anchor: { nodeId: string; offset: number; }, head = anchor) {
+	return { kind: 'text' as const, anchor, head };
 }

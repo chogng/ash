@@ -270,11 +270,10 @@ suite('themes browser component', () => {
 		const contextView = page.locator('.ash-context-view-default');
 		const hoverView = page.locator('.ash-context-view-hover');
 		const dropRow = page.locator('.ash-list-row.ash-dnd-drop-before');
-		const pdfPage = page.locator('.ash-pdf-page');
 		const editorHover = page.locator('.stanza-editor-hover');
 		await root.evaluate(element => {
 			element.classList.add('ash-workbench');
-			for (const className of ['ash-notification', 'ash-context-view-default', 'ash-context-view-hover', 'ash-list-row ash-dnd-drop-before', 'ash-pdf-page', 'stanza-editor-hover']) {
+			for (const className of ['ash-notification', 'ash-context-view-default', 'ash-context-view-hover', 'ash-list-row ash-dnd-drop-before', 'stanza-editor-hover']) {
 				const item = document.createElement('div');
 				item.className = className;
 				item.textContent = className;
@@ -286,7 +285,6 @@ suite('themes browser component', () => {
 		expect(await contextView.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe('none');
 		expect(await hoverView.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe('none');
 		expect(await dropRow.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe('none');
-		expect(await pdfPage.evaluate(element => getComputedStyle(element).boxShadow)).not.toBe('none');
 		for (const [id, border] of [['ash-high-contrast-dark', 'rgb(255, 255, 255)'], ['ash-high-contrast-light', 'rgb(0, 0, 0)']] as const) {
 			await page.evaluate(id => window.selectColorTheme(id), id);
 			await expect(root).toHaveAttribute('data-color-theme', id);
@@ -306,11 +304,6 @@ suite('themes browser component', () => {
 				style: getComputedStyle(element).borderStyle,
 			}))).toEqual({ shadow: 'none', border, style: 'solid' });
 			expect(await dropRow.evaluate(element => getComputedStyle(element).boxShadow)).toContain(border);
-			expect(await pdfPage.evaluate(element => ({
-				shadow: getComputedStyle(element).boxShadow,
-				outline: getComputedStyle(element).outlineColor,
-				style: getComputedStyle(element).outlineStyle,
-			}))).toEqual({ shadow: 'none', outline: border, style: 'solid' });
 
 		}
 	});
@@ -346,14 +339,13 @@ suite('themes browser component', () => {
 			<div class="ash-scrollbar" id="focus-scrollbar" tabindex="0">Scrollable</div>
 			<div class="ash-tree" id="focus-tree" tabindex="0">Empty tree</div>
 			<div class="ash-menu ash-action-widget"><div class="ash-action-view-item focused"><button class="ash-button" id="focus-code-action">Code action</button></div></div>
-			<button class="stanza-document-outline-entry" id="focus-outline">Outline</button>
 			<div class="ash-scm-graph"><div class="ash-tree ash-scm-graph-tree" id="focus-scm" tabindex="0" role="tree" aria-label="History"><div class="ash-tree-row ash-scm-graph-change-row focused" role="treeitem" aria-selected="true"><div class="ash-scm-graph-change">Change</div></div></div></div>
 			<section class="ash-modal-editor" id="focus-modal" tabindex="-1">Modal</section>`;
 			root.append(fixture);
 		});
 		for (const theme of ['ash-dark', 'ash-high-contrast-dark']) {
 			await page.evaluate(id => window.selectColorTheme(id), theme);
-			for (const id of ['focus-menu', 'focus-select', 'focus-scrollbar', 'focus-tree', 'focus-code-action', 'focus-outline', 'focus-scm', 'focus-modal']) {
+			for (const id of ['focus-menu', 'focus-select', 'focus-scrollbar', 'focus-tree', 'focus-code-action', 'focus-scm', 'focus-modal']) {
 				await page.keyboard.press('Tab');
 				const control = page.locator(`#${id}`);
 				await control.focus();

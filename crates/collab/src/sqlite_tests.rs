@@ -5,6 +5,7 @@ use crate::RoomRole;
 use crate::RoomSubmitParams;
 use crate::RoomSubmitResult;
 use crate::SqliteRoomStore;
+use crate::markdown_tests::document;
 use tempfile::TempDir;
 
 #[test]
@@ -16,7 +17,7 @@ fn sqlite_legacy_update_receipts_survive_checkpoint_migration() {
         .execute_batch(include_str!("../migrations/document-rooms/0001_rooms.sql"))
         .unwrap();
     let request = submit("legacy-room", "legacy-client", 1, 0, "saved");
-    connection.execute("INSERT INTO document_collaboration_rooms(room_id,schema_id,document,version) VALUES (?1,'stanza-document-v1',?2,1)", rusqlite::params![request.room_id,request.document]).unwrap();
+    connection.execute("INSERT INTO document_collaboration_rooms(room_id,schema_id,document,version) VALUES (?1,'arkdown-markdown-v1',?2,1)", rusqlite::params![request.room_id,request.document]).unwrap();
     connection
         .execute(
             "INSERT INTO document_collaboration_updates VALUES (?1,1,?2,1,0,?3,?4)",
@@ -41,7 +42,10 @@ fn sqlite_legacy_update_receipts_survive_checkpoint_migration() {
             document("ignored"),
         ))
         .unwrap();
-    assert_eq!(joined.snapshot.document, document("saved"));
+    assert_eq!(
+        crate::markdown_tests::read(&joined.snapshot.document).source(),
+        "saved"
+    );
     assert_eq!(joined.snapshot.version, 1);
 }
 
@@ -55,7 +59,7 @@ fn concurrent_open_installs_empty_and_legacy_room_schemas() {
         let room = legacy.then(|| {
             let rooms = SqliteRoomStore::open_at(&path).unwrap();
             let opened = rooms
-                .open(open_params(None, "client-a", document("old")))
+                .open(open_params(None, "client-a", document("")))
                 .unwrap();
             let room = opened.snapshot.room_id;
             rooms
@@ -86,7 +90,10 @@ fn concurrent_open_installs_empty_and_legacy_room_schemas() {
                             ))
                             .unwrap()
                             .snapshot;
-                        assert_eq!(snapshot.document, document("saved"));
+                        assert_eq!(
+                            crate::markdown_tests::read(&snapshot.document).source(),
+                            "saved"
+                        );
                         assert_eq!(snapshot.version, 1);
                     }
                 });
@@ -113,7 +120,7 @@ fn sqlite_rooms_recover_ordered_snapshots_after_reopening() {
     let room_id = {
         let rooms = SqliteRoomStore::open_at(&path).unwrap();
         let opened = rooms
-            .open(open_params(None, "client-a", document("initial")))
+            .open(open_params(None, "client-a", document("")))
             .unwrap();
         let room_id = opened.snapshot.room_id;
         let accepted = rooms
@@ -131,38 +138,14 @@ fn sqlite_rooms_recover_ordered_snapshots_after_reopening() {
         ))
         .unwrap();
     assert_eq!(joined.snapshot.version, 1);
-    assert_eq!(joined.snapshot.document, document("first"));
+    assert_eq!(
+        crate::markdown_tests::read(&joined.snapshot.document).source(),
+        "first"
+    );
     let replay = rooms.replay(&room_id, 0).unwrap();
     assert!(
         matches!(replay, RoomReplay::Updates(updates) if updates.len() == 1 && updates[0].client_id == "client-a")
     );
-}
-
-#[test]
-fn sqlite_rooms_upgrade_legacy_snapshots_to_typed_v2_without_recreating_the_room() {
-    let directory = TempDir::new().unwrap();
-    let path = directory.path().join("collaboration.sqlite3");
-    let mut envelope: serde_json::Value = serde_json::from_str(&document("updated")).unwrap();
-    envelope["version"] = 2.into();
-    envelope["documentType"] = "general".into();
-    let encoded = envelope.to_string();
-    let room_id = {
-        let rooms = SqliteRoomStore::open_at(&path).unwrap();
-        let opened = rooms
-            .open(open_params(None, "client-a", document("legacy")))
-            .unwrap();
-        let room_id = opened.snapshot.room_id;
-        let mut update = submit(&room_id, "client-a", 1, 0, "updated");
-        update.document = encoded.clone();
-        assert_eq!(accepted_version(&rooms.submit(update).unwrap()), 1);
-        room_id
-    };
-    let rooms = SqliteRoomStore::open_at(&path).unwrap();
-    let joined = rooms
-        .open(open_params(Some(room_id), "client-b", document("ignored")))
-        .unwrap();
-    assert_eq!(joined.snapshot.document, encoded);
-    assert_eq!(joined.snapshot.version, 1);
 }
 
 #[test]
@@ -251,7 +234,7 @@ fn persisted_channel_members_with_long_unicode_names_can_open_notes() {
             rooms
                 .open_as(
                     &principal("invalid", &"中".repeat(129)),
-                    open_params(None, "client-invalid", document("initial"))
+                    open_params(None, "client-invalid", document(""))
                 )
                 .is_err()
         );
@@ -263,7 +246,7 @@ fn sqlite_rooms_make_submit_retries_idempotent() {
     let directory = TempDir::new().unwrap();
     let rooms = SqliteRoomStore::open_at(directory.path().join("collaboration.sqlite3")).unwrap();
     let room_id = rooms
-        .open(open_params(None, "client-a", document("initial")))
+        .open(open_params(None, "client-a", document("")))
         .unwrap()
         .snapshot
         .room_id;
@@ -287,10 +270,7 @@ fn sqlite_rooms_persist_member_roles_credentials_and_audit_history() {
     let rooms = SqliteRoomStore::open_at(directory.path().join("collaboration.sqlite3")).unwrap();
     let owner = principal("owner", "Owner");
     let room_id = rooms
-        .open_as(
-            &owner,
-            open_params(None, "client-owner", document("initial")),
-        )
+        .open_as(&owner, open_params(None, "client-owner", document("")))
         .unwrap()
         .snapshot
         .room_id;
@@ -440,7 +420,7 @@ fn sqlite_rooms_initialize_only_pre_membership_rooms_for_a_bootstrap_owner() {
     let directory = TempDir::new().unwrap();
     let rooms = SqliteRoomStore::open_at(directory.path().join("collaboration.sqlite3")).unwrap();
     let room_id = rooms
-        .open(open_params(None, "legacy-client", document("initial")))
+        .open(open_params(None, "legacy-client", document("")))
         .unwrap()
         .snapshot
         .room_id;
@@ -468,7 +448,7 @@ fn open_params(room_id: Option<String>, client_id: &str, document: String) -> Ro
         lease: None,
         room_id,
         client_id: client_id.into(),
-        schema_id: "stanza-document-v1".into(),
+        schema_id: "arkdown-markdown-v1".into(),
         document,
     }
 }
@@ -493,19 +473,9 @@ fn submit(
         client_id: client_id.into(),
         sequence,
         base_version,
-        transaction: transaction(),
+        transaction: document(value),
         document: document(value),
     }
-}
-
-fn document(value: &str) -> String {
-    format!(
-        r#"{{"format":"ash.document","version":1,"document":{{"id":"document-1","type":"doc","attrs":{{}},"marks":[],"content":[{{"id":"text-1","type":"text","attrs":{{}},"marks":[],"content":[],"text":"{value}"}}]}}}}"#
-    )
-}
-
-fn transaction() -> String {
-    r#"{"format":"ash.document.transaction","version":1,"transaction":{"steps":[],"addToHistory":true,"selectionSet":false,"storedMarksSet":false,"metadata":[]}}"#.into()
 }
 
 fn selection() -> &'static str {

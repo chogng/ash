@@ -1,3 +1,11 @@
+import '../../../src/ash/workbench/contrib/collab/browser/collab.contribution.js';
+import { EditorPanes } from '../../../src/ash/workbench/browser/editor.js';
+import { ChannelServiceFixture } from './channelServiceFixture.js';
+import { IChannelService } from '../../../src/ash/platform/collab/common/channelService.js';
+import { IWorkingCopyService } from '../../../src/ash/workbench/services/workingCopy/common/workingCopyService.js';
+import { BrowserWorkingCopyService } from '../../../src/ash/workbench/services/workingCopy/browser/browserWorkingCopyService.js';
+import { ChannelNotesWorkingCopy } from '../../../src/ash/workbench/contrib/collab/browser/channelNotesWorkingCopy.js';
+import { channelNotesResource, CHANNEL_NOTES_EDITOR_ID } from '../../../src/ash/workbench/contrib/collab/common/collab.js';
 import { IBufferCollabService } from '../../../src/ash/workbench/services/collab/common/bufferCollabService.js';
 import { BufferCollabService } from '../../../src/ash/workbench/services/collab/browser/bufferCollabService.js';
 import './chatFixtureLocalization.js';
@@ -47,7 +55,8 @@ const transport: ICollabService = {
 	dispose() { }, [Symbol.dispose]() { },
 	async open<TDocument, TTransaction>(input: RoomOpenInput<TDocument, TTransaction>): Promise<RejoinableRoom<TDocument, TTransaction>> {
 		if (!online) throw new Error('Offline');
-		const roomId = input.roomId ?? `room-${rooms.size + 1}`;
+		if (input.channel && (input.schemaId !== 'arkdown-markdown-v1' || input.channel.spaceId !== 'space' || !input.lease)) throw new Error('Invalid channel request');
+		const roomId = input.channel ? `channel-notes-md-${input.channel.channelId}` : input.roomId ?? `room-${rooms.size + 1}`;
 		let room = rooms.get(roomId);
 		if (!room) { room = { epoch: 'epoch-1', document: input.codec.serialize(input.document), version: 0, schema: input.schemaId, updates: [], subscribers: new Set(), accepted: new Map() }; rooms.set(roomId, room); }
 		if (room.schema !== input.schemaId) throw new Error('Wrong schema');
@@ -103,7 +112,36 @@ const references = await Promise.all([a, b].map(resource => models.acquire({ res
 for (const reference of references) lifetime.add(reference);
 const code = lifetime.add(services.createInstance(CodeEditorWidget, { container: document.getElementById('code')!, model: references[0].model, ariaLabel: 'Shared source' }));
 code.layout({ width: 420, height: 600 });
+const notes: { pane: ArkdownEditorPane; channels: ChannelServiceFixture; copy: ChannelNotesWorkingCopy; }[] = [];
 const fixture = {
+	async openNotes(index: number) {
+		const client = lifetime.add(services.createChild());
+		client.registerSingleton(IWorkingCopyService, () => client.createInstance(BrowserWorkingCopyService));
+		const channels = lifetime.add(new ChannelServiceFixture());
+		client.registerInstance(IChannelService, channels);
+		const input = { resource: channelNotesResource(channels.space!, 'general'), editorId: CHANNEL_NOTES_EDITOR_ID };
+		const descriptor = EditorPanes.getEditorPane(input);
+		if (descriptor?.id !== CHANNEL_NOTES_EDITOR_ID) throw new Error('Missing channel notes editor');
+		const pane = lifetime.add(await descriptor.create({ input, instantiationService: client }));
+		if (!(pane instanceof ArkdownEditorPane)) throw new Error('Expected Arkdown');
+		pane.create(document.getElementById(index ? 'b' : 'a')!);
+		pane.setVisible(true);
+		await pane.setInput(input, new AbortController().signal);
+		if (!(pane.workingCopy instanceof ChannelNotesWorkingCopy) || pane.getActions().some(action => action.id === 'arkdown.editor.collaborate')) throw new Error('Expected bound channel notes');
+		notes[index] = { pane, channels, copy: pane.workingCopy };
+	},
+	editNotes(index: number, value: string) {
+		const model = notes[index].copy.model;
+		model.pushEditOperations(null, [{ range: model.getFullModelRange(), text: value }], null);
+	},
+	undoNotes(index: number) { notes[index].copy.model.undo(); },
+	saveNotes(index: number) { return notes[index].copy.save(new AbortController().signal); },
+	closeNotes(index: number) { notes[index].pane.dispose(); },
+	revokeNotes(index: number) { notes[index].channels.revoke(); },
+	notesState(index: number) {
+		const { pane, copy } = notes[index];
+		return { text: copy.backup(), dirty: copy.isDirty, readOnly: pane.isReadonly, room: copy.session.roomId };
+	},
 	beginJoin() { holdConfirmation = true; joining = this.connect(1, 'room-1'); },
 	get awaitingConfirmation() { return !!pendingConfirmation; },
 	async finishJoin(confirmed: boolean) { holdConfirmation = false; pendingConfirmation?.({ confirmed }); pendingConfirmation = undefined; await joining; },

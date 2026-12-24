@@ -13,7 +13,7 @@ const test = base.extend<{ recommendationScenario: 'file' | 'language' | 'worksp
 		if (recommendationScenario !== 'workspace') { await rm(join(testWorkspace.directory, 'Cargo.toml')); }
 		await writeFile(join(testWorkspace.directory, 'settings.fixture-yaml'), 'value: true\n');
 		await mkdir(join(testWorkspace.directory, '.ash'));
-		await writeFile(join(testWorkspace.directory, '.ash/extensions.json'), JSON.stringify({ recommendations: [], unwantedRecommendations: ['ash.academy@ash'] }));
+		await writeFile(join(testWorkspace.directory, '.ash/extensions.json'), JSON.stringify({ recommendations: [], unwantedRecommendations: [] }));
 		const registry = await SignedExtensionRegistry.createEditor(join(testWorkspace.directory, 'recommendations-registry'), distribution, trustedRoot, 'ash.fixture-language@ash');
 		try { await use(registry); } finally { await registry.close(); }
 	},

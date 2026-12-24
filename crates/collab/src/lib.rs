@@ -1,4 +1,4 @@
-//! Shared, backend-owned authority for ordered structured-document collaboration rooms.
+//! Shared, backend-owned authority for Arkdown collaboration rooms.
 //!
 //! [`MemoryRoomStore`] is the App Server's local-process
 //! implementation. [`SqliteRoomStore`] is the durable room

@@ -1,5 +1,4 @@
 import { AgentPluginEditorInput } from '../common/agentPluginEditorInput.js';
-import { isAcademyExtension } from '../common/academyExtension.js';
 import { builtInPluginRegistry } from './agentPluginEditor/builtInPluginRegistry.js';
 import { localAgentPluginItem } from './agentPluginEditor/agentPluginItems.js';
 import {
@@ -275,7 +274,7 @@ class ExtensionsContent extends Disposable {
 		if (!force || !this.list.items.length) { this.status.textContent = localize({ bundle: 'ash.extensions', key: 'loading' }, 'Loading Extensions…'); }
 		this.domNode.setAttribute('aria-busy', 'true');
 		try {
-			const installed = this.options.mode === 'builtIn' ? [] : (await this.extensionManagement.listInstalled()).filter(entry => !isAcademyExtension(entry.package.id));
+			const installed = this.options.mode === 'builtIn' ? [] : await this.extensionManagement.listInstalled();
 			if (stale()) { return; }
 			// Package execution policy applies to marketplace installations. Local
 			// plugins have their own owner and remain manageable from a Web client.
@@ -340,12 +339,11 @@ class ExtensionsContent extends Disposable {
 				if (stale()) { return; }
 				const replaced = new Set(providers?.providers.flatMap(provider => builtInPluginRegistry.get(provider.id)?.registryIds ?? []));
 				const installedById = groupByMap(installed, entry => entry.package.id);
-				items = snapshot.packages.filter(summary => !isAcademyExtension(summary.id)
-					&& !replaced.has(summary.id)).map(summary => {
-						const installation = installedById.get(summary.id)?.find(entry => entry.package.version === summary.version);
-						const policy = installation && policiesById.get(installation.installationId);
-						return { summary, installation, enabled: policy?.enabled, canChangeEnablement: !!policy };
-					});
+				items = snapshot.packages.filter(summary => !replaced.has(summary.id)).map(summary => {
+					const installation = installedById.get(summary.id)?.find(entry => entry.package.version === summary.version);
+					const policy = installation && policiesById.get(installation.installationId);
+					return { summary, installation, enabled: policy?.enabled, canChangeEnablement: !!policy };
+				});
 			}
 			if (stale()) { return; }
 			const catalog = editorCatalog;

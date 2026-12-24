@@ -240,7 +240,7 @@ services.registerInstance(IExtensionApi, {
 services.registerInstance(IOpenerService, { open: async (href, options) => { requests.push(['openLink', String(href), options]); return true; } } as IOpenerService);
 services.registerSingleton(IMarkdownRendererService, () => services.createInstance(MarkdownRendererService));
 let editorPolicyRevision = 1;
-let editorEntrypoint: string | null = nativeEditor ? 'bin/darwin-arm64/ash-academy' : 'dist/extension.js';
+let editorEntrypoint: string | null = nativeEditor ? 'bin/darwin-arm64/ash-native-editor-sample' : 'dist/extension.js';
 const editorPolicies = new Map<string, { enabled: boolean; granted: boolean; }>();
 function editorPolicySnapshot() {
 	return {
@@ -369,7 +369,6 @@ const api: IExtensionManagementApi = {
 		const catalog = sources.filter(source => source.enabled).flatMap(source => [
 			...discoveryPackages(source.id, 'skill'), ...discoveryPackages(source.id, 'mcp'),
 		]);
-		if (params.packageId === 'ash.academy@ash') { return { ...extensionDetails, uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents], package: { ...extensionReference, id: params.packageId } }; }
 		const details = [extensionDetails, packageDetails, mcpDetails, ...catalog].find(entry => entry.package.id === params.packageId);
 		if (!details) { throw new Error('Unknown package'); }
 		return {

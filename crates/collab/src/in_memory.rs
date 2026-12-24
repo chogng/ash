@@ -14,11 +14,9 @@ use crate::room::random_room_id;
 use crate::room::replay;
 use crate::room::replay_submit_result;
 use crate::room::snapshot;
-use crate::room::submit_profile;
 use crate::room::validate_identifier;
 use crate::room::validate_javascript_safe_integer;
 use crate::room::validate_presence_selection;
-use crate::room::validate_profile_document;
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
 
@@ -53,7 +51,7 @@ struct ClientLease {
 impl MemoryRoomStore {
     pub fn open(&mut self, params: RoomOpenParams) -> Result<RoomOpenResult, String> {
         validate_identifier(&params.client_id, "clientId")?;
-        validate_identifier(&params.schema_id, "schemaId")?;
+        crate::markdown::validate_schema(&params.schema_id)?;
         let room_id = match params.room_id {
             Some(room_id) => {
                 validate_identifier(&room_id, "roomId")?;
@@ -74,7 +72,7 @@ impl MemoryRoomStore {
                 snapshot: room_snapshot(&room_id, room),
             });
         }
-        validate_profile_document(&params.schema_id, &params.document)?;
+        crate::markdown::validate_document(&params.document)?;
         let mut room = Room {
             epoch: crate::room::random_room_id()?,
             clients: BTreeMap::new(),
@@ -149,12 +147,8 @@ impl MemoryRoomStore {
                 params.base_version,
             )));
         }
-        let canonical_document = submit_profile(
-            &room.schema_id,
-            &room.document,
-            &params.transaction,
-            &params.document,
-        )?;
+        let canonical_document =
+            crate::markdown::submit(&room.document, &params.transaction, &params.document)?;
         let version = room
             .version
             .checked_add(1)

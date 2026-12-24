@@ -283,7 +283,6 @@ fn markdown_product_registration_owns_views_and_obeys_profile_policy() {
             .map(String::as_str),
         Some("ash.markdown-math")
     );
-    assert!(deployments.iter().all(|entry| entry.id != "ash.academy"));
     assert!(deployments.iter().all(|entry| entry.id != "ash.code"));
     let math = deployments
         .iter()
@@ -1641,38 +1640,14 @@ fn credentials_are_private_to_admitted_consumers_and_never_relayed_to_the_render
 }
 
 #[test]
-#[ignore = "requires ASH_ACADEMY_DISTRIBUTION and ASH_ACADEMY_TRUSTED_ROOT signed package fixture"]
-fn signed_installed_academy_uses_product_launcher_and_exact_revocable_consent() {
+#[ignore = "requires a signed SDK note example"]
+fn signed_note_example_uses_product_launcher_and_exact_revocable_consent() {
     signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
-        "ASH_ACADEMY_DISTRIBUTION",
-        "ASH_ACADEMY_TRUSTED_ROOT",
-        "academy",
+        "ASH_NOTE_DISTRIBUTION",
+        "ASH_NOTE_TRUSTED_ROOT",
+        "note",
         "editor.client.v1",
-        [("en", "Academy Document"), ("zh-CN", "Academy 文档")],
-    );
-}
-
-#[test]
-#[ignore = "requires ASH_PDF_VIEWER_DISTRIBUTION and ASH_PDF_VIEWER_TRUSTED_ROOT signed package fixture"]
-fn signed_installed_pdf_viewer_uses_product_launcher_and_exact_revocable_consent() {
-    signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
-        "ASH_PDF_VIEWER_DISTRIBUTION",
-        "ASH_PDF_VIEWER_TRUSTED_ROOT",
-        "pdf-viewer",
-        "editor.resource.v1",
-        [("en", "PDF Reader"), ("zh-CN", "PDF 阅读器")],
-    );
-}
-
-#[test]
-#[ignore = "requires ASH_REFERENCE_MANAGER_DISTRIBUTION and ASH_REFERENCE_MANAGER_TRUSTED_ROOT signed package fixture"]
-fn signed_installed_reference_manager_uses_product_launcher_and_exact_revocable_consent() {
-    signed_installed_editor_uses_product_launcher_and_exact_revocable_consent(
-        "ASH_REFERENCE_MANAGER_DISTRIBUTION",
-        "ASH_REFERENCE_MANAGER_TRUSTED_ROOT",
-        "reference-manager",
-        "editor.resource.v1",
-        [("en", "Reference Library"), ("zh-CN", "文献库")],
+        [("en", "Note"), ("zh-CN", "笔记")],
     );
 }
 

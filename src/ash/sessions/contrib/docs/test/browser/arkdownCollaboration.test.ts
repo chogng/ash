@@ -7,6 +7,53 @@ suite('Arkdown collaboration rooms', () => {
 	const browser = useBrowserTests();
 	const mount = async () => { await browser.page.goto('/arkdownCollaboration.html'); await expect(browser.page.locator('body')).toHaveAttribute('data-ready', 'true'); };
 	const connect = async () => { await browser.page.evaluate(async () => { await window.arkdownCollaborationFixture.connect(0); await window.arkdownCollaborationFixture.connect(1, 'room-1'); }); };
+	test('channel replicas autosave on acknowledgement, reopen and enforce membership', async () => {
+		await mount();
+		const state = (index: number) => browser.page.evaluate(i => window.arkdownCollaborationFixture.notesState(i), index);
+		await browser.page.evaluate(async () => {
+			const fixture = window.arkdownCollaborationFixture;
+			fixture.confirm(false);
+			await fixture.openNotes(0);
+			await fixture.openNotes(1);
+			fixture.online(false);
+			fixture.editNotes(0, '# Notes');
+		});
+		assert.deepEqual(await state(0), { text: '# Notes', dirty: true, readOnly: false, room: 'channel-notes-md-general' });
+		assert.equal((await state(1)).text, '');
+		await browser.page.evaluate(() => window.arkdownCollaborationFixture.online(true));
+		await expect.poll(async () => (await state(1)).text).toBe('# Notes');
+		await expect.poll(async () => (await state(0)).dirty).toBe(false);
+		assert.equal((await state(1)).dirty, false);
+		await browser.page.evaluate(async () => {
+			const fixture = window.arkdownCollaborationFixture;
+			fixture.closeNotes(1);
+			fixture.viewer();
+			await fixture.openNotes(1);
+			fixture.revokeNotes(0);
+		});
+		assert.equal((await state(0)).readOnly, true);
+		assert.deepEqual(await state(1), { text: '# Notes', dirty: false, readOnly: true, room: 'channel-notes-md-general' });
+		assert.equal(await browser.page.evaluate(() => window.arkdownCollaborationFixture.listeners), 1);
+	});
+	test('channel undo preserves remote edits and offline changes survive closing the last view', async () => {
+		await mount();
+		await browser.page.evaluate(async () => {
+			const fixture = window.arkdownCollaborationFixture;
+			await fixture.openNotes(0);
+			await fixture.openNotes(1);
+			fixture.editNotes(0, 'First');
+			await fixture.saveNotes(0);
+			fixture.editNotes(1, 'Second');
+			await fixture.saveNotes(1);
+			fixture.online(false);
+			fixture.undoNotes(1);
+			fixture.closeNotes(1);
+		});
+		assert.equal(await browser.page.evaluate(() => window.arkdownCollaborationFixture.listeners), 2);
+		await browser.page.evaluate(() => window.arkdownCollaborationFixture.online(true));
+		await expect.poll(() => browser.page.evaluate(() => window.arkdownCollaborationFixture.notesState(0).text)).toBe('First');
+		await expect.poll(() => browser.page.evaluate(() => window.arkdownCollaborationFixture.listeners)).toBe(1);
+	});
 	test('collaboration highlight ranges stay local and are released when unused', async () => {
 		await mount();
 		const activeHighlightCount = () => browser.page.evaluate(() => [...CSS.highlights.keys()].filter(name => name.startsWith('arkdown-')).length);

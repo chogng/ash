@@ -2,7 +2,6 @@ packages:
   - build
   - extensions/css
   - extensions/typescript-basics
-  - extensions/pdf-viewer
   - extensions/markdown-math
   - extensions/markdown-language-features
   - extensions/json-language-features

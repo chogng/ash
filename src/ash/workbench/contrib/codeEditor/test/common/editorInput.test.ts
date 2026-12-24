@@ -3,7 +3,7 @@ import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { URI } from '../../../../../base/common/uri.js';
 import { DocumentTypes } from '../../../../services/documentEditor/common/documentTypes.js';
-import { ACADEMY_DOCUMENT_CONTENT_TYPE } from '../../../../../../../extensions/academy/browser/documentTypes.js';
+const SAMPLE_DOCUMENT_CONTENT_TYPE = 'application/x-test-document';
 import { LanguageService } from '../../../../../editor/common/services/languageService.js';
 import { EditorResourceAccessor, SideBySideEditor } from '../../../../common/editor.js';
 
@@ -21,7 +21,6 @@ for (const [name, value] of Object.entries({
 
 const { EditorPaneRegistry } = await import('../../../../browser/editor.js');
 const { binaryEditorDescriptor, BINARY_EDITOR_ID } = await import('../../../../browser/parts/editor/binaryEditor.js');
-const { matchPdfEditor, PDF_EDITOR_ID } = await import('../../../../../../../extensions/pdf-viewer/browser/pdfEditorInput.js');
 const { EditorPaneMatch } = await import('../../../../browser/parts/editor/editorPane.js');
 const { languageForEditorInput, matchCodeEditor, matchDiffEditor } = await import('../../browser/codeEditorInput.js');
 const { CODE_EDITOR_ID } = await import('../../../../browser/parts/editor/textResourceEditor.js');
@@ -55,11 +54,11 @@ test('resource detection follows registrations instead of a hardcoded MIME or su
 
 test('Stanza excludes registered structured documents by MIME and suffix', async () => {
 	using types = DocumentTypes.registerTypes();
-	types.replace([{ id: 'academy', contentType: ACADEMY_DOCUMENT_CONTENT_TYPE, extensions: ['.ash-paper'] }]);
-	assert.equal(matchCodeEditor({ resource: URI.file('C:/papers/research.ash-paper') }), EditorPaneMatch.None);
+	types.replace([{ id: 'sample', contentType: SAMPLE_DOCUMENT_CONTENT_TYPE, extensions: ['.note'] }]);
+	assert.equal(matchCodeEditor({ resource: URI.file('C:/papers/research.note') }), EditorPaneMatch.None);
 	assert.equal(matchCodeEditor({
-		resource: URI.file('C:\\papers\\research.ash-paper'),
-		contentType: ACADEMY_DOCUMENT_CONTENT_TYPE,
+		resource: URI.file('C:\\papers\\research.note'),
+		contentType: SAMPLE_DOCUMENT_CONTENT_TYPE,
 	}), EditorPaneMatch.None);
 });
 
@@ -102,9 +101,9 @@ test('files select the text editor before language extensions load while special
 		create: () => { throw new Error('Only editor selection is exercised'); },
 	});
 	using pdf = registry.registerEditorPane({
-		id: PDF_EDITOR_ID,
+		id: 'test.pdf',
 		name: 'PDF',
-		canOpen: matchPdfEditor,
+		canOpen: input => input.resource.path.endsWith('.pdf') ? EditorPaneMatch.Default : EditorPaneMatch.None,
 		create: () => { throw new Error('Only editor selection is exercised'); },
 	});
 
@@ -114,7 +113,7 @@ test('files select the text editor before language extensions load while special
 		assert.deepEqual(registry.getEditorPanesForInput(input).map(editor => editor.id), filename === 'sample.bin' ? [CODE_EDITOR_ID, BINARY_EDITOR_ID] : [CODE_EDITOR_ID]);
 		assert.equal(registry.getEditorPane(input, { preferredEditorId: BINARY_EDITOR_ID })?.id, BINARY_EDITOR_ID);
 	}
-	assert.equal(registry.getEditorPane({ resource: URI.file('/project/paper.pdf') })?.id, PDF_EDITOR_ID);
+	assert.equal(registry.getEditorPane({ resource: URI.file('/project/paper.pdf') })?.id, 'test.pdf');
 	assert.equal(registry.getEditorPane({ resource: URI.file('/project/sample.bin'), contentType: 'application/octet-stream' })?.id, BINARY_EDITOR_ID);
 });
 test('static document declarations exclude the text editor only for the owning registry lifetime', () => {

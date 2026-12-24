@@ -15,7 +15,6 @@ import { ILanguageServerService } from '../../../../platform/language/common/lan
 import { ExtensionUiTarget, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { RecommendationSource } from '../../../../platform/extensionRecommendations/common/extensionRecommendations.js';
 import { optionalSyntaxPackageForEditorLanguage } from '../../../../platform/syntax/common/syntaxApi.js';
-import { isAcademyExtension } from '../common/academyExtension.js';
 import { IFileService, FileKind, FileSystemProviderErrorCode, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -28,7 +27,6 @@ import { ExtensionRecommendationReason, IExtensionIgnoredRecommendationsService,
 
 const recentKey = 'extensionsAssistant/recentRecommendations';
 const recentDuration = 7 * 24 * 60 * 60 * 1000;
-const editorTips = extensionTips.editors;
 const projectLanguages = extensionTips.projects;
 
 /** Derives recommendations from the current editors, language catalog and workspace declarations. */
@@ -128,7 +126,6 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 		]);
 		const recommendations = new Map<string, ExtensionRecommendation>();
 		const add = (recommendation: ExtensionRecommendation): void => {
-			if (this.target === ExtensionUiTarget.IDE && isAcademyExtension(recommendation.extensionId)) return;
 			if (recommendation.uiTargets && !recommendation.uiTargets.includes(this.target)) { return; }
 			const key = identity(recommendation.extensionId);
 			if (!excluded.has(key) && !recommendations.has(key)) { recommendations.set(key, recommendation); }
@@ -195,12 +192,6 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 		for (const { resource, languageId } of resources.values()) {
 			if (!resourceSchemes.has(resource.scheme)) { continue; }
 			const extension = extname(resource.path).toLowerCase();
-			const tip = editorTips.find(tip => (tip.extensions as readonly string[]).includes(extension));
-			if (tip) {
-				const uiTargets = await targetsFor(tip.id);
-				const name = tip.kind === 'docs' ? localize({ bundle: 'ash.extensions', key: 'recommendationDocs' }, 'research papers') : localize({ bundle: 'ash.extensions', key: 'recommendationPdf' }, 'PDF');
-				add({ extensionId: tip.id, uiTargets, reason: { reasonId: ExtensionRecommendationReason.File, reasonText: localize({ bundle: 'ash.extensions', key: 'fileRecommendationReason' }, 'Recommended for {0} files', extension) }, ...(uiTargets?.includes(this.target) ? { context: { source: RecommendationSource.FILE, name, searchValue: tip.query } } : {}) });
-			}
 			const language = languageId && languageId !== 'plaintext' ? languageId : this.languages.guessLanguageIdByFilepathOrFirstLine(resource);
 			if (language) {
 				const name = this.languages.getLanguageName(language) ?? language;
@@ -213,7 +204,7 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 					}));
 				}
 			}
-			else if (!tip && extension) {
+			else if (extension) {
 				// Language packages publish file extensions in their searchable catalog metadata, even before installation.
 				const key = `file:${extension}`;
 				let query = languageQueries.get(key);

@@ -1,3 +1,5 @@
+import { IActionViewItemService } from '../../../../../platform/actions/browser/actionViewItemService.js';
+import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { BaseLayoutController } from '../../../layout/browser/baseSessionLayoutController.js';
 import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { ISessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
@@ -905,7 +907,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 	test('reopening an already active document leaves the conversation entry even without an editor change', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry(chatEntry);
-		fixture.activeInput = { resource: URI.parse('untitled:/channel-notes/restored') };
+		fixture.activeInput = { resource: URI.parse('ash-channel-notes:/restored') };
 		fixture.revealActiveEditor.fire();
 		await fixture.service.runOperation(async () => { });
 		await fixture.service.runOperation(async () => { });
@@ -1438,6 +1440,8 @@ class EntryFixture extends Disposable {
 			this.focused = 'editor';
 			this.editorFocuses.push({ group: activeGroup.id, visible: this.visible.get('editor'), sidebar: this.sidebarId });
 		};
+		const actions = getSingletonServiceDescriptors().find(([id]) => id === IActionViewItemService)![1];
+		this.services.registerSingleton(IActionViewItemService, () => this.services.createInstance(actions));
 		this.services.registerInstance(IStorageService, this.storage);
 		this.services.registerInstance(IConfigurationService, this.configuration);
 		this.services.registerInstance(ICustomViewService, this.customViews);

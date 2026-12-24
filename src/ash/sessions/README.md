@@ -476,7 +476,7 @@ or voice session can start.
    and broadcasts revisions; the browser page uses its scoped `localStorage`
    adapter. Storage identity contains only scope and profile/workspace id;
    the product entry supplies no storage namespace. Main archives the original
-   v1 document before writing v2; both adapters retire the old Code/Academy
+   v1 document before writing v2; both adapters retire the old per-mode
    browser namespaces before opening scopes. Migration archives never participate
    in runtime reads. The old Desktop document is removed only after a validated,
    non-conflicting import has reached disk. Sessions retains its own profile
@@ -616,7 +616,6 @@ identities keep follow-up messages on the originating host.
 - Returning to Workbench closes the Electron Sessions window and focuses or
   reopens the same workspace, or navigates the browser page to its sibling
   Workbench entry.
-- Academy currently has no dedicated Sessions renderer or profile.
 
 ## Tests and modification impact
 

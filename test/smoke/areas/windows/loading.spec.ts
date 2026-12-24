@@ -52,11 +52,6 @@ test('production loading baseline', { tag: '@browser-app-server' }, async ({ tar
 			await expect(workbench.editors.groupAt(0).content.locator('.stanza-editor-input')).toBeAttached();
 			await expect(workbench.editors.groupAt(0).content.locator('.stanza-editor-line-text').first()).toContainText('const value = 1;');
 		});
-		await measure('pdf', async () => {
-			await openFile(page, 'paper.pdf');
-			await expect(page.locator('.ash-pdf-page-canvas')).toBeVisible();
-			await expect.poll(() => page.locator('.ash-pdf-page-canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width > 0 && canvas.height > 0)).toBe(true);
-		});
 		await measure('terminal', async () => {
 			await page.getByRole('button', { name: 'Show Panel', exact: true }).click();
 			await expect(page.locator('.ash-terminal-instance .xterm')).toBeVisible();

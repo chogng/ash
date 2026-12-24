@@ -25,7 +25,7 @@ test('EditorGroupView retains its dirty pane when a disabled editor fails to reo
 		const { EditorPaneMatch } = await import('../../browser/parts/editor/editorPane.js');
 		const { EditorPaneRegistry } = await import('../../browser/editor.js');
 		const registry = new EditorPaneRegistry();
-		const resource = URI.file('/draft.ash-academy');
+		const resource = URI.file('/draft.ash-sample');
 		let dirty = true;
 		const copy: IWorkingCopy = {
 			...toDisposable(() => { }), resource, typeId: 'test.document', backupKind: 'structuredDocument', get isDirty() { return dirty; }, hasExternalChange: false,
@@ -33,7 +33,7 @@ test('EditorGroupView retains its dirty pane when a disabled editor fails to reo
 			backup: () => 'unsaved document', restoreBackup() { }, async save() { }, async saveAs() { }, async revert() { dirty = false; },
 		};
 		const pane = new class extends TestEditorPane { readonly workingCopy = copy; }();
-		const registration = registry.registerEditorPane({ id: pane.id, name: 'Academy', canOpen: () => EditorPaneMatch.Default, create: () => pane });
+		const registration = registry.registerEditorPane({ id: pane.id, name: 'Sample', canOpen: () => EditorPaneMatch.Default, create: () => pane });
 		let confirmations = 0;
 		let errors = 0;
 		let recoveryPending = false;

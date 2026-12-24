@@ -40,7 +40,7 @@ function cargoManifest(pkg: Package, paths: Map<string, string>, library?: strin
 	return text;
 }
 
-/** Export an SDK plus an independently buildable Academy project. Both destinations must be new. */
+/** Export an SDK plus an independently buildable Note project. Both destinations must be new. */
 export async function exportExtensionSdk(sdk: string, project: string, devHost: string): Promise<void> {
 	sdk = resolve(sdk); project = resolve(project);
 	if (sdk === project || sdk.startsWith(project + '/') || project.startsWith(sdk + '/')) throw new Error('SDK and project must be separate directories');
@@ -105,12 +105,24 @@ export async function exportExtensionSdk(sdk: string, project: string, devHost: 
 			await mkdir(dirname(destination), { recursive: true });
 			await writeFile(destination, `${api.modules[key]?.length ? `export { ${api.modules[key].join(', ')} } from '${internal}';\n` : ''}${names.length ? `export type { ${names.join(', ')} } from '${internal}';\n` : ''}`);
 		}
-		const academy = resolve(repository, 'extensions/academy');
-		for (const name of ['src', 'browser', 'common', 'tests', 'build.rs', 'package.json', 'package.nls.json', 'package.nls.zh-CN.json', 'README.md']) await cp(resolve(academy, name), resolve(projectStage, name), { recursive: true });
+		const example = resolve(repository, 'sdk/examples/note');
+		for (const name of ['src', 'browser', 'common', 'build.rs', 'package.json', 'package.nls.json', 'package.nls.zh-CN.json', 'README.md']) await cp(resolve(example, name), resolve(projectStage, name), { recursive: true });
 		await copyFile(resolve(repository, 'LICENSE'), resolve(projectStage, 'LICENSE'));
-		const pkg = metadata.packages.find(pkg => pkg.name === 'ash-academy')!;
 		const sdkRelative = relative(project, sdk).replaceAll('\\', '/');
-		await writeFile(resolve(projectStage, 'Cargo.toml'), cargoManifest(pkg, new Map([['ash-external-ext-sdk', `${sdkRelative}/rust`], ['ash-editor-client-build', `${sdkRelative}/editor-client-build`]])) + '\n[workspace]\n');
+		await writeFile(resolve(projectStage, 'Cargo.toml'), `[package]
+name = "ash-note"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+external-ext-sdk = { package = "ash-external-ext-sdk", path = "${sdkRelative}/rust" }
+
+[build-dependencies]
+ash-editor-client-build = { path = "${sdkRelative}/editor-client-build" }
+
+[workspace]
+`);
 		await writeFile(resolve(projectStage, 'styles.d.ts'), "declare module '*.css';\n");
 		await writeFile(resolve(projectStage, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2024', module: 'NodeNext', moduleResolution: 'NodeNext', experimentalDecorators: true, strict: true, skipLibCheck: true, noEmit: true, lib: ['ES2024', 'DOM', 'DOM.Iterable', 'ESNext.Disposable'], types: [], paths: { 'ash:editor/*': [`${sdkRelative}/types/api/*`] } }, include: ['styles.d.ts', 'browser/**/*.ts', 'common/**/*.ts', `${sdkRelative}/types/internal/src/typings/thenable.d.ts`] }, null, 2) + '\n');
 		await writeFile(resolve(sdkStage, 'README.md'), await readFile(resolve(repository, 'sdk/docs/development.md'), 'utf8'));

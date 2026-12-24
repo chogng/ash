@@ -16,12 +16,10 @@ import { Menus } from '../../../browser/menus.js';
 import { entryOpenOptions, IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CustomizeEditorPane } from './customizeEditor.js';
 import { connectorsSection } from './customizeConnectorsSection.js';
-import { ACADEMY_PACKAGE_ID, isAcademyExtension } from '../../../../workbench/contrib/extensions/common/academyExtension.js';
-import { pluginsSection, registerEditorPlugin } from './customizePluginsSection.js';
+import { pluginsSection } from './customizePluginsSection.js';
 import { customizeSectionRegistry } from './customizeSectionRegistry.js';
 import { skillsSection } from './customizeSkillsSection.js';
 
-registerEditorPlugin({ id: ACADEMY_PACKAGE_ID, source: 'ash', matches: isAcademyExtension });
 customizeSectionRegistry.register(pluginsSection);
 customizeSectionRegistry.register(skillsSection);
 customizeSectionRegistry.register(connectorsSection);

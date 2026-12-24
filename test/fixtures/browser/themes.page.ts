@@ -1,4 +1,3 @@
-import '../../../extensions/pdf-viewer/browser/media/pdfEditor.css';
 import { registerTestCodeEditorFeatures } from '../codeEditorFeatures.js';
 const codeFeatures = registerTestCodeEditorFeatures();
 import { WebWorkerService } from '../../../src/ash/platform/webWorker/browser/webWorkerServiceImpl.js';
@@ -44,7 +43,6 @@ import '../../../src/ash/base/browser/ui/selectbox/selectbox.css';
 import '../../../src/ash/base/browser/ui/scrollbar/scrollbar.css';
 import '../../../src/ash/base/browser/ui/tree/tree.css';
 import '../../../src/ash/base/browser/ui/list/list.css';
-import '../../../extensions/academy/browser/widget/richTextEditor/richTextEditorWidget.css';
 import '../../../src/ash/editor/contrib/hover/browser/hover.css';
 import '../../../src/ash/platform/actionWidget/browser/actionWidget.css';
 import '../../../src/ash/sessions/browser/parts/media/titlebarpart.css';

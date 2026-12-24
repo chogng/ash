@@ -1167,7 +1167,7 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
     let mut second = server.connection();
     initialize(&server, &mut first);
     initialize(&server, &mut second);
-    let document = collaboration_document("initial");
+    let document = collaboration_document();
     let opened = call(
         &server,
         &mut first,
@@ -1175,7 +1175,7 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
             "jsonrpc":"2.0",
             "id":2,
             "method":"document/collaboration/open",
-            "params":{"clientId":"client-a","schemaId":"stanza-document-v1","document":document}
+            "params":{"clientId":"client-a","schemaId":"arkdown-markdown-v1","document":document}
         }),
     );
     let room_id = opened["result"]["snapshot"]["roomId"]
@@ -1197,7 +1197,7 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
             "jsonrpc":"2.0",
             "id":2,
             "method":"document/collaboration/open",
-            "params":{"roomId":room_id,"clientId":"client-b","schemaId":"stanza-document-v1","document":"{}"}
+            "params":{"roomId":room_id,"clientId":"client-b","schemaId":"arkdown-markdown-v1","document":"{}"}
         }),
     );
     assert_eq!(joined["result"]["snapshot"]["document"], document);
@@ -1240,7 +1240,7 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
             "jsonrpc":"2.0",
             "id":4,
             "method":"document/collaboration/submit",
-            "params":{"roomId":room_id,"clientId":"client-a","sequence":1,"baseVersion":0,"transaction":collaboration_transaction(),"document":collaboration_document("first")}
+            "params":{"roomId":room_id,"clientId":"client-a","sequence":1,"baseVersion":0,"transaction":collaboration_document(),"document":collaboration_document()}
         }),
     );
     assert_eq!(accepted["result"]["status"], "accepted");
@@ -1258,7 +1258,7 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
             "jsonrpc":"2.0",
             "id":4,
             "method":"document/collaboration/submit",
-            "params":{"roomId":room_id,"clientId":"client-b","sequence":1,"baseVersion":0,"transaction":collaboration_transaction(),"document":"{}"}
+            "params":{"roomId":room_id,"clientId":"client-b","sequence":1,"baseVersion":0,"transaction":collaboration_document(),"document":"{}"}
         }),
     );
     assert_eq!(conflict["result"]["status"], "conflict");
@@ -1266,14 +1266,8 @@ fn document_collaboration_orders_updates_and_returns_rebase_history() {
     assert_eq!(conflict["result"]["updates"][0]["version"], 1);
 }
 
-fn collaboration_document(value: &str) -> String {
-    format!(
-        r#"{{"format":"ash.document","version":1,"document":{{"id":"document-1","type":"doc","attrs":{{}},"marks":[],"content":[{{"id":"text-1","type":"text","attrs":{{}},"marks":[],"content":[],"text":"{value}"}}]}}}}"#
-    )
-}
-
-fn collaboration_transaction() -> String {
-    r#"{"format":"ash.document.transaction","version":1,"transaction":{"steps":[],"addToHistory":true,"selectionSet":false,"storedMarksSet":false,"metadata":[]}}"#.into()
+fn collaboration_document() -> &'static str {
+    r#"{"format":"ash.arkdown.crdt","version":1,"update":"AAA="}"#
 }
 
 fn create_session(

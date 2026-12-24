@@ -1,7 +1,7 @@
 # ash-collab
 
-`ash-collab` owns the backend-neutral authority for ordered Document Engine
-structured-document rooms, Markdown CRDT rooms, and persistent human collaboration spaces. It does not own
+`ash-collab` owns the backend-neutral authority for Arkdown
+Markdown CRDT rooms, and persistent human collaboration spaces. It does not own
 HTTP listeners, App Server JSON-RPC, Workbench state, Agent sessions, or document-schema semantics.
 
 `ChannelStore` owns the SQLite channel tree and space-scoped human membership.
@@ -11,7 +11,7 @@ one immediate transaction; deleting a channel removes its descendants. The last
 owner cannot be removed or demoted. Reads recheck the credential digest, including
 after another host revokes a member. Space/member snapshots never contain tokens.
 
-Channel resources bind a stable notes room and call to each channel. Scoped grants
+Channel resources bind a stable `channel-notes-md-<channelId>` room and call to each channel. Scoped grants
 are derived from the member credential and resource identity; only their hashes
 are stored. Notes authorization reads current channel membership in the room's
 transaction, rather than copying an independent document ACL. Owners/editors can
@@ -80,7 +80,7 @@ SQLite stores at most 512 replay deltas and checkpoints Markdown state every 64
 updates; opening reconstructs at most 63 deltas. Schema migration preserves old
 retry receipts before dropping per-update full-document copies.
 
-`arkdown-markdown-v1` is a separate room profile. Its versioned `ash.arkdown.crdt`
+`arkdown-markdown-v1` is the only room profile. Its versioned `ash.arkdown.crdt`
 payload carries Base64 Yjs v1 updates. Arkdown validates updates on an isolated
 replica; the authority derives each snapshot from the previous state plus the
 submitted update, preserving accepted operation identities even when the
@@ -88,14 +88,6 @@ optimistic client snapshot is stale. Existing replay, exact-retry, persistence,
 and membership rules apply. Room snapshots are bounded at 4 MiB and transactions
 at 1 MiB of serialized JSON. Arkdown reclaims deleted contents outside its bounded
 selective undo window while preserving operation identities.
-
-For Document Engine profiles, the crate validates the versioned JSON envelope, bounded generic node/mark/
-selection structure, and the known core Document Engine transaction kinds, not each
-profile's full document schema.
-`RemoteCollabService` decodes every server value through the
-active Document Engine schema before it can reach a `DocumentModel`. A Rust schema
-authority belongs here only once the schema is independently represented in
-the backend rather than copied from the browser.
 
 ## Tests
 

@@ -173,6 +173,14 @@ suite('collaboration browser component', () => {
 	});
 
 
+	test('Enter opens the channel in the built-in notes editor', async function () {
+		const { page } = browserTests;
+		await page.goto('/collaboration.html');
+		await channel(page, 'general').click();
+		await page.keyboard.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashCollaboration.operations())).toEqual(['ash.collaboration.notes', 'ash-channel-notes']);
+	});
+
 	test('channels and calls share one pane and keep their keyboard help', async function () {
 		const { page } = browserTests;
 

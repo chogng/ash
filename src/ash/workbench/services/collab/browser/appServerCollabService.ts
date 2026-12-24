@@ -7,8 +7,6 @@ import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { getOrSet } from '../../../../base/common/map.js';
 import type { DocumentSelection } from '../../documentEditor/common/documentCodec.js';
-import type { DocumentNode } from '../../documentEditor/common/documentCodec.js';
-import type { Room } from '../common/collabService.js';
 import type { RoomInvite } from '../common/collabService.js';
 import type { RoomMember } from '../common/collabService.js';
 import type { RoomOpenInput } from '../common/collabService.js';
@@ -16,7 +14,6 @@ import type { RoomPresence } from '../common/collabService.js';
 import type { RoomRole } from '../common/collabService.js';
 import type { RoomSnapshot } from '../common/collabService.js';
 import type { RoomSubmitOutcome } from '../common/collabService.js';
-import type { IDocumentRoomService } from '../common/collabService.js';
 import type { RoomEnvelope } from '../common/collabService.js';
 import type { RemoteRoomEnvelope } from '../common/collabService.js';
 import type { ICollabApi } from '../../../../platform/collab/common/collabApi.js';
@@ -31,8 +28,8 @@ interface AppServerUpdateReceiver {
 	acceptPresence(value: AppServerRoomPresenceSnapshot): void;
 }
 
-/** App Server transport adapter for Stanza's server-ordered collaboration contract. */
-export class AppServerCollabService extends Disposable implements IDocumentRoomService, ICollabService {
+/** App Server transport adapter for server-ordered collaboration contract. */
+export class AppServerCollabService extends Disposable implements ICollabService {
 	private readonly connections = new Map<string, Set<AppServerUpdateReceiver>>();
 
 	constructor(private readonly api: ICollabApi, events: IServerEventApi) {
@@ -50,7 +47,7 @@ export class AppServerCollabService extends Disposable implements IDocumentRoomS
 	}
 
 	async open<TDocument, TTransaction>(input: RoomOpenInput<TDocument, TTransaction>, signal: AbortSignal): Promise<RejoinableRoom<TDocument, TTransaction>> {
-		throwIfCancelled(signal, 'Opening a Stanza collaboration room was cancelled');
+		throwIfCancelled(signal, 'Opening a collaboration room was cancelled');
 		const opened = await this.api.open({
 			...(input.roomId === undefined ? {} : { roomId: input.roomId }),
 			clientId: input.clientId,
@@ -58,7 +55,7 @@ export class AppServerCollabService extends Disposable implements IDocumentRoomS
 			document: input.codec.serialize(input.document),
 			...(input.lease === undefined ? {} : { lease: input.lease }),
 		});
-		throwIfCancelled(signal, 'Opening a Stanza collaboration room was cancelled');
+		throwIfCancelled(signal, 'Opening a collaboration room was cancelled');
 		if (opened.schemaId !== input.schemaId || opened.clientId !== input.clientId || (input.roomId !== undefined && opened.snapshot.roomId !== input.roomId)) throw new TypeError('Unexpected collaboration room identity');
 		const snapshot = decodeSnapshot(opened.snapshot, input.codec);
 		const connection = new AppServerRoom(this, input.codec, opened.clientId, snapshot, input.schemaId, input.lease);
@@ -66,7 +63,7 @@ export class AppServerCollabService extends Disposable implements IDocumentRoomS
 		roomConnections.add(connection);
 		try {
 			connection.acceptPresence(await this.api.readPresence({ roomId: connection.roomId }));
-			throwIfCancelled(signal, 'Opening a Stanza collaboration room was cancelled');
+			throwIfCancelled(signal, 'Opening a collaboration room was cancelled');
 		} catch (error) {
 			connection.dispose();
 			throw error;
@@ -98,7 +95,7 @@ export class AppServerCollabService extends Disposable implements IDocumentRoomS
 	}
 
 	async submit<TDocument, TTransaction>(connection: AppServerRoom<TDocument, TTransaction>, envelope: RoomEnvelope<TTransaction>, document: TDocument, signal: AbortSignal): Promise<RoomSubmitOutcome<TTransaction, TDocument>> {
-		throwIfCancelled(signal, 'Submitting a Stanza collaboration update was cancelled');
+		throwIfCancelled(signal, 'Submitting a collaboration update was cancelled');
 		const submitted = await this.api.submit({
 			roomId: connection.roomId,
 			clientId: connection.clientId,
@@ -108,7 +105,7 @@ export class AppServerCollabService extends Disposable implements IDocumentRoomS
 			document: connection.codec.serialize(document),
 			...(envelope.epoch === undefined ? {} : { epoch: envelope.epoch }),
 		}).catch(rethrowRoomError);
-		throwIfCancelled(signal, 'Submitting a Stanza collaboration update was cancelled');
+		throwIfCancelled(signal, 'Submitting a collaboration update was cancelled');
 		switch (submitted.status) {
 			case 'accepted': return { kind: 'accepted', update: decodeUpdate(submitted.update, connection.codec) };
 			case 'conflict': return { kind: 'conflict', updates: Object.freeze(submitted.updates.map(update => decodeUpdate(update, connection.codec))) };
@@ -117,17 +114,17 @@ export class AppServerCollabService extends Disposable implements IDocumentRoomS
 	}
 
 	async updatePresence<TDocument, TTransaction>(connection: AppServerRoom<TDocument, TTransaction>, selection: DocumentSelection | undefined, signal: AbortSignal): Promise<void> {
-		throwIfCancelled(signal, 'Publishing Stanza collaboration presence was cancelled');
+		throwIfCancelled(signal, 'Publishing collaboration presence was cancelled');
 		await this.api.publishPresence({
 			roomId: connection.roomId,
 			clientId: connection.clientId,
 			...(selection === undefined ? {} : { selection: JSON.stringify(selection) }),
 		});
-		throwIfCancelled(signal, 'Publishing Stanza collaboration presence was cancelled');
+		throwIfCancelled(signal, 'Publishing collaboration presence was cancelled');
 	}
 }
 
-class AppServerRoom<TDocument = DocumentNode, TTransaction = unknown> extends Disposable implements RejoinableRoom<TDocument, TTransaction> {
+class AppServerRoom<TDocument = unknown, TTransaction = unknown> extends Disposable implements RejoinableRoom<TDocument, TTransaction> {
 	private readonly updateEmitter = this._register(new Emitter<RemoteRoomEnvelope<TTransaction>>());
 	private readonly snapshotEmitter = this._register(new Emitter<RoomSnapshot<TDocument>>());
 	private readonly presenceEmitter = this._register(new Emitter<readonly RoomPresence[]>());
@@ -166,12 +163,12 @@ class AppServerRoom<TDocument = DocumentNode, TTransaction = unknown> extends Di
 	}
 
 	submit(envelope: RoomEnvelope<TTransaction>, document: TDocument, signal: AbortSignal): Promise<RoomSubmitOutcome<TTransaction, TDocument>> {
-		if (this.isDisposed) return Promise.reject(new ReferenceError('Stanza collaboration connection is disposed'));
+		if (this.isDisposed) return Promise.reject(new ReferenceError('collaboration connection is disposed'));
 		return this.service.submit(this, envelope, document, signal);
 	}
 
 	updatePresence(selection: DocumentSelection | undefined, signal: AbortSignal): Promise<void> {
-		if (this.isDisposed) return Promise.reject(new ReferenceError('Stanza collaboration connection is disposed'));
+		if (this.isDisposed) return Promise.reject(new ReferenceError('collaboration connection is disposed'));
 		return this.service.updatePresence(this, selection, signal);
 	}
 
@@ -233,14 +230,14 @@ function decodeSelection(value: string): DocumentSelection {
 	try {
 		parsed = JSON.parse(value);
 	} catch {
-		throw new TypeError('Stanza collaboration presence selection must contain JSON');
+		throw new TypeError('collaboration presence selection must contain JSON');
 	}
-	const selection = expectRecord(parsed, 'Stanza collaboration presence selection');
+	const selection = expectRecord(parsed, 'collaboration presence selection');
 	switch (selection.kind) {
 		case 'all': return Object.freeze({ kind: 'all' });
-		case 'node': return Object.freeze({ kind: 'node', nodeId: expectString(selection.nodeId, 'Stanza collaboration node selection nodeId') });
-		case 'text': return Object.freeze({ kind: 'text', anchor: decodePoint(selection.anchor, 'Stanza collaboration text selection anchor'), head: decodePoint(selection.head, 'Stanza collaboration text selection head') });
-		default: throw new TypeError('Stanza collaboration presence selection has an unknown kind');
+		case 'node': return Object.freeze({ kind: 'node', nodeId: expectString(selection.nodeId, 'collaboration node selection nodeId') });
+		case 'text': return Object.freeze({ kind: 'text', anchor: decodePoint(selection.anchor, 'collaboration text selection anchor'), head: decodePoint(selection.head, 'collaboration text selection head') });
+		default: throw new TypeError('collaboration presence selection has an unknown kind');
 	}
 }
 
@@ -260,7 +257,7 @@ function expectString(value: unknown, name: string): string {
 }
 
 function validateProtocolInteger(value: unknown, name: string, minimum: number): number {
-	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum) throw new TypeError(`Stanza collaboration ${name} must be a safe integer greater than or equal to ${minimum}`);
+	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum) throw new TypeError(`collaboration ${name} must be a safe integer greater than or equal to ${minimum}`);
 	return value;
 }
 

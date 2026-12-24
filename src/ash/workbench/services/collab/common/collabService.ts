@@ -1,7 +1,6 @@
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ChannelReference } from '../../../../platform/collab/common/channelService.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
-import type { DocumentNode } from '../../documentEditor/common/documentCodec.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { DocumentSelection } from '../../documentEditor/common/documentCodec.js';
 
@@ -14,7 +13,7 @@ export interface RoomCodec<TDocument, TTransaction> {
 	deserializeTransaction(value: unknown): TTransaction;
 }
 
-export interface RoomSnapshot<TDocument = DocumentNode> {
+export interface RoomSnapshot<TDocument = unknown> {
 	readonly roomId: string;
 	readonly epoch?: string;
 	readonly version: number;
@@ -34,13 +33,13 @@ export interface RoomEnvelope<TTransaction = unknown> {
 export interface RemoteRoomEnvelope<TTransaction = unknown> extends RoomEnvelope<TTransaction> {
 	readonly version: number;
 }
-export type RoomSubmitOutcome<TTransaction = unknown, TDocument = DocumentNode> =
+export type RoomSubmitOutcome<TTransaction = unknown, TDocument = unknown> =
 	| { readonly kind: 'accepted'; readonly update: RemoteRoomEnvelope<TTransaction>; }
 	| { readonly kind: 'conflict'; readonly updates: readonly RemoteRoomEnvelope<TTransaction>[]; }
 	| { readonly kind: 'resync'; readonly snapshot: RoomSnapshot<TDocument>; };
 
 /** Transactions remain opaque to the transport owner and are decoded by the package codec. */
-export interface RoomTransport<TTransaction = unknown, TDocument = DocumentNode> extends IDisposable {
+export interface RoomTransport<TTransaction = unknown, TDocument = unknown> extends IDisposable {
 	readonly roomId: string;
 	readonly clientId: string;
 	readonly canEdit: boolean;
@@ -54,8 +53,8 @@ export interface RoomTransport<TTransaction = unknown, TDocument = DocumentNode>
 	updatePresence(selection: DocumentSelection | undefined, signal: AbortSignal): Promise<void>;
 }
 
-/** Inputs needed to create or join one server-ordered Stanza collaboration room. */
-export interface RoomOpenInput<TDocument = DocumentNode, TTransaction = unknown> {
+/** Inputs needed to create or join one server-ordered collaboration room. */
+export interface RoomOpenInput<TDocument = unknown, TTransaction = unknown> {
 	readonly codec: RoomCodec<TDocument, TTransaction>;
 	readonly roomId?: string;
 	readonly clientId: string;
@@ -87,7 +86,7 @@ export interface RoomMember {
 }
 
 /** A room connection with Workbench-owned membership operations. */
-export interface Room<TDocument = DocumentNode, TTransaction = unknown> extends RoomTransport<TTransaction, TDocument> {
+export interface Room<TDocument = unknown, TTransaction = unknown> extends RoomTransport<TTransaction, TDocument> {
 	/** In-process rooms cannot be shared with clients on another host. */
 	readonly serverUrl?: string;
 	readonly principalId: string | undefined;
@@ -96,11 +95,6 @@ export interface Room<TDocument = DocumentNode, TTransaction = unknown> extends 
 	listMembers(signal: AbortSignal): Promise<readonly RoomMember[]>;
 	rotateMemberAccessToken(principalId: string, signal: AbortSignal): Promise<RoomInvite>;
 	revokeMember(principalId: string, signal: AbortSignal): Promise<void>;
-}
-
-/** Opens Stanza collaboration rooms and turns transport payloads into schema-valid domain values. */
-export interface IDocumentRoomService extends IDisposable {
-	open(input: RoomOpenInput, signal: AbortSignal): Promise<Room>;
 }
 
 /** A package payload room that can rejoin after transport recovery. */

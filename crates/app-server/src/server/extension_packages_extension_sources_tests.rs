@@ -53,13 +53,13 @@ fn installed_product_client_requires_exact_grant_and_preserves_routes_after_revo
     );
     assert_eq!(declarations.extensions.len(), 1);
     let extension = &declarations.extensions[0];
-    assert_eq!(extension.id, "ash.academy");
+    assert_eq!(extension.id, "ash.sample");
     assert_eq!(extension.package_sha256, source.package().digest);
     assert!(extension.renderer_client.is_none());
     let declaration: serde_json::Value = serde_json::from_str(&extension.manifest_json).unwrap();
     assert_eq!(
         declaration["contributes"]["customEditors"][0]["viewType"],
-        "academy.test"
+        "sample.test"
     );
     assert_eq!(
         declaration["ashRuntime"]["client"]["entry"],
@@ -81,13 +81,13 @@ fn installed_product_client_requires_exact_grant_and_preserves_routes_after_revo
     let granted = catalog.list(ExtensionPackagesReload::Cached);
     assert!(granted.generation > declarations.generation);
     let client = granted.extensions[0].renderer_client.as_ref().unwrap();
-    assert_eq!(client.runtime_id, "ash.academy");
+    assert_eq!(client.runtime_id, "ash.sample");
     assert_eq!(client.api_version, 1);
     assert_eq!(client.digest, sha256(b"export {};"));
-    assert_eq!(client.style_digest, sha256(b".academy {}"));
+    assert_eq!(client.style_digest, sha256(b".sample {}"));
     assert_eq!(
         catalog
-            .open_resource(granted.generation, "ash.academy", &client.entry)
+            .open_resource(granted.generation, "ash.sample", &client.entry)
             .unwrap()
             .bytes,
         b"export {};"
@@ -229,7 +229,7 @@ fn corrupt_unrelated_executable_does_not_remove_a_healthy_product_editor_or_its_
         .unwrap();
     let healthy = sources
         .iter()
-        .find(|source| source.package().id == "ash.academy@test")
+        .find(|source| source.package().id == "ash.sample@test")
         .unwrap();
     let broken = sources
         .iter()
@@ -253,13 +253,13 @@ fn corrupt_unrelated_executable_does_not_remove_a_healthy_product_editor_or_its_
     ));
     let snapshot = catalog.list(ExtensionPackagesReload::Refresh);
     assert_eq!(snapshot.extensions.len(), 1);
-    assert_eq!(snapshot.extensions[0].id, "ash.academy");
+    assert_eq!(snapshot.extensions[0].id, "ash.sample");
     assert!(snapshot.extensions[0].renderer_client.is_some());
     let manifest: serde_json::Value =
         serde_json::from_str(&snapshot.extensions[0].manifest_json).unwrap();
     assert_eq!(
         manifest["contributes"]["customEditors"][0]["viewType"],
-        "academy.test"
+        "sample.test"
     );
     assert!(
         snapshot
@@ -273,7 +273,7 @@ fn corrupt_unrelated_executable_does_not_remove_a_healthy_product_editor_or_its_
     let deployments =
         crate::extension_packages_editor_extensions::deployments(&manager, &admission).unwrap();
     assert_eq!(deployments.len(), 1);
-    assert_eq!(deployments[0].id, "ash.academy");
+    assert_eq!(deployments[0].id, "ash.sample");
     assert!(deployments[0].authority.authorizes());
     assert_eq!(
         manager
@@ -325,13 +325,13 @@ fn product_editor_without_a_native_for_this_platform_retains_routes_without_exec
         snapshot.diagnostics
     );
     assert_eq!(snapshot.extensions.len(), 1);
-    assert_eq!(snapshot.extensions[0].id, "ash.academy");
+    assert_eq!(snapshot.extensions[0].id, "ash.sample");
     assert!(snapshot.extensions[0].renderer_client.is_none());
     let declaration: serde_json::Value =
         serde_json::from_str(&snapshot.extensions[0].manifest_json).unwrap();
     assert_eq!(
         declaration["contributes"]["customEditors"][0]["viewType"],
-        "academy.test"
+        "sample.test"
     );
     assert_eq!(declaration["ashRuntime"]["kind"], "rust");
     let admission: Arc<dyn crate::ExtensionsEditorExtensionAdmission> = Arc::new(
@@ -384,7 +384,7 @@ fn malformed_client_admission_keeps_only_declarative_document_routes() {
     for invalid in ["sha256:abc", "sha512:abc", "not-a-digest"] {
         let mut declaration = manifest();
         declaration["ashRuntime"]["client"]["sourceDigest"] = invalid.into();
-        assert!(super::renderer_client("ash.academy", &declaration.to_string()).is_err());
+        assert!(super::renderer_client("ash.sample", &declaration.to_string()).is_err());
     }
 }
 
@@ -410,7 +410,7 @@ fn installed_manager_with_files(
     let manager = Arc::new(ExtensionPackageManager::open(root.join("packages"), sources).unwrap());
     manager
         .install(InstallPackageRequest {
-            package_id: "ash.academy@test".into(),
+            package_id: "ash.sample@test".into(),
             version: Some("1.0.0".into()),
         })
         .unwrap();
@@ -419,11 +419,11 @@ fn installed_manager_with_files(
 
 fn manifest() -> serde_json::Value {
     serde_json::json!({
-        "publisher": "ash", "name": "academy", "version": "1.0.0",
-        "contributes": { "customEditors": [{ "viewType": "academy.test", "selector": [{ "filenamePattern": "*.ash-doc" }] }] },
-        "ashRuntime": { "kind": "rust", "entrypoint": "academy-runtime", "client": {
+        "publisher": "ash", "name": "sample", "version": "1.0.0",
+        "contributes": { "customEditors": [{ "viewType": "sample.test", "selector": [{ "filenamePattern": "*.other" }] }] },
+        "ashRuntime": { "kind": "rust", "entrypoint": "sample-runtime", "client": {
             "apiVersion": 1, "entry": "dist/editor.js", "digest": sha256(b"export {};"),
-            "style": "dist/editor.css", "styleDigest": sha256(b".academy {}"), "sourceDigest": sha256(b"sources")
+            "style": "dist/editor.css", "styleDigest": sha256(b".sample {}"), "sourceDigest": sha256(b"sources")
         } }
     })
 }
@@ -432,12 +432,12 @@ fn files(manifest: serde_json::Value) -> BTreeMap<String, Vec<u8>> {
     BTreeMap::from([
         ("editor/package.json".into(), serde_json::to_vec(&manifest).unwrap()),
         ("editor/ash/editor-extensions.json".into(), serde_json::to_vec(&serde_json::json!({
-            "schemaVersion": 1, "editorExtensions": [{ "id": "academy", "executable": "academy-runtime", "runtimeApiVersion": 1,
-                "activationEvents": [{ "type": "onCommand", "id": "academy.run" }], "capabilities": ["command"] }]
+            "schemaVersion": 1, "editorExtensions": [{ "id": "sample", "executable": "sample-runtime", "runtimeApiVersion": 1,
+                "activationEvents": [{ "type": "onCommand", "id": "sample.run" }], "capabilities": ["command"] }]
         })).unwrap()),
-        ("bin/academy".into(), b"#!/bin/sh\nexit 0\n".to_vec()),
+        ("bin/sample".into(), b"#!/bin/sh\nexit 0\n".to_vec()),
         ("editor/dist/editor.js".into(), b"export {};".to_vec()),
-        ("editor/dist/editor.css".into(), b".academy {}".to_vec()),
+        ("editor/dist/editor.css".into(), b".sample {}".to_vec()),
     ])
 }
 
@@ -490,7 +490,7 @@ impl ExtensionSource for Registry {
             ui_targets: None,
             package,
             package_type: "editor".into(),
-            display_name: "Academy".into(),
+            display_name: "Sample".into(),
             description: "Test editor".into(),
             license: "MIT".into(),
             source: PackageSource::Official,
@@ -527,8 +527,8 @@ fn capabilities() -> Vec<ExtensionPackageCapability> {
     vec![
         ExtensionPackageCapability {
             kind: CapabilityKind::Executable,
-            id: "academy-runtime".into(),
-            path: "bin/academy".into(),
+            id: "sample-runtime".into(),
+            path: "bin/sample".into(),
             runtime: Some("direct".into()),
             language_ids: Vec::new(),
         },
@@ -555,7 +555,7 @@ impl Payload {
             hash.update(contents);
         }
         PackageRef {
-            id: "ash.academy".into(),
+            id: "ash.sample".into(),
             version: "1.0.0".into(),
             digest: format!("sha256:{:x}", hash.finalize()),
         }
@@ -592,7 +592,7 @@ impl ExtensionPackagePayload for PackagePayload {
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(
-                destination.join("bin/academy"),
+                destination.join("bin/sample"),
                 fs::Permissions::from_mode(0o755),
             )
             .map_err(|_| ExtensionsClientError::storage())?;

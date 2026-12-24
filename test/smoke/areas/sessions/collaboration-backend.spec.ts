@@ -1,3 +1,4 @@
+import { Workbench } from '../../../automation/workbench.js';
 import { openSidebarItem } from '../../../automation/sidebar.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -6,10 +7,6 @@ import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { developmentAshPackagePath } from '../../../../build/desktop/runtimeStore.ts';
 import { expect, test } from '../../../automation/test.js';
-import type { Locator } from '@playwright/test';
-
-// Remote selections can switch a paragraph from textarea to the rich text surface.
-const noteText = (input: Locator) => input.evaluate(element => element instanceof HTMLTextAreaElement ? element.value : element.textContent ?? '');
 
 test('Persistent collaboration channels share across windows and enforce member permissions', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, reloadWorkbench, testWorkspace }, testInfo) => {
 	test.setTimeout(180_000);
@@ -41,17 +38,6 @@ test('Persistent collaboration channels share across windows and enforce member 
 	try {
 		await start();
 		let page = workbench.page;
-		if (target.kind === 'browser') {
-			// The isolated headless profile has no interactive system keyring. Select its
-			// supported private-file mode through the same explicit confirmation as a user.
-			await workbench.settingsEditor.openUserSettingsUI();
-			await workbench.settingsEditor.selectGroup('agents');
-			await workbench.settingsEditor.selectCategory('models');
-			await page.getByRole('button', { name: 'Use file storage', exact: true }).click();
-			await page.getByRole('button', { name: 'Use file storage', exact: true }).last().click();
-			await expect(page.getByRole('button', { name: 'Use encrypted storage', exact: true })).toBeVisible();
-			await page.keyboard.press('Escape');
-		}
 		if ('windows' in application) {
 			originalClipboard = await application.evaluate(({ clipboard }) => clipboard.readText());
 			await application.evaluate(({ clipboard }) => clipboard.writeText('ash-channel-test'));
@@ -72,24 +58,34 @@ test('Persistent collaboration channels share across windows and enforce member 
 		const name = page.getByRole('textbox', { name: 'New Channel', exact: true }); await name.fill('engineering'); await name.press('Enter');
 		await expect(page.getByRole('treeitem', { name: 'engineering', exact: true })).toBeVisible();
 		await page.getByRole('treeitem', { name: 'engineering', exact: true }).dblclick();
-		await expect(page.locator('.stanza-document-collaboration-toolbar')).toHaveAttribute('data-state', 'connected');
-		const notes = page.getByRole('textbox', { name: 'Paragraph', exact: true }).first();
-		await notes.fill('Channel notes survive restart');
-		const agents = await workbench.openAgentsWindow(target.kind, 'code');
+		const notes = page.locator('.stanza-arkdown-prose:visible');
+		await notes.click();
+		await page.keyboard.insertText('Channel notes');
+		await expect(notes).toHaveText('Channel notes');
+		let peer = workbench;
+		if (target.kind === 'browser') {
+			const tab = await page.context().newPage();
+			await tab.goto(page.url(), { waitUntil: 'domcontentloaded' });
+			peer = new Workbench(tab);
+			await peer.waitForReady();
+		}
+		const agents = await peer.openAgentsWindow(target.kind, 'code');
 		await openSidebarItem(agents, 'Discussions');
 		await agents.getByRole('button', { name: 'Discussion Space', exact: true }).click();
 		await expect(agents.getByRole('treeitem', { name: 'engineering', exact: true })).toBeVisible();
 		await agents.getByRole('treeitem', { name: 'engineering', exact: true }).dblclick();
-		await expect(agents.locator('.stanza-document-collaboration-toolbar')).toHaveAttribute('data-state', 'connected');
-		const sharedNotes = agents.getByRole('textbox', { name: 'Paragraph', exact: true }).first();
-		await expect.poll(() => noteText(sharedNotes)).toBe('Channel notes survive restart');
-		await sharedNotes.fill('Channel notes survive restart and sync across clients');
-		await expect.poll(() => noteText(notes)).toBe('Channel notes survive restart and sync across clients');
+		const sharedNotes = agents.locator('.stanza-arkdown-prose:visible');
+		await expect(sharedNotes).toHaveText('Channel notes');
+		await sharedNotes.click();
+		await agents.keyboard.press('ControlOrMeta+End');
+		await agents.keyboard.insertText(' sync across windows');
+		await expect(notes).toHaveText('Channel notes sync across windows');
+		if (target.kind === 'browser') await agents.close();
 
-		await workbench.quickaccess.runCommand('ash.collaboration.open');
+		await page.bringToFront();
 		await page.getByRole('searchbox', { name: 'Search channels' }).focus();
 		await page.getByRole('button', { name: 'Members and Permissions', exact: true }).click();
-		await page.getByRole('option', { name: 'Invite Member', exact: true }).click();
+		await page.getByRole('option', { name: /Invite Member/ }).click();
 		const member = page.getByRole('textbox', { name: 'Member Display Name', exact: true }); await member.fill('Viewer'); await member.press('Enter');
 		await page.getByRole('option', { name: 'Viewer', exact: true }).click();
 		await page.getByRole('option', { name: 'Copy Invitation', exact: true }).click();
@@ -102,12 +98,10 @@ test('Persistent collaboration channels share across windows and enforce member 
 		expect(denied.status).toBe(403);
 		await stop(); await start();
 		({ application, workbench } = await reloadWorkbench()); page = workbench.page;
-		await workbench.quickaccess.runCommand('ash.collaboration.open');
-		await expect(page.getByRole('treeitem', { name: 'engineering', exact: true })).toBeVisible();
+		if (!await page.getByRole('searchbox', { name: 'Search channels' }).isVisible()) await workbench.quickaccess.runCommand('ash.collaboration.open');
 		await page.getByRole('treeitem', { name: 'engineering', exact: true }).dblclick();
-		await expect(page.locator('.stanza-document-collaboration-toolbar')).toHaveAttribute('data-state', 'connected');
-		await expect.poll(() => noteText(page.getByRole('textbox', { name: 'Paragraph', exact: true }).first())).toBe('Channel notes survive restart and sync across clients');
-		await workbench.quickaccess.runCommand('ash.collaboration.open');
+		await expect(page.locator('.stanza-arkdown-prose:visible')).toHaveText('Channel notes sync across windows');
+		await page.bringToFront();
 		await page.getByRole('searchbox', { name: 'Search channels' }).focus();
 		await page.getByRole('button', { name: 'Members and Permissions', exact: true }).click();
 		await page.getByRole('option', { name: /^Viewer/ }).click();

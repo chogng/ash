@@ -1280,20 +1280,20 @@ test('window package support filters disabled declarations without changing shar
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'window-package-support', flushInterval: 0 });
 		using enablement = new GlobalExtensionEnablementService(storage);
-		const pdf = { ...descriptor, id: 'ash.pdf-viewer', name: 'pdf-viewer', sourceKind: 'registry' as const };
-		const catalog = { generation: 7, diagnostics: [], extensions: [descriptor, pdf] };
+		const agentOnly = { ...descriptor, id: 'ash.agent-only', name: 'agent-only', sourceKind: 'registry' as const };
+		const catalog = { generation: 7, diagnostics: [], extensions: [descriptor, agentOnly] };
 		const packages: IExtensionApi = {
 			list: async () => catalog,
 			resources: new ExtensionResourceLoaderService(async () => { throw new Error('No resource should load'); }),
 		};
-		const ide = withEnabledBuiltInExtensions(packages, enablement, undefined, extension => extension.id !== pdf.id);
+		const ide = withEnabledBuiltInExtensions(packages, enablement, undefined, extension => extension.id !== agentOnly.id);
 		const agents = withEnabledBuiltInExtensions(packages, enablement);
 		for (const includeDisabled of [false, true]) {
 			assert.deepEqual((await ide.list('cached', { includeDisabled })).extensions, [descriptor]);
-			assert.deepEqual((await agents.list('cached', { includeDisabled })).extensions, [descriptor, pdf]);
+			assert.deepEqual((await agents.list('cached', { includeDisabled })).extensions, [descriptor, agentOnly]);
 		}
 		assert.deepEqual(enablement.getDisabledExtensions(), []);
-		assert.deepEqual(catalog.extensions, [descriptor, pdf], 'window projections must not mutate the shared catalog');
+		assert.deepEqual(catalog.extensions, [descriptor, agentOnly], 'window projections must not mutate the shared catalog');
 	} finally {
 		dom.window.close();
 	}
@@ -1399,7 +1399,7 @@ test('custom editor declarations accept MIME-only channel resources and reject e
 		name: 'demo', publisher: 'ash', version: '1.0.0',
 		contributes: { customEditors: [{ viewType: 'test.notes', displayName: 'Notes', selector: [selector] }] },
 	}), descriptor);
-	assert.deepEqual(parse({ mimeType: 'application/vnd.ash.channel-notes+json' }).contributes.customEditors[0]!.selector, [{ mimeType: 'application/vnd.ash.channel-notes+json' }]);
+	assert.deepEqual(parse({ mimeType: 'application/vnd.example.notes+json' }).contributes.customEditors[0]!.selector, [{ mimeType: 'application/vnd.example.notes+json' }]);
 	assert.throws(() => parse({}), /filename pattern or MIME type/);
 });
 

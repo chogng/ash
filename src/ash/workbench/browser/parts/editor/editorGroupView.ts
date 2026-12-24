@@ -23,8 +23,6 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../partGrid/partGridGap.js';
 import type { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import type { ICollabApi } from '../../../../platform/collab/common/collabApi.js';
-import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { EditorOpenOptions } from './editorInput.js';
 import type { EditorCloseOptions } from '../../../services/editor/common/editorGroupsService.js';
 import type { ISaveEditorsOptions } from '../../../services/editor/common/editorService.js';
@@ -84,8 +82,6 @@ export interface EditorGroupOptions extends IEditorGroupViewOptions {
 	readonly diffService?: IDiffService;
 	readonly accessibilityService?: IAccessibilityService;
 	readonly languageDiagnosticsService?: ILanguageDiagnosticsService;
-	readonly collabApi?: ICollabApi;
-	readonly serverEvents?: IServerEventApi;
 	readonly workingCopyService?: IWorkingCopyService;
 	readonly onSave?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane) => Promise<IResourceEditorInput | undefined>;
 	readonly onWillCloseEditor?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane, closingGroups?: readonly EditorGroupId[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards) => Promise<boolean>;
@@ -158,8 +154,6 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 	private readonly instantiationService: IInstantiationService;
 	private readonly accessibilityService: IAccessibilityService | undefined;
 	private readonly languageDiagnosticsService: ILanguageDiagnosticsService | undefined;
-	private readonly collabApi: ICollabApi | undefined;
-	private readonly serverEvents: IServerEventApi | undefined;
 	private readonly workingCopyService: IWorkingCopyService | undefined;
 	private readonly onSave: EditorGroupOptions['onSave'];
 	private readonly onWillCloseEditor: EditorGroupOptions['onWillCloseEditor'];
@@ -213,8 +207,6 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.diffService = options.diffService;
 		this.accessibilityService = options.accessibilityService;
 		this.languageDiagnosticsService = options.languageDiagnosticsService;
-		this.collabApi = options.collabApi;
-		this.serverEvents = options.serverEvents;
 		this.workingCopyService = options.workingCopyService;
 		this.onSave = options.onSave;
 		this.onWillCloseEditor = options.onWillCloseEditor;
@@ -688,8 +680,6 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 				instantiationService: this.instantiationService,
 				accessibilityService: this.accessibilityService,
 				languageDiagnosticsService: this.languageDiagnosticsService,
-				collabApi: this.collabApi,
-				serverEvents: this.serverEvents,
 				workingCopyService: this.workingCopyService,
 				onOpenLocation: this.onOpenLocation,
 				onApplyWorkspaceEdit: this.onApplyWorkspaceEdit,

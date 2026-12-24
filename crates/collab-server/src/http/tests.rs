@@ -269,8 +269,8 @@ fn remote_host_authenticates_origins_and_orders_cross_client_updates() {
         "/v1/document-collaboration/rooms/open",
         &serde_json::json!({
             "clientId": "client-a",
-            "schemaId": "stanza-document-v1",
-            "document": document("initial"),
+            "schemaId": "arkdown-markdown-v1",
+            "document": empty_document(),
         }),
     );
     assert_eq!(opened.status, 200);
@@ -301,8 +301,8 @@ fn remote_host_authenticates_origins_and_orders_cross_client_updates() {
         &serde_json::json!({
             "roomId": room_id,
             "clientId": "client-b",
-            "schemaId": "stanza-document-v1",
-            "document": document("ignored"),
+            "schemaId": "arkdown-markdown-v1",
+            "document": empty_document(),
         }),
     );
     assert_eq!(joined.status, 200);
@@ -316,7 +316,7 @@ fn remote_host_authenticates_origins_and_orders_cross_client_updates() {
             "sequence": 1,
             "baseVersion": 0,
             "transaction": transaction(),
-            "document": document("first"),
+            "document": transaction(),
         }),
     );
     assert_eq!(submitted.status, 200);
@@ -370,7 +370,7 @@ fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit()
         address,
         "/v1/document-collaboration/rooms/open",
         &serde_json::json!({
-            "clientId": "owner-client", "schemaId": "stanza-document-v1", "document": document("initial"),
+            "clientId": "owner-client", "schemaId": "arkdown-markdown-v1", "document": empty_document(),
         }),
     );
     let room_id = serde_json::from_slice::<Value>(&opened.body).unwrap()["snapshot"]["roomId"]
@@ -408,7 +408,7 @@ fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit()
         "/v1/document-collaboration/rooms/open",
         &viewer_token,
         &serde_json::json!({
-            "roomId": room_id, "clientId": "viewer-client", "schemaId": "stanza-document-v1", "document": document("ignored"),
+            "roomId": room_id, "clientId": "viewer-client", "schemaId": "arkdown-markdown-v1", "document": empty_document(),
         }),
     );
     assert_eq!(viewer_open.status, 200);
@@ -432,7 +432,7 @@ fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit()
         "/v1/document-collaboration/rooms/submit",
         &viewer_token,
         &serde_json::json!({
-            "roomId": room_id, "clientId": "viewer-client", "sequence": 1, "baseVersion": 0, "transaction": transaction(), "document": document("rejected"),
+            "roomId": room_id, "clientId": "viewer-client", "sequence": 1, "baseVersion": 0, "transaction": transaction(), "document": empty_document(),
         }),
     );
     assert_eq!(viewer_submit.status, 403);
@@ -476,7 +476,7 @@ fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit()
         "/v1/document-collaboration/rooms/submit",
         &editor_token,
         &serde_json::json!({
-            "roomId": room_id, "clientId": "editor-client", "sequence": 1, "baseVersion": 0, "transaction": transaction(), "document": document("accepted"),
+            "roomId": room_id, "clientId": "editor-client", "sequence": 1, "baseVersion": 0, "transaction": transaction(), "document": transaction(),
         }),
     );
     assert_eq!(editor_submit.status, 200);
@@ -498,7 +498,7 @@ fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit()
         "/v1/document-collaboration/rooms/open",
         &editor_token,
         &serde_json::json!({
-            "roomId": room_id, "clientId": "editor-client", "schemaId": "stanza-document-v1", "document": document("ignored"),
+            "roomId": room_id, "clientId": "editor-client", "schemaId": "arkdown-markdown-v1", "document": empty_document(),
         }),
     );
     assert_eq!(expired.status, 401);
@@ -507,7 +507,7 @@ fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit()
         "/v1/document-collaboration/rooms/open",
         &rotated_token,
         &serde_json::json!({
-            "roomId": room_id, "clientId": "editor-client", "schemaId": "stanza-document-v1", "document": document("ignored"),
+            "roomId": room_id, "clientId": "editor-client", "schemaId": "arkdown-markdown-v1", "document": empty_document(),
         }),
     );
     assert_eq!(renewed.status, 200);
@@ -525,7 +525,7 @@ fn remote_host_enforces_room_roles_rotates_credentials_and_exposes_owner_audit()
         "/v1/document-collaboration/rooms/open",
         &rotated_token,
         &serde_json::json!({
-            "roomId": room_id, "clientId": "editor-client", "schemaId": "stanza-document-v1", "document": document("ignored"),
+            "roomId": room_id, "clientId": "editor-client", "schemaId": "arkdown-markdown-v1", "document": empty_document(),
         }),
     );
     assert_eq!(revoked_open.status, 401);
@@ -611,7 +611,7 @@ fn remote_hosts_recheck_shared_sqlite_for_cross_instance_updates() {
         address_a,
         "/v1/document-collaboration/rooms/open",
         &serde_json::json!({
-            "clientId": "client-a", "schemaId": "stanza-document-v1", "document": document("initial"),
+            "clientId": "client-a", "schemaId": "arkdown-markdown-v1", "document": empty_document(),
         }),
     );
     let room_id = serde_json::from_slice::<Value>(&opened.body).unwrap()["snapshot"]["roomId"]
@@ -636,7 +636,7 @@ fn remote_hosts_recheck_shared_sqlite_for_cross_instance_updates() {
         address_a,
         "/v1/document-collaboration/rooms/submit",
         &serde_json::json!({
-            "roomId": room_id, "clientId": "client-a", "sequence": 1, "baseVersion": 0, "transaction": transaction(), "document": document("first"),
+            "roomId": room_id, "clientId": "client-a", "sequence": 1, "baseVersion": 0, "transaction": transaction(), "document": transaction(),
         }),
     );
     assert_eq!(submitted.status, 200);
@@ -730,14 +730,13 @@ fn decode_response(bytes: &[u8]) -> HttpResponse {
     }
 }
 
-fn document(value: &str) -> String {
-    format!(
-        r#"{{"format":"ash.document","version":1,"document":{{"id":"document-1","type":"doc","attrs":{{}},"marks":[],"content":[{{"id":"text-1","type":"text","attrs":{{}},"marks":[],"content":[],"text":"{value}"}}]}}}}"#
-    )
+fn empty_document() -> &'static str {
+    r#"{"format":"ash.arkdown.crdt","version":1,"update":"AAA="}"#
 }
 
-fn transaction() -> String {
-    r#"{"format":"ash.document.transaction","version":1,"transaction":{"steps":[],"addToHistory":true,"selectionSet":false,"storedMarksSet":false,"metadata":[]}}"#.into()
+// Yrs update inserting "shared notes" into the empty Markdown buffer.
+fn transaction() -> &'static str {
+    r#"{"format":"ash.arkdown.crdt","version":1,"update":"AQELAAQBCG1hcmtkb3duDHNoYXJlZCBub3RlcwA="}"#
 }
 
 fn selection() -> &'static str {
@@ -1067,7 +1066,17 @@ fn channel_notes_share_one_durable_room_and_follow_live_channel_permissions() {
         );
         serde_json::from_slice::<Value>(&response.body).unwrap_or(Value::Null)
     };
-    let open = serde_json::json!({"roomId": access.resource_id, "clientId":"bob", "schemaId":"stanza-document-v1", "document":document("must not initialize shared notes")});
+    assert!(access.resource_id.starts_with("channel-notes-md-"));
+    let open = serde_json::json!({"roomId": access.resource_id, "clientId":"bob", "schemaId":"arkdown-markdown-v1", "lease":true, "document":transaction()});
+    let mut unsupported = open.clone();
+    unsupported["schemaId"] = "unsupported".into();
+    request(
+        "POST",
+        super::OPEN_PATH,
+        &access.credential,
+        unsupported,
+        422,
+    );
     let opened = request(
         "POST",
         super::OPEN_PATH,
@@ -1077,13 +1086,8 @@ fn channel_notes_share_one_durable_room_and_follow_live_channel_permissions() {
     );
     assert_eq!(opened["canEdit"], true);
     assert_eq!(opened["canManageMembers"], false);
-    assert!(
-        !opened["snapshot"]["document"]
-            .as_str()
-            .unwrap()
-            .contains("must not initialize")
-    );
-    let update = serde_json::json!({"roomId":access.resource_id,"clientId":"bob","sequence":1,"baseVersion":0,"transaction":transaction(),"document":document("shared notes")});
+    assert_eq!(opened["snapshot"]["document"], empty_document());
+    let update = serde_json::json!({"roomId":access.resource_id,"clientId":"bob","epoch":opened["snapshot"]["epoch"],"sequence":1,"baseVersion":0,"transaction":transaction(),"document":transaction()});
     assert_eq!(
         request(
             "POST",
@@ -1114,12 +1118,7 @@ fn channel_notes_share_one_durable_room_and_follow_live_channel_permissions() {
         200,
     );
     assert_eq!(read["snapshot"]["version"], 1);
-    assert!(
-        read["snapshot"]["document"]
-            .as_str()
-            .unwrap()
-            .contains("shared notes")
-    );
+    assert_eq!(read["snapshot"]["document"], transaction());
     request(
         "POST",
         super::INVITES_PATH,
@@ -1184,5 +1183,5 @@ fn channel_notes_share_one_durable_room_and_follow_live_channel_permissions() {
         .open_as(&principal, serde_json::from_value(open).unwrap())
         .unwrap();
     assert_eq!(persisted.snapshot.version, 1);
-    assert!(persisted.snapshot.document.contains("shared notes"));
+    assert_eq!(persisted.snapshot.document, transaction());
 }

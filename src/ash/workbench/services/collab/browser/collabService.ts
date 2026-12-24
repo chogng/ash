@@ -7,13 +7,11 @@ import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { assertDefined } from '../../../../base/common/types.js';
 import { localize } from '../../../../nls.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import type { Room } from '../common/collabService.js';
 import type { RoomOpenInput } from '../common/collabService.js';
-import type { IDocumentRoomService } from '../common/collabService.js';
 import { RemoteCollabService } from './remoteCollabService.js';
 
 /** Workbench-owned selection and routing for document collaboration transports. */
-export class CollabService extends Disposable implements IDocumentRoomService, ICollabService {
+export class CollabService extends Disposable implements ICollabService {
 	private readonly remote = this._register(new RemoteCollabService());
 
 	constructor(private readonly appServer: ICollabService | undefined, @IDialogService private readonly dialogs: IDialogService, @IInstantiationService private readonly instantiation: IInstantiationService) {

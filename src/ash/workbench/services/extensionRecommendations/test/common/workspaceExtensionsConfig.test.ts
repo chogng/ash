@@ -86,7 +86,7 @@ function fixture(resources: readonly (readonly [URI, string])[] = [], target = E
 	let installed: string[] = [];
 	let environment: Awaited<ReturnType<IExtensionManagementService['recommendationEnvironment']>> = { platform: 'other', executables: [] };
 	let productIds: readonly string[] = [];
-	const packageDetails = new Map<string, ExtensionsPackageDetails>([['ash.academy@ash', { package: { id: 'ash.academy@ash', version: '1', digest: '' }, packageType: 'editor', displayName: 'Docs', description: '', license: '', source: 'official', upstream: null, capabilities: [], uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] }]]);
+	const packageDetails = new Map<string, ExtensionsPackageDetails>([['ash.sample@ash', { package: { id: 'ash.sample@ash', version: '1', digest: '' }, packageType: 'editor', displayName: 'Docs', description: '', license: '', source: 'official', upstream: null, capabilities: [], uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] }]]);
 	let environmentReads = 0;
 	let connection: IAppServerRemoteAgentService['connection'];
 	const connectionChanged = lifetime.add(new Emitter<void>());
@@ -197,16 +197,15 @@ suite('Workspace extension recommendations', () => {
 		assert.ok((await f.recommendations.getRecommendations()).recommendations.every(item => !item.context));
 	});
 
-	test('shared editor intents keep their audience and recent history within the initiating window', async () => {
+	test('explicit file recommendations keep their audience and recent history within the initiating window', async () => {
 		const f = fixture([], ExtensionUiTarget.Agents); using lifetime = f.lifetime;
-		f.recommendations.recommendForResource(URI.parse('untitled:/document.ash-paper'));
+		f.recommendations.recommendForResource(URI.parse('untitled:/settings.yaml'));
 		const recommendation = (await f.recommendations.getRecommendations()).recommendations[0]!;
-		assert.equal(recommendation.extensionId, 'ash.academy@ash');
+		assert.equal(recommendation.extensionId, 'support.yaml@ash');
 		assert.deepEqual(recommendation.uiTargets, [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents]);
 		const reopened = lifetime.add(f.services.createInstance(ExtensionRecommendationsService, ExtensionUiTarget.Agents));
-		assert.equal((await reopened.getRecommendations()).recommendations[0]!.extensionId, 'ash.academy@ash');
+		assert.equal((await reopened.getRecommendations()).recommendations[0]!.extensionId, 'support.yaml@ash');
 		const ide = lifetime.add(f.services.createInstance(ExtensionRecommendationsService, ExtensionUiTarget.IDE));
-		ide.recommendForResource(URI.parse('untitled:/document.ash-paper'));
 		assert.deepEqual((await ide.getRecommendations()).recommendations, []);
 	});
 
@@ -335,18 +334,16 @@ suite('Workspace extension recommendations', () => {
 		assert.deepEqual(await f.recommendations.getWorkspaceRecommendations(), { recommendations: [], resources: [], diagnostics: [] });
 	});
 
-	test('file types, explicit Docs intents and model language changes share discovery and exclude internal models', async () => {
+	test('file types and model language changes share discovery and exclude internal models', async () => {
 		const f = fixture([], ExtensionUiTarget.Agents); using lifetime = f.lifetime;
 		const signal = new AbortController().signal;
 		const draft = URI.parse('untitled:/draft');
 		const reference = lifetime.add(await f.models.acquire({ resource: draft, initialText: '', languageId: 'python' }, signal));
 		f.setVisibleResources([draft]);
-		f.recommendations.recommendForResource(URI.parse('untitled:/document.ash-paper'));
 		f.recommendations.recommendForResource(URI.file('/project/settings.yaml'));
 		let snapshot = await f.recommendations.getRecommendations();
-		assert.deepEqual(snapshot.recommendations.map(item => item.extensionId).sort(), ['ash.academy@ash', 'support.python@ash', 'support.yaml@ash']);
-		assert.equal(snapshot.recommendations.find(item => item.extensionId === 'ash.academy@ash')!.context!.name, 'research papers');
-		assert.ok(f.queries.some(({ query, options }) => query === '.yaml' && options?.packageType === 'language'));
+		assert.deepEqual(snapshot.recommendations.map(item => item.extensionId).sort(), ['support.python@ash', 'support.yaml@ash']);
+		assert.ok(f.queries.some(({ query, options }) => query === '.yaml' && options?.capabilityKind === 'language'));
 		reference.model.setLanguage('rust');
 		snapshot = await f.recommendations.getRecommendations();
 		assert.ok(snapshot.recommendations.some(item => item.extensionId === 'support.rust@ash'));
@@ -415,9 +412,9 @@ suite('Workspace extension recommendations', () => {
 	});
 
 	test('merges all sources by package identity, honors workspace exclusions and refreshes installed state', async () => {
-		const f = fixture([[URI.file('/project/.ash/extensions.json'), '{"recommendations":["SUPPORT.PYTHON@ash"],"unwantedRecommendations":["ASH.ACADEMY"]}']]); using lifetime = f.lifetime;
+		const f = fixture([[URI.file('/project/.ash/extensions.json'), '{"recommendations":["SUPPORT.PYTHON@ash"],"unwantedRecommendations":["SUPPORT.YAML"]}']]); using lifetime = f.lifetime;
 		lifetime.add(await f.models.acquire({ resource: URI.file('/project/main.py'), initialText: '', languageId: 'python' }, new AbortController().signal));
-		f.recommendations.recommendForResource(URI.parse('untitled:/document.ash-paper'));
+		f.recommendations.recommendForResource(URI.parse('untitled:/settings.yaml'));
 		let snapshot = await f.recommendations.getRecommendations();
 		assert.deepEqual(snapshot.recommendations.map(item => item.extensionId), ['support.python@ash']);
 		assert.equal(snapshot.recommendations[0]!.reason.reasonId, ExtensionRecommendationReason.Workspace);
@@ -488,11 +485,11 @@ suite('Workspace extension recommendations', () => {
 
 	test('remembers recent file recommendations across service instances without replaying automatic contexts', async () => {
 		const f = fixture([], ExtensionUiTarget.Agents); using lifetime = f.lifetime;
-		f.recommendations.recommendForResource(URI.parse('untitled:/document.ash-paper'));
+		f.recommendations.recommendForResource(URI.parse('untitled:/settings.yaml'));
 		await f.recommendations.getRecommendations();
 		const reopened = lifetime.add(f.services.createInstance(ExtensionRecommendationsService, ExtensionUiTarget.Agents));
 		const snapshot = await reopened.getRecommendations();
-		assert.deepEqual(snapshot.recommendations.map(item => item.extensionId), ['ash.academy@ash']);
+		assert.deepEqual(snapshot.recommendations.map(item => item.extensionId), ['support.yaml@ash']);
 		assert.equal(snapshot.recommendations[0]!.context, undefined);
 		assert.equal(snapshot.recommendations[0]!.reason.reasonText, 'Recommended because of recently opened files');
 	});
@@ -507,14 +504,14 @@ suite('Workspace extension recommendations', () => {
 	});
 
 	test('global ignore and undo share persistent state while workspace exclusions remain authoritative', async () => {
-		const f = fixture([[URI.file('/project/.ash/extensions.json'), '{"recommendations":["ash.academy@ash"],"unwantedRecommendations":["workspace.hidden"]}']], ExtensionUiTarget.Agents); using lifetime = f.lifetime;
+		const f = fixture([[URI.file('/project/.ash/extensions.json'), '{"recommendations":["ash.sample@ash"],"unwantedRecommendations":["workspace.hidden"]}']], ExtensionUiTarget.Agents); using lifetime = f.lifetime;
 		await f.recommendations.getRecommendations();
-		f.ignored.toggleGlobalIgnoredRecommendation('ASH.ACADEMY@ash', true);
+		f.ignored.toggleGlobalIgnoredRecommendation('ASH.SAMPLE@ash', true);
 		assert.deepEqual((await f.recommendations.getRecommendations()).recommendations, []);
 		const reopened = lifetime.add(f.services.createInstance(ExtensionIgnoredRecommendationsService));
-		assert.deepEqual(reopened.globalIgnoredRecommendations, ['ash.academy']);
-		f.ignored.toggleGlobalIgnoredRecommendation('ash.academy', false);
-		assert.deepEqual((await f.recommendations.getRecommendations()).recommendations.map(item => item.extensionId), ['ash.academy@ash']);
+		assert.deepEqual(reopened.globalIgnoredRecommendations, ['ash.sample']);
+		f.ignored.toggleGlobalIgnoredRecommendation('ash.sample', false);
+		assert.deepEqual((await f.recommendations.getRecommendations()).recommendations.map(item => item.extensionId), ['ash.sample@ash']);
 		assert.ok(f.ignored.ignoredRecommendations.includes('workspace.hidden'));
 		f.storage.store('extensionsAssistant/ignored_recommendations', '{broken', StorageScope.PROFILE, StorageTarget.USER);
 		assert.deepEqual(f.ignored.globalIgnoredRecommendations, []);

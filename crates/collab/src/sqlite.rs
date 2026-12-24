@@ -19,11 +19,9 @@ use crate::room::random_room_id;
 use crate::room::replay;
 use crate::room::replay_submit_result;
 use crate::room::snapshot;
-use crate::room::submit_profile;
 use crate::room::validate_identifier;
 use crate::room::validate_javascript_safe_integer;
 use crate::room::validate_presence_selection;
-use crate::room::validate_profile_document;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::Transaction;
@@ -121,7 +119,7 @@ impl SqliteRoomStore {
         mut params: RoomOpenParams,
     ) -> Result<RoomOpenResult, String> {
         validate_identifier(&params.client_id, "clientId")?;
-        validate_identifier(&params.schema_id, "schemaId")?;
+        crate::markdown::validate_schema(&params.schema_id)?;
         let mut connection = self.connection.lock().map_err(lock_error)?;
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -137,10 +135,7 @@ impl SqliteRoomStore {
         if channel_notes {
             let principal = principal.ok_or("Channel notes require a channel member")?;
             require_room_role(&transaction, &room_id, &principal.id)?;
-            if params.schema_id != "stanza-document-v1" {
-                return Err("Channel notes require the document schema".into());
-            }
-            params.document = r#"{"format":"ash.document","version":2,"documentType":"general","document":{"id":"channel-notes","type":"doc","attrs":{},"marks":[],"content":[{"id":"channel-notes-paragraph","type":"paragraph","attrs":{},"marks":[],"content":[]}]}}"#.into();
+            params.document = crate::markdown::EMPTY.into();
         }
         if let Some(room) = load_room(&transaction, &room_id)? {
             if room.schema_id != params.schema_id {
@@ -160,7 +155,7 @@ impl SqliteRoomStore {
             transaction.commit().map_err(sqlite_error)?;
             return Ok(result);
         }
-        validate_profile_document(&params.schema_id, &params.document)?;
+        crate::markdown::validate_document(&params.document)?;
         transaction
             .execute(
                 "INSERT INTO document_collaboration_rooms (room_id, schema_id, document, version, epoch) VALUES (?1, ?2, ?3, 0, lower(hex(randomblob(16))))",
@@ -268,12 +263,8 @@ impl SqliteRoomStore {
             transaction.commit().map_err(sqlite_error)?;
             return Ok(replay_submit_result(replay));
         }
-        let canonical_document = submit_profile(
-            &room.schema_id,
-            &room.document,
-            &params.transaction,
-            &params.document,
-        )?;
+        let canonical_document =
+            crate::markdown::submit(&room.document, &params.transaction, &params.document)?;
         let version = room
             .version
             .checked_add(1)
@@ -291,7 +282,7 @@ impl SqliteRoomStore {
             version,
             transaction: params.transaction.clone(),
         };
-        let checkpoint = room.schema_id != crate::markdown::SCHEMA || version % 64 == 0;
+        let checkpoint = version % 64 == 0;
         transaction.execute("UPDATE document_collaboration_rooms SET document=CASE WHEN ?4 THEN ?2 ELSE document END, checkpoint_version=CASE WHEN ?4 THEN ?3 ELSE checkpoint_version END, version=?3 WHERE room_id=?1", params![&update.room_id, &canonical_document, to_sql_integer(version)?, checkpoint]).map_err(sqlite_error)?;
         if let Some(principal) = principal {
             record_audit(
@@ -894,7 +885,8 @@ fn create_room_id(transaction: &Transaction<'_>) -> Result<String, String> {
 fn load_room(connection: &Connection, room_id: &str) -> Result<Option<PersistedRoom>, String> {
     let mut room = connection.query_row("SELECT schema_id, document, version, presence_generation, epoch, checkpoint_version FROM document_collaboration_rooms WHERE room_id=?1", [room_id], |row| Ok(PersistedRoom { schema_id: row.get(0)?, document: row.get(1)?, version: from_sql_integer(row.get(2)?)?, presence_generation: from_sql_integer(row.get(3)?)?, epoch: row.get(4)?, checkpoint: from_sql_integer(row.get(5)?)? })).optional().map_err(sqlite_error)?;
     if let Some(room) = &mut room {
-        if room.schema_id == crate::markdown::SCHEMA && room.checkpoint < room.version {
+        crate::markdown::validate_schema(&room.schema_id)?;
+        if room.checkpoint < room.version {
             let mut statement = connection.prepare("SELECT transaction_json FROM document_collaboration_updates WHERE room_id=?1 AND version>?2 ORDER BY version").map_err(sqlite_error)?;
             let updates = statement
                 .query_map(params![room_id, to_sql_integer(room.checkpoint)?], |row| {

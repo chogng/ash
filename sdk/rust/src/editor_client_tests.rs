@@ -16,7 +16,7 @@ fn editor() -> DocumentClientEditor {
         display_name: "Document 文档".into(),
         document_type: "general".into(),
         content_type: "application/vnd.ash.document+json".into(),
-        selectors: vec!["*.ash-doc".into()],
+        selectors: vec!["*.other".into()],
     }
 }
 
@@ -51,7 +51,7 @@ fn exact_v1_json_shapes() {
                 "displayName": "Document 文档",
                 "documentType": "general",
                 "contentType": "application/vnd.ash.document+json",
-                "selectors": ["*.ash-doc"]
+                "selectors": ["*.other"]
             }]
         })
     );

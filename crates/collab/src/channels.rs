@@ -643,7 +643,7 @@ pub enum ChannelResourceKind {
 impl ChannelResourceKind {
     pub(crate) fn prefix(self) -> &'static str {
         match self {
-            Self::Notes => "channel-notes-",
+            Self::Notes => "channel-notes-md-",
             Self::Call => "channel-call-",
         }
     }

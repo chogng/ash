@@ -16,7 +16,7 @@ pnpm test:browser:integration
 pnpm test:editor:browser
 ```
 
-The first command includes all browser specs. The editor command covers Stanza and its host adapters. For extension clients such as Academy and PDF Viewer, use the full browser command with a file filter. The combined `pnpm test:editor` accepts no filters.
+The first command includes all browser specs. The editor command covers Stanza and its host adapters. For extension clients such as PDF Preview, use the full browser command with a file filter. The combined `pnpm test:editor` accepts no filters.
 
 ## Run a specific test
 

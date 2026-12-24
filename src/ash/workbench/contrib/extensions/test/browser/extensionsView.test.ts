@@ -1186,16 +1186,6 @@ suite('extensions browser component', () => {
 			await expect(pane).not.toContainText('excluded/tool');
 		});
 
-		test(`Context recommendations display file reasons in ${locale}`, async function () {
-			const { page } = browserTests;
-			await page.goto(`/extensions.html?agentsRecommendations&locale=${locale}`);
-			await page.evaluate(() => window.ashExtensionsIntegration.recommendResource('untitled:/document.ash-paper'));
-			await page.locator('#extensions').getByRole('button', { name: title, exact: true }).click();
-			const row = page.locator('[data-view-id="ash.extensions.recommended"]').getByRole('option').filter({ hasText: 'ash.academy@ash' });
-			await expect(row).toContainText(locale === 'zh-CN' ? '为 .ash-paper 文件推荐' : 'Recommended for .ash-paper files');
-			await expect(row.locator('.extension-metadata')).toHaveText('ash.academy@ash');
-		});
-
 		test(`Workspace recommendations open package details by keyboard in ${locale}`, async function () {
 			const { page } = browserTests;
 

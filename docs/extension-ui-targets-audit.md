@@ -6,7 +6,6 @@
 
 | 扩展                                                                                | 适用窗口     | 核对依据                                                                                               |
 | ----------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------ |
-| [academy](../extensions/academy/package.json)                                       | 通用         | 两端的文档创建和 Docs 编辑入口共用 Academy 客户端。                                                    |
 | [bat](../extensions/bat/package.json)                                               | IDE          | 提供 bat 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                            |
 | [bazel](../extensions/bazel/package.json)                                           | IDE          | 提供 starlark, bazelrc 的语法、语言配置或编辑片段；主要入口是源码编辑器。                              |
 | [clojure](../extensions/clojure/package.json)                                       | IDE          | 提供 clojure 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                        |
@@ -43,13 +42,12 @@
 | [markdown-language-features](../extensions/markdown-language-features/package.json) | 通用         | Markdown 预览、文件链接及文档编辑可从两个窗口的资源编辑器打开。                                        |
 | [markdown-math](../extensions/markdown-math/package.json)                           | 通用         | 聊天消息与 Markdown 预览共用 math.render.v2 公式渲染能力。                                             |
 | [media-preview](../extensions/media-preview/package.json)                           | 通用         | 两端的资源编辑器均使用图片、音频和视频预览贡献。                                                       |
-| [pdf-viewer](../extensions/pdf-viewer/package.json)                                 | 通用         | 两端的 PDF 资源打开与 PDF 编辑器请求共用同一客户端。                                                   |
+| [pdf-preview](../extensions/pdf-preview/package.json)                               | Agent Window | 内置 PDF 阅读、批注与保存。                                                                            |
 | [perl](../extensions/perl/package.json)                                             | IDE          | 提供 perl 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                           |
 | [php](../extensions/php/package.json)                                               | IDE          | 提供 php 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                            |
 | [powershell](../extensions/powershell/package.json)                                 | IDE          | 提供 powershell 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                     |
 | [python](../extensions/python/package.json)                                         | IDE          | 提供 python 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                         |
 | [r](../extensions/r/package.json)                                                   | IDE          | 提供 r 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                              |
-| [reference-manager](../extensions/reference-manager/package.json)                   | 通用         | 两端的资源库入口与 Academy 引用交互使用同一客户端。                                                    |
 | [remote-ssh](../extensions/remote-ssh/package.json)                                 | 通用         | SSH 连接解析 Provider 面向保存的远程目标，不依赖源码编辑器；两端共用 Remote 连接机制。                 |
 | [remote-workspace](../extensions/remote-workspace/package.json)                     | IDE          | SSH 配置文件的语法、语言配置与片段；区别于共享的 SSH 连接 Provider。                                   |
 | [ruby](../extensions/ruby/package.json)                                             | IDE          | 提供 ruby 的语法、语言配置或编辑片段；主要入口是源码编辑器。                                           |

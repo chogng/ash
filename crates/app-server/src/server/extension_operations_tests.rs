@@ -54,11 +54,11 @@ fn renderer_admission_is_projected_from_the_catalog_proof_and_omitted_after_revo
     use ash_external_ext::packages::ExtensionSourceKind;
     let digest = format!("sha256:{}", "a".repeat(64));
     let mut descriptor = ExtensionDescriptor {
-        id: "ash.academy".into(),
-        name: "academy".into(),
+        id: "ash.sample".into(),
+        name: "sample".into(),
         publisher: "ash".into(),
         version: "1.0.0".into(),
-        display_name: "Academy".into(),
+        display_name: "Sample".into(),
         source_kind: ExtensionSourceKind::Registry,
         extension_location: std::env::temp_dir(),
         manifest_json: r#"{"rendererClient":{"runtimeId":"untrusted"}}"#.into(),
@@ -67,7 +67,7 @@ fn renderer_admission_is_projected_from_the_catalog_proof_and_omitted_after_revo
         runtime_binding: None,
         deferred_package: None,
         renderer_client: Some(ExtensionRendererClient {
-            runtime_id: "ash.academy".into(),
+            runtime_id: "ash.sample".into(),
             api_version: 1,
             entry: "dist/editor.js".into(),
             digest: digest.clone(),
@@ -77,12 +77,12 @@ fn renderer_admission_is_projected_from_the_catalog_proof_and_omitted_after_revo
         }),
     };
     let admitted = serde_json::to_value(super::extension_descriptor(descriptor.clone())).unwrap();
-    assert_eq!(admitted["rendererClient"]["runtimeId"], "ash.academy");
+    assert_eq!(admitted["rendererClient"]["runtimeId"], "ash.sample");
     assert_eq!(admitted["rendererClient"]["apiVersion"], 1);
     assert_eq!(admitted["packageSha256"], descriptor.package_sha256);
     let wire: ash_app_server_protocol::protocol::extensions::ExtensionDto =
         serde_json::from_value(admitted).unwrap();
-    assert_eq!(wire.renderer_client.unwrap().runtime_id, "ash.academy");
+    assert_eq!(wire.renderer_client.unwrap().runtime_id, "ash.sample");
     descriptor.renderer_client = None;
     let revoked = serde_json::to_value(super::extension_descriptor(descriptor)).unwrap();
     assert!(revoked.get("rendererClient").is_none());

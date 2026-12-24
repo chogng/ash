@@ -8,7 +8,7 @@ Stanza 拥有同步文本、坐标、原子事务、版本、历史、选区、�
 
 源码依赖遵守 **Sessions → Workbench → Editor → Platform → Base**。宿主可复用已有模型、Widget 和服务，也可构造符合契约的实现并注入；不把服务容器、传输协议或具体扩展业务带入 Stanza。每个文档仍只有一个有效模型与编辑历史 owner。
 
-扩展的 Schema、结构命令、分页、引用、codec 与包生命周期由扩展及共享宿主拥有。其设计和验收分别见 [Academy](../../extensions/academy/design.md) 与[扩展架构](../editor-extensions.md)，不作为 Stanza 的完成条件。
+扩展的 Schema、结构命令、分页、引用、codec 与包生命周期由扩展及共享宿主拥有。具体契约见[扩展架构](../editor-extensions.md)，不作为 Stanza 的完成条件。
 
 ## 演进依赖
 

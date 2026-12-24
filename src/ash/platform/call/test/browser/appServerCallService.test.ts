@@ -112,7 +112,7 @@ test('call document changes use the resource and current revision and expose onl
 	await client.connect();
 	using service = new AppServerCallService(client);
 	await service.start({ type: 'local' });
-	const document = { serverUrl: 'https://documents.example', roomId: 'document-shared', schemaId: 'stanza-document-v1', contentType: 'application/test-document', title: 'Notes' };
+	const document = { serverUrl: 'https://documents.example', roomId: 'document-shared', schemaId: 'arkdown-markdown-v1', contentType: 'application/test-document', title: 'Notes' };
 	await service.shareDocument(document);
 	assert.deepEqual(service.state?.documents, [document]);
 	assert.equal(transport.documentRequests[0]?.resourceId, transport.status.resourceId);

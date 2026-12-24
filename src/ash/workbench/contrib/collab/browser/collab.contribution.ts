@@ -11,11 +11,25 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { FocusedViewContext } from '../../../common/contextkeys.js';
 import { ViewContainerLocation, type WorkbenchViewRegistry, ViewsRegistry } from '../../../common/views.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
-import { CHANNELS_VIEW_ID, COLLAB_CONTAINER_ID } from '../common/collab.js';
+import { registerEditorPane } from '../../../browser/editor.js';
+import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
+import { CHANNEL_NOTES_EDITOR_ID, CHANNEL_NOTES_SCHEME, CHANNELS_VIEW_ID, COLLAB_CONTAINER_ID } from '../common/collab.js';
 import { CollabViewPane } from './collabViewPane.js';
 import { registerCallActions } from '../../call/browser/call.contribution.js';
 import { CallsFocusedContext } from '../../call/browser/callWidget.js';
 
+
+registerEditorPane({
+	id: CHANNEL_NOTES_EDITOR_ID,
+	name: localize('collaboration.notes', 'Open channel notes'),
+	canOpen: input => input.resource.scheme === CHANNEL_NOTES_SCHEME ? EditorPaneMatch.Default : EditorPaneMatch.None,
+	create: async options => {
+		if (!options.instantiationService) throw new Error('Channel notes require Workbench services');
+		const { ArkdownEditorPane } = await import('../../markdown/browser/arkdown/arkdownEditorPane.js');
+		const { ChannelNotesWorkingCopy } = await import('./channelNotesWorkingCopy.js');
+		return options.instantiationService.createInstance(ArkdownEditorPane, { id: CHANNEL_NOTES_EDITOR_ID, openNotes: ChannelNotesWorkingCopy.acquire });
+	},
+});
 
 export function collabViews(location: ViewContainerLocation) {
 	const heading = { title: 'Collab', localizationKey: { bundle: 'ash', key: 'collaboration.title' } };

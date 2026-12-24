@@ -1,3 +1,4 @@
+import type { ChannelReference } from '../../../../platform/collab/common/channelService.js';
 import { Disposable, MutableDisposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Range } from '../../../../editor/common/core/range.js';
@@ -23,6 +24,17 @@ export class BufferCollabSession extends Disposable {
 	private sequence = 1;
 	private generation = 0;
 	private acknowledged = 0;
+	private readonly confirmed = this._register(new Emitter<void>());
+	readonly onDidConfirm = this.confirmed.event;
+	get hasPendingChanges(): boolean { return this.generation > this.acknowledged; }
+
+	invalidate(): void {
+		this.abort.abort();
+		this.connection.clear();
+		if (this.timer !== undefined) clearTimeout(this.timer);
+		this.setState(State.Forbidden);
+	}
+
 	private pending: Pending | undefined;
 	private running = false;
 	private queued = false;
@@ -45,18 +57,18 @@ export class BufferCollabSession extends Disposable {
 	get roomId(): string | undefined { return this.room?.roomId; }
 	get canEdit(): boolean { return !!this.room?.canEdit && this._state !== State.Forbidden; }
 
-	constructor(private readonly model: TextModel, private readonly profile: BufferCollabProfile, private readonly input: { readonly roomId?: string; },
+	constructor(private readonly model: TextModel, private readonly profile: BufferCollabProfile, private readonly input: { readonly roomId?: string; readonly channel?: ChannelReference; },
 		@ICollabService private readonly service: ICollabService,
 		@IDialogService private readonly dialogs: IDialogService,
 	) {
 		super();
 		const random = crypto.getRandomValues(new Uint32Array(2));
 		const client = random[0] * 0x20_0000 + (random[1] & 0x1f_ffff) || 1;
-		this.engine = this._register(profile.createBuffer(client, input.roomId ? '' : model.getValue()));
+		this.engine = this._register(profile.createBuffer(client, input.roomId || input.channel ? '' : model.getValue()));
 		this.authority = profile.createBuffer(1, '');
 	}
 	private async open(roomId: string | undefined, signal: AbortSignal): Promise<Room> {
-		return this.service.open({ codec: this.profile.codec, roomId, schemaId: this.profile.schemaId, clientId: crypto.randomUUID(), document: this.engine.encodeUpdate(), lease: true }, signal);
+		return this.service.open({ codec: this.profile.codec, channel: this.input.channel, roomId, schemaId: this.profile.schemaId, clientId: crypto.randomUUID(), document: this.engine.encodeUpdate(), lease: true }, signal);
 	}
 	private attach(room: Room): void {
 		const lifetime = new DisposableStore(); lifetime.add(room);
@@ -83,12 +95,12 @@ export class BufferCollabSession extends Disposable {
 	async connect(signal: AbortSignal): Promise<boolean> {
 		const initialVersion = this.model.getVersionId();
 		const room = await this.open(this.input.roomId, signal);
-		if (this.isDisposed || signal.aborted) { room.dispose(); return false; }
+		if (this.isDisposed || this.abort.signal.aborted || signal.aborted) { room.dispose(); return false; }
 		this.attach(room);
 		this.engine.applyUpdate(room.initialSnapshot.document);
 		this.authority.applyUpdate(room.initialSnapshot.document);
 		this.version = room.initialSnapshot.version; this.epoch = room.initialSnapshot.epoch;
-		if (this.model.getValue() !== this.engine.source) {
+		if (!this.input.channel && this.model.getValue() !== this.engine.source) {
 			const confirmation = await this.dialogs.confirm({ message: localize({ bundle: 'ash.collab', key: 'joinReplace' }, 'Replace this document with the shared document?'), detail: localize({ bundle: 'ash.collab', key: 'joinReplaceDetail' }, 'Joining uses the room contents. Cancel to keep the current document.'), primaryButton: localize({ bundle: 'ash.collab', key: 'joinRoom' }, 'Join room') });
 			if (!confirmation.confirmed || this.isDisposed || signal.aborted) return false;
 		}
@@ -136,7 +148,7 @@ export class BufferCollabSession extends Disposable {
 		if (!this.canEdit || this.isDisposed) return undefined;
 		this.profile.validateSizes(this.engine.preview({ kind }, this.authority.stateVector()));
 		const edits = this.engine[kind](); if (!edits.length) return undefined;
-		this.commit(edits); this.generation++; this.schedule(0); return this.lastChange;
+		this.generation++; this.commit(edits); this.schedule(0); return this.lastChange;
 	}
 	private commit(edits: readonly BufferEdit[]): void {
 		// Incoming updates may advance the isolated replica while the join dialog is open.
@@ -149,7 +161,7 @@ export class BufferCollabSession extends Disposable {
 		} finally { this.applying = false; }
 	}
 	private receive(update: RemoteRoomEnvelope<Uint8Array>): void {
-		if (this.isDisposed) return;
+		if (this.isDisposed || this.abort.signal.aborted) return;
 		if (update.epoch && this.epoch && update.epoch !== this.epoch) { this.refreshNeeded = true; this.schedule(0); return; }
 		if (update.version <= this.version) return;
 		this.authority.applyUpdate(update.transaction); this.applyRemote(this.engine.applyUpdate(update.transaction), update.clientId);
@@ -162,7 +174,8 @@ export class BufferCollabSession extends Disposable {
 			// A new authority may have been seeded by another peer. Only its clock is
 			// acknowledged; locally retained operations still need a fresh submission.
 			this.authority.dispose(); this.authority = this.profile.createBuffer(1, '');
-			this.pending = undefined; this.version = snapshot.version; this.generation++;
+			this.pending = undefined; this.version = snapshot.version;
+			if (this.canEdit) this.generation++;
 		}
 		this.epoch = snapshot.epoch ?? this.epoch;
 		this.authority.applyUpdate(snapshot.document); this.applyRemote(this.engine.applyUpdate(snapshot.document));
@@ -187,9 +200,9 @@ export class BufferCollabSession extends Disposable {
 		this.changes = [...changes.reverse(), ...this.changes].slice(0, 20);
 		this.remoteChanged.fire();
 	}
-	private setState(state: State): void { if (this._state !== state) { this._state = state; this.stateEmitter.fire(state); } }
+	private setState(state: State): void { if (this._state !== State.Forbidden && this._state !== state) { this._state = state; this.stateEmitter.fire(state); } }
 	private schedule(delay: number): void {
-		if (this.isDisposed || !this.joined) return;
+		if (this.isDisposed || this.abort.signal.aborted || !this.joined) return;
 		if (this.running) { this.queued = true; return; }
 		if (this.timer !== undefined) clearTimeout(this.timer);
 		this.timer = setTimeout(() => { this.timer = undefined; void this.synchronize(); }, delay);
@@ -212,13 +225,16 @@ export class BufferCollabSession extends Disposable {
 		try {
 			if (this.refreshNeeded) {
 				const snapshot = await this.room.refresh(this.engine.encodeUpdate(), this.abort.signal);
-				if (this.isDisposed) return; this.snapshot(snapshot); this.refreshNeeded = false;
+				if (this.isDisposed || this.abort.signal.aborted) return;
+				this.snapshot(snapshot); this.refreshNeeded = false;
 			} else if (this.generation === this.acknowledged) {
 				const status = await this.room.readStatus(this.abort.signal);
-				if (this.isDisposed) return;
+				if (this.isDisposed || this.abort.signal.aborted) return;
 				if (!status.canEdit && this.room.canEdit) { this.setState(State.Forbidden); delay = undefined; return; }
 				if (status.epoch !== this.epoch || status.version !== this.version) {
-					this.snapshot(await this.room.refresh(this.engine.encodeUpdate(), this.abort.signal));
+					const snapshot = await this.room.refresh(this.engine.encodeUpdate(), this.abort.signal);
+					if (this.isDisposed || this.abort.signal.aborted) return;
+					this.snapshot(snapshot);
 				}
 			}
 			if (this.canEdit && this.generation > this.acknowledged) {
@@ -226,11 +242,11 @@ export class BufferCollabSession extends Disposable {
 				// and original body even when newer local edits have already been applied.
 				const packet = this.pending ??= { sequence: this.sequence, baseVersion: this.version, epoch: this.epoch, transaction: this.engine.encodeUpdate(this.authority.stateVector()), document: this.engine.encodeUpdate(), generation: this.generation };
 				const result = await this.room.submit({ clientId: this.room.clientId, sequence: packet.sequence, baseVersion: packet.baseVersion, epoch: packet.epoch, transaction: packet.transaction }, packet.document, this.abort.signal);
-				if (this.isDisposed) return;
+				if (this.isDisposed || this.abort.signal.aborted) return;
 				switch (result.kind) {
 					case 'accepted':
 						this.authority.applyUpdate(packet.document); this.receive(result.update);
-						this.acknowledged = packet.generation; this.sequence++; this.pending = undefined; break;
+						this.acknowledged = packet.generation; this.sequence++; this.pending = undefined; this.confirmed.fire(); break;
 					case 'conflict': for (const update of result.updates) this.receive(update); this.pending = undefined; break;
 					case 'resync': this.snapshot(result.snapshot); this.pending = undefined; break;
 				}
@@ -238,12 +254,12 @@ export class BufferCollabSession extends Disposable {
 			}
 			this.retry = 500; this.setState(State.Connected);
 		} catch (error) {
-			if (this.isDisposed) return;
+			if (this.isDisposed || this.abort.signal.aborted) return;
 			if (error instanceof CollabError && error.kind === CollabFailure.Expired) {
 				try {
 					const room = await this.open(this.room!.roomId, this.abort.signal);
-					if (this.isDisposed) { room.dispose(); return; }
-					this.attach(room); this.snapshot(room.initialSnapshot); this.sequence = 1; this.pending = undefined; this.generation++;
+					if (this.isDisposed || this.abort.signal.aborted) { room.dispose(); return; }
+					this.attach(room); this.snapshot(room.initialSnapshot); this.sequence = 1; this.pending = undefined;
 					this.refreshNeeded = false; delay = 0;
 				} catch (next) { if (!this.failure(next)) delay = undefined; else delay = this.retry; }
 			} else if (!this.failure(error)) delay = undefined;

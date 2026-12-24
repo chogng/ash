@@ -1,11 +1,10 @@
-import { documentCodec, bindDocumentCodec } from '../../../../../../../extensions/academy/common/model/documentCodec.js';
+import { codec, note, schemaId } from './roomFixture.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { isCancellationError } from '../../../../../base/common/errors.js';
-import { createDefaultDocumentSchema } from '../../../../../../../extensions/academy/common/model/documentSchema.js';
 import { DialogResult, IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import type { RoomOpenInput, IDocumentRoomService } from '../../common/collabService.js';
+import type { RoomOpenInput, ICollabService } from '../../common/collabService.js';
 import { DialogService } from '../../../../services/dialogs/common/dialogService.js';
 import { CollabService } from '../../browser/collabService.js';
 
@@ -16,7 +15,7 @@ test('Workbench collaboration routes an empty endpoint to its App Server service
 	services.registerInstance(IDialogService, dialogs);
 	const expected = new Error('opened by App Server service');
 	let received: RoomOpenInput | undefined;
-	const appServer: IDocumentRoomService = {
+	const appServer: ICollabService = {
 		dispose: () => undefined,
 		[Symbol.dispose]: () => undefined,
 		open: input => {
@@ -49,14 +48,13 @@ test('Workbench collaboration reports service selection cancellation', async () 
 	await assert.rejects(service.open(createOpenInput(), new AbortController().signal), isCancellationError);
 });
 
-function createOpenInput(): RoomOpenInput {
-	const schema = createDefaultDocumentSchema();
+function createOpenInput(): RoomOpenInput<Uint8Array, Uint8Array> {
 	return {
-		codec: bindDocumentCodec(schema),
+		codec,
 		clientId: 'client-a',
-		schemaId: 'stanza-document-v1',
+		schemaId,
 
-		document: schema.createDocument([schema.createNode('paragraph', { id: 'paragraph-1', content: [schema.createText('Hello', { id: 'text-1' })] })], 'document-1'),
+		document: note(),
 	};
 }
 

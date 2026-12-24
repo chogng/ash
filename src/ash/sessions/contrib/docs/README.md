@@ -65,7 +65,9 @@ Docs 与源码视图共用 Markdown 工作副本备份，使用 Profile 范围�
 
 协作的“近期远端修改”显示当前会话最近接收的 20 项更新、连接 ID 和最多 160 个字符的增删预览，正文与源码使用对应颜色标记受影响范围。范围来自同步更新，可能包含中间未变化的文字，不代表永久作者归属；快照同步不推断作者。列表随 buffer 会话保留，离开协作后清空。连接 ID 不代表已验证的用户身份。
 
-Academy 论文与频道笔记继续由各自结构化模型持有，Docs 不导入 Academy 实现。ZIP 打包复用 `base/common/zip.ts`，解压复用 `base/browser/zip.ts`。
+文献引用可通过独立的 Citations 插件添加。已保存的 DOCX 使用副本，正文引用和文末条目都是可编辑文本。
+
+ZIP 打包复用 `base/common/zip.ts`，解压复用 `base/browser/zip.ts`。
 
 ## 本机源码核对
 
@@ -142,11 +144,11 @@ Docs 的实现方向是维护自己的产品层，复用开源依赖，逐步建
 
 - Docs 持有连续正文体验、格式工具、目录和 Agent 文档操作；不使用空间画布。
 - Rust 核心持有文档语义、源码位置映射、结构化编辑操作、事务和撤销语义；同一份实现编译为浏览器 WASM 和原生库。WASM 绑定与 App Server 适配器只处理边界，不各写一套语义。
-- Workbench 的 Arkdown 编辑器持有 DOM 呈现、选区、命中检测、剪贴板及 IME，源码输入复用 CodeEditor。现有 documentEditor 基座继续承载结构化富文档，Academy 和频道笔记消费其 profile。
+- Workbench 的 Arkdown 编辑器持有 DOM 呈现、选区、命中检测、剪贴板及 IME，源码输入复用 CodeEditor。
 - 输入热路径优先在前端 WASM 执行，后端使用同一核心进行 Agent 编辑、校验和导入导出。纯后端执行也是可选路径，但每次编辑都需处理异步 RPC、版本、乱序与断线；在测量和验证这些行为前，不将它视为本地 WASM 的等价替换。
 - 保存、工作副本、dirty、外部变更和恢复继续由 Workbench 持有。富文档保留结构化模型，Markdown 保留文本模型；不在每次编辑时通过 Markdown 导入导出往返同步，以免丢失格式或文档信息。同一个编辑会话的写入必须经过其模型或事务 owner，不能让 WASM 与原生副本分别覆盖状态。
-- `ash-collab` 的结构化文档房间使用有序事务、版本和重放契约。Markdown 房间使用独立的 `arkdown-markdown-v1` profile 和 Yrs 更新，房间生命周期与权限由通用协作服务持有。
+- `ash-collab` 统一使用 `arkdown-markdown-v1`。频道笔记与独立 Markdown 文档共用 Yrs 增量同步。频道笔记按频道成员权限读写，独立房间单独授权。
 
-Rust 核心命名为 [Arkdown](../../../../../crates/arkdown/README.md)，位于 `crates/arkdown`，Cargo 包名为 `ash-arkdown`。初版包含源码保留解析、UTF-8/UTF-16 区间、字素导航、带版本的文本事务、撤销重做、HTML 预览，以及原生与 WASM 绑定的一致性验证。Markdown 编辑入口使用 Arkdown WASM，支持正文直接编辑、加粗、斜体、源码切换、中文组合输入和共享撤销重做。常规构建准备及 Vite 负责从 Rust 源码生成浏览器绑定。当前使用区块窗口增量解析，协作房间已接入。专业结构化文档保存与协作继续由各自 owner 持有。
+Rust 核心命名为 [Arkdown](../../../../../crates/arkdown/README.md)，位于 `crates/arkdown`，Cargo 包名为 `ash-arkdown`。初版包含源码保留解析、UTF-8/UTF-16 区间、字素导航、带版本的文本事务、撤销重做、HTML 预览，以及原生与 WASM 绑定的一致性验证。Markdown 编辑入口使用 Arkdown WASM，支持正文直接编辑、加粗、斜体、源码切换、中文组合输入和共享撤销重做。常规构建准备及 Vite 负责从 Rust 源码生成浏览器绑定。当前使用区块窗口增量解析，协作房间已接入。
 
 若后续选择 VS Code 的混合 Markdown 体验，应让其使用现有 Markdown 文本工作副本，将编辑应用为文本变更，并复用保存、撤销、外部变更及只读语义。不能把渲染后的 HTML 当作 Markdown 文件的数据源，也不能仅凭两者都支持可视编辑就替换富文档引擎。

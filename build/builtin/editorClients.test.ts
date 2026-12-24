@@ -34,17 +34,17 @@ test('closed clients initialize local lazy modules once and reject dynamic code 
 	} finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test('Academy publishes closed client resources and platform-specific executables without modifying Ash', async () => {
+test('Note publishes closed client resources and platform-specific executables without modifying Ash', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'ash-editor-package-'));
 	try {
 		const binary = join(directory, 'runtime');
 		await writeFile(binary, 'fixture executable bytes');
 		const output = join(directory, 'submission');
-		await buildEditorPackage(join(repository, 'extensions/academy'), [{ targetPlatform: 'darwin-arm64', path: binary }, { targetPlatform: 'win32-x64', path: binary }], output);
+		await buildEditorPackage(join(repository, 'sdk/examples/note'), [{ targetPlatform: 'darwin-arm64', path: binary }, { targetPlatform: 'win32-x64', path: binary }], output);
 		const plugin = JSON.parse(await readFile(join(output, 'package/plugin.json'), 'utf8'));
 		const catalog = plugin.extensions['io.github.chogng.extensions'];
 		assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json');
-		assert.equal([catalog.publisher, plugin.name].join('/'), 'ash/academy');
+		assert.equal([catalog.publisher, plugin.name].join('/'), 'ash/note');
 		assert.equal(catalog.packageType, 'plugin');
 		assert.equal(plugin.author.name, 'Ash');
 		assert.ok(plugin.displayName && !('displayName' in catalog));
@@ -53,7 +53,7 @@ test('Academy publishes closed client resources and platform-specific executable
 		const adapter = JSON.parse(await readFile(join(output, 'package/editor/ash/editor-extensions.json'), 'utf8'));
 		assert.ok(adapter.editorExtensions.every((entry: { activationEvents: unknown; }) => JSON.stringify(entry.activationEvents) === JSON.stringify([{ type: 'onDemand', capability: 'dataChannel' }])));
 
-		assert.deepEqual(catalog.capabilities.filter((capability: { kind: string; }) => capability.kind === 'executable').map((capability: { path: string; }) => capability.path), ['bin/darwin-arm64/ash-academy', 'bin/win32-x64/ash-academy.exe']);
+		assert.deepEqual(catalog.capabilities.filter((capability: { kind: string; }) => capability.kind === 'executable').map((capability: { path: string; }) => capability.path), ['bin/darwin-arm64/ash-note', 'bin/win32-x64/ash-note.exe']);
 		const manifest = JSON.parse(await readFile(join(output, 'package/editor/package.json'), 'utf8'));
 		assert.deepEqual(manifest.ashUiTargets, ['agents']);
 		for (const [path, digest] of [[manifest.ashRuntime.client.entry, manifest.ashRuntime.client.digest], [manifest.ashRuntime.client.style, manifest.ashRuntime.client.styleDigest]]) {
@@ -64,9 +64,9 @@ test('Academy publishes closed client resources and platform-specific executable
 		assert.doesNotMatch(script, /src\/ash|import\(/u);
 		const style = await readFile(join(output, 'package/editor/dist/editor.css'), 'utf8');
 		assert.ok(style.includes(`data-ash-editor-client="${manifest.ashRuntime.client.sourceDigest}"`));
-		const relativeClient = await compileEditorClient(relative(process.cwd(), join(repository, 'extensions/academy')));
+		const relativeClient = await compileEditorClient(relative(process.cwd(), join(repository, 'sdk/examples/note')));
 		assert.deepEqual(relativeClient.client, manifest.ashRuntime.client, 'A checkout-relative package root resolves to the same closed artifact');
-		await assert.rejects(buildEditorPackage(join(repository, 'extensions/academy'), [{ targetPlatform: 'darwin-arm64', path: binary }], output), /existing editor package/u);
+		await assert.rejects(buildEditorPackage(join(repository, 'sdk/examples/note'), [{ targetPlatform: 'darwin-arm64', path: binary }], output), /existing editor package/u);
 	} finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -94,16 +94,6 @@ test('client bundling rejects JavaScript helpers outside the native source diges
 	} finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test('PDF Viewer packages its declared parser and worker inside verified independent resources', async () => {
-	const compiled = await compileEditorClient(join(repository, 'extensions/pdf-viewer'));
-	const script = compiled.resources['dist/editor.js'];
-	assert.match(script, /export function createEditorModule\(host\)/u);
-	assert.match(script, /pdfjs/u);
-	assert.match(script, /createObjectURL/u);
-	assert.equal(compiled.client.digest, `sha256:${createHash('sha256').update(script).digest('hex')}`);
-	assert.match(compiled.resources['dist/editor.css'], /data-ash-editor-client/u);
-});
-
 test('client bundling rejects an undeclared npm dependency', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'ash-editor-client-undeclared-'));
 	try {
@@ -111,16 +101,6 @@ test('client bundling rejects an undeclared npm dependency', async () => {
 		await writeFile(join(directory, 'browser/editor.ts'), "export { getDocument } from 'pdfjs-dist';");
 		await assert.rejects(compileEditorClient(directory), /Unsupported editor client dependency/u);
 	} finally { await rm(directory, { recursive: true, force: true }); }
-});
-
-test('Reference Manager builds a closed resource client without Academy or PDF implementations', async () => {
-	const compiled = await compileEditorClient(join(repository, 'extensions/reference-manager'));
-	const script = compiled.resources['dist/editor.js'];
-	assert.match(script, /export function createEditorModule\(host\)/u);
-	assert.match(script, /academy\.citations\.v1/u);
-	assert.doesNotMatch(script, /pdfjs|class RichTextEditorWidget/u);
-	assert.equal(compiled.client.digest, `sha256:${createHash('sha256').update(script).digest('hex')}`);
-	assert.match(compiled.resources['dist/editor.css'], /data-ash-editor-client/u);
 });
 
 test('portable public editor API allows declared values and rejects private bindings and re-exports', async () => {
@@ -146,7 +126,7 @@ test('portable public editor API allows declared values and rejects private bind
 	} finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test('exported SDK typechecks Academy outside the checkout with no workspace inherited manifests', async () => {
+test('exported SDK typechecks Note outside the checkout with no workspace inherited manifests', async () => {
 	const { exportExtensionSdk } = await import('./extensionSdk.ts');
 	const { execFileSync } = await import('node:child_process');
 	const { createRequire } = await import('node:module');
@@ -154,7 +134,7 @@ test('exported SDK typechecks Academy outside the checkout with no workspace inh
 	try {
 		const binary = join(directory, 'dev-host');
 		await writeFile(binary, 'development host fixture, never executed');
-		const sdk = join(directory, 'sdk'); const project = join(directory, 'academy');
+		const sdk = join(directory, 'sdk'); const project = join(directory, 'note');
 		await exportExtensionSdk(sdk, project, binary);
 		assert.equal(await readFile(join(sdk, 'types/internal/src/ash/base/common/marked/marked.d.ts'), 'utf8'), await readFile(join(repository, 'src/ash/base/common/marked/marked.d.ts'), 'utf8'), 'Declaration-only dependencies must survive SDK export on every platform');
 		const require = createRequire(import.meta.url);

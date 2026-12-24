@@ -74,9 +74,9 @@ Channel errors return `error.code`: `invalidInput` (400), `accessDenied` (403),
 `revisionConflict` (409), `storageFailure` (500), `transportFailure` (503).
 Requests retain the shared bearer/origin checks and `Cache-Control: no-store`.
 
-Each channel has one durable notes room and a stable call identity. Notes use the
-existing document endpoints with a resource-scoped credential: owners/editors can
-edit and viewers can read. The server creates the initial empty document and checks
+Each channel has one durable notes room and a stable call identity. Notes use
+`arkdown-markdown-v1` over the document endpoints with a resource-scoped credential. Owners and editors can
+edit and viewers can read. The server creates the initial empty Markdown replica and checks
 current channel membership on every operation, including long polls. Channel notes
 do not accept independent document invitations or the deployment bootstrap bearer.
 Opening notes requires the renderer's origin in `ASH_COLLABORATION_ALLOWED_ORIGIN`.
@@ -101,8 +101,8 @@ cargo run -p ash-collab-server -- 127.0.0.1:8421 /srv/ash/collaboration.sqlite3
 ```
 
 `ASH_COLLABORATION_ALLOWED_ORIGIN` is a comma-separated allowlist. It must
-include the exact browser origin serving the Document Engine. The desktop toolbar asks for the
-public HTTPS origin and bearer token, then creates or joins a room ID.
+include the exact browser origin serving Arkdown. Channel notes use the signed-in
+member account. Standalone rooms prompt for a server and token.
 
 The host exposes:
 
@@ -159,9 +159,8 @@ capability. Room access is enforced through persistent identities and roles;
 issued tokens are stored only as SHA-256 hashes and are returned once when
 created or rotated. Owner-visible audit events record room creation, member
 invitation/revocation, credential rotation, and accepted submissions. The host
-validates wire bounds, Document Engine envelopes, generic node/mark/selection structure,
-and known core transaction kinds; the active browser profile validates its own
-profile-specific schema. Do not expose this endpoint directly to untrusted
+validates the room schema, bounded Arkdown payloads and presence selections.
+It applies each CRDT update to the stored replica to derive the next snapshot. Do not expose this endpoint directly to untrusted
 networks without TLS, a strong secret, and an origin allowlist.
 
 `just test ash-collab-server` exercises CORS preflight, auth,

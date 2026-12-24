@@ -749,14 +749,6 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(
                 b"git-extension", (output / "bin" / "ash-git-extension").read_bytes()
             )
-            self.assertFalse((output / "bin/ash-academy").exists())
-            self.assertFalse((output / "bin/ash-pdf-viewer").exists())
-            self.assertFalse((output / "ash-resources/extensions/pdf-viewer").exists())
-            self.assertFalse((output / "bin/ash-reference-manager").exists())
-            self.assertFalse(
-                (output / "ash-resources/extensions/reference-manager").exists()
-            )
-            self.assertFalse((output / "ash-resources/extensions/academy").exists())
             index = output / "ash-resources/extensions.index"
             with gzip.open(index, "rb") as packed:
                 self.assertEqual(packed.read(16), b"ASH-EXTENSIONS\0\x02")

@@ -79,17 +79,17 @@
 
 TS 作者入口是 [`@ash/sdk`](../sdk/typescript/README.md)，通过 `import * as ash from '@ash/sdk'` 使用自带类型的公共接口；普通扩展不需要 Rust 工具链。Node、可选 Rust/V8 与可信 Worker 已使用同一作者 API，现有领域能力与限制见[Ash TypeScript API 的实际范围](#06-ash-typescript-api-的实际范围)。命令调用内的 `ash.files.readTextFile` 经已有 Host RPC 的 `ReadWorkspaceFile` 进入 Rust 文件 owner，当前只在具备包级和目录读授权的本地 Plugin 部署开放，不返回未保存编辑器内容。扩展私有 Secrets 已经由受授权的 Node/V8 宿主接入已有 SecretStore；统一认证和完整文件 API 尚未开放。纯 TS 项目见 [`inspect`](../examples/extensions/inspect/README.md)；实际验证和未覆盖范围见[实现证据与验证](#10-实现证据与验证)。
 
-已准入的 Rust Provider 使用 `sdk/rust` 的 Host RPC v1 接口。文档客户端的 `editor.client.v1` 请求、声明与边界校验已进入 `editor_client` 模块，Academy 是真实消费者。客户端通过有限的 `ash:editor/<module>.js` 命名空间导入宿主机制；编译器根据实际宿主导入生成可调用绑定清单，声明文件只提供类型。未知模块、私有值、命名空间及通配重新导出不能绕过构建边界。该入口只覆盖已准入的编辑器客户端；它不是普通 TS 扩展的 `@ash/sdk`，也不把 Workbench 私有服务暴露给扩展。
+已准入的 Rust Provider 使用 `sdk/rust` 的 Host RPC v1 接口。文档客户端的 `editor.client.v1` 请求、声明与边界校验已进入 `editor_client` 模块。客户端通过有限的 `ash:editor/<module>.js` 命名空间导入宿主机制；编译器根据实际宿主导入生成可调用绑定清单，声明文件只提供类型。未知模块、私有值、命名空间及通配重新导出不能绕过构建边界。该入口只覆盖已准入的编辑器客户端；它不是普通 TS 扩展的 `@ash/sdk`，也不把 Workbench 私有服务暴露给扩展。
 
 客户端可通过包内字符串字面量 `import('./module.js')` 延迟初始化转换器等重型模块。编译器将其内联为同一资源文件中的惰性初始化器，不增加运行时模块依赖。计算路径、包外动态导入、宿主命名空间动态导入和跳过打包的注释均被拒绝。
 
-`pnpm extension:sdk` 可导出自包含 Rust SDK、协议、摘要构建 helper、客户端声明、编译工具及本机开发宿主，同时生成独立 Academy 项目。导出后的项目使用自身 Cargo／TypeScript 配置，构建无需访问 Ash checkout。当前为与同版宿主配套的开发 SDK；Host RPC 和客户端 API 均携带版本，破坏契约的变更须升级相应版本，不能靠包名认定兼容。
+`pnpm extension:sdk` 可导出自包含 Rust SDK、协议、摘要构建 helper、客户端声明、编译工具及本机开发宿主，同时生成独立的 [Note 示例](../sdk/examples/note/README.md)。导出后的项目使用自身 Cargo／TypeScript 配置，构建无需访问 Ash checkout。当前为与同版宿主配套的开发 SDK；Host RPC 和客户端 API 均携带版本，破坏契约的变更须升级相应版本，不能靠包名认定兼容。
 
 开发宿主复用 `ExtensionHostSupervisor`，显式 `--allow-local-code` 授予不经 OS 隔离的本地代码执行；提供声明调用、诊断、重载、摘要匹配及进程释放。它不写入已安装扩展来源，也不授予 Renderer 权限。正式包仍须注册表签名、可信来源准入和精确执行授权。完整命令、验证范围与限制见 [独立扩展开发](../sdk/docs/development.md)。
 
 ## 快速理解
 
-通用 Code 编辑功能由客户端 `src/ash/editor` 内置。IDE 和 Agent Window Code 默认使用 Markdown 源码编辑，预览由内置 Markdown 扩展提供。Chat 正文使用流式 Markdown，Chat Docs 与 Code 的可视化 Markdown 视图共用 Workbench 的 Arkdown。Docs 的源码视图复用 CodeEditor，文本模型、保存和撤销保持同一 owner。旧 `.ash-doc` 复用 Academy 的格式转换器单向迁移为 Markdown，原文件保留。Academy 的论文编辑器与文献管理器独立安装，专业结构化模型与排版继续由 Academy 持有。Agent Window 随附 PDF 预览扩展。资源加载与 Provider 生命周期沿公开 SDK 和客户端桥。
+通用 Code 编辑功能由客户端 `src/ash/editor` 内置。IDE 和 Agent Window Code 默认使用 Markdown 源码编辑，预览由内置 Markdown 扩展提供。Chat 正文使用流式 Markdown，Chat Docs 与 Code 的可视化 Markdown 视图共用 Workbench 的 Arkdown。Docs 的源码视图复用 CodeEditor，文本模型、保存和撤销保持同一 owner。原生 [Docs](../src/ash/sessions/contrib/docs/README.md) 编辑 DOCX。Agent Window 随附 PDF 预览扩展。资源加载与 Provider 生命周期沿公开 SDK 和客户端桥。
 
 Ash 的共享核心服务 App、TUI 与其他客户端，拥有 Agent 执行、权威状态、权限裁决和通用资源机制。服务商认证、托管平台 API 和特定产品工作流由可选扩展提供；实现需要 Rust、后台执行或跨窗口存活，都不能单独成为进入核心的理由。
 
@@ -169,11 +169,11 @@ Workbench 在启动时登记 Arkdown 的可视化编辑器，首次打开时才�
 
 ### 已安装的第一方编辑器客户端
 
-Academy 使用中立 `editor` 市场包，`editor/` 的标准扩展 manifest 和资源由包拥有，Rust executable 仍经公共 SDK／Host RPC 注册。Manager 的安装、来源校验、精确执行授权与租约保持唯一 owner。产品固定来源可用 `productRuntimePublishers` 选择可信发布者；此权限依据 pinned root 和已验证 publisher delegation，用户新增来源或包自报标识不能获得。
+独立编辑器使用中立 `editor` 市场包，`editor/` 的标准扩展 manifest 和资源由包拥有，Rust executable 仍经公共 SDK／Host RPC 注册。Manager 的安装、来源校验、精确执行授权与租约保持唯一 owner。产品固定来源可用 `productRuntimePublishers` 选择可信发布者；此权限依据 pinned root 和已验证 publisher delegation，用户新增来源或包自报标识不能获得。
 
-已安装的精确包获准后，App Server 才投影 `rendererClient`；Renderer 在校验同代资源、摘要、API 版本及当前准入后运行独立模块工厂。模块只取得有限宿主机制，Schema、codec 与视图语义留在包内；宿主拥有模型资源、dirty、历史与恢复。该路径在 Renderer 执行可信第一方代码，不作为任意第三方客户端隔离机制，也不扩大普通 Rust executable 的生产执行权限。构建、升级与客户端接入的设计边界见[Academy 设计 6.7](../extensions/academy/design.md#67-贡献装配与市场扩展)。
+已安装的精确包获准后，App Server 才投影 `rendererClient`；Renderer 在校验同代资源、摘要、API 版本及当前准入后运行独立模块工厂。模块只取得有限宿主机制，Schema、codec 与视图语义留在包内；宿主拥有模型资源、dirty、历史与恢复。该路径在 Renderer 执行可信第一方代码，不作为任意第三方客户端隔离机制，也不扩大普通 Rust executable 的生产执行权限。
 
-### 可选文献管理与 PDF 资源编辑器
+### 文献引用与 PDF 资源编辑器
 
 Agent Window 默认启用随产品分发的 [`ash.pdf-preview`](../extensions/pdf-preview/package.json)。清单通过 `customEditors` 声明 `*.pdf` 和 `application/pdf`。Files、项目资料和 Chat 附件共用[资源编辑器](../extensions/pdf-preview/browser/editor.ts)。内置包 ID 和视图 ID 同时匹配时，宿主才注册编辑器。打开文档时按需加载阅读界面。停用后停止接收新预览，已打开的文档继续备份。启动时若扩展未启用，待启用后再恢复草稿。
 
@@ -189,11 +189,9 @@ aspdf 工具栏单行时与窗口标题栏等高，预览较窄时工具组按�
 
 `pdfRender` v1 提供带操作 ID 的只读 `pdf/renderPage`。支持 `pdfPageRaster` v1 时，页面预览通过 `rasterOnly` 只读取页面尺寸和像素，完整页面仍提供文字和批注。`pdf/cancelRender` 和 `pdf/close` 走控制队列。`pdfRenderRegion` v2 将页面渲染坐标的最长边上限扩至 262,144 像素，单块位图最长边为 2048 像素。常速滚动时按屏幕像素密度补绘新露出的图块，快速滚动时延后新请求，离开视口的请求会取消。滚轮缩放中优先重绘指针附近，继续放大时复用像素密度足够的图块，手势结束后补齐可见区域。批注和保存继续按文档版本串行。
 
-独立 [`ash.pdf-viewer`](../extensions/pdf-viewer/README.md) 包已标记 deprecated，保留原有安装、授权、批注 sidecar 和手动选择入口。IDE 继续从扩展目录投影中排除该包，也不加载 aspdf 的窗口贡献。共享宿主只执行窗口传入的筛选，不拥有 PDF 产品策略。Academy 负责写作与文档编辑事务，文献检索由包含工具与 Skills 的 Plugin 提供，独立 [`ash.reference-manager`](../extensions/reference-manager/README.md) 已支持 RIS 导入、去重、文献库管理和稳定 ID 关联的引用插入／更新；BibTeX 和 CSL 样式不在首版范围。文献管理通过 Academy 的版本绑定 `academy.citations.v1` 提交一次可撤销文档事务，不能另存一份正文状态。Academy 的 PDF 导出不依赖 PDF 查看器。
+文献引用由独立的 Citations 插件提供。插件为已绑定的原生 Docs 草稿生成一组替换与追加操作，由文档工具按当前修订一次提交。对已保存的 DOCX，插件在副本中写入正文引用和文末条目。
 
-旧 PDF 包使用已安装第一方客户端的相同签名、精确授权与资源校验链，经 `editor.resource.v1` 注册二进制资源 pane。`describe` 的 `version: 1`、`clientModule`、`clientDigest` 与 `editors` 字段沿用客户端声明；每个 editor 含 `editorId`、`displayName`、`selectors` 和 `contentType`，不含文本 `documentType`。声明必须匹配包 manifest 的 custom editor。模块通过 `getResourceEditor(editorId, createInstance)` 提供构造器，宿主经 DI 构造并传入 Provider 的终止信号。`createInstance` 是随 Provider 终止失效的窄构造回调，不提供服务查找、注册或容器访问；资源 pane 用它构造自己拥有的工作副本。资源 pane 负责观察信号、取消 I/O 和冻结已有视图；宿主负责撤销路由及按 pane 生命周期释放样式。Chat 附件通过通用 `resourceEditor` 能力提供只读预览，不依赖具体 PDF 类型。
-
-PDF.js 和 Worker 随扩展客户端打包，JS／CSS 摘要覆盖其字节。打包器仅接受声明的 npm 依赖及限定的宿主机制，不允许依赖越出根目录或导入私有服务容器。原 PDF 文件不变，批注仍使用既有配套 JSON 格式；禁用时保留当前只读页面和未保存草稿，保存后的批注可在重新打开时恢复。具体安装、构建、键盘与验证范围见扩展 README。
+独立资源编辑器通过签名、精确授权与资源校验后，经 `editor.resource.v1` 注册资源 pane。`describe` 的 `version: 1`、`clientModule`、`clientDigest` 与 `editors` 字段沿用客户端声明；每个 editor 含 `editorId`、`displayName`、`selectors` 和 `contentType`，不含文本 `documentType`。声明必须匹配包 manifest 的 custom editor。模块通过 `getResourceEditor(editorId, createInstance)` 提供构造器，宿主经 DI 构造并传入 Provider 的终止信号。`createInstance` 是随 Provider 终止失效的窄构造回调，不提供服务查找、注册或容器访问；资源 pane 用它构造自己拥有的工作副本。资源 pane 负责观察信号、取消 I/O 和冻结已有视图；宿主负责撤销路由及按 pane 生命周期释放样式。Chat 附件通过通用 `resourceEditor` 能力提供只读预览，不依赖具体 PDF 类型。
 
 ### 浏览器 Worker 与后端宿主的生命周期
 
@@ -231,10 +229,10 @@ Extensions（扩展）是 Ash 可选能力的统一管理和市场入口，覆�
 | 产品分类            | 职责                                              | 例子                                                   |
 | ------------------- | ------------------------------------------------- | ------------------------------------------------------ |
 | [Skills](skills.md) | 告诉 Agent 如何完成工作                           | 代码审查、论文分析                                     |
-| Plugins             | 为 Ash 增加功能或可执行能力；管理功能包和多能力包 | Academy、编辑器增强、调试、语言支持、主题              |
+| Plugins             | 为 Ash 增加功能或可执行能力；管理功能包和多能力包 | 编辑器增强、调试、语言支持、主题                       |
 | Connectors          | 外部服务与工具服务器的连接管理                    | GitHub、Google Drive、手动配置的本地或 HTTP MCP Server |
 
-Academy 属于 Plugins，可标记为 Editor；Editor、Debugger、Language、Document 等属于功能标签，不增加顶级窗格。MCP 是接入协议，服务器配置和运行状态在 Connectors 中管理；连接账户不是必需条件。Connector 账号与 MCP 会话继续由不同领域 owner 持有，不因同一视图展示而合并身份或生命周期。
+Editor、Debugger、Language、Document 等属于功能标签，不增加顶级窗格。MCP 是接入协议，服务器配置和运行状态在 Connectors 中管理；连接账户不是必需条件。Connector 账号与 MCP 会话继续由不同领域 owner 持有，不因同一视图展示而合并身份或生命周期。
 
 扩展标题栏右侧提供全局刷新和“更多操作”菜单；菜单按浏览、扩展源和安装分组，复用命令面板中的浏览市场、显示已安装、管理内置插件、管理扩展源、从工作区安装和从 Git 安装命令。下方常驻一个搜索框，右侧内嵌清除和筛选图标。输入文字搜索 Marketplace；筛选菜单可选择已安装、Skills、Plugins、Connectors、内置插件和推荐，分别写入 `@installed`、`@skills`、`@plugins`、`@connectors`、`@builtin`、`@recommended`，并保留已有关键词。清除或按 Escape 移除关键词和筛选，返回三个分类与推荐。刷新重新读取当前分类，保留搜索、选中项和折叠状态。各窗格不再提供独立搜索或刷新；添加 MCP 等领域操作在悬停或键盘焦点进入时显示。技术类型、来源与授权在详情中保留，市场不常驻为额外窗格。
 
@@ -262,7 +260,7 @@ Agent Window 不用项目配置、系统工具或后台文档模型推断编辑�
 
 场景触发的推荐通知由 Workbench 的 `IExtensionRecommendationNotificationService` 统一持有：已安装、已忽略及工作区排除的扩展不再提示，未能从启用源查到的包不产生通知；注册源不可用不阻塞编辑。通知在同一窗口内按扩展身份去重，“不再显示”对场景推荐保存到 profile，对工作区推荐保存到工作区状态。`extensions.ignoreRecommendations` 隐藏自动通知，仍允许主动浏览扩展。`extensions.showRecommendationsOnlyOnDemand` 可将推荐改为仅在扩展列表中查看。
 
-打开文件、切换语言、工作区声明和项目配置变化统一由 `IExtensionRecommendationsService` 汇总。文件工作副本和编辑器模型分别通过其 owner 事件接入，内部模型和简单输入控件不参与推荐。未识别的文件后缀查询语言资源包；已识别的语言只按精确语言路由查询可执行服务器，不将全文搜索中的名称、描述或 `.css.map` 等关联误作语言能力。当前目录已有启用的服务器，或匹配文档已注册语言智能 Provider 时，不自动推荐替代包；服务器发现不触发启动。富文档和 PDF 使用产品指定的编辑器包身份。工作区根目录的 Cargo、Python、JavaScript/TypeScript、Go、JVM、PHP、Ruby、Docker、CMake 和 Make 配置可触发对应语言推荐，目录监听负责新增和删除后的刷新；多根工作区各根分别检查。Recommended 展示合并后的推荐原因，按扩展身份去重并排除已安装项和工作区排除项；目录离线时仍显示未知的声明 ID。异步发现以当前编辑器、语言和工作区代次为准，过期结果不发布。Docs 缺少富文档 Provider 时也只提交目标文件资源，不拥有推荐包、安装、启用或精确授权状态。
+打开文件、切换语言、工作区声明和项目配置变化统一由 `IExtensionRecommendationsService` 汇总。文件工作副本和编辑器模型分别通过其 owner 事件接入，内部模型和简单输入控件不参与推荐。未识别的文件后缀查询语言资源包；已识别的语言只按精确语言路由查询可执行服务器，不将全文搜索中的名称、描述或 `.css.map` 等关联误作语言能力。当前目录已有启用的服务器，或匹配文档已注册语言智能 Provider 时，不自动推荐替代包；服务器发现不触发启动。工作区根目录的 Cargo、Python、JavaScript/TypeScript、Go、JVM、PHP、Ruby、Docker、CMake 和 Make 配置可触发对应语言推荐，目录监听负责新增和删除后的刷新；多根工作区各根分别检查。Recommended 展示合并后的推荐原因，按扩展身份去重并排除已安装项和工作区排除项；目录离线时仍显示未知的声明 ID。异步发现以当前编辑器、语言和工作区代次为准，过期结果不发布。
 
 近期文件推荐以包 ID 和时间戳保存到 profile 的 machine 状态，最多保留 200 项，七天后过期；不保存文件路径或文档内容。关闭文件或重启后仍能在 Recommended 查阅历史原因，历史项不重放自动通知。全局忽略由 `IExtensionIgnoredRecommendationsService` 唯一持有并与工作区排除项合并，列表和通知共用；扩展菜单和命令面板可忽略或恢复单项推荐，恢复不会覆盖工作区排除文件。通知的“不再显示”单独保留其原有作用域，“恢复已关闭的扩展推荐通知”可撤销这些选择，保留用户的全局配置开关。每个窗口工作区最多显示三条文件/工具自动推荐，显式工作区推荐保留独立策略；上下文取消不计为用户关闭。多包通知的查看入口打开 Recommended，安装继续逐包审核。
 
@@ -525,7 +523,7 @@ flowchart TD
 
 Ash JS API 提供已有命令、文档事件与快照、诊断集合、语言 Provider、Tasks/Debug 和 workspace/configuration 能力。`workspace.fs.readFile/stat/readDirectory` 对应 typed `readResourceFile/statResource/readResourceDirectory`，Rust SDK 提供同一组操作；Workbench 文件服务拥有资源 provider，App Server 验证调用窗口、工作区授权与身份。`stat.ctime` 当前无来源而为 0，写入与完整文件系统 API 仍不支持。打开的 dirty model 始终先于磁盘，改动保留版本、原文前置条件和已有撤销 owner。
 
-可选安装的 `ash.academy` 经声明式 `customEditors` 和 `editor.client.v1` 选择包内 Stanza Academy profile。扩展启用及精确授权决定新 editor 注册；停用后已打开 tab 保留模型、撤销与未保存内容并冻结编辑。schema、引用视图、分页和 DOCX／PDF 输出均由包拥有；共享宿主提供文档与生命周期机制，不向任意第三方开放内部 DOM/model API。PDF 阅读与批注由 Agent Window 的内置扩展 `ash.pdf-preview` 提供；旧 `ash.pdf-viewer` 包保留兼容入口。
+独立编辑器通过声明式 `customEditors` 和 `editor.client.v1` 注册文档类型。共享宿主负责授权、加载、停用与工作副本生命周期。
 
 文本自定义编辑器通过 `customTextEditor` 注册，包声明决定 viewType、显示名称和 selector；provider 的标准 `resolveCustomTextEditor` 经统一 invocation 返回 HTML。Workbench 保留模型、readonly、撤销和消息路由。可信 Worker 的库资产沿有界对象 URL 传递，窗口在停用和关闭时回收；该路径只提供已实现的文本自定义编辑器能力。
 
@@ -752,7 +750,7 @@ Ash JS 扩展由 App Server 在 Rust 中匹配激活事件。启用且授权后�
 
 内置可选能力按消费者启动：SSH 等待 `onResolveRemoteAuthority:ssh`；Markdown 等待语言、命令或
 `onCapability:customEditor:<viewType>`，不在普通窗口恢复完成时启动。GitHub 认证保持 profile 级唯一
-实例，但直到账号服务首次调用才创建进程。Academy、PDF 和 Reference Manager 的客户端包使用
+实例，但直到账号服务首次调用才创建进程。独立编辑器客户端包可使用
 `onDemand:dataChannel`；声明式编辑器选择器和文档类型先注册，恢复标签页、创建文档或首次打开才
 激活程序并校验、加载客户端模块。启动过程保留首次请求，停用、摘要或进程代际变化撤销旧调用。
 Code 的通用编辑能力由 `src/ash/editor/editor.code.all.ts` 在客户端直接装配，不需要扩展进程。
@@ -790,7 +788,7 @@ Desktop 的 `NativeExtensionService` 在远端 Workbench 启动前选择本地�
 | Host snapshot normalization 与 transport                                                  | `platform/extensions/browser/extensionHostProtocol.ts`、`extensionHostApi.ts` | 领域 provider ownership                           |
 | Host fleet 生命周期、刷新和连接状态                                                       | `IExtensionHostService` implementation                                        | 扩展 provider 注册、generated DTO 作为 domain API |
 | 扩展 API 的 Workbench 接入、原子注册、调用和 Output 生命周期                              | `workbench/api/browser`                                                       | 进程监管、WebSocket、App Server 协议定义          |
-| Renderer Host service 安装与启动阻塞                                                      | Code 产品入口选择的 `workbench/contrib/extensionHost`                         | 通用 Workbench 或 Academy 产品隐式安装            |
+| Renderer Host service 安装与启动阻塞                                                      | Code 产品入口选择的 `workbench/contrib/extensionHost`                         | 通用 Workbench 隐式安装                           |
 | Commands、Language、Debug、Tasks、Testing、DataChannel、LinkPresentation 注册与调用 shape | 各自 Workbench domain owner                                                   | package 安装、进程监管                            |
 
 Frontend common contract 使用 Workbench 自己的 snapshot/descriptor/failure 类型；generated DTO 和
@@ -1021,15 +1019,11 @@ filesystem/network access 也不属于 v1 provider bridge；授权 Node 包自�
 
 新增能力遵循 [SDK 能力开放原则](#sdk-能力开放原则)，先定位具体扩展的实际阻碍，再将所需最小能力及验证范围转入根 [`TODO.md`](../TODO.md)。未开放的 API、语言绑定差异和上游接口清单不构成默认实施队列。当前支持范围由第 0.6、3、4、7 节维护；实施优先级由用户影响、权限或生命周期风险和依赖决定。
 
-普通 TS 作者的 Academy 接线仍需完善。桌面版 F5 支持[本地开发窗口和 Node 源码调试](#当前开发入口)。`.ashx` 工具仍按根 TODO 暂停。PDF 的查看、批注与 AI 阅读需求归 [PDF Viewer 方案](../extensions/pdf-viewer/docs/pdf-content.md)，仓库外开发链仅在实际维护受阻时复核。
+桌面版 F5 支持[本地开发窗口和 Node 源码调试](#当前开发入口)。`.ashx` 工具仍按根 TODO 暂停。仓库外开发链仅在实际维护受阻时复核。
 
 ### 仓库外开发链的边界与证据
 
-[SDK 导出工具](../build/builtin/extensionSdk.ts) 当前只生成 Academy 项目；[开发宿主](../crates/external-ext/examples/editor_dev.rs) 启动时请求 `editor.client.v1`。PDF Viewer 与 Reference Manager 注册的是 `editor.resource.v1`，不能据此宣称资源编辑器的独立开发流程已闭合。
-
-已有客户端构建验证中，两包在仓库内通过 [compileEditorClient](../build/builtin/editorClients.ts) 构建；仓库外临时副本因源码的仓库相对导入被拒绝，报 `Editor client dependency escapes its package`。临时改用已有 `ash:editor/*` 后，PDF Viewer 构建成功，Reference Manager 仍因 `workbench/services/extensions/browser/extensionEditor.js` 不在[公开模块／类型清单](../build/builtin/editorClientApi.ts)中而被拒绝。该结果只覆盖客户端构建，未覆盖独立 Rust build、开发宿主和产品 UI。
-
-确需仓库外维护时，复用已有公开导入、SDK 声明和构建 helper；先确认 Reference Manager 能否用包内函数类型表达需求，不能把整个内部模块加入白名单。验证需覆盖仓库外类型检查／构建、真实资源扩展进程的 describe、中文标签、修改重载、摘要不匹配拒绝、取消和退出释放。描述、摘要校验、包准入与生命周期继续由原 owner 负责。
+[SDK 导出工具](../build/builtin/extensionSdk.ts) 生成独立的 Note 项目。构建、检查、加载和打包步骤见[开发说明](../sdk/docs/development.md)。
 
 ## 9. 长期不变量
 
@@ -1051,12 +1045,6 @@ filesystem/network access 也不属于 v1 provider bridge；授权 Node 包自�
 ## 10. 实现证据与验证
 
 按受影响的 owner 选择检查，以下入口用于定位已有回归覆盖。新增能力还须通过真实扩展包或独立 Rust 程序，验证第 0 节的权限、取消和生命周期行为；测试文件存在、类型检查通过或共享 API 实现均不能代替当次运行结果。
-
-2026-10-30 在 Windows x64 按代码与测试收口文档扩展及共享宿主：Academy、引用库、模块准入和文档协作 10 文件 94 项，以及 PDF pane／批注 4 文件 13 项通过；覆盖共享模型与工作副本、版本冲突、保存／恢复、组合输入、撤权／取消、远端协作 adapter、可访问视图、DOCX 标准部件与 codec。Academy、Reference Manager、PDF Viewer 的真实 SDK 进程各 1 项通过，精确制品授权／禁用持久化 7 项及注册表 HTTPS／信任绑定 3 项通过。Reference Manager 首次失败是夹具使用 `u64::MAX` 截止时间，被 Windows SDK 正确拒绝；两个资源扩展夹具改为 60 秒的有限截止时间后，`just verify ash-reference-manager` 和 `just verify ash-pdf-viewer` 均通过 check、测试及 all-target warnings。Academy profile 的首次准备命令失败保留于 `.build/todo-code-audit-document-host.log`；独立构建及原文件 4 项复验随后通过，没有据此推断首次构建的根因。
-
-并行合入 `d31d150749` 后，首次完整 `tsconfig.test.json` 编译因 Quick Access 与 Terminal 两处夹具缺少 `ISearchService.registerSearchResultProvider` 失败，日志为 `.build/todo-code-audit-voice-document-final.log`。按相同编译选项、隔离增量缓存并限定本轮 20 个测试根后，文档与语音合计 167 项全部通过；配置和结果为 `.build/todo-code-audit-voice-document.tsconfig.json`、`.build/todo-code-audit-voice-document-scoped.log`。随后补齐两处夹具接口并明确拒绝范围外的 provider 注册，完整测试编译已恢复通过。提交前另有 7 文件 282 项定向回归通过：Chat 的旧 split-button 选择器按共享组件更新后，174 项复验通过，其余 6 文件 108 项复用通过结果；自动化代码 3,086 文件类型检查也通过。日志为 `.build/todo-commit-validation.log`、`.build/todo-commit-chat-retest.log` 与 `.build/todo-commit-automation-check.log`。Rust 进程／授权／信任结果分别见 `.build/todo-code-audit-{academy-runtime,reference-runtime-verify,pdf-runtime-verify,editor-admission-policy,editor-registry-trust}.log`。
-
-原文档扩展／共享宿主待办按本轮代码验收口径消项。上述结果没有新增签名分发包的完整安装、真实 Electron 多窗口／远端、物理输入法／屏幕阅读器或 Word 应用内往返证据；这些环境和目标应用的覆盖边界继续由各扩展文档注明。TS 作者迁移、Agent 结构化编辑领域入口和 Academy 的产品装配收敛仍是独立未完成工作。
 
 | 验证范围                            | 入口与证据边界                                                                                                                                                                                                                                                                                              |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

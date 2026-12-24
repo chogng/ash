@@ -1,10 +1,8 @@
-import { CHANNEL_NOTES_CONTENT_TYPE } from '../common/collab.js';
+import { channelNotesResource, CHANNEL_NOTES_EDITOR_ID } from '../common/collab.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { URI } from '../../../../base/common/uri.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { ICallService } from '../../../../platform/call/common/callService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
-import { isCollabEditor, DocumentTypes } from '../../../services/documentEditor/common/documentTypes.js';
 import './media/collab.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
@@ -157,13 +155,13 @@ export class CollabViewPane extends ViewPane {
 		}));
 		this._register(addDisposableListener(this.tree.element, 'dblclick', event => {
 			const id = (event.target as HTMLElement).closest<HTMLElement>('[data-channel-id]')?.dataset.channelId;
-			if (id) void this.openResource(id, 'notes');
+			if (id && this.canOpenNotes()) void this.openResource(id, 'notes');
 		}));
 		this._register(addDisposableListener(this.tree.element, 'keydown', event => {
 			const id = this.tree.focus?.id;
 			if (id && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
 				event.preventDefault(); event.stopPropagation(); this.showChannelMenu(id, true);
-			} else if (id && event.key === 'Enter') {
+			} else if (id && event.key === 'Enter' && this.canOpenNotes()) {
 				event.preventDefault(); event.stopPropagation(); void this.openResource(id, 'notes');
 			} else if (id && event.key === 'F2') {
 				event.preventDefault(); event.stopPropagation(); void this.editChannel(id);
@@ -274,12 +272,16 @@ export class CollabViewPane extends ViewPane {
 		];
 	}
 
+	private canOpenNotes(): boolean {
+		return this.instantiation.invokeFunction(accessor => !!accessor.getOptional(IEditorService));
+	}
+
 	private resourceActions(id: string): IAction[] {
 		const channel = this.channels?.find(channel => channel.id === id);
 		const enabled = !!this.channelService?.space && !this.channelService.error && !this.channelService.busy && !this.resourceBusy;
 		const calls = this.callService;
 		return [
-			{ ...this.action('collaboration.notes', localize('collaboration.notes', 'Open channel notes'), () => this.openResource(id, 'notes')), enabled, icon: Lxicon.fileText },
+			{ ...this.action('collaboration.notes', localize('collaboration.notes', 'Open channel notes'), () => this.openResource(id, 'notes')), enabled: enabled && this.canOpenNotes(), icon: Lxicon.fileText },
 			{ ...this.action('collaboration.call', localize('collaboration.call', 'Join or start channel call'), () => this.openResource(id, 'call')), enabled: enabled && !!calls && calls.canStart !== false && !(channel && isArchivedDirect(channel)), tooltip: calls?.canStart === false ? localize('collaboration.desktopCalls', 'Channel calls are available in the desktop app.') : localize('collaboration.call', 'Join or start channel call'), icon: Lxicon.voiceMode },
 		];
 	}
@@ -304,16 +306,10 @@ export class CollabViewPane extends ViewPane {
 				status(localize('collaboration.callJoined', 'Joined the call in {0}.', channel.name));
 			} else {
 				const editors = this.instantiation.invokeFunction(accessor => accessor.getOptional(IEditorService));
-				if (!editors) throw new Error(localize('collaboration.notesUnavailable', 'Enable the document editor to open channel notes.'));
-				const resource = URI.from({ scheme: 'untitled', path: `/channel-notes/${encodeURIComponent(space.serverUrl)}/${space.id}/${space.memberId}/${id}` });
-				const contentType = CHANNEL_NOTES_CONTENT_TYPE;
-				if (!DocumentTypes.find({ resource, contentType })) throw new Error(localize('collaboration.notesUnavailable', 'Enable the document editor to open channel notes.'));
-				const title = localize('collaboration.notesTitle', '{0} — Notes', channel.name);
-				await editors.openEditor({ resource, contentType, label: title, showBreadcrumbs: false }, { pinned: true, revealIfOpened: true });
-				if (this.isDisposed || generation !== this.connectionGeneration) return;
-				const pane = editors.visibleEditorPanes.find(pane => pane.workingCopy?.resource.toString() === resource.toString());
-				if (!isCollabEditor(pane)) throw new Error(localize('collaboration.notesUnavailable', 'Enable the document editor to open channel notes.'));
-				await pane.joinCollaborationDocument({ serverUrl: space.serverUrl, roomId: `channel-notes-${id}`, schemaId: 'stanza-document-v1', contentType, title }, reference);
+				if (!editors) return;
+				const resource = channelNotesResource(space, id);
+				const label = localize('collaboration.notesTitle', '{0} — Notes', channel.name);
+				await editors.openEditor({ resource, editorId: CHANNEL_NOTES_EDITOR_ID, label, showBreadcrumbs: false }, { pinned: true, revealIfOpened: true });
 			}
 		} catch (error) {
 			if (!this.isDisposed && generation === this.connectionGeneration && !isCancellationError(error)) {

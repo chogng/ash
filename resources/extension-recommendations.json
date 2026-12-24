@@ -1,19 +1,5 @@
 {
   "schemaVersion": 1,
-  "editors": [
-    {
-      "extensions": [".ash-academy", ".ash-paper"],
-      "id": "ash.academy@ash",
-      "kind": "docs",
-      "query": "academy"
-    },
-    {
-      "extensions": [".pdf"],
-      "id": "ash.pdf-viewer@ash",
-      "kind": "pdf",
-      "query": "pdf"
-    }
-  ],
   "projects": [
     { "filename": "Cargo.toml", "language": "rust" },
     { "filename": "pyproject.toml", "language": "python" },

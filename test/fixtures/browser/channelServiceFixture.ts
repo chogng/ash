@@ -46,7 +46,7 @@ export class ChannelServiceFixture extends Disposable implements IChannelService
 		}
 		return { messages: messages.filter(m => action.type === 'latest' || (action.type === 'after' ? m.sequence > action.sequence : m.sequence < action.sequence)), hasMore: false };
 	}
-	async notes(channel: ChannelReference) { return { serverUrl: channel.serverUrl, resourceId: `channel-notes-${channel.channelId}`, credential: 'c'.repeat(64) }; }
+	async notes(channel: ChannelReference) { return { serverUrl: channel.serverUrl, resourceId: `channel-notes-md-${channel.channelId}`, credential: 'c'.repeat(64) }; }
 	async call(channel: ChannelReference) { return { serverUrl: channel.serverUrl, resourceId: `channel-call-${channel.channelId}`, credential: 'd'.repeat(64) }; }
 	async connect() { await this.refresh(); }
 	async signInKey() { return { serverUrl: 'https://fixture.invalid', credential: 'b'.repeat(64) }; }

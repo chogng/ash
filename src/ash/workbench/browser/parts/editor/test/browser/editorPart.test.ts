@@ -27,8 +27,6 @@ import {
 } from '../../../../../test/common/testEditorServices.js';
 import { registerCodeEditorServices } from '../../../../../../editor/test/browser/testCodeEditor.js';
 import { MemoryFileService } from '../../../../../contrib/bulkEdit/test/browser/bulkEditTestServices.js';
-import { createDocumentEditorPane } from '../../../../../contrib/documentEditor/browser/editorProfile.js';
-import { academyProfile } from '../../../../../../../../extensions/academy/browser/editorProfile.js';
 import { DocumentEditorTextModelService } from '../../../../../services/documentEditor/browser/documentEditorTextModelService.js';
 import { IDocumentEditorTextModelService } from '../../../../../services/documentEditor/common/documentTypes.js';
 import { IWorkingCopyService } from '../../../../../services/workingCopy/common/workingCopyService.js';
@@ -45,8 +43,7 @@ import Severity from '../../../../../../base/common/severity.js';
 import { CancellationError, errorHandler } from '../../../../../../base/common/errors.js';
 import { DialogService } from '../../../../../services/dialogs/common/dialogService.js';
 import assert from 'node:assert/strict';
-import { before, test, suite, suiteTeardown } from 'mocha';
-import { prepareAcademyExtension } from '../../../../../../../../test/fixtures/academyExtension.js';
+import { test, suite, suiteTeardown } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { JSDOM } from 'jsdom';
 import type { IDimension } from '../../../../../../base/browser/dom.js';
@@ -181,12 +178,6 @@ import type {
 	IAuxiliaryWindow,
 	IAuxiliaryWindowService,
 } from '../../../../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
-
-// Compile the real provider before runtime assertions start their own deadlines.
-before(function () {
-	this.timeout(600_000);
-	prepareAcademyExtension();
-});
 
 const uriIdentityServices = new TestUriIdentityServices();
 suiteTeardown(() => uriIdentityServices.dispose());
@@ -6500,77 +6491,6 @@ test('saveAll returns the saved untitled replacement and reports a cancelled Sav
 			editors: [{ resource: destination, label: 'draft.txt' }],
 		});
 		assert.equal(part.activeInput?.resource.toString(), destination.toString());
-	} finally {
-		dom.window.close();
-	}
-});
-
-test('Academy Save As transfers every view to one typed v2 resource and working copy', async () => {
-	const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' });
-	try {
-		using services = createTestEditorServices(undefined, undefined, dom.window.document);
-		using dialogs = new DialogService();
-		services.registerInstance(IDialogService, dialogs);
-		services.registerSingleton(ICodeEditorService, () => new CodeEditorService(parts));
-		services.registerSingleton(ICommandService, () => new CommandService(services));
-		services.registerSingleton(IOpenerService, () => services.createInstance(OpenerService));
-		using files = createTestTextFileService(new MemoryFileService([]));
-		const copies = services.get(IWorkingCopyService);
-		using models = new DocumentEditorTextModelService(files, copies);
-		services.registerInstance(IDocumentEditorTextModelService, models);
-		using registry = new EditorPaneRegistry();
-		registry.registerEditorPane({
-			id: 'stanza.editor.document',
-			name: 'Academy Document',
-			canOpen: () => EditorPaneMatch.Default,
-			create: options => createDocumentEditorPane(academyProfile, options),
-		});
-		const untitled = { resource: URI.parse('untitled:/Paper.ash-academy') };
-		const destination = URI.file('/project/paper.ash-academy');
-		let parts: InstanceType<typeof EditorParts>;
-		using main = createEditorPart(
-			dom.window.document.body,
-			{
-				registry,
-				saveAsResource: async () => destination,
-				replaceEditorResource: (group, input, replacement) =>
-					parts.replaceEditorResource(group, input, replacement),
-			},
-			services,
-		);
-		using windows = new TestAuxiliaryWindowService();
-		using editorParts = (parts = createEditorParts(
-			main,
-			windows,
-			container => createAuxiliaryPart(container, registry, services),
-			{
-				onDidChangeScreenReaderOptimized: Event.None,
-				isScreenReaderOptimized: () => false,
-			} as unknown as IAccessibilityService,
-			services.get(IStorageService),
-		));
-		await main.openEditor(untitled, { pinned: true });
-		await main.openEditor(untitled, { pinned: true }, 'sideGroup');
-		const textareas = dom.window.document.querySelectorAll<HTMLTextAreaElement>(
-			'textarea.stanza-document-text-input',
-		);
-		assert.ok(textareas.length >= 2);
-		textareas[0]!.value = 'Shared paper';
-		textareas[0]!.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-		assert.equal(copies.get(untitled.resource).length, 1);
-		assert.equal(copies.get(untitled.resource)[0]!.isDirty, true);
-		await main.saveActiveEditor();
-		assert.deepEqual(
-			editorParts.groups.map(group => group.inputs.map(input => input.resource.toString())),
-			[[destination.toString()], [destination.toString()]],
-		);
-		assert.equal(copies.get(untitled.resource).length, 0);
-		assert.equal(copies.get(destination).length, 1);
-		assert.equal(copies.get(destination)[0]!.isDirty, false);
-		const saved = JSON.parse((await files.resolve({ resource: destination }, new AbortController().signal)).text);
-		assert.equal(saved.version, 2);
-		assert.equal(saved.documentType, 'academy');
-		assert.equal(saved.document.content[0].content[0].content[0].text, 'Shared paper');
 	} finally {
 		dom.window.close();
 	}

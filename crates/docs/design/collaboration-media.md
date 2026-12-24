@@ -2,7 +2,7 @@
 
 Ash 的多人通话、屏幕共享和 GPT Voice 统一使用 LiveKit 房间。GPT Voice 以 AI 协作者身份入房，开发任务交给 Ash 既有 Agent 执行链；`realtime-webrtc` 从目标架构中移除。
 
-- 状态：结构化文档协同编辑、多人通话和通话内文档关联已接入产品；单人 AI 语音已接入 Chat 与任务链。统一协作面板和频道树已接入 Workbench 与 Sessions，频道、成员及角色由协作服务器持久保存。每个频道已绑定共享笔记与可加入的通话，权限继承空间成员。整个代码项目共享、协作者跟随、多人房间 AI 尚未形成完整产品链路。
+- 状态：Arkdown 实时协作、多人通话和通话内文档关联已接入产品；单人 AI 语音已接入 Chat 与任务链。统一协作面板和频道树已接入 Workbench 与 Sessions，频道、成员及角色由协作服务器持久保存。每个频道已绑定共享笔记与可加入的通话，权限继承空间成员。整个代码项目共享、协作者跟随、多人房间 AI 尚未形成完整产品链路。
 - 核对日期：2026-10-17；本次增加 macOS 上真实 LiveKit 频道通话、两个独立桌面配置和 EarPods 设备联调。此前 Windows x64 验收未复跑。
 - 本文负责：功能命名与实现边界、crate 边界、部署、房间与权限、AI 接入、实施顺序和验收要求。
 - 已新增 `call`、`livekit-client`、`livekit-api`、`voice-agent`，并删除无人调用的 `realtime-webrtc`。
@@ -16,17 +16,17 @@ Ash 的多人通话、屏幕共享和 GPT Voice 统一使用 LiveKit 房间。GP
 
 Zed 左侧打开的 `rooms` 文本是频道笔记（Channel Notes）；频道笔记、频道树和共享代码项目分别承担不同职责。命名及能力范围依据 [Zed Channels](https://zed.dev/docs/collaboration/channels) 和[协作概览](https://zed.dev/docs/collaboration/overview)。
 
-| 对照能力                       | Ash 当前实现                         | 边界与代码依据                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 人类团队的频道树与统一协作面板 | 持久频道与成员权限已接入             | [CollaborationViewPane](../../../src/ash/workbench/contrib/collaboration/browser/collaborationViewPane.ts) 通过领域服务接入 App Server，再访问协作服务器的 [ChannelStore](../../collab/src/channels.rs)。支持多层树、搜索、创建、重命名、删除子树、邀请、角色变更与撤销访问。成员权限在整个空间内继承，SQLite 事务同时校验角色与版本；Calls 独立置于同一侧栏。Workbench 与 Sessions 共享入口，Agent Teams 保持独立 |
-| 频道笔记                       | 每个频道固定一份持久笔记             | 双击频道或按 Enter 打开专用笔记编辑器，复用 Document Engine 的同步、重排与选区；owner/editor 可写，viewer 只读。Workbench 与 Sessions 使用同一份远端正文                                                                                                                                                                                                                                                           |
-| 频道通话                       | 已绑定稳定通话身份并完成真实服务联调 | 频道入口加入已有通话；owner/editor 可在无通话时发起，viewer 仅加入收听。成员变化由服务端换代媒体房间，桌面自动重连；Browser 尚无媒体权限                                                                                                                                                                                                                                                                           |
-| 结构化文档协同编辑             | 已有产品接线                         | [DocumentEditorPane](../../../src/ash/workbench/contrib/documentEditor/browser/documentEditorPane.ts) 接入同步 controller、邀请和成员管理；当前由 Academy 文档配置使用，包含并发变更重排、撤销/重做、远端选区和只读成员                                                                                                                                                                                            |
-| 普通代码文件与整个项目共享     | 尚未接通                             | [Code 编辑器入口](../../../src/ash/workbench/contrib/codeEditor/browser/codeEditor.contribution.ts) 未装配文档协作连接；通话只关联独立文档引用，尚无共享项目的文件树、文件打开/保存/搜索与语言服务授权链路                                                                                                                                                                                                         |
-| 光标选区与跟随协作者           | 选区同步已有；跟随尚未实现           | [文档协作 controller](../../../extensions/academy/common/contrib/collaboration/controller.ts) 和富文档 widget 发布、显示远端选区；尚未同步协作者的活动文件和视口，也没有跟随入口                                                                                                                                                                                                                                   |
-| 多人语音与通话内文档           | 已有产品接线                         | [Calls 面板](../../../src/ash/workbench/contrib/call/browser/callViewPane.ts) 提供创建、邀请、静音、收听、屏幕共享和文档关联；文档另行授权，打开时使用新的未命名工作副本                                                                                                                                                                                                                                           |
-| 屏幕共享                       | 平台实现与验收不齐                   | 采集已有 macOS 和 Windows 后端，其他平台当前走不支持采集的 [fallback](../../screen-capture/src/fallback.rs)；既有产品端到端验收记录限 Windows x64                                                                                                                                                                                                                                                                  |
-| AI 语音协作                    | 单人 Chat 已接入；多人房间待补       | [Voice 请求处理](../../app-server/src/server/request_processors/voice.rs) 创建“一名人类 + 一名 AI”的本地房间并绑定活动本地 Thread；[ChatWidget](../../../src/ash/workbench/contrib/chat/browser/widget/chatWidget.ts) 将委托交给原 Chat 的 mode、队列和审批链，尚无向任意多人通话邀请 AI 的产品入口                                                                                                                |
+| 对照能力                       | Ash 当前实现                         | 边界与代码依据                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------ | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 人类团队的频道树与统一协作面板 | 持久频道与成员权限已接入             | [CollabViewPane](../../../src/ash/workbench/contrib/collab/browser/collabViewPane.ts) 通过领域服务接入 App Server，再访问协作服务器的 [ChannelStore](../../collab/src/channels.rs)。支持多层树、搜索、创建、重命名、删除子树、邀请、角色变更与撤销访问。成员权限在整个空间内继承，SQLite 事务同时校验角色与版本；Calls 独立置于同一侧栏。Workbench 与 Sessions 共享入口，Agent Teams 保持独立 |
+| 频道笔记                       | Arkdown 实时协作                     | 双击频道或按 Enter 打开。每个频道共用一份由服务器保存的 Markdown 笔记。                                                                                                                                                                                                                                                                                                                       |
+| 频道通话                       | 已绑定稳定通话身份并完成真实服务联调 | 频道入口加入已有通话；owner/editor 可在无通话时发起，viewer 仅加入收听。成员变化由服务端换代媒体房间，桌面自动重连；Browser 尚无媒体权限                                                                                                                                                                                                                                                      |
+| Markdown 协同编辑              | 已接入                               | [Arkdown](../../../src/ash/sessions/contrib/docs/ARKDOWN.md) 通过共享文本缓冲区同步编辑，支持断线重连和选择性撤销。                                                                                                                                                                                                                                                                           |
+| 普通代码文件与整个项目共享     | 尚未接通                             | [Code 编辑器入口](../../../src/ash/workbench/contrib/codeEditor/browser/codeEditor.contribution.ts) 未装配文档协作连接；通话只关联独立文档引用，尚无共享项目的文件树、文件打开/保存/搜索与语言服务授权链路                                                                                                                                                                                    |
+| 光标选区与跟随协作者           | 房间支持选区传输                     | 选区呈现由编辑器负责。                                                                                                                                                                                                                                                                                                                                                                        |
+| 多人语音与通话内文档           | 已有产品接线                         | [Calls 面板](../../../src/ash/workbench/contrib/call/browser/callViewPane.ts) 提供创建、邀请、静音、收听、屏幕共享和文档关联；文档另行授权，打开时使用新的未命名工作副本                                                                                                                                                                                                                      |
+| 屏幕共享                       | 平台实现与验收不齐                   | 采集已有 macOS 和 Windows 后端，其他平台当前走不支持采集的 [fallback](../../screen-capture/src/fallback.rs)；既有产品端到端验收记录限 Windows x64                                                                                                                                                                                                                                             |
+| AI 语音协作                    | 单人 Chat 已接入；多人房间待补       | [Voice 请求处理](../../app-server/src/server/request_processors/voice.rs) 创建“一名人类 + 一名 AI”的本地房间并绑定活动本地 Thread；[ChatWidget](../../../src/ash/workbench/contrib/chat/browser/widget/chatWidget.ts) 将委托交给原 Chat 的 mode、队列和审批链，尚无向任意多人通话邀请 AI 的产品入口                                                                                           |
 
 当前可确认的阶段是：持久频道树、成员权限、频道笔记和频道通话已接入；距完整团队协作空间，主要还缺代码项目共享、协作者跟随和在线状态。频道资源以空间成员为权限来源，独立文档和通话仍保留各自的邀请机制，Agent Teams 保持独立。
 
@@ -45,8 +45,8 @@ UI 入口：Workbench 命令面板的 `Open Collaboration`；Sessions Activity B
 
 ### 频道笔记与通话绑定
 
-- **资源身份与凭据**：App Server 的 `channels/notes`、`channels/call` 使用已保存空间身份换取当前成员的单资源凭据。稳定 ID 分别为 `channel-notes-<channelId>`、`channel-call-<channelId>`；凭据不进入编辑器 URI、普通设置或通话快照。SQLite 保存绑定与凭据摘要，客户端断开不删除笔记。删除频道保留不可访问的绑定，避免旧凭据重新创建资源。
-- **笔记**：`SqliteRoomStore` 保存正文、版本和操作记录。首次打开使用服务器空白文档，不接受客户端植入初稿；频道 owner/editor 映射为文档 editor，viewer 映射为只读，不能通过独立文档邀请修改频道权限。每次提交、重放和长轮询都检查当前成员。界面沿用远端文档传输和本地重排引擎；服务器确认的版本更新工作副本保存基线，未确认输入仍为 dirty，不把新输入误标为已保存。连接失败或权限变化时停止编辑并保留本地改动；重新从频道打开可重新取得权限，已有未保存内容不会被覆盖。
+- **资源身份与凭据**：App Server 的 `channels/notes`、`channels/call` 使用已保存空间身份换取当前成员的单资源凭据。稳定 ID 分别为 `channel-notes-md-<channelId>`、`channel-call-<channelId>`；凭据不进入编辑器 URI、普通设置或通话快照。SQLite 保存绑定与凭据摘要，客户端断开不删除笔记。删除频道保留不可访问的绑定，避免旧凭据重新创建资源。
+- **笔记**：服务端用空白 Arkdown 副本创建房间，按频道成员身份授权。管理员和编辑者可写，查看者只读。客户端通过 `BufferCollabSession` 交换增量，服务端把更新和检查点写入 SQLite。工作副本仅在服务器确认当前修改后清除未保存状态。权限变更会停止同步，未确认的内容可另存为 Markdown。
 - **通话**：`CallStore` 在同一数据库事务中读取频道成员；owner/editor/viewer 分别映射 owner/speaker/listener。并发发起收敛到同一通话；结束后可重新发起并增加媒体代次。通话快照中的成员是已授权媒体状态的派生记录，权限来源始终是频道。成员移除或角色改变触发旧媒体房间清理、换代和重新入房；失败时暂停授权并由服务端恢复。频道通话不开放独立邀请或角色修改，统一从空间成员管理操作。
 - **宿主与部署**：Workbench 和 Sessions 注册相同频道笔记编辑器，支持 Desktop 和 Browser。笔记的浏览器请求要求服务端 `ASH_COLLABORATION_ALLOWED_ORIGIN` 包含实际 renderer origin；通话还要求部署 LiveKit。Browser 当前没有本地媒体授权，频道通话按钮会禁用并说明使用桌面应用。现有独立通话文档引用仍需独立文档授权，不会因加入频道通话而扩大访问。
 
@@ -78,14 +78,6 @@ UI 入口：Workbench 命令面板的 `Open Collaboration`；Sessions Activity B
 - EarPods 实测：USB 麦克风为系统默认输入（44.1 kHz，由设备进程转换到 48 kHz），收到 59 帧有效麦克风输入，另一客户端解码到 117 帧，502 帧可辨识返回测试音送入实际输出设备。用户确认耳机听到了测试音并已说话；不保存录音。输入 20 ms、网络解码 10 ms，因此收发帧数不同。
 - 联调修复：开麦失败后恢复原来的播放会话；旧媒体进程因服务端断开退出后，Close 等待其清理结果，允许客户端正常切换媒体代次；Opus 编码使用固定 10 ms 帧，避免输入包长切换造成声音衰减。
 - 复跑命令、物理设备测试开关与明确的无麦克风验收模式见 [LiveKit 客户端说明](../../livekit-client/README.md#频道通话联调)。这次是同机双客户端；跨机器、公网 NAT/TURN、蓝牙切换、长期通话稳定性仍须单独验收。
-
-此前频道笔记与通话绑定增量验证：
-
-- Rust：`ash-collab` 10 项、`ash-call --features runtime` 15 项、`ash-collab-server --lib` 10 项通过。真实 HTTP/SQLite 测试覆盖多人笔记读写、并发冲突、持久恢复、只读与撤权，以及频道通话并发发起、结束后重开、权限换代、准备阶段降权和媒体清理失败后恢复。通话房间管理使用测试媒体服务；本次未复跑真实 LiveKit/WebRTC 或麦克风设备验收，两项相应测试保持忽略。
-- 协议与宿主：协议生成及 157 项协议/导出契约测试通过；频道 RPC 定向测试覆盖新增两种资源请求的配置身份与连接授权。Protocol、Renderer、automation 类型检查通过；`ash-collab`、`ash-call` 完整 verify、协作服务器和 App Server warnings 检查，以及依赖审计通过。
-- 前端：频道服务、文档 pane、同步 controller、Sessions 布局共 64 项单测通过。覆盖迟到凭据丢弃、服务器确认的保存基线、后续未确认输入保留、未命名文档不访问文件提供者，以及恢复后的已有笔记展开。13 项 Chromium 协作面板测试通过，包含中英文、主题和频道通话入口。中文词条检查为 0 缺失。
-- 产品流程：Electron App Server 与 Browser App Server 各 1 项完整测试通过，覆盖频道创建、笔记写入、Workbench/Sessions 读取与修改、协作服务重启和窗口重载后的正文恢复，以及成员撤权。Electron 验证两个实际窗口；Browser 在同一页面切换产品入口并重新连接。
-- 验证边界：浏览器集成套件的全量 TypeScript 前置检查仍受现有 `terminal.integration.ts`、`chatInput.integration.ts` 的 9 项类型错误阻塞；13 项交互测试使用同一个 `test/integration/browser/run.ts` 直接构建并执行。不能据此声称整个浏览器测试工程类型检查通过。
 
 此前频道、独立文档与媒体接入记录：
 
@@ -134,8 +126,8 @@ LiveKit 的 SFU（选择性转发服务器）负责将参与者发布的音视�
 
 | 当前实现                                         | 已有职责                                                                            | 本方案需要补充或调整                                                                         |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| [collab](../../collab/README.md)                 | 结构化文档房间、操作顺序、回放、presence、独立文档授权                              | 普通代码文件的协作接线和项目共享尚待补充                                                     |
-| [collab-server](../../collab-server/README.md)   | 文档协作 HTTP、鉴权、SQLite、持久频道树、空间成员与继承权限、通话权限与媒体房间管理 | 频道笔记与通话绑定尚未接入                                                                   |
+| [collab](../../collab/README.md)                 | Arkdown 房间、操作顺序、回放、presence、独立文档授权                                | 普通代码文件的协作接线和项目共享尚待补充                                                     |
+| [collab-server](../../collab-server/README.md)   | 文档协作 HTTP、鉴权、SQLite、持久频道树、空间成员与继承权限、通话权限与媒体房间管理 | 频道笔记与通话按频道成员身份授权                                                             |
 | [voice-host](../../voice-host/README.md)         | CPAL 设备、PCM 管道、Sonora 音频处理，已接入 LiveKit 通话                           | 完善真实设备、蓝牙与切换验证                                                                 |
 | `realtime-webrtc`（已删除）                      | 原单条双向音频连接、Opus、数据通道                                                  | 双向音频改由 `livekit-client` 对真实 LiveKit Server 验证；自维护 RTP 播放与数据通道 API 退场 |
 | [model-provider](../../model-provider/README.md) | 模型选择、凭据和语音模型会话装配                                                    | 真实模型账户、计费与语音质量验收                                                             |

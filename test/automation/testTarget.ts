@@ -20,7 +20,6 @@ export function playwrightTargetForProject(projectName: string): PlaywrightTarge
 			return { kind: 'electron', appServerMode: 'disabled' };
 		case 'electron-app-server':
 		case 'electron-editor-app-server':
-		case 'electron-pdf-corpus-app-server':
 			return { kind: 'electron', appServerMode: 'required' };
 		default:
 			throw new Error(`Unsupported Playwright project: ${projectName}`);

@@ -10,10 +10,14 @@ fn payload(bytes: &[u8]) -> String {
     serde_json::json!({"format":"ash.arkdown.crdt","version":1,"update":STANDARD.encode(bytes)})
         .to_string()
 }
+pub(super) fn document(value: &str) -> String {
+    state(&Buffer::new(11, value).unwrap())
+}
+
 fn state(doc: &Buffer) -> String {
     payload(&doc.encode_update(&[]).unwrap())
 }
-fn read(value: &str) -> Buffer {
+pub(super) fn read(value: &str) -> Buffer {
     let parsed: serde_json::Value = serde_json::from_str(value).unwrap();
     let bytes = STANDARD.decode(parsed["update"].as_str().unwrap()).unwrap();
     let mut doc = Buffer::new(77, "").unwrap();

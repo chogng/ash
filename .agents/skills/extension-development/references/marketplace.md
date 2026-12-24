@@ -26,7 +26,7 @@
 ## 维护与打包
 
 1. 在独立的 `chogng/extensions` 检出中确认包 ID、来源、版本和发布记录。直接维护的插件使用 `src/plugins/<name>/<version>/plugin.json`。发布者按插件名登记。`displayName` 放在根对象，只有 Ash 专有能力使用 `extensions["io.github.chogng.ash"]`。发布工具自动发现 `mcp.json` 和随包 Skill，如 `skills/word/SKILL.md`。已发布版本保持不可变。
-2. 已有上游或 Ash 同仓源码时，使用所属项目的打包器生成新版本。Ash 的声明式包用 `pnpm package:declarative <source> <output>`，独立编辑器程序用 `pnpm package:editor <source> <output> <target-platform>=<executable> ...`。输出指向源码目录外的新目录。核对生成的 `package/plugin.json` 和包内容，再按市场目录结构提交对应内容。带工具和 Skill 的构建示例见 [PDF Reading](../../../../extensions/pdf-viewer/ai/package.ts)，其启动器只适用于声明的平台。
+2. 已有上游或 Ash 同仓源码时，使用所属项目的打包器生成新版本。Ash 的声明式包用 `pnpm package:declarative <source> <output>`，独立编辑器程序用 `pnpm package:editor <source> <output> <target-platform>=<executable> ...`。输出指向源码目录外的新目录。核对生成的 `package/plugin.json` 和包内容，再按市场目录结构提交对应内容。
 3. 检查相对路径、许可、执行位、解释器、平台与离线条件。`uiTargets` 的 `ide` 和 `agents` 表示产品窗口，操作系统支持另行验证。新增版本时分别核对版本数、唯一包数、来源和类型，检查 `tools/marketplace-tool/src/validate_tests.rs` 中受影响的断言。新版本未必新增市场卡片。
 
 ## 市场图标

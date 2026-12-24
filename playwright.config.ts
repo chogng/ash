@@ -22,17 +22,12 @@ export default defineConfig({
 			{ name: "electron-app-server" },
 			{
 				name: "electron-editor-app-server",
-				testMatch: ["**/areas/editor/academy-open.spec.ts", "**/areas/editor/editor-open.spec.ts", "**/areas/chat/chat-editing.spec.ts"],
+				testMatch: ["**/areas/editor/docs-open.spec.ts", "**/areas/editor/editor-open.spec.ts", "**/areas/chat/chat-editing.spec.ts"],
 			},
-			{ name: "electron-pdf-corpus-app-server", testMatch: "**/areas/pdf/pdf-academy-corpus.spec.ts" },
 		].map(project => ({
 			...project,
 			grepInvert: testTargetExclusions(project.name, process.platform),
-			// Installing the optional PDF Viewer and downloading publisher documents
-			// belong to the opt-in project. Ordinary profiles exercise the fallback.
-			testIgnore: project.name === 'electron-pdf-corpus-app-server'
-				? ['**/release-package.spec.ts', '**/installation-cleanup.spec.ts']
-				: ['**/release-package.spec.ts', '**/installation-cleanup.spec.ts', '**/pdf-academy-corpus.spec.ts'],
+			testIgnore: ['**/release-package.spec.ts', '**/installation-cleanup.spec.ts'],
 		})),
 		{ name: 'electron-release', testMatch: ['**/release-package.spec.ts', '**/installation-cleanup.spec.ts'], testIgnore: '', timeout: 600_000 },
 	],

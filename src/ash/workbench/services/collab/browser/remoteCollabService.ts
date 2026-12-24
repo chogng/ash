@@ -1,13 +1,11 @@
 import { CollabError, CollabFailure, type RoomStatus } from '../common/collabService.js';
-import type { ICollabService, RejoinableRoom } from '../common/collabService.js';
+import type { RejoinableRoom } from '../common/collabService.js';
 import type { RoomCodec } from '../common/collabService.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { isRecord } from '../../../../base/common/types.js';
 import type { DocumentSelection } from '../../documentEditor/common/documentCodec.js';
-import type { DocumentNode } from '../../documentEditor/common/documentCodec.js';
-import type { Room } from '../common/collabService.js';
 import type { RoomInvite } from '../common/collabService.js';
 import type { RoomMember } from '../common/collabService.js';
 import type { RoomOpenInput } from '../common/collabService.js';
@@ -28,7 +26,7 @@ class RemoteCollaborationRequestError extends CollabError {
 	}
 }
 
-/** Fetch transport for the independently hosted durable Stanza collaboration service. */
+/** Fetch transport for the independently hosted durable collaboration service. */
 export interface RemoteCollabOptions {
 	readonly endpoint: string;
 	readonly bearerToken: string;
@@ -45,7 +43,7 @@ export class RemoteCollabService extends Disposable {
 	}
 
 	async open<TDocument, TTransaction>(input: RoomOpenInput<TDocument, TTransaction>, options: RemoteCollabOptions, signal: AbortSignal): Promise<RejoinableRoom<TDocument, TTransaction>> {
-		throwIfCancelled(signal, 'Opening a remote Stanza collaboration room was cancelled');
+		throwIfCancelled(signal, 'Opening a remote collaboration room was cancelled');
 		const target = normalizeTarget(options.endpoint, options.bearerToken);
 		const opened = await this.request(target, 'rooms/open', {
 			...(input.roomId === undefined ? {} : { roomId: input.roomId }),
@@ -54,7 +52,7 @@ export class RemoteCollabService extends Disposable {
 			document: input.codec.serialize(input.document),
 			...(input.lease === undefined ? {} : { lease: input.lease }),
 		}, signal);
-		throwIfCancelled(signal, 'Opening a remote Stanza collaboration room was cancelled');
+		throwIfCancelled(signal, 'Opening a remote collaboration room was cancelled');
 		const response = expectRecord(opened, 'remote collaboration open response');
 		const snapshot = decodeSnapshot(response.snapshot, input.codec);
 		const clientId = expectString(response.clientId, 'remote collaboration clientId');
@@ -86,7 +84,7 @@ export class RemoteCollabService extends Disposable {
 	}
 
 	async submit<TDocument, TTransaction>(connection: RemoteRoom<TDocument, TTransaction>, envelope: RoomEnvelope<TTransaction>, document: TDocument, signal: AbortSignal): Promise<RoomSubmitOutcome<TTransaction, TDocument>> {
-		throwIfCancelled(signal, 'Submitting a remote Stanza collaboration update was cancelled');
+		throwIfCancelled(signal, 'Submitting a remote collaboration update was cancelled');
 		const response = expectRecord(await this.request(connection.target, 'rooms/submit', {
 			roomId: connection.roomId,
 			clientId: connection.clientId,
@@ -95,12 +93,12 @@ export class RemoteCollabService extends Disposable {
 			transaction: connection.codec.serializeTransaction(envelope.transaction),
 			document: connection.codec.serialize(document), ...(envelope.epoch === undefined ? {} : { epoch: envelope.epoch }),
 		}, signal), 'remote collaboration submit response');
-		throwIfCancelled(signal, 'Submitting a remote Stanza collaboration update was cancelled');
+		throwIfCancelled(signal, 'Submitting a remote collaboration update was cancelled');
 		switch (expectString(response.status, 'remote collaboration submit status')) {
 			case 'accepted': return { kind: 'accepted', update: decodeUpdate(response.update, connection.codec) };
 			case 'conflict': return { kind: 'conflict', updates: Object.freeze(expectArray(response.updates, 'remote collaboration conflict updates').map(update => decodeUpdate(update, connection.codec))) };
 			case 'resync': return { kind: 'resync', snapshot: decodeSnapshot(response.snapshot, connection.codec) };
-			default: throw new TypeError('Remote Stanza collaboration returned an unknown submit status');
+			default: throw new TypeError('Remote collaboration returned an unknown submit status');
 		}
 	}
 
@@ -110,56 +108,56 @@ export class RemoteCollabService extends Disposable {
 		switch (expectString(response.status, 'remote collaboration updates status')) {
 			case 'updates': return { kind: 'updates', updates: Object.freeze(expectArray(response.updates, 'remote collaboration updates').map(update => decodeUpdate(update, connection.codec))) };
 			case 'resync': return { kind: 'resync', snapshot: decodeSnapshot(response.snapshot, connection.codec) };
-			default: throw new TypeError('Remote Stanza collaboration returned an unknown updates status');
+			default: throw new TypeError('Remote collaboration returned an unknown updates status');
 		}
 	}
 
 	async updatePresence<TDocument, TTransaction>(connection: RemoteRoom<TDocument, TTransaction>, selection: DocumentSelection | undefined, signal: AbortSignal): Promise<void> {
-		throwIfCancelled(signal, 'Publishing remote Stanza collaboration presence was cancelled');
+		throwIfCancelled(signal, 'Publishing remote collaboration presence was cancelled');
 		await this.request(connection.target, 'rooms/presence', {
 			roomId: connection.roomId,
 			clientId: connection.clientId,
 			...(selection === undefined ? {} : { selection: JSON.stringify(selection) }),
 		}, signal);
-		throwIfCancelled(signal, 'Publishing remote Stanza collaboration presence was cancelled');
+		throwIfCancelled(signal, 'Publishing remote collaboration presence was cancelled');
 	}
 
 	async createInvite<TDocument, TTransaction>(connection: RemoteRoom<TDocument, TTransaction>, displayName: string, role: RoomRole, signal: AbortSignal): Promise<RoomInvite> {
-		throwIfCancelled(signal, 'Creating a remote Stanza collaboration invitation was cancelled');
+		throwIfCancelled(signal, 'Creating a remote collaboration invitation was cancelled');
 		const response = expectRecord(await this.request(connection.target, 'rooms/invites', {
 			roomId: connection.roomId,
 			displayName: validateDisplayName(displayName),
 			role: validateRoomRole(role),
 		}, signal), 'remote collaboration invitation response');
-		throwIfCancelled(signal, 'Creating a remote Stanza collaboration invitation was cancelled');
+		throwIfCancelled(signal, 'Creating a remote collaboration invitation was cancelled');
 		return decodeInvite(response, connection.roomId);
 	}
 
 	async listMembers<TDocument, TTransaction>(connection: RemoteRoom<TDocument, TTransaction>, signal: AbortSignal): Promise<readonly RoomMember[]> {
-		throwIfCancelled(signal, 'Reading remote Stanza collaboration members was cancelled');
+		throwIfCancelled(signal, 'Reading remote collaboration members was cancelled');
 		const path = `rooms/${encodeURIComponent(connection.roomId)}/members`;
 		const response = expectRecord(await this.request(connection.target, path, undefined, signal), 'remote collaboration members response');
-		throwIfCancelled(signal, 'Reading remote Stanza collaboration members was cancelled');
+		throwIfCancelled(signal, 'Reading remote collaboration members was cancelled');
 		return Object.freeze(expectArray(response.members, 'remote collaboration members').map(decodeMember));
 	}
 
 	async rotateMemberAccessToken<TDocument, TTransaction>(connection: RemoteRoom<TDocument, TTransaction>, principalId: string, signal: AbortSignal): Promise<RoomInvite> {
-		throwIfCancelled(signal, 'Rotating a remote Stanza collaboration credential was cancelled');
+		throwIfCancelled(signal, 'Rotating a remote collaboration credential was cancelled');
 		const response = expectRecord(await this.request(connection.target, 'rooms/members/rotate-token', {
 			roomId: connection.roomId,
 			principalId: validatePrincipalId(principalId),
 		}, signal), 'remote collaboration credential rotation response');
-		throwIfCancelled(signal, 'Rotating a remote Stanza collaboration credential was cancelled');
+		throwIfCancelled(signal, 'Rotating a remote collaboration credential was cancelled');
 		return decodeInvite(response, connection.roomId);
 	}
 
 	async revokeMember<TDocument, TTransaction>(connection: RemoteRoom<TDocument, TTransaction>, principalId: string, signal: AbortSignal): Promise<void> {
-		throwIfCancelled(signal, 'Revoking a remote Stanza collaboration member was cancelled');
+		throwIfCancelled(signal, 'Revoking a remote collaboration member was cancelled');
 		await this.request(connection.target, 'rooms/members/revoke', {
 			roomId: connection.roomId,
 			principalId: validatePrincipalId(principalId),
 		}, signal);
-		throwIfCancelled(signal, 'Revoking a remote Stanza collaboration member was cancelled');
+		throwIfCancelled(signal, 'Revoking a remote collaboration member was cancelled');
 	}
 
 	async pollPresence<TDocument, TTransaction>(connection: RemoteRoom<TDocument, TTransaction>, signal: AbortSignal): Promise<RemotePresenceReplay> {
@@ -185,19 +183,19 @@ export class RemoteCollabService extends Disposable {
 				...(body === undefined ? {} : { body: JSON.stringify(body) }),
 			});
 		} catch (error) {
-			throwIfCancelled(signal, 'Remote Stanza collaboration request was cancelled');
-			throw new RemoteCollaborationRequestError(`Remote Stanza collaboration is unavailable: ${error instanceof Error ? error.message : 'network request failed'}`, undefined);
+			throwIfCancelled(signal, 'Remote collaboration request was cancelled');
+			throw new RemoteCollaborationRequestError(`Remote collaboration is unavailable: ${error instanceof Error ? error.message : 'network request failed'}`, undefined);
 		}
 		const payload: unknown = await response.json().catch(() => undefined);
 		if (!response.ok) {
 			const message = payload !== undefined && isRecord(payload) && typeof payload.error === 'string' ? payload.error : `HTTP ${response.status}`;
-			throw new RemoteCollaborationRequestError(`Remote Stanza collaboration request failed: ${message}`, response.status);
+			throw new RemoteCollaborationRequestError(`Remote collaboration request failed: ${message}`, response.status);
 		}
 		return payload;
 	}
 }
 
-class RemoteRoom<TDocument = DocumentNode, TTransaction = unknown> extends Disposable implements RejoinableRoom<TDocument, TTransaction> {
+class RemoteRoom<TDocument = unknown, TTransaction = unknown> extends Disposable implements RejoinableRoom<TDocument, TTransaction> {
 	private readonly updateEmitter = this._register(new Emitter<RemoteRoomEnvelope<TTransaction>>());
 	private readonly snapshotEmitter = this._register(new Emitter<RoomSnapshot<TDocument>>());
 	private readonly presenceEmitter = this._register(new Emitter<readonly RoomPresence[]>());
@@ -253,36 +251,36 @@ class RemoteRoom<TDocument = DocumentNode, TTransaction = unknown> extends Dispo
 	}
 
 	submit(envelope: RoomEnvelope<TTransaction>, document: TDocument, signal: AbortSignal): Promise<RoomSubmitOutcome<TTransaction, TDocument>> {
-		if (this.isDisposed) return Promise.reject(new ReferenceError('Remote Stanza collaboration connection is disposed'));
+		if (this.isDisposed) return Promise.reject(new ReferenceError('Remote collaboration connection is disposed'));
 		return this.service.submit(this, envelope, document, signal);
 	}
 
 	async updatePresence(selection: DocumentSelection | undefined, signal: AbortSignal): Promise<void> {
-		if (this.isDisposed) throw new ReferenceError('Remote Stanza collaboration connection is disposed');
+		if (this.isDisposed) throw new ReferenceError('Remote collaboration connection is disposed');
 		await this.service.updatePresence(this, selection, signal);
 		this.presence = selection;
 	}
 
 	createInvite(displayName: string, role: RoomRole, signal: AbortSignal): Promise<RoomInvite> {
-		if (this.isDisposed) return Promise.reject(new ReferenceError('Remote Stanza collaboration connection is disposed'));
+		if (this.isDisposed) return Promise.reject(new ReferenceError('Remote collaboration connection is disposed'));
 		if (!this.canManageMembers) return Promise.reject(new Error('This collaboration member cannot create room invitations'));
 		return this.service.createInvite(this, displayName, role, signal);
 	}
 
 	listMembers(signal: AbortSignal): Promise<readonly RoomMember[]> {
-		if (this.isDisposed) return Promise.reject(new ReferenceError('Remote Stanza collaboration connection is disposed'));
+		if (this.isDisposed) return Promise.reject(new ReferenceError('Remote collaboration connection is disposed'));
 		if (!this.canManageMembers) return Promise.reject(new Error('This collaboration member cannot inspect room members'));
 		return this.service.listMembers(this, signal);
 	}
 
 	rotateMemberAccessToken(principalId: string, signal: AbortSignal): Promise<RoomInvite> {
-		if (this.isDisposed) return Promise.reject(new ReferenceError('Remote Stanza collaboration connection is disposed'));
+		if (this.isDisposed) return Promise.reject(new ReferenceError('Remote collaboration connection is disposed'));
 		if (!this.canManageMembers) return Promise.reject(new Error('This collaboration member cannot manage room credentials'));
 		return this.service.rotateMemberAccessToken(this, principalId, signal);
 	}
 
 	revokeMember(principalId: string, signal: AbortSignal): Promise<void> {
-		if (this.isDisposed) return Promise.reject(new ReferenceError('Remote Stanza collaboration connection is disposed'));
+		if (this.isDisposed) return Promise.reject(new ReferenceError('Remote collaboration connection is disposed'));
 		if (!this.canManageMembers) return Promise.reject(new Error('This collaboration member cannot manage room credentials'));
 		return this.service.revokeMember(this, principalId, signal);
 	}
@@ -308,7 +306,7 @@ class RemoteRoom<TDocument = DocumentNode, TTransaction = unknown> extends Dispo
 				}
 			} catch (error) {
 				if (this.isDisposed || polling.signal.aborted) return;
-				const failure = error instanceof Error ? error : new Error('Remote Stanza collaboration updates failed');
+				const failure = error instanceof Error ? error : new Error('Remote collaboration updates failed');
 				if (!isRetryablePollFailure(failure)) {
 					this.failureEmitter.fire(failure);
 					return;
@@ -335,7 +333,7 @@ class RemoteRoom<TDocument = DocumentNode, TTransaction = unknown> extends Dispo
 				this.presenceEmitter.fire(this._currentPresence);
 			} catch (error) {
 				if (this.isDisposed || polling.signal.aborted) return;
-				const failure = error instanceof Error ? error : new Error('Remote Stanza collaboration presence updates failed');
+				const failure = error instanceof Error ? error : new Error('Remote collaboration presence updates failed');
 				if (!isRetryablePollFailure(failure)) {
 					this.failureEmitter.fire(failure);
 					return;
@@ -351,7 +349,7 @@ class RemoteRoom<TDocument = DocumentNode, TTransaction = unknown> extends Dispo
 	private heartbeatPresence(): void {
 		if (this.isDisposed || this.presence === undefined) return;
 		void this.updatePresence(this.presence, new AbortController().signal).catch(error => {
-			if (!this.isDisposed) this.failureEmitter.fire(error instanceof Error ? error : new Error('Remote Stanza collaboration presence heartbeat failed'));
+			if (!this.isDisposed) this.failureEmitter.fire(error instanceof Error ? error : new Error('Remote collaboration presence heartbeat failed'));
 		});
 	}
 }
@@ -361,7 +359,7 @@ interface RemoteTarget {
 	readonly bearerToken: string;
 }
 
-type RemoteReplay<TDocument = DocumentNode, TTransaction = unknown> = { readonly kind: 'updates'; readonly updates: readonly RemoteRoomEnvelope<TTransaction>[]; } | { readonly kind: 'resync'; readonly snapshot: RoomSnapshot<TDocument>; };
+type RemoteReplay<TDocument = unknown, TTransaction = unknown> = { readonly kind: 'updates'; readonly updates: readonly RemoteRoomEnvelope<TTransaction>[]; } | { readonly kind: 'resync'; readonly snapshot: RoomSnapshot<TDocument>; };
 
 interface RemotePresenceReplay {
 	readonly generation: number;
@@ -373,10 +371,10 @@ function normalizeTarget(endpoint: string, bearerToken: string): RemoteTarget {
 	try {
 		parsed = new URL(endpoint);
 	} catch {
-		throw new TypeError('Remote Stanza collaboration endpoint must be an absolute HTTP(S) URL');
+		throw new TypeError('Remote collaboration endpoint must be an absolute HTTP(S) URL');
 	}
-	if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/') throw new TypeError('Remote Stanza collaboration endpoint must be an HTTP(S) origin without a path, credentials, query, or fragment');
-	if (bearerToken.length < 32 || !/^[\x21-\x7e]+$/.test(bearerToken)) throw new TypeError('Remote Stanza collaboration bearer token must contain at least 32 visible ASCII characters');
+	if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/') throw new TypeError('Remote collaboration endpoint must be an HTTP(S) origin without a path, credentials, query, or fragment');
+	if (bearerToken.length < 32 || !/^[\x21-\x7e]+$/.test(bearerToken)) throw new TypeError('Remote collaboration bearer token must contain at least 32 visible ASCII characters');
 	return Object.freeze({ endpoint: parsed, bearerToken });
 }
 
@@ -406,7 +404,7 @@ function decodePresence(value: unknown): RoomPresence {
 
 function decodeInvite(value: Readonly<Record<string, unknown>>, expectedRoomId: string): RoomInvite {
 	const roomId = expectString(value.roomId, 'remote collaboration invitation roomId');
-	if (roomId !== expectedRoomId) throw new TypeError('Remote Stanza collaboration invitation belongs to a different room');
+	if (roomId !== expectedRoomId) throw new TypeError('Remote collaboration invitation belongs to a different room');
 	return Object.freeze({
 		roomId,
 		principalId: expectString(value.principalId, 'remote collaboration invitation principalId'),
@@ -430,14 +428,14 @@ function decodeSelection(value: string): DocumentSelection {
 	try {
 		parsed = JSON.parse(value);
 	} catch {
-		throw new TypeError('Remote Stanza collaboration presence selection must contain JSON');
+		throw new TypeError('Remote collaboration presence selection must contain JSON');
 	}
 	const selection = expectRecord(parsed, 'remote collaboration presence selection');
 	switch (selection.kind) {
 		case 'all': return Object.freeze({ kind: 'all' });
 		case 'node': return Object.freeze({ kind: 'node', nodeId: expectString(selection.nodeId, 'remote collaboration node selection nodeId') });
 		case 'text': return Object.freeze({ kind: 'text', anchor: decodePoint(selection.anchor, 'remote collaboration text selection anchor'), head: decodePoint(selection.head, 'remote collaboration text selection head') });
-		default: throw new TypeError('Remote Stanza collaboration presence selection has an unknown kind');
+		default: throw new TypeError('Remote collaboration presence selection has an unknown kind');
 	}
 }
 
@@ -468,22 +466,22 @@ function expectBooleanOrDefault(value: unknown, name: string, defaultValue: bool
 }
 
 function validateDisplayName(value: string): string {
-	if (typeof value !== 'string' || value.trim().length === 0) throw new TypeError('Remote Stanza collaboration invitation display name must be non-empty');
+	if (typeof value !== 'string' || value.trim().length === 0) throw new TypeError('Remote collaboration invitation display name must be non-empty');
 	return value.trim();
 }
 
 function validatePrincipalId(value: string): string {
-	if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new TypeError("Remote Stanza collaboration member principalId must contain between 1 and 128 letters, numbers, '-' or '_'");
+	if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new TypeError("Remote collaboration member principalId must contain between 1 and 128 letters, numbers, '-' or '_'");
 	return value;
 }
 
 function validateRoomRole(value: unknown): RoomRole {
 	if (value === 'owner' || value === 'editor' || value === 'viewer') return value;
-	throw new TypeError('Remote Stanza collaboration invitation role must be owner, editor, or viewer');
+	throw new TypeError('Remote collaboration invitation role must be owner, editor, or viewer');
 }
 
 function validateProtocolInteger(value: unknown, name: string, minimum: number): number {
-	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum) throw new TypeError(`Stanza collaboration ${name} must be a safe integer greater than or equal to ${minimum}`);
+	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum) throw new TypeError(`collaboration ${name} must be a safe integer greater than or equal to ${minimum}`);
 	return value;
 }
 

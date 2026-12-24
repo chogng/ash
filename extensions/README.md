@@ -103,11 +103,7 @@ start without a workspace. Installed packages use the same SDK and host with the
 workspace authorization; they cannot request the product authority. Browser Workers cannot
 register `ssh`, and there is no core resolver fallback.
 
-`academy` provides the optional document editor for general documents, Academy
-papers and channel notes. It reuses the shared text model and host services while
-owning its schemas, views, pagination and codecs. File associations and editor
-registration follow extension enablement; supported behavior and limits are in
-[Academy](academy/README.md).
+The Agent Window uses [native Docs](../src/ash/sessions/contrib/docs/README.md) for DOCX. The [Note example](../sdk/examples/note/README.md) demonstrates the independent editor client contract.
 
 `markdown-language-features` is one Rust extension owning Markdown preview, rich editing and
 link semantics. Its private `pulldown-cmark` parser has no separate package or process.

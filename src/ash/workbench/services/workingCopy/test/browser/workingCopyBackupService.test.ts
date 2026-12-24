@@ -99,7 +99,7 @@ test('working-copy backups preserve text and structured metadata using the backe
 	const backend = new VersionedBackups();
 	using backups = assemble(services, backend, context);
 	const text: WorkingCopyBackup = { resource: URI.parse('untitled:/draft'), kind: 'text', typeId: 'textFile', content: '内容\nunsaved', languageId: 'typescript', label: 'draft', updatedAt: 1 };
-	const structured: WorkingCopyBackup = { resource: URI.file('C:\\project\\note.ash'), kind: 'structuredDocument', typeId: 'document:academy', content: '{"cells":["draft"]}', contentType: 'application/ash', updatedAt: 2 };
+	const structured: WorkingCopyBackup = { resource: URI.file('C:\\project\\note.ash'), kind: 'structuredDocument', typeId: 'document:sample', content: '{"cells":["draft"]}', contentType: 'application/ash', updatedAt: 2 };
 	await backups.store(text);
 	await backups.store(structured);
 	assert.deepEqual(await backups.list(), [{ ...text, updatedAt: 101 }, { ...structured, updatedAt: 102 }]);

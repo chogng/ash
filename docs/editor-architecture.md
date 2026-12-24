@@ -1,33 +1,31 @@
 # Stanza：单一文本内核、可装配能力与产品边界
 
-> 本文说明 editor、文档扩展、Workbench、文件服务与 App Server 之间的系统边界。目录与装配入口见 [`src/ash/editor/README.md`](../src/ash/editor/README.md)，行式编辑与富文档的机制契约分别见 [`text-engine.md`](../src/ash/editor/text-engine.md) 和 [Academy 扩展规范](../extensions/academy/document-engine.md)。当前工作见[根 TODO](../TODO.md)，演进依赖见[编辑器设计](design/editor-roadmap.md)。
+> 本文说明 editor、文档扩展、Workbench、文件服务与 App Server 之间的系统边界。目录与装配入口见 [`src/ash/editor/README.md`](../src/ash/editor/README.md)，原生文档见 [Docs](../src/ash/sessions/contrib/docs/README.md)。当前工作见[根 TODO](../TODO.md)，演进依赖见[编辑器设计](design/editor-roadmap.md)。
 
 ## 核心模型与产品装配
 
 Stanza 是 Ash 的编辑器内核。每个打开文档在一个 Renderer realm 中只有一个权威 `TextModel`，同步拥有文本、版本、事务、快照与编辑历史。内容遵循 `TextModel → LineSequence → ModelLine`；字符由模型持有的 `ITextBuffer` 保存，PieceTree 是当前私有实现。
 
-Code 使用行式文本能力。Academy 的 `DocumentTextModel` 扩展同一个核心模型，通过通用 snapshot/version 边界提交结构事务；mark、atom、facet、region 与 relation 承载富文档语义。资源服务、后台语法树和视图都不能成为第二个可写正文或编辑历史。
+Code 使用行式文本模型。Docs 负责 DOCX 内容与排版，独立编辑器可通过共享宿主注册自己的文档类型。
 
-| 场景                                            | 装配入口                                              | 所有权                                                                                       |
-| ----------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 基础文本宿主                                    | `editor.all.ts`                                       | 仅装配基础文本命令                                                                           |
-| 客户端 Code                                     | `editor.code.all.ts` + `workbench/contrib/codeEditor` | 客户端装配模型分析、通用编辑功能和 Widget；Workbench 注册 text/diff Pane，另行装配 MultiDiff |
-| Standalone                                      | `editor.main.ts` / `editor.api.ts`                    | 独立宿主服务、公开 `editor` 与 `languages` API；文件持久化由调用方提供                       |
-| Agent Window 的普通文档、Academy 论文与频道笔记 | 独立 `ash.academy` 扩展 + 共享客户端编辑器桥          | Academy 提供 Schema、结构事务、视图、分页和 codec；Workbench 提供资源与工作副本生命周期      |
+| 场景              | 装配入口                                              | 所有权                                                                                       |
+| ----------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 基础文本宿主      | `editor.all.ts`                                       | 仅装配基础文本命令                                                                           |
+| 客户端 Code       | `editor.code.all.ts` + `workbench/contrib/codeEditor` | 客户端装配模型分析、通用编辑功能和 Widget；Workbench 注册 text/diff Pane，另行装配 MultiDiff |
+| Standalone        | `editor.main.ts` / `editor.api.ts`                    | 独立宿主服务、公开 `editor` 与 `languages` API；文件持久化由调用方提供                       |
+| Agent Window 文档 | 原生 Docs                                             | DOCX 编辑、布局、保存与导出                                                                  |
 
 `editor.api.ts` 包含浏览器宿主 API，不能作为 DOM-free 入口使用。无 DOM 的调用方应直接消费 `editor/common` 中所需的领域契约。
 
-Academy 的客户端模块与样式绑定精确包版本和摘要，通过公共 SDK／Host RPC 接入共享宿主。产品包不内置 Academy 实现；安装、执行授权、版本准入和撤权遵循[扩展架构](editor-extensions.md)与[包契约](../extensions/academy/README.md)。停用会移除新路由并冻结已有视图，保留工作副本与未保存内容；重新启用后由显式重开获取替代能力。
+独立编辑器的客户端模块绑定精确包版本和摘要，安装、执行授权、版本准入和撤权遵循[扩展架构](editor-extensions.md)。
 
-独立 [Reference Manager](../extensions/reference-manager/README.md) 拥有 RIS 与 `.ash-library` 文献库，经带文档版本和 Pane／Provider 生命周期的调用句柄向 Academy 提交引用操作；正文、事务和历史仍归 Academy。[PDF 预览内置扩展](editor-extensions.md#可选文献管理与-pdf-资源编辑器)通过资源编辑器注册表为 Agent Window 提供文件阅读、批注和 Chat 附件预览。
+[PDF 预览内置扩展](editor-extensions.md#文献引用与-pdf-资源编辑器)通过资源编辑器注册表为 Agent Window 提供文件阅读、批注和 Chat 附件预览。
 
 ### 产品范围与实施顺序
 
-Stanza 的基础编辑能力优先：文本、事务、撤销／重做、选区、输入法、视图几何及模型生命周期先按各自契约闭合，文件与工作副本链由共享宿主验证。Academy 的 Schema、排版和研究工作流由插件侧载入，不成为基础编辑或 Code 启动的前置条件。
+Stanza 的基础编辑能力优先：文本、事务、撤销／重做、选区、输入法、视图几何及模型生命周期先按各自契约闭合，文件与工作副本链由共享宿主验证。
 
-产品目标明确区分 Code IDE 与 Agent Window：IDE 专用于代码；Academy 只在 Agent Window 中提供富文档与论文工作流。`workbench` 中可复用的编辑器桥、模型引用、文件和工作副本服务仍是共享基础设施，宿主范围由产品装配决定，不在 Stanza 内核判断窗口类型。
-
-Academy 的独立 Activity Bar 图标和工作界面仍是入口候选；若采用，Sessions 消费插件已注册的能力，并复用现有侧栏、EditorPart 与对话宿主。该候选不代表入口已经实现，也不要求新建窗口布局或另一份文档／会话状态。旧 IDE 文档接线的收敛及宿主范围验收仍待实施，目标与现状见 [Agent Window 文档工作区设计](design/work-code-workbench.md)，具体动作见[根 TODO](../TODO.md#work--通用文档--todo)。
+Code IDE 面向代码。Agent Window 通过 Docs 提供文档编辑。
 
 ## 所有权与依赖方向
 
@@ -38,7 +36,6 @@ Academy 的独立 Activity Bar 图标和工作界面仍是入口候选；若采�
 | `editor/common`                     | 文本、坐标、事务、history、tracked range、每实例 cursor／selection、纯 ViewModel 与布局，以及语言服务契约 | 不依赖 DOM、Workbench、Electron 或 generated DTO |
 | `editor/browser`                    | Widget、DOM 输入、行投影、ViewPart、命中测试、渲染协调和编辑器控件                                        | 不决定文件持久化、产品 Pane 或工作区策略         |
 | `editor/contrib`                    | 可移除的 Code 功能、命令、controller、请求和投影                                                          | 不注册 Workbench Pane，不建立第二套模型          |
-| Academy 扩展                        | 富文档 Schema、结构命令、历史语义、视图、样式、协作与 codec                                               | 通过核心模型提交；不把包实现导入客户端 Code      |
 | Workbench Editor Part／Group／Pane  | 标签、组、窗口、Pane 选择、引用、显隐、关闭与视图状态                                                     | 不实现文本事务或 Widget 内部行为                 |
 | Workbench 模型与 working-copy 服务  | 按资源共享模型、dirty、保存、revert、冲突、备份与恢复                                                     | 视图借用引用，文件传输不缓存 live model          |
 | `ITextFileService` / `IFileService` | 文本解码与编码请求、文件传输、条件写入、取消和变更通知                                                    | 不拥有 selection、undo 或审核基线                |
@@ -172,4 +169,4 @@ Rename、Code Action 和 WorkspaceEdit 使用同一 `IBulkEditService`。预览�
 
 2026-10-22 的本机补验覆盖各批次构建的 Stanza 独立包、无障碍帮助／焦点、高对比度，以及 Native／textarea 的 Windows 原生中文正文和选区读取、后续编辑、保存与关闭重开。此前记录见 `.build/stanza-local-acceptance-20261022/validation.json`；后续使用 Playwright 完成 Chromium／本机 Chrome GPU 全套与 textarea 真实 Desktop 场景，构建来源、查询客户端的首败及复验见 `.build/stanza-sdk-followup-20261022/validation.json`。当前工作区的基础复核、测试契约修正与历史台账退场依据见 `.build/stanza-completeness-audit-20261022/validation.json`。原生接口的内容暴露不等于屏幕阅读器实际朗读。
 
-LSP 输入格式化桥接的本机构建、首次失败、光标重做修复和真实 Desktop 复验见 `.build/stanza-lsp-on-type-20261022/validation.json`。输入法和可访问性已按本轮代码与测试口径完成基础核对，覆盖范围与真实设备限制见 [Stanza 测试说明](../src/ash/editor/README.md#测试与修改影响)；扩展签名包、多窗口／远端组合、Academy 跨页输入与目标 Word 往返由[Work／通用文档 TODO](../TODO.md#work--通用文档--todo)单独维护。本文不维护实施批次、通过数量或完成清单；后续实现变化直接修正所属正文，具体未完成工作只在根 TODO 维护。
+LSP 输入格式化桥接的本机构建、首次失败、光标重做修复和真实 Desktop 复验见 `.build/stanza-lsp-on-type-20261022/validation.json`。

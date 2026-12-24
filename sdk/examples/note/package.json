@@ -1,0 +1,49 @@
+{
+  "name": "note",
+  "ashUiTargets": [
+    "agents"
+  ],
+  "publisher": "ash",
+  "author": "Ash",
+  "version": "1.0.0",
+  "displayName": "%name%",
+  "description": "%description%",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "engines": {
+    "ash": "*"
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "sample.note",
+        "displayName": "%name%",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "*.note",
+            "mimeType": "text/x-note"
+          }
+        ],
+        "documentType": "note"
+      }
+    ]
+  },
+  "private": true,
+  "ashRuntime": {
+    "kind": "rust",
+    "entrypoint": "ash-note",
+    "client": {
+      "apiVersion": 1,
+      "entry": "dist/editor.js",
+      "style": "dist/editor.css"
+    }
+  },
+  "activationEvents": [
+    "onDemand:dataChannel"
+  ],
+  "type": "module"
+}

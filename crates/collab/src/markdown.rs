@@ -6,6 +6,15 @@ use serde::Serialize;
 
 pub(crate) const SCHEMA: &str = "arkdown-markdown-v1";
 
+pub(crate) const EMPTY: &str = r#"{"format":"ash.arkdown.crdt","version":1,"update":"AAA="}"#;
+
+pub(crate) fn validate_schema(schema: &str) -> Result<(), String> {
+    if schema != SCHEMA {
+        return Err("Unsupported collaboration room schema".into());
+    }
+    Ok(())
+}
+
 /// Versioned opaque payload carried by the existing authenticated room protocol.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

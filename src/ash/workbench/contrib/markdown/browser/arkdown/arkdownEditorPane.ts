@@ -1,5 +1,5 @@
 import './arkdown.contribution.js';
-import { IBufferCollabService, BufferCollabState, type BufferCollabSession } from '../../../../services/collab/common/bufferCollabService.js';
+import { type BufferCollabProfile, IBufferCollabService, BufferCollabState, type BufferCollabSession } from '../../../../services/collab/common/bufferCollabService.js';
 import type { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
@@ -33,6 +33,12 @@ import { createArkdownCollabProfile } from './arkdownCollabProfile.js';
 import { ArkdownEditor } from './arkdownEditor.js';
 import { ArkdownFileResources } from './arkdownFileResources.js';
 
+interface NotesCopy extends IWorkingCopy {
+	readonly model: TextModel;
+	readonly session: BufferCollabSession;
+}
+type OpenNotes = (input: IResourceEditorInput, profile: BufferCollabProfile, signal: AbortSignal, lifetime: DisposableStore, services: IInstantiationService) => Promise<NotesCopy>;
+
 /** Shared file and working-copy lifecycle for Arkdown views. */
 export class ArkdownEditorPane extends EditorPane {
 	readonly id: string;
@@ -46,13 +52,14 @@ export class ArkdownEditorPane extends EditorPane {
 	private connecting = false;
 	private readonly collaborationPresentation = this._register(new MutableDisposable());
 	private observedSession: BufferCollabSession | undefined;
-	private get collaborationSession() { return this.model ? this.bufferCollab.get(this.model) : undefined; }
+	private get collaborationSession() { return this.notes?.session ?? (this.model ? this.bufferCollab.get(this.model) : undefined); }
+	private notes: NotesCopy | undefined;
 
 	private collaborationAbort: AbortController | undefined;
 	private readonly saveErrors: TextFileSaveErrorHandler;
 
 	constructor(
-		private readonly options: { readonly id: string; readonly onSave?: () => Promise<void | boolean>; readonly fileEditor?: boolean; },
+		private readonly options: { readonly id: string; readonly onSave?: () => Promise<void | boolean>; readonly fileEditor?: boolean; readonly openNotes?: OpenNotes; },
 		@ITextModelResourceService private readonly models: ITextModelResourceService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IThemeService theme: IThemeService,
@@ -96,7 +103,18 @@ export class ArkdownEditorPane extends EditorPane {
 			signal.throwIfAborted();
 			let model: TextModel;
 			let copy: IWorkingCopy;
-			if (provided) {
+			let notes: NotesCopy | undefined;
+			if (this.options.openNotes) {
+				notes = await this.options.openNotes(input, createArkdownCollabProfile(runtime), signal, lifetime, this.instantiation);
+				signal.throwIfAborted();
+				model = notes.model;
+				copy = notes;
+				lifetime.add(notes.session.onDidChangeState(state => {
+					if (this.notes !== notes) return;
+					this.updateReadOnly();
+					status(this.collaborationStatus(state));
+				}));
+			} else if (provided) {
 				copy = provided;
 				model = provided.model;
 				lifetime.add(this.workingCopies.register(provided));
@@ -124,6 +142,7 @@ export class ArkdownEditorPane extends EditorPane {
 			this.collaborationAbort?.abort(); this.collaborationAbort = undefined; this.connecting = false;
 			this.inputLifetime.value = lifetime;
 			this.collaborationPresentation.clear(); this.observedSession = undefined;
+			this.notes = notes;
 			this.model = model;
 			this.widget = widget;
 			this.copy = copy;
@@ -153,7 +172,7 @@ export class ArkdownEditorPane extends EditorPane {
 	override getControl(): ArkdownEditor | undefined { return this.widget; }
 	override focus(): void { this.widget?.focus(); }
 	override layout(dimension: IDimension): void { this.widget?.layout({ width: this.root.clientWidth || dimension.width, height: this.root.clientHeight || dimension.height }); }
-	override clearInput(): void { this.collaborationAbort?.abort(); this.collaborationAbort = undefined; this.connecting = false; this.collaborationPresentation.clear(); this.observedSession = undefined; this.model = undefined; this.widget = undefined; this.copy = undefined; this.input = undefined; this.inputLifetime.clear(); }
+	override clearInput(): void { this.notes = undefined; this.collaborationAbort?.abort(); this.collaborationAbort = undefined; this.connecting = false; this.collaborationPresentation.clear(); this.observedSession = undefined; this.model = undefined; this.widget = undefined; this.copy = undefined; this.input = undefined; this.inputLifetime.clear(); }
 	async save(options?: ISaveOptions): Promise<void> {
 		try { await this.copy?.save(new AbortController().signal, options); }
 		catch (error) { if (isCancellationError(error)) throw error; if (!await this.saveErrors.onSaveError(error, this.copy?.resource)) throw new CancellationError(undefined, error); }
@@ -163,6 +182,7 @@ export class ArkdownEditorPane extends EditorPane {
 	getAccessibleContent(): string { return (this.options.fileEditor ? this.copy?.backup() : this.widget?.getAccessibleText()) ?? ''; }
 	getAccessibilityHelp(): readonly string[] {
 		const compositionHelp = localize({ bundle: 'ash.arkdown', key: 'compositionHelp' }, 'If another edit overlaps with typing, copy the uncommitted text before reloading the document.');
+		if (this.options.openNotes) return [localize('collaboration.notesHelp', 'Channel notes sync automatically. Undo affects your own edits. Viewers can read but cannot edit.'), compositionHelp];
 		if (this.options.fileEditor) {
 			return [localize({ bundle: 'ash.arkdown', key: 'fileHelp' }, 'Edit the formatted Markdown directly. Use Control or Command+S to save, Z to undo, and Shift+Z to redo. Use the editor picker or Show Markdown source to edit the same document as text. Tab focuses task checkboxes and form fields. Apply Changes writes a JSON form back to the document in one undo step. Run <keybinding:editor.action.accessibleView> to read the Markdown source.'), compositionHelp];
 		}
@@ -170,7 +190,7 @@ export class ArkdownEditorPane extends EditorPane {
 	}
 
 	override getActions(): readonly IAction[] {
-		if (this.options.fileEditor) return this.getEditingActions();
+		if (this.options.fileEditor || this.options.openNotes) return this.getEditingActions();
 		const roomId = this.collaborationSession?.roomId;
 		const collaborationLabel = roomId ? localize({ bundle: 'ash.arkdown', key: 'leaveCollaboration' }, 'Leave collaboration') : localize({ bundle: 'ash.arkdown', key: 'collaborate' }, 'Collaborate');
 		return [

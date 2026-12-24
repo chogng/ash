@@ -117,11 +117,11 @@ fn ui_targets_are_explicit_manifest_metadata_with_legacy_absence_preserved() {
 fn editor_family_maps_only_its_editor_asset_to_the_existing_editor_extension_capability() {
     let value = serde_json::json!({
         "schemaVersion": 2, "packageType": "editor", "source": "official",
-        "id": "ash/academy", "version": "1.0.0", "displayName": "Academy",
+        "id": "ash/sample", "version": "1.0.0", "displayName": "Sample",
         "description": "A document editor.", "license": "MIT",
         "capabilities": [
             { "kind": "asset", "id": "editor-resources", "path": "editor" },
-            { "kind": "executable", "id": "academy-runtime", "path": "bin/academy", "runtime": "direct" }
+            { "kind": "executable", "id": "sample-runtime", "path": "bin/sample", "runtime": "direct" }
         ]
     });
     let manifest: CatalogManifest = serde_json::from_value(value.clone()).unwrap();

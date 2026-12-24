@@ -254,11 +254,19 @@ fn document_links_notify_call_members_without_granting_document_access() {
         id: "document-owner".into(),
         display_name: "Owner".into(),
     };
-    let room = host.rooms.open_as(&document_owner, ash_collab::RoomOpenParams {
-lease: None,
-        room_id: None, client_id: "owner-client".into(), schema_id: "stanza-document-v1".into(),
-        document: r#"{"format":"ash.document","version":1,"document":{"id":"document","type":"doc","attrs":{},"marks":[],"content":[]}}"#.into(),
-    }).unwrap();
+    let room = host
+        .rooms
+        .open_as(
+            &document_owner,
+            ash_collab::RoomOpenParams {
+                lease: None,
+                room_id: None,
+                client_id: "owner-client".into(),
+                schema_id: "arkdown-markdown-v1".into(),
+                document: r#"{"format":"ash.arkdown.crdt","version":1,"update":"AAA="}"#.into(),
+            },
+        )
+        .unwrap();
     let invitation = host
         .rooms
         .create_invite(
@@ -268,7 +276,7 @@ lease: None,
             ash_collab::RoomRole::Viewer,
         )
         .unwrap();
-    let document = json!({"serverUrl":"https://documents.example","roomId":room.snapshot.room_id,"schemaId":"stanza-document-v1","contentType":"application/test-document","title":"Shared notes"});
+    let document = json!({"serverUrl":"https://documents.example","roomId":room.snapshot.room_id,"schemaId":"arkdown-markdown-v1","contentType":"application/test-document","title":"Shared notes"});
     let body = json!({"operationId":"share","revision":call.revision,"change":{"type":"share","document":document}});
     let media_requests = media.requests.lock().unwrap().len();
     let generation = host.updates.current();
@@ -288,7 +296,7 @@ lease: None,
     );
     assert_eq!(watched.0, 200);
     assert_eq!(watched.1["documents"], accepted.1["documents"]);
-    let doc_open = json!({"roomId":room.snapshot.room_id,"clientId":"guest","schemaId":"stanza-document-v1","document":"{}"});
+    let doc_open = json!({"roomId":room.snapshot.room_id,"clientId":"guest","schemaId":"arkdown-markdown-v1","document":"{}"});
     assert_eq!(
         http_call(
             &host,

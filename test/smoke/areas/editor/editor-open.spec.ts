@@ -1411,13 +1411,12 @@ test('Code keeps App Server LSP linked edits in one undo step', async ({ target,
 	await expect(group.content.locator('.stanza-editor-line-text').nth(2)).toContainText('message.');
 });
 
-test('PDF files use the text fallback when the optional viewer is not installed', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench }) => {
+test('PDF files use the text fallback in the standalone IDE', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench }) => {
 	const file = workbench.page.locator('.ash-explorer').getByRole('treeitem', { name: 'paper.pdf', exact: true });
 	await file.dblclick();
 	const group = workbench.editors.groupAt(0);
 	await expect(group.content.getByRole('textbox', { name: 'paper.pdf', exact: true })).toBeVisible();
 	await expect(group.editor.lines.first()).toHaveText('%PDF-1.4');
-	await expect(group.content.locator('.ash-pdf-editor')).toHaveCount(0);
 });
 
 test.describe('large files', () => {

@@ -169,7 +169,6 @@ const workbenchStyleSettings = [
 ];
 const { SessionsConfiguration } = await import('../../../../../sessions/common/configuration.js');
 const { WorkbenchThemesRegistry } = await import('../../../../common/theme.js');
-const { EditorSelectionConfiguration } = await import('../../../../common/editorSelectionConfiguration.js');
 const { CodeEditorConfiguration } = await import('../../../codeEditor/common/editorConfiguration.js');
 const { EDITOR_FONT_DEFAULTS } = await import('../../../../../editor/common/config/fontInfo.js');
 const { ContentSearchConfiguration } = await import('../../../search/common/searchConfiguration.js');
@@ -1933,7 +1932,7 @@ test('Files belongs to Editor and owns file behavior exactly once', async () => 
 	const files = layout.find(category => category.id === 'editor-files')!;
 	assert.equal(files.descriptor.label, 'Files');
 	assert.ok(SettingsNavigation.find(group => group.id === 'editor')?.categories.some(category => category.id === files.id));
-	const opening = ['workbench.editor.openErrorDialog', 'workbench.editor.defaultBinaryEditor', 'workbench.editorLargeFileConfirmation', EditorSelectionConfiguration.defaultNewDocumentEditor];
+	const opening = ['workbench.editor.openErrorDialog', 'workbench.editor.defaultBinaryEditor', 'workbench.editorLargeFileConfirmation'];
 	const expected = defaults.all.filter(
 		setting =>
 			!setting.configuration.source &&
@@ -1959,11 +1958,9 @@ test('file opening preferences have a translated group and correctly typed contr
 		assert.equal(category?.descriptor.label, '文件');
 		const group = category?.groups.find(group => group.id === 'file-opening');
 		assert.equal(group?.title, '文件打开');
-		assert.equal(group?.settings.length, 4);
-		assert.equal(group?.settings.find(setting => setting.id === EditorSelectionConfiguration.defaultNewDocumentEditor)?.valueType, 'select');
+		assert.equal(group?.settings.length, 3);
 		assert.deepEqual(
 			group?.settings
-				.filter(setting => setting.id !== EditorSelectionConfiguration.defaultNewDocumentEditor)
 				.map(setting => ({ id: setting.id, title: setting.title, valueType: setting.valueType })),
 			[
 				{ id: 'workbench.editor.openErrorDialog', title: '文件打开错误弹窗', valueType: 'boolean' },
@@ -2287,7 +2284,6 @@ test('settingsLayout is the single projection from registered settings to catego
 			true,
 		);
 	}
-	assert.equal(findSettingCategory(layout, EditorSelectionConfiguration.defaultNewDocumentEditor), 'editor-files');
 	assert.equal(findSettingCategory(layout, WorkbenchConfiguration.modernUIEditorTabStyle), 'editor-opening');
 	const tabStyleSetting = defaults.get(WorkbenchConfiguration.modernUIEditorTabStyle);
 	assert.equal(tabStyleSetting.valueType, 'select');
@@ -4296,7 +4292,6 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	root.querySelector<HTMLElement>('[data-settings-category-id="editor-fonts"]')?.click();
 	assert.equal(root.querySelector<HTMLElement>('[data-settings-container]')?.dataset.activeSettingsCategory, 'editor-fonts');
 	assert.ok(root.querySelector(`[data-settings-item-id="${CodeEditorConfiguration.fontFamily}"]`));
-	assert.equal(root.querySelector(`[data-configuration-key="${EditorSelectionConfiguration.defaultNewDocumentEditor}"]`), null);
 	assert.equal(root.querySelector('[data-settings-item-id^="models.item."]'), null);
 	const fontFamily = root.querySelector<HTMLInputElement>(`[data-configuration-key="${CodeEditorConfiguration.fontFamily}"]`);
 	assert.ok(fontFamily);

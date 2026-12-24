@@ -106,7 +106,7 @@ if (!parameters.has('noCalls')) services.registerInstance(ICallService, {
 	selectDevice: async () => { }, screenSources: async () => [], shareScreen: async () => { }, stopScreenShare: async () => { },
 	invite: async () => ({ url: 'https://fixture.invalid', credential: 'fixture-secret' }), shareDocument: async () => { }, unshareDocument: async () => { },
 });
-services.registerInstance(IEditorService, { ...emptyEditorServiceState, openEditor: async () => { }, onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None } as unknown as IEditorService);
+services.registerInstance(IEditorService, { ...emptyEditorServiceState, openEditor: async (input: { editorId: string; resource: { scheme: string; }; }) => { operations.push(input.editorId, input.resource.scheme); }, onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None } as unknown as IEditorService);
 const registry = resources.add(new WorkbenchViewRegistry());
 registerCollabViews(registry);
 const contributions = resources.add(WorkbenchContributionsRegistry.createHost(services, undefined, ['workbench.contrib.call']));

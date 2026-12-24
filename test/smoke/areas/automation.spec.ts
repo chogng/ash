@@ -77,10 +77,10 @@ test('all smoke projects collect without fixture dependency cycles', async () =>
 	const directory = resolve(import.meta.dirname, '../../..');
 	const { stdout } = await promisify(execFile)(process.execPath, [
 		'node_modules/@playwright/test/cli.js', 'test', '--list',
-		'--project=browser-app-server', '--project=electron-ui', '--project=electron-app-server', '--project=electron-pdf-corpus-app-server',
+		'--project=browser-app-server', '--project=electron-ui', '--project=electron-app-server',
 	], { cwd: directory, env: { ...process.env, ASH_PLAYWRIGHT_SERVER: 'full' } });
 	expect(stdout).toContain('scm-history.spec.ts');
-	expect(stdout).toContain('pdf-academy-corpus.spec.ts');
+	expect(stdout).toContain('pdf-layout.spec.ts');
 	expect(stdout).toMatch(/Total: [1-9]\d* tests/u);
 });
 

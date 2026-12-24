@@ -5,20 +5,20 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 const sdk = process.env.ASH_EDITOR_DEV_TEST_SDK;
-const project = process.env.ASH_ACADEMY_DEVELOPMENT_PROJECT;
+const project = process.env.ASH_NOTE_DEVELOPMENT_PROJECT;
 const enabled = !!sdk && !!project;
 
-test('real independent Academy development host gates local code, describes, reloads and stops', { skip: !enabled }, async () => {
+test('real independent Note development host gates local code, describes, reloads and stops', { skip: !enabled }, async () => {
 	const cwd = resolve(project!);
 	const binary = resolve(sdk!, 'bin', process.platform === 'win32' ? 'editor_dev.exe' : 'editor_dev');
-	const refused = spawnSync(binary, [cwd, 'target/debug/ash-academy', 'ash.academy'], { cwd, encoding: 'utf8', timeout: 20_000 });
+	const refused = spawnSync(binary, [cwd, 'target/debug/ash-note', 'ash.note'], { cwd, encoding: 'utf8', timeout: 20_000 });
 	assert.notEqual(refused.status, 0);
 	assert.match(refused.stderr, /allow-local-code/u);
 	const result = spawnSync(process.execPath, [resolve(sdk!, 'dev.mjs'), 'debug', cwd, '--allow-local-code'], { cwd, input: 'status\ndescribe zh-CN\nreload\nquit\n', encoding: 'utf8', timeout: 20_000 });
 	assert.equal(result.status, 0, result.stderr + result.stdout);
 	const events = result.stdout.trim().split('\n').map(line => JSON.parse(line));
 	assert.equal(events.filter(event => event.event === 'description').length, 3);
-	assert.equal(events.find(event => event.language === 'zh-CN').result.editors[0].displayName, 'Academy 文档');
+	assert.equal(events.find(event => event.language === 'zh-CN').result.editors[0].displayName, '笔记');
 	assert.equal(events.at(-1).event, 'stopped');
 	assert.ok(events.some(event => event.event === 'status' && event.registrations.some((item: { registrationId: string; }) => item.registrationId === 'editor.client.v1')));
 });
@@ -35,7 +35,7 @@ test('development load rejects a stale native/client source binding', { skip: !e
 	} finally { await writeFile(path, original); }
 });
 
-test('SIGTERM shuts down a supervised independent Academy process', { skip: !enabled }, async () => {
+test('SIGTERM shuts down a supervised independent Note process', { skip: !enabled }, async () => {
 	const child = spawn(process.execPath, [resolve(sdk!, 'dev.mjs'), 'debug', resolve(project!), '--allow-local-code'], { stdio: ['pipe', 'pipe', 'pipe'] });
 	let output = ''; let diagnostics = ''; let signalled = false;
 	child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');

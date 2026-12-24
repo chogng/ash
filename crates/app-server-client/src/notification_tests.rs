@@ -121,7 +121,7 @@ fn decodes_document_collaboration_update_notification() {
                 "sequence": 1,
                 "baseVersion": 0,
                 "version": 1,
-                "transaction": "{\"format\":\"ash.document.transaction\"}"
+                "transaction": "{\"format\":\"ash.arkdown.crdt\",\"version\":1,\"update\":\"AAA=\"}"
             }
         }"#,
     )
@@ -136,7 +136,8 @@ fn decodes_document_collaboration_update_notification() {
             sequence: 1,
             base_version: 0,
             version: 1,
-            transaction: "{\"format\":\"ash.document.transaction\"}".into(),
+            transaction: "{\"format\":\"ash.arkdown.crdt\",\"version\":1,\"update\":\"AAA=\"}"
+                .into(),
         })
     );
 }

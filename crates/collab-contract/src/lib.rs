@@ -117,7 +117,7 @@ pub struct RoomAuditEvent {
 #[serde(rename_all = "camelCase")]
 pub struct RoomPresence {
     pub client_id: String,
-    /// Serialized Document Engine selection, validated as a bounded selection envelope by the authority.
+    /// Serialized presence selection, validated as a bounded selection envelope by the authority.
     pub selection: String,
 }
 
@@ -162,7 +162,7 @@ pub struct RoomPresenceReadParams {
     pub room_id: String,
 }
 
-/// One server-ordered opaque Document Engine transaction.
+/// One server-ordered Arkdown update.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomUpdate {
@@ -177,7 +177,7 @@ pub struct RoomUpdate {
     pub base_version: u64,
     #[ts(type = "number")]
     pub version: u64,
-    /// Serialized Document Engine transaction. The renderer validates it against its schema before use.
+    /// Serialized Arkdown CRDT update validated by the room authority.
     pub transaction: String,
 }
 

@@ -284,15 +284,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
-name = "ash-academy"
-version = "0.1.0"
-dependencies = [
- "ash-editor-client-build",
- "ash-external-ext-sdk",
- "serde_json",
-]
-
-[[package]]
 name = "ash-action-policy"
 version = "0.1.0"
 dependencies = [
@@ -2964,16 +2955,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ash-pdf-viewer"
-version = "0.1.0"
-dependencies = [
- "ash-editor-client-build",
- "ash-external-ext-sdk",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "ash-pdf-worker"
 version = "0.1.0"
 dependencies = [
@@ -3171,16 +3152,6 @@ dependencies = [
  "ash-realtime-voice",
  "serde_json",
  "sherpa-onnx",
-]
-
-[[package]]
-name = "ash-reference-manager"
-version = "0.1.0"
-dependencies = [
- "ash-editor-client-build",
- "ash-external-ext-sdk",
- "serde",
- "serde_json",
 ]
 
 [[package]]

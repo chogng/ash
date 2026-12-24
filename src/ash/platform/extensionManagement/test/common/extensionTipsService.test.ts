@@ -5,7 +5,7 @@ import { extensionTips, readExtensionTips } from '../../common/extensionTipsServ
 const catalog = () => ({ schemaVersion: 1, ...structuredClone(extensionTips) });
 
 test('The product catalog includes resolvable package identities for every recommendation context', () => {
-	assert.ok(extensionTips.editors.length && extensionTips.projects.length);
+	assert.ok(extensionTips.projects.length);
 	for (const tips of [extensionTips.executables, extensionTips.keymaps, extensionTips.remote, extensionTips.web]) {
 		assert.ok(tips.length);
 		assert.equal(new Set(tips.map(tip => tip.id)).size, tips.length);
