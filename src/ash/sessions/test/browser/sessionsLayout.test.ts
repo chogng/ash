@@ -6148,40 +6148,6 @@ suite('sessions browser component', () => {
 		await expect(editor.input).toBeFocused();
 	});
 
-	for (const locale of ['en', 'zh-CN']) {
-		test(`Desktop app persists keyboard changes to automatic reply following (${locale})`, async () => {
-			const { page } = browserTests;
-			const chinese = locale === 'zh-CN';
-			await page.goto(`/sessions.html?locale=${locale}`);
-			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-			const dialog = page.getByRole('region', { name: chinese ? '设置' : 'Settings', exact: true });
-			const openDesktopApp = async () => {
-				await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
-				await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
-				await sessionsSettingsNavigation(dialog).getByRole('button', { name: chinese ? '桌面应用' : 'Desktop app', exact: true }).click();
-			};
-			const preference = dialog.getByRole('switch', { name: chinese ? '自动跟随新回复' : 'Automatically follow new replies', exact: true });
-
-			await openDesktopApp();
-			await expect(dialog.getByRole('heading', { name: chinese ? '编辑器' : 'Editor', exact: true })).toBeVisible();
-			await expect(preference).toHaveAttribute('aria-checked', 'true');
-			await preference.press('Space');
-			await expect(preference).toBeEnabled();
-			await expect(preference).toHaveAttribute('aria-checked', 'false');
-			await expect(preference).toBeFocused();
-
-			await page.keyboard.press('Escape');
-			await expect(dialog).toBeHidden();
-			await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
-			await openDesktopApp();
-			await expect(preference).toHaveAttribute('aria-checked', 'false');
-			await preference.press('Space');
-			await expect(preference).toBeEnabled();
-			await expect(preference).toHaveAttribute('aria-checked', 'true');
-			await expect(preference).toBeFocused();
-		});
-	}
-
 	for (const locale of ['en', 'zh-CN']) test(`Sessions Appearance applies the motion preference immediately (${locale})`, async () => {
 		const { page } = browserTests;
 		const chinese = locale === 'zh-CN';

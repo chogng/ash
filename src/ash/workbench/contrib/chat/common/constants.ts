@@ -17,7 +17,6 @@ export enum ChatConfiguration {
 	RequestQueueingDefaultAction = 'chat.requestQueuing.defaultAction',
 	AutoExpandToolFailures = 'chat.tools.autoExpandFailures',
 	TipsEnabled = 'chat.tips.enabled',
-	AutoFollowReplies = 'chat.autoFollowReplies',
 	EditorAssociations = 'chat.editorAssociations',
 }
 
@@ -131,10 +130,8 @@ export function dictationInputOptions(configuration: Pick<IConfigurationService,
 }
 
 export const DictationConfiguration = Object.freeze({
-	enabled: 'dictation.enabled',
 	llmCleanup: 'dictation.experimental.llmCleanup',
 	llmCleanupModel: 'dictation.experimental.llmCleanupModel',
-	showButton: 'dictation.showButton',
 	inputDevice: 'dictation.inputDevice',
 	language: 'dictation.language',
 	backend: 'dictation.backend',

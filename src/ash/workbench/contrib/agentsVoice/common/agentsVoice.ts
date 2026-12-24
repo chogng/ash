@@ -10,7 +10,6 @@ export const AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID = 'agentsVoice.toggleMute';
 export const AGENTS_VOICE_PUSH_TO_TALK = new RawContextKey<boolean>('agentsVoicePushToTalk', false);
 
 export const enum AgentsVoiceSettingId {
-	ShowButton = 'agents.voice.showButton',
 	Model = 'agents.voice.model',
 }
 

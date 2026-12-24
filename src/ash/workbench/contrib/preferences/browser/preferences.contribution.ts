@@ -468,7 +468,7 @@ type DictationForm = Extract<SettingsCompositionItem, { kind: 'form'; }>;
 
 /** Supplies the settings available for the selected transcription service. */
 class DictationSettingsModel extends Disposable implements SettingsCompositionModel {
-	public readonly settingIds = [...Object.values(DictationConfiguration), DictationSettingId.ShowTranscript, AgentsVoiceSettingId.Model, AgentsVoiceSettingId.ShowButton];
+	public readonly settingIds = [...Object.values(DictationConfiguration), DictationSettingId.ShowTranscript, AgentsVoiceSettingId.Model];
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly window: Window & typeof globalThis;
@@ -568,8 +568,6 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 		const settings = new DefaultSettings();
 		const setting = (id: string): SettingsCompositionItem => ({ kind: 'setting', setting: { ...settings.get(id), presentation: 'general' } });
 		const items: SettingsCompositionItem[] = [
-			setting(DictationConfiguration.enabled),
-			setting(DictationConfiguration.showButton),
 			setting(DictationSettingId.ShowTranscript),
 			setting(DictationConfiguration.llmCleanup),
 		];
@@ -599,7 +597,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 				keywords: ['dictation', 'speech', localize('sessions.settings.dictation', 'Dictation'), title],
 			},
 			children: items,
-		}, ...[AgentsVoiceSettingId.Model, AgentsVoiceSettingId.ShowButton].filter(id => settings.all.some(setting => setting.id === id)).map(setting)];
+		}, ...(settings.all.some(item => item.id === AgentsVoiceSettingId.Model) ? [setting(AgentsVoiceSettingId.Model)] : [])];
 	}
 
 	private selector(id: string, title: string, options: readonly ISelectSettingOption[]): ISelectSetting {

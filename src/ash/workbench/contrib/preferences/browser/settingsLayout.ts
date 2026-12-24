@@ -732,8 +732,8 @@ export const SettingsNavigation = [
 					{
 						id: 'chat-conversation-display',
 						label: localize('settings.chatConversationDisplay.label', 'Chat'),
-						description: localize('settings.chatConversationDisplay.description', 'Choose how Chat displays messages and follows new replies.'),
-						settings: ['chat.maxContentWidth', 'chat.autoFollowReplies', 'chat.stickyScroll.enabled', 'sessions.chatTimeline.display', 'chat.tips.enabled'],
+						description: localize('settings.chatConversationDisplay.description', 'Choose how Chat displays messages.'),
+						settings: ['chat.maxContentWidth', 'chat.stickyScroll.enabled', 'sessions.chatTimeline.display', 'chat.tips.enabled'],
 					},
 				],
 			},

@@ -2092,9 +2092,6 @@ test('font preferences show translated labels and the actual platform defaults',
 		const width = appearance.groups[3]!.settings.find(setting => setting.id === 'chat.maxContentWidth')!;
 		assert.equal(width.title, '内容最大宽度');
 		assert.equal(width.configuration?.defaultValue, 768);
-		const follow = appearance.groups[3]!.settings.find(setting => setting.id === 'chat.autoFollowReplies')!;
-		assert.equal(follow.title, '自动跟随新回复');
-		assert.equal(follow.configuration?.defaultValue, true);
 		const inputFamily = defaults.get('chat.input.fontFamily');
 		assert.equal(inputFamily.valueType === 'text' && inputFamily.placeholder, '系统默认');
 		assert.deepEqual(
@@ -2272,7 +2269,6 @@ test('settingsLayout is the single projection from registered settings to catego
 	assert.equal(chinese?.bundles.ash?.['workbench.editor.restoreEditors.title'], '恢复编辑器');
 	assert.equal(chinese?.bundles.ash?.['workbench.tips.enabled.title'], '空编辑器提示');
 	assert.equal(chinese?.bundles.ash?.['settings.dictation.group'], '语音输入');
-	assert.equal(chinese?.bundles.ash?.['dictation.showButton.title'], '显示麦克风按钮');
 	assert.equal(chinese?.bundles.ash?.['dictation.cleanup.title'], '智能整理听写文本');
 	assert.equal(chinese?.bundles.ash?.['dictation.instructions.edit'], '编辑指令');
 	assert.equal(chinese?.bundles.ash?.['dictation.modelLoadTiming.title'], '本地听写模型加载时机');
@@ -3632,7 +3628,6 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	for (const key of ['chat.maxContentWidth', 'chat.fontFamily', 'chat.fontSize', 'chat.input.fontFamily', 'chat.input.fontSize', 'chat.input.lineHeight', 'chat.editor.fontFamily', 'chat.editor.fontSize', 'chat.editor.lineHeight', 'chat.editor.wordWrap', 'chat.upvoteAnimation']) {
 		assert.ok(root.querySelector(`[data-settings-item-id="${key}"]`), key);
 	}
-	assert.equal(root.querySelector('[data-settings-item-id="chat.autoFollowReplies"] [role="switch"]')?.getAttribute('aria-checked'), 'true');
 	await preferences.openSettings({ section: 'extensions' });
 	const extensionCategory = root.querySelector('[data-settings-category-id="extensions"]')!;
 	assert.equal(extensionCategory.closest('.ash-tree-row')?.getAttribute('aria-level'), '2');
@@ -4171,7 +4166,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	await preferences.openSettings();
 	await preferences.openSettings({ section: 'voice-input' });
 	assert.equal(root.querySelector('[data-settings-container]')?.getAttribute('data-active-settings-category'), 'voice-input');
-	assert.ok(root.querySelector('[data-configuration-key="agents.voice.showButton"]'));
+	assert.ok(root.querySelector('[data-configuration-key="agents.voice.model"]'));
 	assert.ok(root.querySelector('[data-settings-tree-item-id="dictation.model"]'));
 	await openManagement('dictation');
 	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Voice input');
@@ -4180,9 +4175,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		assert.equal(controls.length, 1, key);
 		return controls[0];
 	};
-	for (const key of ['dictation.enabled', 'dictation.showButton', 'dictation.showTranscript']) {
-		assert.equal(dictationToggle(key).checked, true, key);
-	}
+	assert.equal(dictationToggle('dictation.showTranscript').checked, true);
 	const cleanupKey = 'dictation.experimental.llmCleanup';
 	assert.equal(dictationToggle(cleanupKey).checked, false);
 	dictationToggle(cleanupKey).click();
@@ -4199,18 +4192,16 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	dictationToggle(cleanupKey).click();
 	await nextTurn();
 	assert.equal(root.querySelector('[data-settings-item-id="dictation.experimental.llmCleanupModel"]'), null);
-	dictationToggle('dictation.showButton').click();
+	dictationToggle('dictation.showTranscript').click();
 	await nextTurn();
-	assert.equal(configuration.getValue('dictation.showButton'), false);
-	assert.equal(configuration.getValue('dictation.enabled'), true);
-	assert.equal(configuration.getValue('agents.voice.showButton'), true);
-	await preferences.openSettings({ query: '@id:dictation.showButton' });
-	assert.equal(dictationToggle('dictation.showButton').checked, false);
-	dictationToggle('dictation.showButton').click();
+	assert.equal(configuration.getValue('dictation.showTranscript'), false);
+	await preferences.openSettings({ query: '@id:dictation.showTranscript' });
+	assert.equal(dictationToggle('dictation.showTranscript').checked, false);
+	dictationToggle('dictation.showTranscript').click();
 	await nextTurn();
 	await preferences.openSettings({ section: 'accessibility' });
 	await openManagement('dictation');
-	assert.equal(dictationToggle('dictation.showButton').checked, true);
+	assert.equal(dictationToggle('dictation.showTranscript').checked, true);
 	assert.equal(root.querySelector('[data-configuration-key="dictation.model"]'), null);
 	assert.ok(root.querySelector('[role="group"][data-settings-tree-item-id="dictation.model"]'));
 	await configuration.updateValue('dictation.backend', 'codex');

@@ -991,7 +991,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton(id).getAttribute('aria-controls'), 'ash-sessions-settings-content');
 	}
 	const groupKeys = (id: string) => Array.from(window.document.querySelectorAll(`[data-settings-tree-group-id="sessions.category.${id}"] [data-settings-item-id]`), row => row.getAttribute('data-settings-item-id'));
-	assert.deepEqual(groupKeys('general.group.chat'), ['chat.requestQueuing.defaultAction', 'chat.tips.enabled', 'chat.autoFollowReplies', 'sessions.chatTimeline.display']);
+	assert.deepEqual(groupKeys('general.group.chat'), ['chat.requestQueuing.defaultAction', 'chat.tips.enabled', 'sessions.chatTimeline.display']);
 	assert.equal(window.document.querySelector('[data-settings-tree-group-id="sessions.category.general.group.editor"]'), null);
 	{
 		const followUpRow = window.document.querySelector<HTMLElement>('[data-settings-item-id="chat.requestQueuing.defaultAction"]')!;
@@ -1977,7 +1977,6 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(window.document.querySelector('[data-settings-tree-group-id="voice-mode"]'), null);
 		assert.equal(window.document.querySelector('[data-settings-item-id="dictation.voiceMode.status"]'), null);
 		assert.equal(window.document.querySelector('[data-configuration-key="agents.voice.model"] [role="combobox"]')?.getAttribute('aria-label'), '语音模型');
-		assert.equal(window.document.querySelector('[data-configuration-key="agents.voice.showButton"][role="switch"]')?.getAttribute('aria-label'), '显示语音聊天按钮');
 		assert.ok(window.document.querySelector('[data-configuration-key="dictation.backend"]'));
 		await preferences.open({ section: 'dictation' });
 		await new Promise<void>(resolve => setImmediate(resolve));

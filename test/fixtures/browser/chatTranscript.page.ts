@@ -801,7 +801,6 @@ declare global {
 			prepareRequestEditing(cowork: boolean, text?: string, unanswered?: boolean, hasCheckpoint?: boolean): void;
 			updateRequestCheckpoint(): void;
 			runChatCommand(id: string): Promise<unknown>;
-			setAutoFollowReplies(enabled: boolean): Promise<void>;
 			appendChatItem(item: IChatListItem): void;
 			setConversationChanges(visible: boolean): void;
 			setResponseWorking(working: boolean, status?: 'running' | 'waitingForApproval' | 'waitingForUserInput', boundArtifactKind?: ChatArtifactActivity): void;
@@ -1047,7 +1046,6 @@ window.ashChatTranscriptIntegration = {
 		chatChanges.fire();
 	},
 	runChatCommand: id => composerServices!.get(ICommandService).executeCommand(id),
-	setAutoFollowReplies: enabled => services.get(IConfigurationService).updateValue('chat.autoFollowReplies', enabled),
 	appendChatItem: item => { appItems = [...appItems, item]; chatChanges.fire(); },
 	setConversationChanges: visible => { hasConversationChanges = visible; chatChanges.fire(); },
 	setResponseWorking: (working, status = 'running', boundArtifactKind) => {

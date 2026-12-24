@@ -344,22 +344,6 @@ configurationRegistry.registerConfiguration<EditorAssociations>({
 });
 
 configurationRegistry.registerConfiguration<boolean>({
-	key: ChatConfiguration.AutoFollowReplies,
-	defaultValue: true,
-	scope: ConfigurationScope.APPLICATION,
-	schema: { type: 'boolean' },
-	parse(value: unknown): boolean {
-		if (typeof value === 'boolean') { return value; }
-		throw new TypeError(localize('chat.autoFollowReplies.invalid', 'The Chat auto-follow setting must be a boolean.'));
-	},
-	setting: {
-		valueType: 'boolean',
-		get title() { return localize('chat.autoFollowReplies.title', 'Automatically follow new replies'); },
-		get description() { return localize('chat.autoFollowReplies.description', 'Follow new replies when the chat is at the bottom. Scrolling up or editing a message pauses following.'); },
-	},
-});
-
-configurationRegistry.registerConfiguration<boolean>({
 	key: ChatConfiguration.TipsEnabled,
 	defaultValue: true,
 	scope: ConfigurationScope.APPLICATION,
@@ -625,17 +609,6 @@ configurationRegistry.registerConfiguration<string>({
 });
 
 configurationRegistry.registerConfiguration<boolean>({
-	key: 'dictation.enabled', defaultValue: true,
-	parse(value: unknown): boolean { if (typeof value !== 'boolean') throw new TypeError('dictation.enabled must be boolean'); return value; },
-	setting: { valueType: 'boolean', title: localize('dictation.enabled.title', 'Enable dictation'), description: localize('dictation.enabled.description', 'Use speech to enter text in messages, editors, and terminals.') },
-});
-configurationRegistry.registerConfiguration<boolean>({
-	key: 'dictation.showButton', defaultValue: true,
-	parse(value: unknown): boolean { if (typeof value !== 'boolean') throw new TypeError('dictation.showButton must be boolean'); return value; },
-	setting: { valueType: 'boolean', title: localize('dictation.showButton.title', 'Show microphone button'), description: localize('dictation.showButton.description', 'Show the dictation button in message inputs. Dictation commands remain available.') },
-});
-
-configurationRegistry.registerConfiguration<boolean>({
 	key: 'dictation.showTranscript', defaultValue: true,
 	parse(value: unknown): boolean { if (typeof value !== 'boolean') throw new TypeError('dictation.showTranscript must be boolean'); return value; },
 	setting: { valueType: 'boolean', title: localize('dictation.showTranscript.title', 'Show interim dictation text'), description: localize('dictation.showTranscript.description', 'Show the live transcript while speech is being recognized.') },
@@ -727,8 +700,7 @@ configurationRegistry.registerConfiguration<'onDemand' | 'startup'>({
 
 registerWorkbenchContribution('workbench.contrib.dictationWarmup', WorkbenchPhase.AfterRestored, accessor => {
 	const configuration = accessor.get(IConfigurationService);
-	if (configuration.getValue(DictationConfiguration.modelLoadTiming) !== 'startup'
-		|| configuration.getValue(DictationConfiguration.enabled) === false) return Disposable.None;
+	if (configuration.getValue(DictationConfiguration.modelLoadTiming) !== 'startup') return Disposable.None;
 	const backend = dictationBackend(configuration);
 	if (backend.type !== 'local' || accessor.get(ISpeechService).hasSpeechProvider) return Disposable.None;
 	const models = accessor.get(ILocalTranscriptionModelService);

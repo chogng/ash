@@ -967,7 +967,7 @@ suite('chatTranscript browser component', () => {
 		}
 	});
 
-	for (const locale of ['en', 'zh-CN']) test(`Chat follows replies only when enabled, at the bottom, and outside an inline edit (${locale})`, async function () {
+	for (const locale of ['en', 'zh-CN']) test(`Chat follows replies at the bottom and pauses while scrolling up or editing (${locale})`, async function () {
 		const { page } = browserTests;
 		await page.goto(`/chatTranscript.html?richInput&sessions&locale=${locale}`);
 		await page.evaluate(() => window.ashChatTranscriptIntegration.prepareRequestEditing(false, 'Edit this request', true));
@@ -1034,19 +1034,13 @@ suite('chatTranscript browser component', () => {
 		await jump.press('Enter');
 		await reply(5);
 		await expect.poll(async () => (await position()).gap).toBeLessThan(1);
-		await page.evaluate(() => window.ashChatTranscriptIntegration.setAutoFollowReplies(false));
-		const disabled = await position();
-		await reply(6);
-		await expect.poll(position).toMatchObject({ top: disabled.top });
-		await expect.poll(async () => (await position()).gap).toBeGreaterThan(20);
-		await expect(changes.locator('.ash-chat-changes-pill')).toBeHidden();
-		await expect(changes.locator('.ash-chat-scroll-to-latest')).toBeVisible();
-		await jump.click();
-		await expect.poll(async () => (await position()).gap).toBeLessThan(1);
-		const manuallyRevealed = await position();
-		await reply(7);
-		await expect.poll(position).toMatchObject({ top: manuallyRevealed.top });
+		await scroll(140);
 		await expect(jump).toBeVisible();
+		await scroll(0);
+		await expect(jump).toBeHidden();
+		await reply(6);
+		await expect.poll(async () => (await position()).gap).toBeLessThan(1);
+
 	});
 
 	test('Chat keeps its reading position and bottom following as file changes come and go', async function () {
@@ -1168,7 +1162,6 @@ suite('chatTranscript browser component', () => {
 		await reply('follow-after-toggles');
 		await expect.poll(async () => (await position()).gap).toBeLessThan(1);
 
-		await page.evaluate(() => window.ashChatTranscriptIntegration.setAutoFollowReplies(false));
 		await viewport.evaluate(element => { element.scrollTop -= 140; });
 		await expect(jump).toBeVisible();
 		await changes(true);
@@ -1176,10 +1169,9 @@ suite('chatTranscript browser component', () => {
 		await jump.click();
 		await expect(row).toBeHidden();
 		await expect.poll(async () => (await position()).gap).toBeLessThan(1);
-		const manuallyRevealed = (await position()).top;
-		await reply('remain-paused-after-toggles');
-		await expect(jump).toBeVisible();
-		await expect.poll(async () => (await position()).top).toBe(manuallyRevealed);
+		await reply('resume-after-jump');
+		await expect(jump).toBeHidden();
+		await expect.poll(async () => (await position()).gap).toBeLessThan(1);
 	});
 
 	test('Chat blocks another inline editor while the current edit is submitting', async function () {

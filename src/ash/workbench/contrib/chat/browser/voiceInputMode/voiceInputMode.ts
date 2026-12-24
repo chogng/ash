@@ -8,8 +8,7 @@ import { RawContextKey } from '../../../../../platform/contextkey/common/context
 import { createDecorator } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
-import { IChatSpeechToTextService, DictationSettingId } from '../speechToText/chatSpeechToTextService.js';
-import { AgentsVoiceSettingId } from '../../../agentsVoice/common/agentsVoice.js';
+import { IChatSpeechToTextService } from '../speechToText/chatSpeechToTextService.js';
 
 export type VoiceInputMode = 'dictation' | 'voice';
 
@@ -47,9 +46,9 @@ export class VoiceInputModeService extends Disposable implements IVoiceInputMode
 			storage.get(selectionKey, StorageScope.PROFILE) === 'dictation' ? 'dictation' : 'voice');
 		const enabled = (): boolean => configuration.getValue<boolean>(ChatAIDisabledSettingId) !== true;
 		this.voiceAvailable = observableFromEvent(this, Event.any(configuration.onDidChangeConfiguration, voice?.onDidChange ?? Event.None), () =>
-			enabled() && voice?.isAvailable === true && configuration.getValue<boolean>(AgentsVoiceSettingId.ShowButton) !== false);
+			enabled() && voice?.isAvailable === true);
 		this.dictationAvailable = observableFromEvent(this, Event.any(configuration.onDidChangeConfiguration, dictation.onDidChangeState), () =>
-			enabled() && dictation.isConfigured && configuration.getValue<boolean>(DictationSettingId.ShowButton) !== false);
+			enabled() && dictation.isConfigured);
 		this.handsFree = observableFromEvent(this, voice?.onDidChange ?? Event.None, () => voice?.state?.inputMode !== 'pushToTalk');
 		const selected = CHAT_VOICE_INPUT_MODE.bindTo(contextKeys);
 		this._register(toDisposable(() => selected.reset()));

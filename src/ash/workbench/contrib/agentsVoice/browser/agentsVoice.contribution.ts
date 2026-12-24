@@ -44,21 +44,6 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	},
 });
 
-Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
-	key: AgentsVoiceSettingId.ShowButton, defaultValue: true, scope: ConfigurationScope.WINDOW,
-	parse: value => {
-		if (typeof value !== 'boolean') {
-			throw new TypeError(localize({ bundle: 'ash', key: 'voiceInputMode.showButtonInvalid' }, 'Show voice button must be boolean.'));
-		}
-		return value;
-	},
-	setting: {
-		valueType: 'boolean',
-		get title() { return localize({ bundle: 'ash', key: 'voiceInputMode.showButton' }, 'Show voice chat button'); },
-		get description() { return localize({ bundle: 'ash', key: 'voiceInputMode.showButtonDescription' }, 'Show the voice chat control in Chat inputs.'); },
-	},
-});
-
 registerAction2(class ShowVoiceIntroduction extends Action2 {
 	constructor() {
 		super({

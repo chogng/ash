@@ -80,7 +80,7 @@ export class DictationActionViewItem extends DropdownWithPrimaryActionViewItem {
 		}));
 		this._register(showDictationMicFeedback(button, this.isActive, this.speech, this.accessibility));
 		this._register(addMicButtonContextMenuListener(container, () =>
-			getDictationContextMenuActions(this.commands, this.configuration, this.keybindings, this.action.id), this.contextMenus));
+			getDictationContextMenuActions(this.commands, this.keybindings, this.action.id), this.contextMenus));
 	}
 
 	private async openSettingsMenu(delegate: IContextMenuDelegate): Promise<void> {

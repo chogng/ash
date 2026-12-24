@@ -100,7 +100,7 @@ test('shared dictation disables other inputs and routes text to its current edit
 	expect(await page.evaluate(() => window.ashTableIntegration.secondDraft())).toBe('second editor');
 });
 
-test('dictation microphone menu uses Chinese settings and commands still work with the button hidden', async ({ page }) => {
+test('Chinese microphone selection and dictation commands preserve the draft on cancel', async ({ page }) => {
 	await page.goto('/table.html?locale=zh-CN');
 	const second = page.locator('#second-input');
 	const microphone = second.locator('[data-action-id="workbench.action.chat.toggleSpeechToText"] .ash-chat-input-mic-action');
@@ -108,20 +108,16 @@ test('dictation microphone menu uses Chinese settings and commands still work wi
 	await page.getByRole('menuitemradio', { name: 'USB microphone', exact: true }).click();
 	await expect.poll(() => page.evaluate(() => window.ashTableIntegration.microphone)).toBe('mic-2');
 	expect(await page.evaluate(() => window.ashTableIntegration.starts)).toBe(0);
-	await page.evaluate(() => window.ashTableIntegration.setDictationButton(false));
-	await expect(microphone).toHaveCount(0);
+	await expect(microphone).toBeVisible();
 	await second.getByRole('textbox').focus();
 	await page.evaluate(() => window.ashTableIntegration.toggleDictationCommand());
 	await page.evaluate(() => window.ashTableIntegration.transcript('command draft', true));
 	await page.evaluate(() => window.ashTableIntegration.toggleDictationCommand());
 	await expect.poll(() => page.evaluate(() => window.ashTableIntegration.secondDraft())).toBe('command draft');
-	await page.evaluate(() => window.ashTableIntegration.setDictationButton(true));
 	await microphone.click();
-	await page.evaluate(() => window.ashTableIntegration.disableDictation());
-	await expect(microphone).toHaveCount(0);
-	const starts = await page.evaluate(() => window.ashTableIntegration.starts);
-	await page.evaluate(() => window.ashTableIntegration.toggleDictationCommand());
-	expect(await page.evaluate(() => window.ashTableIntegration.starts)).toBe(starts);
+	await expect(microphone).toHaveAttribute('aria-pressed', 'true');
+	await page.evaluate(() => window.ashTableIntegration.cancelSpeechCommand());
+	await expect(microphone).toHaveAttribute('aria-pressed', 'false');
 	expect(await page.evaluate(() => window.ashTableIntegration.secondDraft())).toBe('command draft');
 });
 
@@ -154,6 +150,9 @@ test('ordinary editor dictation command replaces its selection, supports undo an
 test('first dictation starts from the microphone and writes directly to the draft', async ({ page }) => {
 	await page.goto('/table.html?locale=zh-CN');
 	const microphone = page.locator('#second-input [data-action-id="workbench.action.chat.toggleSpeechToText"] .ash-chat-input-mic-action');
+	await expect(microphone).toBeEnabled();
+	expect(await page.evaluate(() => window.ashTableIntegration.starts)).toBe(0);
+	expect(await page.evaluate(() => window.ashTableIntegration.analysing)).toBe(false);
 	await microphone.click();
 	await expect(page.getByRole('region', { name: '听写入门', exact: true })).toHaveCount(0);
 	await expect(microphone).toHaveAttribute('aria-pressed', 'true');

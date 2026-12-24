@@ -25,7 +25,6 @@ export const ChatSpeechToTextInProgress = new RawContextKey<boolean>('chatSpeech
 export const DICTATION_MODEL_SETTING = 'dictation.model';
 export const enum DictationSettingId {
 	ShowTranscript = 'dictation.showTranscript',
-	ShowButton = 'dictation.showButton',
 }
 
 export const enum ChatSpeechToTextState {
@@ -138,7 +137,6 @@ export class ChatSpeechToTextService extends Disposable implements IChatSpeechTo
 	public get isBusy(): boolean { return !!this.recording; }
 	public currentSurface: ChatDictationSurface = 'chat';
 	public get isConfigured(): boolean {
-		if (this.configuration.getValue<boolean>(DictationConfiguration.enabled) === false) return false;
 		if (this.speech.hasSpeechProvider) return true;
 		try {
 			return dictationBackend(this.configuration).type === 'local' ? this.localTranscription.isSupported && this.localModels.isSupported : this.backend?.isConnected === true;
@@ -160,7 +158,6 @@ export class ChatSpeechToTextService extends Disposable implements IChatSpeechTo
 		if (backend) this._register(backend.onDidChangeConnection(() => this.stateChanged.fire(this.state)));
 		this._register(localModels.onDidChangeModels(() => this.stateChanged.fire(this.state)));
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(DictationConfiguration.enabled) && !this.isConfigured) void this.cancel().catch(() => undefined);
 			if (Object.values(DictationConfiguration).some(key => event.affectsConfiguration(key)) || event.affectsConfiguration('dictation.showTranscript')) this.stateChanged.fire(this.state);
 		}));
 		this._register(speech.onDidChangeHasSpeechProvider(() => this.stateChanged.fire(this.state)));

@@ -967,7 +967,6 @@ export class SessionsPreferences extends Disposable {
 			settings: [
 				defaults.get(ChatConfiguration.RequestQueueingDefaultAction),
 				defaults.get(ChatConfiguration.TipsEnabled),
-				defaults.get(ChatConfiguration.AutoFollowReplies),
 				defaults.get(PROMPT_TIMELINE_DISPLAY_SETTING),
 			],
 		}];

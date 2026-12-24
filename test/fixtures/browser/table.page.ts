@@ -126,8 +126,6 @@ declare global {
 			readonly speechFlags: readonly boolean[];
 			cancelSpeechCommand(): Promise<void>;
 			toggleDictationCommand(): Promise<void>;
-			disableDictation(): Promise<void>;
-			setDictationButton(visible: boolean): Promise<void>;
 			startDictation(): Promise<void>;
 			codeDictation(): Promise<void>;
 			readonly codeText: string;
@@ -523,11 +521,6 @@ window.ashTableIntegration = {
 	},
 	cancelSpeechCommand: () => services.get(ICommandService).executeCommand('workbench.action.chat.cancelSpeechToText'),
 	toggleDictationCommand: () => services.get(ICommandService).executeCommand('workbench.action.chat.toggleSpeechToText'),
-	disableDictation: async () => {
-		await services.get(ICommandService).executeCommand('workbench.action.chat.cancelSpeechToText');
-		await configuration.updateValue('dictation.enabled', false);
-	},
-	setDictationButton: visible => configuration.updateValue('dictation.showButton', visible),
 	codeDictation: async () => { codeEditor.focus(); await services.get(ICommandService).executeCommand('workbench.action.editorDictation.start'); },
 	get codeText() { return codeModel.getValue(); },
 	get microphone() { return configuration.getValue<string>(DictationConfiguration.inputDevice); },

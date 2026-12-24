@@ -897,7 +897,7 @@
     "settings.chatMessages.description": "选择消息文字的字体、基础字号和有用回复动画。",
     "settings.chatConversationDisplay.label": "聊天",
     "settings.chatSharing.label": "分享",
-    "settings.chatConversationDisplay.description": "设置聊天消息的显示方式及如何跟随新回复。",
+    "settings.chatConversationDisplay.description": "设置聊天消息的显示方式。",
     "settings.chatInput.label": "消息输入",
     "settings.chatInput.description": "设置消息输入框的字体、字号和行间距。",
     "settings.chatCodeBlocks.label": "代码块",

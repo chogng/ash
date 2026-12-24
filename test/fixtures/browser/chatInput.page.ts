@@ -631,8 +631,6 @@ services.registerInstance(ILanguageModelsService, {
 	discoverProviderModels: async () => [],
 } satisfies ILanguageModelsService);
 services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
-if (new URLSearchParams(location.search).has('hideDictation')) await services.get(IConfigurationService).updateValue('dictation.showButton', false);
-if (new URLSearchParams(location.search).has('hideVoice')) await services.get(IConfigurationService).updateValue('agents.voice.showButton', false);
 const voiceFixture = new URLSearchParams(location.search).has('voiceInput');
 const voiceChanges = resources.add(new Emitter<void>());
 let voiceState: AgentVoiceSessionState | undefined;

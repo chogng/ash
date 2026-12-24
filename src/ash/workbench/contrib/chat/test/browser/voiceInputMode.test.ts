@@ -99,13 +99,7 @@ suite('Voice input mode', () => {
 		assert.deepEqual(observed.at(-1), [true, true]);
 		f.setAvailable(false);
 		assert.deepEqual(observed.at(-1), [false, true]);
-		await f.configuration.updateValue('dictation.showButton', false);
-		assert.deepEqual(observed.at(-1), [false, false]);
 		f.setAvailable(true);
-		await f.configuration.updateValue('dictation.showButton', true);
-		await f.configuration.updateValue('agents.voice.showButton', false);
-		assert.deepEqual(observed.at(-1), [false, true]);
-		await f.configuration.updateValue('agents.voice.showButton', true);
 		f.setConfigured(false);
 		assert.deepEqual(observed.at(-1), [true, false]);
 		f.setConfigured(true);
@@ -214,7 +208,7 @@ suite('Voice input mode browser', () => {
 
 	test('voice alone gains a mute cell only while connected', async () => {
 		const { page } = browser;
-		await page.goto('/chatInput.html?inlineCode&dictation&voiceInput&hideDictation');
+		await page.goto('/chatInput.html?inlineCode&voiceInput');
 		const group = page.getByRole('group', { name: 'Voice input' });
 		await expect(page.getByRole('button', { name: 'Voice chat', exact: true })).toBeVisible();
 		await expect(group).toHaveCount(0);
@@ -223,14 +217,6 @@ suite('Voice input mode browser', () => {
 		await expect(group.getByRole('button')).toHaveCount(2);
 		await group.getByRole('button', { name: 'Stop voice chat', exact: true }).click();
 		await expect(group).toHaveCount(0);
-	});
-
-	test('hidden voice controls leave a standalone dictation button', async () => {
-		const { page } = browser;
-		await page.goto('/chatInput.html?inlineCode&dictation&voiceInput&hideVoice');
-		await expect(page.getByRole('button', { name: 'Dictate message', exact: true })).toBeVisible();
-		await expect(page.getByRole('group', { name: 'Voice input' })).toHaveCount(0);
-		await expect(page.getByRole('button', { name: 'Voice chat', exact: true })).toHaveCount(0);
 	});
 
 	for (const theme of ['dark', 'light', 'hcDark', 'hcLight']) test(`segmented controls keep geometry and focus in ${theme}`, async () => {

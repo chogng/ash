@@ -61,7 +61,6 @@ import { DictationActionViewItem, DictationToolbarAction } from '../../speechToT
 import { DictationWaveformViewItem } from '../../speechToText/dictationMicFeedback.js';
 import { addMicButtonContextMenuListener, getDictationContextMenuActions } from '../../speechToText/micButtonMenuActions.js';
 import { IVoiceInputModeService } from '../../voiceInputMode/voiceInputMode.js';
-import { AgentsVoiceSettingId } from '../../../../agentsVoice/common/agentsVoice.js';
 import { VoiceInputModeActionViewItem, isVoiceInputModeAvailable } from '../../voiceInputMode/voiceInputModeActionViewItem.js';
 import { IDictationOnboardingService } from '../../speechToText/dictationOnboarding.js';
 import { DictationInput } from '../../speechToText/dictationInputController.js';
@@ -515,7 +514,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const queueDefault = context.createKey(`config.${ChatConfiguration.RequestQueueingDefaultAction}`, configuration.getValue<string>(ChatConfiguration.RequestQueueingDefaultAction) ?? 'steer');
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(ChatConfiguration.RequestQueueingDefaultAction)) queueDefault.set(configuration.getValue<string>(ChatConfiguration.RequestQueueingDefaultAction) ?? 'steer');
-			if (event.affectsConfiguration(AgentsVoiceSettingId.ShowButton)) this.renderToolbarActions();
 		}));
 
 		const cursorAtTop = ChatContextKeys.inputCursorAtTop.bindTo(context);
@@ -2050,8 +2048,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	private get dictationPlaceholder(): string | undefined {
 		if (!this.dictationSession.isActive) return undefined;
-		const preparation = this.dictationSession.preparationLabel;
-		if (preparation) return this.dictationSession.showButton ? undefined : preparation;
+		if (this.dictationSession.preparationLabel) return undefined;
 		if (this.dictationSession.isStarting) return localize('chat.input.dictationStarting', 'Starting dictation…');
 		if (this.speechToText.state === ChatSpeechToTextState.Transcribing) return localize('chat.input.dictationTranscribing', 'Transcribing…');
 		if (this.speechToText.state === ChatSpeechToTextState.Recording) return localize('chat.input.dictationListening', 'Listening…');
@@ -2134,10 +2131,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const segmentedVoice = !this.inlineActionsToolbar && !this.state.aiDisabled && voice?.isActive &&
 			(isVoiceInputModeAvailable(this.voiceInputMode) === 'both' || this.voiceInputMode.voiceAvailable.get() && voice.isConnected);
 		const recording = !segmentedVoice && !this.state.aiDisabled && !commandInput &&
-			this.dictationSession.showButton && this.dictationSession.isActive && this.speechToText.state === ChatSpeechToTextState.Recording;
-		const showVoiceButton = this.configuration.getValue<boolean>(AgentsVoiceSettingId.ShowButton) !== false;
+			this.dictationSession.isActive && this.speechToText.state === ChatSpeechToTextState.Recording;
 		// Availability controls whether Voice can be used, not which action represents an empty draft.
-		const showIdleVoice = showVoiceButton && !segmentedVoice &&
+		const showIdleVoice = !segmentedVoice &&
 			(!this.inlineActionsToolbar || !voice?.isActive && (this.delegate.draft || !this.toolbarState.canInterrupt));
 		const trailingActions: IAction[] = [];
 		const executionActions = this.delegate.draft ? [] : this.executeMenu.getActions({ arg: this.executionContext() }).flatMap(([, actions]) => actions);
@@ -2147,9 +2143,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (executionActions.length) {
 			trailingActions.push(...executionActions);
 		} else if (!recording) {
-			const keepSendVisible = this.inlineActionsToolbar && !this.delegate.draft && !this.toolbarState.canInterrupt && !voice?.isActive && !showIdleVoice;
 			const canSubmitDictation = !!this.delegate.draft && this.dictationSession.isActive && !this.submitting && !this.isSubmissionBlocked(false);
-			const showSend = this.toolbarState.hasInput || !separateSend && (keepSendVisible || canSubmitDictation);
+			const showSend = this.toolbarState.hasInput || !separateSend && canSubmitDictation;
 			if (showIdleVoice && !commandInput && (separateSend || !showSend)) {
 				const label = voice?.isActive ? localize('chat.voice.stop', 'Stop voice chat') : localize('chat.input.voice', 'Voice chat');
 				const enabled = voice?.isActive === true || this.toolbarState.voiceAvailable && (!this.speechToText.isBusy || this.dictationSession.isActive);
@@ -2206,7 +2201,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 					await this.runSecondaryAction(() => this.dictationSession.cancel());
 				}),
 			);
-		} else if (this.dictationSession.showButton) {
+		} else {
 			dictationActions.push(new DictationToolbarAction(micAction));
 		}
 		const inputActions = commandInput ? pickerActions : [...additionalActions, ...pickerActions, ...(this.inlineActionsToolbar ? [] : dictationActions)];
@@ -2828,7 +2823,6 @@ class DictationCancelActionViewItem extends ChatInputButtonViewItem {
 	constructor(
 		action: ChatInputAction,
 		@ICommandService private readonly commands: ICommandService,
-		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IKeybindingService private readonly keybindings: IKeybindingService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 	) { super(action); }
@@ -2838,7 +2832,7 @@ class DictationCancelActionViewItem extends ChatInputButtonViewItem {
 		this.button.element.classList.add('ash-chat-input-mic-action');
 		this.button.element.setAttribute('aria-pressed', 'true');
 		this._register(addMicButtonContextMenuListener(container, () =>
-			getDictationContextMenuActions(this.commands, this.configuration, this.keybindings, this.action.id), this.contextMenus));
+			getDictationContextMenuActions(this.commands, this.keybindings, this.action.id), this.contextMenus));
 	}
 }
 

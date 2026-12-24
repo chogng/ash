@@ -37,13 +37,6 @@ suite('Sessions input stack browser layout', () => {
 		await editor.press('Backspace');
 		await expect(send).toHaveCount(0);
 		expect(await voice.boundingBox()).toEqual(emptyVoiceBox);
-
-		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('agents.voice.showButton', false));
-		await expect(voice).toHaveCount(0);
-		await expect(send).toHaveCount(0);
-		await page.keyboard.insertText('2');
-		await expect(send).toBeVisible();
-		await expect(voice).toHaveCount(0);
 	});
 
 	test('New project in the draft picker runs the Agent Window creation command', async () => {

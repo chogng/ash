@@ -7,7 +7,6 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, constObservable, observableFromEvent, type IObservable } from '../../../../../base/common/observable.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { IAgentVoiceService } from '../../../../../platform/agentHost/common/agentService.js';
-import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
@@ -38,7 +37,6 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 		@IAgentVoiceService private readonly voice: IAgentVoiceService | undefined,
 		@IChatSpeechToTextService private readonly dictation: IChatSpeechToTextService,
 		@ICommandService private readonly commands: ICommandService,
-		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IKeybindingService private readonly keybindings: IKeybindingService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
@@ -124,7 +122,7 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 			}
 		}));
 		this._register(addMicButtonContextMenuListener(dictation.element, () =>
-			getDictationContextMenuActions(this.commands, this.configuration, this.keybindings, 'workbench.action.chat.toggleSpeechToText'), this.contextMenus));
+			getDictationContextMenuActions(this.commands, this.keybindings, 'workbench.action.chat.toggleSpeechToText'), this.contextMenus));
 		this._register(addDisposableListener(container, 'keydown', event => {
 			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
 				return;

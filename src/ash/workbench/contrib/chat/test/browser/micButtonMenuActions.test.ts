@@ -5,7 +5,6 @@ import '../../browser/chat.shared.contribution.js';
 import { Event } from '../../../../../base/common/event.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { CommandsRegistry, type ICommandService } from '../../../../../platform/commands/common/commands.js';
-import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
@@ -29,7 +28,6 @@ suite('Dictation microphone menu', () => {
 	for (const locale of ['en', 'zh-CN']) test(`Dictation actions target the matching commands and preserve their groups (${locale})`, async () => {
 		initializeTestLocalization(locale);
 		try {
-			using configuration = new InMemoryConfigurationService();
 			const calls: unknown[][] = [];
 			const commands: ICommandService = {
 				onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
@@ -39,19 +37,11 @@ suite('Dictation microphone menu', () => {
 				},
 			};
 			const bindings = { lookupKeybinding: () => undefined } as unknown as IKeybindingService;
-			const menu = () => getDictationContextMenuActions(commands, configuration, bindings, 'workbench.action.chat.toggleSpeechToText');
-			const actions = menu();
+			const actions = getDictationContextMenuActions(commands, bindings, 'workbench.action.chat.toggleSpeechToText');
 			assert.deepEqual(actions.map(item => item.label), locale === 'en'
-				? ['Configure Keybinding', 'Microphone Button', 'Disable', '', 'Open Settings', 'Configure Instructions', 'Show Introduction', 'Select Microphone']
-				: ['配置快捷键', '麦克风按钮', '禁用', '', '打开设置', '配置听写指令', '显示介绍', '选择麦克风']);
-			assert.equal(actions[1].checked, true);
-			await actions[1].run();
-			assert.equal(configuration.getValue('dictation.showButton'), false);
-			assert.equal(configuration.getValue('dictation.enabled'), true);
-			assert.equal(menu()[1].checked, false);
-			await menu()[1].run();
-			assert.equal(configuration.getValue('dictation.showButton'), true);
-			for (const item of [actions[0], ...actions.slice(4)]) await item.run();
+				? ['Configure Keybinding', '', 'Open Settings', 'Configure Instructions', 'Show Introduction', 'Select Microphone']
+				: ['配置快捷键', '', '打开设置', '配置听写指令', '显示介绍', '选择麦克风']);
+			for (const item of [actions[0], ...actions.slice(2)]) await item.run();
 			assert.deepEqual(calls, [
 				['workbench.action.openKeyboardShortcuts', '@command:workbench.action.chat.toggleSpeechToText'],
 				['workbench.action.openManagement', 'dictation'],
@@ -59,12 +49,7 @@ suite('Dictation microphone menu', () => {
 				['workbench.action.chat.showSpeechToTextIntroduction'],
 				['workbench.action.chat.selectSpeechToTextMicrophone'],
 			]);
-			for (const item of actions.slice(5)) assert.ok(CommandsRegistry.getCommand(item.id));
-			const disabling = actions[2].run();
-			assert.deepEqual(calls.at(-1), ['workbench.action.chat.cancelSpeechToText']);
-			assert.equal(configuration.getValue('dictation.enabled'), true);
-			await disabling;
-			assert.equal(configuration.getValue('dictation.enabled'), false);
+			for (const item of actions.slice(3)) assert.ok(CommandsRegistry.getCommand(item.id));
 		} finally { initializeTestLocalization('en'); }
 	});
 });

@@ -41,16 +41,15 @@ import { IChatSpeechToTextService, ChatSpeechToTextService, ChatSpeechToTextStat
 
 suite('Builtin dictation ownership', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
-	for (const [timing, backend, enabled, expected] of [
-		['startup', 'local', true, ['selected-model']],
-		['onDemand', 'local', true, []],
-		['startup', 'cloud', true, []],
-		['startup', 'local', false, []],
-	] as const) test(`Dictation startup warmup respects ${timing}, ${backend}, and enabled=${enabled}`, async () => {
+	for (const [timing, backend, expected] of [
+		['startup', 'local', ['selected-model']],
+		['onDemand', 'local', []],
+		['startup', 'cloud', []],
+	] as const) test(`Dictation startup warmup respects ${timing} and ${backend}`, async () => {
 		using services = new InstantiationService();
 		using configuration = new TestConfigurationService({
 			source: JSON.stringify({
-				'dictation.modelLoadTiming': timing, 'dictation.backend': backend, 'dictation.enabled': enabled, 'dictation.model': 'selected-model',
+				'dictation.modelLoadTiming': timing, 'dictation.backend': backend, 'dictation.model': 'selected-model',
 			})
 		});
 		services.registerInstance(IConfigurationService, configuration);
