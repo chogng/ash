@@ -30,7 +30,7 @@
 	 * with Ash's native button position and larger sidebar hit target. */
 	--ash-sessions-titlebar-leading-padding: clamp(
 		0px,
-		85px * var(--ash-sessions-inverse-zoom-factor, 1) -
+		85px * var(--ash-inverse-zoom-factor, 1) -
 			var(--ash-titlebar-controls-leftInset, 0px),
 		var(--ash-spacing-size80)
 	);

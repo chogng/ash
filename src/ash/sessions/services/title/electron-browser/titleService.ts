@@ -10,7 +10,7 @@ import type { TitlebarPartFactory } from '../../../../workbench/browser/parts/ti
 import { INativeHostService } from '../../../../workbench/common/services.js';
 import { titleBarBackground } from '../../../../workbench/common/theme.js';
 import { NativeMenubarControl } from '../../../../workbench/electron-browser/parts/titlebar/menubarControl.js';
-import { bindWindowControlTheme, bindWindowsTitlebarInsets, ElectronTitleService } from '../../../../workbench/electron-browser/parts/titlebar/titlebarPart.js';
+import { bindWindowControlTheme, ElectronTitleService } from '../../../../workbench/electron-browser/parts/titlebar/titlebarPart.js';
 import { ITitleService } from '../../../../workbench/services/title/browser/titleService.js';
 import { Menus } from '../../../browser/menus.js';
 import { TitlebarPart } from '../../../browser/parts/titlebarPart.js';
@@ -55,7 +55,6 @@ export function registerTitleService(container: HTMLElement, productName: string
 		}
 		const titlebar = scope.createInstance(TitlebarPart, root, isMacintosh ? 'actions-only' : 'application-menu');
 		titlebar.domNode.classList.add('ash-electron-titlebar');
-		windowLifetime.add(bindWindowsTitlebarInsets(titlebar.domNode, root));
 		windowLifetime.add(bindWindowControlTheme(scope.get(IThemeService), scope.get(INativeHostService), theme => {
 			// The transparent titlebar exposes the grid surface beneath the native buttons.
 			const surface = theme.getColor(titlebar.areCaptionsOverAuxiliaryBar ? 'auxiliaryBar.background' : sessionsConversationBackground);

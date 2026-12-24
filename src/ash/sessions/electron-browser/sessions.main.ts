@@ -226,10 +226,10 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 		sessions.add(toDisposable(() => fullscreenSubscription.dispose()));
 		const updateZoomFactor = async (): Promise<void> => {
 			const factor = await invoke<number>(WINDOW_OPERATION_CHANNEL, { kind: 'getZoomFactor' });
-			container.style.setProperty('--ash-sessions-inverse-zoom-factor', (1 / factor).toString());
+			container.style.setProperty('--ash-inverse-zoom-factor', (1 / factor).toString());
 		};
 		await updateZoomFactor();
-		sessions.add(toDisposable(() => container.style.removeProperty('--ash-sessions-inverse-zoom-factor')));
+		sessions.add(toDisposable(() => container.style.removeProperty('--ash-inverse-zoom-factor')));
 		const zoomSubscription = subscribe<number>(WINDOW_ZOOM_CHANGED_CHANNEL, () => { void updateZoomFactor().catch(onUnexpectedError); });
 		sessions.add(toDisposable(() => zoomSubscription.dispose()));
 		let lifecycleService!: ElectronLifecycleService;

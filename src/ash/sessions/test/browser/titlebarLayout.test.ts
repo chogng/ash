@@ -1429,6 +1429,19 @@ suite('Sessions native titlebar layout', () => {
 		expect(await renameHosts()).toEqual(['Host B', 'Host B']);
 	});
 
+	test('Windows reserves the native button width across viewport and zoom changes', async () => {
+		const { page } = browser;
+		await page.goto('/sessionsTitlebar.html?os=windows');
+		await page.waitForFunction(() => !!window.ashSessionsTitlebarFixture);
+		const bar = page.locator('[data-part="titlebar"]');
+		for (const width of [1280, 640, 1280]) {
+			await page.setViewportSize({ width, height: 720 });
+			await expect(bar).toHaveCSS('padding-right', '138px');
+		}
+		await page.evaluate(() => document.body.style.setProperty('--ash-inverse-zoom-factor', String(1 / 1.2)));
+		await expect(bar).toHaveCSS('padding-right', '115px');
+	});
+
 	for (const os of ['windows', 'mac']) {
 		test(`${os} sidebar minimum contains navigation and mode controls as native insets change`, async () => {
 			const { page } = browser;
@@ -1463,9 +1476,9 @@ suite('Sessions native titlebar layout', () => {
 			await expect(page.locator('.ash-sessions-titlebar-session-content')).toHaveCSS('-webkit-app-region', 'drag');
 			const button = page.getByRole('button', { name: 'Session information', exact: true });
 			const leftInset = os === 'mac' ? 84 : 0;
-			const rightInset = os === 'windows' ? 140 : 0;
+			const rightInset = os === 'windows' ? 138 : 0;
 			const navigation = page.locator('.ash-titlebar-left-actions.ash-sessions-titlebar-actions');
-			await page.evaluate(({ left, right }) => window.ashSessionsTitlebarFixture.setInsets(left, right), { left: leftInset, right: rightInset });
+			if (os === 'mac') await page.evaluate(left => window.ashSessionsTitlebarFixture.setInsets(left, 0), leftInset);
 			for (const width of [1280, 640]) {
 				await page.setViewportSize({ width, height: 720 });
 				for (let theme = 0; theme < 4; theme++) {

@@ -4,9 +4,7 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import { ILocalizationService } from '../../../services/localization/common/localizationService.js';
 import { isMacintosh, isWindows } from '../../../../base/common/platform.js';
 import { Event } from '../../../../base/common/event.js';
-import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { RunOnceScheduler } from '../../../../base/common/async.js';
-import { getVisibleWCOTitlebarAreaRect } from '../../../../base/browser/browser.js';
+import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import {
 	BrowserMenubarControl,
 	type IMenubarControl,
@@ -59,7 +57,7 @@ export class NativeTitlebarPart extends BrowserTitlebarPart {
 			localizationService, themeService, storageService, contextKeyService
 		);
 		this.domNode.classList.add('ash-electron-titlebar');
-		this._register(bindWindowsTitlebarInsets(this.domNode));
+		this._register(bindWindowsTitlebarZoom(this.domNode, hostService));
 		this._register(bindWindowControlTheme(themeService, hostService));
 	}
 }
@@ -91,7 +89,7 @@ class AuxiliaryElectronTitlebarPart extends AuxiliaryBrowserTitlebarPart {
 		super(container, productName, editorGroupsContainer, onDispose, isMacintosh ? 'actions-only' : 'application-menu',
 			instantiationService, menuService, contextMenuService, localizationService, themeService, storageService, contextKeyService);
 		const targetWindow = getWindow(container);
-		this._register(bindWindowsTitlebarInsets(this.domNode));
+		this._register(bindWindowsTitlebarZoom(this.domNode, hostService, targetWindow.name));
 		const alwaysOnTop = IsWindowAlwaysOnTopContext.bindTo(this.contextKeyService);
 		let revision = 0;
 		const refresh = async (): Promise<void> => {
@@ -117,49 +115,28 @@ class AuxiliaryElectronTitlebarPart extends AuxiliaryBrowserTitlebarPart {
 
 }
 
-/** Keep the caption reservation stable while Windows delivers viewport and overlay geometry separately. */
-export function bindWindowsTitlebarInsets(titlebar: HTMLElement, windowFrame = titlebar): IDisposable {
+/** Native Windows caption buttons stay the same size when the renderer zooms. */
+function bindWindowsTitlebarZoom(titlebar: HTMLElement, host: INativeHostApi, windowName?: string): IDisposable {
 	if (!isWindows) return Disposable.None;
-	const target = getWindow(titlebar);
-	const overlay = (target.navigator as Navigator & { windowControlsOverlay?: EventTarget & { readonly visible: boolean; }; }).windowControlsOverlay;
-	if (!overlay) return Disposable.None;
-
-	const resources = new DisposableStore();
-	const left = '--ash-titlebar-controls-leftInset';
-	const right = '--ash-titlebar-controls-rightInset';
-	let measured = false;
-	const clear = () => {
-		measured = false;
-		titlebar.style.removeProperty(left);
-		titlebar.style.removeProperty(right);
+	let level: number | undefined;
+	const update = (value: number): void => {
+		if (level === value) return;
+		level = value;
+		titlebar.style.setProperty('--ash-inverse-zoom-factor', String(1.2 ** -value));
 	};
-	resources.add(toDisposable(clear));
-	const settled = resources.add(new RunOnceScheduler(() => {
-		const area = getVisibleWCOTitlebarAreaRect(target);
-		const bounds = windowFrame.getBoundingClientRect();
-		if (!area?.width || !bounds.width) {
-			clear();
-			return;
-		}
-		titlebar.style.setProperty(left, `${Math.max(0, area.left - bounds.left)}px`);
-		titlebar.style.setProperty(right, `${Math.max(0, bounds.right - area.right)}px`);
-		measured = true;
-	}, 100));
-	let scale = target.devicePixelRatio;
-	const changed = () => {
-		if (scale !== target.devicePixelRatio) {
-			scale = target.devicePixelRatio;
-			clear();
-		}
-		// The caption buttons keep their widths during ordinary resize. Sampling
-		// again would combine viewport and overlay updates from different frames.
-		if (measured !== overlay.visible) settled.schedule();
-		else settled.cancel();
-	};
-	resources.add(addDisposableListener(target, 'resize', changed));
-	resources.add(addDisposableListener(overlay, 'geometrychange', changed));
-	settled.schedule();
-	return resources;
+	const subscription = windowName === undefined
+		? host.onDidChangeZoomLevel(update)
+		: host.onDidChangeAuxiliaryWindowState(event => {
+			if (event.windowName === windowName) update(event.state.zoomLevel);
+		});
+	let disposed = false;
+	void host.getZoomLevel(windowName).then(initial => {
+		if (!disposed && level === undefined) update(initial);
+	}).catch(onUnexpectedError);
+	return toDisposable(() => {
+		disposed = true;
+		subscription.dispose();
+	});
 }
 
 /** Applies titlebar colors to the operating-system window controls for one renderer. */

@@ -11,6 +11,20 @@
 	-webkit-app-region: drag;
 }
 
+/* Three 46px native buttons, independent of the viewport when DevTools docks. */
+:where(.ash-workbench[data-os="windows"]) .ash-electron-titlebar {
+	--ash-titlebar-controls-leftInset: 0px;
+	--ash-titlebar-controls-rightInset: calc(
+		138px * var(--ash-inverse-zoom-factor, 1)
+	);
+}
+
+@media (display-mode: fullscreen) {
+	:where(.ash-workbench[data-os="windows"]) .ash-electron-titlebar {
+		--ash-titlebar-controls-rightInset: 0px;
+	}
+}
+
 :where(.ash-workbench[data-os="mac"]) .ash-electron-titlebar {
 	/* Docked DevTools narrows the viewport, not the native controls' leading inset.
 	 * Keep the combined edge inset too so live resize cannot shift the icons. */
