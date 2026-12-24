@@ -57,6 +57,9 @@ pub use dir_config::{
     DirConfigStore, DirMcpConfig, DirMcpServerConfig, DirSkillsConfig,
 };
 pub use directory_grants::DirectoryGrantsConfig;
+pub use document::ActivityTitleConfig;
+pub use document::ActivityTitleMode;
+pub use document::ActivityTitleProvider;
 pub use document::CommandFileAccess;
 pub use document::CommandNetworkAccess;
 pub use document::ExecutionConfig;

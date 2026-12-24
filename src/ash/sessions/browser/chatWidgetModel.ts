@@ -602,7 +602,8 @@ export class ChatWidgetModel extends Disposable {
 	presentTranscript(items: readonly IChatListItem[]): readonly IChatListItem[] {
 		if (!this.groupResponsesByTurn) return items;
 		const thread = this.thread;
-		return this.activityTitles.present(items, thread, this.chatService, () => {
+		const service = this.configuration.getValue<boolean>(ChatAIDisabledSettingId) ? undefined : this.chatService;
+		return this.activityTitles.present(items, thread, service, () => {
 			if (!this.isDisposed && this.thread?.threadId === thread?.threadId && this.thread?.sessionId === thread?.sessionId) this.notifyPresentationChanged();
 		}, turnId => this.createdArtifactCard(turnId));
 	}

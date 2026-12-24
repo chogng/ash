@@ -4578,7 +4578,7 @@ client_methods! {
     IdeRequest => "ide/request" { params: crate::protocol::ide::IdeRequest, response: crate::protocol::ide::IdeResult, serialization: ConnectionExclusive("ide"), },
     SessionActivityTitle => "session/activityTitle" {
         params: ActivityTitleParams,
-        response: ActivityTitleResult,
+        response: Option<ActivityTitleResult>,
         serialization: None,
     },
     SessionRequest => "session/request" {

@@ -399,13 +399,15 @@ suite('Rendered tool input/output', () => {
 			id, type: 'reasoning', reasoningTurnId: 'turn', isResponseProgress: true, transient: false, text: '**' + title + '**\n检查记录 ' + id,
 		});
 		const entries = [thought('start', '检查工作区'), completedCommand(0, 'git', ['status'], '/workspace', 'clean')];
-		const fallback = groupChatTools([entries[1], completedCommand(1, 'git', ['diff'], '/workspace', 'diff')], undefined, () => undefined);
-		assert.equal(fallback[0].text, '查看文件改动');
-		const render = () => page.evaluate(items => {
+		const fallback = groupChatTools([entries[1], completedCommand(1, 'git', ['diff'], '/workspace', 'diff')], {});
+		assert.equal(fallback[0].text, '已运行 2 条命令');
+		const render = (useHeading = true) => page.evaluate(items => {
 			document.querySelector('main')!.classList.add('ash-sessions-window');
 			window.ashChatTranscriptIntegration.setTheme('light');
 			window.ashChatTranscriptIntegration.renderItems(items);
-		}, groupChatTools(entries, undefined, () => undefined));
+		}, groupChatTools(entries, {
+			title: useHeading ? calls => ['检查工作区', '核对发布脚本', '验证构建流程'][Number(calls.at(-1)!.call.itemId)] : undefined,
+		}));
 		await render();
 		const group = page.locator('[data-item-id="start"] .ash-chat-tool-group > details');
 		const title = group.locator(':scope > summary');
@@ -413,8 +415,17 @@ suite('Rendered tool input/output', () => {
 		await title.focus();
 		await page.keyboard.press('Enter');
 		const calls = group.locator('.ash-chat-tool-invocation > summary');
+		const card = group.locator('.ash-chat-tool-rows');
+		await expect(card).toHaveCSS('border-right-style', 'solid');
+		assert.ok(await card.evaluate(node => parseFloat(getComputedStyle(node).borderRadius) > 0));
 		await calls.first().focus();
 		entries.push(thought('next', '核对发布脚本'), completedCommand(1, 'git', ['diff', 'release.py'], '/workspace', 'diff'));
+		await render();
+		await expect(title).toHaveText('核对发布脚本');
+		await expect(card.locator(':scope > [data-tool-call-id]').last()).toHaveCSS('border-top-style', 'solid');
+		await render(false);
+		await expect(title).toHaveText('已运行 2 条命令');
+		await expect(calls.first()).toBeFocused();
 		await render();
 		await expect(title).toHaveText('核对发布脚本');
 		await expect(calls).toHaveCount(2);

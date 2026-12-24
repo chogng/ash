@@ -130,7 +130,8 @@
 	padding-inline: 0 var(--ash-spacing-size40);
 }
 
-.ash-sessions-window .ash-chat-thinking > summary {
+.ash-sessions-window .ash-chat-thinking > summary,
+.ash-chat-tool-group > details > summary {
 	width: fit-content;
 	max-width: 100%;
 	box-sizing: border-box;
@@ -214,6 +215,11 @@
 	}
 }
 
+.ash-chat-activity-title {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
 .ash-chat-tool-rows {
 	margin-top: 8px;
 	border: var(--ash-strokeThickness) solid var(--ash-border);
@@ -223,6 +229,10 @@
 
 .ash-chat-tool-rows > div + [data-tool-call-id] {
 	border-top: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-chat-tool-rows + .ash-chat-thinking {
+	margin-block-start: var(--ash-spacing-size80);
 }
 
 .ash-chat-tool-rows.ash-chat-disclosure-scroll {
@@ -513,58 +523,4 @@
 
 .ash-chat-interruption > button:hover {
 	color: var(--ash-foreground);
-}
-
-/* Keep the activity heading fixed as calls arrive underneath it. */
-.ash-chat-tool-group.activity {
-	> details > summary {
-		width: fit-content;
-		max-width: 100%;
-		box-sizing: border-box;
-	}
-
-	.ash-chat-tool-status-icon {
-		margin-inline-end: 0;
-	}
-
-	.ash-chat-activity-title {
-		min-width: 0;
-		overflow-wrap: anywhere;
-	}
-
-	> details > :is(.ash-chat-tool-rows, .ash-chat-thinking) {
-		margin: 0;
-		margin-inline-start: var(--ash-spacing-size80);
-		padding-inline-start: var(--ash-spacing-size120);
-		border: 0;
-		border-inline-start: var(--ash-strokeThickness) solid
-			var(--ash-contrastBorder, var(--ash-border));
-		border-radius: 0;
-	}
-
-	.ash-chat-tool-rows > div + [data-tool-call-id] {
-		border-top: 0;
-	}
-
-	.ash-chat-tool-rows .ash-chat-tool-invocation > summary,
-	> details > .ash-chat-thinking > summary {
-		padding: var(--ash-spacing-size60) var(--ash-spacing-size40);
-	}
-
-	.ash-chat-tool-rows
-		.ash-chat-tool-invocation[data-state="completed"]
-		.ash-chat-tool-status-icon {
-		display: inline-flex;
-		flex: none;
-	}
-
-	.ash-chat-tool-rows
-		.ash-chat-tool-command[data-state="completed"]:not([open])
-		.ash-chat-tool-action {
-		display: inline;
-	}
-
-	> details > .ash-chat-tool-rows {
-		margin-block-start: var(--ash-spacing-size60);
-	}
 }

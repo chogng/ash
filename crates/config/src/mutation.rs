@@ -266,11 +266,6 @@ fn apply_preferences(document: &mut UserConfigDocument, update: &PreferencesUpda
         Patch::Null => document.agent.advisor = None,
         Patch::Value(advisor) => document.agent.advisor = Some(advisor.clone()),
     }
-    match &update.lightweight_model {
-        Patch::Missing => {}
-        Patch::Null => document.agent.lightweight_model = None,
-        Patch::Value(model) => document.agent.lightweight_model = Some(model.clone()),
-    }
     match &update.thread_title_model {
         Patch::Missing => {}
         Patch::Null => document.agent.thread_title_model = None,

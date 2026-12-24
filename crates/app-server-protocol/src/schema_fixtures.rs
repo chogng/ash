@@ -931,7 +931,6 @@ fn config_patch_fixture_round_trips_the_provider_scoped_model() {
                 "model": "codex-auto-review"
             }
         },
-        "lightweightModel": {"provider": "custom", "model": "small"},
         "threadTitleModel": {"provider": "openai", "model": "gpt-6-luna", "reasoningEffort": "high"},
         "threadRecapModel": {"provider": "openai", "model": "gpt-6-luna"},
         "codeReviewModel": null,
@@ -952,10 +951,6 @@ fn config_patch_fixture_round_trips_the_provider_scoped_model() {
         Patch::Value(ApprovalReviewModelSelectionDto::Explicit { model, connection, reasoning_effort })
             if model.model == "codex-auto-review" && connection.as_deref() == Some("chatgpt-subscription")
                 && reasoning_effort == &Some(ReasoningEffort::Low)
-    ));
-    assert!(matches!(
-        &params.lightweight_model,
-        Patch::Value(selection) if selection.model == "small" && selection.provider == "custom"
     ));
     assert!(matches!(
         &params.thread_title_model,

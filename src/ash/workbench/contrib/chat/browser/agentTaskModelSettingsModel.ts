@@ -15,21 +15,18 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		switch (this.kind) {
 			case 'codeReviewModel': return 'chat.codeReview';
 			case 'commitMessageModel': return 'chat.commitMessage';
-			case 'lightweightModel': return 'chat.lightweightModel';
 			case 'threadTitleModel': return 'chat.threadTitle';
 			case 'threadRecapModel': return 'chat.threadRecap';
 		}
 	}
 	public get keywords(): readonly string[] {
-		if (this.kind === 'lightweightModel') { return ['lightweight', 'background', 'title', 'activity', 'recap', 'model', this.title]; }
-		if (this.kind === 'threadRecapModel') { return ['recap', 'summary', 'conversation', 'model', this.title]; }
-		if (this.kind === 'threadTitleModel') { return ['title', 'conversation', 'activity', 'model', this.title]; }
+		if (this.kind === 'threadRecapModel') { return ['recap', 'summary', 'conversation', 'lightweight', 'model', this.title]; }
+		if (this.kind === 'threadTitleModel') { return ['title', 'conversation', 'lightweight', 'model', this.title]; }
 		return this.kind === 'codeReviewModel'
 			? ['review', 'model', 'code review', 'find issues', localize('codeReview.settings.keyword', 'Code review'), localize('scm.review.findIssues', 'Find Issues')]
 			: ['commit', 'model', 'commit message', 'git'];
 	}
 	public get title(): string {
-		if (this.kind === 'lightweightModel') { return localize('lightweight.settings.title', 'Lightweight model'); }
 		if (this.kind === 'threadRecapModel') { return localize('threadRecap.settings.title', 'Session recap'); }
 		if (this.kind === 'threadTitleModel') { return localize('threadTitle.settings.title', 'Session titles'); }
 		if (this.kind === 'commitMessageModel') {
@@ -38,14 +35,11 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		return localize('codeReview.settings.title', 'Code review');
 	}
 	public get description(): string {
-		if (this.kind === 'lightweightModel') {
-			return localize('lightweight.settings.description', 'Sets the default for session titles, activity titles and recaps. Automatic uses an available lightweight model from the session provider.');
-		}
 		if (this.kind === 'threadRecapModel') {
-			return localize('threadRecap.settings.description', 'Choose the model for /recap and automatic session recaps. Automatic follows the lightweight model setting.');
+			return localize('threadRecap.settings.description', 'Choose the model for /recap and automatic recaps. Automatic uses a lightweight model recommended by the session provider.');
 		}
 		if (this.kind === 'threadTitleModel') {
-			return localize('threadTitle.settings.description', 'Generate session and activity titles. Automatic follows the lightweight model setting.');
+			return localize('threadTitle.settings.description', 'Automatic generates session titles with a lightweight model recommended by the session provider.');
 		}
 		if (this.kind === 'commitMessageModel') {
 			return localize('commitMessage.settings.description', 'Changing the model requires authorizing directories again.');
@@ -53,14 +47,11 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		return localize('codeReview.settings.description', 'Choose the model that reviews code changes and reports issues.');
 	}
 	public get help(): string {
-		if (this.kind === 'lightweightModel') {
-			return localize('lightweight.settings.help', 'Lightweight model settings\nA dedicated title or recap model takes precedence. Choosing a model from another provider sends task content to that provider. Select Automatic to use the session provider’s recommendation. Press Enter or Space to open the model menu and Right Arrow to choose a reasoning level.');
-		}
 		if (this.kind === 'threadRecapModel') {
-			return localize('threadRecap.settings.help', 'Session recap settings\nUse Tab to reach Generate recaps automatically and Space to toggle it. Automatic recaps require at least three completed turns and 30 minutes with the session idle and unfocused. Use Tab to reach Model, Enter or Space to open it, and Up or Down Arrow to browse. Press Right Arrow on a model to see its reasoning levels, then Enter to save. Use /recap in an idle session to request a recap at any time. Escape closes this help and returns focus.');
+			return localize('threadRecap.settings.help', 'Session recap settings\nUse Tab to reach Generate recaps automatically and Space to toggle it. Automatic recaps require at least three completed turns and 30 minutes with the session idle and unfocused. Use Tab to reach Model, Enter or Space to open it, and Up or Down Arrow to browse. Press Right Arrow on a model to see its reasoning levels, then Enter to save. Automatic uses the session provider’s recommendation. Choosing another provider sends recap input to that provider. Use /recap in an idle session to request a recap at any time. Escape closes this help and returns focus.');
 		}
 		if (this.kind === 'threadTitleModel') {
-			return localize('threadTitle.settings.help', 'Session title settings\nUse Tab to reach Model. Press Enter or Space to open the menu and Up or Down Arrow to browse. Press Right Arrow on a model to see its reasoning levels, then Enter to save. Automatic follows the lightweight model setting for both session and activity titles. Escape closes this help and returns focus.');
+			return localize('threadTitle.settings.help', 'Session title settings\nUse Tab to reach Model. Press Enter or Space to open the menu and Up or Down Arrow to browse. Press Right Arrow on a model to see its reasoning levels, then Enter to save. Automatic uses the session provider’s recommendation. Choosing another provider sends title input to that provider. Escape closes this help and returns focus.');
 		}
 		if (this.kind === 'commitMessageModel') {
 			return localize('commitMessage.settings.help', 'Commit message settings\nUse Tab to reach Automatically generate commit messages and Space to toggle it. Turning it off keeps the selected model. Use Tab to reach Model. Press Enter or Space to open it, use the arrow keys to select a model, and press Enter to save immediately. Inherit session model uses the model from the turn that produced the changes, even if you later change the session model. If that model is unavailable, choose a dedicated model. Changing the selection clears directory authorizations; authorize the resolved model before its source changes can be sent. Models and connections are managed in Models. Escape closes this help and returns focus.');
@@ -78,7 +69,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 	private message = '';
 
 	constructor(
-		private readonly kind: 'codeReviewModel' | 'commitMessageModel' | 'lightweightModel' | 'threadTitleModel' | 'threadRecapModel',
+		private readonly kind: 'codeReviewModel' | 'commitMessageModel' | 'threadTitleModel' | 'threadRecapModel',
 		@IAgentModelsService private readonly modelApi: IAgentModelsService,
 		@ILanguageModelsService private readonly languageModels: ILanguageModelsService,
 	) {
@@ -93,7 +84,7 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 	public get fields(): readonly ManagementFormField[] {
 		const selected = this.snapshot?.[this.kind];
 		const fieldId = {
-			lightweightModel: 'lightweight-model', threadTitleModel: 'thread-title-model', threadRecapModel: 'thread-recap-model',
+			threadTitleModel: 'thread-title-model', threadRecapModel: 'thread-recap-model',
 			commitMessageModel: 'commit-message-model', codeReviewModel: 'code-review-model',
 		}[this.kind];
 		const defaultLabel = this.kind === 'commitMessageModel'
@@ -185,7 +176,6 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		const revision = ++this.revision;
 		this.busy = true;
 		this.message = {
-			lightweightModel: () => localize('lightweight.settings.loading', 'Loading lightweight model...'),
 			commitMessageModel: () => localize('commitMessage.settings.loading', 'Loading commit message settings...'),
 			threadTitleModel: () => localize('threadTitle.settings.loading', 'Loading title model...'),
 			threadRecapModel: () => localize('threadRecap.settings.loading', 'Loading recap model...'),
@@ -201,7 +191,6 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		} catch (error) {
 			if (this.isCurrent(revision)) {
 				this.message = {
-					lightweightModel: () => localize('lightweight.settings.loadFailed', 'Could not load lightweight model. {0}', String(error)),
 					commitMessageModel: () => localize('commitMessage.settings.loadFailed', 'Could not load commit message settings: {0}', String(error)),
 					threadTitleModel: () => localize('threadTitle.settings.loadFailed', 'Could not load title model: {0}', String(error)),
 					threadRecapModel: () => localize('threadRecap.settings.loadFailed', 'Could not load recap model: {0}', String(error)),
@@ -229,7 +218,6 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 			if (!this.isCurrent(revision)) { return; }
 			this.snapshot = snapshot;
 			this.message = {
-				lightweightModel: () => localize('lightweight.settings.saved', 'Lightweight model saved.'),
 				commitMessageModel: () => localize('commitMessage.settings.saved', 'Commit message settings saved.'),
 				threadTitleModel: () => localize('threadTitle.settings.saved', 'Title model saved.'),
 				threadRecapModel: () => localize('threadRecap.settings.saved', 'Recap model saved.'),
@@ -238,7 +226,6 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		} catch (error) {
 			if (this.isCurrent(revision)) {
 				this.message = {
-					lightweightModel: () => localize('lightweight.settings.saveFailed', 'Could not save lightweight model. {0}', String(error)),
 					commitMessageModel: () => localize('commitMessage.settings.saveFailed', 'Could not save commit message settings: {0}', String(error)),
 					threadTitleModel: () => localize('threadTitle.settings.saveFailed', 'Could not save title model: {0}', String(error)),
 					threadRecapModel: () => localize('threadRecap.settings.saveFailed', 'Could not save recap model: {0}', String(error)),

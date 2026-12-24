@@ -1,4 +1,3 @@
-import { activityIcon } from './chatToolGroupSummary.js';
 import { bindChatDisclosure, setChatDisclosureExpanded } from './chatDisclosure.js';
 import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
@@ -31,7 +30,6 @@ export class ChatToolGroupPart extends Disposable {
 	private readonly disclosure: HTMLDetailsElement;
 	private readonly summary: HTMLElement;
 	private readonly label: HTMLElement;
-	private readonly icon: HTMLElement;
 	private readonly body: HTMLElement;
 	private readonly card: HTMLButtonElement;
 	private readonly parts = this._register(new DisposableMap<string, ChatToolInvocationPart>());
@@ -55,7 +53,6 @@ export class ChatToolGroupPart extends Disposable {
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 	) {
 		super();
-		this.icon = h(document, 'span', { className: 'ash-chat-tool-status-icon', attributes: { 'aria-hidden': 'true' } });
 		this.label = h(document, 'span', { className: 'ash-chat-activity-title' });
 		this.summary = h(document, 'summary', { attributes: { 'aria-live': 'polite' } }, this.label);
 		this.body = h(document, 'div', { className: 'ash-chat-tool-rows' });
@@ -139,7 +136,6 @@ export class ChatToolGroupPart extends Disposable {
 		this.item = item;
 		const { calls } = item.toolGroup!;
 		const single = calls.length === 1 && !item.toolGroup?.activity;
-		this.domNode.classList.toggle('activity', !!item.toolGroup?.activity);
 		this.windowRows = !single && (!!item.toolGroup?.activity || calls.some(tool => tool.call.binding?.activity?.type === 'command'));
 		// The transcript already pins focus and selections. Completed command groups
 		// can restore their disclosures and scroll offsets, but not a live output pager.
@@ -173,14 +169,6 @@ export class ChatToolGroupPart extends Disposable {
 			open = single || inspecting;
 		}
 		if (this.label.textContent !== item.text) this.label.textContent = item.text;
-		if (item.toolGroup?.activity && !this.icon.parentNode) this.summary.prepend(this.icon);
-		if (!item.toolGroup?.activity) this.icon.remove();
-		const icon = activityIcon(calls.find(call => !call.result && !call.stopped) ?? calls[calls.length - 1]);
-		if (item.toolGroup?.activity && this.icon.dataset.icon !== icon.id) {
-			this.icon.dataset.icon = icon.id;
-			this.icon.replaceChildren();
-			appendIcon(icon, this.icon);
-		}
 		const card = item.toolGroup?.card;
 		this.card.hidden = !card;
 		if (card) {

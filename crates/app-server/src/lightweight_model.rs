@@ -1,5 +1,6 @@
 use crate::model_catalog::ModelCatalog;
 use ash_app_server_protocol::protocol::model::ModelCatalogEntry;
+use ash_config::ActivityTitleMode;
 use ash_config::ResolvedConfig;
 use ash_config::TaskModelSelection;
 use ash_core::LightweightModelService;
@@ -37,18 +38,49 @@ impl LightweightTask {
         catalog: &dyn ModelCatalog,
         conversation: &ModelRef,
     ) -> Option<TaskModelSelection> {
-        let task = match self {
-            Self::ThreadTitle | Self::ActivityTitle => config.thread_title_model.as_ref(),
-            Self::ThreadRecap => config.thread_recap_model.as_ref(),
+        let saved = |task: Option<&TaskModelSelection>| {
+            task.map_or((None, None), |item| {
+                (Some(item.model.clone()), item.reasoning_effort)
+            })
+        };
+        let (model, effort) = match self {
+            Self::ThreadTitle => saved(config.thread_title_model.as_ref()),
+            Self::ThreadRecap => saved(config.thread_recap_model.as_ref()),
+            Self::ActivityTitle => {
+                let title = &config.activity_title;
+                let provider = &conversation.provider;
+                let model = match title.mode {
+                    ActivityTitleMode::Off => return None,
+                    ActivityTitleMode::Current => Some(conversation.clone()),
+                    ActivityTitleMode::Auto => title
+                        .providers
+                        .get(provider)
+                        .map(|item| ModelRef::new(provider.clone(), item.model.clone())),
+                };
+                (model, Some(title.reasoning_effort))
+            }
         };
         // A saved destination is authoritative even if catalog discovery is unavailable.
         // Never silently reroute user content to a different provider after a failure.
-        if let Some(selected) = task.or(config.lightweight_model.as_ref()) {
+        if let Some(model) = model {
             let entries = catalog.list().unwrap_or_default();
-            let entry = entries.iter().find(|entry| entry.model == selected.model);
+            let entry = entries.iter().find(|entry| entry.model == model);
+            // Two model IDs under the same provider can route to different subscriptions.
+            if matches!(self, Self::ActivityTitle)
+                && model != *conversation
+                && let Some(source) = entry.and_then(|entry| entry.source.as_ref())
+                && let Some(active) = entries
+                    .iter()
+                    .find(|entry| entry.model == *conversation)
+                    .and_then(|entry| entry.source.as_ref())
+                && (source.provider_id != active.provider_id
+                    || source.connection_id != active.connection_id)
+            {
+                return None;
+            }
             return Some(TaskModelSelection {
-                model: selected.model.clone(),
-                reasoning_effort: lightweight_effort(entry, selected.reasoning_effort),
+                model,
+                reasoning_effort: lightweight_effort(entry, effort),
             });
         }
         let candidates = catalog
@@ -64,7 +96,7 @@ impl LightweightTask {
         })?;
         Some(TaskModelSelection {
             model: entry.model.clone(),
-            reasoning_effort: lightweight_effort(Some(entry), None),
+            reasoning_effort: lightweight_effort(Some(entry), effort),
         })
     }
 }
@@ -74,6 +106,11 @@ fn lightweight_effort(
     entry: Option<&ModelCatalogEntry>,
     requested: Option<ReasoningEffort>,
 ) -> Option<ReasoningEffort> {
+    if entry.is_some_and(|entry| {
+        entry.capabilities.reasoning == ash_protocol::CapabilitySupport::Unsupported
+    }) {
+        return None;
+    }
     let Some(entry) = entry.filter(|entry| !entry.supported_reasoning_efforts.is_empty()) else {
         return requested;
     };

@@ -1,5 +1,59 @@
 {
   "$defs": {
+    "ActivityTitleConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ActivityTitleMode",
+          "default": "auto"
+        },
+        "providers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ActivityTitleProvider"
+          },
+          "description": "Only user overrides are stored here. The provider declares its own candidates.",
+          "type": "object"
+        },
+        "reasoning_effort": {
+          "$ref": "#/$defs/ReasoningEffort",
+          "default": "low"
+        }
+      },
+      "type": "object"
+    },
+    "ActivityTitleMode": {
+      "description": "Source of the label shown above a group of tool calls.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Use the current provider's lightweight model.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "Keep the local execution summary without requesting a label.",
+          "type": "string"
+        },
+        {
+          "const": "current",
+          "description": "Make a separate, tool-free request to the current Turn's model.",
+          "type": "string"
+        }
+      ]
+    },
+    "ActivityTitleProvider": {
+      "additionalProperties": false,
+      "description": "Optional override for one provider in automatic mode.",
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/ModelId"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "type": "object"
+    },
     "AdvisorConfig": {
       "additionalProperties": false,
       "description": "Advisor preference; chat inheritance is resolved before freezing a Turn.",
@@ -50,6 +104,9 @@
       "additionalProperties": false,
       "description": "Agent defaults that may be resolved into future model invocations.",
       "properties": {
+        "activity_title": {
+          "$ref": "#/$defs/ActivityTitleConfig"
+        },
         "advisor": {
           "anyOf": [
             {
@@ -117,17 +174,6 @@
             "commandNetworkAccess": "denied"
           }
         },
-        "lightweightModel": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskModelSelection"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Shared override for background text tasks without an explicit task selection."
-        },
         "model": {
           "anyOf": [
             {
@@ -183,7 +229,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional dedicated model for session and activity titles."
+          "description": "Optional dedicated model for session titles."
         },
         "timeContext": {
           "$ref": "#/$defs/TimeContextConfig",
@@ -2012,7 +2058,7 @@
       }
     },
     "schemaVersion": {
-      "const": 14,
+      "const": 15,
       "type": "integer"
     },
     "skills": {

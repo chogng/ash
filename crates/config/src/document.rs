@@ -199,6 +199,55 @@ impl NetworkConfig {
     }
 }
 
+/// Source of the label shown above a group of tool calls.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityTitleMode {
+    /// Use the current provider's lightweight model.
+    #[default]
+    Auto,
+    /// Keep the local execution summary without requesting a label.
+    Off,
+    /// Make a separate, tool-free request to the current Turn's model.
+    Current,
+}
+
+/// Optional override for one provider in automatic mode.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ActivityTitleProvider {
+    pub model: ModelId,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct ActivityTitleConfig {
+    pub mode: ActivityTitleMode,
+    pub reasoning_effort: ReasoningEffort,
+    /// Only user overrides are stored here. The provider declares its own candidates.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub providers: BTreeMap<ProviderId, ActivityTitleProvider>,
+}
+
+impl Default for ActivityTitleConfig {
+    fn default() -> Self {
+        Self {
+            mode: ActivityTitleMode::default(),
+            reasoning_effort: ReasoningEffort::Low,
+            providers: BTreeMap::new(),
+        }
+    }
+}
+
+impl ActivityTitleConfig {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 /// Agent defaults that may be resolved into future model invocations.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -224,12 +273,15 @@ pub struct AgentConfig {
     pub other_model_reasoning_efforts: BTreeMap<ProviderId, BTreeMap<ModelId, ReasoningEffort>>,
     #[serde(default)]
     pub approval_review_model: ApprovalReviewModelSelection,
-    /// Shared override for background text tasks without an explicit task selection.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lightweight_model: Option<TaskModelSelection>,
-    /// Optional dedicated model for session and activity titles.
+    /// Optional dedicated model for session titles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_title_model: Option<TaskModelSelection>,
+    #[serde(
+        default,
+        rename = "activity_title",
+        skip_serializing_if = "ActivityTitleConfig::is_default"
+    )]
+    pub activity_title: ActivityTitleConfig,
     /// Optional dedicated model for recaps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_recap_model: Option<TaskModelSelection>,
@@ -487,8 +539,14 @@ impl UserConfigDocument {
                 )));
             }
         }
+        for provider in self.agent.activity_title.providers.keys() {
+            if !self.has_model_provider(provider) {
+                return Err(ConfigError(format!(
+                    "activity title provider '{provider}' is not configured"
+                )));
+            }
+        }
         for (task, selection) in [
-            ("lightweight", &self.agent.lightweight_model),
             ("thread-title", &self.agent.thread_title_model),
             ("thread-recap", &self.agent.thread_recap_model),
         ] {
@@ -583,8 +641,8 @@ pub struct ResolvedConfig {
     pub model_reasoning_effort: Option<ReasoningEffort>,
     pub other_model_reasoning_efforts: BTreeMap<ProviderId, BTreeMap<ModelId, ReasoningEffort>>,
     pub approval_review_model: ApprovalReviewModelSelection,
-    pub lightweight_model: Option<TaskModelSelection>,
     pub thread_title_model: Option<TaskModelSelection>,
+    pub activity_title: ActivityTitleConfig,
     pub thread_recap_model: Option<TaskModelSelection>,
     pub thread_recap_enabled: bool,
     pub code_review_model: Option<TaskModelSelection>,
@@ -854,8 +912,8 @@ impl From<&UserConfigDocument> for ResolvedConfig {
             model_reasoning_effort: document.agent.model_reasoning_effort,
             other_model_reasoning_efforts: document.agent.other_model_reasoning_efforts.clone(),
             approval_review_model: document.agent.approval_review_model.clone(),
-            lightweight_model: document.agent.lightweight_model.clone(),
             thread_title_model: document.agent.thread_title_model.clone(),
+            activity_title: document.agent.activity_title.clone(),
             thread_recap_model: document.agent.thread_recap_model.clone(),
             thread_recap_enabled: document.agent.thread_recap_enabled,
             code_review_model: document.agent.code_review_model.clone(),

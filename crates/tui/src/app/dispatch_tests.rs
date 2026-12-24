@@ -1613,7 +1613,6 @@ fn model_pins_keep_provider_identity_and_provider_deletion_cleans_preferences() 
                 features: Default::default(),
                 model: Default::default(),
                 model_reasoning_effort: Default::default(),
-                lightweight_model: Default::default(),
                 thread_title_model: Default::default(),
                 thread_recap_model: Default::default(),
                 thread_recap_enabled: Default::default(),

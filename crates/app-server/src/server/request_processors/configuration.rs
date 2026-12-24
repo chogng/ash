@@ -352,7 +352,6 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
                     | ModelProviderError::ModelNotRegistered { .. }
                     | ModelProviderError::Api(_)
                     | ModelProviderError::Cancelled(_)
-                    | ModelProviderError::Tokenization(_)
                     | ModelProviderError::Unavailable(_),
                 ) => {
                     return Err(RpcError::new(
@@ -448,7 +447,6 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
                 approval_review_model: approval_review_model_update_from_dto(
                     params.approval_review_model,
                 )?,
-                lightweight_model: task_model_update_from_dto(params.lightweight_model)?,
                 thread_title_model: task_model_update_from_dto(params.thread_title_model)?,
                 thread_recap_model: task_model_update_from_dto(params.thread_recap_model)?,
                 thread_recap_enabled: params.thread_recap_enabled,
@@ -498,7 +496,6 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
                 model: Patch::Missing,
                 model_reasoning_effort: Patch::Missing,
                 approval_review_model: Patch::Missing,
-                lightweight_model: Patch::Missing,
                 thread_title_model: Patch::Missing,
                 thread_recap_model: Patch::Missing,
                 thread_recap_enabled: Patch::Missing,
@@ -935,7 +932,6 @@ fn config_read_result(
         model: snapshot.values.model.map(model_ref_dto),
         model_reasoning_effort: snapshot.values.model_reasoning_effort,
         approval_review_model: approval_review_model_dto(snapshot.values.approval_review_model),
-        lightweight_model: snapshot.values.lightweight_model.map(task_model_dto),
         thread_title_model: snapshot.values.thread_title_model.map(task_model_dto),
         thread_recap_model: snapshot.values.thread_recap_model.map(task_model_dto),
         thread_recap_enabled: snapshot.values.thread_recap_enabled,

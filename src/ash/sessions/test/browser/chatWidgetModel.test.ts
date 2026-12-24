@@ -194,9 +194,9 @@ test('activity titles follow the active group, deduplicate renders and never inf
 			return labels.p;
 		},
 	}, () => changes++);
-	assert.equal(render(history)[0].text, 'Checking files');
+	assert.equal(render(history)[0].text, 'Used a tool');
 	assert.deepEqual(requests, []);
-	assert.equal(render(thread)[0].text, 'Checking files');
+	assert.equal(render(thread)[0].text, 'Used a tool');
 	render(thread);
 	assert.deepEqual(requests, [['read']]);
 	await labels.complete({ active: 'Reviewing changes', completed: 'Reviewed changes' });
@@ -204,7 +204,7 @@ test('activity titles follow the active group, deduplicate renders and never inf
 	assert.equal(changes, 1);
 	assert.equal(render(thread)[0].text, 'Reviewing changes');
 	input.push({ type: 'reasoning', itemId: 'r2', turnId, state: [], text: '**Checking test coverage**' });
-	assert.equal(render(thread)[0].text, 'Checking test coverage');
+	assert.equal(render(thread)[0].text, 'Reviewing changes');
 	assert.equal(render(history)[0].text, 'Reviewed changes');
 	input.push(
 		{ type: 'agentMessage', itemId: 'progress', turnId, phase: 'commentary', text: 'Found a regression.' },
@@ -212,6 +212,50 @@ test('activity titles follow the active group, deduplicate renders and never inf
 	);
 	assert.deepEqual(render(history).map(item => item.id), ['r1', 'progress', 'test']);
 	assert.equal(requests.length, 1);
+});
+
+for (const kind of ['Code', 'Cowork'] as const) test(`${kind} keeps execution summaries when AI is disabled or title generation fails`, async () => {
+	const source = snapshot('A', 1, true);
+	const turn = { ...source.thread.turns[0], status: 'running' as const };
+	const { turnId } = turn;
+	const f = fixture(kind, async () => ({ ...source, thread: { ...source.thread, turns: [turn] }, updates: [] }));
+	using resources = f.resources;
+	f.contextKeys.setContext(IsSessionsWindowContext.key, true);
+	await f.model.initialize();
+	const items = chatTranscriptListItems(['a', 'b'].map(id => ({
+		type: 'item', entryId: id, turnId, transient: false,
+		item: { type: 'toolCall', turnId, itemId: id, toolCallId: id, name: 'read_file', argumentsJson: '{}' },
+	})));
+	const labels = new DeferredPromise<{ active: string; completed: string; }>();
+	let requests = 0;
+	f.chat.generateActivityTitle = async () => {
+		if (++requests === 1) return labels.p;
+		throw new Error('No title available');
+	};
+	const render = () => f.model.presentTranscript(items)[0];
+	const baseline = render();
+	assert.equal(baseline.toolGroup?.calls.length, 2);
+	assert.equal(requests, 1);
+	let refreshed = false;
+	resources.add(f.model.onDidChange(() => refreshed = true));
+	await f.configuration.write(JSON.stringify({ [ChatAIDisabledSettingId]: true }));
+	assert.equal(refreshed, true);
+	assert.deepEqual(render(), baseline);
+	refreshed = false;
+	await labels.complete({ active: 'Late title', completed: 'Late title' });
+	await turnTask();
+	assert.equal(refreshed, false);
+	assert.deepEqual(render(), baseline);
+	assert.equal(requests, 1);
+	await f.configuration.write('{}');
+	assert.deepEqual(render(), baseline);
+	await turnTask();
+	assert.deepEqual(render(), baseline);
+	assert.equal(requests, 2);
+	if (kind === 'Code') {
+		f.contextKeys.setContext(IsSessionsWindowContext.key, false);
+		assert.equal(f.model.presentTranscript(items), items);
+	}
 });
 
 test('an interrupted activity ignores late labels and never combines tools across an approval or a reply', async () => {

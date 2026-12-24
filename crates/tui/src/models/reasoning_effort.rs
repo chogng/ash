@@ -142,7 +142,6 @@ pub(super) fn update<T: JsonRpcTransport>(
         expected_revision: config.revision,
         model: Patch::Missing,
         model_reasoning_effort: Patch::Value(effort),
-        lightweight_model: Patch::Missing,
         thread_title_model: Patch::Missing,
         thread_recap_model: Patch::Missing,
         thread_recap_enabled: Patch::Missing,

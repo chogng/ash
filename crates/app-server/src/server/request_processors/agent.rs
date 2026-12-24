@@ -1621,11 +1621,12 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
     ) -> Result<Value, RpcError> {
         let params: ActivityTitleParams = decode(params)?;
         let thread = self.read_session_thread_snapshot(&params.session_id, &params.thread_id)?;
-        let title = self
-            .context
-            .generate_activity_title(&thread, &params, cancellation)
-            .ok_or_else(|| RpcError::new(-32010, AppServerErrorName::CoreOperationFailed))?;
-        result(&title)
+        // No label is a normal outcome when generation is off or no model is available.
+        result(
+            &self
+                .context
+                .generate_activity_title(&thread, &params, cancellation),
+        )
     }
 
     pub(super) fn message_checkpoints(&self, params: &Value) -> Result<Value, RpcError> {

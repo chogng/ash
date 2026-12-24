@@ -4120,7 +4120,6 @@ fn select_model(
                 model: Patch::Value(model_ref(model)),
                 model_reasoning_effort: Patch::Missing,
                 approval_review_model: Patch::Missing,
-                lightweight_model: Patch::Missing,
                 thread_title_model: Patch::Missing,
                 thread_recap_model: Patch::Missing,
                 thread_recap_enabled: Patch::Missing,

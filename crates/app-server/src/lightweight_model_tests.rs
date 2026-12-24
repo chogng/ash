@@ -2,6 +2,8 @@ use super::*;
 use crate::model_catalog::ModelPreferencesCommand;
 use crate::model_catalog::ModelPreferencesError;
 use crate::model_catalog::UnavailableModelCatalog;
+use ash_app_server_protocol::protocol::model::ModelCatalogSource;
+use ash_config::ActivityTitleProvider;
 use ash_protocol::ModelId;
 use ash_protocol::ModelInfo;
 use ash_protocol::ProviderId;
@@ -73,35 +75,170 @@ fn choice(id: &str) -> TaskModelSelection {
 }
 
 #[test]
-fn task_then_global_override_survives_an_empty_catalog() {
+fn explicit_task_models_survive_an_empty_catalog_without_affecting_other_tasks() {
     let mut config = ResolvedConfig::from(&ash_config::UserConfigDocument::default());
     let conversation = entry("other", "main").model;
     let select = |task: LightweightTask, config: &ResolvedConfig| {
         task.selection(config, &UnavailableModelCatalog, &conversation)
     };
     assert!(select(LightweightTask::ActivityTitle, &config).is_none());
-    config.lightweight_model = Some(choice("shared"));
-    for task in [
-        LightweightTask::ThreadTitle,
-        LightweightTask::ActivityTitle,
-        LightweightTask::ThreadRecap,
-    ] {
-        assert_eq!(select(task, &config), Some(choice("shared")));
-    }
     config.thread_title_model = Some(choice("title"));
     config.thread_recap_model = Some(choice("recap"));
     assert_eq!(
         select(LightweightTask::ThreadTitle, &config),
         Some(choice("title"))
     );
-    assert_eq!(
-        select(LightweightTask::ActivityTitle, &config),
-        Some(choice("title"))
-    );
+    assert!(select(LightweightTask::ActivityTitle, &config).is_none());
     assert_eq!(
         select(LightweightTask::ThreadRecap, &config),
         Some(choice("recap"))
     );
+}
+
+#[test]
+fn activity_title_auto_uses_only_overrides_for_the_conversation_provider() {
+    let main = entry("custom", "main").model;
+    let mut small = entry("custom", "small");
+    small.supported_reasoning_efforts = [ReasoningEffort::None, ReasoningEffort::Low]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    let catalog = Candidates(vec![entry("other", "small"), small]);
+    let mut config = ResolvedConfig::default();
+    config.thread_title_model = Some(choice("session-title"));
+    config.activity_title.providers.insert(
+        ProviderId::new("other").unwrap(),
+        ActivityTitleProvider {
+            model: ModelId::new("unrelated").unwrap(),
+        },
+    );
+    let select = |config: &ResolvedConfig| {
+        LightweightTask::ActivityTitle
+            .selection(config, &catalog, &main)
+            .unwrap()
+    };
+    assert_eq!(
+        select(&config),
+        TaskModelSelection {
+            model: choice("small").model,
+            reasoning_effort: Some(ReasoningEffort::Low),
+        }
+    );
+    config.activity_title.providers.insert(
+        main.provider.clone(),
+        ActivityTitleProvider {
+            model: ModelId::new("scoped").unwrap(),
+        },
+    );
+    config.activity_title.reasoning_effort = ReasoningEffort::Minimal;
+    assert_eq!(
+        select(&config),
+        TaskModelSelection {
+            model: choice("scoped").model,
+            reasoning_effort: Some(ReasoningEffort::Minimal),
+        }
+    );
+    assert_eq!(
+        LightweightTask::ThreadTitle.selection(&config, &catalog, &main),
+        Some(choice("session-title"))
+    );
+    assert_eq!(
+        LightweightTask::ThreadRecap
+            .selection(&config, &catalog, &main)
+            .unwrap()
+            .model,
+        choice("small").model
+    );
+}
+
+#[test]
+fn activity_title_override_cannot_change_the_resolved_connection() {
+    let routed = |name: &str, connection: &str| {
+        let mut item = entry("custom", name);
+        item.source = Some(ModelCatalogSource {
+            provider_id: item.model.provider.clone(),
+            connection_id: ash_protocol::ModelConnectionId::new(connection).unwrap(),
+            metadata: ash_protocol::ModelMetadataQuality::UserConfigured,
+        });
+        item
+    };
+    let main = routed("main", "first");
+    let mut catalog = Candidates(vec![main.clone(), routed("scoped", "second")]);
+    let mut config = ResolvedConfig::default();
+    config.activity_title.providers.insert(
+        main.model.provider.clone(),
+        ActivityTitleProvider {
+            model: ModelId::new("scoped").unwrap(),
+        },
+    );
+    assert!(
+        LightweightTask::ActivityTitle
+            .selection(&config, &catalog, &main.model)
+            .is_none()
+    );
+    catalog.0[1] = routed("scoped", "first");
+    assert_eq!(
+        LightweightTask::ActivityTitle
+            .selection(&config, &catalog, &main.model)
+            .unwrap()
+            .model,
+        choice("scoped").model
+    );
+}
+
+#[test]
+fn activity_title_off_and_current_bypass_automatic_selection() {
+    let mut main = entry("custom", "main");
+    main.supported_reasoning_efforts = [
+        ReasoningEffort::Minimal,
+        ReasoningEffort::Low,
+        ReasoningEffort::High,
+    ]
+    .into_iter()
+    .map(Into::into)
+    .collect();
+    let catalog = Candidates(vec![entry("custom", "small"), main.clone()]);
+    let mut config = ResolvedConfig::default();
+    let select = |config: &ResolvedConfig| {
+        LightweightTask::ActivityTitle.selection(config, &catalog, &main.model)
+    };
+    config.activity_title.providers.insert(
+        main.model.provider.clone(),
+        ActivityTitleProvider {
+            model: ModelId::new("scoped").unwrap(),
+        },
+    );
+    config.activity_title.mode = ActivityTitleMode::Off;
+    assert!(select(&config).is_none());
+    config.activity_title.mode = ActivityTitleMode::Current;
+    assert_eq!(
+        select(&config),
+        Some(TaskModelSelection {
+            model: main.model.clone(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+        })
+    );
+    config.activity_title.reasoning_effort = ReasoningEffort::High;
+    assert_eq!(select(&config), Some(choice("main")));
+    config.activity_title.reasoning_effort = ReasoningEffort::Max;
+    assert_eq!(
+        select(&config).unwrap().reasoning_effort,
+        Some(ReasoningEffort::Minimal)
+    );
+}
+
+#[test]
+fn activity_title_skips_effort_for_models_without_reasoning() {
+    let mut small = entry("custom", "small");
+    small.capabilities.reasoning = ash_protocol::CapabilitySupport::Unsupported;
+    let selected = LightweightTask::ActivityTitle
+        .selection(
+            &ResolvedConfig::default(),
+            &Candidates(vec![small]),
+            &choice("main").model,
+        )
+        .unwrap();
+    assert_eq!(selected.reasoning_effort, None);
 }
 
 #[test]
@@ -118,19 +255,30 @@ fn automatic_stays_on_provider_and_skips_retiring_undiscovered_or_locked_candida
         absent,
         entry("custom", "locked"),
     ]);
-    let mut config = ResolvedConfig::from(&ash_config::UserConfigDocument::default());
+    let config = ResolvedConfig::default();
     let conversation = entry("custom", "expensive").model;
-    let select = |config: &ResolvedConfig, catalog: &Candidates| {
-        LightweightTask::ThreadRecap.selection(config, catalog, &conversation)
-    };
-    assert!(select(&config, &catalog).is_none());
+    let other = entry("other", "main").model;
+    let tasks = [
+        LightweightTask::ThreadTitle,
+        LightweightTask::ActivityTitle,
+        LightweightTask::ThreadRecap,
+    ];
+    for task in tasks {
+        assert!(task.selection(&config, &catalog, &conversation).is_none());
+        assert_eq!(
+            task.selection(&config, &catalog, &other).unwrap().model,
+            entry("other", "small").model
+        );
+    }
     catalog
         .0
         .extend([entry("custom", "first"), entry("custom", "second")]);
-    assert_eq!(
-        select(&config, &catalog).unwrap().model,
-        choice("first").model
-    );
-    config.lightweight_model = Some(choice("override"));
-    assert_eq!(select(&config, &catalog), Some(choice("override")));
+    for task in tasks {
+        assert_eq!(
+            task.selection(&config, &catalog, &conversation)
+                .unwrap()
+                .model,
+            choice("first").model
+        );
+    }
 }

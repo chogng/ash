@@ -296,7 +296,7 @@ Chat Debug／Agent Debug Logs 逐次显示客户端计时；`rollout-trace` 统�
 | BigModel 和 Z.AI 的 API、Coding Plan 和 Start Plan | `glm-5.3-flash`                        |
 | Kimi 各连接、xAI、Meta、Ollama 和通用兼容接入      | 无自动推荐                             |
 
-候选顺序只表达产品偏好。App Server 读取当前连接的目录，跳过已退役、未发现和无法确认访问权限的候选。新接入在供应商定义中声明候选即可。Core 的 `LightweightModelService` 负责无工具调用和取消检查，任务各自处理输入、输出与持久化。
+候选顺序只表达产品偏好。App Server 读取当前连接的目录，跳过已退役、未发现和无法确认访问权限的候选。新接入在供应商定义中声明候选即可。Core 的 `LightweightModelService` 负责无工具调用和取消检查，任务各自处理输入、输出与持久化。[活动标题](../../../docs/config.md#执行卡片的活动标题)默认沿用这条路径，也可以关闭生成或显式使用本轮模型。该选项只影响 Ash 的后台请求。
 
 ### 提示词模板
 

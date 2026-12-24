@@ -668,12 +668,13 @@ test('activity title inference sends only the session scope, tool identities and
 	const service = createAppServerAgentThreadService({
 		async request(definition: { method: string; }, params: unknown): Promise<unknown> {
 			requests.push({ method: definition.method, params });
-			return titles;
+			return requests.length === 1 ? titles : null;
 		},
 	} as unknown as AppServerProtocolClient);
 	const input = { sessionId: 's', threadId: 'thread', turnId: 'turn', toolItemIds: ['a', 'b'], locale: 'en' };
 	assert.deepEqual(await service.generateActivityTitle!(input), titles);
 	assert.deepEqual(requests, [{ method: 'session/activityTitle', params: input }]);
+	assert.equal(await service.generateActivityTitle!(input), undefined);
 });
 
 test('Thread context inspection keeps its scope and converts usage at the Agent boundary', async () => {

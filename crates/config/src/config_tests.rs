@@ -602,14 +602,66 @@ fn custom_provider_survives_restart_and_rejects_stale_update() {
 }
 
 #[test]
-fn lightweight_selection_survives_restart_and_can_be_cleared_independently() {
-    let path = config_path("lightweight");
+fn legacy_lightweight_model_is_removed_without_creating_or_overwriting_task_choices() {
+    let legacy = "[agent.lightweightModel]\nprovider = 'openai'\nmodel = 'old-default'\n";
+    for version in ["", "schemaVersion = 14\n"] {
+        let decoded = crate::document_migration::decode(&format!("{version}{legacy}")).unwrap();
+        assert!(decoded.rewrite_required);
+        assert_eq!(
+            decoded.document.agent,
+            crate::document::AgentConfig::default()
+        );
+    }
+    let source = format!(
+        "schemaVersion = 14\n{legacy}
+[agent.threadTitleModel]
+provider = 'openai'
+model = 'dedicated-title'
+[agent.threadRecapModel]
+provider = 'google'
+model = 'dedicated-recap'
+[agent.activity_title.providers.openai]
+model = 'dedicated-activity'
+"
+    );
+    let decoded = crate::document_migration::decode(&source).unwrap();
+    assert!(decoded.rewrite_required);
+    let encoded = crate::document_migration::encode(&decoded.document).unwrap();
+    assert!(!encoded.contains("lightweightModel"));
+    let reopened = crate::document_migration::decode(&encoded).unwrap();
+    assert!(!reopened.rewrite_required);
+    let agent = reopened.document.agent;
+    assert_eq!(
+        agent.thread_title_model.unwrap().model,
+        model_ref("openai", "dedicated-title")
+    );
+    assert_eq!(
+        agent.thread_recap_model.unwrap().model,
+        model_ref("google", "dedicated-recap")
+    );
+    assert_eq!(
+        agent.activity_title.providers[&provider_id("openai")]
+            .model
+            .as_str(),
+        "dedicated-activity"
+    );
+    assert!(
+        crate::document_migration::decode(&format!(
+            "schemaVersion = {CONFIG_FILE_SCHEMA_VERSION}\n{legacy}"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn title_selection_survives_restart_and_can_be_cleared_independently() {
+    let path = config_path("thread-title");
     let update = |id, rev, patch| {
         let mut request = update_preferences(id, rev, Patch::Missing);
         let UserConfigCommand::UpdatePreferences(prefs) = &mut request.command else {
             unreachable!()
         };
-        prefs.lightweight_model = patch;
+        prefs.thread_title_model = patch;
         request
     };
     let model = TaskModelSelection {
@@ -624,8 +676,9 @@ fn lightweight_selection_survives_restart_and_can_be_cleared_independently() {
     drop(store);
     let store = ConfigStore::open(&path).unwrap();
     let values = store.read_snapshot().unwrap().values;
-    assert_eq!(values.lightweight_model.as_ref(), Some(&model));
-    assert!(values.thread_recap_model.is_none() && values.thread_title_model.is_none());
+    assert_eq!(values.thread_title_model.as_ref(), Some(&model));
+    assert!(values.thread_recap_model.is_none());
+    assert_eq!(values.activity_title, ActivityTitleConfig::default());
     store
         .apply(update("clear", revision.get(), Patch::Null))
         .unwrap();
@@ -634,7 +687,7 @@ fn lightweight_selection_survives_restart_and_can_be_cleared_independently() {
             .read_snapshot()
             .unwrap()
             .values
-            .lightweight_model
+            .thread_title_model
             .is_none()
     );
     drop(store);
@@ -659,7 +712,6 @@ fn update_preferences(
             model,
             model_reasoning_effort: Patch::Missing,
             approval_review_model: Patch::Missing,
-            lightweight_model: Patch::Missing,
             thread_title_model: Patch::Missing,
             thread_recap_model: Patch::Missing,
             thread_recap_enabled: Patch::Missing,
@@ -1211,7 +1263,6 @@ fn tool_mode_defaults_to_direct_and_updates_durably() {
                 model: Patch::Missing,
                 model_reasoning_effort: Patch::Missing,
                 approval_review_model: Patch::Missing,
-                lightweight_model: Patch::Missing,
                 thread_title_model: Patch::Missing,
                 thread_recap_model: Patch::Missing,
                 thread_recap_enabled: Patch::Missing,
@@ -1906,7 +1957,6 @@ fn approval_review_model_is_explicit_and_keeps_its_provider_configured() {
                 features: Default::default(),
                 model: Patch::Missing,
                 model_reasoning_effort: Patch::Missing,
-                lightweight_model: Patch::Missing,
                 thread_title_model: Patch::Missing,
                 thread_recap_model: Patch::Missing,
                 thread_recap_enabled: Patch::Missing,
@@ -2343,7 +2393,11 @@ fn external_migration_waits_for_the_config_writer_even_if_the_values_match() {
     let store = ConfigStore::open(&path).unwrap();
     let configured = configure_provider(&store, 0, "openai");
     let current = persisted_config_document(&path);
-    let legacy = current.replacen("schemaVersion = 14", "schemaVersion = 12", 1);
+    let legacy = current.replacen(
+        &format!("schemaVersion = {CONFIG_FILE_SCHEMA_VERSION}"),
+        "schemaVersion = 12",
+        1,
+    );
     assert_ne!(legacy, current);
 
     let mut writer = rusqlite::Connection::open(&path).unwrap();
@@ -4178,6 +4232,102 @@ fn custom_language_server_configuration_round_trips_and_rejects_invalid_boundari
     );
     drop(reopened);
     remove_config_files(&path);
+}
+
+#[test]
+fn activity_title_defaults_to_auto_and_low_without_storing_provider_defaults() {
+    let base = format!("schemaVersion = {CONFIG_FILE_SCHEMA_VERSION}\n");
+    for settings in [
+        "",
+        "[agent.activity_title]",
+        "[agent.activity_title]\nmode = 'auto'",
+    ] {
+        let document = crate::document_migration::decode(&format!("{base}{settings}"))
+            .unwrap()
+            .document;
+        let title = ResolvedConfig::from(&document).activity_title;
+        assert_eq!(title.mode, ActivityTitleMode::Auto);
+        assert_eq!(title.reasoning_effort, ash_protocol::ReasoningEffort::Low);
+        assert!(title.providers.is_empty());
+        let encoded = crate::document_migration::encode(&document).unwrap();
+        assert!(!encoded.contains("activity_title"));
+    }
+}
+
+#[test]
+fn activity_title_round_trips_modes_effort_and_provider_overrides() {
+    let base = format!("schemaVersion = {CONFIG_FILE_SCHEMA_VERSION}\n[agent.activity_title]\n");
+    for (mode, expected) in [
+        ("off", ActivityTitleMode::Off),
+        ("current", ActivityTitleMode::Current),
+    ] {
+        let document = crate::document_migration::decode(&format!("{base}mode = '{mode}'"))
+            .unwrap()
+            .document;
+        assert_eq!(document.agent.activity_title.mode, expected);
+        assert_eq!(
+            document.agent.activity_title.reasoning_effort,
+            ash_protocol::ReasoningEffort::Low
+        );
+        let encoded = crate::document_migration::encode(&document).unwrap();
+        assert_eq!(
+            crate::document_migration::decode(&encoded)
+                .unwrap()
+                .document,
+            document
+        );
+    }
+    let source = format!(
+        "{base}reasoning_effort = 'minimal'
+[agent.activity_title.providers.openai]
+model = 'first'
+[agent.activity_title.providers.google]
+model = 'second'
+"
+    );
+    let document = crate::document_migration::decode(&source).unwrap().document;
+    let title = ResolvedConfig::from(&document).activity_title;
+    assert_eq!(title.mode, ActivityTitleMode::Auto);
+    assert_eq!(
+        title.reasoning_effort,
+        ash_protocol::ReasoningEffort::Minimal
+    );
+    assert_eq!(
+        title.providers[&provider_id("openai")].model.as_str(),
+        "first"
+    );
+    assert_eq!(
+        title.providers[&provider_id("google")].model.as_str(),
+        "second"
+    );
+    let encoded = crate::document_migration::encode(&document).unwrap();
+    assert!(encoded.contains("[agent.activity_title.providers.openai]"));
+    assert!(encoded.contains("reasoning_effort = \"minimal\""));
+    assert_eq!(
+        crate::document_migration::decode(&encoded)
+            .unwrap()
+            .document,
+        document
+    );
+}
+
+#[test]
+fn activity_title_rejects_unknown_fields_modes_efforts_and_providers() {
+    let base = format!("schemaVersion = {CONFIG_FILE_SCHEMA_VERSION}\n[agent.activity_title]\n");
+    for setting in [
+        "mode = 'invalid'",
+        "reasoningEffort = 'high'",
+        "reasoning_effort = 'invalid'",
+        "model = 'unscoped'",
+        "[agent.activity_title.providers.unknown-provider]\nmodel = 'unknown'",
+        "[agent.activity_title.providers.openai]\nmodel = ''",
+        "[agent.activity_title.providers.openai]\nmodel = 'small'\nprovider = 'google'",
+    ] {
+        assert!(
+            crate::document_migration::decode(&format!("{base}{setting}")).is_err(),
+            "{setting}"
+        );
+    }
 }
 
 #[test]
