@@ -174,6 +174,7 @@ suite('diff character backgrounds', () => {
 			if (!sideBySide) {
 				const rows = original.locator('.ash-diff-original-row');
 				expect(await rows.count()).toBeGreaterThan(2);
+				await expect(page.locator('#single .ash-diff-inline-original-markers .stanza-diff-remove-sign')).toHaveCount(await rows.count());
 				await expect(original).toHaveText(originalText);
 				const geometry = await original.evaluate(node => {
 					const parent = node.getBoundingClientRect();
@@ -294,6 +295,9 @@ suite('diff action visibility', () => {
 				window.ashDiffIntegration.setComparisonText('shared\nbefore\nlast', 'shared\nafter\nlast');
 			});
 			const editor = page.locator('#single');
+			const originalText = editor.locator('.original .view-lines');
+			await expect(editor.locator('.original .line-numbers').first()).toBeVisible();
+			await expect(originalText.locator('.view-line')).toHaveCount(0);
 			const gutter = editor.locator('.ash-diff-gutter');
 			const revert = editor.getByRole('button', { name: locale === 'zh-CN' ? '还原更改' : 'Revert change', exact: true });
 			await expect(revert).toHaveCount(1);
@@ -322,6 +326,7 @@ suite('diff action visibility', () => {
 			await expect(gutter).toBeHidden();
 			await expect(revert).toHaveCount(0);
 			await page.evaluate(() => window.ashDiffIntegration.setViewMode(true, false, 900));
+			await expect(originalText).toContainText('before');
 			await expect(revert).toHaveCount(1);
 			await expect(gutter).toBeHidden();
 			await page.evaluate(() => window.ashDiffIntegration.setEditorFeatures({ renderGutterMenu: true, renderMarginRevertIcon: false }));

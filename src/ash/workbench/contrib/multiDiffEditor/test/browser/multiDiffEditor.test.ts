@@ -1,3 +1,5 @@
+import { ICodeHighlightingService } from '../../../../services/codeHighlighting/browser/codeHighlightingService.js';
+import { Range } from '../../../../../editor/common/core/range.js';
 import { WorkbenchConfiguration } from '../../../../common/configuration.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
@@ -80,6 +82,7 @@ for (const [name, value] of Object.entries({
 const { createCodeEditorServices, registerCodeEditorServices } = await import('../../../../../editor/test/browser/testCodeEditor.js');
 const { BrowserTextModelService } = await import('../../../../services/textmodelResolver/browser/browserTextModelService.js');
 const { BrowserTextResourceStore } = await import('../../../codeEditor/browser/browserTextResourceStore.js');
+import type { MultiDiffEditorInputItem } from '../../browser/multiDiffEditorInput.js';
 const { createMultiDiffEditorInput } = await import('../../browser/multiDiffEditorInput.js');
 const { MultiDiffEditor, MultiDiffEditorAllCollapsed } = await import('../../browser/multiDiffEditor.js');
 await import('../../../codeEditor/browser/toggleWordWrap.js');
@@ -318,6 +321,60 @@ test('Stanza multi-diff pane resolves visible comparisons and releases the compl
 	dom.window.close();
 });
 
+test('an immutable patch paints its own context and fetches both documents only on expansion', async () => {
+	const dom = createTestDom();
+	using close = toDisposable(() => dom.window.close());
+	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+	const parent = requiredElement<HTMLElement>(dom.window.document, 'main');
+	using resources = new DisposableStore();
+	const services = registerMultiDiffTestServices(createCodeEditorServices(resources));
+	registerDialogs(services, resources);
+	using models = uriIdentityServices.createInstance(BrowserTextModelService, new BrowserTextResourceStore(new BootstrapTextFiles()), {});
+	services.registerInstance(ITextModelResourceService, models);
+	await services.get(IConfigurationService).updateValue(CodeEditorConfiguration.diffReviewPreview, true);
+	let reads = 0;
+	services.registerInstance(ICodeHighlightingService, {
+		_serviceBrand: undefined,
+		highlight: async (language, text) => {
+			assert.equal(language, 'typescript');
+			assert.match(text, /^context\n(before|after)$/);
+			return { tokens: [{ range: new Range(2, 1, 2, 6), tokenType: 'keyword', modifiers: [] }] };
+		},
+	});
+	using pane = services.createInstance(MultiDiffEditor, {
+		resolveItem: async (item: MultiDiffEditorInputItem) => {
+			reads++;
+			return {
+				...item, original: { ...item.original, initialText: 'hidden\ncontext\nbefore\nlast' },
+				modified: { ...item.modified, initialText: 'hidden\ncontext\nafter\nlast' },
+			};
+		},
+	});
+	pane.create(parent);
+	pane.layout({ width: 850, height: 400 });
+	const input = createMultiDiffEditorInput(URI.parse('ash-multi-diff:/partial'), [{
+		label: 'test.ts', patch: '@@ -2,2 +2,2 @@\n context\n-before\n+after\n',
+		original: { resource: URI.parse('snapshot:/before/test.ts'), readOnly: true, languageId: 'typescript' },
+		modified: { resource: URI.parse('snapshot:/after/test.ts'), readOnly: true, languageId: 'typescript' },
+	}], 'Changes');
+	await pane.setInput(input, new AbortController().signal);
+	await waitForPane(() => !!parent.querySelector('.ash-diff-review-row.hidden-region'));
+	assert.equal(reads, 0);
+	const item = pane.comparisonItems[0]!;
+	assert.ok(item.snapshot);
+	assert.equal(item.model, undefined);
+	assert.equal(item.snapshot.modified.getLineContent(3), 'after');
+	await waitForPane(() => !!parent.querySelector('[data-review-line="3"] .token-keyword'));
+	assert.equal(reads, 0);
+	assert.match(parent.textContent!, /context/);
+	requiredElement<HTMLButtonElement>(parent, '.ash-diff-review-row.hidden-region').click();
+	await waitForPane(() => !!item.model && parent.textContent!.includes('hidden'));
+	assert.equal(reads, 1);
+	assert.match(parent.textContent!, /last/);
+	assert.equal(parent.querySelectorAll('.ash-diff-review-row.hidden-region').length, 0);
+	assert.equal(parent.querySelectorAll('.stanza-editor').length, 0);
+});
+
 test('Multi-diff headers and file list use repository-relative labels for snapshot resources', async () => {
 	const dom = createTestDom();
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
@@ -367,6 +424,58 @@ test('Multi-diff headers and file list use repository-relative labels for snapsh
 	} finally {
 		dom.window.close();
 	}
+});
+
+test('collapsed snapshots cancel offscreen statistics and reuse only unchanged results after refresh', async () => {
+	const dom = createTestDom();
+	using close = toDisposable(() => dom.window.close());
+	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+	const parent = requiredElement<HTMLElement>(dom.window.document, 'main');
+	using models = uriIdentityServices.createInstance(BrowserTextModelService, new BrowserTextResourceStore(new BootstrapTextFiles()), {});
+	using resources = new DisposableStore();
+	const services = createCodeEditorServices(resources);
+	registerDialogs(services, resources);
+	services.registerInstance(ITextModelResourceService, models);
+	const requests: string[] = [];
+	const pending: AbortSignal[] = [];
+	services.registerInstance(IDiffService, {
+		createComputationService: () => Object.assign(new PaneTestDiffComputationService(), {
+			async computeLineStatistics(_before: string, after: string, _options: IDocumentDiffProviderOptions, signal: AbortSignal) {
+				requests.push(after);
+				if (after === 'pending') {
+					pending.push(signal);
+					await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+					signal.throwIfAborted();
+				}
+				return { additions: after === 'changed' ? 2 : 1, deletions: 0 };
+			},
+		}),
+	});
+	using pane = registerMultiDiffTestServices(services).createInstance(MultiDiffEditor, {
+		compactFileHeader: true, createFileActions: () => toDisposable(() => { }),
+	});
+	pane.create(parent);
+	const snapshot = (second: string) => createMultiDiffEditorInput(URI.parse('ash-multi-diff:/stats'), Array.from({ length: 48 }, (_, i) => ({
+		id: String(i), label: i + '.ts',
+		alignment: i === 2 ? { spans: [[0, 1, 0, 1]], trimCompatible: true } : undefined,
+		original: { resource: URI.parse('snapshot:/before/' + i), readOnly: true, initialText: '' },
+		modified: { resource: URI.parse('snapshot:/after/' + i), readOnly: true, initialText: i === 1 ? second : i === 14 ? 'pending' : String(i) },
+	})), 'Changes');
+	await pane.setInput(snapshot('previous'), new AbortController().signal);
+	pane.collapseAll();
+	pane.layout({ width: 460, height: 600 });
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(pending.length, 1);
+	assert.ok(!requests.includes('2'));
+	assert.equal(parent.querySelectorAll('.ash-changes-stats')[2]?.textContent, '+1');
+	assert.equal(pending[0]!.aborted, false);
+	pane.layout({ width: 460, height: 160 });
+	assert.equal(pending[0]!.aborted, true);
+	requests.length = 0;
+	assert.ok(pane.updateInput(snapshot('changed')));
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(requests, ['changed']);
+	assert.equal(parent.querySelectorAll('.ash-changes-stats')[1]?.textContent, '+2');
 });
 
 test('Multi-diff pane acquires text models as files enter the viewport and releases them on clear', async () => {

@@ -62,8 +62,7 @@ export class PositionOffsetTransformer extends PositionOffsetTransformerBase {
 		if (this._lineStartOffsetByLineIdx) return;
 		this._lineStartOffsetByLineIdx = [0];
 		this._lineEndOffsetByLineIdx = [];
-		for (let index = 0; index < this.text.length; index += 1) {
-			if (this.text.charCodeAt(index) !== CharCode.LineFeed) continue;
+		for (let index = this.text.indexOf('\n'); index !== -1; index = this.text.indexOf('\n', index + 1)) {
 			this._lineStartOffsetByLineIdx.push(index + 1);
 			this._lineEndOffsetByLineIdx.push(index > 0 && this.text.charCodeAt(index - 1) === CharCode.CarriageReturn ? index - 1 : index);
 		}

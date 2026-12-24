@@ -1,45 +1,269 @@
+import { raceCancellationError, timeout } from '../../../base/common/async.js';
 import { type WebWorkerRequestHandler } from '../../../base/common/worker/webWorker.js';
+import type { DiffLineStatistics } from './documentDiffProvider.js';
 import { LineRange } from '../core/ranges/lineRange.js';
+import { decodeSnapshot, encodeSnapshot } from './diffSnapshotTransfer.js';
 import { Range } from '../core/range.js';
 import { type DiffComputationRequest } from './diffComputationService.js';
-import { DefaultLinesDiffComputer } from './defaultLinesDiffComputer/defaultLinesDiffComputer.js';
+import { DefaultLinesDiffComputer, type Span } from './defaultLinesDiffComputer/defaultLinesDiffComputer.js';
 import { LinesDiff, MovedText } from './linesDiffComputer.js';
 import { DetailedLineRangeMapping, LineRangeMapping, RangeMapping } from './rangeMapping.js';
 
 export const diffWorkerChannel = { protocol: 'ash.editor.diff', version: 1 };
 
-/** Each request owns its input snapshots; the Worker retains no document state. */
-export const diffWorkerHandler: WebWorkerRequestHandler = {
-	async handleRequest(message, signal) {
-		const request = message.request;
-		if (!isRecord(request) || !isDocument(request.original) || !isDocument(request.modified) || !isOptions(request.options)) {
-			throw new TypeError('Invalid editor diff request');
+export type LineMatcher = (before: string, after: string, ignoreTrimWhitespace: boolean) => Uint32Array | undefined;
+
+/** Each request owns its input snapshots. Only the optional accelerator is shared. */
+export function createDiffWorkerHandler(load?: () => Promise<LineMatcher>): WebWorkerRequestHandler {
+	const accelerator = load && new WorkerLineMatcher(load);
+	return {
+		async handleRequest(message, signal) {
+			const request = message.request;
+			if (!isRecord(request) || !isDocument(request.original) || !isDocument(request.modified) || !isOptions(request.options)) {
+				throw new TypeError('Invalid editor diff request');
+			}
+			signal.throwIfAborted();
+			const computer = new DefaultLinesDiffComputer();
+			const stats = message.statisticsOnly === true;
+			if (stats && request.original.text === request.modified.text) return { additions: 0, deletions: 0 };
+			const [before, after] = stats ? changedText(request.original.text, request.modified.text) : [request.original.text, request.modified.text];
+			const original = before.split('\n');
+			const modified = after.split('\n');
+			const started = performance.now();
+			const alignment = !stats && message.compactSnapshot === true && message.spans !== undefined
+				? readAlignment(message.spans, message.fullLengths, original.length, modified.length, request.options.computeMoves)
+				: undefined;
+			if (alignment?.fullLengths) {
+				return encodeSnapshot(await computer.refineReplacements(original, modified, alignment.spans, alignment.fullLengths, request.options, signal, started));
+			}
+			const spans = alignment?.spans ?? await accelerator?.compute(before, after, original, modified, request.options, signal);
+			if (stats) {
+				signal.throwIfAborted();
+				if (request.options.maxComputationTimeMs && performance.now() - started >= request.options.maxComputationTimeMs) return null;
+				// Boundary rotation doesn't affect counts. Skip all character and move analysis.
+				const matches = spans
+					? original.length - spans.reduce((count, [a, b]) => count + b - a, 0)
+					: await computer.countMatchingLines(original, modified, request.options, signal, started);
+				return matches === undefined ? null : {
+					additions: request.modified.text ? modified.length - matches : 0,
+					deletions: request.original.text ? original.length - matches : 0,
+				};
+			}
+			const result = await computer.computeDiffAsync(original, modified, request.options, signal, spans, started);
+			return message.compactSnapshot === true ? encodeSnapshot(result) : result;
+		},
+		handleNotification() {
+			throw new TypeError('Editor diff does not accept notifications');
+		},
+	};
+}
+
+export const diffWorkerHandler = createDiffWorkerHandler();
+
+function readAlignment(value: unknown, lengths: unknown, before: number, after: number, moves: boolean | undefined) {
+	const invalid = () => new TypeError('Invalid snapshot line alignment');
+	let fullLengths: [number, number] | undefined;
+	if (lengths !== undefined) {
+		if (moves || !Array.isArray(lengths) || lengths.length !== 2 || !lengths.every(isIndex)) throw invalid();
+		fullLengths = [lengths[0], lengths[1]];
+	}
+	if (!Array.isArray(value)) throw invalid();
+	const spans: Span[] = [];
+	let left = 0, right = 0, changedLeft = 0, changedRight = 0;
+	for (const item of value) {
+		if (!Array.isArray(item) || item.length !== 4 || !item.every(n => Number.isSafeInteger(n) && n >= 0)) throw invalid();
+		const [a, b, c, d] = item;
+		if (a < left || a > b || c < right || c > d || a - left !== c - right || (a === b && c === d)
+			|| (fullLengths && (a === b || c === d))) throw invalid();
+		spans.push([a, b, c, d]);
+		changedLeft += b - a;
+		changedRight += d - c;
+		left = b;
+		right = d;
+	}
+	const [original, modified] = fullLengths ?? [before, after];
+	if (left > original || right > modified || original - left !== modified - right
+		|| (fullLengths && (changedLeft !== before || changedRight !== after))) throw invalid();
+	return { spans, fullLengths };
+}
+
+class WorkerLineMatcher {
+	private loading: Promise<LineMatcher | undefined> | undefined;
+	private match: LineMatcher | undefined;
+
+	constructor(private readonly load: () => Promise<LineMatcher>) { }
+
+	async compute(before: string, after: string, original: string[], modified: string[],
+		options: DiffComputationRequest['options'], signal: AbortSignal): Promise<Span[] | undefined> {
+		// Larger inputs stay on the cooperatively cancellable path.
+		if (original.length > 200_000 || modified.length > 200_000) return undefined;
+		const started = performance.now();
+		const trim = options.ignoreTrimWhitespace;
+		const same = (a: string, b: string) => a === b || trim && a.trim() === b.trim();
+		let start = 0;
+		let end = original.length;
+		let otherEnd = modified.length;
+		let left = 0;
+		let right = 0;
+		let leftEnd = before.length;
+		let rightEnd = after.length;
+		// Follow Myers' prefix-before-suffix order even for duplicate lines. Only
+		// encode the undecided window, preserving the full arrays for alignment.
+		while (start < end && start < otherEnd && same(original[start]!, modified[start]!)) {
+			left += original[start]!.length + 1;
+			right += modified[start]!.length + 1;
+			start++;
 		}
-		return new DefaultLinesDiffComputer().computeDiffAsync(
-			request.original.text.split('\n'),
-			request.modified.text.split('\n'),
-			request.options,
-			signal,
-		);
-	},
-	handleNotification() {
-		throw new TypeError('Editor diff does not accept notifications');
-	},
-};
+		while (start < end && start < otherEnd && same(original[end - 1]!, modified[otherEnd - 1]!)) {
+			leftEnd -= original[--end]!.length + 1;
+			rightEnd -= modified[--otherEnd]!.length + 1;
+		}
+		if (start === end && start === otherEnd) return [];
+		if (start === end || start === otherEnd) return [[start, end, start, otherEnd]];
+		// The JS strings already exist. Prove independent substitutions here
+		// before encoding and indexing a large unchanged middle again in Wasm.
+		if (end === otherEnd && end - start >= 256) {
+			const spans = independentReplacements(original, modified, start, end, trim);
+			if (spans) return spans;
+		}
+		const a = before.slice(left, leftEnd);
+		const b = after.slice(right, rightEnd);
+		// UTF-8 conversion would conflate lone UTF-16 surrogates with U+FFFD.
+		const limit = 8 * 1024 * 1024;
+		if (a.length > limit || b.length > limit || /[\ud800-\udfff]/u.test(a) || /[\ud800-\udfff]/u.test(b)) return undefined;
+		if (!this.match) {
+			// Keep loading in the background if the asset takes too long to arrive.
+			this.loading ??= Promise.resolve().then(this.load).catch(() => undefined);
+			const remaining = options.maxComputationTimeMs ? options.maxComputationTimeMs - (performance.now() - started) : Infinity;
+			if (remaining <= 0) return undefined;
+			const wait = timeout(Math.min(40, Math.ceil(remaining)));
+			try {
+				const match = await raceCancellationError(Promise.race([this.loading, wait]), signal);
+				if (!match) return undefined;
+				this.match = match;
+			} finally {
+				wait.cancel();
+			}
+		}
+		signal.throwIfAborted();
+		if (options.maxComputationTimeMs && performance.now() - started >= options.maxComputationTimeMs) return undefined;
+		let packed: Uint32Array | undefined;
+		try {
+			packed = this.match(a, b, trim);
+		} catch {
+			// A trapped instance may be unusable. Keep this worker on the TS path.
+			this.match = undefined;
+			this.loading = Promise.resolve(undefined);
+		}
+		signal.throwIfAborted();
+		return packed && unpackSpans(packed, start, end, otherEnd);
+	}
+}
+
+/** If no replaced line occurs on the other side, every equal line must
+ * match at its current index. Any ambiguity goes to the general matcher. */
+function independentReplacements(original: string[], modified: string[], start: number, end: number, trim: boolean): Span[] | undefined {
+	const removed = new Set<string>();
+	const added = new Set<string>();
+	const spans: Span[] = [];
+	// Bound speculation on rewrites and on shifted blocks.
+	const limit = Math.floor((end - start) / 4);
+	let changed = 0;
+	let run = start;
+	for (let i = start; i < end; i++) {
+		const a = trim ? original[i]!.trim() : original[i]!;
+		const b = trim ? modified[i]!.trim() : modified[i]!;
+		if (a === b) {
+			if (run < i) spans.push([run, i, run, i]);
+			run = i + 1;
+		} else {
+			if (++changed > limit || added.has(a) || removed.has(b)) return undefined;
+			removed.add(a);
+			added.add(b);
+		}
+	}
+	if (run < end) spans.push([run, end, run, end]);
+	for (let i = start; i < end; i++) {
+		const line = trim ? original[i]!.trim() : original[i]!;
+		if ((removed.has(line) || added.has(line)) && line === (trim ? modified[i]!.trim() : modified[i])) return undefined;
+	}
+	return spans;
+}
+
+function unpackSpans(packed: Uint32Array, start: number, originalLength: number, modifiedLength: number): Span[] | undefined {
+	// Both edges of this window differ. An empty result or an unchanged
+	// leading/trailing gap would silently drop a change.
+	if (!packed.length || packed.length % 4 || packed[0] !== 0 || packed[2] !== 0) return undefined;
+	const spans: Span[] = [];
+	let left = start;
+	let right = start;
+	for (let i = 0; i < packed.length; i += 4) {
+		const a = start + packed[i]!;
+		const b = start + packed[i + 1]!;
+		const c = start + packed[i + 2]!;
+		const d = start + packed[i + 3]!;
+		if (a < left || a > b || b > originalLength || c < right || c > d || d > modifiedLength
+			|| a - left !== c - right || a === b && c === d) return undefined;
+		spans.push([a, b, c, d]);
+		left = b;
+		right = d;
+	}
+	return originalLength === left && modifiedLength === right ? spans : undefined;
+}
+
+/** Compare blocks before splitting so a small edit in a large file only allocates lines near the edit. */
+function changedText(before: string, after: string): [string, string] {
+	const original = before.includes('\r') ? before.replace(/\r\n?/g, '\n') : before;
+	const modified = after.includes('\r') ? after.replace(/\r\n?/g, '\n') : after;
+	const limit = Math.min(original.length, modified.length);
+	const block = 4096;
+	let start = 0;
+	while (start + block <= limit && original.slice(start, start + block) === modified.slice(start, start + block)) start += block;
+	// Keep both partial lines, including an empty line at the start or end of either side.
+	if (start) start = original.lastIndexOf('\n', start - 1) + 1;
+	let suffix = 0;
+	while (start + suffix + block <= limit
+		&& original.slice(original.length - suffix - block, original.length - suffix) === modified.slice(modified.length - suffix - block, modified.length - suffix)) {
+		suffix += block;
+	}
+	if (suffix) {
+		const newline = original.indexOf('\n', original.length - suffix);
+		suffix = newline < 0 ? 0 : original.length - newline;
+	}
+	return [original.slice(start, original.length - suffix), modified.slice(start, modified.length - suffix)];
+}
+
+export function readDiffStatistics(value: unknown): DiffLineStatistics | undefined {
+	if (value === null) return undefined;
+	if (!isRecord(value) || !isIndex(value.additions) || !isIndex(value.deletions)) throw new TypeError('Invalid diff line statistics');
+	return { additions: value.additions, deletions: value.deletions };
+}
+
+export interface DiffLineIndex {
+	readonly lineCount: number;
+	getLineLength(lineNumber: number): number;
+}
+
+function indexText(text: string): DiffLineIndex {
+	const lines = text.split('\n');
+	return { lineCount: lines.length, getLineLength: line => lines[line - 1]!.length };
+}
 
 /** Validates Worker coordinates and restores the standard diff value classes. */
-export function readDiffResult(value: unknown, request: DiffComputationRequest): LinesDiff {
+export function readDiffResult(value: unknown, request: DiffComputationRequest,
+	original: DiffLineIndex = indexText(request.original.text), modified: DiffLineIndex = indexText(request.modified.text)): LinesDiff {
+	if (value instanceof ArrayBuffer) value = decodeSnapshot(value);
 	if (!isRecord(value) || !Array.isArray(value.changes) || !Array.isArray(value.moves) || typeof value.hitTimeout !== 'boolean') {
 		throw new TypeError('Invalid editor diff result');
 	}
-	const original = request.original.text.split('\n');
-	const modified = request.modified.text.split('\n');
+	const originalCount = original.lineCount;
+	const modifiedCount = modified.lineCount;
 	let originalEnd = 1;
 	let modifiedEnd = 1;
 	const changes = value.changes.map((item): DetailedLineRangeMapping => {
 		if (!isRecord(item)) throw new TypeError('Invalid editor diff change');
-		const left = readLineRange(item.original, original.length);
-		const right = readLineRange(item.modified, modified.length);
+		const left = readLineRange(item.original, originalCount);
+		const right = readLineRange(item.modified, modifiedCount);
 		if (left.startLineNumber < originalEnd || right.startLineNumber < modifiedEnd
 			|| left.startLineNumber - originalEnd !== right.startLineNumber - modifiedEnd
 			|| left.isEmpty && right.isEmpty) {
@@ -50,19 +274,19 @@ export function readDiffResult(value: unknown, request: DiffComputationRequest):
 		const innerChanges = item.innerChanges === undefined ? undefined : readRangeMappings(item.innerChanges, original, modified, left, right);
 		return new DetailedLineRangeMapping(left, right, innerChanges);
 	});
-	if (original.length + 1 - originalEnd !== modified.length + 1 - modifiedEnd) {
+	if (originalCount + 1 - originalEnd !== modifiedCount + 1 - modifiedEnd) {
 		throw new RangeError('Editor diff changes do not cover the requested lines');
 	}
 	const moves = value.moves.map((item): MovedText => {
 		if (!isRecord(item) || !isRecord(item.lineRangeMapping) || !Array.isArray(item.changes)) {
 			throw new TypeError('Invalid editor diff move');
 		}
-		const left = readLineRange(item.lineRangeMapping.original, original.length);
-		const right = readLineRange(item.lineRangeMapping.modified, modified.length);
+		const left = readLineRange(item.lineRangeMapping.original, originalCount);
+		const right = readLineRange(item.lineRangeMapping.modified, modifiedCount);
 		const moveChanges = item.changes.map((change): DetailedLineRangeMapping => {
 			if (!isRecord(change)) throw new TypeError('Invalid editor diff move change');
-			const changeLeft = readLineRange(change.original, original.length);
-			const changeRight = readLineRange(change.modified, modified.length);
+			const changeLeft = readLineRange(change.original, originalCount);
+			const changeRight = readLineRange(change.modified, modifiedCount);
 			if (!left.containsRange(changeLeft) || !right.containsRange(changeRight)) {
 				throw new RangeError('Invalid editor diff move change range');
 			}
@@ -83,7 +307,7 @@ function readLineRange(value: unknown, lineCount: number): LineRange {
 	return new LineRange(value.startLineNumber, value.endLineNumberExclusive);
 }
 
-function readRangeMappings(value: unknown, original: readonly string[], modified: readonly string[], left: LineRange, right: LineRange): RangeMapping[] {
+function readRangeMappings(value: unknown, original: DiffLineIndex, modified: DiffLineIndex, left: LineRange, right: LineRange): RangeMapping[] {
 	if (!Array.isArray(value)) throw new TypeError('Invalid editor diff inner changes');
 	let previousOriginal: Range | undefined;
 	let previousModified: Range | undefined;
@@ -106,13 +330,13 @@ function startsBeforeEnd(next: Range, previous: Range): boolean {
 		|| (next.startLineNumber === previous.endLineNumber && next.startColumn < previous.endColumn);
 }
 
-function readRange(value: unknown, lines: readonly string[], parent: LineRange): Range {
+function readRange(value: unknown, lines: DiffLineIndex, parent: LineRange): Range {
 	if (!isRecord(value) || !isIndex(value.startLineNumber) || !isIndex(value.endLineNumber)
 		|| !isIndex(value.startColumn) || !isIndex(value.endColumn)
 		|| value.startLineNumber !== value.endLineNumber
 		|| !parent.contains(value.startLineNumber)
 		|| value.startColumn < 1 || value.startColumn > value.endColumn
-		|| value.endColumn > lines[value.startLineNumber - 1]!.length + 1) {
+		|| value.endColumn > lines.getLineLength(value.startLineNumber) + 1) {
 		throw new RangeError('Invalid editor diff text range');
 	}
 	return new Range(value.startLineNumber, value.startColumn, value.endLineNumber, value.endColumn);
@@ -129,6 +353,7 @@ function isOptions(value: unknown): value is DiffComputationRequest['options'] {
 		&& typeof value.maxComputationTimeMs === 'number'
 		&& Number.isFinite(value.maxComputationTimeMs)
 		&& value.maxComputationTimeMs >= 0
+		&& (value.computeRawChanges === undefined || typeof value.computeRawChanges === 'boolean')
 		&& (value.extendToSubwords === undefined || typeof value.extendToSubwords === 'boolean')
 		&& (value.languageId === undefined || typeof value.languageId === 'string');
 }

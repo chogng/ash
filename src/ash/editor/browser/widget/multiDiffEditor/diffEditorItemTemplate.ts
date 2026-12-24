@@ -10,8 +10,10 @@ import { DiffEditorWidget } from '../diffEditor/diffEditorWidget.js';
 import { type IDocumentDiffItem } from './model.js';
 import { type IWorkbenchUIElementFactory } from './workbenchUIElementFactory.js';
 import { Range } from '../../../common/core/range.js';
+import type { LanguageToken } from '../../../common/tokens/languageTokens.js';
+import type { ReviewModel } from '../../../common/diff/reviewSnapshot.js';
 import type { DiffModel } from '../../../common/diff/diffModel.js';
-import type { DiffPreviewLayout } from './compressedVirtualizedScrollLayout.js';
+import type { DiffPreviewLayout, DiffPreviewRow } from './compressedVirtualizedScrollLayout.js';
 import type { IColorTheme } from '../../../../platform/theme/common/themeService.js';
 import { resolveSemanticTokenPresentation } from '../../../common/services/semanticTokensStyling.js';
 import { resolveSemanticTokenStyling } from '../../../common/services/semanticTokensProviderStyling.js';
@@ -22,7 +24,6 @@ import { MultiDiffReviewPreviewContext } from './multiDiffEditorOptions.js';
 import type { TrackedRange } from '../../../common/model/trackedRange.js';
 import { TrackedRangeStickiness } from '../../../common/model.js';
 
-export const MULTI_DIFF_HEADER_HEIGHT = 34;
 export const MULTI_DIFF_HORIZONTAL_INSET = 18;
 
 export interface DiffEditorItemLayout {
@@ -50,6 +51,7 @@ export class DiffEditorItemTemplate extends Disposable {
 	private readonly pendingScrollRestore = this._register(new MutableDisposable<IDisposable>());
 	private originalState: CodeEditorViewState | null = null;
 	private modifiedState: CodeEditorViewState | null = null;
+	private collapsedLayout: DiffEditorItemLayout | undefined;
 	private editorHeight = 0;
 	private editorLayout: IDimension | undefined;
 	private layingOutEditor = false;
@@ -113,7 +115,8 @@ export class DiffEditorItemTemplate extends Disposable {
 				actionsDomNode.append(open);
 				this._register(addDisposableListener(open, 'click', () => {
 					const location = this.saveViewState().preview;
-					const row = item.model?.diff?.rows.get(item.model.diff.hunks[0]?.rowStart ?? 0);
+					const diff = (item.model ?? item.snapshot)?.diff;
+					const row = diff?.rows.get(diff.hunks[0]?.rowStart ?? 0);
 					const side = location?.side ?? (row?.modifiedLineIndex === undefined ? 'original' : 'modified');
 					const line = (side === 'original' ? row?.originalLineIndex : row?.modifiedLineIndex) ?? 0;
 					onOpenEditor(side, location?.range ?? new Range(line + 1, 1, line + 1, 1));
@@ -146,11 +149,18 @@ export class DiffEditorItemTemplate extends Disposable {
 		this.toggleDomNode.focus({ preventScroll: true });
 	}
 
+	public layoutCollapsed(layout: DiffEditorItemLayout): void {
+		if (this.collapsedLayout === layout) return;
+		this.layout(layout, 0, 0);
+		this.collapsedLayout = layout;
+	}
+
 	public layout(layout: DiffEditorItemLayout, width: number, viewportHeight: number): IDimension {
+		this.collapsedLayout = undefined;
 		this.domNode.style.height = `${layout.height}px`;
 		this.domNode.style.top = `${layout.top}px`;
 		this.bodyDomNode.style.height = `${layout.bodyHeight}px`;
-		this.editorHeight = Math.min(layout.bodyHeight, Math.max(0, viewportHeight - MULTI_DIFF_HEADER_HEIGHT));
+		this.editorHeight = Math.min(layout.bodyHeight, Math.max(0, viewportHeight - (layout.height - layout.bodyHeight)));
 		this.editorHostDomNode.style.height = `${this.editorHeight}px`;
 		return this.layoutEditor(width);
 	}
@@ -175,16 +185,23 @@ export class DiffEditorItemTemplate extends Disposable {
 		return size;
 	}
 
-	public renderPreview(model: DiffModel, layout: DiffPreviewLayout, scrollTop: number, lineHeight: number, overscan: number,
+	public renderPreview(model: ReviewModel, layout: DiffPreviewLayout, scrollTop: number, lineHeight: number, overscan: number,
 		font: { readonly family: string; readonly size: number; readonly ligatures: boolean; }, theme: IColorTheme, showInlineChanges: boolean,
-		open: (side: 'original' | 'modified', range: Range) => void, reveal: (row: number) => void, expand: (row: number) => void): void {
+		open: (side: 'original' | 'modified', range: Range) => void, reveal: (row: number, side: 'original' | 'modified') => void, expand: (row: number) => void, onMeasure: (correction: number) => void): void {
 		let preview = this.previewSlot.value;
+		const restoreFocus = preview && preview.model !== model && preview.hasFocus();
+		if (preview && preview.model !== model) {
+			this.previewState = preview.location;
+			this.previewSlot.clear();
+			preview = undefined;
+		}
 		if (!preview) {
 			const cursor = this.modifiedState?.cursorState[0];
 			const initial = this.previewState ?? (cursor ? { side: 'modified' as const, range: Range.fromPositions(cursor.selectionStart, cursor.position) } : undefined);
 			preview = this.previewSlot.value = this.instantiationService.createInstance(ReviewPreview, this.editorHostDomNode, model, open, reveal, expand, initial);
 		}
-		preview.render(layout, scrollTop, this.editorHeight, lineHeight, overscan, font, theme, showInlineChanges);
+		preview.render(layout, scrollTop, this.editorHeight, lineHeight, overscan, font, theme, showInlineChanges, onMeasure);
+		if (restoreFocus) preview.focus();
 	}
 
 	public revealPreviewRow(row: number, focus: boolean): void {
@@ -320,7 +337,7 @@ export class DiffEditorItemTemplate extends Disposable {
 			}
 		}
 		this.updateToggleLabel(this.domNode.classList.contains('collapsed'));
-		const model = this.item.model;
+		const model = this.item.model ?? this.item.snapshot;
 		if (this.item.state === 'error') {
 			this.incompleteStatusDomNode.textContent = formatNlsMessage(localize('multiDiffEditor.loadError', 'Could not load {0}'), { 0: this.item.label });
 			return;
@@ -350,6 +367,11 @@ export class DiffEditorItemTemplate extends Disposable {
 }
 
 /** Read-only DOM projection. Text, syntax, history and persistence remain model-owned. */
+// Inline replacements display both sides of the same aligned row.
+function previewRowKey(row: DiffPreviewRow): number {
+	return row.original ? -row.rowIndex - 1 : row.rowIndex;
+}
+
 class ReviewPreview extends Disposable {
 	private readonly domNode: HTMLDivElement;
 	private readonly columns: readonly HTMLDivElement[];
@@ -364,18 +386,20 @@ class ReviewPreview extends Disposable {
 	private theme: IColorTheme | undefined;
 	private inlineChanges = true;
 	private layout: DiffPreviewLayout | undefined;
+	private readonly highlighting = this._register(new MutableDisposable<IDisposable>());
+	private snapshotTokens: Partial<Record<'original' | 'modified', ReadonlyMap<number, readonly LanguageToken[]>>> = {};
 
-	constructor(container: HTMLElement, private readonly model: DiffModel,
+	constructor(container: HTMLElement, readonly model: ReviewModel,
 		private readonly open: (side: 'original' | 'modified', range: Range) => void,
-		private readonly reveal: (row: number) => void, private readonly expand: (row: number) => void,
+		private readonly reveal: (row: number, side: 'original' | 'modified') => void, private readonly expand: (row: number) => void,
 		initial: DiffEditorItemViewState['preview'],
 		@IContextKeyService contextKeyService: IContextKeyService) {
 		super();
 		// The TextModel owns tracked handles; this view releases its lease early.
 		this._register(toDisposable(() => this.selectionAnchor?.dispose()));
 		if (initial) this.setSelection(initial.side, initial.range);
-		this.anchorLine = initial?.range.startLineNumber ?? 1;
-		this.caretLine = initial?.range.endLineNumber ?? 1;
+		this.anchorLine = this.selected?.range.startLineNumber ?? 1;
+		this.caretLine = this.selected?.range.endLineNumber ?? 1;
 		this.domNode = h(container.ownerDocument, 'div');
 		this.domNode.className = 'ash-diff-review-preview';
 		this.domNode.tabIndex = 0;
@@ -388,6 +412,7 @@ class ReviewPreview extends Disposable {
 			column.className = `ash-diff-review-column ${side}`;
 			this.domNode.append(column);
 			const source = model[side];
+			if (!('onBeforeAttached' in source)) return column;
 			const attached = source.onBeforeAttached();
 			this._register(toDisposable(() => source.onBeforeDetached(attached)));
 			this._register(source.tokenization.onDidChange(() => { this.revision = -1; this.onTokensChanged?.(); }));
@@ -412,8 +437,10 @@ class ReviewPreview extends Disposable {
 			this.captureTextSelection();
 			const location = this.location;
 			if (!location) return;
-			event.clipboardData?.setData('text/plain', this.model[location.side].getValueInRange(location.range));
+			const source = this.model[location.side];
 			event.preventDefault();
+			if ('hasRange' in source && !source.hasRange(location.range)) return;
+			event.clipboardData?.setData('text/plain', source.getValueInRange(location.range));
 		}));
 		this._register(addDisposableListener(this.domNode.ownerDocument, 'selectionchange', () => this.captureTextSelection()));
 		this._register(addDisposableListener<KeyboardEvent>(this.domNode, 'keydown', event => {
@@ -453,7 +480,7 @@ class ReviewPreview extends Disposable {
 			}
 			while (low < rows.length - 1 && rows.get(low)![side === 'original' ? 'originalLineIndex' : 'modifiedLineIndex'] === undefined) low++;
 			this.select(Math.min(low, rows.length - 1), side, event.shiftKey, false);
-			this.reveal(Math.min(low, rows.length - 1));
+			this.reveal(Math.min(low, rows.length - 1), side);
 		}));
 	}
 
@@ -462,6 +489,7 @@ class ReviewPreview extends Disposable {
 	public get location(): DiffEditorItemViewState['preview'] {
 		return this.selected && this.selectionAnchor ? { side: this.selected.side, range: this.selectionAnchor.range } : this.selected;
 	}
+	public hasFocus(): boolean { return this.domNode.contains(this.domNode.ownerDocument.activeElement); }
 	public focus(): void { this.domNode.focus({ preventScroll: true }); }
 
 	public select(rowIndex: number, preferred: 'original' | 'modified', extend: boolean, focus: boolean): void {
@@ -479,12 +507,12 @@ class ReviewPreview extends Disposable {
 	}
 
 	public render(layout: DiffPreviewLayout, scrollTop: number, height: number, lineHeight: number, overscan: number,
-		font: { readonly family: string; readonly size: number; readonly ligatures: boolean; }, theme: IColorTheme, inlineChanges: boolean): void {
+		font: { readonly family: string; readonly size: number; readonly ligatures: boolean; }, theme: IColorTheme, inlineChanges: boolean, onMeasure: (correction: number) => void): void {
 		if (!this.model.diff) return;
 		// The sticky host itself moves up at the end of the file. Its internal
 		// viewport must stop there, otherwise both offsets scroll the same rows away.
 		scrollTop = Math.min(scrollTop, Math.max(0, layout.height - height));
-		this.onTokensChanged = () => this.render(layout, scrollTop, height, lineHeight, overscan, font, theme, inlineChanges);
+		this.onTokensChanged = () => this.render(layout, scrollTop, height, lineHeight, overscan, font, theme, inlineChanges, onMeasure);
 		this.domNode.style.setProperty('--ash-review-line-height', `${lineHeight}px`);
 		this.domNode.style.setProperty('--ash-review-font-family', font.family);
 		this.domNode.style.setProperty('--ash-review-font-size', `${font.size}px`);
@@ -494,20 +522,40 @@ class ReviewPreview extends Disposable {
 			this.rows.clear();
 			this.revision = this.model.modified.version;
 			this.diff = this.model.diff;
+			if (this.theme !== theme && 'highlight' in this.model && this.model.highlight) {
+				const controller = new AbortController();
+				this.highlighting.value = toDisposable(() => controller.abort());
+				this.snapshotTokens = {};
+				// Paint text immediately and refresh both sides together after tokenization.
+				void Promise.all([this.model.getTokens('original', controller.signal), this.model.getTokens('modified', controller.signal)]).then(([original, modified]) => {
+					if (controller.signal.aborted) return;
+					this.snapshotTokens = { original, modified };
+					this.revision = -1;
+					this.onTokensChanged?.();
+				}, () => { /* Plain text stays usable if the grammar is unavailable. */ });
+			}
 			this.theme = theme;
 			this.inlineChanges = inlineChanges;
 		}
+		if (this.layout?.inline !== layout.inline) {
+			this.domNode.classList.toggle('inline', layout.inline);
+			this.columns[0]!.classList.toggle('original', !layout.inline);
+			this.columns[1]!.hidden = layout.inline;
+		}
 		this.layout = layout;
+		const columns = layout.inline ? [this.columns[0]!] : this.columns;
 		const visible = layout.getVisibleRows(Math.max(0, scrollTop - overscan), height + overscan * 2);
-		const desired = new Set(visible.map(row => row.rowIndex));
+		const desired = new Set(visible.map(previewRowKey));
 		for (const [index, nodes] of this.rows) {
 			if (!desired.has(index)) { for (const node of nodes) node.remove(); this.rows.delete(index); }
 		}
 		for (const row of visible) {
-			let nodes = this.rows.get(row.rowIndex);
+			const key = previewRowKey(row);
+			let nodes = this.rows.get(key);
 			if (!nodes) {
-				nodes = this.columns.map((column, side) => {
-					const node = row.hiddenCount ? h(column.ownerDocument, 'button') : this.renderLine(row.rowIndex, side === 0 ? 'original' : 'modified', theme);
+				nodes = columns.map((column, side) => {
+					const node = row.hiddenCount ? h(column.ownerDocument, 'button') : this.renderLine(row.rowIndex, (layout.inline ? row.original : side === 0) ? 'original' : 'modified', theme);
+					if (layout.inline && row.original !== undefined) node.classList.add(row.original ? 'original' : 'modified-side');
 					node.classList.add('ash-diff-review-row');
 					node.dataset.reviewRow = String(row.rowIndex);
 					if (row.hiddenCount) {
@@ -518,7 +566,7 @@ class ReviewPreview extends Disposable {
 					column.append(node);
 					return node;
 				});
-				this.rows.set(row.rowIndex, nodes);
+				this.rows.set(key, nodes);
 			}
 			for (const node of nodes) {
 				node.style.top = `${row.top - scrollTop}px`;
@@ -527,16 +575,27 @@ class ReviewPreview extends Disposable {
 		}
 		// Backward scrolling prepends source rows. Keep native selection and the
 		// accessibility tree in the same order as their absolute visual positions.
-		for (const [side, column] of this.columns.entries()) {
+		for (const [side, column] of columns.entries()) {
 			let next: HTMLElement | null = null;
 			for (let index = visible.length - 1; index >= 0; index--) {
-				const node = this.rows.get(visible[index]!.rowIndex)![side]!;
+				const node = this.rows.get(previewRowKey(visible[index]!))![side]!;
 				if (node.nextSibling !== next) column.insertBefore(node, next);
 				next = node;
 			}
 		}
+		// Read intrinsic text heights together, after all writes. Both columns share
+		// the larger measurement, including when one side of the change is empty.
+		const correction = layout.measure?.(visible, row => {
+			let height = 0;
+			for (const node of this.rows.get(previewRowKey(row))!) {
+				const text = node.lastElementChild as HTMLElement | null;
+				height = Math.max(height, text?.offsetHeight ?? 0);
+			}
+			return height;
+		}, scrollTop);
+		if (correction !== undefined) onMeasure(correction);
 		for (const [side, attached] of this.attachments.entries()) {
-			const lines = visible.filter(row => !row.hiddenCount).flatMap(row => {
+			const lines = visible.filter(row => !row.hiddenCount && (!layout.inline || !!row.original === (side === 0))).flatMap(row => {
 				const value = this.model.diff?.rows.get(row.rowIndex);
 				const line = side === 0 ? value?.originalLineIndex : value?.modifiedLineIndex;
 				return line === undefined ? [] : [{ startLineNumber: line + 1, endLineNumber: line + 1 }];
@@ -560,9 +619,9 @@ class ReviewPreview extends Disposable {
 		const text = h(node.ownerDocument, 'span');
 		text.className = 'ash-diff-review-text stanza-editor-line-text';
 		text.dataset.reviewLine = String(line + 1);
-		text.style.tabSize = String(source.getOptions().tabSize);
+		text.style.tabSize = String('getOptions' in source ? source.getOptions().tabSize : 4);
 		const content = source.getLineContent(line + 1);
-		const tokens = source.tokenization.getLanguageTokens(line);
+		const tokens = 'tokenization' in source ? source.tokenization.getLanguageTokens(line) : this.snapshotTokens[side]?.get(line + 1) ?? [];
 		const changes = this.inlineChanges ? side === 'original' ? row.originalChanges : row.modifiedChanges : [];
 		const boundaries = [...new Set([0, content.length, ...tokens.flatMap(token => [token.range.startColumn - 1, token.range.endColumn - 1]), ...changes.flatMap(range => [range.startColumn, range.endColumn])])].sort((a, b) => a - b);
 		for (let i = 1; i < boundaries.length; i++) {
@@ -587,9 +646,10 @@ class ReviewPreview extends Disposable {
 
 	private updateSelection(): void {
 		this.selected = this.location;
-		for (const [index, nodes] of this.rows) {
-			const row = this.model.diff?.rows.get(index);
-			for (const [side, node] of nodes.entries()) {
+		for (const [key, nodes] of this.rows) {
+			const row = this.model.diff?.rows.get(key < 0 ? -key - 1 : key);
+			for (const [column, node] of nodes.entries()) {
+				const side = this.layout?.inline ? (key < 0 ? 0 : 1) : column;
 				const line = side === 0 ? row?.originalLineIndex : row?.modifiedLineIndex;
 				node.classList.toggle('selected', line !== undefined && this.selected?.side === (side === 0 ? 'original' : 'modified')
 					&& line + 1 >= this.selected.range.startLineNumber && line + 1 <= this.selected.range.endLineNumber);
@@ -607,8 +667,14 @@ class ReviewPreview extends Disposable {
 		const source = this.model[side];
 		const valid = source.validateRange(range);
 		this.selected = { side, range: valid };
+		if ('hasRange' in source && !source.hasRange(valid)) {
+			// Expansion may replace the preview, including during state restoration.
+			queueMicrotask(() => {
+				if (!this.isDisposed && this.selected?.range === valid) this.expand(0);
+			});
+		}
 		this.selectionAnchor?.dispose();
-		this.selectionAnchor = source.trackRange(valid, TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges);
+		this.selectionAnchor = 'trackRange' in source ? source.trackRange(valid, TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges) : undefined;
 	}
 
 	private captureTextSelection(): void {

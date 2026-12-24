@@ -14,6 +14,26 @@ import { TextModel } from '../../../../common/model/textModel.js';
 
 const diffOptions: IDocumentDiffProviderOptions = { ignoreTrimWhitespace: false, maxComputationTimeMs: 0, computeMoves: false };
 
+test('DiffModel drops the initial alignment when a model changes', async () => {
+	using original = new TextModel('before');
+	using modified = new TextModel('after');
+	const initialAlignment = { spans: [[0, 1, 0, 1]] as const, trimCompatible: true };
+	const received: unknown[] = [];
+	using provider = new ResolvedDiffComputationService();
+	const diffProvider: IDocumentDiffProvider = {
+		onDidChange: provider.onDidChange,
+		computeDiff: (a, b, options, token, alignment) => {
+			received.push(alignment);
+			return provider.computeDiff(a, b, options, token);
+		},
+	};
+	using model = new DiffModel({ original, modified, diffProvider, diffOptions, initialAlignment });
+	await waitForReady(model);
+	modified.applyEdits([{ range: new Range(1, 1, 1, 6), text: 'new\ncontents' }]);
+	await waitForReady(model);
+	assert.deepEqual(received, [initialAlignment, undefined]);
+});
+
 test('DiffModel publishes only version-pinned computation results', async () => {
 	using original = new TextModel('before');
 	using modified = new TextModel('after');

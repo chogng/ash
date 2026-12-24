@@ -1,5 +1,5 @@
 import { type IDocumentDiff } from './documentDiffProvider.js';
-import type { RangeMapping, DetailedLineRangeMapping, LineRangeMapping } from './rangeMapping.js';
+import type { DetailedLineRangeMapping, LineRangeMapping } from './rangeMapping.js';
 import type { MovedText } from './linesDiffComputer.js';
 
 export enum LineDiffKind {
@@ -154,6 +154,27 @@ export function toLineDiff(diff: Pick<IDocumentDiff, 'changes' | 'moves'>, origi
 function appendChangedRows(rows: LineDiffRow[], change: DetailedLineRangeMapping): void {
 	let originalIndex = change.original.startLineNumber - 1;
 	let modifiedIndex = change.modified.startLineNumber - 1;
+	// Inner ranges are ordered on both sides. Consume each once, even for
+	// large replacements with thousands of ranges in the same hunk.
+	const innerChanges = change.innerChanges ?? [];
+	let originalCursor = 0;
+	let modifiedCursor = 0;
+	const takeRanges = (line: number, original: boolean): readonly DiffRange[] => {
+		let cursor = original ? originalCursor : modifiedCursor;
+		let ranges: DiffRange[] | undefined;
+		while (cursor < innerChanges.length) {
+			const mapping = innerChanges[cursor]!;
+			const range = original ? mapping.originalRange : mapping.modifiedRange;
+			if (range.startLineNumber > line) break;
+			if (range.startLineNumber === line) {
+				(ranges ??= []).push({ startColumn: range.startColumn - 1, endColumn: range.endColumn - 1 });
+			}
+			cursor++;
+		}
+		if (original) originalCursor = cursor;
+		else modifiedCursor = cursor;
+		return ranges ?? noChanges;
+	};
 	const appendUntil = (originalEnd: number, modifiedEnd: number): void => {
 		while (originalIndex < originalEnd || modifiedIndex < modifiedEnd) {
 			const left = originalIndex < originalEnd ? originalIndex++ : undefined;
@@ -162,14 +183,14 @@ function appendChangedRows(rows: LineDiffRow[], change: DetailedLineRangeMapping
 				kind: left === undefined ? LineDiffKind.Added : right === undefined ? LineDiffKind.Removed : LineDiffKind.Modified,
 				originalLineIndex: left,
 				modifiedLineIndex: right,
-				originalChanges: left === undefined ? [] : changesForLine(change.innerChanges, left + 1, 'original'),
-				modifiedChanges: right === undefined ? [] : changesForLine(change.innerChanges, right + 1, 'modified'),
+				originalChanges: left === undefined ? noChanges : takeRanges(left + 1, true),
+				modifiedChanges: right === undefined ? noChanges : takeRanges(right + 1, false),
 			});
 		}
 	};
 	// The algorithm's inner mappings carry the chosen line pairs. Preserve them
 	// for both decorations and view zones rather than pairing the hunk by offset.
-	for (const inner of change.innerChanges ?? []) {
+	for (const inner of innerChanges) {
 		const left = inner.originalRange.startLineNumber - 1;
 		const right = inner.modifiedRange.startLineNumber - 1;
 		if (left < originalIndex || right < modifiedIndex) {
@@ -179,13 +200,4 @@ function appendChangedRows(rows: LineDiffRow[], change: DetailedLineRangeMapping
 		appendUntil(left + 1, right + 1);
 	}
 	appendUntil(change.original.endLineNumberExclusive - 1, change.modified.endLineNumberExclusive - 1);
-}
-
-function changesForLine(changes: readonly RangeMapping[] | undefined, lineNumber: number, side: 'original' | 'modified'): DiffRange[] {
-	return (changes ?? []).flatMap(change => {
-		const range = side === 'original' ? change.originalRange : change.modifiedRange;
-		return range.startLineNumber === lineNumber
-			? [{ startColumn: range.startColumn - 1, endColumn: range.endColumn - 1 }]
-			: [];
-	});
 }

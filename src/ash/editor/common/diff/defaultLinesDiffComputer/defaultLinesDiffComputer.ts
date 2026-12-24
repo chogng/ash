@@ -19,29 +19,48 @@ export class DefaultLinesDiffComputer implements ILinesDiffComputer {
 		}
 	}
 
-	public async computeDiffAsync(originalLines: string[], modifiedLines: string[], options: ILinesDiffComputerOptions, signal: AbortSignal): Promise<LinesDiff> {
-		signal.throwIfAborted();
-		const computation = diffLines(originalLines, modifiedLines, options);
-		const deadline = options.maxComputationTimeMs === 0 ? Infinity : performance.now() + options.maxComputationTimeMs;
-		let yieldAt = performance.now() + 8;
+	public async computeDiffAsync(originalLines: string[], modifiedLines: string[], options: ILinesDiffComputerOptions, signal: AbortSignal, spans?: Span[], started = performance.now()): Promise<LinesDiff> {
+		return await this.runAsync(diffLines(originalLines, modifiedLines, options, spans), options, signal, started) ?? timedOutDiff(originalLines.length, modifiedLines.length);
+	}
+
+	/** Only replacement blocks crossed the worker boundary. Keep absolute coordinates even on timeout. */
+	public async refineReplacements(original: string[], modified: string[], spans: Span[], fullLengths: [number, number], options: ILinesDiffComputerOptions, signal: AbortSignal, started: number): Promise<LinesDiff> {
+		const changes = await this.runAsync(refineChanges(original, modified, spans, options, true), options, signal, started);
+		return changes ? new LinesDiff(changes, [], false) : timedOutDiff(...fullLengths);
+	}
+
+	/** Boundary alignment only rotates lines. Counts need no character or move analysis. */
+	public async countMatchingLines(original: string[], modified: string[], options: ILinesDiffComputerOptions, signal: AbortSignal, started = performance.now()): Promise<number | undefined> {
+		return this.runAsync(matchLines(original, modified, options), options, signal, started);
+	}
+
+	private async runAsync<T>(computation: Generator<void, T>, options: ILinesDiffComputerOptions, signal: AbortSignal, started = performance.now()): Promise<T | undefined> {
+		const deadline = options.maxComputationTimeMs === 0 ? Infinity : started + options.maxComputationTimeMs;
+		let yieldAt = started + 8;
 		for (; ;) {
 			signal.throwIfAborted();
-			const step = computation.next();
-			if (step.done) return step.value;
 			const now = performance.now();
-			if (now >= deadline) return timedOutDiff(originalLines.length, modifiedLines.length);
+			if (now >= deadline) return undefined;
 			if (now >= yieldAt) {
 				await timeout(0);
 				yieldAt = performance.now() + 8;
+				continue;
 			}
+			const step = computation.next();
+			if (step.done) return step.value;
 		}
 	}
 }
 
-function* diffLines(original: readonly string[], modified: readonly string[], options: ILinesDiffComputerOptions): Generator<void, LinesDiff> {
+function matchLines(original: readonly string[], modified: readonly string[], options: ILinesDiffComputerOptions, matches?: Match[]): Generator<void, number> {
 	const originalCompared = options.ignoreTrimWhitespace ? original.map(line => line.trim()) : original;
 	const modifiedCompared = options.ignoreTrimWhitespace ? modified.map(line => line.trim()) : modified;
-	const matches = yield* matchingItems(originalCompared, modifiedCompared);
+	return scanMatches(originalCompared, modifiedCompared, matches);
+}
+
+function* findLineSpans(original: readonly string[], modified: readonly string[], options: ILinesDiffComputerOptions): Generator<void, Span[]> {
+	const matches: Match[] = [];
+	yield* matchLines(original, modified, options, matches);
 	matches.push([original.length, modified.length]);
 	const spans: Span[] = [];
 	let originalIndex = 0;
@@ -53,15 +72,32 @@ function* diffLines(original: readonly string[], modified: readonly string[], op
 		originalIndex = originalMatch + 1;
 		modifiedIndex = modifiedMatch + 1;
 	}
+	return spans;
+}
+
+function* diffLines(original: readonly string[], modified: readonly string[], options: ILinesDiffComputerOptions, precomputed?: Span[]): Generator<void, LinesDiff> {
+	const spans = precomputed ?? (yield* findLineSpans(original, modified, options));
 	yield* alignLineChangeBoundaries(original, modified, spans);
+	const changes = yield* refineChanges(original, modified, spans, options, false);
+	const moves = options.computeMoves ? yield* findMoves(changes, original, modified, options) : [];
+	return new LinesDiff(changes, moves, false);
+}
+
+function* refineChanges(original: readonly string[], modified: readonly string[], spans: Span[], options: ILinesDiffComputerOptions, packed: boolean): Generator<void, DetailedLineRangeMapping[]> {
+	let leftEnd = 0;
+	let rightEnd = 0;
 	const changes: DetailedLineRangeMapping[] = [];
 	for (const [originalStart, originalEnd, modifiedStart, modifiedEnd] of spans) {
 		const innerChanges: RangeMapping[] = [];
-		const pairs = yield* pairChangedLines(original.slice(originalStart, originalEnd), modified.slice(modifiedStart, modifiedEnd));
+		const leftStart = packed ? leftEnd : originalStart;
+		const rightStart = packed ? rightEnd : modifiedStart;
+		leftEnd = leftStart + (originalEnd - originalStart);
+		rightEnd = rightStart + (modifiedEnd - modifiedStart);
+		const pairs = yield* pairChangedLines(original.slice(leftStart, leftEnd), modified.slice(rightStart, rightEnd));
 		for (const [left, right] of pairs) {
 			innerChanges.push(...(yield* diffCharacters(
-				original[originalStart + left]!,
-				modified[modifiedStart + right]!,
+				original[leftStart + left]!,
+				modified[rightStart + right]!,
 				originalStart + left + 1,
 				modifiedStart + right + 1,
 				options,
@@ -74,8 +110,7 @@ function* diffLines(original: readonly string[], modified: readonly string[], op
 			innerChanges.length === 0 ? undefined : innerChanges,
 		));
 	}
-	const moves = options.computeMoves ? yield* findMoves(changes, original, modified, options) : [];
-	return new LinesDiff(changes, moves, false);
+	return changes;
 }
 
 /** Rotate identical edge lines to keep an insertion or deletion out of an indented block's body. */
@@ -159,8 +194,22 @@ function* diffCharacters(original: string, modified: string, originalLineNumber:
 	const modifiedTokens = diffTokens(modified);
 	const originalContent = tokenContentRange(originalTokens.values);
 	const modifiedContent = tokenContentRange(modifiedTokens.values);
-	const matches: Match[] = [];
+	const changes: RangeMapping[] = [];
 	let matchingWords = 0;
+	let originalIndex = 0;
+	let modifiedIndex = 0;
+	let work = 0;
+	// Consume ordered matches immediately. Only gaps need a range object.
+	const accept = (left: number, right: number) => {
+		if (left > originalIndex || right > modifiedIndex) {
+			changes.push(new RangeMapping(
+				new Range(originalLineNumber, originalTokens.boundaries[originalIndex]! + 1, originalLineNumber, originalTokens.boundaries[left]! + 1),
+				new Range(modifiedLineNumber, modifiedTokens.boundaries[modifiedIndex]! + 1, modifiedLineNumber, modifiedTokens.boundaries[right]! + 1),
+			));
+		}
+		originalIndex = left + 1;
+		modifiedIndex = right + 1;
+	};
 	// Indentation and trailing whitespace belong to the line edges. Otherwise
 	// an added trailing space can steal the match for a space between identifiers.
 	for (const [leftStart, leftEnd, rightStart, rightEnd] of [
@@ -168,35 +217,28 @@ function* diffCharacters(original: string, modified: string, originalLineNumber:
 		[originalContent[0], originalContent[1], modifiedContent[0], modifiedContent[1]],
 		[originalContent[1], originalTokens.values.length, modifiedContent[1], modifiedTokens.values.length],
 	] as const) {
-		const segmentMatches = yield* matchingItems(originalTokens.values.slice(leftStart, leftEnd), modifiedTokens.values.slice(rightStart, rightEnd));
+		let i = leftStart;
+		let j = rightStart;
+		// Same greedy prefix as scanMatches, without slicing or sorting it.
+		while (i < leftEnd && j < rightEnd && originalTokens.values[i] === modifiedTokens.values[j]) {
+			if (!matchingWords && identifierTokenPattern.test(originalTokens.values[i]!)) matchingWords++;
+			accept(i++, j++);
+			if (++work % 2048 === 0) yield;
+		}
+		if (i === leftEnd || j === rightEnd) continue;
+		const segmentMatches = yield* matchingItems(originalTokens.values.slice(i, leftEnd), modifiedTokens.values.slice(j, rightEnd));
 		for (const [left, right] of segmentMatches) {
-			matches.push([left + leftStart, right + rightStart]);
-			if (identifierTokenPattern.test(originalTokens.values[left + leftStart]!)) {
-				matchingWords++;
-			}
-			if (matches.length % 2048 === 0) {
-				yield;
-			}
+			if (!matchingWords && identifierTokenPattern.test(originalTokens.values[i + left]!)) matchingWords++;
+			accept(i + left, j + right);
+			if (++work % 2048 === 0) yield;
 		}
 	}
-	matches.push([originalTokens.values.length, modifiedTokens.values.length]);
-	const changes: RangeMapping[] = [];
-	let originalIndex = 0;
-	let modifiedIndex = 0;
-	for (const [originalMatch, modifiedMatch] of matches) {
-		if (originalMatch > originalIndex || modifiedMatch > modifiedIndex) {
-			changes.push(new RangeMapping(
-				new Range(originalLineNumber, originalTokens.boundaries[originalIndex]! + 1, originalLineNumber, originalTokens.boundaries[originalMatch]! + 1),
-				new Range(modifiedLineNumber, modifiedTokens.boundaries[modifiedIndex]! + 1, modifiedLineNumber, modifiedTokens.boundaries[modifiedMatch]! + 1),
-			));
-		}
-		originalIndex = originalMatch + 1;
-		modifiedIndex = modifiedMatch + 1;
-	}
+	accept(originalTokens.values.length, modifiedTokens.values.length);
 	return options.computeRawChanges ? changes : coalesceCharacterChanges(original, modified, changes, matchingWords, options.languageId);
 }
 
-function coalesceCharacterChanges(original: string, modified: string, changes: readonly RangeMapping[], matchingWords: number, languageId: string | undefined): RangeMapping[] {
+function coalesceCharacterChanges(original: string, modified: string, changes: RangeMapping[], matchingWords: number, languageId: string | undefined): RangeMapping[] {
+	if (changes.length <= 1) return changes;
 	const originalNameHyphens = nameHyphens(original, languageId);
 	const modifiedNameHyphens = nameHyphens(modified, languageId);
 	const result: RangeMapping[] = [];
@@ -250,6 +292,14 @@ function tokenContentRange(tokens: readonly string[]): readonly [number, number]
 
 /** Identifiers are indivisible; punctuation and whitespace retain grapheme-level precision. */
 function diffTokens(text: string): { values: string[]; boundaries: number[]; } {
+	// ASCII graphemes are individual code units except for CRLF. Keep the
+	// Unicode segmenter for every other case, including combining marks.
+	if (/^[\x00-\x7f]*$/u.test(text) && !text.includes('\r\n')) {
+		const values = text.match(/[$_a-zA-Z0-9]+|[^$_a-zA-Z0-9]/g) ?? [];
+		const boundaries = [0];
+		for (const token of values) boundaries.push(boundaries[boundaries.length - 1]! + token.length);
+		return { values, boundaries };
+	}
 	const graphemes = getTextGraphemeBoundaries(text);
 	const boundaries = [0];
 	let previousIsWord = false;
@@ -283,6 +333,10 @@ function lineWords(line: string): LineWords {
 	return { counts, weight };
 }
 
+function similarityScore(overlap: number, totalWeight: number): number {
+	return overlap === 0 ? 0 : Math.max(0, 2 * overlap / totalWeight - 0.3);
+}
+
 function lineSimilarity(original: LineWords, modified: LineWords): number {
 	let overlap = 0;
 	for (const [word, count] of original.counts) {
@@ -290,7 +344,41 @@ function lineSimilarity(original: LineWords, modified: LineWords): number {
 	}
 	// Shared punctuation cannot anchor a pair, and weak word overlap should not
 	// consume a line that has a more convincing counterpart later in the hunk.
-	return overlap === 0 ? 0 : Math.max(0, 2 * overlap / (original.weight + modified.weight) - 0.3);
+	return similarityScore(overlap, original.weight + modified.weight);
+}
+
+/**
+ * A positive, row-maximal diagonal is the unique optimal ordered alignment:
+ * any other alignment must skip at least one row. Bound the score against
+ * all off-diagonal partners by dropping words absent from those lines and
+ * using the lightest possible denominator. An inconclusive bound leaves
+ * insertion, movement and repeated-line tie breaking to the normal search.
+ */
+function* diagonalIsOptimal(original: readonly LineWords[], modified: readonly LineWords[]): Generator<void, boolean> {
+	const owner = new Map<string, number>();
+	let lightest = Infinity;
+	let work = 0;
+	for (let i = 0; i < modified.length; i++) {
+		const line = modified[i]!;
+		lightest = Math.min(lightest, line.weight);
+		for (const word of line.counts.keys()) {
+			owner.set(word, owner.has(word) ? -1 : i);
+			if (++work % 2048 === 0) yield;
+		}
+	}
+	for (let i = 0; i < original.length; i++) {
+		const line = original[i]!;
+		const score = lineSimilarity(line, modified[i]!);
+		if (score === 0) return false;
+		let possible = 0;
+		for (const [word, count] of line.counts) {
+			const target = owner.get(word);
+			if (target !== undefined && target !== i) possible += count * Math.min(word.length, 32);
+			if (++work % 2048 === 0) yield;
+		}
+		if (score < similarityScore(possible, line.weight + lightest)) return false;
+	}
+	return true;
 }
 
 /** Weighted ordered alignment with linear memory, yielding for the diff's deadline and cancellation. */
@@ -364,6 +452,7 @@ function* pairChangedLines(original: readonly string[], modified: readonly strin
 	if (original.length === 0 || modified.length === 0) {
 		return [];
 	}
+	if (original.length === 1 && modified.length === 1) return [[0, 0]];
 	const originals: LineWords[] = [];
 	const modifications: LineWords[] = [];
 	for (const [lines, words] of [[original, originals], [modified, modifications]] as const) {
@@ -373,6 +462,9 @@ function* pairChangedLines(original: readonly string[], modified: readonly strin
 				yield;
 			}
 		}
+	}
+	if (original.length === modified.length && original.length >= 16 && (yield* diagonalIsOptimal(originals, modifications))) {
+		return originals.map((_, i) => [i, i] as const);
 	}
 	const words = new Set<string>();
 	let work = 0;
@@ -656,23 +748,36 @@ function timedOutDiff(originalLineCount: number, modifiedLineCount: number): Lin
 	], [], true);
 }
 type Match = readonly [originalIndex: number, modifiedIndex: number];
-type Span = readonly [originalStart: number, originalEnd: number, modifiedStart: number, modifiedEnd: number];
+/** Zero-based, half-open original and modified line intervals shared with ash-diff. */
+export type Span = readonly [originalStart: number, originalEnd: number, modifiedStart: number, modifiedEnd: number];
 
-/** Linear-space Myers partitioning; only matched indices survive each partition. */
 function* matchingItems(original: readonly string[], modified: readonly string[]): Generator<void, Match[]> {
-	const pending: Span[] = [[0, original.length, 0, modified.length]];
 	const matches: Match[] = [];
+	yield* scanMatches(original, modified, matches);
+	return matches;
+}
+
+/** Myers partitioning. Statistics only need the count, so omit coordinates and sorting. */
+function* scanMatches(original: readonly string[], modified: readonly string[], matches?: Match[]): Generator<void, number> {
+	const pending: Span[] = [[0, original.length, 0, modified.length]];
+	let count = 0;
 	let work = 0;
 	while (pending.length) {
 		let [leftStart, leftEnd, rightStart, rightEnd] = pending.pop()!;
 		while (leftStart < leftEnd && rightStart < rightEnd && original[leftStart] === modified[rightStart]) {
-			matches.push([leftStart++, rightStart++]);
+			matches?.push([leftStart, rightStart]);
+			leftStart++;
+			rightStart++;
+			count++;
 			if (++work % 2048 === 0) {
 				yield;
 			}
 		}
 		while (leftStart < leftEnd && rightStart < rightEnd && original[leftEnd - 1] === modified[rightEnd - 1]) {
-			matches.push([--leftEnd, --rightEnd]);
+			matches?.push([leftEnd - 1, rightEnd - 1]);
+			leftEnd--;
+			rightEnd--;
+			count++;
 			if (++work % 2048 === 0) {
 				yield;
 			}
@@ -684,7 +789,8 @@ function* matchingItems(original: readonly string[], modified: readonly string[]
 			for (let left = leftStart; left < leftEnd; left++) {
 				for (let right = rightStart; right < rightEnd; right++) {
 					if (original[left] === modified[right]) {
-						matches.push([left, right]);
+						matches?.push([left, right]);
+						count++;
 						left = leftEnd;
 						break;
 					}
@@ -719,7 +825,8 @@ function* matchingItems(original: readonly string[], modified: readonly string[]
 		const [left, right] = yield* partition(original, modified, [leftStart, leftEnd, rightStart, rightEnd]);
 		pending.push([left, leftEnd, right, rightEnd], [leftStart, left, rightStart, right]);
 	}
-	return matches.sort((left, right) => left[0] - right[0]);
+	matches?.sort((left, right) => left[0] - right[0]);
+	return count;
 }
 
 function* partition(original: readonly string[], modified: readonly string[], span: Span): Generator<void, Match> {

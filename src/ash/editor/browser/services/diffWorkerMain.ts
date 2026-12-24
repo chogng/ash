@@ -1,7 +1,12 @@
 import { WebWorkerServer } from '../../../base/common/worker/webWorker.js';
 import { start } from '../../editor.worker.start.js';
-import { diffWorkerChannel, diffWorkerHandler } from '../../common/diff/diffWorker.js';
+import { createDiffWorkerHandler, diffWorkerChannel } from '../../common/diff/diffWorker.js';
 
 start(({ port, resources }) => {
+	const diffWorkerHandler = createDiffWorkerHandler(async () => {
+		const bindings = await import('../../../../../.build/diff/web/ash_diff.js');
+		await bindings.default();
+		return bindings.editorLineSpans;
+	});
 	resources.add(new WebWorkerServer(port, diffWorkerChannel, diffWorkerHandler));
 });

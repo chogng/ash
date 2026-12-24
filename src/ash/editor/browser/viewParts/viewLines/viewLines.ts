@@ -129,6 +129,11 @@ export class ViewLines extends ViewPart implements IViewLines {
 		return this.domNode;
 	}
 
+	public clearRenderedLines(): void {
+		this.lastViewportData = undefined;
+		this._visibleLines.clear();
+	}
+
 	public renderText(viewportData: ViewportData): void {
 		this.lastViewportData = viewportData;
 		this._checkMonospaceFontAssumptions();

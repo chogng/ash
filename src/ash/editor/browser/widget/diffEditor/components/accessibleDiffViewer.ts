@@ -2,7 +2,7 @@ import './accessibleDiffViewer.css';
 import { addDisposableListener, h, isHTMLElement, stopEvent } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
-import { type DiffModel } from '../../../../common/diff/diffModel.js';
+import type { ReviewModel } from '../../../../common/diff/reviewSnapshot.js';
 import { type LineDiff, type LineDiffHunk, type LineDiffRow } from '../../../../common/diff/lineDiff.js';
 
 /** Reads one changed hunk at a time from the current versioned comparison. */
@@ -18,7 +18,7 @@ export class AccessibleDiffViewer extends Disposable {
 
 	constructor(
 		container: HTMLElement,
-		private readonly model: DiffModel,
+		private readonly model: ReviewModel,
 		private readonly getDiff: () => LineDiff | undefined,
 		private readonly navigate: (direction: -1 | 1) => number | undefined,
 		private readonly setVisible: (visible: boolean) => void,

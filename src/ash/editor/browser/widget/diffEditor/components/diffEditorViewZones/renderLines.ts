@@ -31,6 +31,8 @@ export class RenderOptions {
 export class RenderLinesResult {
 	constructor(private readonly lines: readonly { domNode: HTMLElement; mapping: CharacterMapping; lineNumber: number; startColumn: number; }[]) { }
 
+	public get displayLineCount(): number { return this.lines.length; }
+
 	public getModelPositionAt(domNode: HTMLElement, offset: number): Position | undefined {
 		if (!Number.isSafeInteger(offset) || offset < 0) {
 			return undefined;

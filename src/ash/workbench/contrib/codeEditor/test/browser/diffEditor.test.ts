@@ -602,7 +602,7 @@ suite('diff browser component', () => {
 		await page.evaluate(() => window.ashDiffIntegration.openSessionChanges());
 		await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-later'));
 		const row = page.locator('#session-changes .stanza-multi-diff-editor-section').filter({ has: page.getByText('file-0.ts', { exact: true }) });
-		const viewed = row.getByRole('button', { name: localized(locale, 'Viewed', '已查看'), exact: true });
+		const viewed = row.getByRole('button', { name: locale === 'zh-CN' ? /^标记为[已未]查看$/ : /^Mark as (un)?viewed$/ });
 		await row.hover();
 		await viewed.click();
 		await expect(viewed).toHaveAttribute('aria-pressed', 'true');
@@ -675,7 +675,7 @@ suite('diff browser component', () => {
 		await expect(message).toBeHidden();
 		const row = page.locator('#session-changes .stanza-multi-diff-editor-section').filter({ has: page.getByText('file-0.ts', { exact: true }) });
 		await row.hover();
-		await row.getByRole('button', { name: 'Viewed', exact: true }).click();
+		await row.getByRole('button', { name: 'Mark as viewed', exact: true }).click();
 		const viewed = ['ash-turn-diff:/review-later/file-0.ts?session=review&thread=review-thread&revision=1'];
 		expect(await page.evaluate(() => window.ashDiffIntegration.sessionReviewState())).toEqual(viewed);
 		await page.evaluate(() => window.ashDiffIntegration.cancelSupersededSessionOpen());
@@ -815,7 +815,7 @@ suite('diff browser component', () => {
 		await page.evaluate(() => window.ashDiffIntegration.reviewSessionOriginalFile(0));
 		await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionReviewState())).toEqual(['ash-turn-diff:/review-later/file-0.ts?session=review&thread=review-thread&revision=1']);
 		await expect(first.getByRole('button', { name: /file-0.ts/ })).toHaveAttribute('aria-expanded', 'false');
-		await expect(first.getByRole('button', { name: localized(locale, 'Viewed', '已查看'), exact: true })).toHaveAttribute('aria-pressed', 'true');
+		await expect(first.getByRole('button', { name: localized(locale, 'Mark as unviewed', '标记为未查看'), exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-later'));
 		await expect(message).toBeHidden();
 		const label = page.locator('#session-changes-label .ash-icon-label');
@@ -827,7 +827,7 @@ suite('diff browser component', () => {
 		await expect.poll(() => label.evaluate(element => getComputedStyle(element, '::after').content)).toBe('"2"');
 		await expect(first.getByRole('button', { name: /file-0.ts/ })).toHaveAttribute('aria-expanded', 'false');
 		await first.hover();
-		await first.getByRole('button', { name: localized(locale, 'Viewed', '已查看'), exact: true }).click();
+		await first.getByRole('button', { name: localized(locale, 'Mark as unviewed', '标记为未查看'), exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionReviewState())).toEqual([]);
 		await expect(first.getByRole('button', { name: /file-0.ts/ })).toHaveAttribute('aria-expanded', 'true');
 		expect(errors).toEqual([]);
@@ -854,9 +854,9 @@ suite('diff browser component', () => {
 		await page.evaluate(() => window.ashDiffIntegration.reviewSessionOriginalFile(0));
 		await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionReviewState())).toEqual([]);
 		const first = page.locator('#session-changes .stanza-multi-diff-editor-section').filter({ has: page.getByText('file-0.ts', { exact: true }) });
-		await expect(first.getByRole('button', { name: localized(locale, 'Viewed', '已查看'), exact: true })).toBeDisabled();
+		await expect(first.getByRole('button', { name: localized(locale, 'Mark as viewed', '标记为已查看'), exact: true })).toBeDisabled();
 		await first.hover();
-		await first.getByRole('button', { name: localized(locale, 'Open File', '打开文件'), exact: true }).click();
+		await first.getByRole('button', { name: localized(locale, 'Go to File', '转到文件'), exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.sessionOpenedFiles())).toEqual(['file:///workspace/file-0.ts']);
 		await page.evaluate(() => window.ashDiffIntegration.selectSessionCapture('review-change', 'disabled'));
 		await expect(message).toHaveText(localized(locale, 'No changes in this session.', '当前会话没有更改。'));

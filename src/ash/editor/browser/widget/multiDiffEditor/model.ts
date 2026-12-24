@@ -3,6 +3,8 @@ import { Disposable, toDisposable, type IDisposable } from '../../../../base/com
 import { type DiffModel } from '../../../common/diff/diffModel.js';
 import type { URI } from '../../../../base/common/uri.js';
 
+import { ReviewSnapshot, type ReviewModel } from '../../../common/diff/reviewSnapshot.js';
+
 export interface IDocumentDiffItem {
 	readonly originalUri?: URI;
 	readonly modifiedUri?: URI;
@@ -14,6 +16,8 @@ export interface IDocumentDiffItem {
 	readonly binary?: boolean;
 	readonly unavailableMessage?: string;
 	readonly model: DiffModel | undefined;
+	readonly snapshot?: ReviewSnapshot;
+	resolvePreview?(): Promise<ReviewModel | undefined>;
 	readonly state: 'unresolved' | 'loading' | 'ready' | 'error';
 	readonly error: Error | undefined;
 	readonly onDidChange: Event<void>;
@@ -66,6 +70,7 @@ export function validateDocumentDiffItems(items: readonly IDocumentDiffItem[]): 
 }
 
 export interface DocumentDiffItemDescriptor {
+	readonly loadPreview?: () => Promise<ReviewSnapshot | undefined>;
 	readonly originalUri?: URI;
 	readonly modifiedUri?: URI;
 	readonly id: string;
@@ -82,7 +87,9 @@ export class DocumentDiffItem extends Disposable implements IDocumentDiffItem {
 	private readonly changeEmitter = this._register(new Emitter<void>());
 	private readonly load: () => Promise<DiffModel | undefined>;
 	private resolvedModel: DiffModel | undefined;
-	private pending: Promise<DiffModel | undefined> | undefined;
+	private preview: ReviewSnapshot | undefined;
+	private previewGeneration = 0;
+	private pending: Promise<ReviewModel | undefined> | undefined;
 	private currentState: IDocumentDiffItem['state'];
 	private loadError: Error | undefined;
 	private resolvedBinary = false;
@@ -118,6 +125,7 @@ export class DocumentDiffItem extends Disposable implements IDocumentDiffItem {
 	public get readOnly(): boolean | undefined { return this.descriptor.readOnly; }
 	public get binary(): boolean { return this.descriptor.binary === true || this.resolvedBinary; }
 	public get unavailableMessage(): string | undefined { return this.descriptor.unavailableMessage; }
+	public get snapshot(): ReviewSnapshot | undefined { return this.preview; }
 	public get model(): DiffModel | undefined { return this.resolvedModel; }
 	public get state(): IDocumentDiffItem['state'] { return this.currentState; }
 	public get error(): Error | undefined { return this.loadError; }
@@ -135,32 +143,61 @@ export class DocumentDiffItem extends Disposable implements IDocumentDiffItem {
 
 	/** Only a caller with a reloadable loader may release an unused comparison. */
 	public release(): boolean {
-		if (!this.retention || this.isInUse || this.pending || !this.resolvedModel) return false;
+		if (!this.retention || this.isInUse || this.pending || (!this.resolvedModel && !this.preview)) return false;
 		this.resolvedModel = undefined;
+		this.preview = undefined;
 		this.currentState = 'unresolved';
 		this.retention.release();
 		this.changeEmitter.fire();
 		return true;
 	}
 
-	public resolve(): Promise<DiffModel | undefined> {
+	public invalidatePreview(): void {
+		this.previewGeneration++;
+		if (!this.preview || this.pending || this.release()) return;
+		this.preview = undefined;
+		this.currentState = 'unresolved';
+		this.changeEmitter.fire();
+	}
+
+	public async resolve(): Promise<DiffModel | undefined> {
+		const result = await this.resolveComparison(false);
+		// Switching out of preview may race a snapshot already in flight.
+		return result instanceof ReviewSnapshot ? this.resolve() : result;
+	}
+
+	public resolvePreview(): Promise<ReviewModel | undefined> {
+		return this.resolveComparison(true);
+	}
+
+	private resolveComparison(preview: boolean): Promise<ReviewModel | undefined> {
 		if (this.isDisposed) return Promise.reject(new Error(`Comparison '${this.id}' has been disposed`));
 		if (this.binary || this.unavailableMessage) return Promise.resolve(undefined);
 		if (this.resolvedModel) return Promise.resolve(this.resolvedModel);
 		if (this.pending) return this.pending;
+		if (preview && this.preview) return Promise.resolve(this.preview);
 		this.currentState = 'loading';
-		this.pending = this.loadOnce();
+		this.pending = this.loadOnce(preview);
 		this.changeEmitter.fire();
 		return this.pending;
 	}
 
-	private async loadOnce(): Promise<DiffModel | undefined> {
+	private async loadOnce(preview: boolean): Promise<ReviewModel | undefined> {
 		try {
 			// Let resolve() publish the pending promise before the loader can change state.
 			await Promise.resolve();
-			const model = await this.load();
+			let snapshot: ReviewSnapshot | undefined;
+			if (preview && this.readOnly && this.descriptor.loadPreview) {
+				let generation: number;
+				do {
+					generation = this.previewGeneration;
+					snapshot = await this.descriptor.loadPreview();
+				} while (!this.isDisposed && generation !== this.previewGeneration);
+			}
+			const model = snapshot ?? await this.load();
 			if (this.isDisposed) throw new Error(`Comparison '${this.id}' was disposed while loading`);
-			this.resolvedModel = model;
+			this.preview = snapshot;
+			this.resolvedModel = model instanceof ReviewSnapshot ? undefined : model;
 			this.resolvedBinary = model === undefined;
 			this.currentState = 'ready';
 			this.changeEmitter.fire();

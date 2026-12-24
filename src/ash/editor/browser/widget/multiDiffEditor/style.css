@@ -52,15 +52,20 @@
 .stanza-multi-diff-editor.flat
 	.stanza-multi-diff-editor-section.collapsed
 	.stanza-multi-diff-editor-header {
-	height: calc(34px - var(--ash-strokeThickness, 0px));
+	height: calc(
+		var(--ash-multi-diff-header-height) - var(--ash-strokeThickness, 0px)
+	);
 	border-radius: 0;
 }
 
 .stanza-multi-diff-editor.flat .stanza-multi-diff-editor-item-editor {
-	top: calc(34px - var(--ash-strokeThickness, 0px));
+	top: calc(
+		var(--ash-multi-diff-header-height) - var(--ash-strokeThickness, 0px)
+	);
 }
 
 .stanza-multi-diff-editor-header {
+	--ash-multi-diff-header-hover: var(--ash-toolbar-hoverBackground);
 	position: sticky;
 	top: 0;
 	z-index: 2;
@@ -69,7 +74,10 @@
 	box-sizing: border-box;
 	width: 100%;
 	/* The virtual section height already includes both outer border strokes. */
-	height: calc(34px - 2 * var(--ash-strokeThickness, 0px));
+	height: calc(
+		var(--ash-multi-diff-header-height) - 2 *
+			var(--ash-strokeThickness, 0px)
+	);
 	min-width: 0;
 	color: inherit;
 	background: var(--ash-multiDiffEditor-headerBackground);
@@ -80,10 +88,6 @@
 		)
 		calc(var(--ash-cornerRadius-medium) - var(--ash-strokeThickness)) 0 0;
 	cursor: pointer;
-}
-
-.stanza-multi-diff-editor-header:hover {
-	background: var(--ash-toolbar-hoverBackground);
 }
 
 .stanza-multi-diff-editor-header-toggle {
@@ -177,8 +181,13 @@
 	transition: none;
 }
 
+/* Keep the sticky header opaque when the hover color is translucent. */
+.stanza-multi-diff-editor-header:hover,
 .stanza-multi-diff-editor-header:hover .stanza-multi-diff-editor-file-actions {
-	background: var(--ash-toolbar-hoverBackground);
+	background-image: linear-gradient(
+		var(--ash-multi-diff-header-hover),
+		var(--ash-multi-diff-header-hover)
+	);
 }
 
 /* Loading and error messages keep their own space beside the actions. */
@@ -223,7 +232,10 @@
 
 .stanza-multi-diff-editor-item-editor {
 	position: sticky;
-	top: calc(34px - 2 * var(--ash-strokeThickness, 0px));
+	top: calc(
+		var(--ash-multi-diff-header-height) - 2 *
+			var(--ash-strokeThickness, 0px)
+	);
 	min-width: 0;
 	width: 100%;
 	overflow: hidden;
@@ -260,6 +272,24 @@
 	font-variant-ligatures: none;
 }
 
+.ash-diff-review-preview.inline {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.inline .ash-diff-review-number::before {
+	content: "";
+	display: inline-block;
+	width: 1em;
+}
+
+.ash-diff-review-row.original .ash-diff-review-number::before {
+	content: "\2212";
+}
+
+.ash-diff-review-row.modified-side .ash-diff-review-number::before {
+	content: "+";
+}
+
 .ash-diff-review-preview.ligatures {
 	font-variant-ligatures: contextual;
 }
@@ -290,6 +320,23 @@
 	white-space: pre;
 }
 
+.word-wrapped .ash-diff-review-row {
+	width: 100%;
+	align-items: flex-start;
+}
+
+.word-wrapped .ash-diff-review-text {
+	min-width: 0;
+	flex: 1;
+	max-width: var(--ash-review-wrap-column, none);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.fixed-wrap-column .ash-diff-review-text {
+	flex: 0 0 var(--ash-review-wrap-column);
+}
+
 .ash-diff-review-number {
 	position: sticky;
 	left: 0;
@@ -314,20 +361,24 @@
 	unicode-bidi: plaintext;
 }
 
+.ash-diff-review-row.original,
 .ash-diff-review-column.original .modified,
 .ash-diff-review-column.original .removed {
 	background: var(--ash-diffEditor-removedLineBackground);
 }
 
+.ash-diff-review-row.modified-side,
 .ash-diff-review-column.modified .modified,
 .ash-diff-review-column.modified .added {
 	background: var(--ash-diffEditor-insertedLineBackground);
 }
 
+.ash-diff-review-row.original .changed-text,
 .ash-diff-review-column.original .changed-text {
 	background: var(--ash-diffEditor-removedTextBackground);
 }
 
+.ash-diff-review-row.modified-side .changed-text,
 .ash-diff-review-column.modified .changed-text {
 	background: var(--ash-diffEditor-insertedTextBackground);
 }

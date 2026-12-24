@@ -9,6 +9,7 @@ import { basename, dirname, extUriBiasedIgnorePathCase } from '../../../../base/
 import type { URI } from '../../../../base/common/uri.js';
 import { MultiDiffEditorWidget } from '../../../../editor/browser/widget/multiDiffEditor/multiDiffEditorWidget.js';
 import type { IDocumentDiffItem } from '../../../../editor/browser/widget/multiDiffEditor/model.js';
+import type { DiffLineStatistics } from '../../../../editor/common/diff/documentDiffProvider.js';
 import type { DiffModelState } from '../../../../editor/common/diff/diffModel.js';
 import { localize } from '../../../../nls.js';
 import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -233,7 +234,7 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 	}
 }
 
-export function renderStatistics(row: HTMLElement, item: MultiDiffEditorInputItem, comparison: IDocumentDiffItem | undefined): IDisposable | void {
+export function renderStatistics(row: HTMLElement, item: MultiDiffEditorInputItem, comparison: IDocumentDiffItem | undefined, statistics: DiffLineStatistics | undefined = item.fileList?.statistics, preview = false): IDisposable | void {
 	if (item.binary || item.unavailableMessage) return;
 	const render = (additions: number, deletions: number): void => {
 		if (!additions && !deletions) return;
@@ -247,7 +248,6 @@ export function renderStatistics(row: HTMLElement, item: MultiDiffEditorInputIte
 		if (deletions) stats.append(h(document, 'span', { className: 'ash-changes-stats-removed' }, `−${deletions}`));
 		row.append(stats);
 	};
-	const statistics = item.fileList?.statistics;
 	if (statistics) {
 		render(statistics.additions, statistics.deletions);
 		return;
@@ -258,7 +258,7 @@ export function renderStatistics(row: HTMLElement, item: MultiDiffEditorInputIte
 	const lifetime = new DisposableStore();
 	const retention = comparison.retain?.();
 	if (retention) lifetime.add(retention);
-	void comparison.resolve().then(model => {
+	void (preview && comparison.resolvePreview ? comparison.resolvePreview() : comparison.resolve()).then(model => {
 		if (lifetime.isDisposed) return;
 		if (!model) { lifetime.dispose(); return; }
 		const update = (state: DiffModelState): void => {

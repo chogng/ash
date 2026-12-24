@@ -35,9 +35,11 @@ export function createGitComparisonEditorInput(source: URI, root: URI, files: re
 				? localize({ bundle: 'ash.sessions', key: 'sessions.changes.comparisonSizeLimit' }, 'Partial comparison. This preview was omitted because of the total size limit.')
 				: undefined;
 		// Two groups can compare the same worktree before and after an external edit.
-		const revision = hash(file.omission ?? [file.original, file.modified]);
+		const revision = file.revision ?? hash(file.omission ?? [file.original, file.modified]);
 		return {
 			id: file.path,
+			patch: file.omission ? undefined : file.patch,
+			alignment: file.alignment,
 			label: file.originalPath ? `${file.originalPath} → ${file.path}` : file.path,
 			fileList: { path: file.path, originalPath: file.originalPath ?? undefined, status: gitFileStatus(file) },
 			binary: file.original.kind === 'binary' || file.modified.kind === 'binary',

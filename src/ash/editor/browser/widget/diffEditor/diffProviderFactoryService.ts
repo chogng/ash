@@ -6,7 +6,7 @@ import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webW
 import { diffWorkerChannel } from '../../../common/diff/diffWorker.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
-import type { IDocumentDiff, IDocumentDiffProvider, IDocumentDiffProviderOptions } from '../../../common/diff/documentDiffProvider.js';
+import type { DiffSnapshot, DiffSnapshotAlignment, IDocumentDiff, IDocumentDiffProvider, IDocumentDiffProviderOptions } from '../../../common/diff/documentDiffProvider.js';
 import type { ITextModel } from '../../../common/model.js';
 import { WorkerDiffComputationService } from '../../services/workerDiffComputationService.js';
 
@@ -54,12 +54,22 @@ class WorkerBasedDocumentDiffProvider extends Disposable implements IDocumentDif
 		}));
 	}
 
-	async computeDiff(original: ITextModel, modified: ITextModel, options: IDocumentDiffProviderOptions, cancellationToken: CancellationToken): Promise<IDocumentDiff> {
+	computeSnapshotDiff(original: DiffSnapshot, modified: DiffSnapshot, options: IDocumentDiffProviderOptions, signal: AbortSignal, alignment?: DiffSnapshotAlignment) {
+		this.assertNotDisposed();
+		return this.computation.computeSnapshotDiff(original, modified, options, signal, alignment);
+	}
+
+	computeLineStatistics(original: string, modified: string, options: IDocumentDiffProviderOptions, signal: AbortSignal) {
+		this.assertNotDisposed();
+		return this.computation.computeLineStatistics(original, modified, options, signal);
+	}
+
+	async computeDiff(original: ITextModel, modified: ITextModel, options: IDocumentDiffProviderOptions, cancellationToken: CancellationToken, alignment?: DiffSnapshotAlignment): Promise<IDocumentDiff> {
 		this.assertNotDisposed();
 		const source = new CancellationTokenSource(cancellationToken);
 		this.pending.add(source);
 		try {
-			return await this.computation.computeDiff(original, modified, options, source.token);
+			return await this.computation.computeDiff(original, modified, options, source.token, alignment);
 		} finally {
 			this.pending.delete(source);
 			source.dispose();

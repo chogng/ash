@@ -512,6 +512,7 @@ export class DiffEditorWidget extends DelegatingEditor implements IDiffEditor {
 		if (!binding || this.changingModel || this.isDisposed) return;
 		const scrollTop = this.modifiedEditor.getScrollTop();
 		const inlineView = this.diffOptions.isInlineView(size.width);
+		this.originalEditor.view.setMarginOnly(inlineView);
 		if (inlineView !== this.inlineView) {
 			this.inlineView = inlineView;
 			this.element.classList.toggle('inline-view', inlineView);

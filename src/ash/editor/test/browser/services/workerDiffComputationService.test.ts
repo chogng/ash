@@ -18,6 +18,65 @@ const options: IDocumentDiffProviderOptions = { ignoreTrimWhitespace: false, max
 
 suite('Frontend diff Worker', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+	test('native replacements retain exact UTF-16 inner ranges and absolute lines with compact worker input', async () => {
+		using service = new WorkerDiffComputationService(() => new DiffTestPort());
+		const signal = new AbortController().signal;
+		const padding = Array.from({ length: 3500 }, (_, i) => 'unchanged line ' + i);
+		const before = [...padding, 'let value = "\u4e00\ud83d\udc69\u200d\ud83d\udcbb";', 'middle', 'ab', 'end'].join('\r\n');
+		const after = [...padding, 'let value = "\u4e8c\ud83d\udc68\u200d\ud83d\udcbb";', 'new', 'middle', 'ac', 'end'].join('\n');
+		const spans = [[3500, 3501, 3500, 3502], [3502, 3503, 3503, 3504]] as const;
+		for (const computeMoves of [false, true]) {
+			const settings = { ...options, computeMoves };
+			const full = await service.computeSnapshotDiff(before, after, settings, signal);
+			assert.ok(full.changes.some(change => change.innerChanges?.length));
+			assert.deepEqual(await service.computeSnapshotDiff(before, after, settings, signal, { spans, trimCompatible: true }), full);
+		}
+	});
+	test('insertions retain context and incompatible whitespace alignments use the normal matcher', async () => {
+		using service = new WorkerDiffComputationService(() => new DiffTestPort());
+		const signal = new AbortController().signal;
+		const before = 'a\n  b\nc';
+		const after = 'a\nb\nnew\nc';
+		for (const ignoreTrimWhitespace of [true, false]) {
+			const settings = { ...options, ignoreTrimWhitespace };
+			const full = await service.computeSnapshotDiff(before, after, settings, signal);
+			assert.deepEqual(await service.computeSnapshotDiff(before, after, settings, signal, {
+				spans: [[1, 2, 1, 3]], trimCompatible: false,
+			}), full);
+		}
+		const inserted = 'a\n  b\n  x\nc';
+		assert.deepEqual(await service.computeSnapshotDiff(before, inserted, options, signal, {
+			spans: [[2, 2, 2, 3]], trimCompatible: true,
+		}), await service.computeSnapshotDiff(before, inserted, options, signal));
+	});
+	test('snapshot statistics match full diffs across line endings, empty sides and whitespace settings', async () => {
+		using service = new WorkerDiffComputationService(() => new DiffTestPort());
+		for (const [before, after] of [['a\r\nb\r\n', 'a\nc\nd\n'], ['', 'a\n'], ['a\n', ''], ['a ', 'a'], ['x\ny\nx', 'y\nx\nx']] as const) {
+			using original = new TextModel(before);
+			using modified = new TextModel(after);
+			for (const ignoreTrimWhitespace of [true, false]) {
+				const settings = { ...options, ignoreTrimWhitespace };
+				const diff = await service.computeDiff(original, modified, settings, CancellationToken.None);
+				assert.deepEqual(await service.computeSnapshotDiff(before, after, settings, new AbortController().signal), diff);
+				assert.deepEqual(await service.computeLineStatistics(before, after, settings, new AbortController().signal), {
+					additions: after ? diff.changes.reduce((sum, change) => sum + change.modified.length, 0) : 0,
+					deletions: before ? diff.changes.reduce((sum, change) => sum + change.original.length, 0) : 0,
+				});
+			}
+		}
+	});
+	test('snapshot statistics skip only complete shared lines across block boundaries', async () => {
+		using service = new WorkerDiffComputationService(() => new DiffTestPort());
+		const prefix = 'unchanged\r\n'.repeat(900);
+		const suffix = '\nunchanged'.repeat(900);
+		const long = 'x'.repeat(9000);
+		const count = (before: string, after: string) => service.computeLineStatistics(before, after, options, new AbortController().signal);
+		assert.deepEqual(await count(prefix + suffix, prefix + 'new' + suffix), { additions: 1, deletions: 1 });
+		assert.deepEqual(await count(prefix + 'old\r\n' + suffix, prefix + suffix), { additions: 0, deletions: 1 });
+		assert.deepEqual(await count(long + 'a' + long, long + 'b' + long), { additions: 1, deletions: 1 });
+		assert.deepEqual(await count(prefix, prefix + 'tail'), { additions: 1, deletions: 1 });
+		assert.deepEqual(await count(prefix + suffix, prefix.replaceAll('\r', '') + suffix), { additions: 0, deletions: 0 });
+	});
 	test('an explicit comparison prewarms the shared Worker after a dormant provider', () => {
 		const ports: DiffTestPort[] = [];
 		using factory = new WorkerBasedDiffProviderFactoryService(new TestWebWorkerService(() => {

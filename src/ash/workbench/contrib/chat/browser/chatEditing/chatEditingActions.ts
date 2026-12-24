@@ -218,12 +218,12 @@ class ThreadChangesNotCurrentError extends Error {
 }
 
 /** Opens the requested checkpoint revision, optionally scoped to one repository. */
-export async function createThreadMultiDiffEditorInput(chat: IChatService, sessionId: string, threadId: string, expectedRevision?: string, signal?: AbortSignal, repositoryId?: string): Promise<MultiDiffEditorInput> {
-	return (await readThreadChangesComparison(chat, sessionId, threadId, expectedRevision, signal, repositoryId ? { repositoryId } : undefined)).input;
+export async function createThreadMultiDiffEditorInput(chat: IChatService, sessionId: string, threadId: string, expectedRevision?: string, signal?: AbortSignal, repositoryId?: string, deferFiles = false): Promise<MultiDiffEditorInput> {
+	return (await readThreadChangesComparison(chat, sessionId, threadId, expectedRevision, signal, repositoryId ? { repositoryId } : undefined, deferFiles)).input;
 }
 
 /** Returns the comparison and the metadata from the same checkpoint revision. */
-export async function readThreadChangesComparison(chat: IChatService, sessionId: string, threadId: string, expectedRevision?: string, signal?: AbortSignal, target?: { readonly repositoryId: string; readonly path?: string; }) {
+export async function readThreadChangesComparison(chat: IChatService, sessionId: string, threadId: string, expectedRevision?: string, signal?: AbortSignal, target?: { readonly repositoryId: string; readonly path?: string; }, deferFiles = false) {
 	const read = <T>(promise: Promise<T>): Promise<T> => signal ? raceCancellationError(promise, signal) : promise;
 	if (signal) { throwIfCancelled(signal); }
 	const summary = await read(chat.readThreadChanges(sessionId, threadId));
@@ -235,8 +235,9 @@ export async function readThreadChangesComparison(chat: IChatService, sessionId:
 		for (const file of repository.files) {
 			if (target?.path !== undefined && file.path !== target.path) continue;
 			if (signal) { throwIfCancelled(signal); }
-			const contents = await read(chat.readThreadChangeFile(sessionId, threadId, summary.revision, repository.repositoryId, file.path));
-			if (contents.truncated && !contents.binary) throw new Error(localize('sessions.changes.truncated', 'This change is too large to compare in full.'));
+			const contents = deferFiles ? undefined : await read(chat.readThreadChangeFile(sessionId, threadId, summary.revision, repository.repositoryId, file.path));
+			const binary = contents?.binary ?? file.binary;
+			if (contents?.truncated && !binary) throw new Error(localize('sessions.changes.truncated', 'This change is too large to compare in full.'));
 			const resource = createThreadChangeFileResource(sessionId, threadId, summary.revision, repository.repositoryId, file.path);
 			if (target?.path !== undefined) selectedResource = resource.with({ scheme: 'ash-multi-diff', path: `/conversation-file${resource.path}` });
 			let label = file.previousPath ? `${file.previousPath} → ${file.path}` : file.path;
@@ -245,18 +246,18 @@ export async function readThreadChangesComparison(chat: IChatService, sessionId:
 				label = localize('sessions.changes.modeLabel', '{0} (mode {1} → {2})', label, file.beforeMode, file.afterMode);
 			}
 			items.push({
-				label, binary: contents.binary,
+				label, binary,
 				fileList: {
 					path: file.path,
 					originalPath: file.previousPath,
 					status: file.kind === 'typeChanged' ? 'modified' : file.kind,
-					statistics: contents.binary ? undefined : { additions: file.additions, deletions: file.deletions },
+					statistics: binary ? undefined : { additions: file.additions, deletions: file.deletions },
 					...(summary.repositories.length > 1 ? {
 						group: { id: JSON.stringify([repository.repositoryId]), label: localize('sessions.changes.repository', 'Repository {0}', index + 1) },
 					} : {})
 				},
-				original: { resource: resource.with({ query: `${resource.query}&side=before` }), initialText: contents.before ?? '', readOnly: true },
-				modified: { resource: resource.with({ query: `${resource.query}&side=after` }), initialText: contents.after ?? '', readOnly: true },
+				original: { resource: resource.with({ query: `${resource.query}&side=before` }), initialText: contents ? contents.before ?? '' : undefined, readOnly: true },
+				modified: { resource: resource.with({ query: `${resource.query}&side=after` }), initialText: contents ? contents.after ?? '' : undefined, readOnly: true },
 			});
 		}
 	}

@@ -189,6 +189,7 @@ export class View extends ViewEventHandler {
 	private readonly pendingRender = this._register(new MutableDisposable<IDisposable>());
 	private renderedLayout: EditorViewportLayout | undefined;
 	private glyphMarginLanesDirty = true;
+	private marginOnly = false;
 
 	get currentLayout(): EditorViewportLayout {
 		return this.viewport.layout;
@@ -660,6 +661,15 @@ export class View extends ViewEventHandler {
 		this.controller.editContext.setAriaOptions(options);
 	}
 
+	/** Inline diffs use the original editor for line numbers and alignment only. */
+	setMarginOnly(marginOnly: boolean): void {
+		if (this.marginOnly === marginOnly || this.viewLinesGpu) return;
+		this.marginOnly = marginOnly;
+		this.contentViewOverlays.getDomNode().domNode.hidden = marginOnly;
+		if (marginOnly) this.viewLines.clearRenderedLines();
+		this.render(false, true);
+	}
+
 	render(now: boolean, everything: boolean): void {
 		if (everything) {
 			this.forceShouldRender();
@@ -1008,6 +1018,11 @@ export class View extends ViewEventHandler {
 			this.viewModel.visibleLinesStabilized();
 		}
 		const viewportData = this.createViewportData();
+		// Keep tokenization, line wrapping and margin zones active for deleted lines.
+		if (this.marginOnly) {
+			this.viewLines.onDidRender();
+			this.contentViewOverlays.onDidRender();
+		}
 		for (const part of this.viewParts) {
 			if (part.shouldRender()) part.onBeforeRender(viewportData);
 		}

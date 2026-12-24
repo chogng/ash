@@ -1,3 +1,4 @@
+import type { DiffSnapshotAlignment } from '../../../../editor/common/diff/documentDiffProvider.js';
 import type { IResourceEditorInput } from '../../../common/editor.js';
 import { URI } from '../../../../base/common/uri.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
@@ -16,6 +17,7 @@ EditorInputSerializers.registerStatic({
 			label: input.label,
 			items: Object.freeze(input.items.map(item => Object.freeze({
 				label: item.label,
+				...(item.patch === undefined ? {} : { patch: item.patch }),
 				...(item.id === undefined ? {} : { id: item.id }),
 				original: registry.serialize(item.original),
 				modified: registry.serialize(item.modified),
@@ -36,6 +38,7 @@ EditorInputSerializers.registerStatic({
 			const entry = requireRecord(item, 'serialized multi-diff item');
 			return {
 				label: requireString(entry.label, 'serialized multi-diff item label'),
+				...(entry.patch === undefined ? {} : { patch: requireString(entry.patch, 'multi-diff patch') }),
 				id: entry.id === undefined ? undefined : requireString(entry.id, 'multi-diff item identity'),
 				original: registry.deserialize(requireSerializedEditorInput(entry.original, 'serialized multi-diff original input')),
 				modified: registry.deserialize(requireSerializedEditorInput(entry.modified, 'serialized multi-diff modified input')),
@@ -67,6 +70,10 @@ export interface MultiDiffCommandAction {
 }
 
 export interface MultiDiffEditorInputItem {
+	/** Optional single-file unified patch for this exact read-only snapshot. */
+	readonly patch?: string;
+	/** Request-local hint. Restored editors recompute against their restored texts. */
+	readonly alignment?: DiffSnapshotAlignment;
 	readonly id?: string;
 	readonly label: string;
 	readonly binary?: boolean;
@@ -114,6 +121,8 @@ export function createMultiDiffEditorInput(resource: URI, items: readonly MultiD
 		if (item.binary !== undefined) requireBinary(item.binary);
 		const normalized = Object.freeze({
 			label: item.label.trim(),
+			...(item.patch === undefined ? {} : { patch: requireString(item.patch, 'multi-diff patch') }),
+			...(item.alignment === undefined ? {} : { alignment: item.alignment }),
 			...(item.id === undefined ? {} : { id: requireString(item.id, 'multi-diff item identity') }),
 			original: item.original,
 			modified: item.modified,
@@ -159,6 +168,7 @@ export function multiDiffEditorItemKey(item: MultiDiffEditorInputItem): string {
 function isMultiDiffEditorInputItem(value: unknown): value is MultiDiffEditorInputItem {
 	return typeof value === 'object' && value !== null &&
 		'label' in value && typeof value.label === 'string' && value.label.trim().length > 0 &&
+		(!('patch' in value) || value.patch === undefined || typeof value.patch === 'string') &&
 		'original' in value && isTextResourceInput(value.original) &&
 		'modified' in value && isTextResourceInput(value.modified) &&
 		(!('goToFile' in value) || value.goToFile === undefined || isTextResourceInput(value.goToFile)) &&

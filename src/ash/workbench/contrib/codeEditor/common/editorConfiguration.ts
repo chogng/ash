@@ -480,7 +480,7 @@ export const CodeEditorConfiguration = Object.freeze({
 		setting: {
 			valueType: 'boolean',
 			get title() { return localize('multiDiff.preview.settingTitle', 'Review preview (prototype)'); },
-			get description() { return localize('multiDiff.preview.settingDescription', 'Use a lightweight read-only multi-file diff preview. Open the full editor to edit or search. Wrapped content uses the full diff editor.'); },
+			get description() { return localize('multiDiff.preview.settingDescription', 'Use a lightweight read-only multi-file diff preview. Open the full editor to edit or search.'); },
 		},
 	}),
 	diffShowLineNumbers: configurationRegistry.registerConfiguration<boolean>({

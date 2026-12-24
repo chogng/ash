@@ -1,4 +1,5 @@
-import { DetailedLineRangeMapping } from '../../../../common/diff/rangeMapping.js';
+import { Range } from '../../../../common/core/range.js';
+import { DetailedLineRangeMapping, RangeMapping } from '../../../../common/diff/rangeMapping.js';
 import { LineRange } from '../../../../common/core/ranges/lineRange.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -6,6 +7,45 @@ import { DefaultLinesDiffComputer } from '../../../../common/diff/defaultLinesDi
 import { toLineDiff, LineDiffKind, type LineDiff } from '../../../../common/diff/lineDiff.js';
 
 suite('Frontend line diff', () => {
+	test('projects a continuous replacement with multiple independent ranges per line in order', () => {
+		const size = 4000;
+		const range = new LineRange(1, size + 1);
+		const mappings = Array.from({ length: size }, (_, index) => {
+			const line = index + 1;
+			return [new RangeMapping(new Range(line, 1, line, 3), new Range(line, 1, line, 4)),
+			new RangeMapping(new Range(line, 8, line, 9), new Range(line, 9, line, 9))];
+		}).flat();
+		const diff = toLineDiff({ changes: [new DetailedLineRangeMapping(range, range, mappings)], moves: [] }, size, size);
+		assert.equal(diff.rows.length, size);
+		for (const index of [0, 2011, size - 1]) {
+			const row = diff.rows.get(index)!;
+			assert.equal(row.originalLineIndex, index);
+			assert.deepEqual(row.originalChanges, [{ startColumn: 0, endColumn: 2 }, { startColumn: 7, endColumn: 8 }]);
+			assert.deepEqual(row.modifiedChanges, [{ startColumn: 0, endColumn: 3 }, { startColumn: 8, endColumn: 8 }]);
+		}
+	});
+
+	test('aligns large parallel rewrites and preserves shifted anchors when the diagonal is ambiguous', () => {
+		const original = Array.from({ length: 128 }, (_, i) => 'uniqueIdentifier' + i + ' = enabled;');
+		const modified = original.map(line => line + ' // changed');
+		const options = { ignoreTrimWhitespace: false, computeMoves: false, maxComputationTimeMs: 0 };
+		const computer = new DefaultLinesDiffComputer();
+		const replacement = computer.computeDiff(original, modified, options);
+		assert.equal(replacement.changes.length, 1);
+		assert.equal(replacement.changes[0]!.innerChanges!.length, original.length);
+		for (const [i, change] of replacement.changes[0]!.innerChanges!.entries()) {
+			assert.equal(change.originalRange.startLineNumber, i + 1);
+			assert.equal(change.modifiedRange.startLineNumber, i + 1);
+			assert.equal(change.modifiedRange.startColumn, original[i]!.length + 1);
+		}
+		const shifted = computer.computeDiff(original, ['intro', ...modified.slice(0, -1)], options);
+		const rows = toLineDiff(shifted, original.length, modified.length).rows;
+		assert.equal(rows.get(0)?.kind, LineDiffKind.Added);
+		assert.equal(rows.get(1)?.originalLineIndex, 0);
+		assert.equal(rows.get(1)?.modifiedLineIndex, 1);
+		assert.equal(rows.get(rows.length - 1)?.kind, LineDiffKind.Removed);
+	});
+
 	test('projects a million unchanged lines without expanding their runs', () => {
 		const diff = toLineDiff({ changes: [new DetailedLineRangeMapping(new LineRange(500001, 500002), new LineRange(500001, 500003), undefined)], moves: [] }, 1000000, 1000001);
 		assert.equal(diff.rows.length, 1000001);

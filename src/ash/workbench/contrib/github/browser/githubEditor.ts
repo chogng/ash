@@ -544,7 +544,7 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 			if (token.isCancellationRequested) { resources.dispose(); return; }
 			const factory = resources.add(this.instantiation.createInstance(WorkerBasedDiffProviderFactoryService));
 			const computation = resources.add(factory.createDiffProvider());
-			const diff = resources.add(new DiffModel({ original: original.model, modified: modified.model, diffProvider: computation, diffOptions: { ignoreTrimWhitespace: false, maxComputationTimeMs: 5000, computeMoves: false } }));
+			const diff = resources.add(new DiffModel({ original: original.model, modified: modified.model, patch: file.patch ?? undefined, diffProvider: computation, diffOptions: { ignoreTrimWhitespace: false, maxComputationTimeMs: 5000, computeMoves: false } }));
 			const commentResources = resources.add(new DisposableStore());
 			const widget = resources.add(this.instantiation.createInstance(DiffEditorWidget, { container: this.diffContainer, model: diff, readOnly: true, originalAriaLabel: localize('github.editor.original', 'Original file'), modifiedAriaLabel: localize('github.editor.modified', 'Modified file') }));
 			widget.updateOptions({ glyphMargin: true });

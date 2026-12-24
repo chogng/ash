@@ -66,6 +66,13 @@ export class ViewLayer<TLine> extends Disposable {
 		return this.renderedRange;
 	}
 
+	clear(): void {
+		this.lines.clear();
+		this.renderedRange = { startLineIndex: 0, endLineIndexExclusive: 0 };
+		this.renderedModelVersion = -1;
+		this.domNode.replaceChildren();
+	}
+
 	render(viewportData: ViewportData): void {
 		this.root.setTop(viewportData.bigNumbersDelta);
 		const visualProjection = this.readVisualProjection();

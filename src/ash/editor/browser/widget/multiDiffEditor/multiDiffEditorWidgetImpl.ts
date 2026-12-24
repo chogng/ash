@@ -11,11 +11,12 @@ import { formatNlsMessage, localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import type { HideUnchangedRegionsOptions } from '../../../common/config/diffEditor.js';
+import { diffEditorDefaultOptions, type HideUnchangedRegionsOptions } from '../../../common/config/diffEditor.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
 import { createBareFontInfoFromRawSettings } from '../../../common/config/fontInfoFromSettings.js';
 import { type FontInfo } from '../../../common/config/fontInfo.js';
 import { type IDimension } from '../../../common/core/2d/dimension.js';
+import type { ReviewModel } from '../../../common/diff/reviewSnapshot.js';
 import { type DiffModel } from '../../../common/diff/diffModel.js';
 import { ScrollType } from '../../../common/editorCommon.js';
 import { LineDiffKind } from '../../../common/diff/lineDiff.js';
@@ -30,7 +31,6 @@ import { CompressedVirtualizedScrollView } from './compressedVirtualizedScrollVi
 import {
 	DiffEditorItemTemplate,
 	type DiffEditorItemViewState,
-	MULTI_DIFF_HEADER_HEIGHT,
 	MULTI_DIFF_HORIZONTAL_INSET,
 } from './diffEditorItemTemplate.js';
 import { type IDocumentDiffItem } from './model.js';
@@ -57,7 +57,6 @@ import { MultiDiffEditorViewModel, type MultiDiffEditorLocation, type MultiDiffE
 import { VirtualizedItemManager } from './virtualizedItemManager.js';
 
 const SECTION_GAP = 8;
-const SCROLLBAR_RESERVE = 15;
 
 interface MultiDiffSectionLayout {
 	readonly top: number;
@@ -84,7 +83,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 	private readonly hideUnchangedRegionsEmitter = this._register(new Emitter<void>());
 	public readonly onDidChangeHideUnchangedRegions = this.hideUnchangedRegionsEmitter.event;
 	private editorOptions: Pick<DiffEditorWidgetOptions, 'lineHeight' | 'fontFamily' | 'fontSize' | 'fontLigatures' | 'showLineNumbers' | 'showInlineChanges' | 'loopChanges' | 'wordWrapColumn'>;
-	private rowLayouts = new WeakMap<DiffModel, DiffRowLayout>();
+	private rowLayouts = new WeakMap<ReviewModel, DiffRowLayout>();
 	private lineHeight: number;
 	private readonly overscanRowCount: number;
 	private loopChanges: boolean;
@@ -100,15 +99,17 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 	private layoutStyle: 'flat' | 'modern';
 	private syncingEditorScroll = false;
 	private layoutRefreshScheduled = false;
+	private wrapCorrection = 0;
 	private navigationGeneration = 0;
 	private initialNavigation: Promise<MultiDiffEditorLocation | undefined> | undefined;
+	private readonly headerHeight: number;
 	private readonly workbenchUIElementFactory: IMultiDiffEditorWidgetOptions['workbenchUIElementFactory'];
 	private readonly logger: MultiDiffEditorLogger;
 	private navigationAbortController = new AbortController();
 	private previewEnabled: boolean;
 	private readonly onOpenEditor: IMultiDiffEditorWidgetOptions['onOpenEditor'];
 	private readonly attachEditor: IMultiDiffEditorWidgetOptions['attachEditor'];
-	private readonly expandedPreviewRegions = new WeakMap<DiffModel, Set<number>>();
+	private readonly expandedPreviewRegions = new WeakMap<ReviewModel, Set<number>>();
 	private visible = true;
 	private restoredScrollAnchor: MultiDiffEditorViewState['scrollAnchor'];
 
@@ -132,6 +133,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		this.viewModel = this._register(new MultiDiffEditorViewModel(this.items));
 		this.onDidChangeCollapseState = this.viewModel.onDidChangeCollapseState;
 		this.workbenchUIElementFactory = options.workbenchUIElementFactory;
+		this.headerHeight = this.workbenchUIElementFactory?.compactFileHeader ? 36 : 34;
 		const rawLineHeight = options.lineHeight ?? DEFAULT_LINE_HEIGHT;
 		this.overscanRowCount = options.overscanRowCount ?? DEFAULT_OVERSCAN_ROW_COUNT;
 		this.loopChanges = options.loopChanges ?? true;
@@ -166,9 +168,9 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		this._register(toDisposable(() => { this.idleEditors.length = 0; }));
 		this.scrollView = this._register(new CompressedVirtualizedScrollView(
 			options.container,
-			(contentDomNode, index) => {
+			(contentDomNode, index, cached) => {
 				const item = this.items[index]!;
-				const section = this.instantiationService.createInstance(DiffEditorItemTemplate,
+				const section = cached ?? this.instantiationService.createInstance(DiffEditorItemTemplate,
 					contentDomNode, item, () => this.toggleItem(item.id),
 					() => this.activateItem(item.id), this.workbenchUIElementFactory, () => this.scheduleLayoutRefresh(),
 					(source: CodeEditorWidget) => this.handleEditorScroll(index, source),
@@ -178,7 +180,8 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 				section.setCollapsed(this.viewModel.isCollapsed(item.id));
 				section.domNode.classList.toggle('active', this.viewModel.activeItemId === item.id);
 				const state = this.viewModel.getItemViewState(item.id);
-				if (state) section.restoreViewState(state.original, state.modified, state.preview);
+				if (cached) section.updateStatus();
+				if (state || cached) section.restoreViewState(state?.original ?? null, state?.modified ?? null, state?.preview);
 				return section;
 			},
 			(index, section) => {
@@ -187,12 +190,15 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 					this.domNode.focus({ preventScroll: true });
 				}
 			},
+			section => !section.editor && (this.viewModel.isCollapsed(section.item.id) || section.item.state === 'unresolved')
+				&& !!this.workbenchUIElementFactory?.canReuseHeader?.(section.item),
 		));
 		this.domNode = this.scrollView.domNode;
+		this.domNode.style.setProperty('--ash-multi-diff-header-height', this.headerHeight + 'px');
 		this.domNode.classList.toggle('review-preview', this.previewEnabled);
 		this.domNode.classList.toggle('flat', this.layoutStyle === 'flat');
 		this.sections = this.scrollView.sections;
-		this.domNode.classList.toggle('word-wrapped', this.wordWrap);
+		this.updateWrapStyles();
 		this.domNode.classList.toggle('hide-line-numbers', !this.showLineNumbers);
 		this.domNode.tabIndex = 0;
 		this.domNode.setAttribute('role', 'region');
@@ -202,7 +208,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		this.accessibilityStatusDomNode.setAttribute('aria-live', 'polite');
 		this.accessibilityStatusDomNode.setAttribute('aria-atomic', 'true');
 		this.domNode.append(this.accessibilityStatusDomNode);
-		this._register(this.scrollView.onDidScroll(scrollTop => this.project(scrollTop)));
+		this._register(this.scrollView.onDidScroll(scrollTop => this.project(scrollTop, this.allCollapsed)));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => this.handleKeydown(event), true));
 		// Explicit scrolling supersedes a header whose short last file could not
 		// yet reach the viewport top while neighboring comparisons were loading.
@@ -274,7 +280,26 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 	}
 
 	public get preview(): boolean { return this.previewEnabled; }
-	private get usePreview(): boolean { return this.previewEnabled && !this.wordWrap; }
+	private get inlinePreview(): boolean {
+		return this.viewOptions.renderSideBySide === false || (!!this.viewOptions.useInlineViewWhenSpaceIsLimited
+			&& this.viewportWidth - this.horizontalInset <= (this.viewOptions.renderSideBySideInlineBreakpoint ?? diffEditorDefaultOptions.renderSideBySideInlineBreakpoint));
+	}
+
+	private get usePreview(): boolean { return this.previewEnabled; }
+
+	private comparison(item: IDocumentDiffItem): ReviewModel | undefined {
+		return item.model ?? (this.usePreview && (!item.snapshot?.patchGaps || this.canShowPatch(item)) ? item.snapshot : undefined);
+	}
+
+	private canShowPatch(item: IDocumentDiffItem): boolean {
+		return this.hideUnchangedRegionsEnabled && !this.wholeFiles.has(item);
+	}
+
+	private async resolveComparison(item: IDocumentDiffItem): Promise<ReviewModel | undefined> {
+		if (!this.usePreview || !item.resolvePreview) return item.resolve();
+		const model = await item.resolvePreview();
+		return item.snapshot?.patchGaps && !this.canShowPatch(item) ? item.resolve() : model;
+	}
 
 	public setVisible(visible: boolean): void {
 		this.visible = visible;
@@ -322,7 +347,8 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		const item = this.items[index];
 		if (!item) return;
 		this.wholeFiles.add(item);
-		if (item.model) this.rowLayouts.delete(item.model);
+		const comparison = this.comparison(item);
+		if (comparison) this.rowLayouts.delete(comparison);
 		this.measuredHeights.delete(itemId);
 		this.sections.get(index)?.editor?.setHideUnchangedRegionsOptions(this.getHideUnchangedRegionsOptions(item));
 		this.setItemCollapsed(itemId, false);
@@ -397,6 +423,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 	}
 
 	public setViewMode(renderSideBySide: boolean, useInlineViewWhenSpaceIsLimited: boolean, inlineBreakpoint: number): void {
+		this.rowLayouts = new WeakMap();
 		this.viewOptions = { renderSideBySide, useInlineViewWhenSpaceIsLimited, renderSideBySideInlineBreakpoint: inlineBreakpoint };
 		for (const section of this.sections.values()) {
 			section.editor?.setViewMode(renderSideBySide, useInlineViewWhenSpaceIsLimited, inlineBreakpoint);
@@ -417,6 +444,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		this.fontInfoSettings = createBareFontInfoFromRawSettings(this.editorOptions, getWindow(this.domNode).devicePixelRatio);
 		this.lineHeight = this.fontInfoSettings.lineHeight;
 		this.fontInfo = undefined;
+		this.updateWrapStyles();
 		this.domNode.classList.toggle('hide-line-numbers', !this.showLineNumbers);
 		for (const section of this.sections.values()) {
 			section.editor?.updateOptions({
@@ -491,13 +519,14 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 
 	/** Waits for the comparisons currently projected into the viewport. */
 	public async resolveVisible(): Promise<void> {
+		if (!this.viewportWidth || !this.viewportHeight) return;
 		const signal = this.navigationAbortController.signal;
 		// Each item publishes its own load error in the header; one failed file must not close the whole editor.
 		await Promise.allSettled([...this.sections.entries()].flatMap(([index]) => {
 			if (this.viewModel.isCollapsed(this.items[index]!.id)) return [];
 			const item = this.items[index]!;
 			const retention = item.retain?.();
-			return [item.resolve().then(model => model ? this.waitForReady(model, signal) : undefined).finally(() => retention?.dispose())];
+			return [this.resolveComparison(item).then(model => model ? this.waitForReady(model, signal) : undefined).finally(() => retention?.dispose())];
 		}));
 		await this.initialNavigation;
 	}
@@ -586,7 +615,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		if (contentHeight > 0) this.measuredHeights.set(item.id, contentHeight);
 		this.refreshLayout();
 		const layout = this.layouts[index]!;
-		const viewportHeight = Math.max(1, this.viewportHeight - MULTI_DIFF_HEADER_HEIGHT);
+		const viewportHeight = Math.max(1, this.viewportHeight - this.headerHeight);
 		const start = control.getTopForPosition(target.startLineNumber, target.startColumn);
 		const end = control.getTopForPosition(target.endLineNumber, target.endColumn) + control.getOption(EditorOption.lineHeight);
 		const padding = Math.max(0, (viewportHeight - (end - start)) / 2);
@@ -596,11 +625,20 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		options.onRevealed?.(editor);
 	}
 
-	private updateWordWrap(): void {
-		// The prototype delegates wrapped rendering to the existing complete editor.
-		for (const section of this.sections.values()) this.viewModel.saveItemViewState(section.item.id, section.saveViewState());
-		if (this.previewEnabled) this.scrollView.resetItems();
+	private updateWrapStyles(): void {
+		const mode = this.temporaryWordWrap ?? this.configuredWordWrap;
 		this.domNode.classList.toggle('word-wrapped', this.wordWrap);
+		this.domNode.classList.toggle('fixed-wrap-column', mode === 'wordWrapColumn');
+		if (mode === 'bounded' || mode === 'wordWrapColumn') {
+			this.domNode.style.setProperty('--ash-review-wrap-column', `${this.editorOptions.wordWrapColumn ?? 80}ch`);
+		} else {
+			this.domNode.style.removeProperty('--ash-review-wrap-column');
+		}
+	}
+
+	private updateWordWrap(): void {
+		this.wrapCorrection = 0;
+		this.updateWrapStyles();
 		for (const section of this.sections.values()) section.editor?.setConfiguredWordWrap(this.temporaryWordWrap ?? this.configuredWordWrap);
 		this.rowLayouts = new WeakMap();
 		this.measuredHeights.clear();
@@ -630,13 +668,17 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 					if (model.state.kind === 'ready') this.measuredHeights.delete(item.id);
 					this.sections.get(index)?.updateStatus();
 					if (this.viewModel.activeChange?.itemId === item.id) this.viewModel.activeChange = undefined;
-					this.refreshLayout();
+					if (!this.viewModel.isCollapsed(item.id)) this.refreshLayout();
 				});
 			};
 			observe();
 			this.itemListeners.add(item.onDidChange(() => {
 				observe();
 				this.sections.get(index)?.updateStatus();
+				// Resolving the text models leaves the placeholder intact until the diff
+				// is ready. Eviction also preserves the last measured editor height.
+				if (this.viewModel.isCollapsed(item.id) || item.state === 'loading' || item.model?.state.kind === 'loading') return;
+				if (item.state === 'unresolved' && this.measuredHeights.has(item.id)) return;
 				this.refreshLayout();
 			}));
 		}
@@ -651,9 +693,9 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		const previousLayouts = this.layouts.slice();
 		const previousScrollTop = this.scrollView.getLogicalScrollTop();
 		let wrapping: { readonly fontInfo: FontInfo; readonly column: number; } | undefined;
-		if (this.wordWrap) {
+		if (this.wordWrap && !this.usePreview) {
 			const gutterWidth = this.showLineNumbers ? 52 : 0;
-			const cellWidth = Math.max(1, (this.viewportWidth - this.horizontalInset - SCROLLBAR_RESERVE - 30) / 2 - gutterWidth);
+			const cellWidth = Math.max(1, (this.viewportWidth - this.horizontalInset) / 2 - gutterWidth);
 			const fontInfo = this.fontInfo ??= FontMeasurements.readFontInfo(getWindow(this.domNode), this.fontInfoSettings);
 			const viewportColumn = Math.max(1, Math.floor(cellWidth / fontInfo.typicalHalfwidthCharacterWidth));
 			const mode = this.temporaryWordWrap ?? this.configuredWordWrap;
@@ -667,26 +709,31 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		for (let index = 0; index < this.items.length; index++) {
 			const item = this.items[index]!;
 			const collapsed = this.viewModel.isCollapsed(item.id);
-			const model = item.model;
+			const model = this.comparison(item);
 			let rows = model ? this.rowLayouts.get(model) : undefined;
 			if (!rows && model && !collapsed) {
 				rows = this.usePreview
-					? computeDiffPreviewLayout(model, this.lineHeight, this.getHideUnchangedRegionsOptions(item), this.expandedPreviewRegions.get(model) ?? new Set())
-					: computeDiffRowLayout(model, this.lineHeight, wrapping);
+					? computeDiffPreviewLayout(model, this.lineHeight, this.getHideUnchangedRegionsOptions(item), this.expandedPreviewRegions.get(model) ?? new Set(), this.inlinePreview, this.wordWrap)
+					: computeDiffRowLayout(item.model!, this.lineHeight, wrapping);
 				this.rowLayouts.set(model, rows);
 			}
 			rows ??= { height: 0, getOffset: () => 0 };
 			// A short placeholder would pull many unresolved files into the viewport
 			// and load them before the first comparison establishes its real height.
 			const estimatedHeight = model?.diff ? rows.height : item.binary || item.unavailableMessage ? this.lineHeight * 5
-				: Math.max(this.lineHeight * 5, this.viewportHeight - MULTI_DIFF_HEADER_HEIGHT);
+				: Math.max(this.lineHeight * 5, this.viewportHeight - this.headerHeight);
 			const bodyHeight = collapsed ? 0 : Math.max(this.lineHeight, this.measuredHeights.get(item.id) ?? estimatedHeight);
-			const height = MULTI_DIFF_HEADER_HEIGHT + bodyHeight;
+			const height = this.headerHeight + bodyHeight;
 			const layout = { top, bodyHeight, height, rows };
 			this.layouts.push(layout);
 			top += height + gap;
 		}
-		const appliedScrollTop = this.scrollView.setLayout(this.layouts, top, this.viewportHeight);
+		let appliedScrollTop = this.scrollView.setLayout(this.layouts, top, this.viewportHeight, previousScrollTop);
+		if (this.wrapCorrection) {
+			this.scrollView.setLogicalScrollTop(appliedScrollTop + this.wrapCorrection);
+			this.wrapCorrection = 0;
+			appliedScrollTop = this.scrollView.getLogicalScrollTop();
+		}
 		const anchor = this.restoredScrollAnchor;
 		const index = anchor ? this.items.findIndex(item => item.id === anchor.itemId) : -1;
 		const restored = this.layouts[index];
@@ -697,11 +744,11 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 			// Keep this file target until an explicit input supersedes restoration.
 		} else if (anchor) this.restoredScrollAnchor = undefined;
 		this.logger.layoutChanged(previousLayouts, this.layouts, previousScrollTop, appliedScrollTop);
-		this.project();
+		this.project(restored ? this.scrollView.getLogicalScrollTop() : appliedScrollTop);
 	}
 
 	/** Mount editors only around the viewport; file models remain owned by the caller. */
-	private project(viewportTop = this.scrollView.getLogicalScrollTop()): void {
+	private project(viewportTop = this.scrollView.getLogicalScrollTop(), retainHeaders = false): void {
 		if (!this.visible) return;
 		if (this.projecting) {
 			this.scheduleLayoutRefresh();
@@ -711,41 +758,55 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		this.projecting = true;
 		try {
 			const overscan = this.overscanRowCount * this.lineHeight;
-			const { start, end } = this.scrollView.project(overscan, viewportTop);
+			const { start, end } = this.scrollView.project(overscan, viewportTop, retainHeaders);
 			for (let index = start; index < end; index++) {
 				const item = this.items[index]!;
 				const section = this.sections.get(index)!;
 				const layout = this.layouts[index]!;
+				if (!this.scrollView.isCompressed && this.viewModel.isCollapsed(item.id)) {
+					section.layoutCollapsed(layout);
+					continue;
+				}
 				const rendered = this.scrollView.renderedRange(layout, overscan, viewportTop);
 				const dimension = section.layout(this.scrollView.isCompressed
-					? { top: rendered.top, height: rendered.height, bodyHeight: Math.max(0, rendered.height - MULTI_DIFF_HEADER_HEIGHT) }
+					? { top: rendered.top, height: rendered.height, bodyHeight: Math.max(0, rendered.height - this.headerHeight) }
 					: layout, this.viewportWidth - this.horizontalInset, this.viewportHeight);
-				if (this.viewModel.isCollapsed(item.id)) {
+				if (this.viewModel.isCollapsed(item.id) || !this.viewportWidth || !this.viewportHeight) {
 					section.unmount();
 					continue;
 				}
 				section.retainModel();
-				if (!item.model) {
-					if (item.state === 'unresolved') void item.resolve().catch(() => undefined);
+				const comparison = this.comparison(item);
+				if (!comparison) {
+					if (item.state === 'unresolved' || (item.snapshot && item.state === 'ready')) void this.resolveComparison(item).catch(() => undefined);
 					continue;
 				}
 				if (this.usePreview) {
-					if (item.model.state.kind !== 'ready') continue;
-					section.renderPreview(item.model, layout.rows as DiffPreviewLayout, Math.max(0, viewportTop - layout.top), this.lineHeight, overscan, {
+					if (comparison.state.kind !== 'ready') continue;
+					section.renderPreview(comparison, layout.rows as DiffPreviewLayout, Math.max(0, viewportTop - layout.top), this.lineHeight, overscan, {
 						family: this.fontInfoSettings.fontFamily, size: this.fontInfoSettings.fontSize, ligatures: this.editorOptions.fontLigatures ?? false,
 					}, this.themeService.getColorTheme(), this.editorOptions.showInlineChanges ?? true,
-						(side, range) => this.onOpenEditor?.(item, side, range), row => {
-							this.scrollView.setLogicalScrollTop(layout.top + layout.rows.getOffset(row));
+						(side, range) => this.onOpenEditor?.(item, side, range), (row, side) => {
+							const current = this.layouts[index]!;
+							this.scrollView.setLogicalScrollTop(current.top + current.rows.getOffset(row, side));
 							this.project();
 						}, row => {
-							const expanded = this.expandedPreviewRegions.get(item.model!) ?? new Set<number>();
+							if (item.snapshot?.patchGaps) {
+								this.showWholeFile(item.id);
+								return;
+							}
+							const expanded = this.expandedPreviewRegions.get(comparison) ?? new Set<number>();
 							expanded.add(row);
-							this.expandedPreviewRegions.set(item.model!, expanded);
-							this.rowLayouts.delete(item.model!);
+							this.expandedPreviewRegions.set(comparison, expanded);
+							this.rowLayouts.delete(comparison);
 							this.refreshLayout();
+						}, correction => {
+							if (viewportTop >= layout.top && viewportTop < layout.top + layout.height) this.wrapCorrection += correction;
+							this.scheduleLayoutRefresh();
 						});
 					continue;
 				}
+				if (!item.model) continue;
 				if (!section.editor) {
 					// Mount the final aligned rows once instead of painting the full file
 					// and rebuilding it when its first diff and hidden ranges arrive.
@@ -763,7 +824,8 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 						modifiedAriaLabel: item.modifiedLabel,
 						readOnly: item.readOnly,
 						scrollBeyondLastLine: false,
-						scrollbar: { vertical: 'hidden' },
+						scrollbar: { vertical: 'hidden', verticalScrollbarSize: 0 },
+						overviewRulerLanes: 0,
 						renderOverviewRuler: false,
 						...this.viewOptions,
 						wordWrap: this.temporaryWordWrap ?? this.configuredWordWrap,
@@ -857,9 +919,9 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 			if (item.binary || item.unavailableMessage) continue;
 			const retention = item.retain?.();
 			try {
-				let model: DiffModel;
+				let model: ReviewModel;
 				try {
-					const resolved = await item.resolve();
+					const resolved = await this.resolveComparison(item);
 					if (!resolved) continue;
 					model = resolved;
 					await this.waitForReady(model, signal);
@@ -898,8 +960,8 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		this.initialNavigation = undefined;
 	}
 
-	private waitForReady(model: DiffModel, signal: AbortSignal): Promise<void> {
-		if (signal.aborted || model.isDisposed) { return Promise.reject(new Error('Multi-diff navigation was cancelled')); }
+	private waitForReady(model: ReviewModel, signal: AbortSignal): Promise<void> {
+		if (signal.aborted || ('isDisposed' in model && model.isDisposed)) { return Promise.reject(new Error('Multi-diff navigation was cancelled')); }
 		if (model.state.kind === 'ready') return Promise.resolve();
 		if (model.state.kind === 'error') return Promise.reject(model.state.error);
 		return new Promise<void>((resolve, reject) => {
@@ -921,8 +983,8 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 
 	private announceChange(location: MultiDiffEditorLocation): void {
 		const item = this.items.find(candidate => candidate.id === location.itemId)!;
-		if (this.items.every(candidate => candidate.binary || candidate.unavailableMessage || candidate.model?.state.kind === 'ready')) {
-			const changes = this.items.flatMap(candidate => candidate.binary || candidate.unavailableMessage ? [] : Array.from(candidate.model!.diff!.rows.changedEntries(), ([rowIndex]) => ({ itemId: candidate.id, rowIndex })));
+		if (this.items.every(candidate => candidate.binary || candidate.unavailableMessage || this.comparison(candidate)?.state.kind === 'ready')) {
+			const changes = this.items.flatMap(candidate => candidate.binary || candidate.unavailableMessage ? [] : Array.from(this.comparison(candidate)!.diff!.rows.changedEntries(), ([rowIndex]) => ({ itemId: candidate.id, rowIndex })));
 			const selectedIndex = changes.findIndex(change => change.itemId === location.itemId && change.rowIndex === location.rowIndex);
 			this.accessibilityStatusDomNode.textContent = formatNlsMessage(localize('multiDiffEditor.changeLocation', 'Change {0} of {1}, {2}'), { 0: selectedIndex + 1, 1: changes.length, 2: item.label });
 			return;
@@ -934,7 +996,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		const itemIndex = this.items.findIndex(item => item.id === location.itemId);
 		if (itemIndex < 0) throw new RangeError(`Unknown multi-diff item '${location.itemId}'`);
 		const item = this.items[itemIndex]!;
-		const model = item.model;
+		const model = this.comparison(item);
 		if (!isNonNegativeSafeInteger(location.rowIndex) || model?.diff?.rows.get(location.rowIndex)?.kind === LineDiffKind.Unchanged || !model?.diff?.rows.get(location.rowIndex)) {
 			throw new RangeError('Multi-diff change row is outside its item');
 		}
@@ -957,9 +1019,9 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		const codeEditor = row.modifiedLineIndex === undefined ? control?.originalEditor : control?.modifiedEditor;
 		const lineNumber = (row.modifiedLineIndex ?? row.originalLineIndex ?? 0) + 1;
 		// Full-file row offsets overestimate the position after unchanged lines are hidden.
-		const rowTop = layout.top + (codeEditor?.getTopForLineNumber(lineNumber) ?? layout.rows.getOffset(location.rowIndex));
-		const rowBottom = layout.top + (codeEditor?.getBottomForLineNumber(lineNumber) ?? layout.rows.getOffset(location.rowIndex + 1));
-		const editorViewportHeight = Math.max(1, this.viewportHeight - MULTI_DIFF_HEADER_HEIGHT);
+		const rowTop = layout.top + (codeEditor?.getTopForLineNumber(lineNumber) ?? layout.rows.getOffset(location.rowIndex, 'modified'));
+		const rowBottom = this.usePreview ? rowTop + this.lineHeight : layout.top + (codeEditor?.getBottomForLineNumber(lineNumber) ?? layout.rows.getOffset(location.rowIndex + 1));
+		const editorViewportHeight = Math.max(1, this.viewportHeight - this.headerHeight);
 		const scrollTop = this.scrollView.getLogicalScrollTop();
 		if (rowTop < scrollTop) this.scrollView.setLogicalScrollTop(rowTop);
 		else if (rowBottom > scrollTop + editorViewportHeight) this.scrollView.setLogicalScrollTop(Math.max(0, rowBottom - editorViewportHeight));
@@ -1002,8 +1064,8 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		};
 		try {
 			reveal();
-			if (item.binary || item.unavailableMessage || item.model?.state.kind === 'ready') return;
-			const model = await item.resolve();
+			if (item.binary || item.unavailableMessage || this.comparison(item)?.state.kind === 'ready') return;
+			const model = await this.resolveComparison(item);
 			if (model) await this.waitForReady(model, signal);
 			if (this.isDisposed || generation !== this.navigationGeneration) return;
 			// Estimated file heights can change while loading. Keep the requested

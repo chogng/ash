@@ -29,8 +29,9 @@ export class CompressedVirtualizedScrollView<TItem extends IDisposable & { reado
 
 	constructor(
 		container: HTMLElement,
-		createItem: (contentDomNode: HTMLDivElement, index: number) => TItem,
+		createItem: (contentDomNode: HTMLDivElement, index: number, cached?: TItem) => TItem,
 		releaseItem: (index: number, item: TItem) => void,
+		canReuse?: (item: TItem) => boolean,
 	) {
 		super();
 		this.scrollable = this._register(new ScrollableElement(container, { tabIndex: -1 }));
@@ -45,8 +46,8 @@ export class CompressedVirtualizedScrollView<TItem extends IDisposable & { reado
 		this.contentDomNode.classList.add('stanza-multi-diff-editor-content');
 		this.sections = this._register(new VirtualizedItemManager(
 			this.contentDomNode,
-			index => createItem(this.contentDomNode, index),
-			releaseItem,
+			(index, cached) => createItem(this.contentDomNode, index, cached),
+			releaseItem, canReuse,
 		));
 		this._register(addDisposableListener(this.domNode, 'wheel', event => this.handleWheel(event), { capture: true, passive: false }));
 	}
@@ -82,8 +83,8 @@ export class CompressedVirtualizedScrollView<TItem extends IDisposable & { reado
 		this.domNode.scrollTop = logicalMax > 0 ? target / logicalMax * physicalMax : 0;
 	}
 
-	public setLayout(ranges: readonly ICompressedVirtualizedItemRange[], contentHeight: number, viewportHeight: number): number {
-		const previousScrollTop = this.getLogicalScrollTop();
+	public setLayout(ranges: readonly ICompressedVirtualizedItemRange[], contentHeight: number, viewportHeight: number, previousScrollTop = this.getLogicalScrollTop()): number {
+		const wasCompressed = this.isCompressed;
 		this.logicalContentHeight = contentHeight;
 		this.physicalContentHeight = Math.min(contentHeight, MAX_SCROLL_HEIGHT);
 		this.viewportHeight = viewportHeight;
@@ -92,7 +93,7 @@ export class CompressedVirtualizedScrollView<TItem extends IDisposable & { reado
 		if (this.previousRanges.length === ranges.length && ranges.length > 0) {
 			mappedScrollTop = mapScrollAnchor(this.previousRanges, ranges, previousScrollTop);
 		}
-		this.setLogicalScrollTop(mappedScrollTop);
+		if (wasCompressed || this.isCompressed || mappedScrollTop !== previousScrollTop) this.setLogicalScrollTop(mappedScrollTop);
 		this.previousRanges = ranges.slice();
 		// The caller projects once after its geometry transaction. Scrollbar layout
 		// can clamp the native position synchronously while these ranges change.
@@ -105,7 +106,7 @@ export class CompressedVirtualizedScrollView<TItem extends IDisposable & { reado
 		return this.logicalScrollTop(this.scrollable.state.top);
 	}
 
-	public project(overscan: number, viewportTop = this.getLogicalScrollTop()): IVisibleItemRange {
+	public project(overscan: number, viewportTop = this.getLogicalScrollTop(), retainHeaders = false): IVisibleItemRange {
 		const viewportBottom = viewportTop + this.viewportHeight;
 		let start = 0;
 		let end = this.previousRanges.length;
@@ -117,6 +118,7 @@ export class CompressedVirtualizedScrollView<TItem extends IDisposable & { reado
 		}
 		end = start;
 		while (end < this.previousRanges.length && this.previousRanges[end]!.top <= viewportBottom + overscan) end++;
+		if (retainHeaders && !this.isCompressed) ({ start, end } = this.sections.retainHeaders(start, end));
 		this.sections.setVisibleRange(start, end);
 		return { start, end };
 	}

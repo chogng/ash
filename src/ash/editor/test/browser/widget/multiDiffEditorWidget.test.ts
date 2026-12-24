@@ -1,3 +1,4 @@
+import { ReviewSnapshot, ReviewText, readReviewPatch } from '../../../common/diff/reviewSnapshot.js';
 import { FontMeasurements } from '../../../browser/config/fontMeasurements.js';
 import { computeDiffRowLayout, computeDiffPreviewLayout } from '../../../browser/widget/multiDiffEditor/compressedVirtualizedScrollLayout.js';
 import { TEST_FONT_INFO } from '../config/testConfiguration.js';
@@ -68,10 +69,115 @@ suite('MultiDiff comparison retention', () => {
 		assert.deepEqual(compact.getVisibleRows(80, 60), [
 			{ rowIndex: 99, top: 80, height: 20, hiddenCount: 0 }, { rowIndex: 100, top: 100, height: 20, hiddenCount: 0 }, { rowIndex: 101, top: 120, height: 20, hiddenCount: 0 },
 		]);
+		const inline = computeDiffPreviewLayout(model, 20, options, new Set(), true);
+		assert.equal(inline.height, 240);
+		assert.deepEqual(inline.getVisibleRows(100, 40), [
+			{ rowIndex: 100, original: true, top: 100, height: 20, hiddenCount: 0 },
+			{ rowIndex: 100, original: false, top: 120, height: 20, hiddenCount: 0 },
+		]);
+		assert.equal(inline.getOffset(100, 'modified'), 120);
+		assert.equal(inline.getOffset(101), 140);
+		const wrapped = computeDiffPreviewLayout(model, 20, options, new Set(), true, true);
+		const window = wrapped.getVisibleRows(100, 40);
+		assert.equal(wrapped.measure!(window, row => row.rowIndex === 100 ? row.original ? 60 : 40 : 20, 120), 40);
+		assert.equal(wrapped.height, 300);
+		assert.equal(wrapped.getOffset(100, 'modified'), 160);
+		assert.equal(wrapped.getOffset(101), 200);
+		assert.equal(wrapped.getVisibleRows(150, 2)[0]?.original, true);
+		assert.equal(wrapped.getVisibleRows(160, 2)[0]?.original, false);
+		assert.equal(wrapped.measure!(wrapped.getVisibleRows(90, 140), () => 20, 201), -60);
+		assert.equal(wrapped.height, inline.height);
 		const expanded = computeDiffPreviewLayout(model, 20, options, new Set([0]));
 		assert.equal(expanded.getOffset(100), 2000);
 		assert.equal(expanded.height, 2120);
 		assert.equal(expanded.getVisibleRows(1800, 100).length, 5);
+	});
+
+	test('immutable previews validate patch coordinates, elided text, CRLF and zero-count hunks', () => {
+		const original = new ReviewText('a\r\nb\r\nc\r\nd\r\n');
+		const modified = new ReviewText('new\r\na\r\nb\r\nc!\r\n');
+		const patch = '@@ -0,0 +1 @@\n+new\n@@ -3,2 +4 @@\n-c\n-d\n+c!\n';
+		const result = readReviewPatch(patch, original, modified)!;
+		assert.deepEqual(result.changes.map(change => [change.original.startLineNumber, change.modified.startLineNumber]), [[1, 1], [3, 4]]);
+		assert.equal(readReviewPatch(patch, original, new ReviewText('new\na\nother\nc!\n')), undefined);
+		assert.equal(readReviewPatch(patch.replace('-d', '-x'), original, modified), undefined);
+		assert.equal(readReviewPatch(patch.slice(0, -4), original, modified), undefined);
+		assert.equal(readReviewPatch(patch.replace('-3,2', '-3,8'), original, modified), undefined);
+		assert.equal(readReviewPatch(patch + 'diff --git a/b b/b\n', original, modified), undefined);
+		assert.equal(original.getValueInRange(new Range(1, 1, 3, 2)), 'a\nb\nc');
+		const partial = ReviewSnapshot.fromPatch(patch, diffOptions)!;
+		assert.deepEqual(partial.patchGaps, [{ start: 1, end: 3 }]);
+		assert.equal(partial.modified.getLineContent(4), 'c!');
+		assert.equal(ReviewSnapshot.fromPatch(patch.slice(0, -4), diffOptions), undefined);
+		assert.equal(ReviewSnapshot.fromPatch(patch, { ...diffOptions, computeMoves: true }), undefined);
+		assert.equal(ReviewSnapshot.fromPatch('@@ -8 +9 @@\n-a\n+b', diffOptions), undefined);
+		const emoji = ReviewSnapshot.fromPatch('@@ -1 +1 @@\n-\u{1f600}\n+\u{1f603}', diffOptions)!;
+		assert.equal(emoji.diff.changes[0]?.innerChanges?.[0]?.modifiedRange.startColumn, 1);
+	});
+
+	test('a patch is reused only for the matching immutable revision and diff policy', async () => {
+		const before = 'first\nsecond\nlast';
+		const after = 'first\nupdated\nlast';
+		const patch = '@@ -2 +2 @@\n-second\n+updated\n';
+		using original = new TextModel(before);
+		using modified = new TextModel(after);
+		const provider = new MultiDiffTestComputationService();
+		let computations = 0;
+		const diffProvider = {
+			onDidChange: Event.None,
+			computeDiff: (...args: Parameters<typeof provider.computeDiff>) => {
+				computations++;
+				return provider.computeDiff(...args);
+			},
+		};
+		using model = new DiffModel({ original, modified, patch, diffOptions, diffProvider });
+		assert.equal(model.diff?.changes.length, 1);
+		assert.equal(computations, 0);
+		modified.setValue('first\nnewer\nlast');
+		assert.equal(computations, 1);
+		using stale = new DiffModel({ original, modified, patch, diffOptions, diffProvider });
+		assert.equal(computations, 2);
+		const multi = '@@ -1,2 +1,2 @@\n-old\n-value\n+new\n+result';
+		const ignoreTrim = { ...diffOptions, ignoreTrimWhitespace: true };
+		assert.ok(ReviewSnapshot.fromPatch(multi, ignoreTrim));
+		assert.equal(ReviewSnapshot.fromPatch(multi.replace('+new', '+old '), ignoreTrim), undefined);
+	});
+
+	test('wrapped snapshot preview renders a patch without opening documents and can upgrade on demand', async () => {
+		using resources = new DisposableStore();
+		const services = createCodeEditorServices(resources);
+		const container = h(browserEnvironment.window.document, 'main');
+		browserEnvironment.window.document.body.append(container);
+		resources.add(toDisposable(() => container.remove()));
+		const provider = new MultiDiffTestComputationService();
+		const models = resources.add(new DisposableStore());
+		let loads = 0;
+		const item = resources.add(new DocumentDiffItem({
+			id: 'readonly', label: 'readonly.txt', readOnly: true,
+			loadPreview: () => ReviewSnapshot.create('a\nb\nc', 'a\nb!\nc', '@@ -2 +2 @@\n-b\n+b!', provider, diffOptions, new AbortController().signal),
+		}, async () => {
+			loads++;
+			return models.add(new DiffModel({ original: models.add(new TextModel('a\nb\nc')), modified: models.add(new TextModel('a\nb!\nc')), diffProvider: provider, diffOptions }));
+		}));
+		const editor = resources.add(services.createInstance(MultiDiffEditorWidget, {
+			container, model: resources.add(new MultiDiffEditorModel([item])), preview: true,
+			wordWrap: 'on', renderSideBySide: false, onOpenEditor: () => { },
+		}));
+		editor.layout({ width: 440, height: 220 });
+		await editor.resolveVisible();
+		assert.equal(loads, 0);
+		assert.ok(item.snapshot);
+		assert.equal(item.model, undefined);
+		assert.equal(container.querySelector('.ash-diff-review-row.modified-side .changed-text')?.textContent, '!');
+		assert.match(editor.getAccessibleContent()!, /b!/);
+		editor.toggleWordWrap();
+		editor.toggleWordWrap();
+		assert.equal(container.querySelectorAll('.stanza-editor').length, 0);
+		editor.setPreview(false);
+		await editor.resolveVisible();
+		assert.equal(loads, 1);
+		assert.ok(editor.getActiveControl());
+		assert.equal(item.snapshot, undefined);
 	});
 
 	test('header navigation retains a loading destination and restores its resolved position', async () => {
@@ -255,7 +361,23 @@ suite('MultiDiff comparison retention', () => {
 				assert.deepEqual(rows, [...rows].sort((a, b) => a - b));
 			}
 		}
+		editor.setViewMode(true, true, 650);
+		editor.layout({ width: 500, height: 240 });
 		const preview = requiredElement<HTMLElement>(container, '.ash-diff-review-preview');
+		assert.ok(preview.classList.contains('inline'));
+		assert.equal(preview.querySelectorAll('.ash-diff-review-column:not([hidden])').length, 1);
+		const deletion = requiredElement<HTMLElement>(preview, '.ash-diff-review-row.original');
+		deletion.click();
+		assert.equal(editor.getReviewLocation()?.side, 'original');
+		preview.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+		assert.ok(editor.domNode.scrollTop >= 4000);
+		requiredElement<HTMLElement>(preview, '.ash-diff-review-row.modified-side').click();
+		assert.equal(editor.getReviewLocation()?.side, 'modified');
+		editor.domNode.scrollTop = 0;
+		editor.domNode.dispatchEvent(new browserEnvironment.window.Event('scroll'));
+		editor.layout({ width: 700, height: 240 });
+		assert.ok(!preview.classList.contains('inline'));
+		assert.equal(preview.querySelectorAll('.ash-diff-review-column:not([hidden])').length, 2);
 		preview.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
 		preview.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
 		preview.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -755,6 +877,8 @@ test('MultiDiffEditorWidget presents ordered file sections with one outer viewpo
 	for (const child of services.get(ICodeEditorService).listCodeEditors()) {
 		assert.equal(child.getOption(EditorOption.fontInfo).fontSize, 18);
 		assert.equal(child.getOption(EditorOption.lineHeight), 30);
+		assert.equal(child.getOption(EditorOption.overviewRulerLanes), 0);
+		assert.equal(child.getOption(EditorOption.layoutInfo).verticalScrollbarWidth, 0);
 	}
 	assert.throws(() => editor.restoreViewState({ scrollTop: -1, collapsedItemIds: [], itemViewStates: [] }), TypeError);
 	assert.throws(() => editor.restoreViewState({ scrollTop: 0, activeItemId: 1, collapsedItemIds: [], itemViewStates: [] }), TypeError);

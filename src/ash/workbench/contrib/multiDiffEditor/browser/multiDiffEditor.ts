@@ -27,7 +27,11 @@ import { DocumentDiffItem, MultiDiffEditorModel, type IDocumentDiffItem } from '
 import { bindActionContext } from '../../../../editor/browser/widget/multiDiffEditor/utils.js';
 import { type MultiDiffEditorLocation } from '../../../../editor/browser/widget/multiDiffEditor/multiDiffEditorViewModel.js';
 import { DiffModel } from '../../../../editor/common/diff/diffModel.js';
-import { type IDocumentDiffProvider } from '../../../../editor/common/diff/documentDiffProvider.js';
+import { ICodeHighlightingService } from '../../../services/codeHighlighting/browser/codeHighlightingService.js';
+import { maximumChatHighlightLength } from '../../../services/codeHighlighting/browser/chatHighlightProtocol.js';
+import { ReviewSnapshot, type ReviewHighlighter } from '../../../../editor/common/diff/reviewSnapshot.js';
+import { ILanguageService } from '../../../../editor/common/languages/language.js';
+import { type DiffLineStatistics, type IDocumentDiffProvider } from '../../../../editor/common/diff/documentDiffProvider.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ITextModelResourceService, type TextModelInput, type TextModelReference } from '../../../services/textmodelResolver/common/textModelResourceService.js';
 import { IDiffService } from '../../../services/diff/common/diffService.js';
@@ -71,6 +75,8 @@ export interface MultiDiffEditorOptions {
 	readonly createFileListActions?: (row: HTMLElement, item: MultiDiffEditorInputItem) => IDisposable;
 	readonly viewMode?: 'inline' | 'sideBySide';
 	readonly compactFileHeader?: boolean;
+	/** Session hosts can resolve an immutable revision only when the file is projected. */
+	readonly resolveItem?: (item: MultiDiffEditorInputItem, signal: AbortSignal) => Promise<MultiDiffEditorInputItem>;
 	readonly createFileActions?: (container: HTMLElement, item: MultiDiffEditorInputItem) => IDisposable;
 	readonly attachEditor?: (item: MultiDiffEditorInputItem, editor: DiffEditorWidget) => IDisposable | undefined;
 	readonly lineHeight?: number;
@@ -334,6 +340,18 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 	}
 }
 
+interface ComparisonEntry {
+	readonly input: MultiDiffEditorInputItem;
+	readonly item: DocumentDiffItem;
+	readonly resolve: () => Promise<MultiDiffEditorInputItem>;
+	statistics?: DiffLineStatistics;
+	pending?: {
+		readonly controller: AbortController;
+		readonly result: Promise<DiffLineStatistics | undefined>;
+		users: number;
+	};
+}
+
 class MultiDiffEditorSession extends Disposable {
 	private readonly copies = new Map<string, IWorkingCopy>();
 	private readonly copiesEmitter = this._register(new Emitter<void>());
@@ -344,7 +362,7 @@ class MultiDiffEditorSession extends Disposable {
 	private readonly idleComparisons = new Map<DocumentDiffItem, number>();
 	private readonly itemResources = this._register(new MutableDisposable<DisposableStore>());
 	readonly model: MultiDiffEditorModel;
-	private readonly inputsById = new Map<string, MultiDiffEditorInputItem>();
+	private entries = new Map<string, ComparisonEntry>();
 	private refreshGeneration = 0;
 	private readonly computationService: IDocumentDiffProvider;
 	private readonly emptyDomNode: HTMLDivElement;
@@ -399,6 +417,20 @@ class MultiDiffEditorSession extends Disposable {
 			this.model = this._register(new MultiDiffEditorModel(items));
 			const isSessionsWindow = contextKeyService.getValue(IsSessionsWindowContext.key) === true;
 			this._register(configuration.onDidChangeConfiguration(event => {
+				for (const entry of this.entries.values()) {
+					if (!entry.item.snapshot && entry.item.state !== 'loading') continue;
+					const overrideIdentifier = this.snapshotLanguage(entry.input.modified);
+					if (event.affectsConfiguration(CodeEditorConfiguration.diffIgnoreTrimWhitespace, { overrideIdentifier })
+						|| event.affectsConfiguration(CodeEditorConfiguration.diffMaxComputationTime, { overrideIdentifier })
+						|| event.affectsConfiguration('diffEditor.experimental.showMoves')) entry.item.invalidatePreview();
+				}
+				if (event.affectsConfiguration(CodeEditorConfiguration.diffIgnoreTrimWhitespace)
+					|| event.affectsConfiguration(CodeEditorConfiguration.diffMaxComputationTime)) {
+					for (const entry of this.entries.values()) {
+						entry.statistics = undefined;
+						entry.pending = undefined;
+					}
+				}
 				if (!isSessionsWindow && event.affectsConfiguration(WorkbenchConfiguration.modernUI)) {
 					this.editor?.setLayoutStyle(configuration.getValue<boolean>(WorkbenchConfiguration.modernUI) ? 'modern' : 'flat');
 				}
@@ -440,17 +472,20 @@ class MultiDiffEditorSession extends Disposable {
 				model: this.model,
 				preview: !options.attachEditor && configuration.getValue(CodeEditorConfiguration.diffReviewPreview),
 				attachEditor: options.attachEditor && ((item: IDocumentDiffItem, editor: DiffEditorWidget) => {
-					const input = this.inputsById.get(item.id);
+					const input = this.entries.get(item.id)?.input;
 					return input && options.attachEditor!(input, editor);
 				}),
 				onOpenEditor: (item: IDocumentDiffItem, side: 'original' | 'modified', range: Range) => {
-					const input = this.inputsById.get(item.id);
-					if (!input) return;
+					const entry = this.entries.get(item.id);
+					if (!entry) return;
 					// Writable comparisons share their TextModel, unsaved text and undo history.
 					// Snapshot sources may explicitly supply a live-file destination instead.
 					const retention = item.retain?.();
-					const target = side === 'modified' ? input.goToFile ?? input.modified : input.original;
-					void this.editorService.openEditor(target, { pinned: true, revealIfOpened: true, selection: range })
+					void entry.resolve().then(input => {
+						if (this.isDisposed || entry !== this.entries.get(item.id)) return;
+						const target = side === 'modified' ? input.goToFile ?? input.modified : input.original;
+						return this.editorService.openEditor(target, { pinned: true, revealIfOpened: true, selection: range });
+					})
 						.catch(error => { if (!this.isDisposed) void this.dialogs.error(String(error)); })
 						.finally(() => retention?.dispose());
 				},
@@ -464,8 +499,12 @@ class MultiDiffEditorSession extends Disposable {
 				...this.getEditorOptions(),
 				workbenchUIElementFactory: {
 					compactFileHeader: options.compactFileHeader,
+					canReuseHeader: (item: IDocumentDiffItem) => {
+						const entry = this.entries.get(item.id);
+						return !!options.compactFileHeader && !!(entry?.statistics || entry?.input.fileList?.statistics);
+					},
 					createResourceLabel: (container: HTMLElement, item: IDocumentDiffItem) => {
-						const input = this.inputsById.get(item.id);
+						const input = this.entries.get(item.id)?.input;
 						if (!input) throw new RangeError(`Unknown multi-diff item '${item.id}'`);
 						const modifiedResource = input.modified.preferredResource ?? input.modified.resource;
 						const resource = input.modified.preferredResource ?? input.goToFile?.resource ?? modifiedResource;
@@ -493,14 +532,13 @@ class MultiDiffEditorSession extends Disposable {
 						return resources;
 					},
 					createItemActions: (container: HTMLElement, item: IDocumentDiffItem) => {
-						const input = this.inputsById.get(item.id);
+						const input = this.entries.get(item.id)?.input;
 						if (!input) throw new RangeError(`Unknown multi-diff item '${item.id}'`);
 						if (options.compactFileHeader && options.createFileActions) {
 							const resources = new DisposableStore();
 							const stats = h(container.ownerDocument, 'span');
 							container.append(stats);
-							const listener = renderStatistics(stats, input, item);
-							if (listener) resources.add(listener);
+							resources.add(this.renderStatistics(stats, input));
 							resources.add(options.createFileActions(container, input));
 							return resources;
 						}
@@ -515,11 +553,7 @@ class MultiDiffEditorSession extends Disposable {
 			}));
 			const renderDetails = (row: HTMLElement, input: MultiDiffEditorInputItem) => {
 				const resources = new DisposableStore();
-				if (options.showFileListStatistics) {
-					const comparison = this.model.items.find(item => item.id === multiDiffEditorItemKey(input));
-					const listener = renderStatistics(row, input, comparison);
-					if (listener) resources.add(listener);
-				}
+				if (options.showFileListStatistics) resources.add(this.renderStatistics(row, input));
 				if (options.createFileListActions) resources.add(options.createFileListActions(row, input));
 				return resources;
 			};
@@ -575,6 +609,72 @@ class MultiDiffEditorSession extends Disposable {
 		}
 	}
 
+	private renderStatistics(row: HTMLElement, input: MultiDiffEditorInputItem): IDisposable {
+		const entry = this.entries.get(multiDiffEditorItemKey(input));
+		const item = entry?.item;
+		const lifetime = new DisposableStore();
+		const render = (statistics?: DiffLineStatistics) => {
+			if (lifetime.isDisposed) return;
+			const listener = renderStatistics(row, input, item, statistics, this.editor?.preview);
+			if (listener) lifetime.add(listener);
+		};
+		const { original, modified } = input;
+		const provider = this.computationService;
+		if (!entry || input.fileList?.statistics || input.binary || input.unavailableMessage || !original.readOnly || !modified.readOnly
+			|| original.initialText === undefined || modified.initialText === undefined || !provider.computeLineStatistics) {
+			render();
+			return lifetime;
+		}
+		if (entry.statistics) {
+			render(entry.statistics);
+			return lifetime;
+		}
+		const before = original.initialText;
+		const after = modified.initialText;
+		// Projection starts full comparisons for expanded rows before this microtask.
+		// Collapsed headers and the file list share counts independently of model eviction.
+		queueMicrotask(() => {
+			if (lifetime.isDisposed) return;
+			if (!entry.pending) {
+				if (entry.item.state !== 'unresolved') return render();
+				const language = modified.languageId ?? this.instantiationService.getOptional(ILanguageService)?.guessLanguageIdByFilepathOrFirstLine(modified.resource) ?? 'plaintext';
+				const options = getDiffComputationOptions(this.configuration, language);
+				// Boundary rotation and character matching never change line counts.
+				if (input.alignment && (!options.ignoreTrimWhitespace || input.alignment.trimCompatible)) {
+					let additions = 0, deletions = 0;
+					for (const [a, b, c, d] of input.alignment.spans) {
+						additions += d - c;
+						deletions += b - a;
+					}
+					entry.statistics = { additions: after ? additions : 0, deletions: before ? deletions : 0 };
+					return render(entry.statistics);
+				}
+				const controller = new AbortController();
+				const result = provider.computeLineStatistics!(before, after, options, controller.signal);
+				entry.pending = { controller, result, users: 0 };
+			}
+			const request = entry.pending;
+			request.users++;
+			lifetime.add(toDisposable(() => {
+				if (--request.users === 0 && entry.pending === request) {
+					entry.pending = undefined;
+					request.controller.abort();
+				}
+			}));
+			void request.result.then(result => {
+				if (entry.pending === request) {
+					entry.pending = undefined;
+					entry.statistics = result;
+				}
+				if (result) render(result);
+			}, () => {
+				if (entry.pending === request) entry.pending = undefined;
+				if (!request.controller.signal.aborted) render();
+			});
+		});
+		return lifetime;
+	}
+
 	private async loadItem(input: MultiDiffEditorInputItem, resources: DisposableStore, signal: AbortSignal): Promise<DiffModel | undefined> {
 		using references = new DisposableStore();
 		const acquisition = new AbortController();
@@ -610,6 +710,11 @@ class MultiDiffEditorSession extends Disposable {
 				original: original.model,
 				modified: modified.model,
 				diffProvider: this.computationService,
+				patch: input.original.readOnly && input.modified.readOnly ? input.patch : undefined,
+				// A shared editor model may already have a newer version than the input.
+				initialAlignment: input.alignment && input.original.readOnly && input.modified.readOnly
+					&& original.model.getValue() === input.original.initialText && modified.model.getValue() === input.modified.initialText
+					? input.alignment : undefined,
 				diffOptions: getDiffComputationOptions(this.configuration, modified.model.getLanguageId()),
 			}));
 			resources.add(modified.model.onDidChangeLanguage(() => {
@@ -646,7 +751,7 @@ class MultiDiffEditorSession extends Disposable {
 
 	public getActiveDiffItem(): MultiDiffEditorInputItem | undefined {
 		const item = this.editor?.getActiveItem();
-		return item ? this.paneInput.items.find(input => multiDiffEditorItemKey(input) === item.id) : undefined;
+		return item ? this.entries.get(item.id)?.input : undefined;
 	}
 
 	public getFileListAccessibleContent(): string {
@@ -731,35 +836,71 @@ class MultiDiffEditorSession extends Disposable {
 		resources.add(addDisposableListener(this.abortController.signal, 'abort', cancel, { once: true }));
 		if (this.abortController.signal.aborted) cancel();
 		resources.add(toDisposable(() => abort.abort()));
-		this.inputsById.clear();
+		const previous = this.entries;
+		this.entries = new Map();
 		return input.items.map(item => {
 			const id = multiDiffEditorItemKey(item);
-			this.inputsById.set(id, item);
 			const loaded = resources.add(new MutableDisposable<DisposableStore>());
+			let pending: Promise<MultiDiffEditorInputItem> | undefined;
+			const resolve = () => pending ??= this.options.resolveItem?.(item, abort.signal) ?? Promise.resolve(item);
 			const comparison = resources.add(new DocumentDiffItem({
 				id, label: item.label, binary: item.binary, unavailableMessage: item.unavailableMessage,
 				originalUri: item.original.resource, modifiedUri: item.modified.resource,
 				originalLabel: item.original.label, modifiedLabel: item.modified.label,
 				readOnly: item.modified.readOnly,
+				loadPreview: item.original.readOnly && item.modified.readOnly && !this.options.attachEditor ? async () => {
+					const languages = { original: this.snapshotLanguage(item.original), modified: this.snapshotLanguage(item.modified) };
+					let highlight: ReviewHighlighter | undefined;
+					if (languages.original !== 'plaintext' || languages.modified !== 'plaintext') {
+						const service = this.instantiationService.getOptional(ICodeHighlightingService);
+						if (!service) return undefined;
+						highlight = (side, text, signal) => service.highlight(languages[side], text, signal);
+					}
+					const options = {
+						...getDiffComputationOptions(this.configuration, languages.modified),
+						languageId: languages.original === languages.modified ? languages.modified : undefined,
+					};
+					if (item.patch && item.original.initialText === undefined && item.modified.initialText === undefined) {
+						const snapshot = ReviewSnapshot.fromPatch(item.patch, options, highlight);
+						if (snapshot) return snapshot;
+					}
+					const { original, modified, patch, alignment } = await resolve();
+					if (original.initialText === undefined || modified.initialText === undefined) return undefined;
+					// Larger code files still need their editor's incremental language provider.
+					if (highlight && Math.max(original.initialText.length, modified.initialText.length) > maximumChatHighlightLength) return undefined;
+					return ReviewSnapshot.create(original.initialText, modified.initialText, patch, this.computationService, options, abort.signal, highlight, alignment);
+				} : undefined,
 			}, item.binary || item.unavailableMessage ? undefined : () => {
 				const lifetime = new DisposableStore();
 				loaded.value = lifetime;
-				return this.loadItem(item, lifetime, abort.signal);
+				return resolve().then(input => this.loadItem(input, lifetime, abort.signal));
 			}, item.modified.readOnly === true ? {
 				onDidChange: comparison => this.updateComparisonCache(comparison),
-				release: () => loaded.clear(),
+				release: () => { pending = undefined; loaded.clear(); },
 			} : undefined));
+			const old = previous.get(id);
+			// A worktree refresh replaces input objects even for unchanged files.
+			const statistics = old?.statistics && old.input.modified.languageId === item.modified.languageId
+				&& old.input.modified.resource.path === item.modified.resource.path
+				&& old.input.original.initialText === item.original.initialText && old.input.modified.initialText === item.modified.initialText
+				? old.statistics : undefined;
+			this.entries.set(id, { input: item, item: comparison, resolve, statistics });
 			resources.add(toDisposable(() => this.idleComparisons.delete(comparison)));
 			return comparison;
 		});
 	}
 
+	private snapshotLanguage(side: IResourceEditorInput): string {
+		return side.languageId ?? this.instantiationService.getOptional(ILanguageService)?.guessLanguageIdByFilepathOrFirstLine(side.preferredResource ?? side.resource) ?? 'plaintext';
+	}
+
 	private updateComparisonCache(item: DocumentDiffItem): void {
 		this.idleComparisons.delete(item);
-		if (!item.isInUse && item.model) {
+		const comparison = item.model ?? item.snapshot;
+		if (!item.isInUse && comparison) {
 			// UTF-16 source size is a cheap budget estimate; the item cap also bounds
 			// model, token and diff overhead for many small historical comparisons.
-			this.idleComparisons.set(item, 2 * (item.model.original.getValueLength() + item.model.modified.getValueLength()));
+			this.idleComparisons.set(item, 2 * (comparison.original.getValueLength() + comparison.modified.getValueLength()));
 		}
 		let bytes = 0;
 		for (const size of this.idleComparisons.values()) bytes += size;

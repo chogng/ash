@@ -3,7 +3,8 @@ import { Emitter, type Event } from '../../../base/common/event.js';
 import { toError } from '../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { type TextModel } from '../model/textModel.js';
-import { type IDocumentDiffProvider, type IDocumentDiffProviderOptions } from './documentDiffProvider.js';
+import { type DiffSnapshotAlignment, type IDocumentDiffProvider, type IDocumentDiffProviderOptions } from './documentDiffProvider.js';
+import { readReviewPatch } from './reviewSnapshot.js';
 import { toLineDiff, type LineDiff } from './lineDiff.js';
 
 export interface DiffModelOptions {
@@ -11,6 +12,10 @@ export interface DiffModelOptions {
 	readonly modified: TextModel;
 	readonly diffProvider: IDocumentDiffProvider;
 	readonly diffOptions: IDocumentDiffProviderOptions;
+	/** A provider patch is only valid for the initial snapshot. */
+	readonly patch?: string;
+	/** Valid only for the immutable pair used to construct the model. */
+	readonly initialAlignment?: DiffSnapshotAlignment;
 }
 
 export interface DiffModelLoadingState {
@@ -121,11 +126,14 @@ export class DiffModel extends Disposable {
 
 	private async compute(generation: number, source: CancellationTokenSource, originalVersion: number, modifiedVersion: number): Promise<void> {
 		try {
-			const result = await this.options.diffProvider.computeDiff(
+			const patch = generation === 1 && !this.diffOptions.computeMoves && this.options.patch;
+			const supplied = patch ? readReviewPatch(patch, this.original, this.modified, this.diffOptions.ignoreTrimWhitespace) : undefined;
+			const result = supplied ?? await this.options.diffProvider.computeDiff(
 				this.original,
 				this.modified,
 				this.diffOptions,
 				source.token,
+				generation === 1 ? this.options.initialAlignment : undefined,
 			);
 			if (!this.isCurrentRequest(generation, source, originalVersion, modifiedVersion)) return;
 			const diff = toLineDiff(result, this.original.lineCount, this.modified.lineCount);

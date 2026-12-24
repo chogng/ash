@@ -53,7 +53,6 @@ export class DiffEditorViewZones extends Disposable {
 	private originalZones: string[] = [];
 	private modifiedZones: string[] = [];
 	private readonly inlineMargins = this._register(new DisposableStore());
-	private readonly inlineMarginObserver: ResizeObserver;
 	private inlineOriginalLines: { readonly version: number; readonly lines: InlineOriginalLine[]; } | undefined;
 	private unwrappedZoneLayout: UnwrappedZoneLayout | undefined;
 
@@ -66,11 +65,6 @@ export class DiffEditorViewZones extends Disposable {
 		@IClipboardService clipboardService: IClipboardService,
 	) {
 		super();
-		this.inlineMarginObserver = new ResizeObserver(entries => {
-			const resized = new Set(entries.map(entry => entry.target));
-			this.updateInlineMargins(this.inlineOriginalLines?.lines.filter(line => resized.has(line.element)) ?? []);
-		});
-		this._register(toDisposable(() => this.inlineMarginObserver.disconnect()));
 		this._register(enableCopySelection({
 			domNode: modifiedEditor.getDomNode(),
 			originalModel: model.original,
@@ -141,7 +135,6 @@ export class DiffEditorViewZones extends Disposable {
 				return;
 			}
 		}
-		this.inlineMarginObserver.disconnect();
 		this.inlineOriginalLines = undefined;
 		this.inlineMargins.clear();
 		if (inlineView) {
@@ -181,7 +174,6 @@ export class DiffEditorViewZones extends Disposable {
 							originalLineHeight, Math.max(1, Math.round(originalHeight / originalLineHeight)),
 						));
 						lines.push({ element: line, margin, lineNumber: row.originalLineIndex + 1 });
-						this.inlineMarginObserver.observe(line);
 						this.modifiedZones.push(accessor.addZone({
 							afterLineNumber: row.modifiedLineIndex ?? precedingModifiedLine,
 							heightInPx: originalHeight,
@@ -248,7 +240,6 @@ export class DiffEditorViewZones extends Disposable {
 
 	private clear(): void {
 		this.unwrappedZoneLayout = undefined;
-		this.inlineMarginObserver.disconnect();
 		this.inlineOriginalLines = undefined;
 		this.inlineMargins.clear();
 		this.originalEditor.changeViewZones(accessor => {
@@ -269,7 +260,6 @@ export class DiffEditorViewZones extends Disposable {
 		const preference = this.configurationService.getValue<boolean | 'configuredByTheme'>(EditorSemanticHighlightingConfiguration);
 		const semanticHighlighting = preference === true || (preference !== false && theme.semanticHighlighting === true);
 		const options = RenderOptions.fromEditor(this.originalEditor);
-		const renderedLines: InlineOriginalLine[] = [];
 		for (const line of snapshot.lines) {
 			const { element, lineNumber } = line;
 			// Lexical batches often concern newly visible lines, while most deleted
@@ -289,32 +279,9 @@ export class DiffEditorViewZones extends Disposable {
 				content: this.model.original.getLineContent(lineNumber),
 				tokens: this.model.original.tokenization.renderedTokens.getLineTokens(lineNumber - 1).map(token => ({ ...token, syntaxPresentation: resolveSemanticTokenPresentation(token, theme, semanticHighlighting) })),
 			}], this.originalEditor._getViewModel()!.getVisualLineProjection()), options, inlineDecorations, element);
-			renderedLines.push(line);
+			// The projection owns wrapping. Counting its rows also works for offscreen zones.
+			line.margin.setDisplayLineCount(Math.max(1, line.rendered.displayLineCount));
 		}
-		this.updateInlineMargins(renderedLines);
-	}
-
-	private updateInlineMargins(lines: readonly InlineOriginalLine[]): void {
-		const lineHeight = this.originalEditor.getOption(EditorOption.lineHeight);
-		// Count rendered rows before mutating margins, including zones that only
-		// become measurable after scrolling into view.
-		const updates: { margin: InlineDiffDeletedCodeMargin; count: number; }[] = [];
-		for (const line of lines) {
-			let firstTop = Infinity;
-			let lastTop = -Infinity;
-			for (const part of line.element.children) {
-				for (const box of part.getClientRects()) {
-					if (box.width === 0) continue;
-					firstTop = Math.min(firstTop, box.top);
-					lastTop = Math.max(lastTop, box.top);
-				}
-			}
-			// Detached and hidden zones retain their initial geometry until visible.
-			if (Number.isFinite(firstTop)) {
-				updates.push({ margin: line.margin, count: Math.round((lastTop - firstTop) / lineHeight) + 1 });
-			}
-		}
-		for (const update of updates) update.margin.setDisplayLineCount(update.count);
 	}
 
 	private lineHeightFor(editor: CodeEditorWidget, lineNumber: number, wordWrap: boolean): number {
