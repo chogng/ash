@@ -89,7 +89,7 @@ TS 作者入口是 [`@ash/sdk`](../sdk/typescript/README.md)，通过 `import * 
 
 ## 快速理解
 
-通用 Code 编辑功能由客户端 `src/ash/editor` 内置。IDE 和 Agent Window Code 默认使用 Markdown 源码编辑，预览由内置 Markdown 扩展提供。Chat 正文使用流式 Markdown，Chat Docs 与 Code 的可视化 Markdown 视图共用 Workbench 的 Arkdown。Docs 的源码视图复用 CodeEditor，文本模型、保存和撤销保持同一 owner。旧 `.ash-doc` 复用 Academy 的格式转换器单向迁移为 Markdown，原文件保留。Academy 的论文编辑器、PDF 查看器与文献管理器独立安装，专业结构化模型与排版继续由 Academy 持有。资源加载与 Provider 生命周期沿公开 SDK 和客户端桥。
+通用 Code 编辑功能由客户端 `src/ash/editor` 内置。IDE 和 Agent Window Code 默认使用 Markdown 源码编辑，预览由内置 Markdown 扩展提供。Chat 正文使用流式 Markdown，Chat Docs 与 Code 的可视化 Markdown 视图共用 Workbench 的 Arkdown。Docs 的源码视图复用 CodeEditor，文本模型、保存和撤销保持同一 owner。旧 `.ash-doc` 复用 Academy 的格式转换器单向迁移为 Markdown，原文件保留。Academy 的论文编辑器与文献管理器独立安装，专业结构化模型与排版继续由 Academy 持有。Agent Window 随附 PDF 预览扩展。资源加载与 Provider 生命周期沿公开 SDK 和客户端桥。
 
 Ash 的共享核心服务 App、TUI 与其他客户端，拥有 Agent 执行、权威状态、权限裁决和通用资源机制。服务商认证、托管平台 API 和特定产品工作流由可选扩展提供；实现需要 Rust、后台执行或跨窗口存活，都不能单独成为进入核心的理由。
 
@@ -175,7 +175,13 @@ Academy 使用中立 `editor` 市场包，`editor/` 的标准扩展 manifest 和
 
 ### 可选文献管理与 PDF 资源编辑器
 
-aspdf 是 Agent Window 内置的 PDF 阅读与批注产品，代码与领域接口保留 `Pdf*`、`pdf/*` 命名。Files 与只读 Chat 附件使用同一资源 pane，不要求安装扩展。Rust PDF 领域通过独立 helper 使用原生 PDFium，提供文字、字符位置、页面图像和结构化批注；批注支持高亮、便签、更新、删除及标准 PDF 保存。TypeScript 工作副本拥有草稿、撤销历史、恢复数据和文件版本，native session 是可释放的派生快照。保存通过既有文件服务检查原文件版本。Agent 的 [可选 PDF 插件](plugins.md#pdf-agent-插件)读取或修改已保存文件，未保存的草稿由编辑器管理。
+Agent Window 默认启用随产品分发的 [`ash.pdf-preview`](../extensions/pdf-preview/package.json)。清单通过 `customEditors` 声明 `*.pdf` 和 `application/pdf`。Files、项目资料和 Chat 附件共用[资源编辑器](../extensions/pdf-preview/browser/editor.ts)。内置包 ID 和视图 ID 同时匹配时，宿主才注册编辑器。打开文档时按需加载阅读界面。停用后停止接收新预览，已打开的文档继续备份。启动时若扩展未启用，待启用后再恢复草稿。
+
+阅读界面、批注、工作副本、备份恢复、滚动配置、样式和翻译均归扩展所有。扩展沿用 `sessions.editor.pdfPreview` 和原有草稿存储。项目资料通过工作副本服务检查关闭的草稿，移动或重命名前须先处理未保存的修改，删除资料时清理相应草稿。
+
+[构建器](../build/builtin/extensions.ts)从仓库内声明了 `ashBuiltinEditor` 且仅面向 Agent Window 的内置包生成窗口入口列表，固定加载各包的 `browser/editor.ts`。这些入口通过[内置编辑器接口](../sdk/builtin-editor)使用 Workbench 服务，随产品编译。移除扩展目录后重新构建，窗口不再包含对应的入口、实现和文案。主进程仅允许扩展明确声明的 `writableProjectFileExtensions` 覆盖写入项目副本，且后缀必须匹配预览选择器。写入仍须校验原文件版本。外部安装包无法通过这一声明注入代码或获得写权限。
+
+Rust PDF 领域通过独立 helper 使用原生 PDFium，提供文字、字符位置、页面图像和结构化批注；批注支持高亮、便签、更新、删除及标准 PDF 保存。TypeScript 工作副本拥有草稿、撤销历史、恢复数据和文件版本，native session 是可释放的派生快照。保存通过既有文件服务检查原文件版本。Agent 通过[可选的 PDF 插件](plugins.md#pdf-agent-插件)处理已保存的文件。预览扩展和 Agent 插件各自启停，共用 PDFium。
 
 aspdf 工具栏单行时与窗口标题栏等高，预览较窄时工具组按需换行。左侧是页面导航、翻页和页码，中间是便签、高亮、绘制、擦除和文本框，右侧是页面适配、滚动模式和保存。只读 PDF 的批注与保存操作保持可见并显示为禁用。
 
@@ -519,7 +525,7 @@ flowchart TD
 
 Ash JS API 提供已有命令、文档事件与快照、诊断集合、语言 Provider、Tasks/Debug 和 workspace/configuration 能力。`workspace.fs.readFile/stat/readDirectory` 对应 typed `readResourceFile/statResource/readResourceDirectory`，Rust SDK 提供同一组操作；Workbench 文件服务拥有资源 provider，App Server 验证调用窗口、工作区授权与身份。`stat.ctime` 当前无来源而为 0，写入与完整文件系统 API 仍不支持。打开的 dirty model 始终先于磁盘，改动保留版本、原文前置条件和已有撤销 owner。
 
-可选安装的 `ash.academy` 经声明式 `customEditors` 和 `editor.client.v1` 选择包内 Stanza Academy profile。扩展启用及精确授权决定新 editor 注册；停用后已打开 tab 保留模型、撤销与未保存内容并冻结编辑。schema、引用视图、分页和 DOCX／PDF 输出均由包拥有；共享宿主提供文档与生命周期机制，不向任意第三方开放内部 DOM/model API。PDF 阅读与批注由 Agent Window 内置 aspdf 提供；旧 `ash.pdf-viewer` 包保留兼容入口。
+可选安装的 `ash.academy` 经声明式 `customEditors` 和 `editor.client.v1` 选择包内 Stanza Academy profile。扩展启用及精确授权决定新 editor 注册；停用后已打开 tab 保留模型、撤销与未保存内容并冻结编辑。schema、引用视图、分页和 DOCX／PDF 输出均由包拥有；共享宿主提供文档与生命周期机制，不向任意第三方开放内部 DOM/model API。PDF 阅读与批注由 Agent Window 的内置扩展 `ash.pdf-preview` 提供；旧 `ash.pdf-viewer` 包保留兼容入口。
 
 文本自定义编辑器通过 `customTextEditor` 注册，包声明决定 viewType、显示名称和 selector；provider 的标准 `resolveCustomTextEditor` 经统一 invocation 返回 HTML。Workbench 保留模型、readonly、撤销和消息路由。可信 Worker 的库资产沿有界对象 URL 传递，窗口在停用和关闭时回收；该路径只提供已实现的文本自定义编辑器能力。
 

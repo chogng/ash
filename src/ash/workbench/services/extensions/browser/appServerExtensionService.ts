@@ -427,6 +427,8 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 						}
 						editorPanes.push({
 							id: editor.viewType, name, create: options => factory.create(options, name),
+							builtinExtensionId: extension.id,
+							resourceEditor: factory.resourceEditor,
 							createInput: factory.createInput,
 							...(factory.documentType ? {
 								documentType: {

@@ -456,6 +456,12 @@ class PackageTests(unittest.TestCase):
         "xml",
         "yaml",
     ]
+    BUILT_IN_EXTENSIONS.extend(
+        manifest.parent.name
+        for manifest in (REPOSITORY_ROOT / "extensions").glob("*/package.json")
+        if "ashBuiltinEditor" in json.loads(manifest.read_text(encoding="utf-8"))
+    )
+    BUILT_IN_EXTENSIONS.sort()
 
     def test_product_protocol_metadata_comes_from_prepared_metadata(self) -> None:
         metadata = {"major": 7, "schemaHash": "sha256:" + "a" * 64}

@@ -1,7 +1,6 @@
 import { CancellationError } from '../../../../base/common/errors.js';
 import { combinedDisposable, Disposable } from '../../../../base/common/lifecycle.js';
 import { observableFromEvent, type IObservable } from '../../../../base/common/observable.js';
-import { extname } from '../../../../base/common/path.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -13,8 +12,8 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import type { IEditorIdentifier } from '../../../../workbench/common/editor.js';
 import { IWorkbenchEnvironmentService } from '../../../../workbench/services/environment/common/environmentService.js';
 import { IHistoryService } from '../../../../workbench/services/history/common/history.js';
+import { IWorkingCopyEditorService } from '../../../../workbench/services/workingCopy/common/workingCopyEditorService.js';
 import { retireDocumentConversation } from '../../chat/browser/documentConversation.js';
-import { IPdfWorkingCopyService } from '../../pdf/browser/pdfWorkingCopyService.js';
 import { ProjectMaterialFileOperations, ProjectMaterialFiles } from './projectMaterialFiles.js';
 
 export const IProjectMaterialFileService = createServiceIdentifier<IProjectMaterialFileService>('projectMaterialFileService');
@@ -34,7 +33,7 @@ export class ProjectMaterialFileService extends Disposable implements IProjectMa
 		@IWorkbenchEnvironmentService environment: IWorkbenchEnvironmentService,
 		@IConfigurationService configuration: IConfigurationService,
 		@IEditorPart private readonly editors: IEditorPart,
-		@IPdfWorkingCopyService private readonly pdfWorkingCopies: IPdfWorkingCopyService,
+		@IWorkingCopyEditorService private readonly workingCopies: IWorkingCopyEditorService,
 		@IHistoryService private readonly history: IHistoryService,
 		@IStorageService private readonly storage: IStorageService,
 	) {
@@ -63,10 +62,8 @@ export class ProjectMaterialFileService extends Disposable implements IProjectMa
 			const editors = this.editorsFor(resource);
 			if (editors.length) await this.editors.closeAllEditors({ skipConfirmation: true, reason: 'reset' }, editors);
 			this.history.remove(resource);
-			if (extname(resource.path).toLowerCase() === '.pdf') {
-				await this.pdfWorkingCopies.discardBackup(resource);
-				retireDocumentConversation(this.storage, resource, replacement);
-			}
+			await this.workingCopies.discardDraft(resource);
+			retireDocumentConversation(this.storage, resource, replacement);
 		});
 	}
 
@@ -80,8 +77,8 @@ export class ProjectMaterialFileService extends Disposable implements IProjectMa
 	private async prepareTransfer(resource: URI): Promise<void> {
 		const editors = this.editorsFor(resource);
 		if (editors.length && !await this.editors.closeAllEditors({ reason: 'reset' }, editors)) throw new CancellationError();
-		if (!editors.length && extname(resource.path).toLowerCase() === '.pdf' && await this.pdfWorkingCopies.backups.resolve(resource)) {
-			throw new Error(localize('projects.fileTransferPendingDraft', 'Open the PDF and resolve its unsaved changes before moving or renaming it.'));
+		if (!editors.length && await this.workingCopies.hasDraft(resource)) {
+			throw new Error(localize('projects.fileTransferPendingDraft', 'Open the file and resolve its unsaved changes before moving or renaming it.'));
 		}
 	}
 

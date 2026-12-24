@@ -264,7 +264,7 @@
     "projects.fileDestinationReadOnly": "目标项目只允许查看文件。",
     "projects.fileCopyConflict": "目标项目已有内容不同的本地副本。",
     "projects.fileTransferIncomplete": "文件已添加到目标位置，但源文件的移除未完成：{0}",
-    "projects.fileTransferPendingDraft": "移动或重命名前，请打开 PDF 并处理尚未保存的修改。",
+    "projects.fileTransferPendingDraft": "移动或重命名前，请打开文件并处理尚未保存的修改。",
     "projects.fileBadge": "文件",
     "projects.fileSizeUnavailable": "大小未知",
     "projects.useFolder": "使用文件夹",

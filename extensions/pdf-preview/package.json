@@ -1,0 +1,35 @@
+{
+  "name": "pdf-preview",
+  "type": "module",
+  "publisher": "ash",
+  "author": "Ash",
+  "version": "1.0.0",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "ashBuiltinEditor": {
+    "writableProjectFileExtensions": [
+      ".pdf"
+    ]
+  },
+  "ashUiTargets": [
+    "agents"
+  ],
+  "engines": {
+    "ash": "*"
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "sessions.editor.pdfPreview",
+        "displayName": "PDF",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "*.pdf",
+            "mimeType": "application/pdf"
+          }
+        ]
+      }
+    ]
+  }
+}

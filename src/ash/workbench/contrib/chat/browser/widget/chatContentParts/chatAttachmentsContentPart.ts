@@ -471,8 +471,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 					row.media.append(text);
 				} else {
 					const resource = row.association.value!.resource;
-					const pdf = mime === 'application/pdf' || getMediaMime(resource.path) === 'application/pdf';
-					const input = { resource, readOnly: true, ...(pdf ? { contentType: 'application/pdf' } : { contentType: mime, initialBytes: bytes }) };
+					const input = { resource, readOnly: true, contentType: mime };
 					const descriptor = EditorPanes.getEditorPanesForInput(input).find(pane => pane.resourceEditor);
 					if (!descriptor) {
 						this.showFileDownload(row, row.part, blob);
@@ -577,8 +576,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 		try {
 			if (row.media.matches('audio,video')) (row.media as HTMLMediaElement).pause();
 			const resource = row.association.value.resource;
-			const pdf = row.blob?.type.split(';', 1)[0]?.trim() === 'application/pdf' || getMediaMime(resource.path) === 'application/pdf';
-			await this.editors.openEditor({ resource, ...(pdf ? { contentType: 'application/pdf' } : { readOnly: true }) });
+			await this.editors.openEditor({ resource, readOnly: true, contentType: row.blob?.type || getMediaMime(resource.path) });
 		} catch (error) {
 			if (!row.isDisposed && !this.isDisposed) row.status.textContent = localize('chat.media.openFailed', 'Could not open this media: {0}', String(error));
 		} finally {

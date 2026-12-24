@@ -1,7 +1,6 @@
 import { raceCancellationError, ResourceQueue, TaskQueue } from '../../../../base/common/async.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { getMediaOrTextMime } from '../../../../base/common/mime.js';
-import { extname } from '../../../../base/common/path.js';
 import { AbstractDisposable, Disposable } from '../../../../base/common/lifecycle.js';
 import { basename } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -9,15 +8,17 @@ import { localize } from '../../../../nls.js';
 import { FileKind, FileSystemProviderErrorCode, toFileSystemProviderErrorCode, type IFileService } from '../../../../platform/files/common/files.js';
 import { isProjectMaterialFilename, projectMaterialFilesKey, projectMaterialFilesScheme, type ProjectMaterialFilesDirectory } from '../../../../platform/projects/common/projectMaterialFiles.js';
 import type { ProjectMaterial } from '../../../../platform/projects/common/projectService.js';
+import { EditorPanes } from '../../../../workbench/browser/editor.js';
 import type { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 
 export function isPreviewableProjectFile(name: string): boolean {
-	return extname(name).toLowerCase() === '.pdf' || getMediaOrTextMime(name)?.startsWith('image/') === true;
+	const resource = URI.file(name.startsWith('/') ? name : '/' + name);
+	return EditorPanes.getEditorPanesForInput({ resource, contentType: getMediaOrTextMime(name) }).some(pane => pane.resourceEditor);
 }
 
 export function openProjectFile(editors: IEditorService, resource: URI, readOnly: boolean): Promise<void> {
 	if (isPreviewableProjectFile(resource.path)) {
-		return editors.openEditor({ resource, showBreadcrumbs: false, ...(getMediaOrTextMime(resource.path)?.startsWith('image/') ? { readOnly: true } : {}) }, {}, 'modalGroup');
+		return editors.openEditor({ resource, showBreadcrumbs: false, readOnly: true }, {}, 'modalGroup');
 	}
 	return editors.openEditor({ resource, ...(readOnly && { readOnly, showBreadcrumbs: false }) });
 }
@@ -37,10 +38,12 @@ export function projectMaterialFile(material: Extract<ProjectMaterial, { kind: '
 export async function resolveProjectFileReference(files: IFileService, copies: ProjectMaterialFiles | undefined,
 	material: Extract<ProjectMaterial, { kind: 'file'; }>, isCurrent: () => boolean): Promise<URI> {
 	const file = projectMaterialFile(material);
-	if (!copies || !isPreviewableProjectFile(file.name)) return material.resource;
+	if (!copies) return material.resource;
 	const stat = await files.stat(material.resource).catch(() => undefined);
 	if (stat?.kind === FileKind.File) return material.resource;
 	if (!isCurrent()) throw new CancellationError();
+	// Keep saved copies accessible even after the matching preview extension is disabled.
+	if (!isPreviewableProjectFile(file.name)) return await copies.read(file, resource => resource) ?? material.resource;
 	return copies.ensure(file, undefined);
 }
 

@@ -12,6 +12,8 @@ import type { ServicesAccessor } from '../../platform/instantiation/common/insta
 export interface IEditorPaneDescriptor {
 	readonly id: string;
 	readonly name: string;
+	/** Only populated for product factories selected by an enabled built-in package. */
+	readonly builtinExtensionId?: string;
 	readonly documentType?: DocumentType;
 	/** Binary/resource views can also host read-only attachment previews. */
 	readonly resourceEditor?: boolean;
@@ -35,9 +37,10 @@ export interface IEditorPaneRegistry {
 }
 
 /** Product renderers are selected only by declarations in their built-in package. */
-type BuiltinEditorPaneFactory = (options: EditorPaneCreationOptions, name: string) => EditorPane;
+type BuiltinEditorPaneFactory = (options: EditorPaneCreationOptions, name: string) => ReturnType<IEditorPaneDescriptor['create']>;
 interface BuiltinEditorPane {
 	readonly create: BuiltinEditorPaneFactory;
+	readonly resourceEditor?: boolean;
 	readonly documentType?: Pick<DocumentType, 'id' | 'contentType'>;
 	readonly createInput?: IEditorPaneDescriptor['createInput'];
 }
@@ -47,7 +50,7 @@ export function getBuiltinEditorPaneFactory(extensionId: string, editorId: strin
 	return builtinEditorPaneFactories.get(`${extensionId}/${editorId}`);
 }
 
-export function registerBuiltinEditorPane(extensionId: string, editorId: string, create: BuiltinEditorPaneFactory, options: Pick<BuiltinEditorPane, 'documentType' | 'createInput'> = {}): void {
+export function registerBuiltinEditorPane(extensionId: string, editorId: string, create: BuiltinEditorPaneFactory, options: Omit<BuiltinEditorPane, 'create'> = {}): void {
 	const key = `${extensionId}/${editorId}`;
 	if (builtinEditorPaneFactories.has(key)) {
 		throw new Error(`Built-in editor factory is already registered: ${key}`);

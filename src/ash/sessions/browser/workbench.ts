@@ -1,3 +1,4 @@
+import { agentEditorContributionIds } from '../../../../.build/builtin/agentEditors.js';
 import { IWindowContributions, type IConversationHost, type IWindowPreferences, type RestoreToolTabs } from './windowContributions.js';
 import { ISessionHost, type IPrimarySessionHost } from './sessionHost.js';
 import '../../workbench/services/editor/browser/editorResolverService.js';
@@ -614,7 +615,7 @@ export abstract class Workbench extends Disposable {
 	): WorkbenchThemeService {
 		services.registerInstance(IAssetService, options.api.assets);
 		services.registerInstance(IPdfService, options.api.pdf ?? {
-			open: async () => { throw new Error(localize('sessions.pdfPreview.unavailable', 'Connect to Ash to open PDFs with aspdf.')); },
+			open: async () => { throw new Error(localize('pdf.serviceUnavailable', 'Connect to Ash to access the PDF service.')); },
 		});
 		services.registerInstance(IProjectService, options.api.projects);
 		services.registerInstance(INetworkDiagnosticsService, options.api.networkDiagnostics);
@@ -1324,7 +1325,7 @@ export abstract class Workbench extends Disposable {
 		const restoreTabs = services.get(IWindowContributions).registerEditorActions(services, this._store, editor, browsers, host, options);
 		const timeline = this.domNode.ownerDocument.defaultView!.performance;
 		const contributions = this._register(
-			WorkbenchContributionsRegistry.createHost(services, undefined, options.contributionIds, measureWorkbenchContributions(timeline)),
+			WorkbenchContributionsRegistry.createHost(services, undefined, [...options.contributionIds, ...agentEditorContributionIds], measureWorkbenchContributions(timeline)),
 		);
 		contributions.start(this.lifecycleService);
 		this.lifecycleService.phase = LifecyclePhase.Ready;

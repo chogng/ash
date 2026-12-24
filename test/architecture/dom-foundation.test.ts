@@ -12,7 +12,6 @@ test('Agent Window form textareas are created by InputBox', () => {
 	// Native surfaces with their own editing, selection or clipboard lifecycle.
 	const exceptions = new Map([
 		['sessions/contrib/design/browser/code/designCodeWidget.ts', 1], // read-only generated code
-		['sessions/contrib/pdf/browser/editor/pdfEditor.ts', 1], // positioned on a PDF page
 		['sessions/contrib/sheets/browser/sheetGrid.ts', 1], // in-cell editor
 		['workbench/contrib/chat/browser/widget/chatClipboard.ts', 1], // HTML decoding
 		['workbench/contrib/chat/browser/widget/chatListRenderer.ts', 1], // in-place message edit

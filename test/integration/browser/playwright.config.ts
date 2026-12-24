@@ -19,8 +19,12 @@ const runDirectory = process.env.ASH_EDITOR_BROWSER_RUN_DIRECTORY;
 
 export default defineConfig({
 	forbidOnly: !!process.env.CI,
-	testDir: '.',
-	testMatch: process.env.ASH_EDITOR_BROWSER_ONLY === '1' ? editorSpecs : '*.integration.spec.ts',
+	testDir: '../../..',
+	respectGitIgnore: true,
+	testMatch: process.env.ASH_EDITOR_BROWSER_ONLY === '1' ? editorSpecs : [
+		'**/test/integration/browser/*.integration.spec.ts',
+		'**/extensions/*/test/integration/*.integration.spec.ts',
+	],
 	outputDir: runDirectory ? resolve(runDirectory, 'results') : '../../../.build/desktop/playwright/editor-results',
 	fullyParallel: false,
 	workers: 1,

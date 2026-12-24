@@ -1,4 +1,5 @@
 import '../services/editor/browser/editorResolverService.js';
+import { agentEditorIds } from '../../../../.build/builtin/agentEditorMetadata.js';
 import { ICollabService } from '../services/collab/common/collabService.js';
 import { CollabService } from '../services/collab/browser/collabService.js';
 import { AppServerCollabService } from '../services/collab/browser/appServerCollabService.js';
@@ -717,8 +718,10 @@ export class Workbench extends Disposable {
 		services.registerInstance(IExtensionManagementService, extensionManagementService);
 		const enablement = this._register(services.createInstance(GlobalExtensionEnablementService));
 		services.registerInstance(IGlobalExtensionEnablementService, enablement);
-		// PDF reading belongs to the Agents Window, including installed packages and Chat previews.
-		const enabledExtensions = withEnabledBuiltInExtensions(api.extensions, enablement, extensionManagementService, extension => extension.id !== 'ash.pdf-viewer' && !isAcademyExtension(extension.id));
+		// The IDE excludes Agent Window renderers and legacy installed packages handled there.
+		const enabledExtensions = withEnabledBuiltInExtensions(api.extensions, enablement, extensionManagementService,
+			extension => extension.id !== 'ash.pdf-viewer' && !isAcademyExtension(extension.id)
+				&& (extension.sourceKind !== 'builtIn' || !agentEditorIds.includes(extension.id)));
 		services.registerInstance(IWorkbenchEnvironmentService, environmentService);
 		const embedderTerminals = services.get(IEmbedderTerminalService);
 		this.window = {

@@ -26,6 +26,7 @@ export class ProjectMaterialFilesChannel extends Disposable implements IServerCh
 
 	constructor(
 		private readonly profile: URI,
+		private readonly writableExtensions: readonly string[],
 		private readonly acceptsContext: (context: string) => boolean,
 		private readonly chooseDirectory: (context: string, defaultPath: string) => Promise<string | undefined>,
 		@IConfigurationService private readonly configuration: IConfigurationService,
@@ -136,11 +137,11 @@ export class ProjectMaterialFilesChannel extends Disposable implements IServerCh
 		if (isRecord(options)) {
 			const keyCount = Object.keys(options).length;
 			if (options.create === true && options.overwrite === false && keyCount === 2) return;
-			// PDF annotations replace only the revision that the editor opened.
-			if (extname(resource.path).toLowerCase() === '.pdf' && options.create === false && options.overwrite === true
+			// Built-in editors may only replace the revision they opened.
+			if (this.writableExtensions.includes(extname(resource.path).toLowerCase()) && options.create === false && options.overwrite === true
 				&& keyCount === 3 && typeof options.expectedRevision === 'string' && /^[a-f0-9]{64}$/u.test(options.expectedRevision)) return;
 		}
-		throw new TypeError('Project file writes require a new copy or the expected revision of an existing PDF');
+		throw new TypeError('Project file writes require a new copy or the expected revision of an editable file');
 	}
 
 	private directory(): ProjectMaterialFilesDirectory {

@@ -42,6 +42,7 @@ function fixtureTreeSitterSources(): Plugin {
 	};
 }
 const fixturePages = [
+	...globSync('extensions/*/test/integration/*.html', { cwd: root }),
 	...globSync('src/ash/**/test/**/fixtures/*.html', { cwd: root }),
 	...globSync('test/fixtures/browser/*.html', { cwd: root }),
 	...globSync('test/componentFixtures/*.html', { cwd: root }),

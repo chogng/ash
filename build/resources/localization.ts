@@ -280,6 +280,7 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 	const sourceRoot = resolve(repository, 'src/ash');
 	const resourceRoot = resolve(repository, 'localization');
 	const sources = await readSources(sourceRoot, repository);
+	const editorLocales: string[] = [];
 	for (const entry of await readdir(resolve(repository, 'extensions'), { withFileTypes: true })) {
 		if (!entry.isDirectory()) continue;
 		const packageRoot = resolve(repository, 'extensions', entry.name);
@@ -289,12 +290,16 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		});
 		// Independent Browser extensions own their SDK l10n bundles; only product-compiled
 		// editor clients contribute messages to the host's language catalogs.
-		if (manifest !== undefined && typeof JSON.parse(manifest).browser === 'string') continue;
+		const descriptor = manifest && JSON.parse(manifest);
+		if (typeof descriptor?.browser === 'string') continue;
 		const client = await readFile(resolve(packageRoot, 'browser/editor.ts'), 'utf8').catch(error => {
 			if (error.code === 'ENOENT') return undefined;
 			throw error;
 		});
 		if (client === undefined) continue;
+		if (descriptor?.ashBuiltinEditor) {
+			editorLocales.push(resolve(packageRoot, 'browser/l10n'));
+		}
 		for (const directory of ['browser', 'common']) {
 			sources.push(...await readSources(resolve(packageRoot, directory), repository).catch(error => {
 				if (error.code === 'ENOENT') return [];
@@ -372,6 +377,11 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		}
 		if (extension) {
 			sync?.track(language.locale, english, bundles, domains);
+			for (const directory of editorLocales) {
+				await readDomains(resolve(directory, language.locale), undefined, bundles).catch(error => {
+					if (error.code !== 'ENOENT') throw error;
+				});
+			}
 			const { missing, unchanged } = validateLocalizationTranslation(english, bundles, language.locale);
 			console.log(`Localization ${language.locale}: ${missing.length} missing locale entries; ${unchanged} entries unchanged from source.`);
 			if (locations) {
@@ -776,8 +786,7 @@ async function replaceText(path: string, text: string): Promise<void> {
 	}
 }
 
-async function readDomains(directory: string, domains?: TranslationDomains): Promise<Bundles> {
-	const bundles: Bundles = {};
+async function readDomains(directory: string, domains?: TranslationDomains, bundles: Bundles = {}): Promise<Bundles> {
 	for (const name of (await readdir(directory)).filter(name => name.endsWith('.json')).sort()) {
 		const path = resolve(directory, name);
 		const text = await readFile(path, 'utf8');

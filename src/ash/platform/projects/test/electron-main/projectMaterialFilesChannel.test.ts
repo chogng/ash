@@ -38,9 +38,26 @@ async function setup(root: string, lifetime: DisposableStore, beforeCommit?: () 
 	}(URI.file(settings), files, new NullPolicyService(), new NullLoggerService()));
 	await configuration.initialize();
 	const pdfResource = URI.from({ scheme: projectMaterialFilesScheme, authority: projectMaterialFilesKey(URI.file(source).fsPath), path: `/${pdfPath}` }).toString();
-	const channel = lifetime.add(new ProjectMaterialFilesChannel(URI.file(root), requested => requested === context, async () => target, configuration));
+	const channel = lifetime.add(new ProjectMaterialFilesChannel(URI.file(root), ['.pdf'], requested => requested === context, async () => target, configuration));
 	return { source, target, settings, configuration, channel, pdfResource };
 }
+
+test('project copies require an explicitly writable extension and an expected revision', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'ash-project-copy-policy-'));
+	try {
+		using lifetime = new DisposableStore();
+		const { channel, pdfResource, configuration, source } = await setup(root, lifetime);
+		const noEditors = lifetime.add(new ProjectMaterialFilesChannel(URI.file(root), [], () => true, async () => undefined, configuration));
+		const { revision } = await channel.call<{ revision: string; }>(context, 'readFile', { resource: pdfResource });
+		const write = { resource: pdfResource, bytes: Buffer.from('replacement').toString('base64'), options: { create: false, overwrite: true, expectedRevision: revision } };
+		await assert.rejects(noEditors.call(context, 'writeFile', write), /editable file/u);
+		await assert.rejects(channel.call(context, 'writeFile', { ...write, resource: pdfResource + '.txt' }), /editable file/u);
+		await assert.rejects(channel.call(context, 'writeFile', { ...write, options: { create: false, overwrite: true } }), /expected revision/u);
+		assert.equal(await readFile(join(source, pdfPath), 'utf8'), pdf);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+});
 
 test('relocation verifies the copied PDF before switching and sends an active editor save to the new directory', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'ash-project-copy-move-'));

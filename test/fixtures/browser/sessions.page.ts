@@ -493,6 +493,7 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		window.addEventListener('pagehide', () => registrations.dispose(), { once: true });
 	}
 	if (projectPdfPreview) {
+		const { createBuiltinExtensionFixture } = await import('./builtinExtensionsFixture.js');
 		const { projectMaterialFilesScheme } = await import('../../../src/ash/platform/projects/common/projectMaterialFiles.js');
 		const resource = URI.parse('fixture-project:/report.pdf');
 		const content = new TextEncoder().encode('Fixture PDF');
@@ -514,6 +515,7 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		});
 		globalThis.ashWebWorkbenchHost = { api: {
 			...globalThis.ashWebWorkbenchHost.api,
+			extensions: createBuiltinExtensionFixture('ash.pdf-preview'),
 			...(missingProjectPdf ? { userDataHome: URI.file('/fixture-profile') } : {}),
 			pdf: {
 				open: async () => ({

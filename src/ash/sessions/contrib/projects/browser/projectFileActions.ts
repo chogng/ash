@@ -165,7 +165,7 @@ export class ProjectFileActions {
 			const bytes = copies ? await this.projectMaterialFiles.readCopyForTransfer(copies, file) : undefined;
 			const remote = await file.read?.(controller.signal);
 			if (!remote) throw new Error(localize('projects.localFileOffline', 'This project file is unavailable offline.'));
-			// PDF edits in the managed copy stay local when the provider file is replaced.
+			// Edits in the managed copy stay local when the provider file is replaced.
 			const local = bytes ? new Blob([new Uint8Array(bytes).buffer], { type: getMediaOrTextMime(file.name) }) : remote;
 			using targetCopies = this.projectMaterialFiles.copies(target.key);
 			let replacement: URI | undefined;

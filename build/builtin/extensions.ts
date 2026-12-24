@@ -17,6 +17,8 @@ export const browserExtensionRoots = [resolve(root, 'extensions'), ...String(pro
 
 const prepared = new PreparedInputs(resolve(root, '.build/browser-extension-inputs.json'));
 const declarationIndexPath = resolve(root, '.build/builtin/extensionDeclarations.json');
+const agentEditorsPath = resolve(root, '.build/builtin/agentEditors.ts');
+const agentEditorMetadataPath = resolve(root, '.build/builtin/agentEditorMetadata.ts');
 const manifestMessagesPath = /^package\.nls(?:\.[a-z0-9-]+)?\.json$/iu;
 // Vite sets NODE_ENV during its first build; cache hits must use that same default.
 const buildEnvironment = process.env.NODE_ENV ?? 'production';
@@ -52,6 +54,8 @@ async function extensionOutputFingerprint(): Promise<string> {
 	return fingerprintPaths([
 		resolve(root, '.build/builtin/fixture.json'),
 		declarationIndexPath,
+		agentEditorsPath,
+		agentEditorMetadataPath,
 		resolve(root, '.build/builtin/current.json'),
 		...packages.filter(value => /^[a-f0-9]{64}(?:-[a-f0-9]{32})?$/u.test(value)).map(value => resolve(root, '.build/builtin/packages', value)),
 		resolve(root, '.build/browser-extensions'), ...await browserExtensionWatchFiles(),
@@ -96,6 +100,8 @@ async function preparePackages(): Promise<boolean> {
 	let snapshotBytes = 0;
 	const extensions = [];
 	const declarations: Record<string, BuiltinExtensionDeclaration> = Object.create(null);
+	const agentEditors: string[] = [];
+	const writableProjectFileExtensions = new Set<string>();
 	const bundledResources: Record<string, Record<string, string>> = {};
 	const packageNames: Record<string, string> = Object.create(null);
 	for (const [index, packageRoot] of packages.entries()) {
@@ -104,6 +110,32 @@ async function preparePackages(): Promise<boolean> {
 		const manifest = JSON.parse(manifestJson);
 		readExtensionUiTargets(manifest.ashUiTargets);
 		const id = `${manifest.publisher}.${manifest.name}`;
+		// Only source packages in this checkout can contribute code to the trusted
+		// renderer. Never interpret a runtime manifest as a module path.
+		if (manifest.ashBuiltinEditor !== undefined) {
+			const name = basename(packageRoot);
+			const editor = manifest.ashBuiltinEditor;
+			if (index >= builtInCount || !editor || typeof editor !== 'object' || Array.isArray(editor) || manifest.publisher !== 'ash'
+				|| manifest.name !== name || !/^[a-z][a-z0-9-]*$/u.test(name) || manifest.browser || manifest.ashRuntime
+				|| manifest.ashUiTargets?.length !== 1 || manifest.ashUiTargets[0] !== 'agents'
+				|| !Array.isArray(manifest.contributes?.customEditors) || !manifest.contributes.customEditors.length
+				|| !(await lstat(resolve(packageRoot, 'browser'))).isDirectory()
+				|| !(await lstat(resolve(packageRoot, 'browser/editor.ts'))).isFile()) {
+				throw new TypeError(`Invalid built-in editor package: ${id}`);
+			}
+			// A preview selector alone never grants permission to replace a project copy.
+			const writable = editor.writableProjectFileExtensions ?? [];
+			if (!Array.isArray(writable)) throw new TypeError(`Invalid writable project file extensions: ${id}`);
+			for (const extension of writable) {
+				if (typeof extension !== 'string' || !/^\.[a-z0-9]+$/u.test(extension)
+					|| !manifest.contributes.customEditors.some((item: { selector?: { filenamePattern?: string; }[]; }) =>
+						item.selector?.some(selector => selector.filenamePattern === '*' + extension))) {
+					throw new TypeError(`Invalid writable project file extension: ${id}`);
+				}
+				writableProjectFileExtensions.add(extension);
+			}
+			agentEditors.push(name);
+		}
 		if (index < builtInCount && manifest.engines?.ash && manifest.contributes?.localizations
 			&& !preinstalledLanguagePacks.has(`${manifest.publisher}/${manifest.name}`)) { continue; }
 		packageNames[id] = basename(packageRoot);
@@ -123,6 +155,7 @@ async function preparePackages(): Promise<boolean> {
 		async function collect(resourceDirectory: string): Promise<void> {
 			for (const entry of (await readdir(resourceDirectory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
 				if (entry.name.startsWith('.') || ['node_modules', 'test'].includes(entry.name)) { continue; }
+				if (manifest.ashBuiltinEditor && resourceDirectory === packageRoot && entry.name === 'browser') continue;
 				if (manifest.ashRuntime?.kind === 'rust' && entry.isFile() && entry.name.endsWith('.ts')) { continue; }
 				if (manifest.ashRuntime?.kind === 'rust' && ['src', 'tests', 'browser', 'common', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'BUILD.bazel'].includes(entry.name)) { continue; }
 				const path = resolve(resourceDirectory, entry.name);
@@ -335,8 +368,19 @@ async function preparePackages(): Promise<boolean> {
 	// This JSON is a test fixture; product hosts discover and read the prepared directories in Rust.
 	const fixtureChanged = await publish(resolve(root, '.build/builtin/fixture.json'), { catalog: { generation: 1, diagnostics: [], extensions }, resources: bundledResources });
 	const declarationsChanged = await publish(declarationIndexPath, declarations);
+	const editorsChanged = await publishText(agentEditorsPath, [
+		...agentEditors.map((name, index) => `import { contributionIds as editor${index} } from '../../extensions/${name}/browser/editor.js';`),
+		`export const agentEditorContributionIds: readonly string[] = [${agentEditors.map((_, index) => `...editor${index}`).join(', ')}];`,
+		'',
+	].join('\n'));
+	// Main and IDE consume data only. Neither should load an Agent Window renderer.
+	const metadataChanged = await publishText(agentEditorMetadataPath, [
+		`export const agentEditorIds: readonly string[] = ${JSON.stringify(agentEditors.map(name => 'ash.' + name))};`,
+		`export const writableProjectFileExtensions: readonly string[] = ${JSON.stringify([...writableProjectFileExtensions].sort())};`,
+		'',
+	].join('\n'));
 	const packagesChanged = await publishPackages(extensions, bundledResources, packageNames);
-	return fixtureChanged || declarationsChanged || packagesChanged;
+	return fixtureChanged || declarationsChanged || editorsChanged || metadataChanged || packagesChanged;
 }
 
 interface BuiltinExtensionDeclaration {
@@ -476,8 +520,11 @@ async function packageMatches(directory: string, files: Record<string, string>):
 const digest = (content: string): string => 'sha256:' + createHash('sha256').update(content).digest('hex');
 
 async function publish(output: string, value: unknown): Promise<boolean> {
+	return publishText(output, JSON.stringify(value) + '\n');
+}
+
+async function publishText(output: string, content: string): Promise<boolean> {
 	await mkdir(dirname(output), { recursive: true });
-	const content = JSON.stringify(value) + '\n';
 	let previous: string | undefined;
 	try { previous = await readFile(output, 'utf8'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { throw error; } }
 	if (previous === content) { return false; }

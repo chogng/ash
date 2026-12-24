@@ -4,7 +4,7 @@ import { addDisposableListener, h } from '../../../../../../base/browser/dom.js'
 import { status } from '../../../../../../base/browser/ui/aria/aria.js';
 import { Emitter } from '../../../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
-import { getMediaMime } from '../../../../../../base/common/mime.js';
+import { getExtensionForMimeType } from '../../../../../../base/common/mime.js';
 import { localize } from '../../../../../../nls.js';
 import { IAgentThreadService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { type AgentAttachmentSource, type ChatContentPart } from '../../../../../../platform/agentHost/common/agent.js';
@@ -135,8 +135,7 @@ export class ChatResourceGroupWidget extends Disposable {
 						association = lifetime.add(this.files.associate(data.bytes, { name: resourceName({ ...artifact, mimeType }) }));
 					}
 					if (controller.signal.aborted) return;
-					const pdf = mimeType.split(';', 1)[0]!.trim().toLowerCase() === 'application/pdf' || getMediaMime(association.resource.path) === 'application/pdf';
-					await this.editors.openEditor({ resource: association.resource, showBreadcrumbs: false, ...(pdf ? { contentType: 'application/pdf' } : { readOnly: true }) }, { pinned: true });
+					await this.editors.openEditor({ resource: association.resource, showBreadcrumbs: false, contentType: mimeType, readOnly: true }, { pinned: true });
 				} catch (error) {
 					if (!lifetime.isDisposed && !this.isDisposed && node.isConnected) this.notifications.error(localize('chat.resource.openFailed', 'Could not open the response resource: {0}', String(error)));
 				}
@@ -167,6 +166,6 @@ function resourceName(artifact: Artifact): string {
 	const path = 'uri' in artifact.source ? artifact.source.uri.split(/[?#]/u, 1)[0] : undefined;
 	const name = path === undefined ? 'result.json' : path.split('/').filter(Boolean).at(-1)?.replace(/[\\:*"<>|]/gu, '_') ?? 'resource';
 	if (/\.[a-z0-9]+$/iu.test(name)) return name;
-	const extension = artifact.mimeType.split(';', 1)[0] === 'application/pdf' ? '.pdf' : artifact.mimeType.startsWith('image/png') ? '.png' : artifact.mimeType.startsWith('image/jpeg') ? '.jpg' : artifact.mimeType.startsWith('image/webp') ? '.webp' : artifact.mimeType.startsWith('text/html') ? '.html' : artifact.mimeType.startsWith('text/markdown') ? '.md' : artifact.mimeType.startsWith('application/json') ? '.json' : '.txt';
+	const extension = getExtensionForMimeType(artifact.mimeType) ?? '.txt';
 	return name + extension;
 }

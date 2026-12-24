@@ -1,0 +1,14 @@
+export { RedoCommand, UndoCommand } from '../../src/ash/editor/browser/editorExtensions.js';
+export { AuxiliaryBarPart } from '../../src/ash/sessions/browser/parts/auxiliaryBarPart.js';
+export { EditorPanes, registerBuiltinEditorPane } from '../../src/ash/workbench/browser/editor.js';
+export { EditorPane } from '../../src/ash/workbench/browser/parts/editor/editorPane.js';
+export { IEditorPart } from '../../src/ash/workbench/browser/parts/editor/editorPart.js';
+export { type IEditorPaneWithViewState } from '../../src/ash/workbench/browser/parts/editor/editorWithViewState.js';
+export { WorkbenchPhase, registerWorkbenchContribution } from '../../src/ash/workbench/common/contributions.js';
+export { type IResourceEditorInput, type ISaveOptions } from '../../src/ash/workbench/common/editor.js';
+export { IViewDescriptorService, WorkbenchViewRegistry } from '../../src/ash/workbench/common/views.js';
+export { type CopyActionOperation, CopyActionViewItem } from '../../src/ash/workbench/contrib/chat/browser/widget/copyActionViewItem.js';
+export { IChatSessionNavigationService } from '../../src/ash/workbench/services/chat/common/chatSessionNavigationService.js';
+export { registerResourceEditorAccessibility } from '../../src/ash/workbench/services/extensions/browser/resourceEditorAccessibility.js';
+export { ILifecycleService } from '../../src/ash/workbench/services/lifecycle/common/lifecycle.js';
+export { ViewDescriptorService } from '../../src/ash/workbench/services/views/browser/viewDescriptorService.js';

@@ -107,7 +107,6 @@ import './contrib/titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.j
 import './contrib/layout/browser/layout.contribution.js';
 import './contrib/agentWindow/browser/agentWindow.contribution.js';
 import './contrib/agentWindow/browser/windowContributions.js';
-import './contrib/pdf/browser/pdf.contribution.js';
 import '../workbench/contrib/codeEditor/browser/codeEditor.contribution.js';
 import '../workbench/contrib/documentEditor/browser/documentEditor.contribution.js';
 import '../workbench/contrib/markdown/browser/markdown.contribution.js';

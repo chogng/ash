@@ -81,9 +81,17 @@ Built-in `customEditors` declarations can select product renderers registered th
 user and Extensions packages cannot select these factories. The loader prepares filename/MIME
 selectors and localized editor labels before replacing the package's pane registrations as one
 batch. A rejected batch preserves the previous available editors; removal or window shutdown
-releases the registrations. This mechanism activates the packaged `media-preview` editors and
-does not execute extension JavaScript or acquire text models for binary media. Workbench and
-Sessions both start this declarative loader.
+releases the registrations. The packaged `media-preview` editors and the Agent Window's
+`pdf-preview` use this mechanism. Factories can load their panes asynchronously and opt into
+attachment previews with `resourceEditor`. The host supplies the built-in owner ID so draft
+restoration can distinguish a live product editor from an unrelated pane with the same ID.
+Workbench and Sessions both start this declarative loader.
+
+For Agent Window source packages declaring `ashBuiltinEditor`, the build generates a static list of
+`browser/editor.ts` entries and their workbench contribution IDs. Only Ash packages in the
+repository can participate. These modules use the internal `sdk/builtin-editor` exports and
+compile with the Agent Window. The runtime catalog carries their declarations and labels.
+It cannot supply a module path. Removing the source package also removes its generated imports.
 
 Workbench and Sessions create `WebWorkerExtensionHost` for built-in `browser` entries obtained from the same enabled Rust package catalog used by declarative loaders. It owns the window's extension Workers alongside the App Server executable-host transport.
 The Worker entry lives in `workbench/api/worker/extensionHostWorker.ts`; editor callback contracts

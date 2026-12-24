@@ -1,0 +1,2 @@
+export { maxPdfLocalRasterPixels } from '../../src/ash/platform/pdf/common/pdfLocalRaster.js';
+export { type IPdfDocument, IPdfService, type PdfAnnotation, type PdfAnnotationEdit, type PdfCharacter, type PdfOutlineEntry, type PdfOutlineTarget, type PdfPage, type PdfPoint, type PdfRasterImage, type PdfRasterRegion, type PdfRect, type PdfRegionRaster } from '../../src/ash/platform/pdf/common/pdfService.js';

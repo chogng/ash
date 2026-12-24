@@ -11,6 +11,7 @@
     "../../../src/typings/editContext.d.ts",
     "../../../src/ash/sessions/contrib/themeEditor/browser/themePreviewPage.ts",
     "./**/*.ts",
+    "../../../extensions/*/test/integration/**/*.ts",
     "../../componentFixtures/**/*.ts",
     "../../componentFixtures/**/*.mts",
     "../../../src/**/*.fixture.ts",

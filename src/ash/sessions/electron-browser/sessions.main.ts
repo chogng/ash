@@ -338,7 +338,6 @@ export async function main(profile: SessionsProfile, { chatContributionIds, wind
 					'sessions.artifactAutoSave',
 					'sessions.docs.resourceOpener',
 					'sessions.docs.backup',
-					'sessions.pdfPreview.backup',
 					'sessions.projectMaterialFiles',
 					'sessions.chat.copyActionRendering',
 					'chat.queuePickerRendering',

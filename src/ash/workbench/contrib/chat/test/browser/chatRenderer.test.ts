@@ -462,7 +462,7 @@ test('published files move between a reply footer pill and a menu without losing
 	}
 });
 
-test('A tool PDF opens from its response resource with no editor-level write restriction', async () => {
+test('Tool attachments preserve MIME and open the read-only response resource', async () => {
 	using resources = new DisposableStore();
 	const services = createResourceRendererServices(resources);
 	const files = resources.add(new ChatResponseResourceFileSystemProvider());
@@ -484,7 +484,7 @@ test('A tool PDF opens from its response resource with no editor-level write res
 	row.querySelector<HTMLButtonElement>('.ash-chat-resource-pill')!.click();
 	const input = await opened.p;
 	assert.equal(input.contentType, 'application/pdf');
-	assert.equal(input.readOnly, undefined);
+	assert.equal(input.readOnly, true);
 	assert.equal(input.initialBytes, undefined);
 	assert.deepEqual((await files.readFile(input.resource)).bytes, bytes);
 });

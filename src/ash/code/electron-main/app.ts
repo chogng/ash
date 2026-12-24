@@ -191,6 +191,7 @@ import { DesktopStorageChannel } from '../../platform/storage/electron-main/desk
 import { desktopStorageChannelName } from '../../platform/storage/common/profileStorageService.js';
 import { LoggerService } from '../../platform/log/electron-main/loggerService.js';
 import { spawn } from 'node:child_process';
+import { writableProjectFileExtensions } from '../../../../.build/builtin/agentEditorMetadata.js';
 import { hostLogExecutable, hostIntegrityExecutable, imageOpenerExecutable } from '../../../../.build/desktop/hostLogs.js';
 import { LoggerChannel } from '../../platform/log/electron-main/logIpc.js';
 import { disposableTimeout, TimeoutTimer } from '../../base/common/async.js';
@@ -698,7 +699,7 @@ export class AshApplication extends Disposable {
 		const sessionsOwner = (context: string) => this.isSessionsWindowContext(context) ? this.sessionsWindow.value?.windowState?.window : undefined;
 		this.mainProcessIpcServer.registerChannel(artifactProjectsChannel, new ArtifactProjectsChannel(artifactFiles, sessionsOwner));
 		this.mainProcessIpcServer.registerChannel(projectMaterialFilesChannel, this._register(this.windowServices.createInstance(
-			ProjectMaterialFilesChannel, URI.file(this.profileRoot),
+			ProjectMaterialFilesChannel, URI.file(this.profileRoot), writableProjectFileExtensions,
 			(context: string) => this.isSessionsWindowContext(context),
 			async (context: string, defaultPath: string) => {
 				const window = this.sessionsWindow.value?.windowState?.window;

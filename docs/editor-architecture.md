@@ -19,7 +19,7 @@ Code 使用行式文本能力。Academy 的 `DocumentTextModel` 扩展同一个�
 
 Academy 的客户端模块与样式绑定精确包版本和摘要，通过公共 SDK／Host RPC 接入共享宿主。产品包不内置 Academy 实现；安装、执行授权、版本准入和撤权遵循[扩展架构](editor-extensions.md)与[包契约](../extensions/academy/README.md)。停用会移除新路由并冻结已有视图，保留工作副本与未保存内容；重新启用后由显式重开获取替代能力。
 
-独立 [Reference Manager](../extensions/reference-manager/README.md) 拥有 RIS 与 `.ash-library` 文献库，经带文档版本和 Pane／Provider 生命周期的调用句柄向 Academy 提交引用操作；正文、事务和历史仍归 Academy。PDF 渲染与批注归可选 [PDF Viewer](../extensions/pdf-viewer/README.md)，Chat 附件通过通用资源编辑器注册表取得只读预览。
+独立 [Reference Manager](../extensions/reference-manager/README.md) 拥有 RIS 与 `.ash-library` 文献库，经带文档版本和 Pane／Provider 生命周期的调用句柄向 Academy 提交引用操作；正文、事务和历史仍归 Academy。[PDF 预览内置扩展](editor-extensions.md#可选文献管理与-pdf-资源编辑器)通过资源编辑器注册表为 Agent Window 提供文件阅读、批注和 Chat 附件预览。
 
 ### 产品范围与实施顺序
 

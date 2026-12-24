@@ -21,6 +21,10 @@ test('PDF sidebar widths survive closing the tab and restarting Ash', { tag: ['@
 			await application.evaluate(({ dialog }, original) => { dialog.showOpenDialog = original; }, dialog);
 			await dialog.dispose();
 		}
+		// The compact Chat split can compress both sidebars below their preferred widths.
+		const maximize = workbench.page.getByRole('button', { name: 'Maximize Side Panel', exact: true });
+		if (await maximize.isVisible()) await maximize.click();
+		await expect.poll(() => preview().evaluate(element => element.clientWidth)).toBeGreaterThanOrEqual(540);
 		const navigation = controls().getByRole('button', { name: 'PDF page navigation', exact: true });
 		const comments = controls().getByRole('button', { name: 'PDF comments', exact: true });
 		await expect(navigation).toHaveAttribute('aria-expanded', 'false');

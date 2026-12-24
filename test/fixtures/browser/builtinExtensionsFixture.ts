@@ -3,11 +3,12 @@ import { normalizeExtensionCatalog, type IExtensionApi } from '../../../src/ash/
 import { ExtensionResourceLoaderService } from '../../../src/ash/platform/extensionResourceLoader/browser/extensionResourceLoaderService.js';
 
 /** Test pages inject a prepared package fixture at the Rust adapter boundary. */
-export function createBuiltinExtensionFixture(): IExtensionApi {
+export function createBuiltinExtensionFixture(only?: string): IExtensionApi {
 	const loading = fetch(new URL('../../../.build/builtin/fixture.json', import.meta.url)).then(async response => {
 		if (!response.ok) throw new Error('Builtin extension fixture is unavailable');
 		const fixture = await response.json();
-		return { catalog: normalizeExtensionCatalog(fixture.catalog), resources: fixture.resources as Record<string, Record<string, string>> };
+		const catalog = normalizeExtensionCatalog(fixture.catalog);
+		return { catalog: only ? { ...catalog, extensions: catalog.extensions.filter(entry => entry.id === only) } : catalog, resources: fixture.resources as Record<string, Record<string, string>> };
 	});
 	return {
 		list: async () => (await loading).catalog,

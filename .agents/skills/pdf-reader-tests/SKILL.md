@@ -39,7 +39,7 @@ node .agents/skills/pdf-reader-tests/scripts/scroll.mjs --pdf "/path/to/article.
 
 ## 功能回归
 
-原生服务和阅读器的浏览器集成用例集中在 `test/integration/browser/pdfPreview.integration.spec.ts`。按症状选取用例，扩大验证时去掉 `--grep`。
+原生服务和阅读器的浏览器集成用例集中在 `extensions/pdf-preview/test/integration/pdfPreview.integration.spec.ts`。按症状选取用例，扩大验证时去掉 `--grep`。
 
 ```sh
 pnpm test:browser:integration pdfPreview.integration.spec.ts --project=chromium --grep 'fast.scroll|fast reversals|recently visited|adjacent page previews'
