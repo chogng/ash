@@ -3121,7 +3121,21 @@ impl AppServer {
         let params: ash_app_server_protocol::protocol::agent::AgentToolsReadParams =
             decode(params)?;
         let mut disabled_mcp = BTreeSet::new();
-        if let Some(session) = params.session_id {
+        let scope = params
+            .turn
+            .as_ref()
+            .map(|turn| crate::tool_composition::ArtifactScope {
+                session: params.session_id.as_ref(),
+                thread: turn.thread_id.as_ref(),
+                intent: turn.artifact.as_ref(),
+            });
+        if scope
+            .and_then(|scope| scope.intent)
+            .is_some_and(|intent| !intent.is_valid())
+        {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        if let Some(session) = params.session_id.clone() {
             if self
                 .agent_runtime()
                 .read_session_catalog(&session)
@@ -3145,7 +3159,7 @@ impl AppServer {
                 browser: self.browser_host.supports_tools(connection.connection_id),
             });
         self.agent_processor()
-            .agent_tools_read(&disabled_mcp, window)
+            .agent_tools_read(&disabled_mcp, window, scope)
     }
 
     pub fn with_workflow_store(mut self, store: Arc<workflows::Store>) -> Self {
@@ -3184,6 +3198,18 @@ impl AppServer {
         precondition: Option<&thread_store::ThreadEventPrecondition>,
     ) -> Result<ash_core::StartTurnResult, CoreError> {
         let record = self.threads.thread_catalog_record(thread)?;
+        let intent = ash_protocol::ArtifactIntent::from_input(&request.input);
+        if intent.is_some()
+            && (self.local_tool_runtime().is_none()
+                || request.tool_profile.is_none()
+                || !connection
+                    .and_then(|id| self.client_host.app_tools_capability(id))
+                    .is_some_and(|host| host.agents))
+        {
+            return Err(CoreError::Policy(
+                "The originating artifact window is unavailable".into(),
+            ));
+        }
         if let (Some(ports), Some(profile)) = (self.local_tool_runtime(), &mut request.tool_profile)
         {
             let disabled = self
@@ -3193,9 +3219,17 @@ impl AppServer {
                 .transpose()?
                 .unwrap_or_default();
             let host = connection.and_then(|id| self.client_host.app_tools_capability(id));
-            ports.restrict_turn_tools(profile, &disabled, host.as_ref(), || {
-                self.agent_runtime().agent_tool_catalog()
-            })?;
+            ports.restrict_turn_tools(
+                profile,
+                &disabled,
+                host.as_ref(),
+                crate::tool_composition::ArtifactScope {
+                    intent,
+                    session: Some(&record.session_id),
+                    thread: Some(thread),
+                },
+                || self.agent_runtime().agent_tool_catalog(),
+            )?;
         }
         let route = session_execution_router::SessionExecutionRouter::new(&self.threads)
             .resolve(&record.session_id)?;

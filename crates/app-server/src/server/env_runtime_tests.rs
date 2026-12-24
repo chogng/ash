@@ -535,11 +535,14 @@ fn tool_catalog_follows_each_window_on_a_shared_host() {
         "appTools":{"version":1,"agents":true,"desktop":true}}));
     let mut web = connect(json!({"window":"agentWindow",
         "appTools":{"version":1,"agents":true,"desktop":false}}));
-    let read = |connection: &mut ConnectionState, id: u32| {
-        let response: Value = serde_json::from_str(&server.handle_json(
-            connection,
-            &json!({"jsonrpc":"2.0","id":id,"method":"agent/tools/read","params":{}}).to_string(),
-        ))
+    let catalog = |connection: &mut ConnectionState, id: u32, params: Value| {
+        let response: Value = serde_json::from_str(
+            &server.handle_json(
+                connection,
+                &json!({"jsonrpc":"2.0","id":id,"method":"agent/tools/read","params":params})
+                    .to_string(),
+            ),
+        )
         .unwrap();
         let catalog = &response["result"];
         let names = catalog["tools"]
@@ -561,6 +564,30 @@ fn tool_catalog_follows_each_window_on_a_shared_host() {
         }
         names
     };
+    let read = |connection: &mut ConnectionState, id| catalog(connection, id, json!({}));
+    let ordinary = catalog(&mut agents, 10, json!({"turn": {}}));
+    assert!(!ordinary.contains("edit_bound_canvas") && !ordinary.contains("create_artifact"));
+    let design = catalog(
+        &mut agents,
+        11,
+        json!({"turn": {"artifact": {"type": "create", "kind": "design"}}}),
+    );
+    assert!(design.contains("edit_bound_canvas") && design.contains("create_artifact"));
+    assert!(!design.contains("edit_bound_sheet") && !design.contains("tool_search"));
+    let bound = catalog(
+        &mut agents,
+        12,
+        json!({"turn": {"artifact": {
+            "type": "bound", "kind": "docs", "origin": "code", "bindingId": "doc-a"
+        }}}),
+    );
+    assert_eq!(
+        bound,
+        BTreeSet::from([
+            "edit_bound_document".to_owned(),
+            "read_bound_artifact".to_owned()
+        ])
+    );
     let shared = read(&mut ide, 2);
     let desktop = read(&mut agents, 2);
     let browser_window = read(&mut web, 2);

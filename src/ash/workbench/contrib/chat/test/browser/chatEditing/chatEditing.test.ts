@@ -4,6 +4,76 @@ import { useBrowserTests } from '../../../../../../../../test/unit/browser/conte
 
 suite('chatEditing browser component', () => {
 	const browserTests = useBrowserTests();
+
+	test('comment toolbar tracks the editor thread and supports keyboard navigation and overflow', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatEditing.html?editor&comments');
+		const host = page.locator('#review-editor');
+		const toolbar = host.getByRole('toolbar', { name: 'Agent comments' });
+		const add = toolbar.getByRole('button', { name: 'Add comment' });
+		const next = toolbar.getByRole('button', { name: 'Next comment' });
+		await expect(next).toBeDisabled();
+		await add.click();
+		const composer = page.getByRole('textbox', { name: 'Comment for the agent' });
+		await composer.fill('Check this line');
+		await page.getByRole('button', { name: 'Save comment' }).click();
+		await expect(next).toBeEnabled();
+		await expect(host.getByRole('status').filter({ hasText: 'Comments: 1' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await add.focus();
+		await add.press('ArrowRight');
+		await expect(toolbar.getByRole('button', { name: 'Previous comment' })).toBeFocused();
+		await host.evaluate(element => { element.style.width = '145px'; });
+		const more = toolbar.getByRole('button', { name: 'More Actions' });
+		await expect(more).toHaveCount(1);
+		await more.click();
+		await page.getByRole('menuitem', { name: 'Next comment' }).click();
+		await host.evaluate(element => { element.style.width = '320px'; });
+		await page.getByRole('button', { name: 'Delete comment: Check this line' }).click();
+		await expect(next).toBeDisabled();
+		await expect(more).toHaveCount(0);
+	});
+
+	test('review toolbar moves actions into one menu and releases the overlay after review', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatEditing.html?editor');
+		const host = page.locator('#review-editor');
+		const toolbar = host.getByRole('toolbar', { name: 'Review Agent changes' });
+		await expect(toolbar).toBeVisible();
+		await host.evaluate(element => { element.style.width = '115px'; });
+		const more = toolbar.getByRole('button', { name: 'More Actions' });
+		await expect(more).toHaveCount(1);
+		await expect(toolbar.getByRole('button', { name: 'Reject file changes', exact: true })).toHaveCount(0);
+		await more.press('Enter');
+		const reject = page.getByRole('menuitem', { name: 'Reject file changes', exact: true });
+		await expect(reject).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		await more.click();
+		await reject.click();
+		await expect(host.locator('.ash-floating-toolbar')).toHaveCount(0);
+		await expect.poll(() => page.evaluate(() => window.ashChatEditingIntegration.diskTexts())).toEqual(['original', 'second change']);
+	});
+
+	test('review toolbar keeps cancellation visible and focused across countdown ticks', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatEditing.html?editor&countdown');
+		const host = page.locator('#review-editor');
+		await host.evaluate(element => { element.style.width = '170px'; });
+		const toolbar = host.getByRole('toolbar', { name: 'Review Agent changes' });
+		const cancel = toolbar.getByRole('button', { name: 'Cancel automatic acceptance' });
+		const countdown = host.getByText(/^Accepting in \d+s$/);
+		await expect(toolbar.getByRole('button', { name: 'More Actions' })).toBeVisible();
+		await expect(toolbar.getByRole('button', { name: 'Accept file changes', exact: true })).toHaveCount(0);
+		await cancel.focus();
+		await expect(countdown).not.toHaveText(await countdown.innerText());
+		await expect(cancel).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(countdown).toHaveCount(0);
+		await expect(cancel).toHaveCount(0);
+		await expect(toolbar.getByRole('button', { name: 'Accept file changes', exact: true })).toBeVisible();
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
 		test(`unavailable checkpoints are explained without sending a restore request (${locale})`, async function () {
 			const { page } = browserTests;

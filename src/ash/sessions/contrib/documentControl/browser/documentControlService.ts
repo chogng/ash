@@ -18,7 +18,7 @@ import { getMarketplaceMcpServerId } from '../../../../workbench/contrib/extensi
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { saveArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME, isDocumentToolList } from '../../../common/artifactSessionBinding.js';
+import { saveArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME } from '../../../common/artifactSessionBinding.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
@@ -254,7 +254,7 @@ export class DocumentControlService extends Disposable implements IDocumentContr
 			try {
 				if (grant.kind !== 'application' || app.state !== 'active' || this.application(app) !== app) return;
 				const reply = await this.invoke(app, { action: 'bind', id: grant.id, grant: app.grant, sessionId, threadId });
-				if (reply.kind !== 'bound' || !isDocumentToolList(reply.tools) || app.state !== 'active' || this.application(app) !== app) return;
+				if (reply.kind !== 'bound' || app.state !== 'active' || this.application(app) !== app) return;
 				bound = true;
 				return grant.id;
 			} finally {
@@ -356,10 +356,10 @@ export class DocumentControlService extends Disposable implements IDocumentContr
 					await sessions.prepareThread(sessionId, threadId);
 					if (!isCurrent()) return;
 					const bound = await this.invoke(provider, { action: 'bind', id, sessionId, threadId });
-					if (bound.kind !== 'bound' || !isDocumentToolList(bound.tools)) throw providerError(bound);
+					if (bound.kind !== 'bound' || typeof bound.bindingId !== 'string' || !/^[a-f0-9]{32}$/u.test(bound.bindingId)) throw providerError(bound);
 					if (!isCurrent()) return;
 					const resource = URI.from({ scheme: EXTERNAL_DOCUMENT_SCHEME, path: '/' + generateUuid() });
-					await saveArtifactSessionBinding(this.services.get(IStorageService), { resource, kind: 'docs', sessionId, threadId, documentTools: bound.tools });
+					await saveArtifactSessionBinding(this.services.get(IStorageService), { resource, kind: 'docs', sessionId, threadId, bindingId: bound.bindingId });
 					if (!isCurrent()) return;
 					await this.releaseBinding();
 					if (!isCurrent() || this.lifetime.signal.aborted) return;

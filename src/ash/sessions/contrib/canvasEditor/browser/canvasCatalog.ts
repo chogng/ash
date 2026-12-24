@@ -6,9 +6,10 @@ import { getArtifactTitle } from '../../artifact/browser/artifactKindPresentatio
 import { registerArtifactCatalogSource } from '../../artifact/browser/artifactWorkspaceRegistry.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ICanvasEditorService } from './canvasEditorService.js';
+import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 
-function canvasDuplicate(canvases: ICanvasEditorService, kind: CanvasKind, document: CanvasWorkingCopy) {
+function canvasDuplicate(canvases: ICanvasWorkingCopyService, kind: CanvasKind, document: CanvasWorkingCopy) {
 	return async (title: string) => {
 		const copy = canvases.createArtifactDocument(kind, [], title);
 		try { await copy.copyFrom(document); }
@@ -52,7 +53,7 @@ function canvasPreview(document: CanvasWorkingCopy) {
 export function registerCanvasDocument(kind: CanvasKind, detail: (document: CanvasWorkingCopy) => string): void {
 	registerArtifactCatalogSource(accessor => {
 		const mode = canvasModes[kind];
-		const canvases = accessor.get(ICanvasEditorService);
+		const canvases = accessor.get(ICanvasWorkingCopyService);
 		const document = canvases.getDocument(mode);
 		const preview = canvasPreview(document);
 		const changed = Event.any(document.onDidChangeContent, document.onDidChangeLabel, document.onDidChange);
@@ -69,10 +70,10 @@ export function registerCanvasDocument(kind: CanvasKind, detail: (document: Canv
 }
 
 registerArtifactCatalogSource(accessor => {
-	const canvases = accessor.get(ICanvasEditorService);
+	const canvases = accessor.get(ICanvasWorkingCopyService);
 	void canvases.loadArtifactDocuments();
 	return {
-		activeWorkspaceKey: canvases.activeEditor.map(editor => editor?.workingCopy.workspaceKey),
+		activeWorkspaceKey: accessor.get(ICanvasEditorService).activeEditor.map(editor => editor?.workingCopy.workspaceKey),
 		cards: canvases.artifactDocuments.map(artifacts => [...artifacts].flatMap(([id, document]) => {
 			const kind = document.artifactKind;
 			return kind === undefined || !document.savedRevision ? [] : [{

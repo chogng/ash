@@ -7,7 +7,7 @@ import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize2, type ILocalizedString } from '../../../../nls.js';
 import { CanvasEditorMode, CanvasTool } from '../common/config/canvasEditorConfiguration.js';
-import type { ArtifactToolbarAction } from '../../artifact/browser/widget/artifactToolbar.js';
+import type { IToolBarAction } from '../../../../platform/actions/browser/toolbar.js';
 
 export const canvasToolActions = [
 	[CanvasTool.Select, localize2('sessions.design.selectTool', 'Select (V)'), Lxicon.cursor2],
@@ -55,7 +55,7 @@ export const canvasDocumentActions = [
 
 type CanvasDocumentAction = typeof canvasDocumentActions[number][0];
 
-export type CanvasToolLayout = (tools: ReadonlyMap<CanvasTool, IAction>, documents: ReadonlyMap<CanvasDocumentAction, IAction>, modes: readonly IAction[]) => readonly ArtifactToolbarAction[];
+export type CanvasToolLayout = (tools: ReadonlyMap<CanvasTool, IAction>, documents: ReadonlyMap<CanvasDocumentAction, IAction>, modes: readonly IAction[]) => readonly IToolBarAction[];
 
 /** Projects editor state into actions and remembers the primary choice in each tool group. */
 export class CanvasEditorActions {
@@ -71,7 +71,7 @@ export class CanvasEditorActions {
 
 	invalidateLabels(): void { this.renderedState = undefined; }
 
-	update(tool: CanvasTool, mode: CanvasEditorMode, isBusy: boolean, layout?: CanvasToolLayout): { readonly tools: readonly ArtifactToolbarAction[]; readonly modes: readonly IAction[]; } | undefined {
+	update(tool: CanvasTool, mode: CanvasEditorMode, isBusy: boolean, layout?: CanvasToolLayout): { readonly tools: readonly IToolBarAction[]; readonly modes: readonly IAction[]; } | undefined {
 		if (this.renderedState?.tool === tool && this.renderedState.mode === mode && this.renderedState.isBusy === isBusy) return undefined;
 		this.renderedState = { tool, mode, isBusy };
 		if (tool === CanvasTool.Select || tool === CanvasTool.Hand) this.pointerTool = tool;

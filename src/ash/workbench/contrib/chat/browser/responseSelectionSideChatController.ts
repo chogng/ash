@@ -1,11 +1,12 @@
 import { addDisposableListener, getWindow, h, stopEvent } from '../../../../base/browser/dom.js';
+import { observeResize } from '../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { AnchorAlignment, AnchorPosition, layout2d } from '../../../../base/common/layout.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
+import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { Action2, MenuId } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -18,10 +19,12 @@ import { getTranscriptSelection, resolveResponseSelection } from './responseSele
 import type { ChatListItemRenderer } from './widget/chatListRenderer.js';
 import './media/responseSelectionSideChatController.css';
 
+const selectionInset = 8;
+
 /** Presents transcript actions beside the native selection without taking focus on pointer activation. */
 export class ResponseSelectionSideChatController extends Disposable {
 	private readonly popup: HTMLElement;
-	private readonly toolbar: MenuWorkbenchToolBar;
+	private readonly toolbar: FloatingToolbar;
 	private readonly addToChat;
 	private readonly sideChat;
 	private readonly windowListeners = this._register(new MutableDisposable<DisposableStore>());
@@ -48,13 +51,18 @@ export class ResponseSelectionSideChatController extends Disposable {
 		const scope = this._register(contextKeys.createScoped(this.popup));
 		this.addToChat = ChatContextKeys.contextMenuCanAddSelectionToChat.bindTo(scope);
 		this.sideChat = ChatContextKeys.contextMenuCanAskInSideChat.bindTo(scope);
-		this.toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, this.popup, MenuId.ChatResponseSelection, {
+		this.toolbar = this._register(instantiation.createInstance(FloatingToolbar, viewport, {
+			menuId: MenuId.ChatResponseSelection,
 			contextKeyService: scope,
-			menuOptions: { shouldForwardArgs: true },
+			compact: true,
+			iconOnly: false,
+			horizontalInset: selectionInset,
 			ariaLabel: localize('chat.selection.toolbar', 'Selected text actions'),
-		} satisfies IMenuWorkbenchToolBarOptions));
-		this._register(this.toolbar.actionRunner.onWillRun(() => this.dismiss(true)));
-		this._register(this.toolbar.actionRunner.onDidRun(({ error }) => {
+		}));
+		this.popup.append(this.toolbar.element);
+		this._register(observeResize(this.toolbar.element, () => this.refresh()));
+		this._register(this.toolbar.actions.actionRunner.onWillRun(() => this.dismiss(true)));
+		this._register(this.toolbar.actions.actionRunner.onDidRun(({ error }) => {
 			if (error && !isCancellationError(error) && !this.isDisposed) notifications.error(toErrorMessage(error));
 		}));
 		this._register(addDisposableListener(this.popup, 'mousedown', event => event.preventDefault()));
@@ -102,7 +110,8 @@ export class ResponseSelectionSideChatController extends Disposable {
 		const document = window.document;
 		listeners.add(addDisposableListener(document, 'selectionchange', () => scheduler.schedule()));
 		listeners.add(addDisposableListener(document, 'pointerdown', event => {
-			if (this.popup.contains(event.target as Node)) return;
+			// The overflow menu lives in a context view outside the transcript.
+			if (this.toolbar.actions.isDropdownVisible || this.popup.contains(event.target as Node)) return;
 			this.dismiss();
 			if (event.button === 0 && event.isPrimary && this.transcript.contains(event.target as Node)) {
 				this.dismissedRange = undefined;
@@ -124,10 +133,10 @@ export class ResponseSelectionSideChatController extends Disposable {
 			this.dismiss();
 		}));
 		listeners.add(addDisposableListener(document, 'focusin', event => {
-			if (!this.popup.hidden && !this.container.contains(event.target as Node)) this.dismiss();
+			if (!this.popup.hidden && !this.toolbar.actions.isDropdownVisible && !this.container.contains(event.target as Node)) this.dismiss();
 		}));
 		listeners.add(addDisposableListener(document, 'keydown', event => {
-			if (event.key === 'Escape' && !event.defaultPrevented && !this.popup.hidden) {
+			if (event.key === 'Escape' && !event.defaultPrevented && !this.popup.hidden && !this.toolbar.actions.isDropdownVisible) {
 				this.dismiss(true);
 				stopEvent(event);
 			}
@@ -142,6 +151,7 @@ export class ResponseSelectionSideChatController extends Disposable {
 	}
 
 	private update(): void {
+		if (this.toolbar.actions.isDropdownVisible) return;
 		const range = this.getRange();
 		if (!range) this.dismissedRange = undefined;
 		const dismissed = this.dismissedRange;
@@ -171,19 +181,18 @@ export class ResponseSelectionSideChatController extends Disposable {
 		const top = Math.max(bounds.top, viewport.top);
 		const right = Math.min(bounds.right, viewport.right);
 		const bottom = Math.min(bounds.bottom, viewport.bottom);
-		const inset = 8;
+		const inset = selectionInset;
 		if (left >= right || top >= bottom || viewport.width <= inset * 2 || viewport.height <= inset * 2) {
 			this.hide();
 			return;
 		}
 		this.focusTarget = target.row;
-		this.toolbar.context = context;
-		if (canAdd !== this.addToChat.get() || canAsk !== this.sideChat.get()) {
-			this.addToChat.set(canAdd);
-			this.sideChat.set(canAsk);
-			this.toolbar.refresh();
-		}
+		this.toolbar.actions.context = context;
+		const wasHidden = this.popup.hidden;
 		this.popup.hidden = false;
+		this.addToChat.set(canAdd);
+		this.sideChat.set(canAsk);
+		if (wasHidden) this.toolbar.actions.relayout();
 		const origin = this.container.getBoundingClientRect();
 		const size = this.popup.getBoundingClientRect();
 		const position = layout2d(
@@ -207,7 +216,8 @@ export class ResponseSelectionSideChatController extends Disposable {
 		const target = this.focusTarget;
 		this.popup.hidden = true;
 		this.focusTarget = undefined;
-		this.toolbar.context = undefined;
+		this.toolbar.actions.hideDropdown();
+		this.toolbar.actions.context = undefined;
 		if (restoreFocus && focused) (target?.isConnected ? target : this.transcript).focus({ preventScroll: true });
 	}
 }

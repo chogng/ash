@@ -417,7 +417,10 @@ appServices.registerInstance(IOpenerService, { open: async (uri: URI, options: u
 let turnFiles: readonly Omit<ChatTurnFileChange, 'review'>[] = [];
 let turnFileReads = 0;
 let messageReferences: readonly { readonly id: string; readonly label: string; readonly target: string; }[] = [];
+const selectionTools = new URLSearchParams(location.search).has('selectionTools');
 const listOptions = {
+	prepareAddSelectionToChat: selectionTools ? (text: string) => () => { root.dataset.addedSelection = text; } : undefined,
+	prepareSideChat: selectionTools ? (turnId: string) => ({ resource: URI.parse('chat:/selection'), turnId, isCurrent: () => true }) : undefined,
 	codeBlockPresentation: new URLSearchParams(location.search).has('codeCard') ? 'card' as const : undefined,
 	openTurnChanges: new URLSearchParams(location.search).has('turnChanges') ? async (source: NonNullable<IChatListItem['feedbackSource']>) => {
 		root.dataset.openedTurn = JSON.stringify(source);

@@ -12,6 +12,8 @@ import { IAccessibilitySignalService } from '../../../../../../../platform/acces
 import { IConfigurationService } from '../../../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService } from '../../../../../../../platform/contextkey/browser/contextKeyService.js';
+import { BrowserContextMenuService } from '../../../../../../../platform/contextview/browser/contextMenuService.js';
+import { IContextMenuService } from '../../../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../../../platform/dialogs/common/dialogs.js';
 import { FileService } from '../../../../../../../platform/files/common/fileService.js';
 import { IFileService } from '../../../../../../../platform/files/common/files.js';
@@ -33,6 +35,7 @@ import { createBrowserEditorPart } from '../../../../../codeEditor/browser/brows
 import { BrowserTextResourceStore } from '../../../../../codeEditor/browser/browserTextResourceStore.js';
 import { ChatEditingEditorOverlay } from '../../../../browser/chatEditing/chatEditingEditorOverlay.js';
 import { ChatEditingService } from '../../../../browser/chatEditing/chatEditingServiceImpl.js';
+import { autoAcceptDelaySetting } from '../../../../common/constants.js';
 import { IChatEditingService } from '../../../../common/editing/chatEditingService.js';
 import { CommandService } from '../../../../../../services/commands/common/commandService.js';
 import { CodeEditorService } from '../../../../../../services/editor/browser/codeEditorService.js';
@@ -50,7 +53,9 @@ import { ILifecycleService } from '../../../../../../services/lifecycle/common/l
 import { BrowserLifecycleService } from '../../../../../../services/lifecycle/browser/lifecycleService.js';
 import { createTestEditorServices } from '../../../../../../test/common/testEditorServices.js';
 import { MemoryTextFiles } from '../../../../../../../../../test/fixtures/browser/memoryTextFiles.js';
-import { Event } from '../../../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../../../base/common/event.js';
+import { AgentEditorCommentsEditorContribution } from '../../../../../comments/browser/agentEditorCommentsOverlayWidget.js';
+import { IAgentEditorCommentsBridge, type IAgentEditorComment } from '../../../../../../services/agentEditorComments/common/agentEditorComments.js';
 import { DeferredPromise } from '../../../../../../../base/common/async.js';
 import { IChatService, ChatHistoryConflictError, type RestoreChatCheckpointOptions } from '../../../../../../services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../../../services/chat/common/chatSessionNavigationService.js';
@@ -97,6 +102,7 @@ const models = resources.add(services.createInstance(BrowserTextModelService, ne
 services.registerInstance(ITextModelResourceService, models);
 services.registerInstance(IWorkingCopyService, resources.add(services.createInstance(BrowserWorkingCopyService)));
 services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
+if (parameters.has('countdown')) await services.get(IConfigurationService).updateValue(autoAcceptDelaySetting, 30);
 services.registerInstance(IDialogService, resources.add(new DialogService()));
 services.registerInstance(IWorkingCopyFileService, resources.add(services.createInstance(WorkingCopyFileService)));
 services.registerInstance(IBulkEditService, resources.add(services.createInstance(BulkEditService)));
@@ -167,7 +173,7 @@ if (!parameters.has('reopen')) {
 	await write(second, 'second-chat', 'second change');
 	if (parameters.has('shared')) { await write(first, 'second-chat', 'shared change'); }
 }
-await editing.finishTurn({ threadId: 'readiness', turnId: 'readiness' }, 'completed');
+await editing.finishTurn(parameters.has('countdown') ? { threadId: 'first-chat', turnId: 'turn' } : { threadId: 'readiness', turnId: 'readiness' }, 'completed');
 let saveFailure = parameters.has('saveFailure');
 const saveFile = files.save.bind(files);
 files.save = async (request, signal) => {
@@ -186,10 +192,30 @@ for (const [selector, command] of [['#reject', 'chatEditing.rejectAll'], ['#revi
 }
 if (parameters.has('editor')) {
 	const editorServices = resources.add(createTestEditorServices(undefined, services));
+	editorServices.registerSingleton(IContextMenuService, () => editorServices.createInstance(BrowserContextMenuService));
 	registerCodeEditorServices(editorServices);
 	editorServices.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root: document.body })));
 	editorServices.registerSingleton(IAccessibleViewService, () => editorServices.createInstance(AccessibleViewService));
-	resources.add(editorServices.createInstance(ChatEditingEditorOverlay));
+	if (parameters.has('comments')) {
+		const bridge = editorServices.get(IAgentEditorCommentsBridge);
+		const changed = resources.add(new Emitter<void>());
+		const comments = new Map<string, IAgentEditorComment>();
+		let id = 0;
+		resources.add(bridge.registerProvider(first, {
+			onDidChangeComments: changed.event,
+			getComments: () => [...comments.values()],
+			addComment(range, body) {
+				const key = String(++id);
+				comments.set(key, { id: key, range, body, resource: first });
+				changed.fire();
+				return true;
+			},
+			deleteComment(key) { if (comments.delete(key)) changed.fire(); },
+		}));
+		resources.add(editorServices.createInstance(AgentEditorCommentsEditorContribution));
+	} else {
+		resources.add(editorServices.createInstance(ChatEditingEditorOverlay));
+	}
 	const reference = resources.add(await models.acquire({ resource: first }, new AbortController().signal));
 	const container = document.createElement('div');
 	container.id = 'review-editor';

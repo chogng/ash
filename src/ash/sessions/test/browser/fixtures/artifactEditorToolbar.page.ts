@@ -21,8 +21,9 @@ import { TestThemeService } from '../../../../platform/theme/test/common/testThe
 import { CommandService } from '../../../../workbench/services/commands/common/commandService.js';
 import { TestNotificationService } from '../../../../workbench/services/notification/test/common/testNotificationService.js';
 import { bindTestColorTheme } from '../../../../../../test/fixtures/browser/themeFixture.js';
-import { ArtifactToolbar } from '../../../contrib/artifact/browser/widget/artifactToolbar.js';
-import { ArtifactContextMenu } from '../../../contrib/artifact/browser/widget/artifactContextMenu.js';
+import { Separator } from '../../../../base/common/actions.js';
+import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
+import { ArtifactContextMenu, artifactDropdownProvider } from '../../../contrib/artifact/browser/widget/artifactContextMenu.js';
 import { ArtifactKindContext } from '../../../common/contextkeys.js';
 import { Menus } from '../../../browser/menus.js';
 import { CanvasEditorActions } from '../../../contrib/canvasEditor/browser/canvasEditorActions.js';
@@ -67,7 +68,7 @@ let mode = CanvasEditorMode.Design;
 let busy = false;
 const update = (): void => {
 	const actions = editorActions.update(tool, mode, busy);
-	if (actions) { tools.setActions(actions.tools); modes.setActions(actions.modes); }
+	if (actions) { widget.setActions(Separator.join(actions.tools, actions.modes)); }
 	document.querySelector('output')!.textContent = `${tool}/${mode}`;
 };
 const editorActions = new CanvasEditorActions(
@@ -75,11 +76,18 @@ const editorActions = new CanvasEditorActions(
 	(selected: CanvasEditorMode) => { mode = selected; update(); },
 	() => { },
 );
-const widget = resources.add(services.createInstance(ArtifactToolbar, document, query.has('document') ? {} : { appearance: 'canvas' }));
+const origin = { name: 'originating-artifact' };
+const widget = resources.add(services.createInstance(FloatingToolbar, document.querySelector('main')!, {
+	menuId: Menus.ArtifactToolbar,
+	horizontalInset: 16,
+	actionContext: origin,
+	ariaLabel: localize('sessions.artifacts.canvasTools', 'Canvas tools'),
+	contextMenuProvider: artifactDropdownProvider(services.get(IContextMenuService), {
+		getCheckedActionsRepresentation: query.has('document') ? undefined : () => 'radio',
+	}),
+}));
 const kind = ArtifactKindContext.bindTo(services.get(IContextKeyService));
 kind.set('design');
-const origin = { name: 'originating-artifact' };
-widget.setWorkspaceContext(origin);
 const contextMenu = resources.add(services.createInstance(ArtifactContextMenu, {
 	getActionsContext: () => origin,
 }));
@@ -107,9 +115,13 @@ if (query.has('contributions')) {
 		}
 	}));
 }
-const tools = widget.createActionGroup(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
-const modes = widget.createActionGroup(localize('sessions.artifacts.canvasEditorModes', 'Editor modes'));
-document.querySelector('main')!.append(widget.domNode);
+if (query.has('navigation')) {
+	const navigation = document.createElement('nav');
+	navigation.textContent = '1 / 5';
+	navigation.style.flex = '0 0 auto';
+	widget.prependControl(navigation);
+}
+document.querySelector('main')!.append(widget.element);
 update();
 window.ashArtifactEditorToolbarFixture = {
 	setBusy(value) { busy = value; update(); },

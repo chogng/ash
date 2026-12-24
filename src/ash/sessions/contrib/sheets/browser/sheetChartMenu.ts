@@ -6,7 +6,7 @@ import { Separator, SubmenuAction, type IAction } from '../../../../base/common/
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { chartLabels } from './chartLabels.js';
 import { chartTypes, type ChartType } from '../common/sheetCharts.js';
 import { chartColor } from './sheetChartPlot.js';
@@ -111,12 +111,12 @@ export function getChartMenuItem(action: IAction, options: MenuActionViewItemOpt
 	return undefined;
 }
 
-export function sheetChartMenu(insert: (type?: ChartType) => void, ask?: (value: string) => void): ArtifactToolbarMenu {
+export function sheetChartMenu(insert: (type?: ChartType) => void, ask?: (value: string) => void): ToolBarMenu {
 	const [bar, line, ...more] = chartTypes.map(type => new ChartOption(type, () => insert(type)));
-	return new ArtifactToolbarMenu('sheet.chart', localize({ bundle: 'ash.artifacts', key: 'sheetChart' }, 'Chart'), [
+	return new ToolBarMenu('sheet.chart', localize({ bundle: 'ash.artifacts', key: 'sheetChart' }, 'Chart'), [
 		...(ask ? [new ChartPrompt(ask)] : []),
 		bar, line, new SubmenuAction('sheet.chart.more', localize({ bundle: 'ash.artifacts', key: 'chartMore' }, 'More types'), more, Lxicon.ellipsis),
 		new Separator(),
 		{ id: 'sheet.chart.quick', label: localize({ bundle: 'ash.artifacts', key: 'chartQuick' }, 'Quick chart'), enabled: true, tooltip: '', icon: Lxicon.chartColumn, run: () => insert() },
-	], Lxicon.chartColumn, 'automatic');
+	], Lxicon.chartColumn, { indicator: 'automatic' });
 }

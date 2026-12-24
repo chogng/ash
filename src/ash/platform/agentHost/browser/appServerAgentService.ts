@@ -1457,7 +1457,7 @@ export class AppServerAgentVoiceService extends Disposable implements IAgentVoic
 async function withHostResourceInput<T>(connection: AppServerProtocolClient, snapshots: IAgentHostResourceService | undefined, input: readonly AgentInput[], operation: (input: InputItem[]) => Promise<T>, signal?: AbortSignal): Promise<T> {
 	if (signal) { throwIfCancelled(signal); }
 	const converted: InputItem[] = input.map(item => item.type === 'toolSelection'
-		? { type: item.type, disabled: item.disabled, ...(item.allowed && { scope: { tools: item.allowed, sets: [], categories: [] } }) }
+		? { type: item.type, disabled: item.disabled, ...(item.artifact && { artifact: item.artifact }), ...(item.allowed && { scope: { tools: item.allowed, sets: [], categories: [] } }) }
 		: { ...item });
 	if (!snapshots || connection.capabilities?.contracts.hostResources?.version !== 1) { return operation(converted); }
 	const generation = connection.generation;

@@ -365,6 +365,7 @@ fn turn_input_items_preserve_ordered_text_context_image_and_skill_shapes() {
             thread_id: ash_protocol::ThreadId::new("design-branch").unwrap(),
         },
         InputItem::ToolSelection {
+            artifact: None,
             scope: None,
             disabled: vec![ash_protocol::ToolName::new("shell-command").unwrap()],
         },

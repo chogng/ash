@@ -9,10 +9,10 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
 import { localize } from '../../../../nls.js';
-import type { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -23,8 +23,9 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { ArtifactKindContext } from '../../../common/contextkeys.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { ArtifactContextMenu } from '../../artifact/browser/widget/artifactContextMenu.js';
-import { ArtifactToolbar, ArtifactToolbarMenu, type ArtifactToolbarAction } from '../../artifact/browser/widget/artifactToolbar.js';
+import { Menus } from '../../../browser/menus.js';
+import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
+import { ToolBarMenu, type IToolBarAction } from '../../../../platform/actions/browser/toolbar.js';
 import { cellFormatLabels } from './cellFormats.js';
 import type { ArtifactDraftWidget } from '../../artifact/browser/artifactDraftEditor.js';
 import type { WorkbookModel } from '../common/workbookModel.js';
@@ -80,12 +81,11 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private readonly grid: SheetGrid;
 	private readonly address: HTMLInputElement;
 	private readonly formula: HTMLInputElement;
-	private readonly actions: WorkbenchToolBar;
 	private readonly lines: SheetLineActions;
 	private readonly lineActions: readonly IAction[];
 	private contextActions: SheetContextActions = {};
 	private textActions: readonly SheetTextAction[] = [];
-	private readonly toolbar: ArtifactToolbar;
+	private readonly toolbar: FloatingToolbar;
 	private readonly contextMenu: ArtifactContextMenu;
 	private readonly undo: string[] = [];
 	private readonly redo: string[] = [];
@@ -145,22 +145,20 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		ArtifactKindContext.bindTo(scope).set('sheet');
 		const scoped = this._register(instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
 		const menuClassName = 'ash-sheet-menu';
-		this.toolbar = this._register(scoped.createInstance(ArtifactToolbar, document, {
-			menuClassName,
+		this.toolbar = this._register(scoped.createInstance(FloatingToolbar, tools, {
+			menuId: Menus.ArtifactToolbar,
+			horizontalInset: 16,
+			actionContext: this,
+			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'sheetActions' }, 'Sheet actions'),
 			compact: true,
-			getMenuActionViewItem: menuItem,
+			contextMenuProvider: artifactDropdownProvider(this.menus, { menuClassName, getMenuActionViewItem: menuItem }),
 		}));
-		this.toolbar.setWorkspaceContext(this);
 		this.contextMenu = this._register(scoped.createInstance(ArtifactContextMenu, {
 			getActionsContext: () => this,
 			menuClassName, submenuClassName: menuClassName,
 			getMenuActionViewItem: getSheetContextMenuItem,
 		}));
-		this.actions = this.toolbar.createActionGroup(localize({ bundle: 'ash.artifacts', key: 'sheetActions' }, 'Sheet actions'), {
-			enabled: true, observedElement: this.grid.element,
-			getAvailableWidth: () => this.grid.element.clientWidth - 64,
-		});
-		tools.append(this.toolbar.domNode);
+		tools.append(this.toolbar.element);
 		this.domNode.append(bar, this.grid.element, tools, footer);
 		this.listen();
 		this._register(config.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) this.updateToolbar(); }));
@@ -190,7 +188,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 
 	hideMenus(): void {
 		this.contextMenu.hide();
-		this.toolbar.hideMenu();
+		this.toolbar.actions.hideDropdown();
 	}
 
 	get range(): SheetRange {
@@ -875,32 +873,32 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		if (state === this.toolbarState && this.toolbarRules === rules) return;
 		this.toolbarRules = rules;
 		this.toolbarState = state;
-		const action = (id: string, label: string, icon: Icon | undefined, run: () => unknown, enabled = true): ArtifactToolbarAction =>
+		const action = (id: string, label: string, icon: Icon | undefined, run: () => unknown, enabled = true): IToolBarAction =>
 			({ id: 'sheet.' + id, label, tooltip: label, icon, enabled, run });
-		const actions: ArtifactToolbarAction[] = [
+		const actions: IToolBarAction[] = [
 			action('undo', localize({ bundle: 'ash.artifacts', key: 'undoSheet' }, 'Undo'), Lxicon.redo, () => this.restore(this.undo, this.redo), !!this.undo.length),
 			action('redo', localize({ bundle: 'ash.artifacts', key: 'redoSheet' }, 'Redo'), Lxicon.redo, () => this.restore(this.redo, this.undo), !!this.redo.length),
 		];
-		const trailing: ArtifactToolbarAction[] = canAsk ? [{
+		const trailing: IToolBarAction[] = canAsk ? [{
 			...action('ask', localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), Lxicon.chatSession, () => this.ask()),
 			iconOnly: false, presentation: 'secondary',
 		}] : [];
 		if (this.source.sheet.protected) {
 			this.textActions = [];
 			this.contextActions = { ask: trailing[0] };
-			this.actions.setActions(actions, [], trailing);
+			this.toolbar.setActions(actions, [], trailing);
 			return;
 		}
-		const format = (id: string, icon: Icon | undefined, flag: CellFormat): ArtifactToolbarAction =>
+		const format = (id: string, icon: Icon | undefined, flag: CellFormat): IToolBarAction =>
 			({ ...action(id, cellFormatLabels.get(flag)!, icon, () => this.format(flag)), checked: !!(flags & flag) });
 		const horizontal = flags & CellFormat.Alignment;
 		const vertical = (flags & CellFormat.VerticalAlignment) || CellFormat.Top;
-		const align = (id: string, icon: Icon, flag: CellFormat): ArtifactToolbarAction => {
+		const align = (id: string, icon: Icon, flag: CellFormat): IToolBarAction => {
 			const isVertical = !!(flag & CellFormat.VerticalAlignment);
 			const axis = isVertical ? CellFormat.VerticalAlignment : CellFormat.Alignment;
 			return { ...action(id, cellFormatLabels.get(flag)!, icon, () => this.format(flag, axis)), checked: (isVertical ? vertical : horizontal) === flag };
 		};
-		const alignment = new ArtifactToolbarMenu('sheet.align', localize({ bundle: 'ash.artifacts', key: 'align' }, 'Align'), [
+		const alignment = new ToolBarMenu('sheet.align', localize({ bundle: 'ash.artifacts', key: 'align' }, 'Align'), [
 			align('left', Lxicon.alignLeft, CellFormat.Left),
 			align('center', Lxicon.alignCenter, CellFormat.Center),
 			align('right', Lxicon.alignRight, CellFormat.Right),
@@ -920,7 +918,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		], horizontal === CellFormat.Center ? Lxicon.alignCenter : horizontal === CellFormat.Right ? Lxicon.alignRight : Lxicon.alignLeft);
 		this.textActions = sheetTextActions(flags, (value, mask) => this.format(value, mask));
 		const [underline, strikethrough, clearFormatting] = this.textActions;
-		const tools = this.toolbar.domNode;
+		const tools = this.toolbar.element;
 		tools.style.setProperty('--ash-sheet-current-text', colors?.text ?? '');
 		tools.style.setProperty('--ash-sheet-current-fill', colors?.fill ?? '');
 		tools.classList.toggle('has-fill', !!colors?.fill);
@@ -966,7 +964,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			}),
 			{ ...action('dropdown', dropdownLabel, Lxicon.dropdown, () => this.openDropdown()), checked: !!dropdown },
 		);
-		this.actions.setActions(actions, this.lineActions, trailing);
+		this.toolbar.setActions(actions, this.lineActions, trailing);
 	}
 
 	private async ask(request = ''): Promise<void> {

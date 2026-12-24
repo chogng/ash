@@ -1003,13 +1003,7 @@ impl ToolService for McpToolService {
             authorization,
             cancellation,
             Some(interactions),
-            facts
-                .execution_identity()
-                .map(|identity| core_api::HookEventScope::Turn {
-                    session_id: identity.session_id().clone(),
-                    thread_id: identity.thread_id().clone(),
-                    turn_id: identity.turn_id().clone(),
-                }),
+            facts.execution_identity(),
             None,
         )
     }
@@ -1055,7 +1049,7 @@ impl McpToolService {
         authorization: &ToolAuthorization,
         cancellation: &CancellationToken,
         interactions: Option<Arc<dyn ash_core::ToolInteractionService>>,
-        hook_scope: Option<core_api::HookEventScope>,
+        identity: Option<&ash_core::ToolExecutionIdentity>,
         staged: Option<(&std::path::Path, Option<&std::path::Path>)>,
     ) -> Result<ToolExecutionOutput, CoreError> {
         cancellation
@@ -1080,8 +1074,28 @@ impl McpToolService {
         if let Some((input, output)) = staged {
             prepared.stage_file(input, output)?;
         }
+        let hook_scope = identity.map(|identity| core_api::HookEventScope::Turn {
+            session_id: identity.session_id().clone(),
+            thread_id: identity.thread_id().clone(),
+            turn_id: identity.turn_id().clone(),
+        });
         let mut document = None;
-        if let Some(grants) = self.documents(&call.name) {
+        let grants = self.documents(&call.name);
+        let binding_id = match (
+            grants,
+            identity.and_then(|identity| identity.tool_profile()?.artifact()),
+        ) {
+            (Some(_), Some(ash_protocol::ArtifactIntent::External { binding_id })) => {
+                Some(binding_id.as_str())
+            }
+            (Some(_), _) | (None, Some(ash_protocol::ArtifactIntent::External { .. })) => {
+                return Err(CoreError::Policy(
+                    "The tool does not match the submitted document binding".into(),
+                ));
+            }
+            _ => None,
+        };
+        if let Some(grants) = grants {
             let Some(core_api::HookEventScope::Turn {
                 session_id,
                 thread_id,
@@ -1093,9 +1107,11 @@ impl McpToolService {
                 ));
             };
             let key = (session_id.to_string(), thread_id.to_string());
-            let handle = grants.handle(&key.0, &key.1).ok_or_else(|| {
-                CoreError::Policy("No document is connected to this thread".into())
-            })?;
+            let handle = grants
+                .handle_for(&key.0, &key.1, binding_id)
+                .ok_or_else(|| {
+                    CoreError::Policy("No document is connected to this thread".into())
+                })?;
             prepared.meta = Some(
                 [(
                     "ash/document".to_owned(),
@@ -1126,7 +1142,7 @@ impl McpToolService {
         // Bound generations intentionally survive ordinary config updates, but OAuth retirement
         // must suppress results from that identity even when the peer completed concurrently.
         if let Some((grants, (session, thread), handle)) = document
-            && grants.handle(&session, &thread).as_ref() != Some(&handle)
+            && grants.handle_for(&session, &thread, binding_id).as_ref() != Some(&handle)
         {
             return Err(CoreError::Policy("The document was disconnected".into()));
         }

@@ -74,7 +74,7 @@ test('document access requires explicit consent and revokes one app even while a
 						await pending.complete();
 						await resume.p;
 					}
-					return { kind: 'bound', tools: ['mcp_test_read_document'] };
+					return { kind: 'bound', bindingId: 'd'.repeat(32) };
 				case 'disconnect': disconnected++; return { kind: 'disconnected' };
 			}
 		},

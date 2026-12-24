@@ -8,7 +8,7 @@ import { observableValue } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { SheetMenuSearch, SheetMenuSearchItem } from './sheetMenuSearch.js';
-import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { cellFormatLabels } from './cellFormats.js';
 import { numberLabels } from './numberLabels.js';
 import { currencyCodes, dateFormats, maxDecimals, sameNumberFormat, type CellNumberFormat, type CurrencyCode, type DecimalFormat, type NumberSettings } from '../common/numberFormats.js';
@@ -132,7 +132,7 @@ function catalog(locale: string) {
 
 let cached: ReturnType<typeof catalog> | undefined;
 
-export function sheetNumberMenu(options: NumberMenuOptions): ArtifactToolbarMenu {
+export function sheetNumberMenu(options: NumberMenuOptions): ToolBarMenu {
 	const { current, mixed, precision, locale, apply, edit } = options;
 	if (!cached || cached.locale !== locale || cached.language !== getNLSLanguage()) cached = catalog(locale);
 	const { currencies, defaultCurrency, numbers } = cached;
@@ -218,6 +218,6 @@ export function sheetNumberMenu(options: NumberMenuOptions): ArtifactToolbarMenu
 				Lxicon.chatSession, '', () => options.ask?.(query))];
 			return [new NumberRow('sheet.numbers.none', localize({ bundle: 'ash.artifacts', key: 'sheetNoFormats' }, 'No matching formats'), undefined, '', () => { }, undefined, undefined, false)];
 		});
-	return new ArtifactToolbarMenu('sheet.numberFormat', localize({ bundle: 'ash.artifacts', key: 'sheetNumberFormat' }, 'Number format'),
+	return new ToolBarMenu('sheet.numberFormat', localize({ bundle: 'ash.artifacts', key: 'sheetNumberFormat' }, 'Number format'),
 		[search, ...root], iconFor(mixed ? undefined : current?.kind));
 }

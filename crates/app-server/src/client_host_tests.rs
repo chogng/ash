@@ -129,3 +129,29 @@ fn child_binding_survives_parent_completion_and_isolated_children_use_disk() {
     assert!(binding.text_documents);
     assert!(!host.is_connected(binding.connection_id));
 }
+
+#[test]
+fn queued_artifact_never_migrates_to_another_window_or_a_reused_connection_id() {
+    let host = ClientHost::default();
+    let connect = |id| {
+        host.register(id, true, NotificationQueue::default());
+        host.register_app_tools(
+            id,
+            Some(
+                ash_app_server_protocol::protocol::app_tools::AppToolsCapability {
+                    agents: true,
+                    desktop: true,
+                    version: 1,
+                },
+            ),
+            AutomationAccess::default(),
+        );
+    };
+    connect(1);
+    connect(2);
+    let binding = host.artifact_host(1).unwrap();
+    assert_eq!(host.artifact_connection(&binding), Some(1));
+    host.unregister(1);
+    connect(1);
+    assert_eq!(host.artifact_connection(&binding), None);
+}

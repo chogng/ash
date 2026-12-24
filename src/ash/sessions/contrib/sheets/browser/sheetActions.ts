@@ -3,7 +3,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import type { CellAddress } from '../common/sheetCells.js';
 
 export type TableClipboardAction = 'cut' | 'copy' | 'paste';
@@ -43,11 +43,11 @@ export function tableInsertActions(
 		},
 	});
 	return {
-		rows: new ArtifactToolbarMenu('sheet.insertRows', localize({ bundle: 'ash.artifacts', key: 'insertRows' }, 'Insert rows'), [
+		rows: new ToolBarMenu('sheet.insertRows', localize({ bundle: 'ash.artifacts', key: 'insertRows' }, 'Insert rows'), [
 			insert('sheet.insertRowAbove', 'row', () => range?.().top ?? active().row, localize({ bundle: 'ash.artifacts', key: 'insertRowAbove' }, 'Row above'), Lxicon.insertRowAbove),
 			insert('sheet.insertRowBelow', 'row', () => (range?.().bottom ?? active().row) + 1, localize({ bundle: 'ash.artifacts', key: 'insertRowBelow' }, 'Row below'), Lxicon.insertRowBelow),
 		], Lxicon.splitVertical),
-		columns: new ArtifactToolbarMenu('sheet.insertColumns', localize({ bundle: 'ash.artifacts', key: 'insertColumns' }, 'Insert columns'), [
+		columns: new ToolBarMenu('sheet.insertColumns', localize({ bundle: 'ash.artifacts', key: 'insertColumns' }, 'Insert columns'), [
 			insert('sheet.insertColumnLeft', 'column', () => range?.().left ?? active().column, localize({ bundle: 'ash.artifacts', key: 'insertColumnLeft' }, 'Column left'), Lxicon.insertColumnLeft),
 			insert('sheet.insertColumnRight', 'column', () => (range?.().right ?? active().column) + 1, localize({ bundle: 'ash.artifacts', key: 'insertColumnRight' }, 'Column right'), Lxicon.insertColumnRight),
 		], Lxicon.splitHorizontal),

@@ -16,6 +16,10 @@ use ts_rs::TS;
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueueInput {
+    /// Server-issued identity of the originating editor connection. Never supplied by the client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub artifact_host: Option<String>,
     /// Retains the submitting window when delivery outlives its connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

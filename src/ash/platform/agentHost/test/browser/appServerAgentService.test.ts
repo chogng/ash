@@ -1,3 +1,4 @@
+import { createAppServerAgentToolCatalogApi } from '../../browser/agentToolCatalogApi.js';
 import { preferredNameInput } from '../../../chat/common/chatSettings.js';
 import { URI } from '../../../../base/common/uri.js';
 import { createHash } from 'node:crypto';
@@ -1208,6 +1209,25 @@ suite('Host input completion connection ownership', () => {
 			assert.equal(changed.hasListeners(), false);
 		});
 	}
+});
+
+test('Artifact picker and submission carry the same binding without a client tool list or mode', async () => {
+	const requests: unknown[] = [];
+	const connection = {
+		async request(definition: { method: string; }, params: unknown): Promise<unknown> {
+			requests.push({ method: definition.method, params });
+			if (definition.method === 'agent/tools/read') return { tools: [], toolSets: [], sourceGroups: [], profiles: [] };
+			return { type: 'turn', value: { turnId: 'turn', sequence: 1 } };
+		},
+	} as unknown as AppServerProtocolClient;
+	const artifact = { type: 'bound', kind: 'design', bindingId: 'tab-a', origin: 'chat' } as const;
+	const input = [{ type: 'toolSelection' as const, disabled: ['glob'], artifact }, { type: 'text' as const, text: 'Update' }];
+	await createAppServerAgentToolCatalogApi(connection).read('session', { threadId: 'thread', artifact });
+	await createAppServerAgentTurnService(connection).start({ commandId: 'edit', sessionId: 'session', threadId: 'thread', expectedSequence: 0, input });
+	assert.deepEqual(JSON.parse(JSON.stringify(requests)), [
+		{ method: 'agent/tools/read', params: { sessionId: 'session', turn: { threadId: 'thread', artifact } } },
+		{ method: 'session/request', params: { sessionId: 'session', commandId: 'edit', request: { type: 'startTurn', threadId: 'thread', expectedSequence: 0, input } } },
+	]);
 });
 
 test('Turn adapters retain the owning composer literal command interpretation across RPC', async () => {

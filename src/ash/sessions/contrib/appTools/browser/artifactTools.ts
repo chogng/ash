@@ -11,11 +11,11 @@ import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/
 import { DOCS_EDITOR_ID, isBoundDocsDraft, isLocalDocx } from '../../docs/common/docs.js';
 import { DocsWorkingCopy } from '../../docs/browser/docsWorkingCopy.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { getActiveArtifactBinding, getThreadArtifactBindings, type ArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
+import { getThreadArtifactBindings, type ArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import type { ArtifactToolOperation, IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
 import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
 import { serializeCanvasDocument } from '../../canvasEditor/common/model/canvasDocument.js';
-import { ICanvasEditorService } from '../../canvasEditor/browser/canvasEditorService.js';
+import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
 import { canvasEdits } from '../../canvasEditor/browser/tools/canvasEdits.js';
@@ -37,8 +37,6 @@ interface ArtifactContent {
 
 /** Agent operations use the same model and save path as manual editing. */
 export class ArtifactTools implements IArtifactTools {
-	// A tab switch must not redirect subsequent calls in a turn that already read a resource.
-	private readonly turnResources = new LRUCache<string, string>(128);
 	private readonly createdDocs = new LRUCache<string, string>(128);
 
 	constructor(
@@ -47,27 +45,29 @@ export class ArtifactTools implements IArtifactTools {
 		@INotificationService private readonly notifications: INotificationService,
 		@IStorageService private readonly storage: IStorageService,
 		@IArtifactDraftService private readonly store: IArtifactDraftService,
-		@ICanvasEditorService private readonly canvases: ICanvasEditorService,
+		@ICanvasWorkingCopyService private readonly canvases: ICanvasWorkingCopyService,
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
 		@IWorkingCopyService private readonly copies: IWorkingCopyService,
 	) { }
 
 	public async execute(caller: Parameters<IArtifactTools['execute']>[0], operation: ArtifactToolOperation, signal: AbortSignal): Promise<unknown> {
-		const { sessionId, threadId, turnId } = caller;
-		const key = turnId && JSON.stringify([sessionId, threadId, turnId]);
-		const pinned = key && this.turnResources.get(key);
-		let binding: ArtifactSessionBinding | undefined;
+		const { sessionId, threadId, turnId, artifact } = caller;
+		const key = JSON.stringify([sessionId, threadId, turnId]);
+		const bindings = getThreadArtifactBindings(this.storage, sessionId, threadId);
+		// A queued or delayed first call must resolve the submitted target, even after a tab switch.
+		const matches = bindings.filter(item => artifact.type === 'bound'
+			? item.bindingId === artifact.bindingId
+			: item.creation?.turnId === turnId);
+		if (matches.length > 1) throw artifactUnavailable();
+		let binding: ArtifactSessionBinding | undefined = matches[0];
 		if (operation.type === 'createArtifact') {
-			if (!turnId || pinned) throw artifactUnavailable();
+			if (binding || artifact.type !== 'create' || artifact.kind !== operation.kind) throw artifactUnavailable();
 			binding = await this.instantiation.invokeFunction(createChatArtifact, operation, sessionId, threadId, turnId, signal);
-			if (key && binding.kind === 'docs') this.createdDocs.set(key, binding.resource.toString());
-		} else {
-			binding = pinned ? getThreadArtifactBindings(this.storage, sessionId, threadId).find(item => item.resource.toString() === pinned)
-				: getActiveArtifactBinding(this.storage, sessionId, threadId);
+			if (binding.kind === 'docs') this.createdDocs.set(key, binding.resource.toString());
 		}
 		if (!binding) throw new Error(localize('sessions.artifacts.noBoundArtifact', 'This Session has no bound artifact.'));
+		if (binding.kind !== artifact.kind) throw mismatchedEdit();
 		const { resource, kind } = binding;
-		if (key && !pinned) this.turnResources.set(key, resource.toString());
 		if (operation.type === 'readBoundData' && kind !== 'data' || operation.type === 'readBoundArtifact' && kind === 'data') throw mismatchedEdit();
 		const history = new ArtifactVersionHistory(this.files, getArtifactDraftHome(this.profiles.currentProfile.location), resource);
 		const recordSaved = async (content: string) => {
@@ -83,7 +83,7 @@ export class ArtifactTools implements IArtifactTools {
 				// Only this host's creating turn may lease a managed draft without an editor.
 				// A persisted path or an arbitrary local DOCX is never enough to grant access.
 				const connected = () => this.copies.get({ resource, typeId: DOCS_EDITOR_ID });
-				const owned = key && this.createdDocs.get(key) === resource.toString()
+				const owned = this.createdDocs.get(key) === resource.toString()
 					&& isBoundDocsDraft(this.profiles.currentProfile.location, resource);
 				const editor = connected();
 				using background = !editor && owned ? await DocsWorkingCopy.open(resource, this.files,
@@ -164,9 +164,8 @@ export class ArtifactTools implements IArtifactTools {
 				}, signal);
 			}
 			default: {
-				await this.canvases.loadArtifactDocuments();
-				const document = [...this.canvases.artifactDocuments.get().values()].find(document => document.artifactKind === kind && extUri.isEqual(document.resource, resource));
-				if (!document) throw artifactUnavailable();
+				const document = await this.canvases.resolve(resource);
+				if (!document || document.artifactKind !== kind) throw artifactUnavailable();
 				await document.ready;
 				const current = document.model.value;
 				const content = serializeCanvasDocument(current);

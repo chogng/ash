@@ -4,12 +4,12 @@ import { registerArtifactDraftProvider } from '../../artifact/browser/newArtifac
 import { basename } from '../../../../base/common/resources.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { canvasModes, type CanvasKind } from '../common/canvasKinds.js';
-import { ICanvasEditorService } from './canvasEditorService.js';
+import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 
 for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
 	registerArtifactDraftProvider(kind, {
 		async create(accessor, content, title) {
-			const canvases = accessor.get(ICanvasEditorService);
+			const canvases = accessor.get(ICanvasWorkingCopyService);
 			if (content.type !== 'blank' && content.type !== 'canvas') throw new Error('Expected canvas edits.');
 			const shapes = content.type === 'blank' ? [] : canvasEdits(serializeCanvasDocument(documentFromShapes([])), content.edits).shapes;
 			if (!shapes.length && content.type !== 'blank') throw new Error('Expected a nonempty canvas.');

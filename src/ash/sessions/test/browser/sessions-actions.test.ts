@@ -19,7 +19,7 @@ import '../../browser/actions/sessionsChatActions.js';
 import '../../contrib/sessions/browser/sessionDetailsAction.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { NEW_SESSION_ACTION_ID } from '../../../workbench/contrib/sessions/common/chatConstants.js';
-import { ICanvasEditorService } from '../../contrib/canvasEditor/browser/canvasEditorService.js';
+import { ICanvasWorkingCopyService } from '../../contrib/canvasEditor/browser/canvasWorkingCopyService.js';
 import { IFileService } from '../../../platform/files/common/files.js';
 import { writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { addArtifactToChat, createArtifactSession, createChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';
@@ -170,14 +170,20 @@ test('same-kind artifacts are selected independently by session, thread and reso
 	assert.equal(active(), undefined);
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: first });
 	assert.deepEqual(active().resource, first);
+	const firstId = active().bindingId;
+	assert.ok(firstId);
 	await services.invokeFunction(addArtifactToChat, 'sheet');
 	assert.deepEqual(opened, [second.toString()]);
 	assert.deepEqual(active().resource, second);
-	await saveArtifactSessionBinding(storage, active());
+	const secondId = active().bindingId;
+	assert.notEqual(firstId, secondId);
+	await saveArtifactSessionBinding(storage, { ...owner, kind: 'sheet', resource: second });
+	assert.equal(active().bindingId, secondId);
 	const bindings = readArtifactSessionBindings(storage);
 	assert.deepEqual(bindings.map(item => item.resource), [first, second]);
 	selectArtifactBinding(storage, bindings[0]);
 	assert.deepEqual(active().resource, first);
+	assert.equal(active().bindingId, firstId);
 	assert.equal(getActiveArtifactBinding(storage, 'other', owner.threadId), undefined);
 	await saveArtifactSessionBinding(storage, { sessionId: 'other', threadId: owner.threadId, kind: 'data', resource: URI.file('/other.csv') });
 	assert.equal(getActiveArtifactBinding(storage, 'other', owner.threadId)?.kind, 'data');
@@ -198,14 +204,14 @@ for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds
 		async create(kind: string) { calls.push(kind); return {}; },
 		resource: () => resource,
 	} as unknown as IArtifactDraftService);
-	services.registerInstance(ICanvasEditorService, {
+	services.registerInstance(ICanvasWorkingCopyService, {
 		createArtifactDocument(kind: string) {
 			return {
 				resource, model: { value: { documentId: 'canvas-id' } },
 				async flushAutoSave() { calls.push(kind); return true; },
 			};
 		},
-	} as unknown as ICanvasEditorService);
+	} as unknown as ICanvasWorkingCopyService);
 	services.registerInstance(ISessionsManagementService, {
 		setUntitledSessionCreationKind(id: string, selected: string) {
 			assert.equal(id, 'draft');

@@ -15,8 +15,11 @@ export function createAppServerAgentToolCatalogApi(connection: AppServerProtocol
 			else disposables?.add(subscription);
 			return subscription;
 		},
-		read: async sessionId => {
-			const { tools, toolSets, sourceGroups, profiles } = await appServerRequest(connection, 'agent/tools/read', sessionId === undefined ? {} : { sessionId });
+		read: async (sessionId, target) => {
+			const { tools, toolSets, sourceGroups, profiles } = await appServerRequest(connection, 'agent/tools/read', {
+				...(sessionId && { sessionId }),
+				...(target && { turn: { threadId: target.threadId, artifact: target.artifact } }),
+			});
 			return { tools: tools.map(tool => ({ ...tool, category: tool.category ?? undefined })), toolSets, sourceGroups, profiles };
 		},
 	};

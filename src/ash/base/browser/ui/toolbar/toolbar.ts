@@ -19,6 +19,10 @@ export interface IToolBarResponsiveBehaviorOptions {
 	readonly enabled: boolean;
 	readonly observedElement?: HTMLElement;
 	readonly getAvailableWidth?: () => number;
+	/** Keep these actions inline longer without changing their order. */
+	readonly overflowsLast?: (action: IAction) => boolean;
+	/** Menu representation of a control such as a split button. */
+	readonly getOverflowAction?: (action: IAction) => IAction;
 }
 
 export interface ToolBarOptions {
@@ -100,11 +104,20 @@ export class ToolBar extends Disposable {
 		const ownerWindow = this.element.ownerDocument.defaultView;
 		if (options.responsiveBehavior?.enabled && ownerWindow) {
 			this.layoutScheduler = this._register(new AnimationFrameScheduler(ownerWindow, () => this.relayout()));
+			this._register(this.actionBar.onDidApplyPendingActions(() => this.layoutScheduler?.schedule()));
 			this._register(observeResize([
 				options.responsiveBehavior.observedElement ?? container,
 				this.element,
 			], () => this.layoutScheduler?.schedule()));
 		}
+	}
+
+	get isDropdownVisible(): boolean {
+		return this.dropdownVisible;
+	}
+
+	hideDropdown(): void {
+		this.actionBar.hideDropdown();
 	}
 
 	get actionRunner(): IActionRunner {
@@ -141,7 +154,7 @@ export class ToolBar extends Disposable {
 
 	/** Re-measures externally changed captions as well as the host's available width. */
 	relayout(): void {
-		if (this.isDisposed || this.dropdownVisible || !this.options.responsiveBehavior?.enabled) return;
+		if (this.isDisposed || this.dropdownVisible || this.actionBar.hasPendingActions || !this.options.responsiveBehavior?.enabled) return;
 		const width = this.options.responsiveBehavior.getAvailableWidth?.() ?? this.container.clientWidth;
 		// Detached and hidden hosts cannot supply useful geometry yet.
 		if (width === 0 && this.options.responsiveBehavior.observedElement?.clientWidth === 0) return;
@@ -163,7 +176,7 @@ export class ToolBar extends Disposable {
 		this.relayout();
 	}
 
-	/** Fits primary actions to a host-supplied width, moving the trailing suffix into More Actions. */
+	/** Measure primary controls and reserve one More Actions trigger for everything that does not fit. */
 	private layout(width: number): void {
 		const availableWidth = Math.max(0, width);
 		this.element.classList.add('ash-toolbar-responsive');
@@ -171,8 +184,10 @@ export class ToolBar extends Disposable {
 		const activeElement = this.element.ownerDocument.activeElement;
 		const focusedAction = this.renderedActions.find((_, index) => this.actionBar.getItemElement(index)?.contains(activeElement));
 		if (all.some(action => !this.actionWidths.has(action))) {
-			// Measure real custom action views and the menu trigger before choosing a prefix.
+			// Measure custom action views and the menu trigger before choosing which actions fit.
 			this.renderActions(all);
+			// A pointer gesture can defer mounting the measurement items until click.
+			if (this.actionBar.hasPendingActions) return;
 		}
 		const styles = this.element.ownerDocument.defaultView!.getComputedStyle(this.element);
 		const gap = Number.parseFloat(styles.columnGap) || 0;
@@ -181,20 +196,20 @@ export class ToolBar extends Disposable {
 			for (let index = 0; index < this.renderedActions.length; index++) {
 				this.actionWidths.set(this.renderedActions[index]!, this.actionBar.getWidth(index));
 			}
-			const count = getFittingActionCount(this.primaryActions, this.moreActions, {
+			const { primary, overflow } = fitActions(this.primaryActions, this.moreActions, {
+				overflowsLast: this.options.responsiveBehavior?.overflowsLast,
 				availableWidth,
 				gap,
 				getWidth: action => this.actionWidths.get(action) ?? 0,
 				hasMenuActions: this.menuActions.length > 0,
 				trailingActions: this.trailingActions,
 			});
-			const overflow = cleanSeparators(this.primaryActions.slice(count));
-			this.secondaryActions = cleanSeparators([
-				...overflow,
-				...(overflow.length && this.menuActions.length ? [new Separator()] : []),
-				...this.menuActions,
-			]);
-			this.renderActions(this.withMoreActions(cleanSeparators(this.primaryActions.slice(0, count))));
+			const getOverflowAction = this.options.responsiveBehavior?.getOverflowAction;
+			const menu = getOverflowAction
+				? overflow.map(action => action instanceof Separator ? action : getOverflowAction(action))
+				: overflow;
+			this.secondaryActions = Separator.join(menu, this.menuActions);
+			this.renderActions(this.withMoreActions(primary));
 		}
 		if (focusedAction && !this.renderedActions.includes(focusedAction)) {
 			// A shrinking toolbar must keep its focused operation reachable from the keyboard.
@@ -263,30 +278,44 @@ class MoreActionsViewItem extends DropdownMenuActionViewItem {
 	}
 }
 
-/** Fits a prefix of actions, reserving space for More when any action goes in the menu. */
-function getFittingActionCount(
+/** Remove actions from the end of each priority group, retaining display order in both surfaces. */
+function fitActions(
 	primaryActions: readonly IAction[],
 	moreAction: IAction,
-	{ availableWidth, gap, getWidth, hasMenuActions = false, trailingActions = [] }: {
+	{ availableWidth, gap, getWidth, overflowsLast, hasMenuActions = false, trailingActions = [] }: {
 		readonly availableWidth: number;
 		readonly gap: number;
 		readonly getWidth: (action: IAction) => number;
+		readonly overflowsLast?: (action: IAction) => boolean;
 		readonly hasMenuActions?: boolean;
 		readonly trailingActions?: readonly IAction[];
 	},
-): number {
+): { primary: readonly IAction[]; overflow: readonly IAction[]; } {
 	const fits = (actions: readonly IAction[]): boolean => {
 		const itemWidths = actions.reduce((total, action) => total + getWidth(action), 0);
 		return itemWidths + Math.max(0, actions.length - 1) * gap <= availableWidth;
 	};
-	let count = primaryActions.length;
-	if (!hasMenuActions && fits([...primaryActions, ...trailingActions])) return count;
-	while (count > 0) {
-		const primary = cleanSeparators(primaryActions.slice(0, count));
-		if (fits([...primary, moreAction, ...trailingActions])) break;
-		count--;
+	const all = hasMenuActions ? [...primaryActions, moreAction, ...trailingActions] : [...primaryActions, ...trailingActions];
+	if (fits(all)) {
+		return { primary: primaryActions, overflow: [] };
 	}
-	return count;
+	const normal: number[] = [];
+	const last: number[] = [];
+	primaryActions.forEach((action, index) => {
+		if (!(action instanceof Separator)) {
+			(overflowsLast?.(action) ? last : normal).push(index);
+		}
+	});
+	const hidden = new Set<number>();
+	let primary = primaryActions;
+	while (!fits([...primary, moreAction, ...trailingActions])) {
+		const index = normal.pop() ?? last.pop();
+		if (index === undefined) break;
+		hidden.add(index);
+		primary = cleanSeparators(primaryActions.filter((_, i) => !hidden.has(i)));
+	}
+	const overflow = cleanSeparators(primaryActions.filter((action, index) => action instanceof Separator || hidden.has(index)));
+	return { primary, overflow };
 }
 
 function cleanSeparators(actions: readonly IAction[]): IAction[] {

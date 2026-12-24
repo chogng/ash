@@ -1,5 +1,5 @@
-import type { ContextMenuAnchor, IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
-import { ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
+import type { ContextMenuAnchor, IContextMenuDelegate, IContextMenuProvider } from '../../../../../base/browser/contextmenu.js';
+import { AnchorPosition, ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
@@ -8,8 +8,8 @@ import { IContextMenuService } from '../../../../../platform/contextview/browser
 import { Menus } from '../../../../browser/menus.js';
 
 export interface ArtifactMenuOptions {
-	readonly appearance?: 'canvas';
 	readonly menuClassName?: string;
+	readonly getCheckedActionsRepresentation?: IContextMenuDelegate['getCheckedActionsRepresentation'];
 	readonly submenuClassName?: string;
 	readonly getMenuActionViewItem?: IContextMenuDelegate['getActionViewItem'];
 }
@@ -18,12 +18,24 @@ export interface ArtifactMenuOptions {
 export function artifactMenuPresentation(options: ArtifactMenuOptions, delegate?: Pick<IContextMenuDelegate, 'getActionViewItem' | 'submenuClassName'>) {
 	const getActionViewItem: IContextMenuDelegate['getActionViewItem'] = (action, view) =>
 		options.getMenuActionViewItem?.(action, view) ?? delegate?.getActionViewItem?.(action, view);
-	const surface = options.appearance === 'canvas' ? 'ash-canvas-editor-menu' : 'ash-artifact-menu';
+	const surface = 'ash-artifact-menu';
 	return {
 		getMenuClassName: () => options.menuClassName ? surface + ' ' + options.menuClassName : surface,
 		submenuClassName: delegate?.submenuClassName ?? (options.submenuClassName ? surface + ' ' + options.submenuClassName : surface),
 		getActionViewItem,
 		iconPlacement: 'leading-with-trailing-check' as const,
+	};
+}
+
+export function artifactDropdownProvider(provider: IContextMenuProvider, options: ArtifactMenuOptions = {}): IContextMenuProvider {
+	return {
+		showContextMenu: delegate => provider.showContextMenu({
+			...delegate,
+			...artifactMenuPresentation(options, delegate),
+			anchorPosition: AnchorPosition.Above,
+			gap: delegate.gap ?? 8,
+			getCheckedActionsRepresentation: options.getCheckedActionsRepresentation ?? delegate.getCheckedActionsRepresentation,
+		}),
 	};
 }
 

@@ -1,23 +1,11 @@
 .ash-agent-editor-comments-overlay {
 	z-index: 10;
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	box-sizing: border-box;
-	max-inline-size: 100%;
-	gap: var(--ash-spacing-size40);
-	padding: var(--ash-spacing-size40);
-	background: var(--ash-editor-widgetBackground);
-	color: var(--ash-editor-foreground);
-	border: var(--ash-strokeThickness) solid var(--ash-editor-widgetBorder);
-	border-radius: var(--ash-cornerRadius-medium);
-	font-family: var(--ash-font-family, system-ui);
-	font-size: var(--ash-fontSize-label1);
 }
 
-.hc-black .ash-agent-editor-comments-overlay,
-.hc-light .ash-agent-editor-comments-overlay {
-	border-color: var(--ash-contrastBorder);
+.ash-agent-editor-comments-overlay > [role="status"] {
+	flex: none;
+	max-inline-size: 50%;
+	overflow-wrap: anywhere;
 }
 
 .ash-agent-editor-comment p {

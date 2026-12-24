@@ -32,11 +32,11 @@
 
 .ash-data-dashboard,
 .ash-data-source-preview,
-.ash-data-workspace > .ash-artifact-toolbar {
+.ash-data-workspace > .ash-floating-toolbar {
 	grid-area: 2 / 1;
 }
 
-.ash-data-workspace > .ash-artifact-toolbar {
+.ash-data-workspace > .ash-floating-toolbar {
 	z-index: 2;
 	place-self: end center;
 	margin-bottom: var(--ash-spacing-size120);

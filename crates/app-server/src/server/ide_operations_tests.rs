@@ -316,6 +316,7 @@ fn ide_desktop_handoff_opens_the_original_thread_and_keeps_an_active_source() {
     let command_id = ash_protocol::CommandId::new("handoff-queued").unwrap();
     let message = store
         .enqueue(&queue::QueueInput {
+            artifact_host: None,
             window: None,
             task_command: None,
             command_interpretation: ash_protocol::CommandInterpretation::Product,

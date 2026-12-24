@@ -21,10 +21,14 @@ use super::artifacts;
 
 #[path = "catalog_contract.rs"]
 mod contract;
-use contract::AppTool;
+pub(super) use contract::AppTool;
 use contract::Domain;
 
 include!(concat!(env!("OUT_DIR"), "/app_tool_catalog.rs"));
+
+pub fn is_artifact_tool(name: &str) -> bool {
+    AppTool::named(name).is_some_and(|tool| tool.binding().1 == Domain::Artifacts)
+}
 
 /// A shared server registers App Tools once. Only operations dispatched back to
 /// the initiating window require that connection's application host.

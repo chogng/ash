@@ -36,7 +36,7 @@ import { IOpenerService } from '../../../../../../platform/opener/common/opener.
 import { AppServerProtocolClient } from '../../../../../../platform/agentHost/browser/appServerProtocolClient.js';
 import { WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_SERVER_CLOSED_EVENT, WEB_APP_SERVER_FRAME_EVENT, WEB_APP_SERVER_PROTOCOL_VERSION, type AppServerTransport } from '../../../../../../platform/agentHost/common/appServerTransport.js';
 import { createTestInitializeResult } from '../../../../../../platform/agentHost/test/common/testAppServerProtocol.js';
-import type { AppHostOperation } from '../../../../../../../../.build/protocol/typescript/index.js';
+import type { AppHostOperation, AppHostRequestParams } from '../../../../../../../../.build/protocol/typescript/index.js';
 import { AppToolsHost } from '../../../browser/appToolsHost.js';
 import { IArtifactTools } from '../../../../../services/appTools/common/artifactTools.js';
 import { IModelEvaluationTools } from '../../../../../services/appTools/browser/appTools.js';
@@ -117,10 +117,10 @@ class Transport implements AppServerTransport {
 	}
 	disconnect(): void { this.emit(WEB_APP_SERVER_CLOSED_EVENT, { message: 'Test app-server disconnect' }); }
 	cancelLast(): void { this.emit(WEB_APP_SERVER_FRAME_EVENT, { frame: JSON.stringify({ jsonrpc: '2.0', method: '$/cancelRequest', params: { id: `host-${this.nextId}` } }) }); }
-	call(operation: AppHostOperation): Promise<unknown> {
+	call(operation: AppHostOperation, artifact?: AppHostRequestParams['artifact']): Promise<unknown> {
 		this.calls.push(operation);
 		const id = `host-${++this.nextId}`;
-		return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.emit(WEB_APP_SERVER_FRAME_EVENT, { frame: JSON.stringify({ jsonrpc: '2.0', id, method: 'app/request', params: { sessionId: 'session-1', threadId: 'thread-1', turnId: 'turn-1', operation } }) }); });
+		return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.emit(WEB_APP_SERVER_FRAME_EVENT, { frame: JSON.stringify({ jsonrpc: '2.0', id, method: 'app/request', params: { sessionId: 'session-1', threadId: 'thread-1', turnId: 'turn-1', artifact, operation } }) }); });
 	}
 }
 const resources = new DisposableStore();
@@ -298,7 +298,7 @@ declare global {
 			readonly taskRuns: readonly { runId: string; terminalId: string; status: string; label: string; }[];
 			configureTasks(tasks: Record<string, unknown>[]): Promise<void>; runManualTask(label: string): Promise<string>; disconnectAppServer(): void;
 			readonly taskCancelRequests: number;
-			call(operation: AppHostOperation): Promise<unknown>; readonly opened: unknown[]; readonly openedUrls: string[];
+			call(operation: AppHostOperation, artifact?: AppHostRequestParams['artifact']): Promise<unknown>; readonly opened: unknown[]; readonly openedUrls: string[];
 			cancelLast(): void; releaseTerminal(): void; disposeHost(): void; readonly closedTerminals: string[]; readonly terminalPending: boolean;
 			configureTerminal(values: Record<string, unknown>): Promise<void>; automaticCreation(): void; holdProfile(): void; releaseProfile(): void;
 			readonly profilePending: boolean; readonly terminalCreations: ITerminalProcessCreateOptions[]; readonly profileSelections: TerminalProcessProfileSelection[];
@@ -315,7 +315,7 @@ window.ashAppToolsIntegration = {
 	disconnectAppServer: () => transport.disconnect(),
 	get taskRuns() { return taskService.runs.map(run => ({ runId: run.runId, terminalId: run.terminalId, status: run.status, label: run.task.label })); },
 	get taskCancelRequests() { return transport.calls.filter(operation => operation.type === 'tasksCancel').length; },
-	call: operation => transport.call(operation), opened, openedUrls, cancelLast: () => transport.cancelLast(), releaseTerminal: () => releaseTerminal?.(),
+	call: (operation, artifact) => transport.call(operation, artifact), opened, openedUrls, cancelLast: () => transport.cancelLast(), releaseTerminal: () => releaseTerminal?.(),
 	disposeHost: () => appTools.dispose(), closedTerminals, get terminalPending() { return releaseTerminal !== undefined; },
 	configureTerminal: async values => { for (const [key, value] of Object.entries(values)) await configuration.updateValue(key, value); },
 	automaticCreation: () => { automaticCreation = true; }, holdProfile: () => { holdProfile = true; }, releaseProfile: () => releaseProfile?.(),

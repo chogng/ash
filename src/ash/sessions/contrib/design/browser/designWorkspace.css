@@ -1,3 +1,224 @@
+.ash-sessions-design-stage:has(> .ash-design-start:not([hidden])) {
+	--ash-fade-surface: color-mix(
+		in srgb,
+		var(--ash-foreground) 6%,
+		var(--ash-editor-background)
+	);
+
+	> .ash-canvas-viewport {
+		background-image: linear-gradient(
+			var(--ash-fade-surface),
+			var(--ash-fade-surface)
+		);
+	}
+}
+
+.ash-design-start:not([hidden]) {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	container-type: size;
+	display: grid;
+	place-items: center;
+	pointer-events: none;
+	color: var(--ash-description-foreground);
+	text-align: center;
+	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-design-start-content {
+	width: min(752px, 100% - 48px);
+}
+
+.ash-design-start h2 {
+	margin: 0;
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-design-start p {
+	margin: var(--ash-spacing-size80) 0 var(--ash-spacing-size320);
+}
+
+.ash-design-frame-choices {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: var(--ash-spacing-size320) var(--ash-spacing-size160);
+}
+
+.ash-design-frame-choices .ash-button.ash-button-secondary {
+	--ash-button-secondaryBackground: transparent;
+	--ash-button-hoverBackground: transparent;
+	--ash-button-activeBackground: transparent;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	color: inherit;
+	pointer-events: auto;
+}
+
+.ash-design-frame-preview {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: 100%;
+	aspect-ratio: 11 / 8;
+	container-type: inline-size;
+	border: var(--ash-strokeThickness) solid
+		var(
+			--ash-contrastBorder,
+			color-mix(in srgb, var(--ash-foreground) 18%, transparent)
+		);
+	border-radius: var(--ash-cornerRadius-xLarge);
+}
+
+.ash-design-frame-paper {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	box-sizing: border-box;
+	height: 79%;
+	padding: 8% 0 8% 9%;
+	border-radius: var(--ash-cornerRadius-small);
+	/* Preview the light artboard independently of the surrounding theme. */
+	color-scheme: light;
+	background: Canvas;
+	color: CanvasText;
+	box-shadow: 0 0 0 var(--ash-strokeThickness) var(--ash-widget-border);
+	text-align: start;
+}
+
+.ash-design-frame-heading {
+	font-size: 8.5cqw;
+	font-weight: var(--ash-fontWeight-semiBold);
+	line-height: 1.2;
+}
+
+.ash-design-frame-heading::after,
+.ash-design-frame-paper::after {
+	content: "";
+	display: block;
+	height: 1.4cqw;
+	margin-top: 2.5cqw;
+	border-radius: var(--ash-cornerRadius-small);
+	background: currentColor;
+}
+
+.ash-design-frame-heading::after {
+	width: 54%;
+	opacity: 0.34;
+}
+
+.ash-design-frame-paper::after {
+	width: 22%;
+	height: 6cqw;
+}
+
+.ash-design-frame-preview:is(.phone, .square) .ash-design-frame-paper {
+	justify-content: flex-end;
+}
+
+.ash-design-frame-preview.phone .ash-design-frame-paper {
+	padding: 2.5%;
+}
+
+.ash-design-frame-preview.phone .ash-design-frame-heading {
+	font-size: 4.8cqw;
+}
+
+.ash-design-frame-preview.phone .ash-design-frame-paper::after {
+	width: 100%;
+	height: 4.5cqw;
+}
+
+.ash-design-frame-preview.square .ash-design-frame-paper::after {
+	display: none;
+}
+
+.ash-design-frame-preview.letter .ash-design-frame-paper {
+	justify-content: flex-start;
+	padding: 6%;
+}
+
+.ash-design-frame-preview.letter .ash-design-frame-heading {
+	font-size: 5.6cqw;
+}
+
+.ash-design-frame-preview.letter .ash-design-frame-paper::after {
+	width: 100%;
+	height: 1.4cqw;
+	box-shadow:
+		0 3cqw,
+		0 6cqw;
+	opacity: 0.34;
+}
+
+.ash-design-frame-preview > .ash-icon {
+	position: absolute;
+	visibility: hidden;
+	width: var(--ash-spacing-size320);
+	height: var(--ash-spacing-size320);
+	border-radius: 50%;
+	background: var(--ash-foreground);
+	color: var(--ash-editor-background);
+}
+
+.ash-design-frame-choices
+	.ash-button.ash-button-secondary:is(:hover, :focus-visible) {
+	color: var(--ash-foreground);
+
+	&:not(:focus-visible) .ash-design-frame-preview {
+		border-color: var(--ash-focusBorder);
+		box-shadow: var(--ash-sessions-soft-shadow);
+	}
+
+	.ash-design-frame-paper {
+		opacity: 0.4;
+	}
+
+	.ash-design-frame-preview > .ash-icon {
+		visibility: visible;
+	}
+}
+
+.ash-design-frame-choices .ash-button:focus-visible {
+	outline-offset: var(--ash-spacing-size40);
+}
+
+@container (width < 536px) {
+	.ash-design-start-content {
+		width: min(368px, 100% - 32px, 125cqh - 200px);
+	}
+
+	.ash-design-frame-choices {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@container (height < 300px) {
+	.ash-design-start-content {
+		width: min(480px, 100% - 32px);
+	}
+
+	.ash-design-frame-preview {
+		display: none;
+	}
+
+	.ash-design-frame-choices {
+		row-gap: var(--ash-spacing-size160);
+	}
+
+	.ash-design-frame-choices .ash-button.ash-button-secondary {
+		--ash-button-hoverBackground: var(--ash-list-hoverBackground);
+		border: var(--ash-strokeThickness) solid var(--ash-border);
+	}
+}
+
 .ash-design-html-preview {
 	box-sizing: border-box;
 	width: 45%;

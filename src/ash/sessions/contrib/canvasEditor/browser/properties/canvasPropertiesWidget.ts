@@ -395,7 +395,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		format.disabled = !button.enabled;
 	}
 
-	public get background(): string { return this.pageColorPreview ?? this.workingCopy.model.value.background ?? '#ffffff'; }
+	public get background(): string | undefined { return this.pageColorPreview ?? this.workingCopy.model.value.background; }
 
 	public get preview(): CanvasShape | undefined { return this.vectorProperties.preview ?? this.colorPreview; }
 

@@ -577,7 +577,7 @@ function applyToolScope(input: AgentInput[], scope: StartTurnOptions['toolScope'
 		const previous = input[index];
 		const disabled = previous?.type === 'toolSelection' ? previous.disabled : [];
 		const scoped: AgentInput = {
-			type: 'toolSelection', disabled: [...new Set([...disabled, ...(scope.disabled ?? [])])],
+			type: 'toolSelection', ...(scope.artifact && { artifact: scope.artifact }), disabled: [...new Set([...disabled, ...(scope.disabled ?? [])])],
 			...(scope.allowed && { allowed: [...scope.allowed] }),
 		};
 		input.splice(index < 0 ? 0 : index, index < 0 ? 0 : 1, scoped);

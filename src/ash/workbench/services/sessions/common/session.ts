@@ -1,3 +1,4 @@
+import { artifactKinds } from '../../../../platform/agentHost/common/agent.js';
 import type { SessionExecutionTarget, SessionWorkspaceSelection } from './workspaceSelection.js';
 import type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
 export type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
@@ -278,7 +279,7 @@ export interface SessionEnvironmentSelection {
 	readonly hasVariables: boolean;
 }
 
-export const chatCreationKinds = ['docs', 'slides', 'design', 'sheet', 'whiteboard', 'data', 'motion'] as const;
+export const chatCreationKinds = artifactKinds;
 
 export type ChatCreationKind = typeof chatCreationKinds[number];
 

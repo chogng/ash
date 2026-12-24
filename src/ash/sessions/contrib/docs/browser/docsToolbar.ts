@@ -15,10 +15,10 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { basename } from '../../../../base/common/resources.js';
 import { checkDocsImageSize, readArkdownImage } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownImages.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import type { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { ArtifactToolbar, type ArtifactToolbarAction } from '../../artifact/browser/widget/artifactToolbar.js';
+import type { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
+import { ToolBarMenu, type IToolBarAction } from '../../../../platform/actions/browser/toolbar.js';
 import { checklistIcon, tableIcon } from './docsIcons.js';
 import { parseDocsDropdown, writeDocsDropdown } from '../../../../workbench/contrib/markdown/common/arkdownDropdown.js';
 import type { ArkdownEditorPane } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.js';
@@ -27,7 +27,7 @@ import { docsFontOptions, docsPageWidthLabel, docsTypographyLabel } from './docs
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 
-export interface DocsSelectionAction extends ArtifactToolbarAction {
+export interface DocsSelectionAction extends IToolBarAction {
 	readonly section?: boolean;
 	readonly ariaDescription?: string;
 }
@@ -52,13 +52,12 @@ export function getDocsMenuActionViewItem(action: IAction, options: MenuActionVi
 
 /** Docs contributes editing actions to the shared toolbar; Arkdown owns every document transaction. */
 export class DocsToolbar extends Disposable {
-	private readonly actions: WorkbenchToolBar;
 	private renderedEditor: ArkdownEditor | undefined;
 	private renderedState: string | undefined;
 
 	constructor(
 		private readonly editor: ArkdownEditorPane,
-		toolbar: ArtifactToolbar,
+		private readonly toolbar: Pick<FloatingToolbar, 'setActions'>,
 		private readonly getTitle: () => string,
 		private readonly showComments: () => void,
 		@IDialogService private readonly dialogs: IDialogService,
@@ -70,7 +69,6 @@ export class DocsToolbar extends Disposable {
 		@IFileService private readonly files: IFileService,
 	) {
 		super();
-		this.actions = toolbar.createActionGroup(localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'));
 		this._register(configuration.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) this.update(); }));
 	}
 
@@ -81,13 +79,18 @@ export class DocsToolbar extends Disposable {
 		if (this.renderedEditor === widget && this.renderedState === state) return;
 		this.renderedEditor = widget;
 		this.renderedState = state;
-		this.actions.setActions(this.getActions());
+		const { editing, more, document } = this.getActions();
+		this.toolbar.setActions([...editing, ...document], more);
 	}
 
 	getContextActions(): readonly IAction[] {
-		return [...this.editor.getEditingActions().slice(0, 2), new Separator(),
-		...this.getActions().map(action => action.menu ? new SubmenuAction(action.id, action.label, action.menu, action.icon) : action),
-		new Separator(), ...this.getDocumentActions()];
+		const { editing, more, document } = this.getActions();
+		return [
+			...this.editor.getEditingActions().slice(0, 2), new Separator(),
+			...editing,
+			new SubmenuAction('sessions.docs.more', localize({ bundle: 'ash.docs', key: 'more' }, 'More'), more, Lxicon.ellipsis),
+			...document, new Separator(), ...this.getDocumentActions(),
+		];
 	}
 
 	getDocumentActions(): readonly IAction[] {
@@ -102,26 +105,27 @@ export class DocsToolbar extends Disposable {
 		const widget = this.editor.getControl();
 		if (widget?.selectedImage) {
 			const actions = widget.selectedImage.getActions(widget.isPageWide);
-			return [...actions.alignment, new Separator(), { id: 'sessions.docs.imageMore', label: localize({ bundle: 'ash.docs', key: 'more' }, 'More'), tooltip: localize({ bundle: 'ash.docs', key: 'more' }, 'More'), enabled: true, icon: Lxicon.ellipsis, menu: actions.more, run: () => undefined }];
+			return [...actions.alignment, new Separator(), new ToolBarMenu('sessions.docs.imageMore', localize({ bundle: 'ash.docs', key: 'more' }, 'More'), actions.more, Lxicon.ellipsis)];
 		}
 		const tableSelection = widget?.hasTableSelection === true;
-		const actions = this.getActions();
+		const { editing, more } = this.getActions();
 		const formatting = widget?.getSelectionFormatting();
-		const format = (id: string, label: string, icon: Icon, run: () => unknown, checked?: boolean): ArtifactToolbarAction => ({
+		const format = (id: string, label: string, icon: Icon, run: () => unknown, checked?: boolean): IToolBarAction => ({
 			id: `sessions.docs.${id}`, label, tooltip: label, icon, enabled: !!widget && !this.editor.isReadonly, checked,
 			run: async () => {
 				try { await run(); }
 				catch (error) { if (!isCancellationError(error)) this.notifications.error(error instanceof Error ? error : String(error)); }
 			},
 		});
-		const textStyles = tableSelection ? [] : [{
-			...format('font', localize({ bundle: 'ash.docs', key: 'textStyle' }, 'Text style'), Lxicon.font, () => undefined),
-			menu: [
+		const enabled = !!widget && !this.editor.isReadonly;
+		const textStyles = tableSelection ? [] : [
+			new ToolBarMenu('sessions.docs.font', localize({ bundle: 'ash.docs', key: 'textStyle' }, 'Text style'), [
 				format('paragraph', localize({ bundle: 'ash.docs', key: 'paragraph' }, 'Paragraph'), Lxicon.text, () => widget?.setHeading(0), formatting?.heading === 0),
 				...[1, 2, 3].map(level => format(`heading${level}`, localize({ bundle: 'ash.docs', key: 'heading' }, 'Heading {0}', level), [Lxicon.heading1, Lxicon.heading2, Lxicon.heading3][level - 1], () => widget?.setHeading(level), formatting?.heading === level)),
-			],
-		}, new Separator()];
-		const lists = actions.find(action => action.id === 'sessions.docs.more')!.menu!.slice(0, 2);
+			], Lxicon.font, { enabled }),
+			new Separator(),
+		];
+		const lists = more.slice(0, 2);
 		const section = (id: string, label: string): DocsSelectionAction => ({ id, label, tooltip: label, enabled: false, section: true, run: () => undefined });
 		const palette: readonly DocsSelectionAction[] = [
 			section('sessions.docs.textSection', localize({ bundle: 'ash.docs', key: 'textSection' }, 'Text')),
@@ -147,7 +151,7 @@ export class DocsToolbar extends Disposable {
 			return action instanceof Separator || action.section ? action : { ...action, ariaDescription: group };
 		});
 		const listMenu: readonly DocsSelectionAction[] = [
-			...lists.map(action => ({ ...action, enabled: action.enabled && !tableSelection })), { ...actions.find(action => action.id === 'sessions.docs.checklist')!, checked: formatting?.list === 'task', enabled: !tableSelection && !this.editor.isReadonly }, new Separator(),
+			...lists.map(action => ({ ...action, enabled: action.enabled && !tableSelection })), { ...editing.find(action => action.id === 'sessions.docs.checklist')!, checked: formatting?.list === 'task', enabled: !tableSelection && !this.editor.isReadonly }, new Separator(),
 			{ ...format('increaseIndent', localize({ bundle: 'ash.docs', key: 'increaseIndent' }, 'Increase indent'), Lxicon.arrowRight, () => widget?.indentList('increase')), enabled: widget?.canIndentList('increase') ?? false, keybinding: resolveKeybinding(Keybinding.single(physicalKey('Tab'))) },
 			{ ...format('decreaseIndent', localize({ bundle: 'ash.docs', key: 'decreaseIndent' }, 'Decrease indent'), Lxicon.arrowLeft, () => widget?.indentList('decrease')), enabled: widget?.canIndentList('decrease') ?? false, keybinding: resolveKeybinding(Keybinding.single(physicalKey('Tab', { shiftKey: true }))) },
 		];
@@ -159,9 +163,11 @@ export class DocsToolbar extends Disposable {
 			format('underline', localize({ bundle: 'ash.docs', key: 'underline' }, 'Underline'), Lxicon.underline, () => widget?.toggleUnderline(), formatting?.underline),
 			format('strikethrough', localize({ bundle: 'ash.docs', key: 'strikethrough' }, 'Strikethrough'), Lxicon.strikethrough, () => widget?.format('~~'), formatting?.strikethrough),
 			format('inlineCode', localize({ bundle: 'ash.docs', key: 'inlineCode' }, 'Inline code'), Lxicon.bracket, () => widget?.format('`'), formatting?.code),
-			{ ...format('colors', localize({ bundle: 'ash.docs', key: 'textAndHighlight' }, 'Text color and highlight'), Lxicon.symbolColor, () => undefined), menu: describedPalette },
+			new ToolBarMenu('sessions.docs.colors', localize({ bundle: 'ash.docs', key: 'textAndHighlight' }, 'Text color and highlight'), describedPalette, Lxicon.symbolColor, { enabled }),
 			new Separator(),
-			{ ...format('lists', localize({ bundle: 'ash.docs', key: 'lists' }, 'Lists'), formatting?.list === 'ordered' ? Lxicon.listOrdered : formatting?.list === 'task' ? checklistIcon : Lxicon.listUnordered, () => undefined, !!formatting?.list), class: 'ash-docs-list-selector', menu: listMenu },
+			new ToolBarMenu('sessions.docs.lists', localize({ bundle: 'ash.docs', key: 'lists' }, 'Lists'), listMenu,
+				formatting?.list === 'ordered' ? Lxicon.listOrdered : formatting?.list === 'task' ? checklistIcon : Lxicon.listUnordered,
+				{ enabled, checked: !!formatting?.list, buttonClassName: 'ash-docs-list-selector' }),
 			new Separator(),
 			{ ...format('link', localize({ bundle: 'ash.docs', key: 'insertLink' }, 'Insert link'), Lxicon.link, () => this.insertLink()), enabled: !!widget && !tableSelection && !this.editor.isReadonly },
 		];
@@ -182,11 +188,11 @@ export class DocsToolbar extends Disposable {
 		widget.setLink(url.href.replace(/[<>]/gu, value => encodeURIComponent(value)));
 	}
 
-	private getActions(): readonly ArtifactToolbarAction[] {
+	private getActions(): { editing: IToolBarAction[]; more: IAction[]; document: IToolBarAction[]; } {
 		const widget = this.editor.getControl();
 		const editable = !!widget && !this.editor.isReadonly && widget.getMode() === 'rich' && !widget.hasTableSelection && !widget.selectedImage;
 		const formatting = widget?.getSelectionFormatting();
-		const action = (id: string, label: string, icon: Icon | undefined, run: () => unknown, enabled = editable, checked?: boolean): ArtifactToolbarAction => ({
+		const action = (id: string, label: string, icon: Icon | undefined, run: () => unknown, enabled = editable, checked?: boolean): IToolBarAction => ({
 			id: `sessions.docs.${id}`, label, tooltip: label, icon, enabled, checked,
 			run: async () => {
 				try { await run(); }
@@ -216,16 +222,18 @@ export class DocsToolbar extends Disposable {
 			action('pageWidth', docsPageWidthLabel(!!widget?.isPageWide), Lxicon.arrowSwap, () => widget?.togglePageWidth(), !!widget && widget.getMode() === 'rich'),
 		];
 		const canAsk = !!widget && !widget.selectedImage && this.configuration.getValue<boolean>(ChatAIDisabledSettingId) !== true;
-		return [
-			{ ...action('typography', localize({ bundle: 'ash.docs', key: 'typography' }, 'Typography'), Lxicon.font, () => undefined, canStyle), menu: typographyMenu },
+		const editing = [
+			new ToolBarMenu('sessions.docs.typography', localize({ bundle: 'ash.docs', key: 'typography' }, 'Typography'), typographyMenu, Lxicon.font, { enabled: canStyle, indicator: 'automatic' }),
 			action('table', localize({ bundle: 'ash.docs', key: 'insertTable' }, 'Insert table'), tableIcon, () => widget?.insertBlock('|  |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |')),
 			action('image', localize({ bundle: 'ash.docs', key: 'insertImage' }, 'Insert image'), Lxicon.imageSimple, () => this.insertImage()),
 			action('checklist', localize({ bundle: 'ash.docs', key: 'checklist' }, 'Checklist'), checklistIcon, () => widget?.setListKind('task')),
 			action('dropdown', localize({ bundle: 'ash.docs', key: 'insertDropdown' }, 'Insert dropdown'), Lxicon.dropdown, () => this.insertDropdown()),
-			{ ...action('more', localize({ bundle: 'ash.docs', key: 'more' }, 'More'), Lxicon.ellipsis, () => undefined, !!widget), menu: more },
+		];
+		const document: IToolBarAction[] = [
 			action('comments', localize({ bundle: 'ash.docs', key: 'comments' }, 'Comments'), Lxicon.commentSession, () => this.showComments(), !!widget),
 			{ ...action('askAsh', localize({ bundle: 'ash.docs', key: 'askAsh' }, 'Ask Ash'), undefined, () => this.askAsh(), canAsk), iconOnly: false, presentation: 'secondary' },
 		];
+		return { editing, more, document };
 	}
 
 	private async insertImage(): Promise<void> {

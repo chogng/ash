@@ -530,6 +530,7 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
                     &mut restricted,
                     &std::collections::BTreeSet::from(["user:mcp:catalog".into()]),
                     None,
+                    Default::default(),
                     || core_api::AgentRuntime::agent_tool_catalog(&server.agent_runtime()),
                 )
                 .unwrap();

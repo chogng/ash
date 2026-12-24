@@ -259,7 +259,7 @@
 		--ash-description-foreground: var(--ash-sessions-description-on-gray);
 	}
 
-	.ash-menu:not(.ash-canvas-editor-menu) {
+	.ash-menu {
 		--ash-description-foreground: var(
 			--ash-sessions-page-descriptionForeground
 		);
@@ -562,7 +562,7 @@
 	box-shadow: none;
 
 	/* Paint the light outline over the shadow so the edge stays darker than its surroundings. */
-	[data-color-scheme="light"] &:not(:has(> .ash-canvas-editor-menu)) {
+	[data-color-scheme="light"] & {
 		--ash-menu-submenu-gap: var(--ash-spacing-size60);
 		border: 0;
 		box-shadow:
@@ -574,9 +574,8 @@
 				color-mix(in srgb, var(--ash-widget-shadow) 50%, transparent);
 	}
 
-	/* Dark surfaces need a light stroke on the inside, including Design in a light window. */
-	[data-color-scheme="dark"] &,
-	[data-color-scheme="light"] &:has(> .ash-canvas-editor-menu) {
+	/* Dark surfaces need a light stroke on the inside. */
+	[data-color-scheme="dark"] & {
 		border-color: color-mix(
 			in srgb,
 			var(--ash-menu-foreground) 12%,
@@ -766,7 +765,7 @@
 
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
 	.ash-sessions-window
-	.ash-menu:not(.ash-canvas-editor-menu)
+	.ash-menu
 	.ash-action-view-item:not(.focused)
 	:is(.ash-menu-keybinding, .ash-submenu-indicator) {
 	color: var(--ash-description-foreground);
@@ -775,7 +774,7 @@
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
 	.ash-sessions-window
 	.ash-context-view
-	:is(.ash-menu:not(.ash-canvas-editor-menu), .ash-select-box-list) {
+	:is(.ash-menu, .ash-select-box-list) {
 	--ash-menu-selectionBackground: var(--ash-menu-hoverBackground);
 }
 

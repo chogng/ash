@@ -545,3 +545,38 @@ fn data_and_sheet_tools_have_separate_schemas_and_never_take_file_paths() {
         );
     }
 }
+
+#[test]
+fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
+    use ash_protocol::ArtifactIntent;
+    use ash_protocol::ArtifactKind;
+    use ash_protocol::ArtifactOrigin;
+    let guidance = |intent| {
+        let ash_protocol::UserInput::Context { name, content, .. } =
+            super::artifact_context(&intent)
+        else {
+            panic!("expected an instruction");
+        };
+        assert!(!content.contains("opaque-id"));
+        (name, content)
+    };
+    let (name, content) = guidance(ArtifactIntent::Create {
+        kind: ArtifactKind::Data,
+    });
+    assert_eq!(name, "ash.artifactRequest.data");
+    assert!(content.contains("Never infer a subject"));
+    assert!(content.contains("ask a brief question without calling tools"));
+    assert!(content.contains("read_bound_data"));
+    let (name, content) = guidance(ArtifactIntent::Bound {
+        kind: ArtifactKind::Design,
+        binding_id: "opaque-id".into(),
+        origin: ArtifactOrigin::Code,
+    });
+    assert_eq!(name, "ash.boundArtifact");
+    assert!(content.contains("design"));
+    assert!(!content.contains("shell-command"));
+    let (_, content) = guidance(ArtifactIntent::External {
+        binding_id: "opaque-id".into(),
+    });
+    assert!(!content.contains("create_artifact"));
+}

@@ -584,7 +584,19 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             AppToolOperation::CheckAppUpdate {} => AppHostOperation::CheckUpdate {},
             AppToolOperation::FireConfetti {} => AppHostOperation::Confetti {},
         };
-        self.execute_app_host(host_operation, context, cancellation)
+        let artifact = caller
+            .turns
+            .iter()
+            .find(|turn| turn.turn_id == context.turn_id)
+            .and_then(|turn| turn.tool_profile.as_ref()?.artifact());
+        if let AppHostOperation::CreateArtifact { kind, .. } = &host_operation
+            && !matches!(artifact, Some(ash_protocol::ArtifactIntent::Create { kind: requested }) if kind == requested)
+        {
+            return Err(CoreError::Policy(
+                "Artifact creation does not match the submitted intent".into(),
+            ));
+        }
+        self.execute_app_host(host_operation, context, artifact, cancellation)
     }
 
     fn open_local_directory(
@@ -791,6 +803,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         &self,
         operation: AppHostOperation,
         context: &AppToolContext,
+        artifact: Option<&ash_protocol::ArtifactIntent>,
         cancellation: &CancellationToken,
     ) -> Result<Value, CoreError> {
         let binding = self
@@ -887,6 +900,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     session_id: context.session_id.clone(),
                     thread_id: context.thread_id.clone(),
                     turn_id: context.turn_id.clone(),
+                    artifact: artifact.cloned(),
                     operation: operation.clone(),
                 },
                 cancellation,

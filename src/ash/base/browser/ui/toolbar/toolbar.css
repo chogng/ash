@@ -109,3 +109,14 @@
 	> .ash-dropdown-menu-indicator {
 	display: none;
 }
+
+/* A dropdown with a visible chevron needs room for both glyphs. */
+.ash-toolbar > .ash-dropdown-menu-indicator-visible > .ash-button.icon-only {
+	width: max-content;
+	padding-inline: var(--ash-spacing-size40);
+	gap: var(--ash-spacing-size20);
+}
+
+.ash-toolbar .ash-dropdown-menu-indicator-visible .ash-dropdown-menu-indicator {
+	color: var(--ash-description-foreground);
+}

@@ -37,8 +37,6 @@ const { IEditorService } = await import('../../../workbench/services/editor/comm
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
 const { IAgentWindowService, pointerNavigation } = await import('../../services/agentWindow/common/agentWindowService.js');
 const { IProjectsViewService } = await import('../../contrib/projects/browser/projectsViewService.js');
-const { ICanvasEditorService } = await import('../../contrib/canvasEditor/browser/canvasEditorService.js');
-const { URI } = await import('../../../base/common/uri.js');
 const { DisposableStore } = await import('../../../base/common/lifecycle.js');
 const { Menus } = await import('../../browser/menus.js');
 const { ActivityBarItemContext } = await import('../../common/contextkeys.js');
@@ -394,6 +392,5 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 	resources.add(registry.register('sessions.show.projects', CommandsRegistry.getCommand('sessions.show.projects')!));
 	resources.add(registry.register('sessions.show.artifacts', () => select('artifacts')));
 	services.registerInstance(IEditorService, { openEditor: async (input: { resource: { scheme: string; }; }) => select(input.resource.scheme === 'ash-projects' ? 'projects' : 'artifacts') } as unknown as import('../../../workbench/services/editor/common/editorService.js').IEditorService);
-	services.registerInstance(ICanvasEditorService, { input: { resource: URI.parse('ash-design:/canvas') } } as unknown as import('../../contrib/canvasEditor/browser/canvasEditorService.js').ICanvasEditorService);
 	return resources;
 }

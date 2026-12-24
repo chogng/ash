@@ -62,6 +62,9 @@ pub enum UserInput {
     },
     /// Narrows this Turn's tool surface without granting execution authority.
     ToolSelection {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        artifact: Option<crate::ArtifactIntent>,
         disabled: Vec<crate::ToolName>,
         /// Positive scope resolved by the product, independent of model loading.
         #[serde(default, skip_serializing_if = "Option::is_none")]

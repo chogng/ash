@@ -38,7 +38,7 @@ test('Docs comment focus keeps the outer window layout fixed', { tag: ['@electro
 	await input.fill('Unsent reply');
 	await input.press('Escape');
 	await expect(comments).toBeHidden();
-	await docs.locator(':scope > .ash-artifact-toolbar').getByRole('button', { name: 'Comments', exact: true }).click();
+	await docs.locator(':scope > .ash-floating-toolbar').getByRole('button', { name: 'Comments', exact: true }).click();
 	await expect(input).toHaveValue('Unsent reply');
 	await comments.getByRole('button', { name: 'Resolve thread', exact: true }).click();
 	await expect(comments.getByRole('button', { name: 'New comment', exact: true })).toBeFocused();

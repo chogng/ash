@@ -51,7 +51,10 @@ use serde_json::json;
 mod artifacts;
 #[path = "tools/catalog.rs"]
 mod catalog;
+pub use artifacts::artifact_context;
+pub use artifacts::artifact_tools;
 pub use catalog::app_tool_catalog;
+pub use catalog::is_artifact_tool;
 pub use catalog::supports_window;
 
 const MAX_SESSION_PAGE: u32 = 50;

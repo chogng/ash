@@ -3,6 +3,7 @@ import type { CanvasTextStyle } from '../common/model/canvasText.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
+import type { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { DocumentCommands } from '../common/commands/documentCommands.js';
 import type { CanvasEditorMode, CanvasTool } from '../common/config/canvasEditorConfiguration.js';
 import type { CanvasBounds, CanvasPoint } from '../../canvas/common/canvasGeometry.js';
@@ -74,7 +75,8 @@ export interface ICanvasPropertiesContribution {
 	readonly shapeSections: readonly HTMLElement[];
 	readonly layoutGuide: HTMLElement;
 	getExportSection(label?: string): HTMLElement;
-	readonly background: string;
+	/** Explicit page color or its live preview. An untouched page has neither. */
+	readonly background: string | undefined;
 	readonly preview: CanvasShape | undefined;
 	cancel(): void;
 	focus(): void;
@@ -158,6 +160,7 @@ export interface ICanvasEditorView extends IDisposable {
 }
 
 export interface CanvasEditorContributionFactory {
+	readonly toolbarMenuId: MenuId;
 	createCanvasView(ownerDocument: Document): ICanvasEditorView;
 	createFeatures(context: CanvasEditorContributionContext): ICanvasEditorExtensions;
 }

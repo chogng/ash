@@ -1238,7 +1238,7 @@ impl EnvironmentToolRuntime {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let (tools, sets) = self.tool_catalog(&std::collections::BTreeSet::new());
+        let (tools, sets) = self.tool_catalog(None, &std::collections::BTreeSet::new());
         (tools, sets, state.executables_enabled)
     }
 
@@ -1258,12 +1258,13 @@ impl EnvironmentToolRuntime {
 
     pub(crate) fn tool_catalog(
         &self,
+        scope: Option<crate::tool_composition::ArtifactScope<'_>>,
         disabled_mcp: &std::collections::BTreeSet<String>,
     ) -> (
         Vec<ash_app_server_protocol::protocol::agent::AgentToolCapabilityDto>,
         Vec<ash_protocol::ToolSetDefinition>,
     ) {
-        self.reloadable.capability_catalog(disabled_mcp)
+        self.reloadable.capability_catalog(disabled_mcp, scope)
     }
 
     pub(crate) fn restrict_turn_tools(
@@ -1271,10 +1272,11 @@ impl EnvironmentToolRuntime {
         profile: &mut ash_protocol::ToolProfileSnapshot,
         disabled: &std::collections::BTreeSet<String>,
         host: Option<&ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
+        scope: crate::tool_composition::ArtifactScope<'_>,
         active_catalog: impl FnOnce() -> core_api::AgentToolCatalog,
     ) -> Result<(), core_api::CoreError> {
         self.reloadable
-            .restrict_turn_tools(profile, disabled, host, active_catalog)
+            .restrict_turn_tools(profile, disabled, host, scope, active_catalog)
     }
 
     pub(crate) fn definitions(&self) -> Vec<ash_protocol::ToolDefinition> {

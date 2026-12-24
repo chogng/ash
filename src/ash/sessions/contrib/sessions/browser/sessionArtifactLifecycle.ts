@@ -18,7 +18,7 @@ import { IUserDataProfileService } from '../../../../workbench/services/userData
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { isCodeArtifactThread, migrateArtifactSessionBindings, readArtifactSessionBindings, removeArtifactSessionBindings, type ArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
-import { ICanvasEditorService } from '../../canvasEditor/browser/canvasEditorService.js';
+import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { DOCX_CONTENT_TYPE, isBoundDocsDraft } from '../../docs/common/docs.js';
 import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
 import { IArtifactPinService } from '../../artifact/browser/artifactPinService.js';
@@ -254,9 +254,8 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 				pins.setPinned(identity, false);
 			};
 		} else {
-			const canvases = this.services.get(ICanvasEditorService);
-			await canvases.loadArtifactDocuments();
-			const document = canvases.artifactDocuments.get().get(id);
+			const canvases = this.services.get(ICanvasWorkingCopyService);
+			const document = await canvases.resolveArtifactDocument(id);
 			if (!document) return missing(files, URI.joinPath(this.home, kind, id + '.ash-design'));
 			if (document.artifactKind !== kind || !extUri.isEqual(document.resource, resource)) return false;
 			const identity = { type: 'canvas' as const, id };

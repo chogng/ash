@@ -307,9 +307,9 @@ Tooltip 隐藏箭头，浅色、深色与高对比度默认黑底白字，高对
 | 行尾快捷键与子菜单箭头     | 单字符快捷键和 16px 箭头在 8px 宽的槽内居中。多字符快捷键按内容宽度靠右。        |
 | 宽度                       | 按内容与场景设置，可覆盖共享最小宽度                                             |
 
-Design 画布与工具菜单使用 `ash-canvas-editor-menu`。普通主题以 `sessions.design.chromeBackground`（默认 `#181818`）和 `sessions.design.chromeForeground` 配色，高对比度保留可读文字和轮廓。共享浮层容器通过该专属标识识别归属，其他菜单不复用其标识或颜色。
+画布、文档、表格和数据编辑器共用平台浮动工具栏和作品菜单外观，配色跟随窗口主题。画布工具通过单选标记显示当前选择。
 
-实现入口：[canvasEditorWidget.ts](contrib/canvasEditor/browser/widget/canvasEditorWidget.ts)、[artifactToolbar.ts](contrib/artifact/browser/widget/artifactToolbar.ts)、[artifactToolbar.css](contrib/artifact/browser/widget/artifactToolbar.css)。
+实现入口：[canvasEditorWidget.ts](contrib/canvasEditor/browser/widget/canvasEditorWidget.ts)、[floatingToolbar.ts](../platform/actions/browser/floatingToolbar.ts)、[floatingToolbar.css](../platform/actions/browser/floatingToolbar.css)。
 
 ### 键帽与快捷键提示
 

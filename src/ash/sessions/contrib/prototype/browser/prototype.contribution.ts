@@ -29,7 +29,7 @@ class PrototypeWorkspace extends CanvasWorkspace {
 // The preview and connections also run when the properties pane is closed.
 registerCanvasEditorContribution(DesignPrototypeWidget.ID, {
 	create(context, instantiation) {
-		const kind = context.workingCopy.propertiesKind;
+		const kind = context.workingCopy.kind;
 		if (kind === ArtifactWorkspaceId.Prototype || kind === ArtifactWorkspaceId.Design) {
 			return instantiation.createInstance(DesignPrototypeWidget, context);
 		}
@@ -45,4 +45,4 @@ registerCanvasWorkspace({
 	description: localize('sessions.artifacts.prototype.description', 'Connect screens, define interactions and preview animated flows.'),
 	icon: Lxicon.motion,
 	help: localize('sessions.artifacts.prototype.help', 'Add screen creates a phone-sized screen. In Prototype properties, select a hotspot, add interactions and choose a trigger, action, destination and transition. Drag a connection handle to another screen, or choose Destination with the keyboard. Flow starting points name separate journeys. Preview flow follows those interactions. Tab focuses hotspots and Enter activates them. Back returns through navigation history; Escape closes the top overlay, then returns to editing. While hovering and While pressing restore the previous state when released. Edit animation opens the object timeline.'),
-}, (instantiation, ownerDocument) => instantiation.createInstance(PrototypeWorkspace, ownerDocument, ArtifactWorkspaceId.Prototype));
+}, PrototypeWorkspace);

@@ -125,27 +125,28 @@
 }
 
 /* Docs uses compact editing controls; canvas workspaces keep their larger tool targets. */
-.ash-docs-workspace > .ash-artifact-toolbar {
+.ash-docs-workspace > .ash-floating-toolbar {
+	margin: var(--ash-spacing-size160) auto;
 	--ash-toolbar-actionSize: 28px;
 	gap: var(--ash-spacing-size40);
 }
 
 .ash-docs-workspace
-	> .ash-artifact-toolbar
-	.ash-artifact-toolbar-group
+	> .ash-floating-toolbar
+	.ash-floating-toolbar-group
 	.ash-button {
 	width: var(--ash-toolbar-actionSize);
 	height: var(--ash-toolbar-actionSize);
 }
 
 .ash-docs-workspace
-	> .ash-artifact-toolbar
-	.ash-artifact-toolbar-group
+	> .ash-floating-toolbar
+	.ash-floating-toolbar-group
 	.ash-button:not(.icon-only) {
 	width: auto;
 	padding-inline: var(--ash-spacing-size120);
 }
 
-.ash-docs-workspace > .ash-artifact-toolbar .ash-icon {
+.ash-docs-workspace > .ash-floating-toolbar .ash-icon {
 	font-size: var(--ash-lxiconFontSize-large);
 }

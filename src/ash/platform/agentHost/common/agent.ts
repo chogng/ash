@@ -30,12 +30,18 @@ export interface SessionMutationParams {
 
 export type SessionArchiveReason = 'projectRemoval';
 
+export const artifactKinds = ['docs', 'slides', 'design', 'sheet', 'whiteboard', 'data', 'motion'] as const;
+export type ArtifactIntent =
+	| { readonly type: 'create'; readonly kind: typeof artifactKinds[number]; }
+	| { readonly type: 'bound'; readonly kind: typeof artifactKinds[number]; readonly bindingId: string; readonly origin: 'chat' | 'code'; }
+	| { readonly type: 'external'; readonly bindingId: string; };
+
 export type AgentInput =
 	| { readonly type: 'text'; readonly text: string; }
 	| { readonly type: 'context'; readonly name: string; readonly content: string; readonly sourceUrl?: string; }
 	| { readonly type: 'localAttachment'; readonly uri: string; readonly kind: 'file' | 'directory'; }
 	| { readonly type: 'chatReference'; readonly name: string; readonly sessionId: SessionId; readonly threadId: ThreadId; }
-	| { readonly type: 'toolSelection'; readonly disabled: string[]; readonly allowed?: string[]; }
+	| { readonly type: 'toolSelection'; readonly artifact?: ArtifactIntent; readonly disabled: string[]; readonly allowed?: string[]; }
 	| { readonly type: 'image'; readonly url: string; }
 	| { readonly type: 'imageAttachment'; readonly attachment: ChatImageAttachment; }
 	| { readonly type: 'audioAttachment'; readonly attachment: ChatAudioAttachment; }

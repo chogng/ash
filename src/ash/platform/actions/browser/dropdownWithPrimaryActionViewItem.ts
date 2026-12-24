@@ -151,6 +151,10 @@ export class DropdownWithPrimaryActionViewItem extends ActionViewItem {
 		this.dropdownItem.value?.show();
 	}
 
+	hideDropdown(): void {
+		this.dropdownItem.value?.hide();
+	}
+
 	private setDropdownItem(dropdownAction: IAction, dropdownActions: DropdownMenuActions): void {
 		if (this.dropdownVisible) {
 			this.dropdownVisible = false;

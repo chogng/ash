@@ -6,7 +6,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { registerIcon } from '../../../../platform/theme/common/iconRegistry.js';
-import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { cellFormatLabels, lineLabels } from './cellFormats.js';
 import { borderLines, CellFormat, type BorderStroke } from '../common/worksheet.js';
 import type { BorderMode } from '../common/sheetBorders.js';
@@ -123,7 +123,7 @@ export function getBorderMenuItem(action: IAction, options: MenuActionViewItemOp
 	return undefined;
 }
 
-export function sheetBorderMenu({ horizontal, vertical, gridlines, tool, apply, customize, toggleGridlines }: BorderOptions): ArtifactToolbarMenu {
+export function sheetBorderMenu({ horizontal, vertical, gridlines, tool, apply, customize, toggleGridlines }: BorderOptions): ToolBarMenu {
 	const item = (mode: BorderMode, label: string, icon: Icon, enabled = true): IAction => ({
 		id: 'sheet.borders.' + mode, label, icon, class: 'ash-sheet-border-choice', tooltip: label, enabled, run: () => apply(mode),
 	});
@@ -133,7 +133,7 @@ export function sheetBorderMenu({ horizontal, vertical, gridlines, tool, apply, 
 		enabled: true, tooltip: '', get checked() { return tool.stroke.line === line; },
 		run: () => { tool.stroke = { ...tool.stroke, line }; },
 	}));
-	return new ArtifactToolbarMenu('sheet.borders', label, [
+	return new ToolBarMenu('sheet.borders', label, [
 		{ id: 'sheet.gridlines', label: localize({ bundle: 'ash.artifacts', key: 'showGridlines' }, 'Show gridlines'), checked: gridlines, enabled: true, tooltip: '', run: toggleGridlines },
 		new Separator(),
 		new BorderSetting('color', tool, localize({ bundle: 'ash.artifacts', key: 'borderColor' }, 'Color'), colors),
@@ -149,5 +149,5 @@ export function sheetBorderMenu({ horizontal, vertical, gridlines, tool, apply, 
 		item('right', cellFormatLabels.get(CellFormat.BorderRight)!, Lxicon.borderRight),
 		item('bottom', cellFormatLabels.get(CellFormat.BorderBottom)!, Lxicon.borderBottom),
 		item('clear', localize({ bundle: 'ash.artifacts', key: 'bordersClear' }, 'Clear borders'), Lxicon.borderClear),
-	], bordersIcon, 'automatic');
+	], bordersIcon, { indicator: 'automatic' });
 }

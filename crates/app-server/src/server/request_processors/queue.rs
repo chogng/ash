@@ -26,6 +26,8 @@ use serde_json::Value;
 /// Coordinates the existing owners needed by the queue adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait QueueRequestProcessorContext: Send + Sync {
+    fn artifact_host(&self, connection: u64) -> Option<String>;
+    fn artifact_connection(&self, instance: &str) -> Option<u64>;
     fn agent_runtime(&self) -> impl core_api::AgentRuntime + '_;
     fn bind_session_runtime(
         &self,
@@ -191,6 +193,11 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                     &session_id,
                     input,
                 )?;
+                if ash_protocol::ArtifactIntent::from_input(&input)
+                    != ash_protocol::ArtifactIntent::from_input(&existing.request.input)
+                {
+                    return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+                }
                 self.check_reference_sources(scope, &input)?;
                 let interpretation =
                     command_interpretation.unwrap_or(existing.request.command_interpretation);
@@ -317,7 +324,17 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
             self.context
                 .turn_instruction_selection(&mut input, interpretation)?;
         }
+        let artifact_host = if ash_protocol::ArtifactIntent::from_input(&input).is_some() {
+            Some(
+                self.context
+                    .artifact_host(connection.connection_id)
+                    .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?,
+            )
+        } else {
+            None
+        };
         let tool_mode = match (params.tool_mode, existing.as_ref()) {
+            _ if artifact_host.is_some() => ash_protocol::ToolMode::Direct,
             (Some(mode), _) => mode,
             (None, Some(message)) => message.request.tool_mode,
             (None, None) => match &self.config {
@@ -341,6 +358,7 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
         let queued = store
             .enqueue_scoped(
                 &queue::QueueInput {
+                    artifact_host,
                     window: existing
                         .as_ref()
                         .map_or_else(|| connection.window(), |message| message.request.window),
@@ -486,11 +504,19 @@ impl<'ctx, C: QueueRequestProcessorContext + ?Sized> QueueRequestProcessor<'ctx,
                 .turn_instruction_selection(&mut input, request.command_interpretation)
                 .map_err(|error| format!("{:?}", error.message))?
         };
+        let connection_id = if let Some(host) = request.artifact_host.as_deref() {
+            let Some(connection) = self.context.artifact_connection(host) else {
+                return Ok(Delivery::Rejected("artifactHostUnavailable".into()));
+            };
+            Some(connection)
+        } else {
+            None
+        };
         let start = self.context.start_agent_turn_request(
             ThreadMutation {
                 window: request.window,
                 ide_window_id: None,
-                connection_id: None,
+                connection_id,
                 command_id: request.command_id.clone(),
                 session_id: request.session_id.clone(),
                 expected_sequence,

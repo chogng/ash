@@ -2,7 +2,7 @@ import type { TurnChangeSetSummary, TurnChangeDetails, ThreadChangesSummary, Tur
 import { URI } from '../../../../base/common/uri.js';
 import { isPreferredNameContext } from '../../../../platform/chat/common/chatSettings.js';
 import type { EditSuggestionId } from '../../../../editor/common/textModelEditSource.js';
-import type { AgentInput, CommandInterpretation } from '../../../../platform/agentHost/common/agent.js';
+import type { AgentInput, ArtifactIntent, CommandInterpretation } from '../../../../platform/agentHost/common/agent.js';
 import type { AgentInteractionOffer, AgentReviewTarget, ChatHookRun, Turn, Thread, ThreadGoalUpdate, AgentInteractionDecision, ThreadUpdateEnvelope, ThreadTranscriptUpdateEnvelope, ThreadRead, ThreadSubscription, ThreadSnapshotHistory } from '../../../../platform/agentHost/common/agent.js';
 export type {
 	ChatImageAttachment,
@@ -186,7 +186,7 @@ export interface ChatSubmissionOptions {
 
 export interface StartTurnOptions extends ChatSubmissionOptions {
 	/** The owning surface may narrow the frozen Turn catalog without replacing the user's disabled tools. */
-	readonly toolScope?: { readonly allowed?: readonly string[]; readonly disabled?: readonly string[]; };
+	readonly toolScope?: { readonly artifact?: ArtifactIntent; readonly threadId?: ThreadId; readonly allowed?: readonly string[]; readonly disabled?: readonly string[]; };
 	/** The owning surface may require ordinary model tool calls for this Turn. */
 	readonly toolMode?: 'direct';
 	/** Literal messages bypass product slash-command interpretation, including queued delivery. */

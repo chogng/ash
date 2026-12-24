@@ -4271,6 +4271,67 @@ fn thread_names_are_retry_safe_and_manual_names_win_after_recovery() {
 }
 
 #[test]
+fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
+    use ash_protocol::ArtifactIntent;
+    use ash_protocol::ArtifactKind;
+    use ash_protocol::ArtifactOrigin;
+    use ash_protocol::ToolName;
+
+    let store = Arc::new(InMemoryThreadStore::default());
+    let threads = ThreadController::with_store(store.clone());
+    let thread = create_thread(&threads, "two documents");
+    let mut start = start_request("artifact-turn");
+    let read = ToolName::new("read_bound_artifact").unwrap();
+    let mut profile = crate::tool_profile::snapshot_tool_profile(&[]).unwrap();
+    profile.allowed_tools = Some(vec![read.clone()]);
+    start.tool_profile = Some(profile);
+    let target = |id: &str| ArtifactIntent::Bound {
+        kind: ArtifactKind::Docs,
+        origin: ArtifactOrigin::Chat,
+        binding_id: id.into(),
+    };
+    let selection = |id: &str| UserInput::ToolSelection {
+        artifact: Some(target(id)),
+        disabled: vec![],
+        allowed: None,
+    };
+    start.input.push(selection("first"));
+    let turn_id = threads.start_turn(&thread, start).unwrap().turn_id;
+    let steer = |id: &str| SteerTurnRequest {
+        command_id: CommandId::new(id).unwrap(),
+        expected_sequence: SequenceExpectation::Any,
+        turn_id: turn_id.clone(),
+        input: vec![
+            UserInput::Text {
+                text: "continue".into(),
+            },
+            selection(id),
+        ],
+    };
+    assert!(matches!(
+        threads.steer_turn(&thread, steer("second")),
+        Err(CoreError::InvalidInput(reason)) if reason.contains("steering cannot change")
+    ));
+    threads.steer_turn(&thread, steer("first")).unwrap();
+
+    let recovered = ThreadController::with_store(store);
+    recovered.recover_thread(&thread).unwrap();
+    let snapshot = recovered.read_thread(&thread).unwrap();
+    let frozen = snapshot
+        .turns
+        .last()
+        .unwrap()
+        .tool_profile
+        .as_ref()
+        .unwrap();
+    assert_eq!(frozen.artifact(), Some(&target("first")));
+    assert!(frozen.allows_tool(&read));
+    assert!(!frozen.allows_tool(&ToolName::new("exec").unwrap()));
+    let replay = recovered.steer_turn(&thread, steer("first")).unwrap();
+    assert_eq!(replay.disposition, SteerTurnDisposition::Replayed);
+}
+
+#[test]
 fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
     let store = Arc::new(InMemoryThreadStore::default());
     let threads = ThreadController::with_store(store.clone());
@@ -4296,6 +4357,7 @@ fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
                 content: "Captured original bytes".into(),
             },
             UserInput::ToolSelection {
+                artifact: None,
                 disabled: vec![],
                 allowed: Some(vec![]),
             },
@@ -4324,6 +4386,7 @@ fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
     let mut changed = request();
     changed.command_id = CommandId::new("different-frozen-tools").unwrap();
     changed.input[2] = UserInput::ToolSelection {
+        artifact: None,
         disabled: vec![],
         allowed: None,
     };

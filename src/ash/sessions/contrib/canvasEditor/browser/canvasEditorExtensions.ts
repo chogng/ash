@@ -6,6 +6,7 @@ import type { CanvasEditorContributionContext, CanvasEditorContributionFactory, 
 import { CanvasEditorView } from './view/canvasEditorView.js';
 import { CanvasDrawingController } from './controller/canvasDrawingController.js';
 import { CanvasPropertiesWidget } from './properties/canvasPropertiesWidget.js';
+import { Menus } from '../../../browser/menus.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 
 interface CanvasEditorContributionDescriptor {
@@ -24,6 +25,7 @@ export function registerCanvasEditorContribution(id: string, descriptor: CanvasE
 /** Product assembly selects concrete features; the browser editor consumes only their contracts. */
 export function createCanvasEditorContributionFactory(instantiationService: IInstantiationService): CanvasEditorContributionFactory {
 	return {
+		toolbarMenuId: Menus.ArtifactToolbar,
 		createCanvasView: ownerDocument => instantiationService.createInstance(CanvasEditorView, ownerDocument),
 		createFeatures: context => createCanvasEditorContributions(context, instantiationService),
 	};

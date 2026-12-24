@@ -2282,7 +2282,6 @@ test('an empty Session list opens an untitled session and persists it on its fir
 	assert.ok(!('mode' in fake.turnStartRequests[0]!));
 	assert.equal(contextResolutions, 1);
 	assert.deepEqual(fake.turnStartRequests[0]?.input, [
-		unboundToolSelection,
 		{ type: 'context', name: 'Git commit abc1234', content: 'diff --git a/file b/file' },
 		{ type: 'text', text: ' Hello from an untitled session' },
 	]);
@@ -3281,7 +3280,7 @@ test('ChatWidgetModel retries only the latest retryable failed Turn as a new vis
 
 	assert.deepEqual(fake.turnStartRequests.map(({ expectedSequence, input }) => ({ expectedSequence, input })), [{
 		expectedSequence: failedThread.sequence,
-		input: [unboundToolSelection, { type: 'text', text: 'Try again.' }],
+		input: [{ type: 'text', text: 'Try again.' }],
 	}]);
 	await assert.rejects(model.retryFailedTurn('older-turn'), /Only the latest retryable failed Turn/);
 });
@@ -4649,7 +4648,7 @@ test('ChatWidgetModel sends image-only input using the selected approval mode', 
 	model.selectApprovalMode('auto');
 	await model.send('', undefined, [{ name: 'image.png', content: 'data:image/png;base64,aGVsbG8=', kind: 'image' }]);
 	assert.equal(fake.turnStartRequests[0]?.approvalMode, 'auto');
-	assert.deepEqual(fake.turnStartRequests[0]?.input, [unboundToolSelection, { type: 'image', url: 'data:image/png;base64,aGVsbG8=' }]);
+	assert.deepEqual(fake.turnStartRequests[0]?.input, [{ type: 'image', url: 'data:image/png;base64,aGVsbG8=' }]);
 	assert.equal(model.inputState.approvalMode, 'auto');
 });
 
@@ -4712,8 +4711,6 @@ test('ChatWidgetModel dispatches compact as a standalone server command', async 
 	}]);
 });
 
-const unboundToolSelection = { type: 'toolSelection', disabled: ['create_artifact', 'read_bound_artifact', 'read_bound_data', 'edit_bound_document', 'edit_bound_sheet', 'edit_bound_data', 'edit_bound_canvas'] };
-
 test('History and workflow commands keep an unsent Code draft', async () => {
 	const fake = fakeApi();
 	using chat = createChatService(fake.api);
@@ -4752,7 +4749,7 @@ test('Code workflow and task commands submit to the originating Thread', async (
 	}
 	assert.equal(fake.createSessionRequests.length, 0);
 	assert.deepEqual(fake.turnStartRequests.map(request => [request.sessionId, request.threadId, request.input]),
-		commands.map(([name, argument]) => ['session-1', 'thread-1', [unboundToolSelection, { type: 'text', text: `/${name} ${argument}` }]]));
+		commands.map(([name, argument]) => ['session-1', 'thread-1', [{ type: 'text', text: `/${name} ${argument}` }]]));
 });
 
 test('ChatWidgetModel queues a task command while keeping the active Turn unchanged', async () => {
@@ -4778,7 +4775,7 @@ test('ChatWidgetModel queues a task command while keeping the active Turn unchan
 		modelRouting: 'auto',
 		commandInterpretation: undefined,
 		toolMode: undefined,
-		input: [unboundToolSelection, { type: 'image', url: 'data:image/png;base64,aGVsbG8=' }, { type: 'text', text: '/swarm Implement independent steps' }],
+		input: [{ type: 'image', url: 'data:image/png;base64,aGVsbG8=' }, { type: 'text', text: '/swarm Implement independent steps' }],
 		approvalMode: 'auto',
 	}]);
 	assert.equal(model.thread?.turns[0]?.execution, 'plan');
@@ -4801,7 +4798,7 @@ for (const kind of ['tool', 'shell', 'contextCompaction', 'advisor'] as const) {
 		assert.equal(fake.turnStartRequests.length, 0);
 		assert.equal(fake.turnSteerRequests.length, 0);
 		assert.equal(fake.queuedRequests.length, 1);
-		assert.deepEqual(fake.queuedRequests[0]?.input, [unboundToolSelection, { type: 'context', name: 'App context', content: 'latest context' }, { type: 'text', text: 'Follow up' }]);
+		assert.deepEqual(fake.queuedRequests[0]?.input, [{ type: 'context', name: 'App context', content: 'latest context' }, { type: 'text', text: 'Follow up' }]);
 	});
 }
 
@@ -4913,7 +4910,7 @@ test('ChatWidgetModel keeps ordinary requests independent of restored task histo
 
 	await model.send('Continue planning');
 	assert.ok(!('mode' in fake.turnStartRequests[0]!));
-	assert.deepEqual(fake.turnStartRequests[0]!.input, [unboundToolSelection, { type: 'text', text: 'Continue planning' }]);
+	assert.deepEqual(fake.turnStartRequests[0]!.input, [{ type: 'text', text: 'Continue planning' }]);
 });
 
 test('ChatWidgetModel retries a Debug request with its task command', async () => {
@@ -4929,7 +4926,7 @@ test('ChatWidgetModel retries a Debug request with its task command', async () =
 
 	await model.retryFailedTurn('turn-1');
 	assert.ok(!('mode' in fake.turnStartRequests[0]!));
-	assert.deepEqual(fake.turnStartRequests[0]!.input, [unboundToolSelection, { type: 'text', text: '/debug Try again.' }]);
+	assert.deepEqual(fake.turnStartRequests[0]!.input, [{ type: 'text', text: '/debug Try again.' }]);
 });
 
 function testLayoutService(chatVisible = true): IWorkbenchLayoutService {
@@ -5730,7 +5727,7 @@ test('Selecting a custom Agent in a new Chat creates the Session with its exact 
 	await model.send('Review this change');
 
 	assert.deepEqual(fake.createSessionRequests[0]?.agent, { type: 'exact', source: { type: 'directory', id: 'directory-1' }, name: 'reviewer' });
-	assert.deepEqual(fake.turnStartRequests[0]?.input, [unboundToolSelection, { type: 'text', text: 'Review this change' }]);
+	assert.deepEqual(fake.turnStartRequests[0]?.input, [{ type: 'text', text: 'Review this change' }]);
 	assert.equal(sessions.untitledSessions.length, 0);
 });
 
@@ -5848,7 +5845,7 @@ test('reconnection keeps a draft and blocks submission until thread subscription
 	await waitFor(() => model.inputState.phase === 'ready');
 	assert.equal((await part.captureDraft())?.draft.text, 'Keep this draft');
 	await part.acceptInput();
-	assert.deepEqual(fake.turnStartRequests.map(request => request.input), [[unboundToolSelection, { type: 'text', text: 'Keep this draft' }]]);
+	assert.deepEqual(fake.turnStartRequests.map(request => request.input), [[{ type: 'text', text: 'Keep this draft' }]]);
 });
 
 test('Chat Changes refreshes share a pending summary and reread once when durable history advances', async () => {
@@ -6109,7 +6106,6 @@ for (const kind of ['Code', 'Cowork'] as const) test(`${kind} widget submits inl
 	await first.complete({ name: 'same.txt', content: 'First captured version' });
 	await sending;
 	assert.deepEqual(fake.turnStartRequests[0]?.input, [
-		unboundToolSelection,
 		{ type: 'text', text: ' \nBefore🙂 ' },
 		{ type: 'context', name: 'same.txt', content: 'First captured version' },
 		{ type: 'text', text: ' \n\nBetween ' },
@@ -6945,7 +6941,7 @@ for (const locale of ['en', 'zh-CN']) {
 			assert.deepEqual((await pane.captureActiveDraft())?.draft.contexts?.map(context => context.name), ['fixture.txt']);
 			assert.equal(fake.turnStartRequests.length, 0);
 			await pane.acceptInput();
-			assert.deepEqual(fake.turnStartRequests.map(request => request.input), [[unboundToolSelection, { type: 'text', text: 'Keep this draft ' }, { type: 'context', name: 'fixture.txt', content: 'Synthetic context' }]]);
+			assert.deepEqual(fake.turnStartRequests.map(request => request.input), [[{ type: 'text', text: 'Keep this draft ' }, { type: 'context', name: 'fixture.txt', content: 'Synthetic context' }]]);
 		} finally { resetNlsResolver(); }
 	});
 }
@@ -7670,7 +7666,7 @@ for (const text of ['', 'Private request for A']) {
 			await pane.acceptInput();
 			assert.equal(fake.turnStartRequests.length, 1);
 			assert.equal(fake.turnStartRequests[0]!.threadId, selected);
-			assert.deepEqual(fake.turnStartRequests[0]!.input, [unboundToolSelection, { type: 'text', text: newDraft }]);
+			assert.deepEqual(fake.turnStartRequests[0]!.input, [{ type: 'text', text: newDraft }]);
 		});
 	}
 }
@@ -7697,7 +7693,6 @@ test('composer navigation stable A sends held file context exactly once', async 
 	assert.equal(fake.turnStartRequests.length, 1);
 	assert.equal(fake.turnStartRequests[0]!.threadId, 'thread-1');
 	assert.deepEqual(fake.turnStartRequests[0]!.input, [
-		unboundToolSelection,
 		{ type: 'text', text: 'Stable A request ' },
 		{ type: 'context', name: 'stable-A.txt', content: 'Stable A contents' },
 	]);
@@ -7901,7 +7896,6 @@ for (const navigate of [false, true]) {
 			assert.equal(fake.turnStartRequests[0]!.threadId, 'thread-1');
 			assert.equal(contextResolutions, 1);
 			assert.deepEqual(fake.turnStartRequests[0]!.input, [
-				unboundToolSelection,
 				{ type: 'text', text: 'Original first request ' },
 				{ type: 'context', name: 'original.txt', content: 'Original request context' },
 			]);
@@ -7987,7 +7981,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await configuration.updateValue(ChatAIDisabledSettingId, false);
 			await pane.acceptInput();
 			assert.equal(fake.turnStartRequests.length, 1);
-			assert.deepEqual(fake.turnStartRequests[0]!.input, [unboundToolSelection, { type: 'text', text: 'Keep this AI-disabled draft ' }, { type: 'context', name: 'fixture.txt', content: 'Synthetic context' }]);
+			assert.deepEqual(fake.turnStartRequests[0]!.input, [{ type: 'text', text: 'Keep this AI-disabled draft ' }, { type: 'context', name: 'fixture.txt', content: 'Synthetic context' }]);
 		} finally { resetNlsResolver(); }
 	});
 }
@@ -8420,7 +8414,7 @@ for (const [message, expected] of [
 	widget.appendToDraft(message);
 	assert.equal((await widget.captureDraft())?.draft.text, message);
 	await widget.acceptInput();
-	assert.deepEqual(fake.turnStartRequests[0]?.input, [unboundToolSelection, { type: 'text', text: expected }]);
+	assert.deepEqual(fake.turnStartRequests[0]?.input, [{ type: 'text', text: expected }]);
 });
 
 test('Welcome routes the accepted snapshot before model send and restores a rejected handoff', async () => {

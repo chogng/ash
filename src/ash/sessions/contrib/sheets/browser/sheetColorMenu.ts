@@ -10,7 +10,7 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { createWorkbenchFormDialog } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { colorLabels } from './cellFormats.js';
 import type { CellColors } from '../common/worksheet.js';
 
@@ -68,10 +68,10 @@ export function sheetColorActions(channel: ColorChannel, current: () => string |
 	];
 }
 
-export class SheetColorMenu extends ArtifactToolbarMenu {
+export class SheetColorMenu extends ToolBarMenu {
 	constructor(channel: keyof CellColors, current: string | undefined, apply: (color?: string) => void, customize: () => void) {
 		super('sheet.' + channel + 'Color', colorLabels[channel], sheetColorActions(channel, () => current, apply, customize),
-			channel === 'text' ? Lxicon.textColor : Lxicon.fillColor, 'automatic');
+			channel === 'text' ? Lxicon.textColor : Lxicon.fillColor, { indicator: 'automatic' });
 	}
 }
 

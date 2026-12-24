@@ -287,11 +287,17 @@ fn validate_skill_activations(
 pub(super) struct ToolSelection<'a> {
     pub disabled: &'a [ash_protocol::ToolName],
     pub allowed: Option<&'a [ash_protocol::ToolName]>,
+    pub artifact: Option<&'a ash_protocol::ArtifactIntent>,
 }
 
 pub(super) fn tool_selection(input: &[UserInput]) -> Result<Option<ToolSelection<'_>>, CoreError> {
     let mut selections = input.iter().filter_map(|item| match item {
-        UserInput::ToolSelection { disabled, allowed } => Some(ToolSelection {
+        UserInput::ToolSelection {
+            disabled,
+            allowed,
+            artifact,
+        } => Some(ToolSelection {
+            artifact: artifact.as_ref(),
             disabled,
             allowed: allowed.as_deref(),
         }),
@@ -308,7 +314,8 @@ pub(super) fn tool_selection(input: &[UserInput]) -> Result<Option<ToolSelection
     };
     if selections.next().is_some()
         || selected.as_ref().is_some_and(|selection| {
-            !valid_names(selection.disabled)
+            selection.artifact.is_some_and(|intent| !intent.is_valid())
+                || !valid_names(selection.disabled)
                 || selection.allowed.is_some_and(|names| !valid_names(names))
         })
     {

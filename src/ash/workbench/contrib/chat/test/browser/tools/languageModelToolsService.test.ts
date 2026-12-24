@@ -20,6 +20,25 @@ type TestCatalog = Omit<AgentToolCatalog, 'sourceGroups'> & {
 	sourceGroups: (Omit<AgentToolCatalog['sourceGroups'][number], 'tools'> & { tools: string[]; })[];
 };
 
+test('tool inventory, draft and bound pickers request distinct backend catalogs', async () => {
+	const reads: unknown[] = [];
+	using service = new LanguageModelToolsService({
+		isAvailable: true,
+		onDidChangeTools: Event.None,
+		read: async (session, target) => {
+			reads.push([session, target]);
+			return { tools: [], toolSets: [], sourceGroups: [], profiles: [] };
+		},
+	}, createDisconnectedAppServerApi(unavailableOperation));
+	const scope = { threadId: 'thread', artifact: { type: 'external', bindingId: 'binding' } } as const;
+	using draft = service.createSessionCatalog(undefined);
+	using bound = service.createSessionCatalog('session', scope);
+	await service.refresh();
+	await draft.refresh();
+	await bound.refresh();
+	assert.deepEqual(reads, [[undefined, undefined], [undefined, {}], ['session', scope]]);
+});
+
 test('a Session invalidation refreshes only its catalog and keeps the Composer tool ceiling', async () => {
 	using invalidated = new Emitter<string | void>();
 	const reads: (string | undefined)[] = [];

@@ -1686,17 +1686,18 @@ fn turn_scope_uses_the_bound_service_and_rejects_a_concurrent_catalog_change() {
         core_api::AgentToolCatalog::from(vec![direct.clone(), excluded.clone(), outside.clone()])
     };
     runtime
-        .restrict_turn_tools(&mut profile, &disabled, None, active)
+        .restrict_turn_tools(&mut profile, &disabled, None, Default::default(), active)
         .unwrap();
     assert_eq!(
         profile.allowed_tools.as_deref(),
         Some(std::slice::from_ref(&direct))
     );
     let before = profile.clone();
-    let result = runtime.restrict_turn_tools(&mut profile, &disabled, None, || {
-        runtime.replace(None);
-        active()
-    });
+    let result =
+        runtime.restrict_turn_tools(&mut profile, &disabled, None, Default::default(), || {
+            runtime.replace(None);
+            active()
+        });
     assert!(matches!(result, Err(CoreError::Policy(_))));
     assert_eq!(profile, before);
 }
@@ -2563,4 +2564,171 @@ fn capability_scope_combines_named_sets_and_exact_tools_without_category_grants(
         })
         .unwrap();
     assert!(!code.iter().any(|name| name.as_str() == "third_party_read"));
+}
+
+#[test]
+fn artifact_picker_and_admission_share_host_authorized_membership() {
+    use ash_protocol::ArtifactIntent;
+    use ash_protocol::ArtifactKind;
+    use ash_protocol::ArtifactOrigin;
+    let mut native = FakeTools::new("create_artifact", ActionSource::BuiltInTool, "app");
+    for name in [
+        "edit_bound_document",
+        "read_bound_artifact",
+        "edit_bound_canvas",
+        "edit_bound_sheet",
+        "read_bound_data",
+        "edit_bound_data",
+    ] {
+        let mut definition = native.definitions[0].clone();
+        definition.name = ToolName::new(name).unwrap();
+        native.definitions.push(definition);
+    }
+    let mut generation = compose_test_tools(vec![
+        ToolSource::application(Arc::new(native), Arc::new(AskPolicy)).unwrap(),
+        ToolSource::local(
+            Arc::new(FakeTools::new(
+                "read_file",
+                ActionSource::BuiltInTool,
+                "local",
+            )),
+            Arc::new(AskPolicy),
+        )
+        .unwrap(),
+        ToolSource::mcp(
+            Arc::new(FakeTools::catalog(
+                "reader",
+                3,
+                ActionSource::McpServer,
+                "user:mcp:test",
+            )),
+            Arc::new(AskPolicy),
+        )
+        .unwrap(),
+    ])
+    .unwrap()
+    .unwrap();
+    for tool in &mut generation.catalog {
+        if tool.source == ToolSourceDto::Mcp {
+            tool.category = Some(ash_protocol::ToolCategory::Read);
+            if tool.name != "reader_1" {
+                tool.authority = ToolAuthorityDto::DirectoryRead;
+            }
+            if tool.name == "reader_2" {
+                tool.exposure = ash_app_server_protocol::protocol::agent::ToolExposureDto::Deferred;
+            }
+        }
+    }
+    let runtime = ReloadableTools::new(Some(generation));
+    let host = ash_app_server_protocol::protocol::app_tools::AppToolsCapability {
+        agents: true,
+        desktop: true,
+        version: 1,
+    };
+    let server = crate::tests::server();
+    let check = |intent: Option<ArtifactIntent>, expected: &[&str]| {
+        let scope = super::ArtifactScope {
+            intent: intent.as_ref(),
+            ..Default::default()
+        };
+        let (tools, _) = runtime.capability_catalog(&Default::default(), Some(scope));
+        let mut names = tools.into_iter().map(|tool| tool.name).collect::<Vec<_>>();
+        names.sort();
+        assert_eq!(names, expected);
+        let mut profile = core_api::AgentRuntime::tool_profile(&server.agent_runtime()).unwrap();
+        let admission = runtime.restrict_turn_tools(
+            &mut profile,
+            &Default::default(),
+            Some(&host),
+            scope,
+            || runtime.tools().agent_tool_catalog(),
+        );
+        if expected.is_empty() {
+            assert!(admission.is_err());
+            return;
+        }
+        admission.unwrap();
+        let mut admitted = profile
+            .allowed_tools
+            .unwrap()
+            .into_iter()
+            .map(|name| name.to_string())
+            .collect::<Vec<_>>();
+        admitted.sort();
+        assert_eq!(admitted, names);
+    };
+    check(None, &["read_file", "reader_0", "reader_1", "reader_2"]);
+    check(
+        Some(ArtifactIntent::Create {
+            kind: ArtifactKind::Docs,
+        }),
+        &[
+            "create_artifact",
+            "edit_bound_document",
+            "read_bound_artifact",
+            "read_file",
+            "reader_0",
+        ],
+    );
+    for (kind, edit, read) in [
+        (
+            ArtifactKind::Docs,
+            "edit_bound_document",
+            "read_bound_artifact",
+        ),
+        (
+            ArtifactKind::Sheet,
+            "edit_bound_sheet",
+            "read_bound_artifact",
+        ),
+        (ArtifactKind::Data, "edit_bound_data", "read_bound_data"),
+        (
+            ArtifactKind::Slides,
+            "edit_bound_canvas",
+            "read_bound_artifact",
+        ),
+        (
+            ArtifactKind::Whiteboard,
+            "edit_bound_canvas",
+            "read_bound_artifact",
+        ),
+        (
+            ArtifactKind::Motion,
+            "edit_bound_canvas",
+            "read_bound_artifact",
+        ),
+        (
+            ArtifactKind::Design,
+            "edit_bound_canvas",
+            "read_bound_artifact",
+        ),
+    ] {
+        check(
+            Some(ArtifactIntent::Bound {
+                kind,
+                binding_id: "tab-a".into(),
+                origin: ArtifactOrigin::Code,
+            }),
+            &[edit, read],
+        );
+    }
+    check(
+        Some(ArtifactIntent::Bound {
+            kind: ArtifactKind::Design,
+            binding_id: "tab-b".into(),
+            origin: ArtifactOrigin::Chat,
+        }),
+        &[
+            "edit_bound_canvas",
+            "read_bound_artifact",
+            "read_file",
+            "reader_0",
+        ],
+    );
+    check(
+        Some(ArtifactIntent::External {
+            binding_id: "gone".into(),
+        }),
+        &[],
+    );
 }

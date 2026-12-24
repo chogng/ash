@@ -43,43 +43,12 @@ import { URI } from '../../../base/common/uri.js';
 import { EXTERNAL_DOCUMENT_SCHEME, isCodeArtifactThread, saveArtifactSessionBinding } from '../../common/artifactSessionBinding.js';
 import { SessionArtifactType, type ISessionArtifact } from '../../../platform/agentHost/common/sessionArtifacts.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import { artifactToolScope } from '../../services/appTools/common/artifactTools.js';
-import { getArtifactRequestContext, getChatCreationContext } from '../../common/chatCreation.js';
+import { getChatCreationContext } from '../../common/chatCreation.js';
 import { BotAgentRole, type RoleBot } from '../../../workbench/contrib/sessions/common/agentBot.js';
 import { ChatActivityTitles } from '../../browser/chatActivityTitles.js';
 import { chatTranscriptListItems, chatWorkingProgress, readStreamingTopLevelStringField, type ChatArtifactActivity } from '../../../workbench/contrib/chat/common/model/chatViewModel.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
-
-const unboundArtifactToolSelection = {
-	type: 'toolSelection',
-	disabled: ['create_artifact', 'read_bound_artifact', 'read_bound_data', 'edit_bound_document', 'edit_bound_sheet', 'edit_bound_data', 'edit_bound_canvas'],
-};
-
-test('All creation kinds share source tools and expose only their own editor in local Chat', () => {
-	const sources = ['read_file', 'glob', 'grep', 'shell-command'];
-	for (const kind of chatCreationKinds) {
-		const editor = kind === 'docs' ? 'edit_bound_document' : kind === 'data' ? 'edit_bound_data' : kind === 'sheet' ? 'edit_bound_sheet' : 'edit_bound_canvas';
-		const scoped = [kind === 'data' ? 'read_bound_data' : 'read_bound_artifact', editor];
-		assert.deepEqual(artifactToolScope(undefined, kind, true), { allowed: ['create_artifact', ...scoped, ...sources], disabled: ['tool_search'] });
-		assert.deepEqual(artifactToolScope(kind, undefined, true), { allowed: [...scoped, ...sources], disabled: ['tool_search'] });
-		assert.deepEqual(artifactToolScope(kind, undefined, false), { allowed: scoped, disabled: ['tool_search'] });
-	}
-	assert.deepEqual(artifactToolScope(undefined, undefined, true), { disabled: unboundArtifactToolSelection.disabled });
-});
-
-test('Artifact source scope follows host-authorized plugin readers without trusting tool names', () => {
-	const reader = { id: 'installed_reader', source: 'mcp', authority: 'directoryRead', category: 'read', exposure: 'direct' } as const;
-	const base = artifactToolScope('docs', undefined, true);
-	const scoped = artifactToolScope('docs', undefined, true, [
-		reader,
-		{ ...reader, id: 'untrusted', authority: 'providerDefined' },
-		{ ...reader, id: 'writer', authority: 'directoryWrite', category: 'edit' },
-		{ ...reader, id: 'hidden', exposure: 'hidden' },
-	]);
-	assert.deepEqual(scoped.allowed, [...base.allowed!, reader.id]);
-	assert.deepEqual(artifactToolScope('docs', undefined, false, [reader]), artifactToolScope('docs', undefined, false));
-});
 
 function snapshot(threadId: string, sequence = 1, waiting = false): ThreadRead {
 	const usage = { modelInvocations: 0, inputTokens: { reported: 0, complete: true }, outputTokens: { reported: 0, complete: true }, cachedInputTokens: { reported: 0, complete: true }, cacheWriteInputTokens: { reported: 0, complete: true }, reasoningTokens: { reported: 0, complete: true } };
@@ -776,7 +745,7 @@ test('Code sends a restored draft as written when it contains a legacy Chat crea
 	assert.equal(model.creationKind, undefined);
 	assert.equal(model.setCreationKind('slides'), false);
 	await model.send('Write a guide');
-	assert.deepEqual(f.starts[0].input, [unboundArtifactToolSelection, { type: 'text', text: 'Write a guide' }]);
+	assert.deepEqual(f.starts[0].input, [{ type: 'text', text: 'Write a guide' }]);
 	assert.equal(readPendingCreationKind(f.storage, { session: f.session, threadId: 'A' }), undefined);
 });
 
@@ -795,7 +764,19 @@ test('ordinary Chat prepares connected applications on the existing thread witho
 	await model.initialize();
 	await model.send('Edit Report.docx and Budget.docx');
 	assert.deepEqual(prepared, [['session', 'A']]);
-	assert.deepEqual(f.starts[0].input, [unboundArtifactToolSelection, { type: 'text', text: 'Edit Report.docx and Budget.docx' }]);
+	assert.deepEqual(f.starts[0].input, [{ type: 'text', text: 'Edit Report.docx and Budget.docx' }]);
+});
+
+test('Chat captures the selected binding before asynchronous request preparation', async () => {
+	const f = fixture('Cowork'); using resources = f.resources;
+	const address = { sessionId: f.session.sessionId, threadId: 'A', kind: 'design' } as const;
+	await saveArtifactSessionBinding(f.storage, { ...address, resource: URI.file('/drafts/one'), bindingId: 'first' });
+	await f.model.initialize();
+	const sent = f.model.send('Update the title');
+	await saveArtifactSessionBinding(f.storage, { ...address, resource: URI.file('/drafts/two'), bindingId: 'second' });
+	await sent;
+	assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', disabled: [], artifact: { type: 'bound', kind: 'design', bindingId: 'first', origin: 'chat' } });
+	assert.equal(f.model.toolScope?.artifact?.type === 'bound' && f.model.toolScope.artifact.bindingId, 'second');
 });
 
 for (const remove of [false, true]) test(`bound Chat keeps the artifact when the draft type is ${remove ? 'removed' : 'sent'}`, async () => {
@@ -815,8 +796,9 @@ for (const remove of [false, true]) test(`bound Chat keeps the artifact when the
 	assert.equal(f.model.creationKind, undefined);
 	assert.equal(readPendingCreationKind(f.storage, active), undefined);
 	const input = JSON.stringify(f.starts[0].input);
-	assert.match(input, /ash\.boundArtifact/);
-	assert.match(input, /edit_bound_canvas/);
+	assert.doesNotMatch(input, /ash\.boundArtifact/);
+	assert.match(input, /"type":"bound","kind":"slides","bindingId":/);
+	assert.doesNotMatch(input, /edit_bound_canvas|\/artifacts\/slides/);
 	assert.doesNotMatch(input, /ash\.creation\./);
 });
 
@@ -847,14 +829,14 @@ test('external documents scope the submitted tools without sharing a local bindi
 	const resource = URI.from({ scheme: EXTERNAL_DOCUMENT_SCHEME, path: '/private-binding' });
 	await saveArtifactSessionBinding(f.storage, {
 		resource, kind: 'docs', sessionId: f.session.sessionId, threadId: 'A',
-		documentTools: ['mcp_ash_word_read_document', 'mcp_ash_word_add_comment']
+		bindingId: 'external-binding'
 	});
 	await f.model.send('Read this document');
 	const input = JSON.stringify(f.starts[0].input);
-	assert.match(input, /ash\.boundArtifact/);
-	assert.match(input, /confirmed external document/);
-	assert.match(input, /mcp_ash_word_read_document/);
-	assert.match(input, /mcp_ash_word_add_comment/);
+	assert.doesNotMatch(input, /ash\.boundArtifact/);
+	assert.doesNotMatch(input, /confirmed external document/);
+	assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', disabled: [], artifact: { type: 'external', bindingId: 'external-binding' } });
+	assert.doesNotMatch(input, /mcp_ash_word/);
 	assert.doesNotMatch(input, /read_bound_artifact|edit_bound_document|private-binding|Microsoft Word|edit_bound_sheet|edit_bound_canvas/);
 });
 
@@ -869,7 +851,7 @@ test('Data creation loads the enabled built-in dashboard skill and restricts acc
 	await f.model.initialize();
 	await f.model.send('分析每月收入');
 	assert.deepEqual(f.starts[0].input[0], { type: 'skill', skill: { id, version: { type: 'pinnedDigest', digest } } });
-	assert.deepEqual(f.starts[0].input[1], { type: 'toolSelection', allowed: ['create_artifact', 'read_bound_data', 'edit_bound_data', 'read_file', 'glob', 'grep', 'shell-command'], disabled: ['tool_search'] });
+	assert.deepEqual(f.starts[0].input[1], { type: 'toolSelection', artifact: { type: 'create', kind: 'data' }, disabled: [] });
 });
 
 for (const background of [false, true]) {
@@ -880,8 +862,8 @@ for (const background of [false, true]) {
 		if (background) await f.model.sendInBackground('Write a guide', undefined, [context]);
 		else await f.model.send('Write a guide', undefined, [context]);
 		assert.deepEqual(f.starts[0].input, [
-			{ type: 'toolSelection', allowed: ['create_artifact', 'read_bound_artifact', 'edit_bound_document', 'read_file', 'glob', 'grep', 'shell-command'], disabled: ['tool_search'] },
-			{ type: 'context', ...context }, { type: 'context', ...getArtifactRequestContext('docs') }, { type: 'text', text: 'Write a guide' },
+			{ type: 'toolSelection', artifact: { type: 'create', kind: 'docs' }, disabled: [] },
+			{ type: 'context', ...context }, { type: 'text', text: 'Write a guide' },
 		]);
 		assert.equal(f.backgroundSends, background ? 1 : 0);
 		assert.equal(f.model.untitledSessionId, background ? f.draft.untitledSessionId : undefined);
@@ -900,7 +882,7 @@ for (const background of [false, true]) {
 		fail = false;
 		await send();
 		assert.equal(f.starts.length, 2);
-		for (const request of f.starts) assert.deepEqual(request.input[1], { type: 'context', ...getArtifactRequestContext('docs') });
+		for (const request of f.starts) assert.deepEqual(request.input[0], { type: 'toolSelection', artifact: { type: 'create', kind: 'docs' }, disabled: [] });
 	});
 }
 
@@ -914,7 +896,7 @@ test('Chat Docs materialization failure keeps the draft selection for a subseque
 	assert.equal(f.starts.length, 0);
 	f.sessions.materializeUntitledSession = materialize;
 	await f.model.send('Write a guide');
-	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...getArtifactRequestContext('docs') });
+	assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', artifact: { type: 'create', kind: 'docs' }, disabled: [] });
 });
 
 test('Chat Docs keeps its creation intent through clarification and reconnect until removed', async () => {
@@ -923,20 +905,18 @@ test('Chat Docs keeps its creation intent through clarification and reconnect un
 	await f.model.prepareConversation();
 	assert.equal(f.sessions.untitledSessions.length, 0);
 	await f.model.send('Create this document');
-	const docs = getArtifactRequestContext('docs');
-	assert.match(docs.content, /Never infer a subject .*Git status/);
-	assert.match(docs.content, /ask a brief question without calling tools.*repeats the format/);
-	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...docs });
+	const docs = { type: 'toolSelection', artifact: { type: 'create', kind: 'docs' }, disabled: [] };
+	assert.deepEqual(f.starts[0].input[0], docs);
 	const accepted = messageHistory('A', 4, 'What should the document cover?');
 	f.threadApi.read = async () => accepted;
 	f.threadApi.subscribe = async () => ({ ...accepted, updates: [] });
 	f.reconnect();
 	await waitFor(() => f.model.thread?.sequence === 4);
 	await f.model.send('Docs');
-	assert.deepEqual(f.starts[1].input[1], { type: 'context', ...docs });
+	assert.deepEqual(f.starts[1].input[0], docs);
 	assert.equal(f.model.setCreationKind(undefined), true);
 	await f.model.send('Continue without Docs');
-	assert.deepEqual(f.starts[2].input, [unboundArtifactToolSelection, { type: 'text', text: 'Continue without Docs' }]);
+	assert.deepEqual(f.starts[2].input, [{ type: 'text', text: 'Continue without Docs' }]);
 });
 
 test('Changing Sheet to Slides during a failed first send affects only the retry after reopening', async () => {
@@ -961,7 +941,7 @@ test('Changing Sheet to Slides during a failed first send affects only the retry
 	assert.equal(f.model.setCreationKind('slides'), true);
 	await release.complete();
 	await rejected;
-	assert.deepEqual(f.starts[0].input[1], { type: 'context', ...getArtifactRequestContext('sheet') });
+	assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', artifact: { type: 'create', kind: 'sheet' }, disabled: [] });
 
 	f.model.dispose();
 	const reopened = f.open({ kind: 'untitled', session: f.sessions.untitledSessions[0]! });
@@ -973,10 +953,10 @@ test('Changing Sheet to Slides during a failed first send affects only the retry
 		return accepted;
 	};
 	await reopened.send('Retry this');
-	assert.deepEqual(f.starts[1].input[1], { type: 'context', ...getArtifactRequestContext('slides') });
+	assert.deepEqual(f.starts[1].input[0], { type: 'toolSelection', artifact: { type: 'create', kind: 'slides' }, disabled: [] });
 	assert.equal(reopened.creationKind, 'slides');
 	await reopened.send('Follow up');
-	assert.deepEqual(f.starts[2].input[1], { type: 'context', ...getArtifactRequestContext('slides') });
+	assert.deepEqual(f.starts[2].input[0], { type: 'toolSelection', artifact: { type: 'create', kind: 'slides' }, disabled: [] });
 });
 
 test('Navigation during Sheet materialization retires the send without lending its intent to another Thread', async () => {
@@ -999,13 +979,13 @@ test('Navigation during Sheet materialization retires the send without lending i
 	assert.equal(f.starts.length, 0);
 	assert.equal(f.model.creationKind, undefined);
 	await f.model.send('Unrelated message');
-	assert.deepEqual(f.starts[0].input, [unboundArtifactToolSelection, { type: 'text', text: 'Unrelated message' }]);
+	assert.deepEqual(f.starts[0].input, [{ type: 'text', text: 'Unrelated message' }]);
 
 	await f.model.selectThread({ session: f.session, threadId: 'A' });
 	assert.equal(f.sessions.untitledSessions[0]?.creationKind, 'sheet');
 	assert.equal(f.model.creationKind, undefined);
 	await f.model.send('Continue without a type');
-	assert.deepEqual(f.starts[1].input, [unboundArtifactToolSelection, { type: 'text', text: 'Continue without a type' }]);
+	assert.deepEqual(f.starts[1].input, [{ type: 'text', text: 'Continue without a type' }]);
 });
 
 test('Navigation keeps the pending Slides choice on the originating thread', async () => {
@@ -1303,7 +1283,6 @@ for (const kind of ['Code', 'Cowork'] as const) {
 			const requests = route === 'start' ? f.starts : route === 'queue' ? f.queues : f.steers;
 			assert.equal(requests.length, 1);
 			assert.deepEqual(requests[0].input, [
-				...(route === 'steer' ? [] : [unboundArtifactToolSelection]),
 				{ type: 'text', text: route === 'queue' ? '/plan  \nBefore🙂 ' : ' \nBefore🙂 ' },
 				{ type: 'context', name: 'log.txt', content: 'First captured version' },
 				{ type: 'text', text: '\nBetween ' },
@@ -1345,7 +1324,7 @@ for (const kind of ['Code', 'Cowork'] as const) test(`${kind} shares only the pr
 	const message = { type: 'text', text };
 	const profile = { type: 'context', name: 'ash.profile.preferredName', content: 'The user prefers to be addressed as "小林".' };
 	await f.model.send(text);
-	assert.deepEqual(f.starts[0].input, [unboundArtifactToolSelection, profile, message]);
+	assert.deepEqual(f.starts[0].input, [profile, message]);
 	const options = { sessionId: 'session', threadId: 'A', expectedSequence: 2, text };
 	await f.chat.queueTurn(options);
 	assert.deepEqual(f.queues[0].input, [profile, message]);
@@ -1417,17 +1396,17 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		assert.equal(f.configuration.getValue(id), 'control');
 		await assert.rejects(f.configuration.updateValue(id, 'always'));
 		await f.configuration.updateValue(id, 'view');
-		const view = [...unboundArtifactToolSelection.disabled, 'computer_use_act'];
+		const view = ['computer_use_act'];
 		assert.deepEqual(f.model.toolScope?.disabled, view);
 		await f.model.send('Inspect a window', undefined, [{ kind: 'toolSelection', name: 'Tools', content: '["canvas_list","computer_use_act"]' }]);
-		assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', disabled: ['canvas_list', 'computer_use_act', ...unboundArtifactToolSelection.disabled] });
+		assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', disabled: ['canvas_list', 'computer_use_act'] });
 		await f.configuration.updateValue(id, 'off');
 		const off = [...view, 'computer_use_select_window', 'computer_use_observe', 'computer_use_release'];
 		assert.deepEqual(f.model.toolScope?.disabled, off);
 		await f.chat.queueTurn({ sessionId: 'session', threadId: 'A', expectedSequence: 2, text: 'Next', toolScope: { allowed: ['read_file'] } });
-		assert.deepEqual(f.queues[0].input[0], { type: 'toolSelection', disabled: off.slice(unboundArtifactToolSelection.disabled.length), allowed: ['read_file'] });
+		assert.deepEqual(f.queues[0].input[0], { type: 'toolSelection', disabled: off, allowed: ['read_file'] });
 		await f.configuration.updateValue(id, 'control');
-		assert.deepEqual(f.model.toolScope?.disabled, unboundArtifactToolSelection.disabled);
+		assert.deepEqual(f.model.toolScope?.disabled, undefined);
 	});
 }
 
@@ -1440,26 +1419,26 @@ test('Tool preferences narrow the picker, new messages and queued turns without 
 	await f.configuration.updateValue(key, ['read_file']);
 	assert.ok(f.model.toolScope?.disabled?.includes('read_file'));
 	await f.model.send('Read', undefined, [{ kind: 'toolSelection', name: 'Tools', content: '["read_file","edit"]' }]);
-	assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', disabled: ['read_file', 'edit', ...unboundArtifactToolSelection.disabled] });
+	assert.deepEqual(f.starts[0].input[0], { type: 'toolSelection', disabled: ['read_file', 'edit'] });
 	await f.chat.queueTurn({ sessionId: 'session', threadId: 'A', expectedSequence: 2, text: 'Next', toolScope: { allowed: ['edit'] } });
 	assert.deepEqual(f.queues[0].input[0], { type: 'toolSelection', disabled: ['read_file'], allowed: ['edit'] });
 	await f.configuration.updateValue(key, []);
-	assert.deepEqual(f.model.toolScope?.disabled, unboundArtifactToolSelection.disabled);
+	assert.deepEqual(f.model.toolScope?.disabled, undefined);
 });
 
-test('An artifact Tool scope narrows start and queued Turns while preserving user-disabled tools', async () => {
+test('Artifact intent follows start and queued Turns while preserving user-disabled tools', async () => {
 	const f = fixture('Code');
 	using resources = f.resources;
 	const options = {
 		sessionId: 'session', threadId: 'A', expectedSequence: 1, text: 'Extend the sheet',
 		contexts: [{ name: 'Tools', kind: 'toolSelection' as const, content: '["canvas_list"]' }],
-		toolScope: { allowed: ['read_bound_artifact', 'edit_bound_sheet'] },
+		toolScope: { artifact: { type: 'bound', kind: 'sheet', bindingId: 'target', origin: 'code' } as const },
 	};
 	await f.chat.startTurn(options);
 	await f.chat.queueTurn(options);
 	for (const turn of [f.starts[0], f.queues[0]]) {
 		assert.deepEqual(turn.input, [
-			{ type: 'toolSelection', disabled: ['canvas_list'], allowed: ['read_bound_artifact', 'edit_bound_sheet'] },
+			{ type: 'toolSelection', disabled: ['canvas_list'], artifact: { type: 'bound', kind: 'sheet', bindingId: 'target', origin: 'code' } as const },
 			{ type: 'text', text: options.text },
 		]);
 	}
@@ -2409,7 +2388,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 			assert.equal(f.starts.length, 0);
 			assert.equal(f.queues.length, queue === ChatRequestQueueKind.Queued ? 1 : 0);
 			assert.equal(f.steers.length, queue === ChatRequestQueueKind.Steering ? 1 : 0);
-			assert.deepEqual((f.queues[0] ?? f.steers[0]).input, [...(queue === ChatRequestQueueKind.Queued ? [unboundArtifactToolSelection] : []), { type: 'text', text: 'Before ' }, { type: 'context', name: 'note', content: 'Captured context' }, { type: 'text', text: ' After' }]);
+			assert.deepEqual((f.queues[0] ?? f.steers[0]).input, [{ type: 'text', text: 'Before ' }, { type: 'context', name: 'note', content: 'Captured context' }, { type: 'text', text: ' After' }]);
 		});
 		test(`${kind} idle explicit ${queue} starts a normal request`, async () => {
 			const f = fixture(kind);
@@ -2523,7 +2502,7 @@ for (const kind of ['Code', 'Cowork'] as const) test(`${kind} submits a task com
 		await f.model.send('/plan Inspect task.ts', undefined, undefined, running ? { queue: ChatRequestQueueKind.Steering } : undefined);
 		const requests = running ? f.queues : f.starts;
 		assert.equal(requests.length, 1);
-		assert.deepEqual(requests[0].input, [unboundArtifactToolSelection, { type: 'text', text: '/plan Inspect task.ts' }]);
+		assert.deepEqual(requests[0].input, [{ type: 'text', text: '/plan Inspect task.ts' }]);
 		assert.ok(!('mode' in requests[0]));
 		assert.equal(requests[0].commandInterpretation, undefined);
 		assert.equal(f.steers.length, 0);
@@ -2539,7 +2518,7 @@ test('Code workflows start a new turn after active work', async () => {
 		assert.equal(f.starts.length, 0);
 		assert.equal(f.steers.length, 0);
 		assert.equal(f.queues.length, 1);
-		assert.deepEqual(f.queues[0]!.input, [unboundArtifactToolSelection, { type: 'text', text: `/${name} Synthetic arguments` }]);
+		assert.deepEqual(f.queues[0]!.input, [{ type: 'text', text: `/${name} Synthetic arguments` }]);
 	}
 });
 
@@ -2552,7 +2531,7 @@ test('Cowork submits slash text literally for start and queue', async () => {
 		await f.model.send('/team Keep this as a message', undefined, undefined, route === 'queue' ? { queue: ChatRequestQueueKind.Queued } : undefined);
 		const request = route === 'start' ? f.starts[0]! : f.queues[0]!;
 		assert.equal(request.commandInterpretation, 'literal');
-		assert.deepEqual(request.input, [unboundArtifactToolSelection, { type: 'text', text: '/team Keep this as a message' }]);
+		assert.deepEqual(request.input, [{ type: 'text', text: '/team Keep this as a message' }]);
 		assert.equal(f.compacts.length, 0);
 		assert.equal(f.consults.length, 0);
 	}
@@ -2563,7 +2542,7 @@ test('Cowork shared command adapter treats Code commands as literal messages', a
 	using resources = f.resources;
 	await f.model.initialize();
 	await f.model.executeServerCommand('compact', 'keep this text');
-	assert.deepEqual(f.starts[0]!.input, [unboundArtifactToolSelection, { type: 'text', text: '/compact keep this text' }]);
+	assert.deepEqual(f.starts[0]!.input, [{ type: 'text', text: '/compact keep this text' }]);
 	assert.equal(f.starts[0]!.commandInterpretation, 'literal');
 	assert.equal(f.compacts.length, 0);
 });

@@ -1,5 +1,4 @@
 import '../../../../../base/browser/ui/edgeFade.css';
-import { getCanvasDocumentOptions } from '../canvasDocumentOptions.js';
 import { canvasShortcutKeys, canvasVectorShortcutKeys } from '../canvasShortcutKeys.js';
 import { describeCanvasEffect } from '../canvasEffectLabels.js';
 import { canvasEffects } from '../../common/model/canvasEffects.js';
@@ -14,6 +13,8 @@ import { Separator, type IAction } from '../../../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { localize, onDidChangeLanguage } from '../../../../../nls.js';
+import { FloatingToolbar } from '../../../../../platform/actions/browser/floatingToolbar.js';
+import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { CanvasEditorMode, CanvasTool } from '../../common/config/canvasEditorConfiguration.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
@@ -29,9 +30,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { CanvasMediaPreview } from '../rendering/canvasMedia.js';
 import { CanvasViewport } from '../../../canvas/common/canvasViewport.js';
 import { CanvasEditorInputController } from '../controller/canvasEditorInputController.js';
-import { ArtifactToolbar } from '../../../artifact/browser/widget/artifactToolbar.js';
-import { ArtifactContextMenu } from '../../../artifact/browser/widget/artifactContextMenu.js';
-import type { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
+import { ArtifactContextMenu, artifactDropdownProvider } from '../../../artifact/browser/widget/artifactContextMenu.js';
 import { resolveCanvasConnectors } from '../../common/model/canvasConnectors.js';
 import { CanvasEditorActions, canvasInteraction } from '../canvasEditorActions.js';
 import type { CanvasEditorContributionFactory, ICanvasEditorView, ICanvasDrawingContribution, ICanvasPropertiesContribution, ICanvasEditorContribution, ICanvasEditorExtensions, ICanvasTextContribution } from '../canvasEditorBrowser.js';
@@ -39,7 +38,7 @@ import type { CanvasEditorContributionFactory, ICanvasEditorView, ICanvasDrawing
 const KEYBOARD_ZOOM_FACTOR = 1.2;
 const KEYBOARD_PAN_DISTANCE = 60;
 const focusedViews = new WeakMap<Element, CanvasEditorWidget>();
-/** Design document editor; document coordinates never depend on its viewport. */
+/** A single view of a shared canvas document with its own camera, selection and tools. */
 export class CanvasEditorWidget extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly commands: DocumentCommands;
@@ -54,9 +53,7 @@ export class CanvasEditorWidget extends Disposable {
 	private readonly messageDomNode: HTMLElement;
 	private readonly contextMenu: ArtifactContextMenu;
 	private vectorSelectionStatus: string | undefined;
-	private readonly toolbar: ArtifactToolbar;
-	private readonly toolActions: WorkbenchToolBar;
-	private readonly modeActions: WorkbenchToolBar;
+	readonly toolbar: FloatingToolbar;
 	private readonly editorActions: CanvasEditorActions;
 	private readonly text: ICanvasTextContribution;
 	private readonly drawing: ICanvasDrawingContribution;
@@ -87,15 +84,15 @@ export class CanvasEditorWidget extends Disposable {
 		this.canvas = this._register(contributionsFactory.createCanvasView(ownerDocument));
 		this.canvas.setTool(this.tool);
 		const stage = h(ownerDocument, 'div', { className: 'ash-sessions-design-stage ash-artifact-surface ash-fade-vertical' });
-		const menuClassName = getCanvasDocumentOptions(workingCopy.mode)?.menuClassName;
-		this.toolbar = this._register(instantiationService.createInstance(ArtifactToolbar, ownerDocument, { appearance: 'canvas', menuClassName }));
+		this.toolbar = this._register(instantiationService.createInstance(FloatingToolbar, stage, {
+			menuId: contributionsFactory.toolbarMenuId,
+			horizontalInset: 16,
+			ariaLabel: localize('sessions.artifacts.canvasTools', 'Canvas tools'),
+			contextMenuProvider: artifactDropdownProvider(instantiationService.get(IContextMenuService), { getCheckedActionsRepresentation: () => 'radio' }),
+		}));
 		this.contextMenu = this._register(instantiationService.createInstance(ArtifactContextMenu, {
 			getActionsContext: () => this,
-			menuClassName,
-			appearance: 'canvas',
 		}));
-		this.toolActions = this.toolbar.createActionGroup(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
-		this.modeActions = this.toolbar.createActionGroup(localize('sessions.artifacts.canvasEditorModes', 'Editor modes'));
 		this.editorActions = new CanvasEditorActions(
 			tool => commandService.executeCommand(`sessions.design.tool.${tool}`, this),
 			mode => commandService.executeCommand(`sessions.design.mode.${mode}`, this),
@@ -131,7 +128,7 @@ export class CanvasEditorWidget extends Disposable {
 			if (feature.layer) stage.append(feature.layer);
 			if (feature.onDidChangeScene) this._register(feature.onDidChangeScene(() => this.renderShapes()));
 		}
-		stage.append(this.toolbar.domNode);
+		stage.append(this.toolbar.element);
 		for (const feature of contributions.byId.values()) {
 			if (feature.overlay) stage.append(feature.overlay);
 		}
@@ -153,7 +150,13 @@ export class CanvasEditorWidget extends Disposable {
 			else if (this.selection.retain(getCanvasShapeEntries(this.workingCopy.model.value.shapes).map(entry => entry.shape))) { this.announceSelection(); }
 			this.render();
 		}));
+		const updateRestoring = () => {
+			this.domNode.inert = workingCopy.isRestoring;
+			this.domNode.setAttribute('aria-busy', String(workingCopy.isRestoring));
+		};
+		updateRestoring();
 		this._register(workingCopy.onDidChange(event => {
+			if (this.domNode.inert !== workingCopy.isRestoring) { updateRestoring(); }
 			if (workingCopy.isBusy) { this.cancelGesture(); }
 			if (event.message !== undefined) {
 				if (workingCopy.needsSaveRetry) { this.notifications.error(event.message); }
@@ -181,8 +184,7 @@ export class CanvasEditorWidget extends Disposable {
 		}, workingCopy, this.commands, this.selection, this.camera, this.drawing));
 
 		this._register(onDidChangeLanguage(() => {
-			this.toolActions.setAriaLabel(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
-			this.modeActions.setAriaLabel(localize('sessions.artifacts.canvasEditorModes', 'Editor modes'));
+			this.toolbar.actions.setAriaLabel(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
 			this.editorActions.invalidateLabels();
 			this.render();
 		}));
@@ -210,6 +212,8 @@ export class CanvasEditorWidget extends Disposable {
 	public focusProperties(): void { this.properties.focus(); }
 	private get activeContribution() { return this.contributions.byMode.get(this.mode); }
 	private get interaction() { return canvasInteraction(this.mode); }
+	public get currentMode(): CanvasEditorMode { return this.mode; }
+	public get currentTool(): CanvasTool { return this.tool; }
 	public get modeProperties() { return this.activeContribution?.modeProperties; }
 	public get hasProperties(): boolean { return this.interaction === 'edit'; }
 	public get propertySections(): HTMLElement[] {
@@ -235,13 +239,13 @@ export class CanvasEditorWidget extends Disposable {
 		const shift = (start: number, size: number, end: number) => size > end - 32
 			? (end + 32 - size) / 2 - start : Math.max(32 - start, Math.min(0, end - start - size));
 		const dx = shift(bounds.x * scale + panX, bounds.width * scale, clientWidth - 32);
-		const dy = shift(bounds.y * scale + panY, bounds.height * scale, clientHeight - this.toolbar.domNode.offsetHeight - 48);
+		const dy = shift(bounds.y * scale + panY, bounds.height * scale, clientHeight - this.toolbar.element.offsetHeight - 48);
 		if (dx || dy) { this.camera.panBy(dx, dy); this.applyTransform(); }
 	}
 
 	public fitContent(): void {
 		const bounds = canvasBounds(this.workingCopy.model.value.shapes.filter(shape => shape.visible !== false));
-		this.camera.fitBounds(bounds, this.dimension.width, this.canvas.domNode.clientHeight - this.toolbar.domNode.offsetHeight, { x: 40, y: 48 });
+		this.camera.fitBounds(bounds, this.dimension.width, this.canvas.domNode.clientHeight - this.toolbar.element.offsetHeight, { x: 40, y: 48 });
 		this.applyTransform();
 	}
 
@@ -250,7 +254,7 @@ export class CanvasEditorWidget extends Disposable {
 		if (!entry) { return; }
 		this.selectShapes([id]);
 		const inset = this.activeContribution?.layer?.offsetTop;
-		const height = inset && inset > 0 ? inset : this.canvas.domNode.clientHeight;
+		const height = inset && inset > 0 ? inset : this.toolbar.element.offsetTop || this.canvas.domNode.clientHeight;
 		this.camera.fitBounds(entry.world, this.dimension.width, height, { x: 24, y: 50 });
 		this.applyTransform();
 	}
@@ -259,7 +263,7 @@ export class CanvasEditorWidget extends Disposable {
 		this.visible = visible;
 		for (const feature of this.contributions.byId.values()) feature.setVisible?.(visible);
 		if (!visible) {
-			this.toolbar.hideMenu();
+			this.toolbar.actions.hideDropdown();
 			this.cancelGesture();
 			this.properties.cancel();
 			this.contextMenu.hide();
@@ -267,11 +271,8 @@ export class CanvasEditorWidget extends Disposable {
 		this.activeContribution?.setActive?.(visible);
 	}
 
-	public setWorkspaceToolbarContext(context: unknown): void {
-		this.toolbar.setWorkspaceContext(context);
-	}
-	public prependToolbarControl(control: HTMLElement): void {
-		this.toolbar.prependControl(control);
+	public addOverlay(element: HTMLElement): void {
+		this.canvas.domNode.after(element);
 	}
 
 	public static getFocused(element: HTMLElement): CanvasEditorWidget | undefined {
@@ -454,7 +455,7 @@ export class CanvasEditorWidget extends Disposable {
 	}
 
 	private renderShapes(): void {
-		this.canvas.domNode.style.backgroundColor = this.properties.background;
+		this.canvas.domNode.style.backgroundColor = this.properties.background ?? '#ffffff';
 		const scene = this.activeContribution?.getScene?.();
 		const preview = (shape: CanvasShape): CanvasShape => {
 			const fillPreview = this.properties.preview;
@@ -546,8 +547,7 @@ export class CanvasEditorWidget extends Disposable {
 		const selected = this.selectedShape;
 		const editorActions = this.editorActions.update(this.tool, this.mode, this.workingCopy.isBusy, this.contributions.tools?.toolLayout);
 		if (editorActions) {
-			this.toolActions.setActions(editorActions.tools);
-			this.modeActions.setActions(editorActions.modes);
+			this.toolbar.setActions(Separator.join(editorActions.tools, editorActions.modes));
 		}
 		for (const feature of this.contributions.byId.values()) feature.updateSelection?.(selected, this.workingCopy.isBusy);
 

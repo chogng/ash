@@ -29,6 +29,8 @@ use core_api::ActionPolicyService;
 use executor::ToolExecutorReviewer;
 use executor::ToolExecutorRuntime;
 
+mod artifact_scope;
+pub(crate) use artifact_scope::ArtifactScope;
 pub(crate) mod executor;
 mod file_tools;
 mod mcp_exposure;
@@ -468,6 +470,7 @@ impl ToolContribution {
 }
 
 pub(crate) struct ToolGeneration {
+    documents: ash_mcp_extension::McpChatProviders,
     pub(crate) tools: Arc<ToolRouter>,
     pub(crate) policy: Arc<dyn ActionPolicyService>,
     catalog: Vec<AgentToolCapabilityDto>,
@@ -733,6 +736,10 @@ pub(crate) fn compose_tool_generation(
         .collect();
     let search_enabled = search.is_some();
     Ok(Some(ToolGeneration {
+        documents: mcp_runtime
+            .as_ref()
+            .map(|mcp| mcp.chat_providers.clone())
+            .unwrap_or_default(),
         tools: Arc::new(ToolRouter {
             tool_sets,
             categories,

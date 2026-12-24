@@ -16,6 +16,7 @@ pub(crate) fn snapshot_tool_profile(
     definitions: &[ToolDefinition],
 ) -> Result<ToolProfileSnapshot, CoreError> {
     Ok(ToolProfileSnapshot {
+        requested: None,
         id: DEFAULT_CODING_TOOL_PROFILE_ID.into(),
         revision: DEFAULT_CODING_TOOL_PROFILE_REVISION.into(),
         definition_digest: tool_definition_digest(definitions)?,

@@ -174,7 +174,22 @@ pub struct AgentToolSourceGroupDto {
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct AgentToolsTurnContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub thread_id: Option<ThreadId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub artifact: Option<ash_protocol::ArtifactIntent>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentToolsReadParams {
+    /// Omit for the window inventory. An empty object previews an unbound chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub turn: Option<AgentToolsTurnContext>,
     /// When provided, apply the Session's persisted MCP enablement to the catalog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

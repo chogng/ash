@@ -239,6 +239,7 @@ pub(crate) fn queued_message(command: crate::app::AppCommand) -> ::queue::Queued
         .collect();
     ::queue::QueuedMessage {
         request: ::queue::QueueInput {
+            artifact_host: None,
             window: None,
             command_interpretation: ash_protocol::CommandInterpretation::Product,
             task_command: None,

@@ -2,7 +2,7 @@ import { Separator, SubmenuAction, type IAction } from '../../../../base/common/
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { baseQuery, visualTypes } from '../common/dataDocument.js';
 import { aggregations, calendarDate, comparisons, grains, operators, sorts, type DataFilter, type DataProfile, type DataQuery, type DataWidget } from '../common/dataQuery.js';
@@ -121,7 +121,7 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 	const widget = widgets[selected];
 	const query = widget && model.queryFor(widget);
 	const sourceId = query?.sourceId ?? model.current.id;
-	const add = new ArtifactToolbarMenu('data.add', labels.add, visualTypes.map(type =>
+	const add = new ToolBarMenu('data.add', labels.add, visualTypes.map(type =>
 		action('add.' + type, labels[type], icons[type], async () => {
 			const title = type === 'text' ? (await quick.input({ title: labels.editText }))?.trim() : null;
 			if (type === 'text' && !title) return;
@@ -142,7 +142,7 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 				const next = { ...query, ...change, id: shared ? generateUuid() : query.id };
 				changeWidget({ ...widget, type, queryId: next.id }, shared ? [...queries, next] : queries.map(q => q === query ? next : q));
 			};
-			edit.push(new ArtifactToolbarMenu('data.type', labels.type, visualTypes.filter(t => t !== 'text').map(type =>
+			edit.push(new ToolBarMenu('data.type', labels.type, visualTypes.filter(t => t !== 'text').map(type =>
 				action('type.' + type, labels[type], icons[type], () => {
 					if (widget.type === type) return;
 					if (type === 'metric' || widget.type === 'metric') {
@@ -150,18 +150,18 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 						patch({ group: defaults.group, series: null, grain: defaults.grain, comparison: null, sort: null, limit: null }, type);
 					} else changeWidget({ ...widget, type });
 				}, widget.type === type)), icons[widget.type]));
-			if (widget.type !== 'metric') edit.push(new ArtifactToolbarMenu('data.group', labels.group, columns.map(c =>
+			if (widget.type !== 'metric') edit.push(new ToolBarMenu('data.group', labels.group, columns.map(c =>
 				action('group.' + c.column, c.name, undefined, () => patch({
 					group: c.column, grain: c.type === 'date' ? 'day' : null,
 					series: c.column === query.series ? null : query.series, comparison: query.comparison === 'share' ? 'share' : null
 				}), query.group === c.column)), Lxicon.listUnordered));
-			edit.push(new ArtifactToolbarMenu('data.field', labels.field, columns.map(c =>
+			edit.push(new ToolBarMenu('data.field', labels.field, columns.map(c =>
 				action('field.' + c.column, c.name, undefined, () => patch({
 					field: c.column, aggregate: c.type !== 'number' ? 'distinct' : query.aggregate === 'count' ? 'sum' : query.aggregate,
 					calculation: c.type === 'number' ? query.calculation : null,
 				}),
 					query.aggregate !== 'count' && query.field === c.column)), Lxicon.splitHorizontal));
-			edit.push(new ArtifactToolbarMenu('data.aggregate', labels.aggregate, aggregations.map(aggregate =>
+			edit.push(new ToolBarMenu('data.aggregate', labels.aggregate, aggregations.map(aggregate =>
 				action(aggregate, labels[aggregate], undefined, () => {
 					const counting = aggregate === 'distinct' || aggregate === 'count';
 					const field = !counting && columns[query.field - 1].type !== 'number' ? profile.field.column : query.field;
@@ -192,6 +192,5 @@ export function visualActions(model: DataModel, selected: number, quick: IQuickI
 	}
 	if (!model.datasets.find(item => item.id === sourceId)?.automatic) more.push(action('reset', labels.reset, Lxicon.refresh, () => model.resetLayout(sourceId)));
 	const menu = Separator.join(edit, more);
-	const toolbar = Separator.join([add], edit, more.length ? [new ArtifactToolbarMenu('data.edit', labels.edit, more, Lxicon.ellipsis)] : []);
-	return { menu, toolbar };
+	return { menu, primary: Separator.join([add], edit), secondary: more };
 }

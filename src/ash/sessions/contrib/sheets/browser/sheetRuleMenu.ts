@@ -1,7 +1,7 @@
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import { ArtifactToolbarMenu } from '../../artifact/browser/widget/artifactToolbar.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { rangeLabel, ruleKinds, ruleLabel } from './ruleLabels.js';
 import type { ConditionalFormat } from '../common/conditionalFormats.js';
 import { SheetValueMenu } from './sheetTextMenu.js';
@@ -12,7 +12,7 @@ export function sheetRuleMenu(
 	rules: readonly ConditionalFormat[],
 	edit: (kind: ConditionalFormat['kind'], index?: number) => void,
 	save: (next: ConditionalFormat[]) => void,
-): ArtifactToolbarMenu {
+): ToolBarMenu {
 	const create = (kind: ConditionalFormat['kind']): IAction => ({
 		id: 'sheet.rules.' + kind, label: ruleKinds[kind], icon: icons[kind], tooltip: '', enabled: true, run: () => edit(kind),
 	});
@@ -39,9 +39,9 @@ export function sheetRuleMenu(
 		};
 	});
 	const show = localize({ bundle: 'ash.artifacts', key: 'ruleList' }, 'Show rules');
-	return new ArtifactToolbarMenu('sheet.conditionalFormat', localize({ bundle: 'ash.artifacts', key: 'conditionalFormat' }, 'Conditional formatting'), [
+	return new ToolBarMenu('sheet.conditionalFormat', localize({ bundle: 'ash.artifacts', key: 'conditionalFormat' }, 'Conditional formatting'), [
 		create('highlight'), create('colorScale'), create('dataBar'), new Separator(),
 		entries.length ? new SheetValueMenu('sheet.rules.list', show, Lxicon.listUnordered, String(entries.length), entries)
 			: { id: 'sheet.rules.list', label: show, enabled: false, icon: Lxicon.listUnordered, tooltip: '', run: () => { } },
-	], Lxicon.conditionalFormat, 'automatic');
+	], Lxicon.conditionalFormat, { indicator: 'automatic' });
 }

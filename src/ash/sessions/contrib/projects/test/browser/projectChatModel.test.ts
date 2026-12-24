@@ -30,7 +30,6 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browser/chat.js';
 import { chatCreationKinds, type IActiveSessionThread } from '../../../../../workbench/services/sessions/common/session.js';
-import { getArtifactRequestContext } from '../../../../common/chatCreation.js';
 import { openChatDraftWith } from '../../../chat/browser/chatDraftContext.js';
 import { ProjectChatModel } from '../../browser/projectChatModel.js';
 
@@ -230,7 +229,8 @@ suite('Project chat submission', () => {
 			await fixture.revealed.p;
 			assert.deepEqual(fixture.calls, ['create', 'link:1', 'send', 'open']);
 			assert.deepEqual(fixture.project.sessionIds, ['session']);
-			assert.deepEqual(fixture.turns[0].contexts, [attachment, getArtifactRequestContext(kind)]);
+			assert.deepEqual(fixture.turns[0].contexts, [attachment]);
+			assert.deepEqual(fixture.turns[0].toolScope?.artifact, { type: 'create', kind });
 		});
 	}
 
@@ -309,7 +309,7 @@ suite('Project chat submission', () => {
 		fixture.sendFailure = undefined;
 		await fixture.model.send('Retry this task');
 		await fixture.revealed.p;
-		assert.deepEqual(fixture.turns[0].contexts, [getArtifactRequestContext('slides')]);
+		assert.deepEqual(fixture.turns[0].toolScope?.artifact, { type: 'create', kind: 'slides' });
 		assert.deepEqual(fixture.calls, ['create', 'link:1', 'send', 'send', 'open']);
 	});
 

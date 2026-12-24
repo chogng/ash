@@ -86,7 +86,8 @@ const { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } = awa
 const { DesignPrototypeWidget } = await import('../../contrib/prototype/browser/designPrototypeWidget.js');
 const { CanvasEditorWidget } = await import('../../contrib/canvasEditor/browser/widget/canvasEditorWidget.js');
 const { CanvasWorkingCopy } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopy.js');
-const { CanvasEditorHost } = await import('../../contrib/canvasEditor/browser/canvasEditorHost.js');
+const { CanvasWorkspace } = await import('../../contrib/canvasEditor/browser/canvasWorkspace.js');
+const { CanvasWorkingCopyService, ICanvasWorkingCopyService } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopyService.js');
 const { CanvasEditorService, ICanvasEditorService } = await import('../../contrib/canvasEditor/browser/canvasEditorService.js');
 const { CanvasLayersViewPane } = await import('../../contrib/canvasEditor/browser/canvasLayersView.js');
 const { CanvasPropertiesViewPane } = await import('../../contrib/canvasEditor/browser/canvasPropertiesView.js');
@@ -237,17 +238,25 @@ function createPropertiesPane(instantiation: InstantiationService, host: HTMLEle
 	return pane;
 }
 
+function registerCanvasWorkingCopies(child: InstantiationService) {
+	const copies = child.createInstance(CanvasWorkingCopyService);
+	child.registerInstance(ICanvasWorkingCopyService, copies);
+	return copies;
+}
+
 class DesignEditorFixture extends Disposable {
-	readonly pane: InstanceType<typeof CanvasEditorHost>;
+	readonly pane: InstanceType<typeof CanvasWorkspace>;
+	readonly editor: InstanceType<typeof CanvasEditorWidget>;
 	readonly canvasEditors: InstanceType<typeof CanvasEditorService>;
 	readonly domNode: HTMLElement;
 	readonly propertiesDomNode: HTMLElement;
 	readonly layersDomNode: HTMLElement;
 
-	constructor() {
+	constructor(parent = services) {
 		super();
-		const child = services.createChild();
+		const child = parent.createChild();
 		child.registerInstance(IStorageService, this._register(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: generateUuid(), flushInterval: 0 })));
+		const copies = this._register(registerCanvasWorkingCopies(child));
 		this.canvasEditors = this._register(child.createInstance(CanvasEditorService));
 		child.registerInstance(ICanvasEditorService, this.canvasEditors);
 		const ownerDocument = browser.window.document;
@@ -258,13 +267,14 @@ class DesignEditorFixture extends Disposable {
 		this.layersDomNode = ownerDocument.createElement('section');
 		this.layersDomNode.dataset.part = 'sidebar';
 		ownerDocument.body.append(editorHost, this.propertiesDomNode, this.layersDomNode);
-		this.pane = this._register(child.createInstance(CanvasEditorHost, ArtifactWorkspaceId.Design));
+		this.pane = this._register(child.createInstance(CanvasWorkspace, copies.getDocument(ArtifactWorkspaceId.Design)));
 		this.pane.create(editorHost);
-		this.domNode = this.pane.domNode;
 		this._register(createPropertiesPane(child, this.propertiesDomNode, 'design'));
 		const layers = this._register(child.createInstance(CanvasLayersViewPane, this.layersDomNode, { id: 'design.layers', title: 'Layers' }));
 		layers.setVisible(true);
 		this.pane.setVisible(true);
+		this.editor = this.canvasEditors.activeEditor.get()!;
+		this.domNode = this.editor.domNode;
 		this._register(child);
 		this._register(toDisposable(() => { editorHost.remove(); this.propertiesDomNode.remove(); this.layersDomNode.remove(); }));
 	}
@@ -512,7 +522,7 @@ test('Design canvas resolves its accessible name from the Chinese language pack'
 test('Design color formats preserve alpha, reject invalid values and share document undo', () => {
 	using view = createView();
 	view.domNode.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
-	const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model;
+	const model = view.editor.workingCopy.model;
 	view.propertiesDomNode.querySelector<HTMLButtonElement>('button[aria-label="Fill"]')!.click();
 	const picker = browser.window.document.querySelector<HTMLElement>('.ash-color-picker')!;
 	const format = picker.querySelector<HTMLSelectElement>('select')!;
@@ -538,7 +548,7 @@ test('Design color formats preserve alpha, reject invalid values and share docum
 	const brightness = picker.querySelector<HTMLInputElement>('input[aria-label="HSB B"]')!;
 	brightness.value = '50'; brightness.dispatchEvent(new browser.window.Event('change'));
 	assert.equal(model.value.shapes[0].fill, '#80000040');
-	view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.undo();
+	view.editor.workingCopy.model.undo();
 	assert.equal(model.value.shapes[0].fill, '#ff000040');
 	assert.equal(colorContextView.visible, false);
 });
@@ -546,7 +556,7 @@ test('Design color formats preserve alpha, reject invalid values and share docum
 test('Design color preview cancels without editing and one committed range gesture undoes once', () => {
 	using view = createView();
 	view.domNode.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
-	const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model;
+	const model = view.editor.workingCopy.model;
 	const fillButton = view.propertiesDomNode.querySelector<HTMLButtonElement>('button[aria-label="Fill"]')!;
 	// jsdom has no layout; model the painted trigger without making hidden or detached targets visible.
 	Object.defineProperty(fillButton, 'getClientRects', {
@@ -578,9 +588,9 @@ test('Design color preview cancels without editing and one committed range gestu
 	}
 	alpha.dispatchEvent(new browser.window.Event('change'));
 	assert.equal(model.value.shapes[0].fill, '#80808080');
-	view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.undo();
+	view.editor.workingCopy.model.undo();
 	assert.equal(model.value.shapes[0].fill, '#808080');
-	view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.redo();
+	view.editor.workingCopy.model.redo();
 	assert.equal(model.value.shapes[0].fill, '#80808080');
 });
 
@@ -699,7 +709,7 @@ test('Design saves before opening another file and rejects stale writes and inva
 	view.layout({ width: 200, height: 100 });
 	errors = []; writes.length = 0; revision = '0';
 	pressCanvas(view, 'r');
-	await view.pane.editor.saveDocument();
+	await view.editor.saveDocument();
 	assert.equal(view.domNode.classList.contains('dirty'), false);
 	pressCanvas(view, 'e');
 	await clickCanvasMenu(view, 'Open design');
@@ -707,16 +717,16 @@ test('Design saves before opening another file and rejects stale writes and inva
 	const saved = fileContent;
 	pressCanvas(view, 'Tab'); pressCanvas(view, 'ArrowRight');
 	revision = '99';
-	await view.pane.editor.saveDocument();
+	await view.editor.saveDocument();
 	assert.equal(writes.at(-1)!.expectedRevision, '2');
 	assert.equal(view.domNode.classList.contains('dirty'), true);
 	assert.equal(fileContent, saved);
 	assert.equal(errors.length, 1);
 	await clickCanvasMenu(view, 'Open design');
-	assert.equal(view.pane.workingCopy.needsSaveRetry, true);
+	assert.equal(view.editor.workingCopy.needsSaveRetry, true);
 	assert.equal(fileContent, saved);
 	revision = '2';
-	assert.equal(await view.pane.workingCopy.flushAutoSave(), true);
+	assert.equal(await view.editor.workingCopy.flushAutoSave(), true);
 	fileContent = '{"version":1,"shapes":[{"kind":"rectangle"}]}';
 	await clickCanvasMenu(view, 'Open design');
 	assert.equal(view.domNode.querySelectorAll('[data-shape-id]').length, 2);
@@ -751,7 +761,7 @@ test('Design edits text and path nodes, groups a selection, and exports safe SVG
 	assert.match(CanvasEditorWidget.getFocused(view.domNode)!.getAccessibleContent(), /中文 <script>/u);
 	assert.equal(view.domNode.querySelector('script'), null);
 	assert.equal(view.domNode.querySelectorAll('[data-text-paragraph]').length, 2);
-	view.pane.editor.selectShape(new DocumentCommands(view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
+	view.editor.selectShape(new DocumentCommands(view.editor.workingCopy.model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
 	const outgoing = view.propertiesDomNode.querySelector<HTMLInputElement>('input[aria-label="Outgoing handle X"]')!;
 	outgoing.value = '48';
 	outgoing.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
@@ -806,7 +816,7 @@ test('Design property sections follow the selected object and path stroke edits 
 	CanvasEditorWidget.getFocused(view.domNode)!.focusProperties();
 	assert.equal(position.open, true);
 	assert.equal(browser.window.document.activeElement?.getAttribute('aria-label'), 'X');
-	view.pane.editor.selectShape(new DocumentCommands(view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
+	view.editor.selectShape(new DocumentCommands(view.editor.workingCopy.model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
 	assert.deepEqual(sections(), ['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Bézier path', 'Vector tools', 'Prototype']);
 	const path = view.domNode.querySelector<SVGPathElement>('path[data-shape-id]')!;
 	const original = path.getAttribute('stroke-width');
@@ -868,7 +878,7 @@ test('Chinese Design actions and new property labels are localized', async () =>
 		createText(view);
 		assert.equal(view.propertiesDomNode.querySelector('.ash-sessions-design-properties textarea')!.getAttribute('aria-label'), '文字内容');
 		assert.deepEqual([...view.propertiesDomNode.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent), ['组件', '设计资源', '图层', '排列', '位置', '布局', '外观', '效果', '文字排版', '矢量工具', '原型']);
-		view.pane.editor.selectShape(new DocumentCommands(view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
+		view.editor.selectShape(new DocumentCommands(view.editor.workingCopy.model).addShape('path', { x: 200, y: 50 })); pressCanvas(view, 'Enter');
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="出控制点 X"]'));
 		assert.ok(view.propertiesDomNode.querySelector('input[aria-label="描边宽度"]'));
 		pressCanvas(view, 'F10', { shiftKey: true });
@@ -941,7 +951,7 @@ test('Design tool contribution draws a shape at document coordinates and hand ge
 	const pointer = (type: string, x: number, y: number): void => {
 		viewport.dispatchEvent(new browser.window.PointerEvent(type, { pointerId: 1, isPrimary: true, button: 0, clientX: x, clientY: y, bubbles: true, cancelable: true }));
 	};
-	const tools = view.domNode.querySelector('.ash-artifact-toolbar')!;
+	const tools = view.domNode.querySelector('.ash-floating-toolbar')!;
 	tools.querySelector<HTMLButtonElement>('button[aria-label="Rectangle"]')!.click();
 	pointer('pointerdown', 40, 30);
 	pointer('pointermove', 180, 90);
@@ -990,7 +1000,7 @@ test('Registered Design tools and modes act on the originating editor and preser
 	const trigger = first.domNode.querySelector<HTMLButtonElement>('button[aria-label="Shape tools"]')!;
 	trigger.click();
 	assert.deepEqual(contextMenu!.getActions().map(action => action.label), ['Rectangle', 'Ellipse']);
-	assert.equal(contextMenu!.getMenuClassName!(), 'ash-canvas-editor-menu');
+	assert.equal(contextMenu!.getMenuClassName!(), 'ash-artifact-menu');
 	contextMenu!.onHide!(true);
 });
 
@@ -1075,7 +1085,7 @@ test('Design panels share the editor selection and detach when the pane hides', 
 	assert.equal(view.layersDomNode.querySelectorAll('[role="treeitem"]').length, 2);
 	const rectangle = [...view.layersDomNode.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(element => element.textContent?.includes('Rectangle'))!;
 	rectangle.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
-	assert.deepEqual([...view.canvasEditors.activeEditor.get()!.selection.ids], [view.pane.workingCopy.model.value.shapes[0]!.id]);
+	assert.deepEqual([...view.canvasEditors.activeEditor.get()!.selection.ids], [view.editor.workingCopy.model.value.shapes[0]!.id]);
 	const ellipse = [...view.layersDomNode.querySelectorAll<HTMLElement>('[role="treeitem"]')].find(element => element.textContent?.includes('Ellipse'))!;
 	ellipse.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true, shiftKey: true }));
 	assert.equal(view.canvasEditors.activeEditor.get()!.selection.ids.size, 2);
@@ -1096,9 +1106,10 @@ test('Design shutdown automatically saves hidden documents without asking to sav
 	using child = services.createChild();
 	using shutdown = new Emitter<IBeforeShutdownEvent>();
 	child.registerInstance(ILifecycleService, { ...services.get(ILifecycleService), onBeforeShutdown: shutdown.event });
+	using copies = registerCanvasWorkingCopies(child);
 	using canvasEditors = child.createInstance(CanvasEditorService);
 	child.registerInstance(ICanvasEditorService, canvasEditors);
-	using page = child.createInstance(CanvasEditorHost, ArtifactWorkspaceId.Design);
+	using page = child.createInstance(CanvasWorkspace, copies.getDocument(ArtifactWorkspaceId.Design));
 	const host = browser.window.document.createElement('section');
 	browser.window.document.body.append(host);
 	using hostCleanup = toDisposable(() => host.remove());
@@ -1115,11 +1126,11 @@ test('Design shutdown automatically saves hidden documents without asking to sav
 		page.setVisible(false);
 		saveDecision = ConfirmResult.CANCEL;
 		assert.equal(await isVetoed(), false);
-		assert.equal(canvasEditors.getDocument(ArtifactWorkspaceId.Design).isDirty, false);
+		assert.equal(copies.getDocument(ArtifactWorkspaceId.Design).isDirty, false);
 		saveDecision = ConfirmResult.SAVE;
 		assert.equal(await isVetoed(), false);
 		assert.equal(parseCanvasDocument(fileContent).shapes.length, 1);
-		assert.equal(canvasEditors.getDocument(ArtifactWorkspaceId.Design).isDirty, false);
+		assert.equal(copies.getDocument(ArtifactWorkspaceId.Design).isDirty, false);
 		assert.equal(canvasEditors.activeEditor.get(), undefined);
 		page.setVisible(true);
 		pressCanvas(editor, 'e');
@@ -1152,6 +1163,7 @@ test('Design panel labels and empty states follow Chinese localization', async (
 
 test('Registered properties panes only borrow their own active canvas and release it while hidden', () => {
 	using child = services.createChild();
+	using copies = registerCanvasWorkingCopies(child);
 	using editors = child.createInstance(CanvasEditorService);
 	child.registerInstance(ICanvasEditorService, editors);
 	const host = browser.window.document.createElement('section');
@@ -1161,22 +1173,22 @@ test('Registered properties panes only borrow their own active canvas and releas
 	using slides = createPropertiesPane(child, host, 'slides');
 	assert.ok(design instanceof DesignPropertiesViewPane);
 	assert.ok(slides instanceof SlidesPropertiesViewPane);
-	using first = child.createInstance(CanvasEditorHost, ArtifactWorkspaceId.Slides);
-	using second = child.createInstance(CanvasEditorHost, ArtifactWorkspaceId.Slides);
-	first.create(host, editors.createArtifactDocument('slides', createSlides()));
-	second.create(host, editors.createArtifactDocument('slides', createSlides()));
+	using first = child.createInstance(CanvasWorkspace, copies.createArtifactDocument('slides', createSlides()));
+	using second = child.createInstance(CanvasWorkspace, copies.createArtifactDocument('slides', createSlides()));
+	first.create(host);
+	second.create(host);
 	first.setVisible(true);
-	const firstControls = first.editor.properties.domNode;
+	const firstControls = editors.activeEditor.get()!.properties.domNode;
 	const format = firstControls.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!;
 	format.value = 'html';
 	assert.equal(slides.element.contains(firstControls), true);
 	assert.equal(design.element.contains(firstControls), false);
 	second.setVisible(true);
 	assert.equal(host.contains(firstControls), false);
-	assert.equal(slides.element.contains(second.editor.properties.domNode), true);
+	assert.equal(slides.element.contains(editors.activeEditor.get()!.properties.domNode), true);
 	assert.equal(slides.element.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!.value, 'svg');
 	slides.setVisible(false);
-	assert.equal(host.contains(second.editor.properties.domNode), false);
+	assert.equal(host.contains(editors.activeEditor.get()!.properties.domNode), false);
 	first.setVisible(true);
 	assert.equal(host.contains(firstControls), false);
 	slides.setVisible(true);
@@ -1189,16 +1201,17 @@ test('Registered properties panes only borrow their own active canvas and releas
 
 test('Motion properties return the same keyframe controls to the timeline when changing modes or hiding the pane', () => {
 	using child = services.createChild();
+	using copies = registerCanvasWorkingCopies(child);
 	using editors = child.createInstance(CanvasEditorService);
 	child.registerInstance(ICanvasEditorService, editors);
 	const host = browser.window.document.createElement('section');
 	using pane = createPropertiesPane(child, host, 'motion');
-	using canvas = child.createInstance(CanvasEditorHost, ArtifactWorkspaceId.Design);
-	canvas.create(host, editors.createArtifactDocument('motion', []));
+	using canvas = child.createInstance(CanvasWorkspace, copies.createArtifactDocument('motion', []));
+	canvas.create(host);
 	const keyframe = canvas.domNode.querySelector('input[aria-label="Keyframe X"]')!;
 	assert.ok(keyframe);
 	canvas.setVisible(true);
-	const editor = canvas.editor;
+	const editor = editors.activeEditor.get()!;
 	editor.setMode(CanvasEditorMode.Motion);
 	assert.ok(pane.element.contains(keyframe));
 	assert.match(pane.getPropertiesHelp(), /add keyframes/u);
@@ -1214,10 +1227,11 @@ test('Motion properties return the same keyframe controls to the timeline when c
 
 test('Design page instances share the window document and retain independent editing state', async () => {
 	using child = services.createChild();
+	using copies = registerCanvasWorkingCopies(child);
 	using canvasEditors = child.createInstance(CanvasEditorService);
 	child.registerInstance(ICanvasEditorService, canvasEditors);
-	using firstPage = child.createInstance(CanvasEditorHost, ArtifactWorkspaceId.Design);
-	using secondPage = child.createInstance(CanvasEditorHost, ArtifactWorkspaceId.Design);
+	using firstPage = child.createInstance(CanvasWorkspace, copies.getDocument(ArtifactWorkspaceId.Design));
+	using secondPage = child.createInstance(CanvasWorkspace, copies.getDocument(ArtifactWorkspaceId.Design));
 	const host = browser.window.document.createElement('section');
 	browser.window.document.body.append(host);
 	using hostCleanup = toDisposable(() => host.remove());
@@ -1241,11 +1255,18 @@ test('Design page instances share the window document and retain independent edi
 	first.focus();
 	assert.equal(canvasEditors.activeEditor.get(), first);
 	assert.equal(first.selection.ids.size, 1);
+	firstPage.dispose();
+	assert.equal(canvasEditors.activeEditor.get(), second);
+	assert.equal(second.workingCopy.isDisposed, false);
+	assert.equal(await copies.resolve(second.workingCopy.resource), second.workingCopy);
+	secondPage.dispose();
+	assert.equal(canvasEditors.activeEditor.get(), undefined);
+	assert.equal(second.workingCopy.model.value.shapes.length, 2);
 });
 
 test('Frame image properties, package media, backup recovery and SVG export keep one editable document', async () => {
 	using view = createView();
-	const controller = view.pane.workingCopy;
+	const controller = view.editor.workingCopy;
 	const bytes = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=', 'base64'));
 	const sha256 = createHash('sha256').update(bytes).digest('hex');
 	const asset = { id: generateUuid(), name: 'product.png', versions: [{ id: generateUuid(), sha256, path: `assets/${sha256}`, mediaType: 'image/png' as const, width: 1, height: 1 }] };
@@ -1301,7 +1322,7 @@ test('Frame image properties, package media, backup recovery and SVG export keep
 
 test('Frame rotation keeps keyboard movement in canvas directions and unclipped exports retain overflow', async () => {
 	using view = createView();
-	const controller = view.pane.workingCopy;
+	const controller = view.editor.workingCopy;
 	const child = { id: generateUuid(), kind: 'rectangle' as const, x: 20, y: 30, width: 50, height: 40, rotation: 0, fill: '#ffffff' };
 	const frame = { id: generateUuid(), kind: 'frame' as const, clip: false, children: [child], x: 100, y: 200, width: 100, height: 100, rotation: 90, fill: '#ffffff' };
 	controller.model.replace(documentFromShapes([frame]));
@@ -1430,6 +1451,7 @@ class ArtifactFixture extends Disposable {
 	page: InstanceType<typeof ArtifactsView> | InstanceType<typeof ArtifactWorkspaceHost>;
 	private readonly commands: CommandService;
 	readonly editors: InstanceType<typeof CanvasEditorService>;
+	readonly copies: InstanceType<typeof CanvasWorkingCopyService>;
 	constructor(parent = services) {
 		super();
 		setARIAContainer(browser.window.document.body);
@@ -1442,6 +1464,7 @@ class ArtifactFixture extends Disposable {
 		child.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => 'Press Alt+F1 for help.', show: () => { throw new Error('Unexpected accessible view'); }, disableHint: unexpected, showAccessibleViewHelp: () => { throw new Error('Unexpected accessible view'); }, dispose() { }, [Symbol.dispose]() { } });
 		const storage = this._register(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: generateUuid(), flushInterval: 0 }));
 		child.registerInstance(IStorageService, storage);
+		this.copies = this._register(registerCanvasWorkingCopies(child));
 		const fixture = this;
 		child.registerInstance(IEditorPart, {
 			groups: [],
@@ -1455,7 +1478,7 @@ class ArtifactFixture extends Disposable {
 			openEntry: async (entry, initialize) => {
 				if (entry.editorTool === 'artifacts') {
 					const id = entry.editorInput!.resource.path.split('/').at(-1)!;
-					this.showDocument(this.editors.artifactDocuments.get().get(id)!);
+					this.showDocument(this.copies.artifactDocuments.get().get(id)!);
 				}
 				initialize?.();
 			},
@@ -1480,8 +1503,8 @@ class ArtifactFixture extends Disposable {
 		this.page.layout({ width: 1000, height: 720 });
 		this.page.setVisible(true);
 	}
-	openMode(mode: Parameters<typeof this.editors.getDocument>[0]): void {
-		this.showDocument(this.editors.getDocument(mode));
+	openMode(mode: Parameters<typeof this.copies.getDocument>[0]): void {
+		this.showDocument(this.copies.getDocument(mode));
 	}
 
 	private showDocument(document: InstanceType<typeof CanvasWorkingCopy>): void {
@@ -1740,11 +1763,11 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	fixture.page.focus();
 	assert.equal(fixture.page.domNode.ownerDocument.activeElement, fixture.page.domNode);
 	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
-	const whiteboardToolbar = fixture.editors.activeEditor.get()!.domNode.querySelector('.ash-artifact-toolbar')!;
+	const whiteboardToolbar = fixture.editors.activeEditor.get()!.domNode.querySelector('.ash-floating-toolbar')!;
 	assert.ok(whiteboardToolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'));
 	assert.equal(whiteboardToolbar.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
 	fixture.click('Add note');
-	const whiteboard = fixture.editors.getDocument(ArtifactWorkspaceId.Whiteboard);
+	const whiteboard = fixture.copies.getDocument(ArtifactWorkspaceId.Whiteboard);
 	assert.equal(whiteboard.model.value.shapes[0].kind, 'group');
 	whiteboard.model.undo();
 	assert.equal(whiteboard.model.value.shapes.length, 0);
@@ -1761,10 +1784,10 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 		fixture.openMode(mode);
 		const editor = fixture.editors.activeEditor.get()!;
 		assert.equal(editor.workingCopy.model.value.mode, mode);
-		const toolbar = editor.domNode.querySelector('.ash-artifact-toolbar')!;
+		const toolbar = editor.domNode.querySelector('.ash-floating-toolbar')!;
 		assert.ok(toolbar.querySelector(`[data-action-id="sessions.artifacts.${mode}.${action}"]`));
 		assert.equal(toolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'), null);
-		assert.equal(fixture.editors.getDocument(mode).model.value.shapes.length, 0);
+		assert.equal(fixture.copies.getDocument(mode).model.value.shapes.length, 0);
 		assert.ok(fixture.page instanceof ArtifactWorkspaceHost);
 	}
 	fixture.openMode(ArtifactWorkspaceId.Design);
@@ -1777,13 +1800,78 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	assert.equal(fixture.editors.activeEditor.get(), design);
 });
 
+test('Design creates a first frame in the existing canvas and undo restores its size choices', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Design);
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const world = editor.domNode.querySelector('.ash-canvas-world')!;
+	const picker = editor.domNode.querySelector<HTMLElement>('.ash-design-start')!;
+	const buttons = [...picker.querySelectorAll('button')];
+	assert.equal(world.contains(picker), false);
+	assert.equal(model.canUndo, false);
+	assert.deepEqual(buttons.map(button => button.querySelector('.ash-button-label')!.textContent), ['Desktop', 'Phone', 'Square', 'Letter']);
+	for (const [index, [width, height]] of [[1440, 1024], [390, 844], [1080, 1080], [816, 1056]].entries()) {
+		assert.equal(picker.hidden, false);
+		buttons[index].click();
+		assert.equal(picker.hidden, true);
+		assert.equal(editor.domNode.ownerDocument.activeElement, editor.domNode);
+		assert.equal(editor.domNode.querySelector('.ash-canvas-world'), world);
+		assert.equal(model.value.shapes.length, 1);
+		const [frame] = model.value.shapes;
+		assert.ok(frame.kind === 'frame');
+		assert.deepEqual([frame.x, frame.y, frame.width, frame.height, frame.children.length], [0, 0, width, height, 0]);
+		assert.deepEqual([...editor.selection.ids], [frame.id]);
+		editor.undo();
+		assert.equal(model.value.shapes.length, 0);
+		assert.equal(picker.hidden, false);
+		editor.redo();
+		assert.equal(model.value.shapes[0].id, frame.id);
+		assert.equal(picker.hidden, true);
+		editor.undo();
+	}
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
+	assert.equal(fixture.page.domNode.querySelector('.ash-design-start'), null);
+});
+
+test('Design leaves the canvas available for other tools and hides the picker for unframed content', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(ArtifactWorkspaceId.Design);
+	const editor = fixture.editors.activeEditor.get()!;
+	const picker = editor.domNode.querySelector<HTMLElement>('.ash-design-start')!;
+	for (const key of ['h', 't', 'p']) {
+		pressCanvas(editor, key);
+		assert.equal(picker.hidden, true);
+		pressCanvas(editor, 'v');
+		assert.equal(picker.hidden, false);
+	}
+	editor.setMode(CanvasEditorMode.Draw);
+	pressCanvas(editor, 'v');
+	assert.equal(picker.hidden, true);
+	editor.setMode(CanvasEditorMode.Design);
+	assert.equal(picker.hidden, false);
+	pressCanvas(editor, 'r');
+	assert.equal(picker.hidden, true);
+	fixture.showHome();
+	fixture.openMode(ArtifactWorkspaceId.Design);
+	assert.equal(picker.hidden, true);
+	pressCanvas(editor, 'Delete');
+	assert.equal(picker.hidden, false);
+	editor.workingCopy.model.setBackground('#234567');
+	assert.equal(picker.hidden, true);
+	editor.undo();
+	assert.equal(picker.hidden, false);
+});
+
 test('Design owns HTML preview and retires the independent Make entry', () => {
 	using fixture = new ArtifactFixture();
 	fixture.openMode(ArtifactWorkspaceId.Design);
 	const preview = fixture.page.domNode.querySelector<HTMLIFrameElement>('.ash-design-html-preview')!;
+	const picker = fixture.page.domNode.querySelector<HTMLElement>('.ash-design-start')!;
 	assert.equal(preview.hidden, true);
 	fixture.click('Preview HTML');
 	assert.equal(preview.hidden, false);
+	assert.equal(picker.hidden, true);
 	assert.match(preview.srcdoc, /doctype html/iu);
 	const html = new browser.window.DOMParser().parseFromString(preview.srcdoc, 'text/html');
 	assert.match(html.querySelector('style')!.textContent, /^\.ash-design-scene \{ position: relative;/mu);
@@ -1794,6 +1882,7 @@ test('Design owns HTML preview and retires the independent Make entry', () => {
 	assert.match(preview.srcdoc, /doctype html/iu);
 	fixture.click('Preview HTML');
 	assert.equal(preview.hidden, true);
+	assert.equal(picker.hidden, false);
 	assert.equal(preview.srcdoc, '');
 	assert.equal(CommandsRegistry.hasCommand('sessions.artifacts.open.make'), false);
 });
@@ -1866,14 +1955,14 @@ test('Artifacts reports generated file open failures and retains the published c
 test('Artifacts Slides order and Brand variants use their own complete undo history', () => {
 	using fixture = new ArtifactFixture();
 	fixture.openMode(ArtifactWorkspaceId.Slides);
-	const toolbar = fixture.page.domNode.querySelector('.ash-artifact-toolbar-workspace')!;
+	const toolbar = fixture.page.domNode.querySelector('.ash-floating-toolbar')!;
 	const earlier = () => toolbar.querySelector<HTMLButtonElement>('[data-action-id="sessions.artifacts.slides.earlier"] button')!;
 	const later = () => toolbar.querySelector<HTMLButtonElement>('[data-action-id="sessions.artifacts.slides.later"] button')!;
 	assert.equal(earlier().disabled, true);
 	assert.equal(later().disabled, true);
 	fixture.click('Add slide');
 	fixture.click('Add slide');
-	const slides = fixture.editors.getDocument(ArtifactWorkspaceId.Slides).model;
+	const slides = fixture.copies.getDocument(ArtifactWorkspaceId.Slides).model;
 	const order = slides.value.shapes.map(shape => shape.id);
 	assert.deepEqual(slides.value.shapes.map(shape => [shape.width, shape.height]), [[1280, 720], [1280, 720]]);
 	assert.equal(earlier().disabled, false);
@@ -1894,7 +1983,7 @@ test('Artifacts Slides order and Brand variants use their own complete undo hist
 	fixture.openMode(ArtifactWorkspaceId.Brand);
 	fixture.click('Square asset');
 	fixture.click('Create size variants');
-	const brand = fixture.editors.getDocument(ArtifactWorkspaceId.Brand).model;
+	const brand = fixture.copies.getDocument(ArtifactWorkspaceId.Brand).model;
 	assert.deepEqual(brand.value.shapes.map(shape => [shape.width, shape.height]), [[1080, 1080], [1080, 1080], [1080, 1920], [1200, 628]]);
 	assert.equal(parseCanvasDocument(serializeCanvasDocument(brand.value)).mode, ArtifactWorkspaceId.Brand);
 	brand.undo();
@@ -1907,9 +1996,9 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 	using second = new ArtifactFixture();
 	first.openMode(ArtifactWorkspaceId.Slides);
 	second.openMode(ArtifactWorkspaceId.Slides);
-	const firstDocument = first.editors.getDocument(ArtifactWorkspaceId.Slides);
+	const firstDocument = first.copies.getDocument(ArtifactWorkspaceId.Slides);
 	const firstSlides = firstDocument.model;
-	const secondSlides = second.editors.getDocument(ArtifactWorkspaceId.Slides).model;
+	const secondSlides = second.copies.getDocument(ArtifactWorkspaceId.Slides).model;
 	const addSlide = 'sessions.artifacts.slides.add';
 	let source: unknown;
 	using listener = commandService.onWillExecuteCommand(event => {
@@ -1962,9 +2051,9 @@ test('Artifacts shutdown automatically saves dirty documents in hidden modes', a
 	using child = services.createChild();
 	using shutdown = new Emitter<IBeforeShutdownEvent>();
 	child.registerInstance(ILifecycleService, { ...services.get(ILifecycleService), onBeforeShutdown: shutdown.event });
-	using editors = child.createInstance(CanvasEditorService);
-	editors.getDocument(ArtifactWorkspaceId.Design);
-	const slides = editors.getDocument(ArtifactWorkspaceId.Slides);
+	using copies = child.createInstance(CanvasWorkingCopyService);
+	copies.getDocument(ArtifactWorkspaceId.Design);
+	const slides = copies.getDocument(ArtifactWorkspaceId.Slides);
 	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
 	new DocumentCommands(slides.model).addFrame({ x: 0, y: 0 });
 	try {
@@ -1973,7 +2062,6 @@ test('Artifacts shutdown automatically saves dirty documents in hidden modes', a
 		shutdown.fire({ reason: 'windowClose', veto: value => { vetoes.push(value); } });
 		assert.equal((await Promise.all(vetoes)).some(Boolean), false);
 		assert.equal(slides.isDirty, false);
-		assert.equal(editors.activeEditor.get(), undefined);
 	} finally { saveDecision = ConfirmResult.DONT_SAVE; }
 });
 import { IUriIdentityService } from '../../../platform/uriIdentity/common/uriIdentity.js';
@@ -1981,7 +2069,7 @@ import { UriIdentityService } from '../../../platform/uriIdentity/common/uriIden
 
 test('Design layout properties edit nested geometry, rename layers and save the same resolved document', async () => {
 	using view = createView();
-	const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model;
+	const model = view.editor.workingCopy.model;
 	pressCanvas(view, 'r');
 	pressCanvas(view, 'e');
 	pressCanvas(view, 'a', { ctrlKey: true });
@@ -2016,13 +2104,13 @@ test('Design layout properties edit nested geometry, rename layers and save the 
 	const html = generateDesignCode(model.value);
 	assert.match(html, /display: flex; flex-direction: column;[^{]*row-gap: 24px/u);
 	assert.match(html, /width: auto; align-self: stretch/u);
-	await view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).saveDocument();
+	await view.editor.workingCopy.saveDocument();
 	assert.deepEqual(parseCanvasDocument(fileContent), model.value);
-	assert.equal(view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).isDirty, false);
+	assert.equal(view.editor.workingCopy.isDirty, false);
 	editor.undo();
 	assert.equal((model.value.shapes[0] as typeof frame).children[0].width, 120);
 	editor.redo();
-	assert.equal(view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).isDirty, false);
+	assert.equal(view.editor.workingCopy.isDirty, false);
 	select('Layout flow', 'none');
 	assert.equal((model.value.shapes[0] as typeof frame).autoLayout, undefined);
 	editor.selectShape(frame.children[0].id);
@@ -2037,7 +2125,7 @@ test('Design layer shortcuts duplicate containers and reorder children through t
 	pressCanvas(view, 'r'); pressCanvas(view, 'e');
 	pressCanvas(view, 'a', { ctrlKey: true }); pressCanvas(view, 'A', { shiftKey: true });
 	const editor = CanvasEditorWidget.getFocused(view.domNode)!;
-	const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model;
+	const model = view.editor.workingCopy.model;
 	const frame = model.value.shapes[0];
 	if (frame.kind !== 'frame') { assert.fail('Expected auto layout frame'); }
 	pressCanvas(view, 'd', { metaKey: true });
@@ -2081,7 +2169,7 @@ test('Design grid, wrapping and size limits edit one undoable document and rejec
 	pressCanvas(view, 'r'); pressCanvas(view, 'e'); pressCanvas(view, 'r');
 	pressCanvas(view, 'a', { ctrlKey: true }); pressCanvas(view, 'A', { shiftKey: true });
 	const editor = CanvasEditorWidget.getFocused(view.domNode)!;
-	const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model;
+	const model = view.editor.workingCopy.model;
 	const frame = (): Extract<CanvasShape, { kind: 'frame'; }> => model.value.shapes[0] as Extract<CanvasShape, { kind: 'frame'; }>;
 	const input = (name: string): HTMLInputElement => view.propertiesDomNode.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
 	const number = (name: string, value: string): void => { const field = input(name); field.value = value; field.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
@@ -2121,7 +2209,7 @@ test('Design grid, wrapping and size limits edit one undoable document and rejec
 	assert.equal(frame().children[0].sizeLimits, undefined);
 	editor.redo();
 	assert.equal(frame().children[0].sizeLimits?.maxWidth, 80);
-	await view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).saveDocument();
+	await view.editor.workingCopy.saveDocument();
 	assert.deepEqual(parseCanvasDocument(fileContent), model.value);
 	const { generateDesignCode } = await import('../../contrib/design/browser/code/designCodeGenerator.js');
 	assert.match(generateDesignCode(model.value), /display: grid; grid-template-columns:[^;]+50px/u);
@@ -2137,7 +2225,7 @@ test('Design grid, wrapping and size limits edit one undoable document and rejec
 });
 
 test('Design component controls create variants, preserve text overrides, reset, detach and save through one document', async () => {
-	using view = createView(); const editor = CanvasEditorWidget.getFocused(view.domNode)!; const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model;
+	using view = createView(); const editor = CanvasEditorWidget.getFocused(view.domNode)!; const model = view.editor.workingCopy.model;
 	const button = (label: string): void => { const button = [...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)!; assert.ok(button, label); button.click(); };
 	const field = (label: string, value: string): void => { const input = view.propertiesDomNode.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
 	createText(view); pressCanvas(view, 'k', { ctrlKey: true, altKey: true });
@@ -2157,7 +2245,7 @@ test('Design component controls create variants, preserve text overrides, reset,
 	assert.match(editor.getAccessibleContent(), /Instance of[\s\S]*Custom instance/u);
 	button('Reset all overrides'); assert.doesNotMatch(editor.getAccessibleContent(), /Custom instance/u);
 	editor.undo(); assert.match(editor.getAccessibleContent(), /Custom instance/u);
-	await view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent), model.value);
+	await view.editor.workingCopy.saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent), model.value);
 	pressCanvas(view, 'b', { metaKey: true, altKey: true });
 	assert.equal((model.value.shapes[1] as typeof instance).instance, undefined);
 	editor.undo(); assert.ok((model.value.shapes[1] as typeof instance).instance);
@@ -2204,8 +2292,11 @@ test('Design resource controls bind modes, reject invalid values, create styles 
 });
 
 test('Design library files publish media and review updates before changing consumers, preserving overrides and undo', async () => {
-	fileContent = ''; errors = [];
-	using publisher = services.createInstance(CanvasWorkingCopy, ArtifactWorkspaceId.Design);
+	errors = [];
+	// Publication and both autosaved drafts must retain distinct contents and revisions.
+	using fixture = new AutoSaveFixture();
+	const publisher = fixture.createDocument();
+	const readPublication = async () => (await fixture.files.readFile(fixture.copyResource)).content;
 	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
 	const author = new DocumentCommands(publisher.model);
 	const label: CanvasShape = { id: generateUuid(), kind: 'text', text: 'Initial', fontSize: 16, x: 0, y: 0, width: 100, height: 24, fill: '#123456', rotation: 0 };
@@ -2215,25 +2306,24 @@ test('Design library files publish media and review updates before changing cons
 	const main: CanvasShape = { id: generateUuid(), kind: 'frame', name: 'Button', x: 0, y: 0, width: 140, height: 40, rotation: 0, fill: '#ffffff', clip: false, children: [label, picture], component: { kind: 'main' } };
 	publisher.restoreBackup(JSON.stringify({ manifest: serializeCanvasDocument(documentFromShapes([main], undefined, [{ id: assetId, name: 'Icon', versions: [{ id: versionId, sha256, path: `assets/${sha256}`, mediaType: 'image/png', width: 20, height: 20 }] }])), media: { [sha256]: Buffer.from(bytes).toString('base64') } }));
 	author.insertShape({ ...label, id: generateUuid(), text: 'Unpublished notes', x: 1000 });
-	await publisher.publishLibrary(); const initialPublication = fileContent; assert.equal(JSON.parse(fileContent).kind, 'ash-design-library'); assert.equal(JSON.stringify(JSON.parse(fileContent).document).includes('Unpublished notes'), false);
-	using view = createView(); const consumer = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design); const commands = new DocumentCommands(consumer.model);
+	await publisher.publishLibrary(); const initialPublication = await readPublication();
+	assert.equal(JSON.parse(initialPublication).kind, 'ash-design-library');
+	assert.equal(JSON.stringify(JSON.parse(initialPublication).document).includes('Unpublished notes'), false);
+	using view = new DesignEditorFixture(fixture.child); const consumer = view.editor.workingCopy; const commands = new DocumentCommands(consumer.model);
 	await consumer.addLibrary(); assert.equal(consumer.model.value.resources!.libraries.length, 1);
 	const id = commands.components.createInstance(main.id)!; const current = () => consumer.model.value.shapes[0] as Extract<CanvasShape, { kind: 'frame'; }>;
 	const child = current().children[0]; assert.equal(current().instance!.componentId, main.id);
 	commands.updateShape({ ...child, kind: 'text', text: 'My label', fontSize: 16 });
 	author.updateShape({ ...label, text: 'Published', fill: '#ff0000' }); await publisher.publishLibrary();
-	assert.notEqual(fileContent, initialPublication); await consumer.checkLibraryUpdate(publisher.model.value.documentId);
+	assert.notEqual(await readPublication(), initialPublication); await consumer.checkLibraryUpdate(publisher.model.value.documentId);
 	assert.equal(current().children[0].fill, '#123456'); assert.ok(consumer.getLibraryUpdate(publisher.model.value.documentId));
 	assert.match(view.propertiesDomNode.textContent!, /Review the published changes/u);
 	const accept = [...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.startsWith('Accept update:'))!; accept.click();
 	assert.equal(current().children[0].fill, '#ff0000'); assert.equal((current().children[0] as Extract<CanvasShape, { kind: 'text'; }>).text, 'My label');
 	consumer.model.undo(); assert.equal(current().children[0].fill, '#123456'); consumer.model.redo();
-	const savingFrom = writes.length;
+	assert.equal(await consumer.flushAutoSave(), true);
 	assert.equal(await consumer.saveDocument(), true);
-	// The publisher can autosave too; inspect the consumer's write rather than the fixture's last write across all documents.
-	const savedWrite = writes.slice(savingFrom).reverse().find(write => JSON.parse(write.content).documentId === consumer.model.value.documentId);
-	assert.ok(savedWrite);
-	const saved = parseCanvasDocument(savedWrite.content);
+	const saved = parseCanvasDocument((await fixture.files.readFile(consumer.savedResource!)).content);
 	assert.deepEqual(saved, consumer.model.value);
 	assert.equal(saved.resources!.libraries[0].document.shapes[0].id, main.id);
 	assert.deepEqual(consumer.readMedia(saved.assets[0].versions[0]), bytes); assert.deepEqual(errors, []);
@@ -2241,7 +2331,7 @@ test('Design library files publish media and review updates before changing cons
 
 test('Design library imports reject corrupt media without changing the active document', async () => {
 	errors = [];
-	using view = createView(); const controller = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design); pressCanvas(view, 'r'); const before = serializeCanvasDocument(controller.model.value);
+	using view = createView(); const controller = view.editor.workingCopy; pressCanvas(view, 'r'); const before = serializeCanvasDocument(controller.model.value);
 	const assetId = generateUuid(); const versionId = generateUuid(); const hash = '0'.repeat(64);
 	const snapshot = documentFromShapes([], undefined, [{ id: assetId, name: 'Corrupt', versions: [{ id: versionId, sha256: hash, path: `assets/${hash}`, mediaType: 'image/png', width: 10, height: 10 }] }]);
 	fileContent = JSON.stringify({ kind: 'ash-design-library', name: 'Broken', document: JSON.parse(serializeCanvasDocument(snapshot)), media: { [hash]: 'YWJj' } });
@@ -2249,7 +2339,7 @@ test('Design library imports reject corrupt media without changing the active do
 });
 
 test('Design text, effect and layout guide styles render safely and artwork exports omit guides', async () => {
-	using view = createView(); const controller = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design);
+	using view = createView(); const controller = view.editor.workingCopy;
 	const label: CanvasShape = { id: generateUuid(), kind: 'text', x: 0, y: 0, width: 100, height: 80, rotation: 0, fill: '#abcdef', text: 'First\nSecond', fontSize: 20, fontFamily: 'serif', fontWeight: 700, lineHeight: 30, letterSpacing: 2, effects: { x: 0, y: 4, blur: 8, color: '#00000080' } };
 	controller.model.applyEdit([{ id: generateUuid(), kind: 'frame', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#ffffff', clip: false, children: [label], layoutGuide: { size: 8, color: '#ff000040' } }]);
 	const text = view.domNode.querySelector<HTMLElement>('[data-artifact-canvas-text]')!; assert.equal(text.style.fontFamily, 'serif'); assert.equal(text.style.fontWeight, '700'); assert.equal((text.children[1] as HTMLElement).style.lineHeight, '30px'); assert.ok(view.domNode.querySelector('[data-layout-guide]'));
@@ -2278,7 +2368,7 @@ function prototypeScreens(): { home: Extract<CanvasShape, { kind: 'frame'; }>; d
 }
 
 test('Prototype properties author interactions and transitions, save them, and retain undo and keyboard focus', async () => {
-	using view = createView(); const editor = view.pane.editor; const controller = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design); const { home, detail } = prototypeScreens();
+	using view = createView(); const editor = view.editor; const controller = view.editor.workingCopy; const { home, detail } = prototypeScreens();
 	controller.model.replace(documentFromShapes([home, detail])); editor.selectShape(home.id);
 	const root = view.propertiesDomNode.querySelector<HTMLDetailsElement>('.ash-prototype-properties')!; root.open = true;
 	const click = (name: string): void => { const button = [...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === name); assert.ok(button, name); button.click(); };
@@ -2295,7 +2385,7 @@ test('Prototype properties author interactions and transitions, save them, and r
 
 test('Prototype preview follows hotspot branches, overlay dismissal and Back, leaving the saved document unchanged', async () => {
 	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.pane.editor; const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model; const { home, detail, dialog } = prototypeScreens();
+	using view = createView(); const editor = view.editor; const model = view.editor.workingCopy.model; const { home, detail, dialog } = prototypeScreens();
 	const wire = (action: 'navigate' | 'overlay' | 'close', destination?: string) => ({ id: generateUuid(), trigger: 'click' as const, actions: [{ action, destination, transition: defaultPrototypeTransition }] });
 	model.replace(documentFromShapes([{ ...home, interactions: [wire('navigate', detail.id)] }, { ...detail, interactions: [wire('overlay', dialog.id)] }, { ...dialog, interactions: [wire('close')] }]));
 	editor.selectShape(home.id); editor.focus(); const version = model.version; const saved = serializeCanvasDocument(model.value);
@@ -2317,7 +2407,7 @@ test('Prototype preview follows hotspot branches, overlay dismissal and Back, le
 test('Prototype hover and press restore temporary navigation while mouse enter is permanent', async () => {
 	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
 	for (const trigger of ['hover', 'press', 'enter'] as const) {
-		using view = createView(); const editor = view.pane.editor; const { home, detail } = prototypeScreens();
+		using view = createView(); const editor = view.editor; const { home, detail } = prototypeScreens();
 		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger, actions: [{ action: 'navigate', destination: detail.id, transition: defaultPrototypeTransition }] }] }, detail]));
 		editor.selectShape(home.id); DesignPrototypeWidget.get(editor)!.showPreview();
 		const preview = view.domNode.querySelector<HTMLElement>('.ash-prototype-preview')!; const scene = preview.querySelector<SVGSVGElement>('.ash-prototype-preview-scene')!;
@@ -2330,7 +2420,7 @@ test('Prototype hover and press restore temporary navigation while mouse enter i
 
 test('Prototype cancels delayed transitions when hidden and renders animation frames without edits', async () => {
 	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.pane.editor; const { home, detail } = prototypeScreens();
+	using view = createView(); const editor = view.editor; const { home, detail } = prototypeScreens();
 	const callbacks = new Map<number, FrameRequestCallback>(); let next = 0;
 	const previousRequest = browser.window.requestAnimationFrame, previousCancel = browser.window.cancelAnimationFrame;
 	browser.window.requestAnimationFrame = callback => { callbacks.set(++next, callback); return next; };
@@ -2364,11 +2454,11 @@ test('Chinese Prototype properties, triggers and accessible descriptions use tra
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		using view = createView(); const { home, detail } = prototypeScreens(); view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.replace(documentFromShapes([home, detail])); view.pane.editor.selectShape(home.id);
+		using view = createView(); const { home, detail } = prototypeScreens(); view.editor.workingCopy.model.replace(documentFromShapes([home, detail])); view.editor.selectShape(home.id);
 		const root = view.propertiesDomNode.querySelector('.ash-prototype-properties')!;
 		[...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '添加交互')!.click();
 		assert.ok(root.querySelector('select[aria-label="触发器"]')); assert.ok(root.querySelector('select[aria-label="过渡"]'));
-		assert.match(view.pane.editor.getAccessibleContent(), /点击／轻触时.*跳转至/u);
+		assert.match(view.editor.getAccessibleContent(), /点击／轻触时.*跳转至/u);
 		assert.match(chinese.bundles.ash['sessions.design.prototype.help'], /智能动画.*未匹配图层溶解/u);
 	} finally { resetNlsResolver(); }
 });
@@ -2376,7 +2466,7 @@ test('Chinese Prototype properties, triggers and accessible descriptions use tra
 test('Prototype key, pointer and link triggers use the preview and repeated preview opens restore canvas input', async () => {
 	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
 	for (const trigger of ['key', 'drag', 'down', 'up', 'leave'] as const) {
-		using view = createView(); const editor = view.pane.editor; const { home, detail } = prototypeScreens();
+		using view = createView(); const editor = view.editor; const { home, detail } = prototypeScreens();
 		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger, key: 'k', actions: [{ action: 'navigate', destination: detail.id, transition: defaultPrototypeTransition }] }] }, detail]));
 		editor.selectShape(home.id); DesignPrototypeWidget.get(editor)!.showPreview(); DesignPrototypeWidget.get(editor)!.showPreview();
 		const preview = view.domNode.querySelector<HTMLElement>('.ash-prototype-preview')!; const scene = preview.querySelector<SVGSVGElement>('.ash-prototype-preview-scene')!; const hotspot = scene.querySelector(`[data-shape-id="${home.id}"]`)!;
@@ -2388,8 +2478,8 @@ test('Prototype key, pointer and link triggers use the preview and repeated prev
 		assert.equal(!!view.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!.inert, false);
 	}
 	using view = createView(); const { home } = prototypeScreens();
-	view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'url', url: 'https://example.com/prototype', transition: defaultPrototypeTransition }] }] }]));
-	DesignPrototypeWidget.get(view.pane.editor)!.showPreview();
+	view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'url', url: 'https://example.com/prototype', transition: defaultPrototypeTransition }] }] }]));
+	DesignPrototypeWidget.get(view.editor)!.showPreview();
 	const count = openedPrototypeLinks.length;
 	view.domNode.querySelector(`.ash-prototype-preview [data-shape-id="${home.id}"]`)!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true }));
 	assert.deepEqual(openedPrototypeLinks.slice(count), ['https://example.com/prototype']);
@@ -2397,7 +2487,7 @@ test('Prototype key, pointer and link triggers use the preview and repeated prev
 
 test('Prototype Change to authoring and preview preserve editable component instances', async () => {
 	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
-	using view = createView(); const editor = view.pane.editor; const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model; const commands = new DocumentCommands(model); const { home } = prototypeScreens();
+	using view = createView(); const editor = view.editor; const model = view.editor.workingCopy.model; const commands = new DocumentCommands(model); const { home } = prototypeScreens();
 	const main: Extract<CanvasShape, { kind: 'frame'; }> = { ...home, name: 'Button', component: { kind: 'main' }, width: 120, height: 40 };
 	model.replace(documentFromShapes([main])); const variant = commands.components.addVariant(main.id)!;
 	commands.updateShape({ ...model.value.shapes.flatMap(shape => shape.kind === 'frame' ? shape.children : []).find(shape => shape.id === variant)!, fill: '#ff0000' });
@@ -2416,7 +2506,7 @@ test('Prototype Change to authoring and preview preserve editable component inst
 
 test('Prototype action editor authors expressions, branches and custom springs, reorders with undo, and saves stable references', async () => {
 	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
-	using view = createView(); const editor = view.pane.editor, model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model, { home, detail, dialog } = prototypeScreens();
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail, dialog } = prototypeScreens();
 	model.replace(documentFromShapes([home, detail, dialog])); const commands = new DocumentCommands(model);
 	const collection = commands.resources.addCollection('State'), variable = commands.resources.addVariable(collection, 'count', 'number');
 	editor.selectShape(home.id); const root = view.propertiesDomNode.querySelector<HTMLDetailsElement>('.ash-prototype-properties')!; root.open = true;
@@ -2435,13 +2525,13 @@ test('Prototype action editor authors expressions, branches and custom springs, 
 	control('actions.1.branch.1.remove').click(); control('actions.1.up').click(); assert.equal(model.value.shapes[0].interactions![0].actions[0].action, 'conditional');
 	editor.undo(); assert.equal(model.value.shapes[0].interactions![0].actions[0].action, 'setVariable');
 	commands.resources.renameVariable(variable, 'cart count'); assert.equal((control('actions.0.value') as HTMLInputElement).value, '(`cart count` + 1)');
-	await view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent), model.value);
+	await view.editor.workingCopy.saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent), model.value);
 	assert.match(editor.getAccessibleContent(), /Set variable.*Conditional.*Navigate to/u);
 });
 
 test('Prototype animated chains defer later effects and cancel the entire continuation when closed or restarted', async () => {
 	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.pane.editor, model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model, { home, detail, dialog } = prototypeScreens();
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail, dialog } = prototypeScreens();
 	model.replace(documentFromShapes([{
 		...home, interactions: [{
 			id: generateUuid(), trigger: 'click', actions: [
@@ -2472,7 +2562,7 @@ test('Chinese Prototype action chains, condition errors and spring parameters us
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		using view = createView(); const { home, detail } = prototypeScreens(); view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.replace(documentFromShapes([home, detail])); view.pane.editor.selectShape(home.id);
+		using view = createView(); const { home, detail } = prototypeScreens(); view.editor.workingCopy.model.replace(documentFromShapes([home, detail])); view.editor.selectShape(home.id);
 		const root = view.propertiesDomNode.querySelector('.ash-prototype-properties')!;
 		const click = (text: string) => [...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === text)!.click();
 		const change = (label: string, value: string) => { const input = root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
@@ -2483,7 +2573,7 @@ test('Chinese Prototype action chains, condition errors and spring parameters us
 });
 
 test('Prototype scroll controls save undoable settings and preview handles wheel, keyboard and drag without document edits', async () => {
-	using view = createView(); const editor = view.pane.editor, model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model, { home } = prototypeScreens();
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home } = prototypeScreens();
 	const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Destination', x: 20, y: 800, width: 100, height: 60, rotation: 0, fill: '#ff0000' };
 	const fixed: CanvasShape = { ...target, id: generateUuid(), name: 'Toolbar', y: 10, height: 30 };
 	model.replace(documentFromShapes([{ ...home, height: 200, children: [fixed, target] }])); editor.selectShape(home.id);
@@ -2515,7 +2605,7 @@ test('Prototype scroll controls save undoable settings and preview handles wheel
 
 test('Prototype scroll animation recomputes fixed and sticky positions per frame, sequences actions and cancels on close', async () => {
 	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.pane.editor, model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model, { home } = prototypeScreens();
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home } = prototypeScreens();
 	const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 0, y: 800, width: 100, height: 60, rotation: 0, fill: '#ff0000' }, sticky: CanvasShape = { ...target, id: generateUuid(), y: 100, scrollPosition: 'sticky' }, fixed: CanvasShape = { ...target, id: generateUuid(), y: 10, scrollPosition: 'fixed' };
 	model.replace(documentFromShapes([{ ...home, height: 200, overflowDirection: 'vertical', children: [target, sticky, fixed], interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'scrollTo', destination: target.id, transition: { ...defaultPrototypeTransition, type: 'scroll', duration: 1000, easing: 'linear' } }, { action: 'url', url: 'https://example.com/scrolled', transition: defaultPrototypeTransition }] }] }]));
 	const callbacks = new Map<number, FrameRequestCallback>(); let next = 0;
@@ -2538,9 +2628,9 @@ test('Chinese Prototype overflow, fixed positioning, Scroll to and keyboard help
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		using view = createView(); const editor = view.pane.editor, { home } = prototypeScreens();
+		using view = createView(); const editor = view.editor, { home } = prototypeScreens();
 		const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: '页脚', x: 0, y: 900, width: 100, height: 60, rotation: 0, fill: '#ff0000' };
-		view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.replace(documentFromShapes([{ ...home, overflowDirection: 'vertical', children: [target] }])); editor.selectShape(home.id);
+		view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, overflowDirection: 'vertical', children: [target] }])); editor.selectShape(home.id);
 		const root = view.propertiesDomNode.querySelector('.ash-prototype-properties')!; assert.ok(root.querySelector('[aria-label="溢出滚动"]'));
 		editor.selectShape(target.id); const field = root.querySelector<HTMLSelectElement>('[aria-label="滚动定位"]')!; assert.deepEqual([...field.options].map(option => option.textContent), ['随父层滚动', '固定', '粘性']);
 		assert.match(chinese.bundles.ash['sessions.design.prototype.scrollHelp'], /粘性.*直接父层边界/u);
@@ -2550,9 +2640,9 @@ test('Chinese Prototype overflow, fixed positioning, Scroll to and keyboard help
 
 test('Scrolling preview keeps pending delay deadlines and respects reduced motion for Scroll to', async () => {
 	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.pane.editor, { home } = prototypeScreens();
+	using view = createView(); const editor = view.editor, { home } = prototypeScreens();
 	const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 0, y: 800, width: 100, height: 60, rotation: 0, fill: '#ff0000' };
-	view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.replace(documentFromShapes([{ ...home, height: 200, overflowDirection: 'vertical', children: [target], interactions: [{ id: generateUuid(), trigger: 'delay', delay: 5000, actions: [{ action: 'scrollTo', destination: target.id, transition: { ...defaultPrototypeTransition, type: 'scroll' } }] }] }]));
+	view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, height: 200, overflowDirection: 'vertical', children: [target], interactions: [{ id: generateUuid(), trigger: 'delay', delay: 5000, actions: [{ action: 'scrollTo', destination: target.id, transition: { ...defaultPrototypeTransition, type: 'scroll' } }] }] }]));
 	const timers = new Map<number, () => void>(); let next = 0;
 	const timeout = browser.window.setTimeout, clear = browser.window.clearTimeout, media = browser.window.matchMedia;
 	browser.window.setTimeout = ((callback: () => void) => { timers.set(++next, callback); return next; }) as typeof timeout; browser.window.clearTimeout = id => { if (id !== undefined) { timers.delete(id); } };
@@ -2574,18 +2664,18 @@ test('Design inline text commits composition, formats selections and groups typi
 	const input = (text: string) => editor().dispatchEvent(new browser.window.InputEvent('beforeinput', { inputType: 'insertText', data: text, bubbles: true, cancelable: true }));
 	input('Hello'); input(' world');
 	assert.equal(editor().textContent, 'Hello world');
-	view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.undo(); assert.equal(editor().textContent, 'Text');
-	view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.redo(); assert.equal(editor().textContent, 'Hello world');
+	view.editor.workingCopy.model.undo(); assert.equal(editor().textContent, 'Text');
+	view.editor.workingCopy.model.redo(); assert.equal(editor().textContent, 'Hello world');
 	editor().dispatchEvent(new browser.window.CompositionEvent('compositionstart', { bubbles: true }));
 	editor().textContent = '你好 world';
 	editor().dispatchEvent(new browser.window.InputEvent('input', { bubbles: true, isComposing: true }));
-	assert.equal((view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>).text, 'Hello world');
+	assert.equal((view.editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>).text, 'Hello world');
 	editor().dispatchEvent(new browser.window.CompositionEvent('compositionend', { bubbles: true, data: '你好' }));
-	assert.equal((view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>).text, '你好 world');
+	assert.equal((view.editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>).text, '你好 world');
 	const range = browser.window.document.createRange(); const node = editor().querySelector('span')!.firstChild!;
 	range.setStart(node, 0); range.setEnd(node, 2); const selection = browser.window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
 	editor().dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true, cancelable: true }));
-	const shape = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
+	const shape = view.editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
 	assert.deepEqual(shape.textRuns, [{ start: 0, end: 2, style: { fontWeight: 700 } }]);
 	editor().dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 	assert.equal(editor(), null);
@@ -2599,18 +2689,18 @@ test('Design character controls keep canvas selection, report mixed values and p
 	const range = browser.window.document.createRange(); const node = editor().querySelector('span')!.firstChild!; range.setStart(node, 0); range.setEnd(node, 5);
 	const selection = browser.window.getSelection()!; selection.removeAllRanges(); selection.addRange(range); browser.window.document.dispatchEvent(new browser.window.Event('selectionchange'));
 	const size = view.propertiesDomNode.querySelector<HTMLInputElement>('[aria-label="Font size"]')!; size.focus(); size.value = '36'; size.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
-	const shape = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
+	const shape = view.editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
 	assert.equal(shape.fontSize, 24); assert.deepEqual(shape.textRuns, [{ start: 0, end: 5, style: { fontSize: 36 } }]);
-	editor().focus(); view.pane.editor.selectAll(); assert.equal(size.value, ''); assert.equal(size.placeholder, 'Mixed');
+	editor().focus(); view.editor.selectAll(); assert.equal(size.value, ''); assert.equal(size.placeholder, 'Mixed');
 	const data = new Map<string, string>();
 	const clipboard = (type: string) => { const event = new browser.window.Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(event, 'clipboardData', { value: { setData: (type: string, value: string) => data.set(type, value), getData: (type: string) => data.get(type) ?? '' } }); editor().dispatchEvent(event); };
 	clipboard('copy'); assert.equal(data.get('text/plain'), 'Hello world'); assert.ok(data.get('text/html')?.includes('36px'));
-	clipboard('paste'); assert.equal((view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>).textRuns?.[0].style.fontSize, 36);
+	clipboard('paste'); assert.equal((view.editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>).textRuns?.[0].style.fontSize, 36);
 	data.clear(); data.set('text/html', '<p><b>Safe</b> <i>text</i><img src="https://invalid.test/image" onerror="alert(1)"><script>bad()</script></p>');
-	view.pane.editor.selectAll(); clipboard('paste');
-	const pasted = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
+	view.editor.selectAll(); clipboard('paste');
+	const pasted = view.editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
 	assert.equal(pasted.text, 'Safe text'); assert.equal(pasted.textRuns?.[0].style.fontWeight, 700); assert.equal(pasted.textRuns?.at(-1)?.style.fontStyle, 'italic'); assert.equal(editor().querySelector('script, img'), null);
-	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.value)), view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.value);
+	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(view.editor.workingCopy.model.value)), view.editor.workingCopy.model.value);
 	const { readCanvasTextHtml } = await import('../../contrib/canvasEditor/browser/text/textClipboard.js');
 	assert.equal(readCanvasTextHtml(browser.window.document, '<div><div>A</div>\n<div>B</div></div>').text, 'A\nB');
 });
@@ -2618,7 +2708,7 @@ test('Design character controls keep canvas selection, report mixed values and p
 test('Replacing a document cancels an unfinished text composition without writing into the replacement', () => {
 	using view = createView(); view.layout({ width: 400, height: 300 }); createText(view); pressCanvas(view, 'Enter');
 	const editor = view.domNode.querySelector<HTMLElement>('[contenteditable]')!; editor.dispatchEvent(new browser.window.CompositionEvent('compositionstart', { bubbles: true })); editor.textContent = '尚未提交';
-	const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model; const original = model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
+	const model = view.editor.workingCopy.model; const original = model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
 	model.replace(documentFromShapes([{ ...original, text: 'Replacement' }]));
 	assert.equal((model.value.shapes[0] as typeof original).text, 'Replacement'); assert.equal(model.canUndo, false); assert.equal(view.domNode.querySelector('[contenteditable]'), null);
 });
@@ -2642,7 +2732,7 @@ test('Design edits text inside scaled rotated groups and keeps the character edi
 	using view = createView(); view.layout({ width: 600, height: 400 });
 	const label: Extract<CanvasShape, { kind: 'text'; }> = { id: generateUuid(), kind: 'text', text: 'Grouped', fontSize: 20, x: 10, y: 5, width: 100, height: 30, rotation: 0, fill: '#000000', lineHeight: 25, textRuns: [{ start: 0, end: 3, style: { fontSize: 30, letterSpacing: 2 } }] };
 	const group: CanvasShape = { id: generateUuid(), kind: 'group', x: 100, y: 80, width: 240, height: 120, contentWidth: 120, contentHeight: 60, rotation: 30, fill: '#808080', children: [label] };
-	const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model; model.replace(documentFromShapes([group]));
+	const model = view.editor.workingCopy.model; model.replace(documentFromShapes([group]));
 	// The text centre is (220, 120) before the parent's rotation around (220, 140).
 	const viewport = view.domNode.querySelector<HTMLElement>('.ash-canvas-viewport')!;
 	viewport.dispatchEvent(new browser.window.MouseEvent('dblclick', { clientX: 230, clientY: 140 - 20 * Math.cos(Math.PI / 6), bubbles: true }));
@@ -2652,7 +2742,7 @@ test('Design edits text inside scaled rotated groups and keeps the character edi
 	const updated = (model.value.shapes[0] as Extract<CanvasShape, { kind: 'group'; }>).children[0] as typeof label;
 	assert.equal(updated.text, 'Edited'); assert.equal(updated.fontSize, 20); assert.equal(updated.x, 10); assert.equal(updated.y, 5);
 	view.domNode.querySelector('[contenteditable]')!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-	view.pane.editor.selectShape(group.id); pressCanvas(view, 'u');
+	view.editor.selectShape(group.id); pressCanvas(view, 'u');
 	const ungrouped = model.value.shapes[0] as typeof label;
 	assert.equal(ungrouped.fontSize, 40); assert.equal(ungrouped.lineHeight, 50); assert.equal(ungrouped.textRuns?.[0].style.fontSize, 60); assert.equal(ungrouped.textRuns?.[0].style.letterSpacing, 4);
 	model.undo(); assert.equal(model.value.shapes[0].kind, 'group');
@@ -2668,13 +2758,13 @@ test('Design font picker queries installed families only on request and accepts 
 		await new Promise(resolve => setTimeout(resolve, 0)); assert.equal(calls, 1);
 		const input = view.propertiesDomNode.querySelector<HTMLInputElement>('[aria-label="Font family"]')!; assert.ok(input.list); assert.deepEqual([...input.list.options].map(option => option.value).filter(value => value.startsWith('Test')), ['Test Sans', 'Test Serif']);
 		input.value = 'Test Serif'; input.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
-		assert.equal((view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>).fontFamily, 'Test Serif');
+		assert.equal((view.editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>).fontFamily, 'Test Serif');
 	} finally { if (previous) { Object.defineProperty(browser.window, 'queryLocalFonts', previous); } else { Reflect.deleteProperty(browser.window, 'queryLocalFonts'); } }
 });
 
 test('Linked text styles stay within the character selection and preserve subsequent caret emphasis', () => {
 	using view = createView(); view.layout({ width: 400, height: 300 }); createText(view);
-	const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model; const commands = new DocumentCommands(model);
+	const model = view.editor.workingCopy.model; const commands = new DocumentCommands(model);
 	const original = model.value.shapes[0] as Extract<CanvasShape, { kind: 'text'; }>;
 	const styleId = commands.resources.createStyle({ ...original, id: generateUuid(), fontSize: 32, fontWeight: 400, paragraphSpacing: 8 }, 'text', 'Body');
 	pressCanvas(view, 'Enter');
@@ -2690,8 +2780,8 @@ test('Linked text styles stay within the character selection and preserve subseq
 	let shape = model.value.shapes[0] as typeof original;
 	assert.deepEqual(shape.textRuns?.map(run => [run.start, run.end, run.styleId]), [[0, 5, styleId]]);
 	assert.equal(shape.textRuns![0].style.fontSize, 32); assert.equal(shape.fontSize, original.fontSize);
-	select(5, 5); assert.match(view.pane.editor.getAccessibleContent(), /Text selection 5–5/u, 'selected caret'); applyStyle();
-	assert.match(view.pane.editor.getAccessibleContent(), /Text selection 5–5/u, 'style preserves caret');
+	select(5, 5); assert.match(view.editor.getAccessibleContent(), /Text selection 5–5/u, 'selected caret'); applyStyle();
+	assert.match(view.editor.getAccessibleContent(), /Text selection 5–5/u, 'style preserves caret');
 	// JSDOM collapses DOM selection after focusin; place the browser caret explicitly.
 	select(5, 5); editor().dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true, cancelable: true })); input('!');
 	shape = model.value.shapes[0] as typeof original;
@@ -2704,7 +2794,7 @@ test('Linked text styles stay within the character selection and preserve subseq
 
 test('IME emoji replacement preserves Unicode boundaries and the surrounding rich text', () => {
 	using view = createView(); view.layout({ width: 400, height: 300 }); createText(view);
-	const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model; const commands = new DocumentCommands(model); const id = model.value.shapes[0].id;
+	const model = view.editor.workingCopy.model; const commands = new DocumentCommands(model); const id = model.value.shapes[0].id;
 	commands.text.replace(id, 0, 4, 'A😀tail'); commands.text.format(id, 3, 7, { fontWeight: 700 }); pressCanvas(view, 'Enter');
 	const editor = view.domNode.querySelector<HTMLElement>('[contenteditable]')!;
 	editor.dispatchEvent(new browser.window.CompositionEvent('compositionstart', { bubbles: true })); editor.textContent = 'A😃tail'; editor.dispatchEvent(new browser.window.CompositionEvent('compositionend', { bubbles: true, data: '😃' }));
@@ -2719,20 +2809,20 @@ test('Vector compound paths save, open and recover with editable handles and loc
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		using view = createView(); const controller = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design);
+		using view = createView(); const controller = view.editor.workingCopy;
 		const base: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 10, y: 20, width: 200, height: 100, rotation: 30, fill: '#123456' };
 		const contour = canvasShapeContours(base)[0];
 		const path: CanvasShape = { ...base, kind: 'path', ...contour, strokeWidth: 4, strokeCap: 'round', strokeJoin: 'bevel', dashArray: [12, 4], subpaths: [{ ...contour, nodes: contour.nodes.map(node => ({ ...node, x: node.x / 2, incoming: { x: -1, y: node.y } })) }] };
-		controller.model.replace(documentFromShapes([path])); view.pane.editor.selectShape(path.id);
+		controller.model.replace(documentFromShapes([path])); view.editor.selectShape(path.id);
 		assert.ok(view.propertiesDomNode.querySelector('[aria-label="控制柄镜像"]')); assert.ok(view.propertiesDomNode.querySelector('[aria-label="描边端点"]'));
 		const input = view.propertiesDomNode.querySelector<HTMLSelectElement>('[aria-label="轮廓"]')!; input.value = '1'; input.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 		assert.equal(view.propertiesDomNode.querySelector<HTMLInputElement>('[aria-label="入控制点 X"]')!.value, '-200');
 		assert.match(chinese.bundles.ash['sessions.design.vectorHelp'], /原始图层仍可编辑/u);
-		view.pane.editor.selectShape(new DocumentCommands(controller.model).addShape('rectangle', { x: 300, y: 300 })); view.pane.editor.selectShapes(controller.model.value.shapes.map(shape => shape.id));
+		view.editor.selectShape(new DocumentCommands(controller.model).addShape('rectangle', { x: 300, y: 300 })); view.editor.selectShapes(controller.model.value.shapes.map(shape => shape.id));
 		assert.ok([...view.propertiesDomNode.querySelectorAll('button')].some(button => button.textContent === '联集')); assert.ok([...view.propertiesDomNode.querySelectorAll('button')].some(button => button.textContent === '减去顶层'));
 		await controller.saveDocument(); const saved = parseCanvasDocument(fileContent); assert.deepEqual(saved, controller.model.value);
 		const backup = controller.backup(); controller.model.replace(documentFromShapes([])); controller.restoreBackup(backup); assert.deepEqual(controller.model.value, saved);
-		view.pane.editor.selectShape(path.id); await clickAction({ domNode: view.propertiesDomNode }, '转换为矢量网络');
+		view.editor.selectShape(path.id); await clickAction({ domNode: view.propertiesDomNode }, '转换为矢量网络');
 		assert.ok(view.propertiesDomNode.querySelector('[aria-label="网络线段"]')); assert.ok(view.propertiesDomNode.querySelector('[aria-label="填充此区域"]')); assert.ok(view.propertiesDomNode.querySelector('[aria-label="区域颜色"]'));
 		await controller.saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent), controller.model.value);
 		assert.match(chinese.bundles.ash['sessions.design.networkHelp'], /共享节点/u);
@@ -2756,7 +2846,7 @@ test('Vector compound paths save, open and recover with editable handles and loc
 
 test('Gradient properties commit stacks and keyboard edits atomically and persist their SVG appearance', async () => {
 	using view = createView(); view.layout({ width: 800, height: 600 });
-	const controller = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design), commands = new DocumentCommands(controller.model), id = commands.addShape('rectangle', { x: 100, y: 100 }); view.pane.editor.selectShape(id);
+	const controller = view.editor.workingCopy, commands = new DocumentCommands(controller.model), id = commands.addShape('rectangle', { x: 100, y: 100 }); view.editor.selectShape(id);
 	const select = (label: string, value: string) => { const input = view.propertiesDomNode.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
 	select('Fill type', 'linear'); assert.equal(controller.model.value.shapes[0].fills?.[0].type, 'linear'); assert.equal(view.domNode.querySelectorAll('linearGradient').length, 1);
 	await clickAction({ domNode: view.propertiesDomNode }, 'Add gradient stop'); const before = controller.model.value.shapes[0];
@@ -2765,7 +2855,7 @@ test('Gradient properties commit stacks and keyboard edits atomically and persis
 	await clickAction({ domNode: view.propertiesDomNode }, 'Duplicate fill'); select('Fill blend mode', 'multiply');
 	assert.equal(controller.model.value.shapes[0].fills!.length, 2); assert.equal(controller.model.value.shapes[0].fills![0].blendMode, 'multiply');
 	await controller.saveDocument(); assert.deepEqual(parseCanvasDocument(fileContent), controller.model.value);
-	const backup = controller.backup(); controller.model.replace(documentFromShapes([])); controller.restoreBackup(backup); view.pane.editor.selectShape(id);
+	const backup = controller.backup(); controller.model.replace(documentFromShapes([])); controller.restoreBackup(backup); view.editor.selectShape(id);
 	assert.equal(view.domNode.querySelectorAll('linearGradient').length, 2);
 	await clickCanvasMenu(view, 'Export SVG'); assert.match(fileContent, /linearGradient/u); assert.match(fileContent, /mix-blend-mode: multiply/u);
 	select('Layer blend mode', 'normal'); assert.equal(view.domNode.querySelector<SVGElement>('.ash-sessions-design-shapes > [data-shape-id]')!.style.isolation, 'isolate');
@@ -2776,7 +2866,7 @@ test('Gradient properties commit stacks and keyboard edits atomically and persis
 
 test('Plus darker containers retain clipped child prototype hotspots and keyboard navigation', async () => {
 	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
-	using view = createView(); const editor = view.pane.editor, model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model, { home, detail } = prototypeScreens();
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail } = prototypeScreens();
 	const button: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Continue', x: 10, y: 20, width: 80, height: 30, rotation: 15, fill: '#c0c0c0', interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultPrototypeTransition }] }] };
 	model.replace(documentFromShapes([{ ...home, blendMode: 'plus-darker', clip: true, children: [button] }, detail]));
 	editor.selectShape(home.id); const version = model.version; DesignPrototypeWidget.get(editor)!.showPreview();
@@ -2788,8 +2878,8 @@ test('Plus darker containers retain clipped child prototype hotspots and keyboar
 
 test('Effect properties save complete stacks, reject invalid input and retain one set of interactive layer IDs', async () => {
 	using view = createView(); view.layout({ width: 800, height: 600 });
-	const controller = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design), commands = new DocumentCommands(controller.model);
-	const id = commands.addShape('rectangle', { x: 100, y: 100 }); view.pane.editor.selectShape(id);
+	const controller = view.editor.workingCopy, commands = new DocumentCommands(controller.model);
+	const id = commands.addShape('rectangle', { x: 100, y: 100 }); view.editor.selectShape(id);
 	const select = (label: string, value: string) => { const input = view.propertiesDomNode.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
 	const number = (label: string, value: string) => { const input = view.propertiesDomNode.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!; input.value = value; input.dispatchEvent(new browser.window.Event('change', { bubbles: true })); };
 	await clickAction({ domNode: view.propertiesDomNode }, 'Add effect');
@@ -2818,7 +2908,7 @@ test('Effect properties save complete stacks, reject invalid input and retain on
 test('Shadow and blur containers preserve nested prototype keyboard hotspots without duplicating them in masks', async () => {
 	const { defaultPrototypeTransition } = await import('../../contrib/canvasEditor/common/model/prototype.js');
 	const { createCanvasEffect } = await import('../../contrib/canvasEditor/common/model/canvasEffects.js');
-	using view = createView(); const editor = view.pane.editor, model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model, { home, detail } = prototypeScreens();
+	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail } = prototypeScreens();
 	const button: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Continue', x: 10, y: 20, width: 80, height: 30, rotation: 15, fill: '#ffffff80', effects: [{ id: generateUuid(), type: 'background-blur', blur: 24, progressive: { startBlur: 0, start: { x: 0, y: .5 }, end: { x: 1, y: .5 } } }, createCanvasEffect('inner-shadow')], interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultPrototypeTransition }] }] };
 	model.replace(documentFromShapes([{ ...home, clip: true, children: [button], effects: [createCanvasEffect('drop-shadow'), { id: generateUuid(), type: 'layer-blur', blur: 8, progressive: { startBlur: 0, start: { x: .5, y: 0 }, end: { x: .5, y: 1 } } }] }, detail]));
 	editor.selectShape(home.id); const version = model.version; DesignPrototypeWidget.get(editor)!.showPreview();
@@ -2847,11 +2937,11 @@ test('Effect SVG export includes shadows cast by outside strokes and excludes du
 test('Progressive blur edits normalized positions with keyboard and cancels a drag inside a rotated scaled group', async () => {
 	const { canvasEffects } = await import('../../contrib/canvasEditor/common/model/canvasEffects.js');
 	using view = createView(); view.layout({ width: 800, height: 600 });
-	const model = view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model;
+	const model = view.editor.workingCopy.model;
 	const effect = { id: generateUuid(), type: 'layer-blur' as const, blur: 24, progressive: { startBlur: 0, start: { x: .5, y: 0 }, end: { x: .5, y: 1 } } };
 	const child: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 10, y: 10, width: 100, height: 50, rotation: 0, fill: '#00000080', effects: [effect] };
 	const group: CanvasShape = { id: generateUuid(), kind: 'group', x: 100, y: 80, width: 240, height: 140, contentWidth: 120, contentHeight: 70, rotation: 90, fill: '#ffffff', children: [child] };
-	model.replace(documentFromShapes([group])); view.pane.editor.selectShape(child.id);
+	model.replace(documentFromShapes([group])); view.editor.selectShape(child.id);
 	await clickAction({ domNode: view.propertiesDomNode }, 'Edit blur on canvas');
 	assert.equal(view.domNode.querySelectorAll('[data-blur-handle]').length, 3);
 	const read = () => canvasEffects(flattenCanvasShapes(model.value.shapes).find(shape => shape.id === child.id)!)[0];
@@ -2891,7 +2981,7 @@ test('Progressive blur edits normalized positions with keyboard and cancels a dr
 	const select = view.propertiesDomNode.querySelector<HTMLSelectElement>('[aria-label="Effect type"]')!;
 	select.value = 'background-blur'; select.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 	assert.deepEqual(read(), { ...effect, type: 'background-blur' });
-	await view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).saveDocument();
+	await view.editor.workingCopy.saveDocument();
 	assert.deepEqual(parseCanvasDocument(fileContent), model.value);
 });
 
@@ -2905,7 +2995,7 @@ test('Chinese progressive blur fields, descriptions and keyboard help are locali
 		using view = createView(); view.layout({ width: 400, height: 300 });
 		const effect = { id: generateUuid(), type: 'layer-blur' as const, blur: 20, progressive: { startBlur: 0, start: { x: .5, y: 0 }, end: { x: .5, y: 1 } } };
 		const shape: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 0, y: 0, width: 100, height: 100, rotation: 0, fill: '#000000', effects: [effect] };
-		view.canvasEditors.getDocument(ArtifactWorkspaceId.Design).model.replace(documentFromShapes([shape])); view.pane.editor.selectShape(shape.id);
+		view.editor.workingCopy.model.replace(documentFromShapes([shape])); view.editor.selectShape(shape.id);
 		for (const label of ['模糊模式', '起点模糊', '终点模糊', '模糊起点 X（%）', '模糊终点 Y（%）', '在画布上编辑模糊']) {
 			assert.ok(view.propertiesDomNode.querySelector(`[aria-label="${label}"]`), label);
 		}
@@ -2961,6 +3051,43 @@ class AutoSaveFixture extends Disposable {
 	async readActive(): Promise<ReturnType<typeof parseCanvasDocument>> { return parseCanvasDocument((await this.files.readFile(URI.joinPath(this.activeResource, 'manifest.json'))).content); }
 }
 
+test('Canvas working copies resolve by resource and survive a page hide without a mounted editor', async () => {
+	using fixture = new AutoSaveFixture();
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const design = copies.createArtifactDocument('design', []);
+	const motion = copies.createArtifactDocument('motion', []);
+	const standalone = copies.getDocument(ArtifactWorkspaceId.Design);
+	assert.equal(motion.mode, design.mode);
+	assert.equal(motion.kind, 'motion');
+	assert.notEqual(motion, design);
+	assert.notEqual(standalone, design);
+	for (const copy of [standalone, design, motion]) {
+		assert.equal(await copies.resolve(copy.resource), copy);
+		assert.deepEqual(fixture.child.get(IWorkingCopyService).get(copy.resource), [copy]);
+	}
+	assert.equal(await copies.resolve(design.resource.with({ path: '/motion/' + design.model.value.documentId })), undefined);
+	assert.equal(await copies.resolve(design.resource.with({ scheme: 'file' })), undefined);
+	new DocumentCommands(design.model).addFrame({ x: 0, y: 0 });
+	const reload = new browser.window.Event('beforeunload', { cancelable: true });
+	browser.window.dispatchEvent(reload);
+	assert.ok(reload.defaultPrevented);
+	// Capture the pagehide flush before the normal autosave timer can run.
+	const flush = design.flushAutoSave.bind(design);
+	let pending: Promise<boolean> | undefined;
+	design.flushAutoSave = () => pending = flush();
+	browser.window.dispatchEvent(new browser.window.Event('pagehide'));
+	assert.equal(await pending, true);
+	assert.ok(design.savedRevision);
+	assert.equal(design.isDirty, false);
+	const afterSave = new browser.window.Event('beforeunload', { cancelable: true });
+	browser.window.dispatchEvent(afterSave);
+	assert.equal(afterSave.defaultPrevented, false);
+	assert.equal(await copies.resolve(design.resource), design);
+	copies.dispose();
+	assert.equal(design.isDisposed, true);
+	assert.deepEqual(fixture.child.get(IWorkingCopyService).get(design.resource), []);
+});
+
 test('Artifact fixtures restore as ordinary editable documents and never overwrite edits or deleted work', async () => {
 	using fixture = new AutoSaveFixture();
 	const { prepareArtifactFixtures } = await import('./fixtures/artifactExamples.contribution.js');
@@ -2975,10 +3102,10 @@ test('Artifact fixtures restore as ordinary editable documents and never overwri
 	assert.equal(docs.toString(), existing.toString());
 	assert.deepEqual((await fixture.files.readFileBytes(docs)).bytes, content);
 	using view = new ArtifactFixture(fixture.child);
-	await view.editors.loadArtifactDocuments();
-	assert.deepEqual([...view.editors.artifactDocuments.get().values()].map(document => document.artifactKind).sort(), ['design', 'motion', 'slides', 'whiteboard']);
+	await view.copies.loadArtifactDocuments();
+	assert.deepEqual([...view.copies.artifactDocuments.get().values()].map(document => document.artifactKind).sort(), ['design', 'motion', 'slides', 'whiteboard']);
 	assert.equal(view.page.domNode.querySelectorAll('.ash-artifacts-work-grid').length, 1);
-	const deck = [...view.editors.artifactDocuments.get().values()].find(document => document.artifactKind === 'slides')!;
+	const deck = [...view.copies.artifactDocuments.get().values()].find(document => document.artifactKind === 'slides')!;
 	await view.runCommand('sessions.artifacts.openCanvasArtifact', deck.model.value.documentId);
 	view.click('Add slide');
 	await deck.flushAutoSave();
@@ -2991,9 +3118,9 @@ test('Artifact fixtures restore as ordinary editable documents and never overwri
 	await draftService.delete(data);
 	await prepareArtifactFixtures(fixture.files, profile);
 	using restored = new ArtifactFixture(fixture.child);
-	await restored.editors.loadArtifactDocuments();
-	assert.equal(restored.editors.artifactDocuments.get().size, 4);
-	assert.equal(restored.editors.artifactDocuments.get().get(deck.model.value.documentId)!.model.value.shapes.length, 3);
+	await restored.copies.loadArtifactDocuments();
+	assert.equal(restored.copies.artifactDocuments.get().size, 4);
+	assert.equal(restored.copies.artifactDocuments.get().get(deck.model.value.documentId)!.model.value.shapes.length, 3);
 	using restoredDrafts = fixture.child.createInstance(ArtifactDraftService);
 	await Promise.all([restoredDrafts.forKind('sheet').ready, restoredDrafts.forKind('data').ready]);
 	assert.equal(restoredDrafts.forKind('data').drafts.get().size, 0);
@@ -3004,12 +3131,34 @@ test('Artifact fixtures restore as ordinary editable documents and never overwri
 	assert.equal(restoredDrafts.forKind('sheet').drafts.get().get(sheet.id)!.createdAt, sheet.createdAt);
 });
 
+test('A blank Design artifact saves only the chosen frame and reopens without the picker', async () => {
+	using fixture = new AutoSaveFixture();
+	using view = new ArtifactFixture(fixture.child);
+	const draft = view.copies.createArtifactDocument('design', []);
+	const id = draft.model.value.documentId;
+	await view.runCommand('sessions.artifacts.openCanvasArtifact', id);
+	const picker = view.page.domNode.querySelector<HTMLElement>('.ash-design-start')!;
+	assert.equal(picker.hidden, false);
+	assert.equal(draft.isDirty, false);
+	picker.querySelector('button')!.click();
+	const [frame] = draft.model.value.shapes;
+	assert.equal(frame.kind, 'frame');
+	assert.ok(await draft.flushAutoSave());
+	view.dispose();
+
+	using reopened = new ArtifactFixture(fixture.child);
+	await reopened.copies.loadArtifactDocuments();
+	await reopened.runCommand('sessions.artifacts.openCanvasArtifact', id);
+	assert.deepEqual(reopened.editors.activeEditor.get()!.workingCopy.model.value.shapes, [frame]);
+	assert.equal(reopened.page.domNode.querySelector<HTMLElement>('.ash-design-start')!.hidden, true);
+});
+
 test('Slides documents autosave, export and reopen through the artifact catalog', async () => {
 	using fixture = new AutoSaveFixture();
 	using lifecycle = new class extends AbstractLifecycleService { }(StartupKind.NewWindow, new NullLoggerService(), fixture.storage);
 	fixture.child.registerInstance(ILifecycleService, lifecycle);
 	using view = new ArtifactFixture(fixture.child);
-	await view.runCommand('sessions.artifacts.openCanvasArtifact', view.editors.createArtifactDocument('slides', createSlides()).model.value.documentId);
+	await view.runCommand('sessions.artifacts.openCanvasArtifact', view.copies.createArtifactDocument('slides', createSlides()).model.value.documentId);
 	const deck = view.editors.activeEditor.get()!.workingCopy;
 	const id = deck.model.value.documentId;
 	assert.equal(deck.model.value.shapes.length, 2);
@@ -3046,7 +3195,7 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	view.showHome();
 	view.page.focus();
 	assert.equal(view.page.domNode.ownerDocument.activeElement?.getAttribute('data-artifact-workspace'), `canvas:${id}`);
-	await view.runCommand('sessions.artifacts.openCanvasArtifact', view.editors.createArtifactDocument('slides', createSlides()).model.value.documentId);
+	await view.runCommand('sessions.artifacts.openCanvasArtifact', view.copies.createArtifactDocument('slides', createSlides()).model.value.documentId);
 	const second = view.editors.activeEditor.get()!.workingCopy;
 	assert.notEqual(second.model.value.documentId, id);
 	assert.equal(second.model.value.shapes.length, 2);
@@ -3059,9 +3208,9 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	const expected = deck.model.value;
 	view.dispose();
 	using restarted = new ArtifactFixture(fixture.child);
-	await restarted.editors.loadArtifactDocuments();
+	await restarted.copies.loadArtifactDocuments();
 	assert.equal(restarted.page.domNode.querySelectorAll('.ash-artifacts-card.slides[data-artifact-workspace]').length, 2);
-	const restored = restarted.editors.artifactDocuments.get().get(id)!;
+	const restored = restarted.copies.artifactDocuments.get().get(id)!;
 	await restarted.runCommand('sessions.artifacts.openCanvasArtifact', id);
 	assert.equal(restarted.editors.activeEditor.get()?.workingCopy, restored);
 	assert.deepEqual(restored.model.value, expected);
@@ -3304,9 +3453,9 @@ test('Design autosave status and Slides artifact export use Chinese localization
 		await document.flushAutoSave();
 		assert.equal(document.saveStatus, '所有更改已保存');
 		using view = createView();
-		assert.match(view.pane.editor.getAccessibleContent(), /所有更改已保存/u);
+		assert.match(view.editor.getAccessibleContent(), /所有更改已保存/u);
 		using creator = new ArtifactFixture(fixture.child);
-		await creator.runCommand('sessions.artifacts.openCanvasArtifact', creator.editors.createArtifactDocument('slides', createSlides()).model.value.documentId);
+		await creator.runCommand('sessions.artifacts.openCanvasArtifact', creator.copies.createArtifactDocument('slides', createSlides()).model.value.documentId);
 		assert.match(creator.page.getAccessibleContent(), /工作室发布/u);
 		pressCanvas(creator.editors.activeEditor.get()!, 'F10', { shiftKey: true });
 		assert.ok(contextMenu?.getActions().some(action => action.label === '导出可编辑副本'));
@@ -3319,8 +3468,8 @@ test('Design close drains edits from final lifecycle joins without confirming sa
 	using fixture = new AutoSaveFixture();
 	using lifecycle = new class extends AbstractLifecycleService { }(StartupKind.NewWindow, new NullLoggerService(), fixture.storage);
 	fixture.child.registerInstance(ILifecycleService, lifecycle);
-	using editors = fixture.child.createInstance(CanvasEditorService);
-	const document = editors.getDocument(ArtifactWorkspaceId.Design);
+	using copies = fixture.child.createInstance(CanvasWorkingCopyService);
+	const document = copies.getDocument(ArtifactWorkspaceId.Design);
 	const commands = new DocumentCommands(document.model);
 	commands.addShape('rectangle', { x: 0, y: 0 });
 	// A later shutdown participant can still commit an edit after the initial flush.
@@ -3460,7 +3609,7 @@ test('Data previews source values read-only and follows source changes without m
 test('Untitled artifacts stay in memory until edited and closing only discards pristine copies', async () => {
 	using fixture = new AutoSaveFixture();
 	using store = fixture.child.createInstance(ArtifactDraftService);
-	using canvases = fixture.child.createInstance(CanvasEditorService);
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	const { discardUntitledArtifact, isUntitledArtifact } = await import('../../common/untitledArtifact.js');
 	const { artifactBindingKey, saveArtifactSessionBinding, readArtifactSessionBindings } = await import('../../common/artifactSessionBinding.js');
 	const { storage, files } = fixture;
@@ -3614,12 +3763,13 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	fixture.child.registerInstance(IHoverService, hover);
 	fixture.child.registerInstance(IWorkingCopyBackupService, new InMemoryWorkingCopyBackupService('docx'));
 	fixture.child.registerInstance(IArtifactDraftService, {} as import('../../contrib/artifact/common/artifactDraftService.js').IArtifactDraftService);
-	fixture.child.registerInstance(ICanvasEditorService, {} as import('../../contrib/canvasEditor/browser/canvasEditorService.js').ICanvasEditorService);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, {} as import('../../contrib/canvasEditor/browser/canvasWorkingCopyService.js').ICanvasWorkingCopyService);
 	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
 	const resource = URI.file('/example.docx');
-	const caller = { sessionId: 'session', threadId: 'docx-thread' };
+	const address = { sessionId: 'session', threadId: 'docx-thread' };
+	const caller = { ...address, turnId: 'edit', artifact: { type: 'bound', kind: 'docs', origin: 'chat', bindingId: 'docx' } as const };
 	await fixture.files.writeFileBytes(resource, docx());
-	await saveArtifactSessionBinding(fixture.storage, { ...caller, resource, kind: 'docs' });
+	await saveArtifactSessionBinding(fixture.storage, { ...address, resource, kind: 'docs', bindingId: 'docx' });
 	const tools = fixture.child.createInstance(ArtifactTools);
 	const signal = new AbortController().signal;
 	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; content: string; format: string; };
@@ -3664,15 +3814,15 @@ test('Artifact creation saves the first content and supports immediate versioned
 	const { writePendingCreationKind } = await import('../../../workbench/contrib/sessions/common/newChatDraftState.js');
 	const { getActiveArtifactBinding } = await import('../../common/artifactSessionBinding.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
-	using canvases = fixture.child.createInstance(CanvasEditorService);
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
-	fixture.child.registerInstance(ICanvasEditorService, canvases);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
 	fixture.child.registerInstance(ISessionsService, { chatSelection: constObservable(undefined) } as unknown as import('../../../workbench/contrib/sessions/browser/sessionsService.js').ISessionsService);
 	fixture.child.registerInstance(ICommandService, { executeCommand: unexpected } as unknown as ICommandService);
 	const tools = fixture.child.createInstance(ArtifactTools);
 	const signal = new AbortController().signal;
 	for (const kind of ['sheet', 'data', 'slides', 'design', 'whiteboard', 'motion'] as const) {
-		const caller = { sessionId: 'session', threadId: kind, turnId: 'create' };
+		const caller = { sessionId: 'session', threadId: kind, turnId: 'create', artifact: { type: 'create', kind } as const };
 		const target = { session: { sessionId: caller.sessionId }, threadId: kind };
 		const title = 'Example ' + kind;
 		const table = kind === 'sheet' || kind === 'data';
@@ -3720,16 +3870,17 @@ test('Data chat edits preserve dashboard settings, reject stale changes and requ
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
 	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
-	using canvases = fixture.child.createInstance(CanvasEditorService);
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
-	fixture.child.registerInstance(ICanvasEditorService, canvases);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
 	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
 	const { dataVersions } = await import('../../contrib/data/browser/dataVersions.js');
 	const { newData, baseQuery } = await import('../../contrib/data/common/dataDocument.js');
 	const data = await draftService.create('data', newData({ rows: [['Team', 'Visits'], ['North', '42']] }));
 	const resource = draftService.resource(data);
-	const caller = { sessionId: 'session', threadId: 'thread' };
-	await saveArtifactSessionBinding(fixture.storage, { ...caller, resource, kind: 'data' });
+	const address = { sessionId: 'session', threadId: 'thread' };
+	await saveArtifactSessionBinding(fixture.storage, { ...address, resource, kind: 'data', bindingId: 'first' });
+	const caller = { ...address, turnId: 'edit', artifact: { type: 'bound', kind: 'data', origin: 'chat', bindingId: 'first' } as const };
 	const tools = fixture.child.createInstance(ArtifactTools);
 	const signal = new AbortController().signal;
 	const read = async () => await tools.execute(caller, { type: 'readBoundData', offset: 0 }, signal) as { revision: string; rows: string[][]; widgets: { title: string | null; }[]; results: { series: { preview: { value: number; }[]; }[]; }[]; };
@@ -3786,9 +3937,9 @@ test('Data refresh asks before reading the linked file and preserves history, bi
 	const { fileDataset } = await import('../../contrib/data/browser/dataRefresh.js');
 	const { dataVersions } = await import('../../contrib/data/browser/dataVersions.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
-	using canvases = fixture.child.createInstance(CanvasEditorService);
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
-	fixture.child.registerInstance(ICanvasEditorService, canvases);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
 	const file = URI.file('/imports/metrics.tsv');
 	await fixture.files.createDirectory(URI.file('/imports'));
 	await fixture.files.writeFile({ resource: file, content: 'Team\tCost\nEast\t30' });
@@ -3797,8 +3948,9 @@ test('Data refresh asks before reading the linked file and preserves history, bi
 	data.replaceSource(await fileDataset(fixture.files, file), true);
 	data.setFilters([{ type: 'in', column: 1, values: ['East'] }]);
 	const resource = draftService.resource(data);
-	const caller = { sessionId: 'session', threadId: 'refresh' };
-	await saveArtifactSessionBinding(fixture.storage, { ...caller, resource, kind: 'data' });
+	const target = { sessionId: 'session', threadId: 'refresh' };
+	await saveArtifactSessionBinding(fixture.storage, { ...target, resource, kind: 'data', bindingId: 'first' });
+	const caller = { ...target, turnId: 'edit', artifact: { type: 'bound', kind: 'data', origin: 'chat', bindingId: 'first' } as const };
 	let confirmations = 0;
 	fixture.child.registerInstance(IDialogService, {
 		...services.get(IDialogService),
@@ -3843,31 +3995,32 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	using fixture = new AutoSaveFixture();
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
-	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
+	const { removeArtifactSessionBindings, saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
 	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
-	using canvases = fixture.child.createInstance(CanvasEditorService);
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
-	fixture.child.registerInstance(ICanvasEditorService, canvases);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
 	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
 	const draft = await draftService.create('sheet');
 	const resource = draftService.resource(draft);
-	const caller = { sessionId: 'session', threadId: 'thread' };
-	await saveArtifactSessionBinding(fixture.storage, { ...caller, resource, kind: 'sheet' });
+	const address = { sessionId: 'session', threadId: 'thread' };
+	await saveArtifactSessionBinding(fixture.storage, { ...address, resource, kind: 'sheet', bindingId: 'first' });
+	const caller = { ...address, turnId: 'edit', artifact: { type: 'bound', kind: 'sheet', origin: 'chat', bindingId: 'first' } as const };
 	const tools = fixture.child.createInstance(ArtifactTools);
 	const signal = new AbortController().signal;
 	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; content: string; };
 	const first = await read();
 	assert.equal(first.content, '[[""]]');
-	const sameTurn = () => tools.execute({ ...caller, turnId: 'first-turn' }, { type: 'readBoundArtifact' }, signal);
-	assert.deepEqual(await sameTurn(), first);
+	const delayed = { ...caller, turnId: 'queued-before-tab-switch' };
 	const other = await draftService.create('sheet');
-	await saveArtifactSessionBinding(fixture.storage, { ...caller, resource: draftService.resource(other), kind: 'sheet' });
-	assert.notEqual((await read()).revision, first.revision);
-	assert.deepEqual(await sameTurn(), first);
-	await assert.rejects(tools.execute(caller, { type: 'editBoundSheet', revision: first.revision, edits: [{ type: 'cells', row: 1, column: 1, rows: [['Wrong tab']] }] }, signal), /changed/u);
+	await saveArtifactSessionBinding(fixture.storage, { ...address, resource: draftService.resource(other), kind: 'sheet', bindingId: 'second' });
+	assert.deepEqual(await tools.execute(delayed, { type: 'readBoundArtifact' }, signal), first);
+	const otherCaller = { ...caller, artifact: { ...caller.artifact, bindingId: 'second' } };
+	await assert.rejects(tools.execute(otherCaller, { type: 'editBoundSheet', revision: first.revision, edits: [{ type: 'cells', row: 1, column: 1, rows: [['Wrong tab']] }] }, signal), /changed/u);
+	await assert.rejects(tools.execute({ ...caller, artifact: { ...caller.artifact, bindingId: 'retired' } }, { type: 'readBoundArtifact' }, signal), /no bound artifact/u);
 	assert.deepEqual(other.rows, [['']]);
-	await saveArtifactSessionBinding(fixture.storage, { ...caller, resource, kind: 'sheet' });
+	await saveArtifactSessionBinding(fixture.storage, { ...address, resource, kind: 'sheet' });
 	await tools.execute(caller, { type: 'editBoundSheet', revision: first.revision, edits: [{ type: 'cells', row: 1, column: 1, rows: [['Generated']] }] }, signal);
 	assert.deepEqual(draft.rows, [['Generated']]);
 	const second = await read();
@@ -3974,6 +4127,9 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	assert.deepEqual(await read(), protectedSheet);
 	await draftService.delete(draft);
 	assert.deepEqual(await history.list(), []);
+	removeArtifactSessionBindings(fixture.storage, address.sessionId, new Set([resource.toString()]));
+	await saveArtifactSessionBinding(fixture.storage, { ...address, resource, kind: 'sheet' });
+	await assert.rejects(read(), /no bound artifact/u);
 });
 
 test('Bound artifact tools preserve the canvas identity across all creation types', async () => {
@@ -3982,8 +4138,8 @@ test('Bound artifact tools preserve the canvas identity across all creation type
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
 	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
-	using canvases = fixture.child.createInstance(CanvasEditorService);
-	fixture.child.registerInstance(ICanvasEditorService, canvases);
+	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
+	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
 	fixture.child.registerInstance(IArtifactDraftService, { create: unexpected } as unknown as import('../../contrib/artifact/common/artifactDraftService.js').IArtifactDraftService);
 	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
 	const tools = fixture.child.createInstance(ArtifactTools);
@@ -3992,8 +4148,9 @@ test('Bound artifact tools preserve the canvas identity across all creation type
 		const document = canvases.createArtifactDocument(kind, []);
 		assert.equal(await document.flushAutoSave(), true);
 		const identity = document.model.value;
-		const caller = { sessionId: `session-${kind}`, threadId: `thread-${kind}` };
-		await saveArtifactSessionBinding(fixture.storage, { ...caller, resource: document.resource, kind });
+		const target = { sessionId: `session-${kind}`, threadId: `thread-${kind}` };
+		await saveArtifactSessionBinding(fixture.storage, { ...target, resource: document.resource, kind, bindingId: 'first' });
+		const caller = { ...target, turnId: 'edit', artifact: { type: 'bound', kind, origin: 'chat', bindingId: 'first' } as const };
 		const read = await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { content: string; revision: string; };
 		assert.equal(parseCanvasDocument(read.content).shapes.length, 0);
 		const id = generateUuid();
@@ -4104,9 +4261,9 @@ async function artifactCleanupFixture() {
 	const { saveArtifactSessionBinding, readArtifactSessionBindings } = await import('../../common/artifactSessionBinding.js');
 	const { child, storage } = fixture;
 	const draftService = child.createInstance(ArtifactDraftService);
-	const canvases = child.createInstance(CanvasEditorService);
+	const canvases = child.createInstance(CanvasWorkingCopyService);
 	child.registerInstance(IArtifactDraftService, draftService);
-	child.registerInstance(ICanvasEditorService, canvases);
+	child.registerInstance(ICanvasWorkingCopyService, canvases);
 	child.registerInstance(IEditorPart, { groups: [], domNode: browser.window.document.body } as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
 	child.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	child.registerInstance(IArtifactPinService, { has: () => false, setPinned: () => { } });

@@ -409,6 +409,13 @@
     "sessions.artifacts.filtersActive": "排序和筛选，已应用筛选",
     "sessions.artifacts.noMatches": "没有符合当前筛选条件的作品。",
     "sessions.design.buildWithAgent": "交给 Agent 开发",
+    "sessions.design.emptyTitle": "画布为空",
+    "sessions.design.chooseFrame": "选择首个画板的尺寸。",
+    "sessions.design.preset.desktop": "桌面端",
+    "sessions.design.preset.phone": "手机",
+    "sessions.design.preset.square": "正方形",
+    "sessions.design.preset.letter": "美式信纸",
+    "sessions.design.preset.heading": "标题",
     "sessions.design.previewHtml": "预览 HTML",
     "sessions.design.runningPreview": "运行预览",
     "sessions.design.agentRequest": "修改附带的 Design HTML，并返回可运行的预览。"

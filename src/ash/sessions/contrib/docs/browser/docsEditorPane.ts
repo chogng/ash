@@ -14,6 +14,8 @@ import { basename, extUri } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -36,8 +38,8 @@ import type { DocumentTextFormat } from '../../../../workbench/services/document
 import { DOCS_EDITOR_ID, isDocsResource } from '../common/docs.js';
 import { ArtifactTitleBarWidget } from '../../artifact/browser/artifactTitleBarWidget.js';
 import { ArtifactTitleActions } from '../../artifact/browser/artifactTitleActions.js';
-import { ArtifactToolbar } from '../../artifact/browser/widget/artifactToolbar.js';
-import { ArtifactContextMenu } from '../../artifact/browser/widget/artifactContextMenu.js';
+import { Menus } from '../../../browser/menus.js';
+import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { ArtifactKindContext } from '../../../common/contextkeys.js';
 import { DocsToolbar, getDocsMenuActionViewItem } from './docsToolbar.js';
 import { DocsSelectionToolbar } from './docsSelectionToolbar.js';
@@ -59,7 +61,7 @@ export class DocsEditorPane extends EditorPane {
 	private documentInput: IResourceEditorInput | undefined;
 	private readonly autoSaveScope = this._register(new MutableDisposable());
 	private exportActions: readonly Action[] = [];
-	private toolbar!: ArtifactToolbar;
+	private toolbar!: FloatingToolbar;
 	private docsToolbar!: DocsToolbar;
 	private contextMenu!: ArtifactContextMenu;
 	private selectionToolbar!: DocsSelectionToolbar;
@@ -108,9 +110,17 @@ export class DocsEditorPane extends EditorPane {
 		const context = this._register(this.contextKeys.createScoped(this.root));
 		ArtifactKindContext.bindTo(context).set('docs');
 		const scopedInstantiation = this._register(this.instantiation.createChild(new ServiceCollection([IContextKeyService, context])));
-		this.toolbar = this._register(scopedInstantiation.createInstance(ArtifactToolbar, document, {
+		const menuOptions = {
 			menuClassName: 'ash-docs-format-menu ash-docs-insert-menu',
 			getMenuActionViewItem: getDocsMenuActionViewItem,
+		};
+		this.toolbar = this._register(scopedInstantiation.createInstance(FloatingToolbar, this.root, {
+			menuId: Menus.ArtifactToolbar,
+			horizontalInset: 16,
+			actionContext: this,
+			ariaLabel: localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'),
+			moreActionsPlacement: { beforeActionId: 'sessions.docs.comments' },
+			contextMenuProvider: artifactDropdownProvider(scopedInstantiation.get(IContextMenuService), menuOptions),
 		}));
 		const main = h(document, 'div', { className: 'ash-docs-workspace-main' }, this.body);
 		this.comments = this._register(scopedInstantiation.createInstance(DocsCommentsWidget, main));
@@ -119,11 +129,9 @@ export class DocsEditorPane extends EditorPane {
 			this.selectionToolbar?.update();
 		}));
 		this.docsToolbar = this._register(scopedInstantiation.createInstance(DocsToolbar, this.editor, this.toolbar, () => this.documentInput?.label ?? (this.documentInput ? basename(this.documentInput.resource) : ''), () => this.comments.show()));
-		this.toolbar.setWorkspaceContext(this);
 		this.contextMenu = this._register(scopedInstantiation.createInstance(ArtifactContextMenu, {
+			...menuOptions,
 			getActionsContext: () => this,
-			menuClassName: 'ash-docs-format-menu ash-docs-insert-menu',
-			getMenuActionViewItem: getDocsMenuActionViewItem,
 		}));
 		this.main = main;
 		this.preview = h(document, 'div', { className: 'ash-docx-scroll' });
@@ -131,7 +139,7 @@ export class DocsEditorPane extends EditorPane {
 		this.preview.tabIndex = 0;
 		this.status = h(document, 'div', { className: 'ash-docx-status' });
 		this.status.hidden = true;
-		this.root.append(main, this.preview, this.status, this.toolbar.domNode);
+		this.root.append(main, this.preview, this.status, this.toolbar.element);
 		this._register(addDisposableListener(this.preview, 'keydown', event => {
 			if (event.key === 'Escape') { event.preventDefault(); this.hidePreview(); this.editor.focus(); }
 		}));
@@ -288,7 +296,7 @@ export class DocsEditorPane extends EditorPane {
 		if (!this.preview || this.preview.hidden) return;
 		this.preview.hidden = true;
 		this.preview.replaceChildren();
-		this.main.hidden = this.toolbar.domNode.hidden = false;
+		this.main.hidden = this.toolbar.element.hidden = false;
 		this.refreshActions();
 	}
 
@@ -301,7 +309,7 @@ export class DocsEditorPane extends EditorPane {
 		this.hideMenus();
 		const pages = h(this.root.ownerDocument, 'div', { className: 'ash-docx-pages' });
 		this.preview.replaceChildren(pages);
-		this.main.hidden = this.toolbar.domNode.hidden = true;
+		this.main.hidden = this.toolbar.element.hidden = true;
 		this.preview.hidden = false;
 		try { new DocsLayout(pages, document).render(); }
 		catch (error) { this.hidePreview(); throw error; }
@@ -310,7 +318,7 @@ export class DocsEditorPane extends EditorPane {
 	}
 
 	private hideMenus(): void {
-		this.toolbar?.hideMenu();
+		this.toolbar?.actions.hideDropdown();
 		this.contextMenu?.hide();
 		this.selectionToolbar?.close();
 		this.comments?.closePopup();

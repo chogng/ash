@@ -6,6 +6,80 @@ use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactKind {
+    Docs,
+    Sheet,
+    Data,
+    Slides,
+    Design,
+    Whiteboard,
+    Motion,
+}
+
+/// Product surface requesting edits. Host permissions are checked independently.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactOrigin {
+    Chat,
+    Code,
+}
+
+/// The immutable target chosen by the caller. Binding IDs are opaque, never paths or commands.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ArtifactIntent {
+    Create {
+        kind: ArtifactKind,
+    },
+    Bound {
+        kind: ArtifactKind,
+        binding_id: String,
+        origin: ArtifactOrigin,
+    },
+    External {
+        binding_id: String,
+    },
+}
+
+impl ArtifactIntent {
+    pub fn from_input(input: &[crate::UserInput]) -> Option<&Self> {
+        input.iter().find_map(|item| match item {
+            crate::UserInput::ToolSelection { artifact, .. } => artifact.as_ref(),
+            _ => None,
+        })
+    }
+
+    pub fn is_valid(&self) -> bool {
+        match self {
+            Self::Create { .. } => true,
+            Self::Bound { binding_id, .. } | Self::External { binding_id } => {
+                (1..=128).contains(&binding_id.len())
+                    && binding_id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            }
+        }
+    }
+}
+
+/// Preserve the submitted selection separately when host restrictions narrow its effective scope.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RequestedToolScope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub artifact: Option<ArtifactIntent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed: Option<Vec<ToolName>>,
+}
+
 /// Semantic capability, independent of a tool's provider and execution host.
 #[derive(
     Clone, Copy, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize, TS,
@@ -139,15 +213,39 @@ pub struct ToolProfileSnapshot {
     /// Unlike loading/exposure, this is also a ceiling for search and nested execution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_tools: Option<Vec<ToolName>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub requested: Option<RequestedToolScope>,
     pub parallel_tool_calls: bool,
 }
 
 impl ToolProfileSnapshot {
+    pub fn artifact(&self) -> Option<&ArtifactIntent> {
+        self.requested.as_ref()?.artifact.as_ref()
+    }
+
+    pub fn matches_selection(
+        &self,
+        disabled: &[ToolName],
+        allowed: Option<&[ToolName]>,
+        artifact: Option<&ArtifactIntent>,
+    ) -> bool {
+        let submitted = self
+            .requested
+            .as_ref()
+            .map_or(self.allowed_tools.as_deref(), |scope| {
+                scope.allowed.as_deref()
+            });
+        self.disabled_tools == disabled && submitted == allowed && self.artifact() == artifact
+    }
+
     pub fn allows_tool(&self, name: &ToolName) -> bool {
         !self.disabled_tools.contains(name)
             && self.allowed_tools.as_ref().is_none_or(|allowed| {
                 allowed.contains(name)
-                    || (!allowed.is_empty() && matches!(name.as_str(), "exec" | "wait"))
+                    || (self.artifact().is_none()
+                        && !allowed.is_empty()
+                        && matches!(name.as_str(), "exec" | "wait"))
             })
     }
 }

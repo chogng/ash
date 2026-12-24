@@ -42,8 +42,6 @@
     "theme.workbench.preferredLightColorTheme.title": "首选浅色主题",
     "theme.workbench.preferredHighContrastColorTheme.title": "首选高对比度深色主题",
     "theme.workbench.preferredHighContrastLightColorTheme.title": "首选高对比度浅色主题",
-    "color.sessions.design.chromeBackground": "画布编辑器工具栏和菜单的背景色。",
-    "color.sessions.design.chromeForeground": "画布编辑器工具栏和菜单的前景色。",
     "color.sessions.artifact.whiteboardIconBackground": "Agents 窗口中白板图标的背景色。",
     "color.sessions.inputShadow": "Sessions 输入卡片周围的阴影。",
     "workbench.colorCustomizations.title": "自定义颜色",

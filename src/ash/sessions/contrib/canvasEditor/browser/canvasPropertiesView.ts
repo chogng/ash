@@ -35,7 +35,7 @@ export abstract class CanvasPropertiesViewPane extends ViewPane {
 			// Cached panes must never take the active editor's controls from another container.
 			if (!visible.read(reader)) return;
 			const editor = editors.activeEditor.read(reader);
-			if (editor?.workingCopy.propertiesKind !== contribution.kind) return;
+			if (editor?.workingCopy.kind !== contribution.kind) return;
 			const properties = editor.properties.domNode;
 			properties.setAttribute('aria-label', localize(contribution.localizationKey, contribution.title));
 			this.renderProperties(editor, store);
@@ -67,7 +67,7 @@ export abstract class CanvasPropertiesViewPane extends ViewPane {
 
 	public override focus(): void {
 		const editor = this.editors.activeEditor.get();
-		if (editor?.workingCopy.propertiesKind === this.contribution.kind && editor.hasProperties && !editor.workingCopy.isBusy) editor.focusProperties();
+		if (editor?.workingCopy.kind === this.contribution.kind && editor.hasProperties && !editor.workingCopy.isBusy) editor.focusProperties();
 		else this.contentElement.focus();
 	}
 }

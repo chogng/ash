@@ -42,9 +42,11 @@ fn document_provider_accepts_only_bound_document_operations() {
 #[test]
 fn document_access_requires_the_original_server_session_and_thread() {
     let grants = super::DocumentBindings::default();
-    grants
+    let binding_id = grants
         .bind("s".into(), "t".into(), "handle".into(), None)
         .unwrap();
+    assert!(grants.handle_for("s", "t", Some(&binding_id)).is_some());
+    assert!(grants.handle_for("s", "t", Some("other")).is_none());
     assert!(grants.visible("s"));
     assert!(!grants.visible("other"));
     assert!(
@@ -64,6 +66,15 @@ fn document_access_requires_the_original_server_session_and_thread() {
     grants.disconnect("handle");
     assert_eq!(grants.handle("s", "t"), None);
     assert!(!grants.visible("s"));
+    let replacement = grants
+        .bind("s".into(), "t".into(), "handle".into(), None)
+        .unwrap();
+    assert_ne!(replacement, binding_id);
+    assert_eq!(grants.handle_for("s", "t", Some(&binding_id)), None);
+    assert_eq!(
+        grants.handle_for("s", "t", Some(&replacement)).as_deref(),
+        Some("handle")
+    );
 }
 
 #[test]

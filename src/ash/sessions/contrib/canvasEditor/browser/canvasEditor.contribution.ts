@@ -20,6 +20,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ViewContainerLocation, type IView } from '../../../../workbench/common/views.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 import { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
+import { CanvasWorkingCopyService, ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { CanvasEditorService, ICanvasEditorService, ARTIFACT_CANVAS_LAYERS_CONTAINER_ID } from './canvasEditorService.js';
 import { CanvasLayersViewPane } from './canvasLayersView.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
@@ -29,6 +30,7 @@ import { canvasDocumentActions, canvasModeHelp, canvasToolActions } from './canv
 import { ColorPicker } from '../../../../base/browser/ui/colorPicker/colorPicker.js';
 import { ArtifactWorkspaceHost } from '../../artifact/browser/artifactWorkspaceHost.js';
 
+registerSingleton(ICanvasWorkingCopyService, CanvasWorkingCopyService, InstantiationType.Delayed);
 registerSingleton(ICanvasEditorService, CanvasEditorService, InstantiationType.Delayed);
 
 for (const [tool, title, icon] of canvasToolActions) {

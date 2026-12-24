@@ -1,27 +1,17 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
-import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { Separator } from '../../../../base/common/actions.js';
+import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { localize } from '../../../../nls.js';
-import type { ArtifactToolbarAction } from '../../artifact/browser/widget/artifactToolbar.js';
 import type { ArkdownEditor } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditor.js';
 import { getDocsMenuActionViewItem, type DocsSelectionAction } from './docsToolbar.js';
-
-class SelectionActionBar extends WorkbenchToolBar {
-	public override setActions(actions: readonly ArtifactToolbarAction[]): void {
-		this.updateActions(actions);
-	}
-}
 
 /** Places shared toolbar controls beside the editor-owned selection without taking its focus. */
 export class DocsSelectionToolbar extends Disposable {
 	private readonly domNode: HTMLElement;
 	private readonly toolbar: WorkbenchToolBar;
-	private menuVisible = false;
 	private selecting = false;
 	private dismissed = false;
 	private renderedState: string | undefined;
@@ -32,8 +22,8 @@ export class DocsSelectionToolbar extends Disposable {
 	constructor(
 		private readonly container: HTMLElement,
 		private readonly getEditor: () => ArkdownEditor | undefined,
-		private readonly getActions: () => readonly ArtifactToolbarAction[],
-		@IContextMenuService private readonly contextMenus: IContextMenuService,
+		private readonly getActions: () => readonly IAction[],
+		@IContextMenuService contextMenus: IContextMenuService,
 	) {
 		super();
 		const document = container.ownerDocument;
@@ -42,7 +32,6 @@ export class DocsSelectionToolbar extends Disposable {
 		container.append(this.domNode);
 		const menus = {
 			showContextMenu: (delegate: Parameters<IContextMenuService['showContextMenu']>[0]) => {
-				this.menuVisible = true;
 				contextMenus.showContextMenu({
 					...delegate,
 					getMenuClassName: () => delegate.getActions?.().some(action => (action as DocsSelectionAction).section)
@@ -53,30 +42,22 @@ export class DocsSelectionToolbar extends Disposable {
 					},
 					anchorPosition: AnchorPosition.Below,
 					gap: 8,
-					onHide: cancelled => {
-						this.menuVisible = false;
-						delegate.onHide?.(cancelled);
+					onHide: (cancelled, reason) => {
+						delegate.onHide?.(cancelled, reason);
 						this.update();
 					},
 				});
 			},
 		};
-		this.toolbar = this._register(new SelectionActionBar(this.domNode, menus, {
+		this.toolbar = this._register(new WorkbenchToolBar(this.domNode, menus, {
 			ariaLabel: localize({ bundle: 'ash.docs', key: 'selectionFormatting' }, 'Selection formatting'),
 			highlightToggledItems: true,
-			actionViewItemProvider: (action, options) => {
-				if (action instanceof Separator) return undefined;
-				const { menu } = action as ArtifactToolbarAction;
-				const controls = { ...options, iconOnly: true, buttonClassName: action.class };
-				return menu
-					? new DropdownMenuActionViewItem(action, menu, menus, { ...controls, indicator: 'visible' })
-					: new ButtonActionViewItem(action, controls);
-			},
+			iconOnly: true,
 		}));
 		// Pointer activation keeps the native selection painted. Keyboard focus still uses the shared toolbar.
 		this._register(addDisposableListener(this.domNode, 'mousedown', event => event.preventDefault()));
 		this._register(addDisposableListener(document, 'pointerdown', event => {
-			if (this.domNode.contains(event.target as Node) || this.menuVisible) return;
+			if (this.domNode.contains(event.target as Node) || this.toolbar.isDropdownVisible) return;
 			this.selecting = event.button === 0 && !!this.getEditor()?.domNode.contains(event.target as Node);
 			this.hide();
 		}, true));
@@ -100,7 +81,7 @@ export class DocsSelectionToolbar extends Disposable {
 		}));
 		this._register(addDisposableListener(document, 'focusin', () => this.update()));
 		this._register(addDisposableListener(container, 'keydown', event => {
-			if (event.key === 'Escape' && !this.domNode.hidden && !this.menuVisible) {
+			if (event.key === 'Escape' && !this.domNode.hidden && !this.toolbar.isDropdownVisible) {
 				event.preventDefault();
 				event.stopPropagation();
 				this.dismissed = true;
@@ -113,7 +94,7 @@ export class DocsSelectionToolbar extends Disposable {
 	}
 
 	update(): void {
-		if (this.isDisposed || this.menuVisible) return;
+		if (this.isDisposed || this.toolbar.isDropdownVisible) return;
 		const editor = this.getEditor();
 		const active = this.container.ownerDocument.activeElement;
 		const bounds = editor?.getSelectionBounds();
@@ -125,7 +106,7 @@ export class DocsSelectionToolbar extends Disposable {
 		const image = editor?.selectedImage?.domNode;
 		const state = JSON.stringify(actions.map(action => [
 			action.id, action.enabled, action.checked,
-			action.menu?.map(item => [item.id, item.enabled, item.checked]),
+			action instanceof SubmenuAction ? action.actions.map(item => [item.id, item.enabled, item.checked]) : undefined,
 		]));
 		if (editor !== this.renderedEditor || image !== this.renderedImage || state !== this.renderedState) {
 			this.toolbar.setActions(actions);
@@ -160,7 +141,7 @@ export class DocsSelectionToolbar extends Disposable {
 	close(): void {
 		this.dismissed = true;
 		this.selectionIdentity = undefined;
-		if (this.menuVisible) this.contextMenus.hideContextMenu();
+		this.toolbar.hideDropdown();
 		this.hide();
 		this.toolbar.setActions([]);
 		this.renderedState = undefined;
@@ -168,7 +149,7 @@ export class DocsSelectionToolbar extends Disposable {
 	}
 
 	protected override disposeCore(): void {
-		if (this.menuVisible) this.contextMenus.hideContextMenu();
+		this.toolbar.hideDropdown();
 		this.domNode.remove();
 		super.disposeCore();
 	}

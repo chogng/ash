@@ -7,21 +7,6 @@
 			transparent
 		);
 	}
-
-	.ash-artifact-toolbar.canvas {
-		--ash-artifact-toolbar-background: var(--ash-menu-background);
-		--ash-artifact-toolbar-foreground: var(--ash-foreground);
-		--ash-actionBar-toggledBackground: color-mix(
-			in srgb,
-			var(--ash-focusBorder) 15%,
-			transparent
-		);
-		gap: var(--ash-spacing-size60);
-	}
-
-	.ash-artifact-toolbar-group:not(:has(button)) {
-		display: none;
-	}
 }
 
 [data-color-scheme="dark"]

@@ -60,8 +60,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public get savedRevision(): string | undefined { return this.file?.revision; }
 	public get workspaceKey(): string | undefined { return this.artifact && `canvas:${this.artifact.id}`; }
 	public get artifactKind(): CanvasKind | undefined { return this.artifact?.kind; }
-	/** Motion documents share the Design workspace, but have their own properties. */
-	public get propertiesKind(): CanvasKind | ArtifactWorkspaceId { return this.artifactKind ?? this.mode; }
+	/** A Motion document retains its kind when opened in the Design workspace. */
+	public get kind(): CanvasKind | ArtifactWorkspaceId { return this.artifactKind ?? this.mode; }
 	public readonly resource: URI;
 	public readonly typeId = 'artifactCanvas';
 	public readonly backupKind = 'structuredDocument' as const;
@@ -159,7 +159,6 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	private get workspaceOptions() { return getCanvasDocumentOptions(this.mode); }
 	private get artifactOptions() { return this.artifact && getCanvasDocumentOptions(this.artifact.kind); }
-	public get initialMode() { return this.artifactOptions?.initialMode; }
 	public get copyTitle(): ILocalizedString { return this.artifactOptions?.copy?.title ?? localize2('sessions.design.saveCopy', 'Save a copy'); }
 	public get name(): string {
 		if (this.model.value.title) return this.model.value.title;

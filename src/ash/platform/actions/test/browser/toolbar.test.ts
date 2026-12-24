@@ -6,7 +6,7 @@ import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { h } from '../../../../base/browser/dom.js';
 import { Event } from '../../../../base/common/event.js';
-import { ActionRunner } from '../../../../base/common/actions.js';
+import { ActionRunner, Separator } from '../../../../base/common/actions.js';
 import type { INotificationService } from '../../../notification/common/notification.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { DropdownWithPrimaryActionViewItem } from '../../browser/dropdownWithPrimaryActionViewItem.js';
@@ -197,6 +197,50 @@ test('split toolbar representations propagate replaced runners and context to bo
 			menu!.onHide?.(true);
 		} finally { dom.window.close(); }
 	}
+});
+
+test('WorkbenchToolBar shares dropdown actions with overflow and cancels only its own menu', async () => {
+	const { ToolBarMenu, WorkbenchToolBar } = await import('../../browser/toolbar.js');
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const requests: import('../../../../base/browser/contextmenu.js').IContextMenuDelegate[] = [];
+		const provider = { showContextMenu(request: typeof requests[number]) { requests.push(request); } };
+		let width = 100;
+		dom.window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 30 }) as DOMRect;
+		using toolbar = new WorkbenchToolBar(dom.window.document.body, provider, {
+			responsiveBehavior: { enabled: true, getAvailableWidth: () => width },
+		});
+		using other = new WorkbenchToolBar(dom.window.document.body, provider);
+		const primary = testAction('line');
+		const children = [primary, testAction('curve')];
+		const split = { ...primary, dropdown: { label: 'Draw', actions: children, separateButtons: true } };
+		const menu = new ToolBarMenu('view', 'View', [testAction('grid')], undefined, { checked: true });
+		toolbar.setActions([split, menu]);
+		other.setActions([menu]);
+		other.element.querySelector<HTMLButtonElement>('button')!.click();
+		toolbar.element.querySelector<HTMLButtonElement>('.ash-split-action.separated .ash-split-action-dropdown button')!.click();
+		assert.deepEqual(requests[1].getActions(), children);
+		toolbar.hideDropdown();
+		assert.equal(requests[0].cancellationToken!.isCancellationRequested, false);
+		assert.equal(requests[1].cancellationToken!.isCancellationRequested, true);
+		requests[1].onHide?.(true);
+		assert.equal(toolbar.isDropdownVisible, false);
+
+		width = 30;
+		toolbar.relayout();
+		toolbar.element.querySelector<HTMLButtonElement>('.ash-toolbar-more-actions button')!.click();
+		const [draw, view] = requests[2].getActions();
+		assert.ok(draw instanceof ToolBarMenu);
+		assert.notEqual(draw.id, primary.id);
+		assert.equal(draw.label, 'Draw');
+		assert.deepEqual(draw.actions, children);
+		assert.equal(view, menu);
+		assert.equal(view.checked, true);
+		toolbar.hideDropdown();
+		assert.equal(requests[2].cancellationToken!.isCancellationRequested, true);
+		requests[2].onHide?.(true);
+		requests[0].onHide?.(true);
+	} finally { dom.window.close(); }
 });
 
 test('menu entry actions switch to their alternative while Alt is held', async () => {
@@ -595,6 +639,13 @@ test('menu toolbar keeps navigation inline and moves other groups into More Acti
 		shownOptions?.getActions().map(({ id }) => id),
 		['test.toolbar.secondary'],
 	);
+	shownOptions?.onHide?.(true);
+	toolbar.setAdditionalActions([testAction('edit')], [testAction('details')], [testAction('pinned')]);
+	assert.deepEqual([...toolbar.element.querySelectorAll('button')].map(button => button.title || button.textContent),
+		['Navigation', 'edit', 'More Actions', 'pinned']);
+	toolbar.element.querySelector<HTMLButtonElement>('.ash-toolbar-more-actions button')!.click();
+	assert.deepEqual(shownOptions?.getActions().map(item => item.id), ['test.toolbar.secondary', Separator.ID, 'details']);
+	shownOptions?.onHide?.(true);
 	assert.throws(
 		() => toolbar.setActions([]),
 		/actions are owned by its MenuId/,

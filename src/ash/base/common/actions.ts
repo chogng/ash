@@ -125,7 +125,7 @@ export class ActionRunner extends Disposable implements IActionRunner {
 export class Separator implements IAction {
 	static readonly ID = 'ash.actions.separator';
 
-	static join(...actionLists: readonly IAction[][]): IAction[] {
+	static join(...actionLists: readonly (readonly IAction[])[]): IAction[] {
 		const result: IAction[] = [];
 		for (const actions of actionLists) {
 			if (actions.length === 0) continue;
@@ -146,8 +146,7 @@ export class Separator implements IAction {
 
 /** An action whose children are rendered as a nested menu. */
 export class SubmenuAction implements IAction {
-	readonly enabled = true;
-	readonly checked = undefined;
+	readonly checked: boolean | undefined = undefined;
 	readonly tooltip: string = '';
 
 	constructor(
@@ -157,6 +156,7 @@ export class SubmenuAction implements IAction {
 		readonly icon?: Icon,
 		/** If present, load fresh children on expansion while showing `actions` as placeholders. */
 		readonly loadActions?: () => Promise<readonly IAction[]>,
+		readonly enabled = true,
 	) { }
 
 	run(): void { }

@@ -28,7 +28,7 @@ registerCanvasWorkspace({
 	description: localize('sessions.artifacts.design.description', 'Design interfaces, components and vector artwork.'),
 	icon: creationIcons.design,
 	help: localize('sessions.artifacts.design.help', 'Design uses the canvas, Layers and Shape properties. The canvas context menu offers Add frame, Import image, Open design, Save a copy and Export SVG. Use the Artifacts navigation item to return home. Draw, Motion and Code are editing tools within this workspace.'),
-}, (instantiation, ownerDocument) => instantiation.createInstance(DesignWorkspace, ownerDocument, ArtifactWorkspaceId.Design));
+}, DesignWorkspace);
 
 CommandsRegistry.register('sessions.restore.artifactsDesign', (accessor, source) => openCanvasDocument(accessor, ArtifactWorkspaceId.Design, { source: source === 'restore' ? source : undefined }));
 

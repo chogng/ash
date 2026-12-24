@@ -228,6 +228,31 @@ impl McpChatProviders {
         }
     }
 
+    pub fn is_document_server(&self, server: &str) -> bool {
+        self.documents(server).is_some()
+    }
+
+    /// Match a document tool to a live thread binding without exposing its plugin handle.
+    pub fn bound_document_tool(
+        &self,
+        name: &ToolName,
+        session: &str,
+        thread: &str,
+        binding_id: &str,
+    ) -> bool {
+        let Some(owner) = self.owner.upgrade() else {
+            return false;
+        };
+        owner
+            .resolve(name)
+            .and_then(|tool| self.documents(tool.remote().server().as_str()))
+            .is_some_and(|grants| {
+                grants
+                    .handle_for(session, thread, Some(binding_id))
+                    .is_some()
+            })
+    }
+
     pub(crate) fn documents(&self, server: &str) -> Option<&Arc<DocumentBindings>> {
         match &self.routes.get(server)?.kind {
             RouteKind::Document(bindings) => Some(bindings),
@@ -295,17 +320,11 @@ impl McpChatProviders {
                         if !bindings.can_bind(grant.as_deref()) {
                             return None;
                         }
-                        let tools: Vec<_> = owner
-                            .definitions()
-                            .iter()
-                            .filter(|tool| {
-                                owner.resolve(&tool.name).is_some_and(|binding| {
-                                    binding.remote().server().as_str() == server
-                                })
-                            })
-                            .map(|tool| &tool.name)
-                            .collect();
-                        if tools.is_empty() {
+                        if !owner.definitions().iter().any(|tool| {
+                            owner
+                                .resolve(&tool.name)
+                                .is_some_and(|binding| binding.remote().server().as_str() == server)
+                        }) {
                             return None;
                         }
                         // The plugin confirms the pending handle, never the Chat identity or catalog.
@@ -320,8 +339,10 @@ impl McpChatProviders {
                         {
                             return None;
                         }
-                        bindings.bind(session_id, thread_id, id, grant)?;
-                        return Some(serde_json::json!({"kind":"bound","tools":tools}).to_string());
+                        let binding_id = bindings.bind(session_id, thread_id, id, grant)?;
+                        return Some(
+                            serde_json::json!({"kind":"bound","bindingId":binding_id}).to_string(),
+                        );
                     }
                     request => {
                         if let DocumentRequest::Disconnect { id } = &request {

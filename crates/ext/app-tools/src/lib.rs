@@ -12,4 +12,7 @@ pub use tool::ModelEvaluationWorkspace;
 pub use tool::OpenTarget;
 pub use tool::TaskRecipe;
 pub use tool::app_tool_catalog;
+pub use tool::artifact_context;
+pub use tool::artifact_tools;
+pub use tool::is_artifact_tool;
 pub use tool::supports_window;

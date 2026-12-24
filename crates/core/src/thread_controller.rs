@@ -1402,6 +1402,10 @@ impl ThreadController {
             let profile = request.tool_profile.as_mut().ok_or_else(|| {
                 CoreError::InvalidInput("Tool selection requires a frozen tool profile".into())
             })?;
+            profile.requested = Some(ash_protocol::RequestedToolScope {
+                allowed: selection.allowed.map(<[_]>::to_vec),
+                artifact: selection.artifact.cloned(),
+            });
             profile.disabled_tools = selection.disabled.to_vec();
             if let Some(allowed) = selection.allowed {
                 match &mut profile.allowed_tools {

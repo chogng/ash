@@ -9,13 +9,17 @@ import type { IFileService } from '../../../../../platform/files/common/files.js
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import type { IAgentWindowService } from '../../../../services/agentWindow/common/agentWindowService.js';
-import type { ArtifactToolbar, ArtifactToolbarAction } from '../../../artifact/browser/widget/artifactToolbar.js';
 import type { ArkdownEditorPane } from '../../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.js';
 import { DocsToolbar } from '../../browser/docsToolbar.js';
 import { defaultDocsTypography, DocsFontFamily, type DocsTypography } from '../../../../../workbench/contrib/markdown/common/arkdownTypography.js';
 
-function fixture(options: { readonly readOnly?: boolean; readonly tableSelection?: boolean; readonly fileDialogs?: IFileDialogService; } = {}): { toolbar: DocsToolbar; actions: () => readonly ArtifactToolbarAction[]; } {
-	let actions: readonly ArtifactToolbarAction[] = [];
+function submenu(action: IAction | undefined): readonly IAction[] {
+	assert.ok(action instanceof SubmenuAction);
+	return action.actions;
+}
+
+function fixture(options: { readonly readOnly?: boolean; readonly tableSelection?: boolean; readonly fileDialogs?: IFileDialogService; } = {}): { toolbar: DocsToolbar; actions: () => readonly IAction[]; secondary: () => readonly IAction[]; } {
+	let actions: readonly IAction[] = [];
 	let wide = false;
 	let typography = defaultDocsTypography;
 	const edits: IAction[] = [
@@ -31,18 +35,19 @@ function fixture(options: { readonly readOnly?: boolean; readonly tableSelection
 		insertImages: (read: () => Promise<unknown>) => read(),
 	};
 	const editor = { isReadonly: options.readOnly === true, getEditingActions: () => edits, getControl: () => widget } as unknown as ArkdownEditorPane;
-	const host = { createActionGroup: () => ({ setActions: (value: readonly ArtifactToolbarAction[]) => { actions = value; } }) } as unknown as ArtifactToolbar;
+	let secondary: readonly IAction[] = [];
+	const host = { setActions(value: readonly IAction[], menu: readonly IAction[] = []) { actions = value; secondary = menu; } };
 	const configuration = { onDidChangeConfiguration: Event.None, getValue: () => false } as unknown as IConfigurationService;
 	const toolbar = new DocsToolbar(editor, host, () => 'Document', () => { }, {} as IDialogService, {} as IChatSessionNavigationService, {} as IAgentWindowService, configuration, { error: (error: unknown) => { throw error; } } as unknown as INotificationService, options.fileDialogs ?? {} as IFileDialogService, {} as IFileService);
 	toolbar.update();
-	return { toolbar, actions: () => actions };
+	return { toolbar, actions: () => actions, secondary: () => secondary };
 }
 
 test('text style dropdown omits the inline actions already visible in the selection toolbar', () => {
 	const value = fixture();
 	try {
 		const font = value.toolbar.getSelectionActions().find(action => action.id === 'sessions.docs.font')!;
-		assert.deepEqual(font.menu!.map(action => action.id), ['sessions.docs.paragraph', 'sessions.docs.heading1', 'sessions.docs.heading2', 'sessions.docs.heading3']);
+		assert.deepEqual(submenu(font).map(action => action.id), ['sessions.docs.paragraph', 'sessions.docs.heading1', 'sessions.docs.heading2', 'sessions.docs.heading3']);
 	} finally { value.toolbar.dispose(); }
 });
 
@@ -61,7 +66,7 @@ test('checklist insertion stays unpressed while the selection list menu reports 
 	try {
 		assert.equal(value.actions().find(action => action.id === 'sessions.docs.checklist')!.checked, undefined);
 		const list = value.toolbar.getSelectionActions().find(action => action.id === 'sessions.docs.lists')!;
-		assert.equal(list.menu!.find(action => action.id === 'sessions.docs.checklist')!.checked, true);
+		assert.equal(submenu(list).find(action => action.id === 'sessions.docs.checklist')!.checked, true);
 	} finally { value.toolbar.dispose(); }
 });
 
@@ -82,12 +87,12 @@ test('cell selections expose inline formatting and disable block and link action
 test('document typography changes headings and body independently of selection formatting', async () => {
 	const value = fixture();
 	try {
-		const menu = () => value.actions().find(action => action.id === 'sessions.docs.typography')!.menu!;
+		const menu = () => submenu(value.actions().find(action => action.id === 'sessions.docs.typography'));
 		assert.deepEqual(menu().map(action => action instanceof Separator ? '|' : action.id.slice('sessions.docs.typography.'.length)), ['headings', 'headings.serif', 'headings.sans', '|', 'text', 'text.serif', 'text.sans']);
 		await menu().find(action => action.id.endsWith('headings.serif'))!.run(); value.toolbar.update();
 		assert.equal(menu().find(action => action.id.endsWith('headings.serif'))!.checked, true);
 		assert.equal(menu().find(action => action.id.endsWith('text.sans'))!.checked, true);
-		assert.deepEqual(value.toolbar.getSelectionActions().find(action => action.id === 'sessions.docs.font')!.menu!.map(action => action.id), ['sessions.docs.paragraph', 'sessions.docs.heading1', 'sessions.docs.heading2', 'sessions.docs.heading3']);
+		assert.deepEqual(submenu(value.toolbar.getSelectionActions().find(action => action.id === 'sessions.docs.font')).map(action => action.id), ['sessions.docs.paragraph', 'sessions.docs.heading1', 'sessions.docs.heading2', 'sessions.docs.heading3']);
 	} finally { value.toolbar.dispose(); }
 	const readOnly = fixture({ readOnly: true });
 	try { assert.equal(readOnly.actions().find(action => action.id === 'sessions.docs.typography')!.enabled, false); }
@@ -106,8 +111,8 @@ test('context More uses the standard submenu action consumed by the shared Menu'
 test('More follows the insertion menu layout and document view actions remain reachable', () => {
 	const value = fixture();
 	try {
-		const more = value.actions().find(action => action.id === 'sessions.docs.more')!;
-		assert.deepEqual(more.menu!.map(action => action instanceof Separator ? '|' : action.id.slice('sessions.docs.'.length)),
+		assert.ok(!value.actions().some(action => action.id === 'sessions.docs.more'));
+		assert.deepEqual(value.secondary().map(action => action instanceof Separator ? '|' : action.id.slice('sessions.docs.'.length)),
 			['bulletedList', 'numberedList', '|', 'codeBlock', 'divider', '|', 'date', '|', 'pageWidth']);
 		assert.deepEqual(value.toolbar.getDocumentActions().map(action => action.id), ['arkdown.editor.toggleMode', 'sessions.docs.discussion']);
 		assert.ok(value.toolbar.getContextActions().some(action => action.id === 'arkdown.editor.toggleMode'));
@@ -117,12 +122,12 @@ test('More follows the insertion menu layout and document view actions remain re
 test('page width is available for read-only documents and refreshes its menu label', async () => {
 	const value = fixture({ readOnly: true });
 	try {
-		const before = value.actions().find(action => action.id === 'sessions.docs.more')!.menu!.find(action => action.id === 'sessions.docs.pageWidth')!;
+		const before = value.secondary().find(action => action.id === 'sessions.docs.pageWidth')!;
 		assert.equal(before.enabled, true);
 		await before.run(); value.toolbar.update();
-		const after = value.actions().find(action => action.id === 'sessions.docs.more')!.menu!.find(action => action.id === 'sessions.docs.pageWidth')!;
+		const after = value.secondary().find(action => action.id === 'sessions.docs.pageWidth')!;
 		assert.notEqual(after.label, before.label);
 		await after.run(); value.toolbar.update();
-		assert.equal(value.actions().find(action => action.id === 'sessions.docs.more')!.menu!.find(action => action.id === 'sessions.docs.pageWidth')!.label, before.label);
+		assert.equal(value.secondary().find(action => action.id === 'sessions.docs.pageWidth')!.label, before.label);
 	} finally { value.toolbar.dispose(); }
 });

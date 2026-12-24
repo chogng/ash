@@ -10,7 +10,7 @@ suite('Canvas editor toolbar reuses shared action views', () => {
 			const { page } = browser;
 			await page.goto(`/artifactEditorToolbar.html?theme=${theme}&document`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-			const appearance = await page.locator('.ash-artifact-toolbar').evaluate(element => {
+			const appearance = await page.locator('.ash-floating-toolbar').evaluate(element => {
 				const styles = getComputedStyle(element);
 				const reference = element.ownerDocument.createElement('div');
 				reference.style.backgroundColor = 'var(--ash-menu-background)';
@@ -40,7 +40,7 @@ suite('Canvas editor toolbar reuses shared action views', () => {
 				return { width: primary.width, height: primary.height, arrowWidth: secondary.width, arrowHeight: secondary.height, gap: secondary.left - primary.right, labelDisplay: getComputedStyle(main.querySelector('.ash-icon-label-container')!).display };
 			});
 			assert.deepEqual(geometry, { width: 32, height: 32, arrowWidth: 20, arrowHeight: 32, gap: 0, labelDisplay: 'none' });
-			await expect(page.locator('.ash-artifact-toolbar .ash-icon-label-container:visible')).toHaveCount(0);
+			await expect(page.locator('.ash-floating-toolbar .ash-icon-label-container:visible')).toHaveCount(0);
 			await expect(select).toHaveAttribute('aria-pressed', 'true');
 			await select.focus();
 			await select.press('ArrowRight');
@@ -73,9 +73,72 @@ suite('Canvas editor toolbar reuses shared action views', () => {
 			await dropdown.click();
 			await page.evaluate(() => window.ashArtifactEditorToolbarFixture.dispose());
 			await expect(page.getByRole('menu')).toHaveCount(0);
-			await expect(page.locator('.ash-artifact-toolbar button')).toHaveCount(0);
+			await expect(page.locator('.ash-floating-toolbar button')).toHaveCount(0);
 		});
 	}
+
+	test('shares one overflow menu across contributions, tools and modes as the host shrinks', async () => {
+		const { page } = browser;
+		await page.goto('/artifactEditorToolbar.html?contributions');
+		const host = page.locator('main');
+		const toolbar = host.locator('.ash-floating-toolbar');
+		const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
+		const resize = (width: number) => host.evaluate((node, width) => { node.style.width = width + 'px'; }, width);
+		const inspect = toolbar.getByRole('button', { name: 'Inspect artifact', exact: true });
+		await expect(inspect).toBeVisible();
+		await resize(300);
+		await expect(more).toHaveCount(1);
+		await expect(inspect).toHaveCount(0);
+		await expect(toolbar.getByRole('button', { name: 'Shape tools' })).toBeVisible();
+		await more.click();
+		await page.getByRole('menuitem', { name: 'Inspect artifact', exact: true }).click();
+		await expect(page.locator('output')).toHaveText('originating-artifact');
+
+		await resize(150);
+		await expect(toolbar.getByRole('button', { name: 'Shape tools' })).toHaveCount(0);
+		await expect(toolbar.getByRole('button', { name: 'Select (V)', exact: true })).toBeVisible();
+		await expect(more).toHaveCount(1);
+		assert.ok(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+		await more.press('ArrowDown');
+		await expect(page.getByRole('menuitemradio', { name: 'Design', exact: true, checked: true })).toBeVisible();
+		const shapes = page.getByRole('menuitem', { name: 'Shape tools', exact: true });
+		await shapes.press('ArrowRight');
+		await page.getByRole('menuitemradio', { name: 'Ellipse', exact: true }).press('Enter');
+		await expect(page.locator('output')).toHaveText('ellipse/design');
+		await more.press('ArrowDown');
+		await shapes.press('ArrowRight');
+		await expect(page.getByRole('menuitemradio', { name: 'Ellipse', checked: true })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+
+		await page.evaluate(() => window.ashArtifactEditorToolbarFixture.setBusy(true));
+		await more.click();
+		await expect(shapes).toBeDisabled();
+		await page.keyboard.press('Escape');
+		await page.evaluate(() => window.ashArtifactEditorToolbarFixture.setBusy(false));
+		await resize(900);
+		await expect(more).toHaveCount(0);
+		await expect(inspect).toBeVisible();
+		await expect(toolbar.getByRole('button', { name: 'Ellipse', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	});
+
+	test('reserves space for a growing navigation control without resizing the host', async () => {
+		const { page } = browser;
+		await page.goto('/artifactEditorToolbar.html?navigation');
+		const toolbar = page.locator('.ash-floating-toolbar');
+		const navigation = toolbar.getByRole('navigation');
+		const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
+		await expect(navigation).toBeVisible();
+		await toolbar.evaluate(node => { node.parentElement!.style.width = (node.getBoundingClientRect().width + 64) + 'px'; });
+		await expect(more).toHaveCount(0);
+		await navigation.evaluate(node => { node.style.width = '180px'; });
+		await expect(more).toHaveCount(1);
+		await expect(navigation).toBeVisible();
+		assert.ok(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth));
+		await navigation.evaluate(node => { node.style.removeProperty('width'); });
+		await expect(more).toHaveCount(0);
+	});
 
 	test('keeps translated names on icon-only primary actions', async () => {
 		const { page } = browser;

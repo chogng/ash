@@ -144,8 +144,9 @@ suite('appTools browser component', () => {
 		await page.goto('/appTools.html');
 		await expect.poll(() => page.evaluate(() => !!window.ashAppToolsIntegration)).toBe(true);
 		const operation = { type: 'editBoundDocument' as const, revision: 'observed-revision', edits: [{ type: 'append' as const, text: '# Updated' }] };
-		const result = await page.evaluate(operation => window.ashAppToolsIntegration.call(operation), operation);
-		expect(result).toEqual({ caller: { sessionId: 'session-1', threadId: 'thread-1', turnId: 'turn-1' }, operation });
+		const artifact = { type: 'bound', kind: 'docs', bindingId: 'tab-a', origin: 'chat' } as const;
+		const result = await page.evaluate(({ operation, artifact }) => window.ashAppToolsIntegration.call(operation, artifact), { operation, artifact });
+		expect(result).toEqual({ caller: { sessionId: 'session-1', threadId: 'thread-1', turnId: 'turn-1', artifact }, operation });
 	});
 
 	test('application tools update the visible sidebar, preserve focus, persist and return explicit failures', async function () {

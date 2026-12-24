@@ -1,40 +1,15 @@
+/* Review controls must receive pointer input above the minimap raster. */
 .ash-chat-editing-overlay {
-	/* Review actions must receive pointer input above the minimap raster. */
 	z-index: 10;
+}
+
+.ash-chat-editing-status {
 	display: flex;
-	/* Keep controls within the editor when review text or the action row is wider. */
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--ash-spacing-size80);
-	max-width: 100%;
-	box-sizing: border-box;
-	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
-	color: var(--ash-editor-foreground);
-	background: var(--ash-editor-widgetBackground);
-	border: var(--ash-strokeThickness) solid var(--ash-editor-widgetBorder);
-	border-radius: var(--ash-cornerRadius-large);
-	font-size: var(--ash-fontSize-label1);
-}
-
-.ash-chat-editing-overlay[hidden] {
-	display: none;
-}
-
-.ash-chat-editing-count,
-.ash-chat-editing-auto-accept {
-	min-width: 0;
-	max-width: 100%;
+	flex-direction: column;
+	flex: none;
+	max-inline-size: min(14ch, 55%);
 	overflow-wrap: anywhere;
 	font-variant-numeric: tabular-nums;
-}
-
-.ash-chat-editing-overlay .ash-toolbar {
-	min-width: 0;
-	max-width: 100%;
-}
-
-.ash-chat-editing-overlay .ash-action-bar {
-	flex-wrap: wrap;
 }
 
 .ash-chat-editing-added {
@@ -50,11 +25,6 @@
 	overflow: auto;
 	color: var(--ash-editor-foreground);
 	background-color: var(--ash-diffEditor-removedLineBackground);
-}
-
-.hc-black .ash-chat-editing-overlay,
-.hc-light .ash-chat-editing-overlay {
-	border-color: var(--ash-contrastBorder);
 }
 
 .hc-black .ash-chat-editing-gutter,

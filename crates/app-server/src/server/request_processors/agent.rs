@@ -538,11 +538,12 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         &self,
         disabled_mcp: &std::collections::BTreeSet<String>,
         window: Option<WindowToolCapabilities>,
+        scope: Option<crate::tool_composition::ArtifactScope<'_>>,
     ) -> Result<Value, RpcError> {
         let (mut tools, mut tool_sets) = self
             .context
             .local_tool_runtime()
-            .map(|ports| ports.tool_catalog(disabled_mcp))
+            .map(|ports| ports.tool_catalog(scope, disabled_mcp))
             .unwrap_or_default();
         // Project a single generation into the requesting window. This is a
         // discovery view only; individual turns still enforce their own scope.
@@ -2681,6 +2682,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             ));
         }
         let tool_mode = match tool_mode_selection {
+            _ if ash_protocol::ArtifactIntent::from_input(&input).is_some() => {
+                ash_protocol::ToolMode::Direct
+            }
             TurnToolModeSelection::Explicit(tool_mode) => tool_mode,
             TurnToolModeSelection::ConfiguredDefault => match self.config.as_ref() {
                 Some(config) => {
@@ -3340,7 +3344,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 "Turn input may contain only one tool selection".into(),
             )));
         }
-        input
+        let mut normalized = input
             .into_iter()
             .map(|item| {
                 Ok(match item {
@@ -3410,7 +3414,16 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                             content: self.context.read_host_context(owner, &resource)?,
                         }
                     }
-                    InputItem::ToolSelection { disabled, scope } => {
+                    InputItem::ToolSelection {
+                        disabled,
+                        scope,
+                        artifact,
+                    } => {
+                        if artifact.as_ref().is_some_and(|intent| !intent.is_valid()) {
+                            return Err(core_error(core_api::CoreError::InvalidInput(
+                                "Invalid artifact binding".into(),
+                            )));
+                        }
                         if disabled.len() > 4096
                             || disabled
                                 .iter()
@@ -3423,6 +3436,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                             )));
                         }
                         UserInput::ToolSelection {
+                            artifact,
                             disabled,
                             allowed: scope
                                 .as_ref()
@@ -3445,7 +3459,16 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     InputItem::Skill { skill } => UserInput::Skill { skill },
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, RpcError>>()?;
+        if let Some(intent) = ash_protocol::ArtifactIntent::from_input(&normalized) {
+            let context = app_tools::artifact_context(intent);
+            let index = normalized
+                .iter()
+                .position(|item| matches!(item, UserInput::Text { .. }))
+                .unwrap_or(normalized.len());
+            normalized.insert(index, context);
+        }
+        Ok(normalized)
     }
 }
 

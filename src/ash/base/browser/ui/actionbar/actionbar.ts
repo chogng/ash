@@ -59,6 +59,7 @@ interface ActionBarEntry {
 /** Split actions expose this event without making base depend on their platform implementation. */
 interface DropdownActionViewItem extends ActionViewItem {
 	readonly onDidChangeDropdownVisibility?: Event<boolean>;
+	hideDropdown?(): void;
 }
 
 /**
@@ -84,8 +85,10 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private readonly dropdownVisibilityEmitter = this._register(new Emitter<boolean>());
 	readonly onDidChangeDropdownVisibility = this.dropdownVisibilityEmitter.event;
 	protected readonly entries: ActionBarEntry[] = [];
-	private readonly visibleDropdowns = new Set<ActionViewItem>();
+	private readonly visibleDropdowns = new Set<DropdownActionViewItem>();
 	private readonly pointerActivation = this._register(new MutableDisposable<DisposableStore>());
+	private readonly appliedPendingActions = this._register(new Emitter<void>());
+	readonly onDidApplyPendingActions = this.appliedPendingActions.event;
 	private pendingActions: { readonly actions: readonly IAction[]; readonly update: boolean; } | undefined;
 	private readonly actionViewItemProvider: ActionViewItemProvider | undefined;
 	private readonly actionViewItemOptions: ActionViewItemOptions;
@@ -260,6 +263,14 @@ export class ActionBar extends Disposable implements IActionRunner {
 					this.focusEntry(entry, entry.action.id === focusedActionId ? focusedControl : -1);
 				}
 			}
+		}
+	}
+
+	/** Close only menus owned by this bar, including the menu half of a split button. */
+	hideDropdown(): void {
+		for (const item of this.visibleDropdowns) {
+			if (item instanceof DropdownMenuActionViewItem) item.hide();
+			else item.hideDropdown?.();
 		}
 	}
 
@@ -442,6 +453,9 @@ export class ActionBar extends Disposable implements IActionRunner {
 		this.visibleDropdowns.clear();
 	}
 
+	/** The mounted items still belong to an active pointer gesture or dropdown. */
+	get hasPendingActions(): boolean { return !!this.pendingActions; }
+
 	private deferActions(actions: readonly IAction[], update: boolean, retainOpenDropdowns = false): boolean {
 		// A caller can update siblings of an open dropdown whose action identity is retained.
 		const canRetainDropdowns = retainOpenDropdowns && [...this.visibleDropdowns].every(item => {
@@ -459,7 +473,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 		return false;
 	}
 
-	private dropdownVisibilityChanged(item: ActionViewItem, visible: boolean): void {
+	private dropdownVisibilityChanged(item: DropdownActionViewItem, visible: boolean): void {
 		const wasVisible = this.visibleDropdowns.size > 0;
 		if (visible) {
 			this.visibleDropdowns.add(item);
@@ -481,6 +495,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 			this.pendingActions = undefined;
 			if (pending.update) this.updateActions(pending.actions);
 			else this.setActions(pending.actions);
+			this.appliedPendingActions.fire();
 		});
 	}
 

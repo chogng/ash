@@ -89,24 +89,25 @@ impl ReloadableTools {
     pub(crate) fn capability_catalog(
         &self,
         disabled_mcp: &BTreeSet<String>,
+        scope: Option<super::ArtifactScope<'_>>,
     ) -> (
         Vec<AgentToolCapabilityDto>,
         Vec<ash_protocol::ToolSetDefinition>,
     ) {
         let generation = self.current_generation();
         let mut sets = generation.tools.tool_sets();
-        if disabled_mcp.is_empty() {
+        if disabled_mcp.is_empty() && scope.is_none() {
             return (generation.catalog.clone(), sets);
         }
-        let denied = disabled_mcp_tools(&generation.catalog, disabled_mcp);
+        let filter = ToolFilter::new(&generation, disabled_mcp, scope);
         let tools = generation
             .catalog
             .iter()
-            .filter(|tool| !denied.contains(tool.name.as_str()))
+            .filter(|tool| filter.allows(&tool.name))
             .cloned()
             .collect();
         for set in &mut sets {
-            set.tools.retain(|name| !denied.contains(name.as_str()));
+            set.tools.retain(|name| filter.allows(name.as_str()));
         }
         sets.retain(|set| !set.tools.is_empty());
         (tools, sets)
@@ -119,18 +120,21 @@ impl ReloadableTools {
         profile: &mut ash_protocol::ToolProfileSnapshot,
         disabled: &BTreeSet<String>,
         host: Option<&ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
+        scope: super::ArtifactScope<'_>,
         active_catalog: impl FnOnce() -> AgentToolCatalog,
     ) -> Result<(), CoreError> {
         let generation = self.current_generation();
-        let mut denied = disabled_mcp_tools(&generation.catalog, disabled);
+        let mut filter = ToolFilter::new(&generation, disabled, Some(scope));
         // The catalog shown in the picker and the model's frozen scope must agree.
         // Only filter product tools here. Plugins own their own names and policies.
-        denied.extend(generation.catalog.iter().filter_map(|tool| {
-            (tool.source == ash_app_server_protocol::protocol::agent::ToolSourceDto::Host
-                && !app_tools::supports_window(&tool.name, host))
-            .then_some(tool.name.as_str())
-        }));
-        if denied.is_empty() && disabled.is_empty() {
+        filter
+            .denied
+            .extend(generation.catalog.iter().filter_map(|tool| {
+                (tool.source == ash_app_server_protocol::protocol::agent::ToolSourceDto::Host
+                    && !app_tools::supports_window(&tool.name, host))
+                .then_some(tool.name.as_str())
+            }));
+        if filter.allowed.is_none() && filter.denied.is_empty() && disabled.is_empty() {
             return Ok(());
         }
         let catalog = active_catalog();
@@ -140,13 +144,25 @@ impl ReloadableTools {
                 "Tool registry changed while resolving the turn scope".into(),
             ));
         }
-        profile.allowed_tools = Some(
-            catalog
-                .tools
-                .into_iter()
-                .filter(|name| !denied.contains(name.as_str()) && profile.allows_tool(name))
-                .collect(),
-        );
+        let tools: Vec<_> = catalog
+            .tools
+            .into_iter()
+            .filter(|name| filter.allows(name.as_str()) && profile.allows_tool(name))
+            .collect();
+        if let Some(intent) = scope.intent {
+            let available = match intent {
+                ash_protocol::ArtifactIntent::External { .. } => !tools.is_empty(),
+                _ => tools
+                    .iter()
+                    .any(|name| app_tools::is_artifact_tool(name.as_str())),
+            };
+            if !available {
+                return Err(CoreError::Policy(
+                    "The submitted artifact binding is unavailable".into(),
+                ));
+            }
+        }
+        profile.allowed_tools = Some(tools);
         Ok(())
     }
 
@@ -722,18 +738,45 @@ impl ActionPolicyService for ReloadableActionPolicyService {
     }
 }
 
-fn disabled_mcp_tools<'a>(
-    catalog: &'a [AgentToolCapabilityDto],
-    disabled: &BTreeSet<String>,
-) -> BTreeSet<&'a str> {
-    catalog
-        .iter()
-        .filter(|tool| {
-            tool.source_chain.iter().any(|source| matches!(source,
-                ToolSourceProvenance::Mcp { server_id, .. } if disabled.contains(server_id.as_str())))
-        })
-        .map(|tool| tool.name.as_str())
-        .collect()
+struct ToolFilter<'a> {
+    denied: BTreeSet<&'a str>,
+    allowed: Option<BTreeSet<&'a str>>,
+}
+
+impl<'a> ToolFilter<'a> {
+    fn new(
+        generation: &'a ToolGeneration,
+        disabled: &BTreeSet<String>,
+        scope: Option<super::ArtifactScope<'_>>,
+    ) -> Self {
+        // Unscoped inventory reads include every provider. Chat only exposes bound operations.
+        let ordinary = scope.is_some_and(|scope| scope.intent.is_none());
+        let denied = generation
+            .catalog
+            .iter()
+            .filter(|tool| {
+                (ordinary && app_tools::is_artifact_tool(&tool.name))
+                    || tool.source_chain.iter().any(|source| {
+                        matches!(source,
+                ToolSourceProvenance::Mcp { server_id, .. } if disabled.contains(server_id.as_str())
+                    || (ordinary && generation.documents.is_document_server(server_id.as_str())))
+                    })
+            })
+            .map(|tool| tool.name.as_str())
+            .collect();
+        Self {
+            denied,
+            allowed: scope.and_then(|scope| scope.allowed(generation)),
+        }
+    }
+
+    fn allows(&self, name: &str) -> bool {
+        !self.denied.contains(name)
+            && self
+                .allowed
+                .as_ref()
+                .is_none_or(|names| names.contains(name))
+    }
 }
 
 fn empty_generation() -> ToolGeneration {
@@ -741,6 +784,7 @@ fn empty_generation() -> ToolGeneration {
         .build()
         .expect("empty registry is valid");
     ToolGeneration {
+        documents: Default::default(),
         tools: Arc::new(ToolRouter {
             registry: Arc::new(registry),
             tool_sets: Vec::new(),

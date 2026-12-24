@@ -85,6 +85,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
                     modified: modified.to_string_lossy().into_owned(),
                 },
                 &context,
+                None,
                 &ash_async_utils::CancellationSource::new().token(),
             )
         });
@@ -106,6 +107,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
             .execute_app_host(
                 AppHostOperation::Confetti {},
                 &context,
+                None,
                 &ash_async_utils::CancellationSource::new().token()
             )
             .is_err()
@@ -119,6 +121,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
                     line: None
                 },
                 &context,
+                None,
                 &ash_async_utils::CancellationSource::new().token()
             )
             .is_err()
@@ -137,6 +140,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
                         line: None
                     },
                     &context,
+                    None,
                     &ash_async_utils::CancellationSource::new().token(),
                 )
                 .is_err()
@@ -153,6 +157,7 @@ fn ide_display_routes_to_the_frozen_window_while_other_app_actions_keep_the_init
                     line: None
                 },
                 &context,
+                None,
                 &ash_async_utils::CancellationSource::new().token()
             )
             .is_err()

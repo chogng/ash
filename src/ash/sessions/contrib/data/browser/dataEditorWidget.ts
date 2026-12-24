@@ -8,8 +8,9 @@ import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '..
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { dirname } from '../../../../base/common/resources.js';
-import type { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
+import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
@@ -20,8 +21,8 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ArtifactKindContext } from '../../../common/contextkeys.js';
 import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
-import { ArtifactContextMenu } from '../../artifact/browser/widget/artifactContextMenu.js';
-import { ArtifactToolbar } from '../../artifact/browser/widget/artifactToolbar.js';
+import { Menus } from '../../../browser/menus.js';
+import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/widget/artifactContextMenu.js';
 import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
 import { parseTableText } from '../../../common/delimitedText.js';
 import type { DataModel } from '../common/dataModel.js';
@@ -42,8 +43,7 @@ export class DataEditorWidget extends Disposable {
 	private readonly dashboard: HTMLElement;
 	private readonly preview = this._register(new MutableDisposable<DataSourcePreview>());
 	private readonly content = this._register(new DisposableStore());
-	private readonly toolbar: ArtifactToolbar;
-	private readonly actions: WorkbenchToolBar;
+	private readonly toolbar: FloatingToolbar;
 	private readonly menu: ArtifactContextMenu;
 	private readonly pages = new Map<number, { groups: number; series: number; }>();
 	private selected = -1;
@@ -103,12 +103,15 @@ export class DataEditorWidget extends Disposable {
 			refresh.hidden = !link?.uri;
 		}));
 		this.dashboard = h(doc, 'div', { className: 'ash-data-dashboard', attributes: { 'aria-label': labels.dashboard, role: 'region' } });
-		this.toolbar = this._register(scoped.createInstance(ArtifactToolbar, doc, { compact: true }));
-		this.toolbar.setWorkspaceContext(this);
-		this.actions = this.toolbar.createActionGroup(labels.visuals, {
-			enabled: true, observedElement: this.domNode, getAvailableWidth: () => this.domNode.clientWidth - 32,
-		});
-		this.domNode.append(header, this.dashboard, this.toolbar.domNode);
+		this.toolbar = this._register(scoped.createInstance(FloatingToolbar, this.domNode, {
+			menuId: Menus.ArtifactToolbar,
+			horizontalInset: 16,
+			actionContext: this,
+			ariaLabel: labels.visuals,
+			compact: true,
+			contextMenuProvider: artifactDropdownProvider(scoped.get(IContextMenuService)),
+		}));
+		this.domNode.append(header, this.dashboard, this.toolbar.element);
 		this._register(addDisposableListener(this.domNode, 'paste', event => {
 			const text = event.clipboardData?.getData('text/plain');
 			if (!this.preview.value && text) {
@@ -119,7 +122,7 @@ export class DataEditorWidget extends Disposable {
 		this._register(autorun(reader => {
 			source.version.read(reader);
 			this.menu.hide();
-			this.toolbar.hideMenu();
+			this.toolbar.actions.hideDropdown();
 			this.pages.clear();
 			if (!this.preview.value) this.render();
 		}));
@@ -132,7 +135,7 @@ export class DataEditorWidget extends Disposable {
 		this.dashboard.hidden = view === 'source';
 		if (view === 'source') {
 			this.source.selectedWidgetId = undefined;
-			this.toolbar.domNode.style.display = 'none';
+			this.toolbar.element.style.display = 'none';
 			this.content.clear();
 			this.dashboard.replaceChildren();
 			const preview = this.preview.value = new DataSourcePreview(this.doc, this.source);
@@ -273,7 +276,7 @@ export class DataEditorWidget extends Disposable {
 		const scrollTop = dashboard.scrollTop;
 		this.content.clear();
 		dashboard.replaceChildren();
-		this.toolbar.domNode.style.display = this.empty ? 'none' : '';
+		this.toolbar.element.style.display = this.empty ? 'none' : '';
 		if (this.empty) {
 			this.source.selectedWidgetId = undefined;
 			const welcome = h(doc, 'div', { className: 'ash-data-welcome' });
@@ -389,7 +392,8 @@ export class DataEditorWidget extends Disposable {
 		this.source.selectedWidgetId = card ? this.source.dashboard.widgets[index]?.id : undefined;
 		this.dashboard.querySelector('.selected')?.classList.remove('selected');
 		card?.classList.add('selected');
-		this.actions.setActions(this.commands().toolbar);
+		const { primary, secondary } = this.commands();
+		this.toolbar.setActions(primary, secondary);
 	}
 
 	public setTitle(title: string): void {
@@ -397,7 +401,7 @@ export class DataEditorWidget extends Disposable {
 	}
 	public hideMenus(): void {
 		this.menu.hide();
-		this.toolbar.hideMenu();
+		this.toolbar.actions.hideDropdown();
 	}
 	public focus(): void {
 		if (this.preview.value) this.preview.value.domNode.focus();

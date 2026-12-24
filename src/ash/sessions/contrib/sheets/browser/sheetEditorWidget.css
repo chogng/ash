@@ -419,12 +419,11 @@
 	pointer-events: none;
 }
 
-.ash-sheet-tools .ash-artifact-toolbar {
+.ash-sheet-tools .ash-floating-toolbar {
 	pointer-events: auto;
-	margin: 0;
 }
 
-.ash-sheet-tools .ash-artifact-toolbar-group .ash-button:not(.icon-only) {
+.ash-sheet-tools .ash-floating-toolbar-group .ash-button:not(.icon-only) {
 	width: auto;
 	padding-inline: var(--ash-spacing-size100);
 }

@@ -1,3 +1,4 @@
+import { generateUuid } from '../../base/common/uuid.js';
 import { Emitter } from '../../base/common/event.js';
 import { isUntitledArtifact, onDidResolveUntitledArtifact, rememberArtifact, selectedArtifact } from './untitledArtifact.js';
 import { extUri } from '../../base/common/resources.js';
@@ -16,19 +17,15 @@ export interface ArtifactSessionBinding {
 	readonly threadId: string;
 	readonly owner?: 'chat' | 'code';
 	readonly creation?: { readonly id: string; readonly title: string; readonly turnId: string; };
-	readonly documentTools?: readonly string[];
+	readonly bindingId?: string;
 }
 
-export function isDocumentToolList(value: unknown): value is string[] {
-	return Array.isArray(value) && value.length > 0 && value.length <= 128
-		&& value.every(name => typeof name === 'string' && /^mcp_[a-zA-Z0-9_-]{1,60}$/u.test(name))
-		&& new Set(value).size === value.length;
-}
+type StoredArtifactBinding = ArtifactSessionBinding & { readonly bindingId: string; };
 
 // Draft-only changes do not produce a workspace storage event.
 const draftBindingsChanged = new Emitter<{ storage: IStorageService; key: string; }>();
 export const onDidChangeDraftArtifactBindings = draftBindingsChanged.event;
-const temporary = new WeakMap<IStorageService, Map<string, ArtifactSessionBinding[]>>();
+const temporary = new WeakMap<IStorageService, Map<string, StoredArtifactBinding[]>>();
 
 onDidResolveUntitledArtifact(({ storage, resource, saved }) => {
 	for (const [key, pending] of temporary.get(storage) ?? []) {
@@ -67,11 +64,11 @@ export function isCodeArtifactThread(storage: IStorageService, sessionId: string
 	return storage.get(codeThreadPrefix(sessionId) + threadId, StorageScope.WORKSPACE) === 'code';
 }
 
-export function getThreadArtifactBindings(storage: IStorageService, sessionId: string, threadId: string): readonly ArtifactSessionBinding[] {
+export function getThreadArtifactBindings(storage: IStorageService, sessionId: string, threadId: string): readonly StoredArtifactBinding[] {
 	return readThreadBindings(storage, artifactBindingKey(sessionId, threadId));
 }
 
-export function getActiveArtifactBinding(storage: IStorageService, sessionId: string, threadId: string): ArtifactSessionBinding | undefined {
+export function getActiveArtifactBinding(storage: IStorageService, sessionId: string, threadId: string): StoredArtifactBinding | undefined {
 	const bindings = getThreadArtifactBindings(storage, sessionId, threadId);
 	const selected = selectedArtifact(storage, selectionKey(sessionId, threadId));
 	return bindings.find(binding => binding.resource.toString() === selected) ?? bindings.at(-1);
@@ -81,8 +78,16 @@ export function selectArtifactBinding(storage: IStorageService, binding: Artifac
 	rememberArtifact(storage, selectionKey(binding.sessionId, binding.threadId), binding.resource);
 }
 
-function readThreadBindings(storage: IStorageService, key: string): ArtifactSessionBinding[] {
-	return [...readSavedBindings(storage, key), ...temporary.get(storage)?.get(key) ?? []];
+function readThreadBindings(storage: IStorageService, key: string): StoredArtifactBinding[] {
+	const saved = readSavedBindings(storage, key);
+	const bindings = [...saved.map(withBindingId), ...temporary.get(storage)?.get(key) ?? []];
+	// Persist an opaque identity once for pre-existing associations, including uncreated drafts.
+	if (saved.some(binding => !binding.bindingId)) storeBindings(storage, key, bindings);
+	return bindings;
+}
+
+function withBindingId(binding: ArtifactSessionBinding): StoredArtifactBinding {
+	return { ...binding, bindingId: binding.bindingId ?? generateUuid() };
 }
 
 function readSavedBindings(storage: IStorageService, key: string): ArtifactSessionBinding[] {
@@ -106,15 +111,17 @@ function parseBinding(binding: unknown, key: string): ArtifactSessionBinding | u
 				&& { creation: { id: creation.id, title: creation.title, turnId: creation.turnId } }),
 			resource, kind: binding.kind, sessionId: binding.sessionId, threadId: binding.threadId,
 			...((binding.owner === 'chat' || binding.owner === 'code') && { owner: binding.owner }),
-			...(resource.scheme === EXTERNAL_DOCUMENT_SCHEME && isDocumentToolList(binding.documentTools) && { documentTools: binding.documentTools }),
+			...(typeof binding.bindingId === 'string' && /^[a-zA-Z0-9-]{1,128}$/u.test(binding.bindingId) && { bindingId: binding.bindingId }),
 		};
 	} catch { return undefined; }
 }
 
 export async function saveArtifactSessionBinding(storage: IStorageService, binding: ArtifactSessionBinding): Promise<void> {
 	const key = artifactBindingKey(binding.sessionId, binding.threadId);
-	const bindings = readThreadBindings(storage, key).filter(item => !extUri.isEqual(item.resource, binding.resource));
-	bindings.push(binding);
+	const current = readThreadBindings(storage, key);
+	const previous = current.find(item => extUri.isEqual(item.resource, binding.resource));
+	const bindings = current.filter(item => item !== previous);
+	bindings.push(withBindingId({ ...binding, bindingId: binding.bindingId ?? previous?.bindingId }));
 	storeBindings(storage, key, bindings);
 	selectArtifactBinding(storage, binding);
 	await storage.flush();
@@ -122,13 +129,13 @@ export async function saveArtifactSessionBinding(storage: IStorageService, bindi
 
 function storeBindings(storage: IStorageService, key: string, bindings: readonly ArtifactSessionBinding[]): void {
 	const previous = temporary.get(storage)?.get(key);
-	const pending = bindings.filter(item => isUntitledArtifact(storage, item.resource));
+	const pending = bindings.filter(item => isUntitledArtifact(storage, item.resource)).map(withBindingId);
 	if (pending.length) {
 		let entries = temporary.get(storage);
 		if (!entries) temporary.set(storage, entries = new Map());
 		entries.set(key, pending);
 	} else temporary.get(storage)?.delete(key);
-	const saved = bindings.filter(item => !pending.includes(item));
+	const saved = bindings.filter(item => !isUntitledArtifact(storage, item.resource)).map(withBindingId);
 	if (!saved.length) storage.remove(key, StorageScope.WORKSPACE);
 	else storage.store(key, JSON.stringify(saved.map(item => ({
 		...item, resource: item.resource.toString(),

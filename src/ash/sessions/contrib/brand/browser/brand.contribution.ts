@@ -54,4 +54,4 @@ registerCanvasWorkspace({
 	description: localize('sessions.artifacts.brand.description', 'Create campaign artwork and generate size variants.'),
 	icon: Lxicon.symbolColor,
 	help: localize('sessions.artifacts.brand.help', 'Choose Square asset, Portrait asset or Landscape asset to start a marketing layout. Select a frame and choose Create size variants to create three editable copies with proportional content. Undo removes the whole batch. Import images through the canvas tools.'),
-}, (instantiation, ownerDocument) => instantiation.createInstance(BrandWorkspace, ownerDocument, ArtifactWorkspaceId.Brand));
+}, BrandWorkspace);

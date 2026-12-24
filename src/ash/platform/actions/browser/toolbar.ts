@@ -1,8 +1,11 @@
+import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
+import { DropdownMenuActionViewItem, type DropdownMenuActionViewItemOptions } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { DropdownWithPrimaryActionViewItem } from './dropdownWithPrimaryActionViewItem.js';
 import { defaultButtonStyles } from '../../theme/browser/defaultStyles.js';
 import type { ActionBarOptions, ActionBarOrientation, ActionViewItemProvider } from '../../../base/browser/ui/actionbar/actionbar.js';
 import type { AnchorPosition } from '../../../base/browser/ui/contextview/contextview.js';
 import { ToolBar, type IToolBarResponsiveBehaviorOptions, type MoreActionsPlacement, type ToolBarPresentation } from '../../../base/browser/ui/toolbar/toolbar.js';
-import { SubmenuAction, type IAction, type IActionRunner } from '../../../base/common/actions.js';
+import { Separator, SubmenuAction, type IAction, type IActionRunner } from '../../../base/common/actions.js';
 import { Emitter } from '../../../base/common/event.js';
 import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
 import { getWindow, getWindowId } from '../../../base/browser/dom.js';
@@ -11,9 +14,47 @@ import { IContextMenuService } from '../../contextview/browser/contextView.js';
 import { IInstantiationService } from '../../instantiation/common/instantiation.js';
 import { IActionViewItemService } from './actionViewItemService.js';
 import { createActionViewItem, getActionBarActions } from './menuEntryActionViewItem.js';
-import { IMenuService, MenuId, SubmenuItemAction, type IMenu, type IMenuActionOptions, type IMenuChangeEvent } from '../common/actions.js';
+import { IMenuService, MenuId, SubmenuItemAction, type IMenu, type IMenuActionOptions } from '../common/actions.js';
+
+/** A primary action can share its toolbar slot with a menu of related actions. */
+export interface IToolBarAction extends IAction {
+	readonly iconOnly?: boolean;
+	readonly presentation?: ActionViewItemOptions['buttonPresentation'];
+	readonly dropdown?: {
+		readonly label: string;
+		readonly actions: readonly IAction[];
+		readonly separateButtons?: boolean;
+	};
+}
+
+/** A toolbar dropdown is already a submenu when used in overflow or a context menu. */
+export class ToolBarMenu extends SubmenuAction {
+	override readonly tooltip = this.label;
+	override readonly checked: boolean | undefined;
+
+	constructor(
+		id: string, label: string, actions: readonly IAction[], icon: IAction['icon'],
+		readonly options: Pick<DropdownMenuActionViewItemOptions, 'indicator' | 'buttonClassName'> & {
+			readonly enabled?: boolean;
+			readonly checked?: boolean;
+		} = {},
+	) {
+		super(id, label, actions, icon, undefined, options.enabled);
+		this.checked = options.checked;
+	}
+}
+
+function splitMenu(action: IToolBarAction, icon?: IAction['icon']): ToolBarMenu | undefined {
+	const dropdown = action.dropdown;
+	if (!dropdown) return undefined;
+	// The primary action can be a child of this menu. A distinct ID avoids a menu cycle.
+	return new ToolBarMenu(action.id + '.menu', dropdown.label, dropdown.actions, icon, { enabled: action.enabled });
+}
 
 export interface IWorkbenchToolBarOptions {
+	/** Default presentation of instance actions. Contributed commands keep their registered views. */
+	readonly iconOnly?: boolean;
+	readonly compactIndicator?: boolean;
 	readonly actionRunner?: IActionRunner;
 	readonly responsiveBehavior?: IToolBarResponsiveBehaviorOptions;
 	readonly ariaLabel?: string;
@@ -40,7 +81,10 @@ export class WorkbenchToolBar extends ToolBar {
 	) {
 		super(container, {
 			actionRunner: options.actionRunner,
-			responsiveBehavior: options.responsiveBehavior,
+			responsiveBehavior: options.responsiveBehavior && {
+				...options.responsiveBehavior,
+				getOverflowAction: options.responsiveBehavior.getOverflowAction ?? (action => splitMenu(action, action.icon) ?? action),
+			},
 			buttonStyles: defaultButtonStyles,
 			contextMenuProvider,
 			ariaLabel: options.ariaLabel,
@@ -50,9 +94,33 @@ export class WorkbenchToolBar extends ToolBar {
 			highlightToggledItems: options.highlightToggledItems,
 			moreActionsPlacement: options.moreActionsPlacement,
 			hoverAnchorPosition: options.hoverAnchorPosition,
-			actionViewItemProvider: (action, actionViewItemOptions) =>
-				options.actionViewItemProvider?.(action, actionViewItemOptions) ??
-				createActionViewItem(action, contextMenuProvider, actionViewItemOptions),
+			actionViewItemProvider: (action: IToolBarAction, itemOptions) => {
+				const custom = options.actionViewItemProvider?.(action, itemOptions) ?? createActionViewItem(action, contextMenuProvider, itemOptions);
+				if (custom || action instanceof Separator) return custom;
+				const iconOnly = action.iconOnly ?? options.iconOnly;
+				if (!action.dropdown && !(action instanceof SubmenuAction) && iconOnly === undefined && !action.presentation) return undefined;
+				const controls = {
+					...itemOptions,
+					iconOnly,
+					buttonPresentation: action.presentation ?? itemOptions.buttonPresentation,
+				};
+				const menu = splitMenu(action);
+				if (menu) {
+					return new DropdownWithPrimaryActionViewItem(action, menu, menu.actions, contextMenuProvider, {
+						...controls, separateButtons: action.dropdown?.separateButtons,
+					});
+				}
+				if (action instanceof SubmenuAction) {
+					const dropdown = action instanceof ToolBarMenu ? action.options : undefined;
+					return new DropdownMenuActionViewItem(action, action.loadActions ?? action.actions, contextMenuProvider, {
+						...controls,
+						indicator: dropdown?.indicator ?? 'visible',
+						compactIndicator: options.compactIndicator,
+						buttonClassName: dropdown?.buttonClassName,
+					});
+				}
+				return new ButtonActionViewItem(action, controls);
+			},
 		});
 	}
 }
@@ -81,6 +149,8 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 	private readonly menuOptions: IMenuActionOptions | undefined;
 	private readonly toolbarOptions: IToolBarRenderOptions | undefined;
 	private leadingActions: readonly IAction[];
+	private additionalPrimary: readonly IAction[] = [];
+	private additionalSecondary: readonly IAction[] = [];
 	private menuTrailingActions: readonly IAction[] = [];
 	private readonly menu: IMenu;
 
@@ -110,7 +180,7 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 		this.menu = menu;
 		this.context = options.actionContext;
 		this._register(menu.onDidChange((event) => {
-			if (this.update(event)) this.changeMenuItemsEmitter.fire(this);
+			if (this.update(event.isStructuralChange)) this.changeMenuItemsEmitter.fire(this);
 		}));
 		this._register(actionViewItems.onDidChange(changedMenu => {
 			if (changedMenu !== menuId) return;
@@ -129,6 +199,14 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 		this.update();
 	}
 
+	/** Instance actions and menu contributions share the same measurements and overflow menu. */
+	setAdditionalActions(primary: readonly IAction[], secondary: readonly IAction[] = [], trailing: readonly IAction[] = []): void {
+		this.additionalPrimary = primary;
+		this.additionalSecondary = secondary;
+		this.menuTrailingActions = trailing;
+		this.update(false);
+	}
+
 	setTrailingActions(actions: readonly IAction[]): void {
 		this.menuTrailingActions = actions;
 		this.update();
@@ -138,7 +216,7 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 		throw new Error('MenuWorkbenchToolBar actions are owned by its MenuId');
 	}
 
-	private update(event?: IMenuChangeEvent): boolean {
+	private update(isStructuralChange = true): boolean {
 		const groups = this.menu.getActions(this.menuOptions);
 		const { primary, secondary } = getActionBarActions(
 			groups,
@@ -146,16 +224,17 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 			this.toolbarOptions?.shouldInlineSubmenu,
 			this.toolbarOptions?.useSeparatorsInPrimaryActions,
 		);
-		const actions = [...this.leadingActions, ...primary];
-		const empty = actions.length === 0 && secondary.length === 0 && this.menuTrailingActions.length === 0;
+		const actions = Separator.join([...this.leadingActions, ...primary], this.additionalPrimary);
+		const menuActions = Separator.join(secondary, this.additionalSecondary);
+		const empty = actions.length === 0 && menuActions.length === 0 && this.menuTrailingActions.length === 0;
 		// Scoped menus can depend on a changed key while all their actions remain hidden.
 		if (empty && this.element.hidden && this.element.classList.contains('empty')) return false;
 		if (this.element.hidden !== empty) this.element.hidden = empty;
 		this.element.classList.toggle('empty', empty);
-		if (event?.isStructuralChange === false) {
-			super.updateActions(actions, secondary, this.menuTrailingActions);
+		if (!isStructuralChange) {
+			super.updateActions(actions, menuActions, this.menuTrailingActions);
 		} else {
-			super.setActions(actions, secondary, this.menuTrailingActions);
+			super.setActions(actions, menuActions, this.menuTrailingActions);
 		}
 		return true;
 	}

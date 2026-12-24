@@ -797,12 +797,12 @@ test('Artifacts canvas responds to wheel, drag and keyboard input', async ({ pag
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
 	await expect(canvas).toBeVisible();
-	const tools = page.locator('.ash-artifact-toolbar');
-	const split = tools.locator('.ash-dropdown-with-primary-dropdown > .ash-button').first();
+	const tools = canvas.getByRole('toolbar', { name: 'Canvas tools', exact: true });
+	const split = tools.getByRole('button', { name: 'Selection tools', exact: true });
 	await expect(split).toHaveCSS('width', '20px');
 	await expect(split).toHaveCSS('height', '32px');
-	await expect(split).toHaveCSS('padding', '0px');
-	const tool = tools.locator('.ash-dropdown-with-primary-primary > .ash-button').first();
+	await expect(split).toHaveCSS('padding', '0px 2px');
+	const tool = tools.getByRole('button', { name: 'Select (V)', exact: true });
 	await expect(tool).toHaveCSS('width', '32px');
 	await tool.hover();
 	await expect(tool).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');

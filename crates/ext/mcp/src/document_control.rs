@@ -66,6 +66,7 @@ struct Access {
 }
 
 struct Binding {
+    id: String,
     handle: String,
     grant: Option<String>,
 }
@@ -135,7 +136,7 @@ impl DocumentBindings {
         thread: String,
         handle: String,
         grant: Option<String>,
-    ) -> Option<()> {
+    ) -> Option<String> {
         let mut access = self.access.lock().ok()?;
         let key = (session, thread);
         // A revocation may have overtaken the provider's bind response.
@@ -148,8 +149,18 @@ impl DocumentBindings {
         {
             return None;
         }
-        access.threads.insert(key, Binding { handle, grant });
-        Some(())
+        let mut nonce = [0u8; 16];
+        getrandom::getrandom(&mut nonce).ok()?;
+        let id = format!("{:032x}", u128::from_be_bytes(nonce));
+        access.threads.insert(
+            key,
+            Binding {
+                id: id.clone(),
+                handle,
+                grant,
+            },
+        );
+        Some(id)
     }
 
     pub(super) fn disconnect(&self, id: &str) {
@@ -164,13 +175,23 @@ impl DocumentBindings {
             .is_ok_and(|access| access.threads.keys().any(|(s, _)| s == session))
     }
 
-    pub(crate) fn handle(&self, session: &str, thread: &str) -> Option<String> {
-        self.access
-            .lock()
-            .ok()?
+    #[cfg(test)]
+    fn handle(&self, session: &str, thread: &str) -> Option<String> {
+        self.handle_for(session, thread, None)
+    }
+
+    pub(crate) fn handle_for(
+        &self,
+        session: &str,
+        thread: &str,
+        id: Option<&str>,
+    ) -> Option<String> {
+        let access = self.access.lock().ok()?;
+        let binding = access
             .threads
-            .get(&(session.to_owned(), thread.to_owned()))
-            .map(|binding| binding.handle.clone())
+            .get(&(session.to_owned(), thread.to_owned()))?;
+        id.is_none_or(|id| id == binding.id)
+            .then(|| binding.handle.clone())
     }
 }
 

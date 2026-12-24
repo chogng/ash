@@ -2786,13 +2786,17 @@ fn validate_steered_items(
     // On replay it must still agree with the active Turn's immutable profile.
     let profile = snapshot.find_turn(turn_id)?.tool_profile.as_ref();
     let mut selections = input.iter().filter_map(|input| match input {
-        ash_protocol::UserInput::ToolSelection { disabled, allowed } => Some((disabled, allowed)),
+        ash_protocol::UserInput::ToolSelection {
+            disabled,
+            allowed,
+            artifact,
+        } => Some((disabled, allowed, artifact)),
         _ => None,
     });
-    if let Some((disabled, allowed)) = selections.next() {
+    if let Some((disabled, allowed, artifact)) = selections.next() {
         if selections.next().is_some()
             || profile.is_none_or(|profile| {
-                profile.disabled_tools != *disabled || profile.allowed_tools != *allowed
+                !profile.matches_selection(disabled, allowed.as_deref(), artifact.as_ref())
             })
         {
             return Err(CoreError::Journal(

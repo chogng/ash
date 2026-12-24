@@ -4,9 +4,13 @@ Artifacts 是 Sessions 的创作主页。七项新建入口在新聊天中选中
 
 ## Chat 工具
 
+提交时，前端把当前线程的作品绑定或创建意图放入通用工具选择。Rust 根据工具注册表、窗口能力、用户选择和会话授权生成可用工具范围，并提供模型指令。工具选择器和 Turn 准入共用同一套规则。普通聊天不暴露原生作品工具。外部文档只使用对应连接已授权的工具。
+
+每个 Turn 固定提交时的绑定标识。排队、切换标签和追加指令都不会改写目标。解除绑定再重新连接后，旧请求无法访问新绑定。创建轮次只可继续编辑该轮创建的作品。
+
 本机 Chat 选中作品类型后可创建作品、读取当前作品并调用对应的编辑工具。Docs 使用文档编辑。Sheets 通过 `read_bound_artifact` 读取当前工作表，通过 `edit_bound_sheet` 编辑单元格和行列。Data 使用独立的 `read_bound_data` 和 `edit_bound_data`。其他四类使用画布编辑。创建成功后，同一轮可以用返回的版本继续编辑。后续轮次从当前作品读取最新版本。后台生成的 Docs 仅在创建轮次内允许直接编辑该轮创建的托管草稿，其他 DOCX 需要打开编辑器。
 
-七类作品共用工作区的文件读取、PDF 读取、文件查找、文本搜索和命令执行工具，沿用现有目录授权、沙箱和审批。Chat 在显示时合并同一轮的连续工具调用，保留原始记录供审批和历史回放使用。等待用户操作的调用单独显示。
+Chat 中的七类作品共用工作区的文件读取、PDF 读取、文件查找、文本搜索和命令执行工具，沿用现有目录授权、沙箱和审批。Code 绑定作品时只提供对应的读取和编辑工具。Chat 在显示时合并同一轮的连续工具调用，保留原始记录供审批和历史回放使用。等待用户操作的调用单独显示。
 
 ## 会话产物
 
@@ -81,11 +85,13 @@ Design 的标题和作品操作位于标签下方，编辑工具位于画布工�
 
 ### 编辑器工具栏和菜单
 
-画布工作区、Docs、Sheets 和 Data 共用底部居中的 `ArtifactToolbar` 和右键菜单 `ArtifactContextMenu`。基座负责菜单呈现、动作视图和浮层生命周期。编辑器负责选区、命令和业务状态。工具栏菜单和右键菜单共用图标、快捷键和勾选标记布局。画布显式选择黑色外观，Docs、Sheets 和 Data 跟随窗口主题。单元格编辑和行列操作由 Sheets 负责，插入行列时按选区边界更新公式引用。Slides 和 Sites 的页码导航由各自的页面导航组件挂载到工具栏。
+画布工作区、Docs、Sheets 和 Data 直接使用平台的 `FloatingToolbar`，共用右键菜单 `ArtifactContextMenu`。`FloatingToolbar` 负责浮动外观和可用宽度，`MenuWorkbenchToolBar` 负责动作、下拉菜单和溢出。编辑器负责挂载位置、菜单入口、选区和命令上下文。工具栏菜单和右键菜单共用图标、快捷键和勾选标记布局。工具栏和菜单跟随窗口主题，画布工具通过单选标记显示当前选择。单元格编辑和行列操作由 Sheets 负责，插入行列时按选区边界更新公式引用。Slides 和 Sites 的页码导航由各自的页面导航组件挂载到工具栏。
 
 同一编辑器的工具栏和右键菜单共用编辑器作用域的 `ArtifactKindContext`，执行命令时传入来源编辑器。跨入口命令可在 `.contribution.ts` 中通过 `Action2.menu` 注册到 `Menus.ArtifactToolbar` 和 `Menus.ArtifactContext`，用上下文键控制显隐和可用状态。
 
-编辑器通过 `createActionGroup().setActions()` 提供工具栏实例动作。打开右键菜单前，编辑器先确定操作对象，再调用 `ArtifactContextMenu.show()` 传入锚点、本次操作列表和焦点恢复回调。键盘打开时设置 `autoSelectFirstItem`。隐藏编辑器或切换内容时调用 `hide()`，避免旧菜单把焦点移回原编辑器。
+画布装配层通过 `CanvasEditorContributionFactory.toolbarMenuId` 指定菜单入口。编辑器通过 `FloatingToolbar.setActions()` 提供实例动作。基座按可用宽度统一排列菜单贡献和实例动作，优先保留编辑工具。放不下的动作和次要操作共用一个「更多操作」菜单。组合按钮的选项和 `ToolBarMenu` 在菜单中显示为子菜单。
+
+打开右键菜单前，编辑器先确定操作对象，再调用 `ArtifactContextMenu.show()` 传入锚点、本次操作列表和焦点恢复回调。键盘打开时设置 `autoSelectFirstItem`。隐藏编辑器或切换内容时调用 `hide()`，避免旧菜单把焦点移回原编辑器。
 
 2026-11-14，Windows x64 当前源码构建（`a1e661125e`）通过 Desktop／App Server 自托管三步验收：Design 工具栏水平中心误差小于 2 CSS px，Motion 时间线与工具栏间隔 16 CSS px，切换 Code、Draw、Design 后只保留一条工具栏并隐藏时间线。语言包上限已修复，完整 Desktop 构建通过。复跑脚本为 `.build/ash-playwright-mcp/artifact-toolbar.cjs`，证据为 `.build/ash-playwright-mcp/evidence/artifact-toolbar-2026-11-14T13-22-03-039Z/report.html`；原始双窗口录像与 trace 保留在同目录。缺少 ffmpeg／ffprobe，未生成字幕视频。本轮未重跑完整单测编译。
 
@@ -105,31 +111,32 @@ Design 的标题和作品操作位于标签下方，编辑工具位于画布工�
 
 各功能通过 [registerCanvasEditorContribution](../canvasEditor/browser/canvasEditorExtensions.ts) 注册实例工厂和可选的模式操作。每个 `CanvasEditorWidget` 按需使用自己的功能实例，释放时一并清理。Widget、View 和输入控制器通过 [canvasEditorBrowser.ts](../canvasEditor/browser/canvasEditorBrowser.ts) 约定交互方式、预览和属性控件。
 
-| 文件                                                                                                                                                                     | 拥有的职责                                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| [canvasGeometry.ts](../canvas/common/canvasGeometry.ts)                                                                                                                  | 由公共 Canvas 持有的点、对象框、坐标变换、贝塞尔计算和包围框；作品模型直接消费该契约                                             |
-| [common/model/canvasDocument.ts](../canvasEditor/common/model/canvasDocument.ts)                                                                                         | 设计文档与对象类型、不可变快照、文件解析和序列化                                                                                 |
-| [common/model/canvasModel.ts](../canvasEditor/common/model/canvasModel.ts)                                                                                               | `CanvasModel`，已提交文档和撤销重做历史的唯一持有者                                                                              |
-| [common/model/hitTest.ts](../canvasEditor/common/model/hitTest.ts)                                                                                                       | 根据对象种类、绘制顺序和几何判断命中                                                                                             |
-| [common/commands/documentCommands.ts](../canvasEditor/common/commands/documentCommands.ts)                                                                               | `DocumentCommands`，创建、修改、删除、分组和解组操作                                                                             |
-| [common/config/canvasEditorConfiguration.ts](../canvasEditor/common/config/canvasEditorConfiguration.ts)                                                                 | Design 的配置键、默认值、作用域和校验                                                                                            |
-| [common/canvasSelection.ts](../canvasEditor/common/canvasSelection.ts)                                                                                                   | 每个编辑器实例的对象选区和路径节点选择                                                                                           |
-| [browser/widget/canvasEditorWidget.ts](../canvasEditor/browser/widget/canvasEditorWidget.ts)                                                                             | `CanvasEditorWidget`，编辑器根 DOM、组件组合、实例状态、公共快捷键和贡献生命周期                                                 |
-| [browser/widget/artifactToolbar.ts](browser/widget/artifactToolbar.ts)                                                                                                   | 共享浮动工具栏外壳、动作分组、菜单与键盘导航                                                                                     |
-| [canvasEditorView.ts](../canvasEditor/browser/view/canvasEditorView.ts)、[canvasEditorView.css](../canvasEditor/browser/view/canvasEditorView.css)                       | `CanvasEditorView`，挂载公共 Canvas，显示对象、绘制预览和路径控制点；只显示输入数据，不提交文档编辑                              |
-| [browser/controller/canvasEditorInputController.ts](../canvasEditor/browser/controller/canvasEditorInputController.ts)                                                   | 参与公共画布输入，拥有对象选择、移动和路径控制点编辑；通过输入契约调用绘制贡献                                                   |
-| [browser/canvasEditorBrowser.ts](../canvasEditor/browser/canvasEditorBrowser.ts)、[browser/canvasEditorExtensions.ts](../canvasEditor/browser/canvasEditorExtensions.ts) | 前者定义核心与贡献之间的契约，后者装配产品所需的能力实例                                                                         |
-| [browser/controller/canvasDrawingController.ts](../canvasEditor/browser/controller/canvasDrawingController.ts)                                                           | 矩形、椭圆、文字放置、钢笔锚点及自由线条的绘制预览和提交                                                                         |
-| [browser/properties/canvasPropertiesWidget.ts](../canvasEditor/browser/properties/canvasPropertiesWidget.ts)                                                             | 几何、填色、文字和路径属性控件与节点操作                                                                                         |
-| [designMotionWidget.ts](../motion/browser/designMotionWidget.ts)                                                                                                         | 关键帧编辑、时间线、播放时钟和动画采样数据；插值位于同贡献的 `common/motion.ts`，画布呈现由共享 View 负责                        |
-| [../design/browser/code/designCodeWidget.ts](../design/browser/code/designCodeWidget.ts)、[designCodeGenerator.ts](../design/browser/code/designCodeGenerator.ts)        | 从已提交文档生成、显示和导出可运行代码                                                                                           |
-| [browser/rendering/canvasSvgRenderer.ts](../canvasEditor/browser/rendering/canvasSvgRenderer.ts)                                                                         | 画布与 SVG 导出共用的对象渲染                                                                                                    |
-| [browser/rendering/canvasMedia.ts](../canvasEditor/browser/rendering/canvasMedia.ts)                                                                                     | 媒体备份与导出编码、内容摘要；按设计引用管理每个实例的共享图片资源                                                               |
-| [browser/canvasWorkingCopy.ts](../canvasEditor/browser/canvasWorkingCopy.ts)                                                                                             | `CanvasWorkingCopy`，文件身份、读取版本、保存基准、异步文件操作和共享 `IWorkingCopy` 契约                                        |
-| [browser/canvasEditorHost.ts](../canvasEditor/browser/canvasEditorHost.ts)                                                                                               | `CanvasEditorHost`，借用窗口文档，拥有编辑器装配、布局、焦点和浏览器关闭检查                                                     |
-| [browser/canvasEditorService.ts](../canvasEditor/browser/canvasEditorService.ts)、[canvasLayersView.ts](../canvasEditor/browser/canvasLayersView.ts)                     | 编辑器服务按模式管理窗口文档、注册工作副本，并提供当前编辑器的可观察引用。共享图层视图按绘制顺序列出对象，并与活动画布同步选区。 |
-| [artifactEditor.ts](browser/artifactEditor.ts)、[artifactsView.ts](browser/artifactsView.ts)、[artifactWorkspaceHost.ts](browser/artifactWorkspaceHost.ts)               | `ArtifactsView` 和 `ArtifactEditor` 分别注册为首页和单个作品的编辑器，后者通过 `ArtifactWorkspaceHost` 挂载工作区                |
-| [browser/artifact.contribution.ts](browser/artifact.contribution.ts)、[canvasEditor.contribution.ts](../canvasEditor/browser/canvasEditor.contribution.ts)               | 前者注册 Artifacts 导航、属性开关及帮助，后者注册共享图层视图、画布快捷键和帮助                                                  |
+| 文件                                                                                                                                                                     | 拥有的职责                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| [canvasGeometry.ts](../canvas/common/canvasGeometry.ts)                                                                                                                  | 由公共 Canvas 持有的点、对象框、坐标变换、贝塞尔计算和包围框；作品模型直接消费该契约                              |
+| [common/model/canvasDocument.ts](../canvasEditor/common/model/canvasDocument.ts)                                                                                         | 设计文档与对象类型、不可变快照、文件解析和序列化                                                                  |
+| [common/model/canvasModel.ts](../canvasEditor/common/model/canvasModel.ts)                                                                                               | `CanvasModel`，已提交文档和撤销重做历史的唯一持有者                                                               |
+| [common/model/hitTest.ts](../canvasEditor/common/model/hitTest.ts)                                                                                                       | 根据对象种类、绘制顺序和几何判断命中                                                                              |
+| [common/commands/documentCommands.ts](../canvasEditor/common/commands/documentCommands.ts)                                                                               | `DocumentCommands`，创建、修改、删除、分组和解组操作                                                              |
+| [common/config/canvasEditorConfiguration.ts](../canvasEditor/common/config/canvasEditorConfiguration.ts)                                                                 | Design 的配置键、默认值、作用域和校验                                                                             |
+| [common/canvasSelection.ts](../canvasEditor/common/canvasSelection.ts)                                                                                                   | 每个编辑器实例的对象选区和路径节点选择                                                                            |
+| [browser/widget/canvasEditorWidget.ts](../canvasEditor/browser/widget/canvasEditorWidget.ts)                                                                             | `CanvasEditorWidget`，编辑器根 DOM、组件组合、实例状态、公共快捷键和贡献生命周期                                  |
+| [FloatingToolbar](../../../platform/actions/browser/floatingToolbar.ts)                                                                                                  | 平台浮动工具栏外观和布局                                                                                          |
+| [canvasEditorView.ts](../canvasEditor/browser/view/canvasEditorView.ts)、[canvasEditorView.css](../canvasEditor/browser/view/canvasEditorView.css)                       | `CanvasEditorView`，挂载公共 Canvas，显示对象、绘制预览和路径控制点；只显示输入数据，不提交文档编辑               |
+| [browser/controller/canvasEditorInputController.ts](../canvasEditor/browser/controller/canvasEditorInputController.ts)                                                   | 参与公共画布输入，拥有对象选择、移动和路径控制点编辑；通过输入契约调用绘制贡献                                    |
+| [browser/canvasEditorBrowser.ts](../canvasEditor/browser/canvasEditorBrowser.ts)、[browser/canvasEditorExtensions.ts](../canvasEditor/browser/canvasEditorExtensions.ts) | 前者定义核心与贡献之间的契约，后者装配产品所需的能力实例                                                          |
+| [browser/controller/canvasDrawingController.ts](../canvasEditor/browser/controller/canvasDrawingController.ts)                                                           | 矩形、椭圆、文字放置、钢笔锚点及自由线条的绘制预览和提交                                                          |
+| [browser/properties/canvasPropertiesWidget.ts](../canvasEditor/browser/properties/canvasPropertiesWidget.ts)                                                             | 几何、填色、文字和路径属性控件与节点操作                                                                          |
+| [designMotionWidget.ts](../motion/browser/designMotionWidget.ts)                                                                                                         | 关键帧编辑、时间线、播放时钟和动画采样数据；插值位于同贡献的 `common/motion.ts`，画布呈现由共享 View 负责         |
+| [../design/browser/code/designCodeWidget.ts](../design/browser/code/designCodeWidget.ts)、[designCodeGenerator.ts](../design/browser/code/designCodeGenerator.ts)        | 从已提交文档生成、显示和导出可运行代码                                                                            |
+| [browser/rendering/canvasSvgRenderer.ts](../canvasEditor/browser/rendering/canvasSvgRenderer.ts)                                                                         | 画布与 SVG 导出共用的对象渲染                                                                                     |
+| [browser/rendering/canvasMedia.ts](../canvasEditor/browser/rendering/canvasMedia.ts)                                                                                     | 媒体备份与导出编码、内容摘要；按设计引用管理每个实例的共享图片资源                                                |
+| [browser/canvasWorkingCopy.ts](../canvasEditor/browser/canvasWorkingCopy.ts)                                                                                             | `CanvasWorkingCopy`，文件身份、读取版本、保存基准、异步文件操作和共享 `IWorkingCopy` 契约                         |
+| [browser/canvasWorkingCopyService.ts](../canvasEditor/browser/canvasWorkingCopyService.ts)                                                                               | 工作副本解析、注册、恢复、自动保存和窗口关闭检查                                                                  |
+| [browser/canvasWorkspace.ts](../canvasEditor/browser/canvasWorkspace.ts)                                                                                                 | 直接装配编辑器，管理布局、焦点、显隐和工作区菜单上下文                                                            |
+| [browser/canvasEditorService.ts](../canvasEditor/browser/canvasEditorService.ts)、[canvasLayersView.ts](../canvasEditor/browser/canvasLayersView.ts)                     | 编辑器服务跟踪可见编辑器和焦点。共享图层视图按绘制顺序列出对象，并与活动画布同步选区。                            |
+| [artifactEditor.ts](browser/artifactEditor.ts)、[artifactsView.ts](browser/artifactsView.ts)、[artifactWorkspaceHost.ts](browser/artifactWorkspaceHost.ts)               | `ArtifactsView` 和 `ArtifactEditor` 分别注册为首页和单个作品的编辑器，后者通过 `ArtifactWorkspaceHost` 挂载工作区 |
+| [browser/artifact.contribution.ts](browser/artifact.contribution.ts)、[canvasEditor.contribution.ts](../canvasEditor/browser/canvasEditor.contribution.ts)               | 前者注册 Artifacts 导航、属性开关及帮助，后者注册共享图层视图、画布快捷键和帮助                                   |
 
 一个文件可以承接紧密相关的完整职责。几何和文档序列化目前各自保持在小模块中；新增能力时按实际职责拆分。
 
@@ -147,7 +154,9 @@ Typography 面板面向整层或当前字符选区，显示混合值，支持字
 
 `canvasEditor/common/model` 拥有文档及历史，命令依赖模型。DOM、文件操作和页面装配留在 `canvasEditor/browser`。
 
-`CanvasEditorService` 按作品身份创建并注册 `CanvasWorkingCopy`。`CanvasWorkspace` 通过 `CanvasEditorHost` 挂载编辑器并转发布局和焦点。每个 `CanvasEditorWidget` 持有自己的视图、工具栏、输入控制器和功能实例。两侧面板读取当前编辑器的文档和选区。属性视图挂载编辑器已有的属性控件，切换视图时保留编辑状态。
+`CanvasWorkingCopyService` 按资源解析和共享 `CanvasWorkingCopy`。独立工作区按模式保留文档，单个作品按作品 ID 保留文档。`CanvasWorkspace` 接收已解析的工作副本，直接创建和释放 `CanvasEditorWidget`。`CanvasEditorService` 将当前可见编辑器提供给图层和属性视图。关闭当前视图时，面板回到最近使用的可见编辑器。
+
+Design 工作区拥有首个画板的预设和空状态显示条件。选择器通过 `CanvasEditorWidget.addOverlay` 挂在视口变换之外。选择尺寸后，工作区通过文档命令插入画板，编辑器选中画板并调整视口。
 
 | 状态                                     | 持有者                              | 保存进文件                     |
 | ---------------------------------------- | ----------------------------------- | ------------------------------ |

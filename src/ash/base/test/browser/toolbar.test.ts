@@ -319,6 +319,35 @@ test('ToolBar can place More Actions before a named primary action', () => {
 	dom.window.close();
 });
 
+test('ToolBar waits for pointer activation to finish before measuring replacement actions', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
+	try {
+		const { window } = dom;
+		window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 24 }) as DOMRect;
+		using toolbar = new ToolBar(window.document.body, {
+			contextMenuProvider: new TestContextMenuProvider(),
+			responsiveBehavior: { enabled: true, getAvailableWidth: () => 48 },
+		});
+		const last = action('last');
+		toolbar.setActions([action('first'), last]);
+		const button = toolbar.element.querySelector<HTMLButtonElement>('[data-action-id="last"] button')!;
+		button.focus();
+		const down = new window.MouseEvent('pointerdown', { bubbles: true, button: 0 });
+		Object.defineProperty(down, 'isPrimary', { value: true });
+		button.dispatchEvent(down);
+		toolbar.setActions([action('first'), action('inserted'), last]);
+		assert.ok(button.isConnected);
+		button.click();
+		await Promise.resolve();
+		await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+		assert.equal(toolbar.getItemsLength(), 2);
+		assert.equal(toolbar.element.querySelectorAll('.ash-toolbar-more-actions').length, 1);
+		assert.equal(window.document.activeElement, toolbar.element.querySelector('.ash-toolbar-more-actions button'));
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('ToolBar folds measured action widths into More Actions and restores their order and focus', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
@@ -349,6 +378,37 @@ test('ToolBar folds measured action widths into More Actions and restores their 
 		toolbar.relayout();
 		assert.deepEqual([...toolbar.element.children].map(item => (item as HTMLElement).dataset.actionId), ['filter', 'pull', 'push', 'refresh', 'ash.toolbar.moreActions']);
 		assert.equal(toolbar.element.querySelector('[data-action-id="filter"]'), filter);
+	} finally { dom.window.close(); }
+});
+
+test('ToolBar retains priority actions and preserves menu order, groups and trailing controls', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const provider = new TestContextMenuProvider();
+		let width = 80;
+		using toolbar = new ToolBar(dom.window.document.body, {
+			contextMenuProvider: provider,
+			responsiveBehavior: {
+				enabled: true, getAvailableWidth: () => width,
+				overflowsLast: item => item.id === 'select' || item.id === 'shape',
+				getOverflowAction: item => item.id === 'shape' ? action('shapes') : item,
+			},
+		});
+		dom.window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 20 }) as DOMRect;
+		toolbar.setActions([action('export'), new Separator(), action('select'), action('shape'), new Separator(), action('mode')], [action('settings')], [action('pinned')]);
+		const inline = () => [...toolbar.element.children].map(item => (item as HTMLElement).dataset.actionId);
+		const menu = () => {
+			toolbar.element.querySelector<HTMLButtonElement>('.ash-toolbar-more-actions button')!.click();
+			const ids = provider.lastOptions!.getActions().map(item => item.id);
+			provider.lastOptions!.onHide?.(true);
+			return ids;
+		};
+		assert.deepEqual(inline(), ['select', 'shape', 'ash.toolbar.moreActions', 'pinned']);
+		assert.deepEqual(menu(), ['export', Separator.ID, 'mode', Separator.ID, 'settings']);
+		width = 60;
+		toolbar.relayout();
+		assert.deepEqual(inline(), ['select', 'ash.toolbar.moreActions', 'pinned']);
+		assert.deepEqual(menu(), ['export', Separator.ID, 'shapes', Separator.ID, 'mode', Separator.ID, 'settings']);
 	} finally { dom.window.close(); }
 });
 

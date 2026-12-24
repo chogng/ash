@@ -1200,6 +1200,14 @@ impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer 
 }
 
 impl super::queue_operations::QueueRequestProcessorContext for AppServer {
+    fn artifact_host(&self, connection: u64) -> Option<String> {
+        self.client_host.artifact_host(connection)
+    }
+
+    fn artifact_connection(&self, instance: &str) -> Option<u64> {
+        self.client_host.artifact_connection(instance)
+    }
+
     fn queue_uses_profile_host(
         &self,
         session_id: &ash_protocol::SessionId,

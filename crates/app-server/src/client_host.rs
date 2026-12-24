@@ -74,6 +74,7 @@ struct ClientHostState {
 }
 
 struct ClientHostOwner {
+    instance: String,
     automations: AutomationAccess,
     app_tools: Option<ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
     outbound: NotificationQueue,
@@ -156,6 +157,8 @@ impl ClientHost {
         text_documents: bool,
         outbound: NotificationQueue,
     ) {
+        let mut nonce = [0u8; 16];
+        getrandom::getrandom(&mut nonce).expect("client host entropy must be available");
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -163,6 +166,7 @@ impl ClientHost {
             .insert(
                 connection_id,
                 ClientHostOwner {
+                    instance: format!("{:032x}", u128::from_be_bytes(nonce)),
                     automations: AutomationAccess::default(),
                     app_tools: None,
                     outbound,
@@ -170,6 +174,25 @@ impl ClientHost {
                     ide_attachment: Arc::default(),
                 },
             );
+    }
+
+    /// Numeric connection IDs can be reused after a server restart. Never redirect queued edits.
+    pub(crate) fn artifact_host(&self, connection: u64) -> Option<String> {
+        let state = self.state.lock().ok()?;
+        let owner = state.owners.get(&connection)?;
+        owner
+            .app_tools
+            .as_ref()?
+            .agents
+            .then(|| owner.instance.clone())
+    }
+
+    pub(crate) fn artifact_connection(&self, instance: &str) -> Option<u64> {
+        let state = self.state.lock().ok()?;
+        state.owners.iter().find_map(|(id, owner)| {
+            (owner.instance == instance && owner.app_tools.as_ref().is_some_and(|host| host.agents))
+                .then_some(*id)
+        })
     }
 
     pub(crate) fn register_app_tools(

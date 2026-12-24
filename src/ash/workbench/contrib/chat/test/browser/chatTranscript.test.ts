@@ -6,6 +6,35 @@ import { ChatMarkdownRichContentBuilder } from '../../common/model/chatMarkdownR
 
 suite('chatTranscript browser component', () => {
 	const browserTests = useBrowserTests();
+
+	test('reply selection keeps the original text when an action moves into overflow', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?selectionTools');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.renderItems([
+			{ id: 'reply', type: 'agentMessage', text: 'Before **selected words** after.', transient: false, sideChatTurnId: 'turn' },
+		]));
+		const root = page.locator('main').first();
+		const select = () => root.getByText('selected words', { exact: true }).evaluate(node => {
+			const selection = node.ownerDocument.getSelection()!;
+			selection.selectAllChildren(node);
+		});
+		await select();
+		const toolbar = root.getByRole('toolbar', { name: 'Selected text actions' });
+		await expect(toolbar.getByRole('button', { name: 'Add to Chat', exact: true })).toBeVisible();
+		await expect(toolbar.getByRole('button', { name: 'Add to Side Chat', exact: true })).toBeVisible();
+		await root.evaluate(element => { element.style.width = '100px'; });
+		const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
+		await expect(more).toHaveCount(1);
+		await more.click();
+		const add = page.getByRole('menuitem', { name: 'Add to Chat', exact: true });
+		await expect(add).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		await more.press('Enter');
+		await add.click();
+		await expect(root).toHaveAttribute('data-added-selection', 'selected words');
+		await expect(toolbar).toBeHidden();
+	});
 	test('live announcements in a transformed scroll container leave its height unchanged', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?richInput&sessions');

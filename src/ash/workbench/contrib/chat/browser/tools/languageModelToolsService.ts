@@ -66,7 +66,7 @@ class ToolCatalogView extends Disposable implements ILanguageModelToolCatalog {
 			let result;
 			do {
 				this.readAgain = false;
-				result = await this.api.read(this.sessionId);
+				result = await this.api.read(this.sessionId, this.toolScope);
 				if (this.disposed || epoch !== this.epoch || generation !== this.appServer.connectionGeneration) throw canceled();
 			} while (this.readAgain);
 			const allowed = this.toolScope?.allowed && new Set(this.toolScope.allowed);
@@ -172,7 +172,7 @@ export class LanguageModelToolsService extends ToolCatalogView implements ILangu
 	}
 
 	createSessionCatalog(sessionId: string | undefined, toolScope?: StartTurnOptions['toolScope']): ILanguageModelToolCatalog {
-		return new ToolCatalogView(this.api, this.appServer, sessionId, toolScope);
+		return new ToolCatalogView(this.api, this.appServer, sessionId, toolScope ?? {});
 	}
 }
 

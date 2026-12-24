@@ -4,7 +4,6 @@ import { localize, localize2 } from '../../../../nls.js';
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
-import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvasDocumentOptions.js';
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorExtensions.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasProperties.js';
 import { CanvasWorkspace, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
@@ -69,7 +68,6 @@ class WhiteboardWorkspace extends CanvasWorkspace {
 	}
 }
 
-registerCanvasDocumentOptions(ArtifactWorkspaceId.Whiteboard, { menuClassName: 'ash-whiteboard-menu' });
 WhiteboardWorkspace.registerToolbarActions();
 registerCanvasProperties(WhiteboardPropertiesViewPane);
 registerCanvasEditorContribution('whiteboard', {
@@ -82,4 +80,4 @@ registerCanvasWorkspace({
 	description: localize('sessions.artifacts.whiteboard.description', 'Sketch ideas, arrange notes and connect your thinking.'),
 	icon: creationIcons.whiteboard,
 	help: localize('sessions.artifacts.whiteboard.help', 'Choose a shape, then click or drag on the board. Double-click a shape or note, or press Enter, to edit its text. Click a side handle or press Alt and an arrow key to add a connected shape. Drag a handle to another object, or Shift-click two objects and choose Connect selection. Arrows follow objects as they move. Double-click a table cell to edit it. Insert media adds an image or video. Export PNG includes the first frame of each video.'),
-}, (instantiation, ownerDocument) => instantiation.createInstance(WhiteboardWorkspace, ownerDocument, ArtifactWorkspaceId.Whiteboard));
+}, WhiteboardWorkspace);

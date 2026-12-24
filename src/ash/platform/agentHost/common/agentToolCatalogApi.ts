@@ -1,4 +1,4 @@
-import type { ChatToolSource } from './agent.js';
+import type { ArtifactIntent, ChatToolSource } from './agent.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 import type { Event } from '../../../base/common/event.js';
 
@@ -38,7 +38,7 @@ export interface IAgentToolCatalogApi {
 	readonly isAvailable: boolean;
 	/** A Session ID limits invalidation to that Session; an absent ID invalidates all views. */
 	readonly onDidChangeTools: Event<string | void>;
-	read(sessionId?: string): Promise<AgentToolCatalog>;
+	read(sessionId?: string, target?: { readonly threadId?: string; readonly artifact?: ArtifactIntent; }): Promise<AgentToolCatalog>;
 }
 
 export const IAgentToolCatalogApi = createServiceIdentifier<IAgentToolCatalogApi>('agentToolCatalogApi');

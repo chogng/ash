@@ -409,6 +409,7 @@ fn exercise_voice_core(placement: VoiceCorePlacement) {
     assert_eq!(snapshot.voice_transcripts[1].text, "I will check.");
     queue
         .enqueue(&queue::QueueInput {
+            artifact_host: None,
             window: None,
             task_command: None,
             command_interpretation: ash_protocol::CommandInterpretation::Product,

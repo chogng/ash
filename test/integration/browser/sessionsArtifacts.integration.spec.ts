@@ -69,6 +69,46 @@ test('The sample Docs editor stays in Chat when Code opens or restores its side 
 	await verifyCode();
 });
 
+test('Docs selection toolbar preserves the selection across a shared dropdown and Escape', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.docs').click();
+	const docs = page.locator('.ash-docs-workspace:visible');
+	const body = docs.getByRole('textbox', { name: 'Document body', exact: true });
+	await body.click();
+	await body.press('ControlOrMeta+Home');
+	await body.press('Shift+ArrowRight');
+	const selection = docs.getByRole('toolbar', { name: 'Selection formatting', exact: true });
+	const styles = selection.getByRole('button', { name: 'Text style', exact: true });
+	await expect(styles).toBeVisible();
+	const selected = () => page.evaluate(() => window.getSelection()?.toString());
+	const text = await selected();
+	expect(text).toBeTruthy();
+	await styles.click();
+	await expect(page.getByRole('menuitemcheckbox', { name: 'Heading 1', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(styles).toBeFocused();
+	expect(await selected()).toBe(text);
+});
+
+test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await page.locator('.ash-artifacts-card.docs').click();
+	const toolbar = page.locator('.ash-docs-workspace:visible > .ash-floating-toolbar');
+	const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
+	const comments = toolbar.getByRole('button', { name: 'Comments', exact: true });
+	await expect(comments).toBeVisible();
+	await expect(more).toHaveCount(1);
+	await page.setViewportSize({ width: 600, height: 700 });
+	await expect(toolbar.getByRole('button', { name: 'Ask Ash', exact: true })).toHaveCount(0);
+	await expect(toolbar.getByRole('button', { name: /^More/u })).toHaveCount(1);
+	expect(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+	await more.click();
+	await expect(page.getByRole('menuitem', { name: 'Ask Ash', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Divider', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(more).toBeFocused();
+});
+
 test('Artifact tabs retain the canvas, switch title actions and close independently', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
 	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
 	const tool = page.locator('.ash-tool-editor-workspace[data-editor-tool="artifacts"]');
@@ -148,7 +188,9 @@ test('Artifact tabs reuse the dock and restore their own property controls and s
 		await header.getByRole('button', { name: 'Show Canvas Properties' }).click();
 		await expect(pane(kind)).toBeVisible();
 		if (kind === 'slides') {
-			await page.getByRole('button', { name: 'Add slide', exact: true }).click();
+			const tools = page.locator('.ash-floating-toolbar:visible');
+			await tools.getByRole('button', { name: 'More Actions', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'Add slide', exact: true }).click();
 			const width = pane(kind).getByRole('spinbutton', { name: 'Width', exact: true });
 			await width.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/^Slide properties\n/u);
@@ -646,7 +688,7 @@ test('Sheet grid edits formulas, selects ranges and restores formatted worksheet
 	await page.setViewportSize({ width: 600, height: 700 });
 	await expect(options).toBeInViewport({ ratio: 1 });
 	await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
-	await expect(sheet.locator('.ash-artifact-toolbar')).toHaveCSS('box-shadow', 'none');
+	await expect(sheet.locator('.ash-floating-toolbar')).toHaveCSS('box-shadow', 'none');
 	await expect(sheet.getByRole('tab', { name: 'Sheet1', exact: true })).toBeInViewport({ ratio: 1 });
 	await expect(sheet.getByRole('button', { name: 'Ask Ash', exact: true })).toBeInViewport({ ratio: 1 });
 	await expect(grid.getByRole('columnheader', { name: 'A', exact: true })).toHaveCSS('color', 'rgb(0, 0, 0)');
@@ -1719,7 +1761,7 @@ test('Sheet alignment keeps one hit area for both icons when toolbar styles load
 		await sheet.getByRole('grid').hover();
 		await align.hover({ position });
 		await expect(page.getByRole('tooltip')).toHaveText('Align');
-		if (target === arrow) await sheet.locator('.ash-artifact-toolbar').screenshot({ path: testInfo.outputPath('sheet-align-hover.png') });
+		if (target === arrow) await sheet.locator('.ash-floating-toolbar').screenshot({ path: testInfo.outputPath('sheet-align-hover.png') });
 		await align.click({ position });
 		await expect(align).toHaveAttribute('aria-expanded', 'true');
 		await expect(page.getByRole('menuitemcheckbox', { name: 'Automatic', exact: true })).toBeVisible();
@@ -2203,6 +2245,11 @@ test('Data dashboard filters all visuals, edits fields and persists the layout w
 	await expect(editor.locator('.ash-data-bar').first()).toContainText('21');
 	await page.setViewportSize({ width: 600, height: 700 });
 	await expect(button('Add to dashboard')).toBeInViewport();
+	const tools = editor.locator('.ash-floating-toolbar');
+	await expect(tools.getByRole('button', { name: 'Edit item', exact: true })).toHaveCount(0);
+	await tools.getByRole('button', { name: 'More Actions', exact: true }).click();
+	await expect(menu('Automatic layout')).toBeVisible();
+	await page.keyboard.press('Escape');
 	expect(await editor.locator('.ash-data-dashboard').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
@@ -2960,7 +3007,7 @@ test('Sessions Design resources bind variable modes and reuse styles with keyboa
 	await page.keyboard.press('Escape'); await expect(resources.getByRole('combobox', { name: 'Apply style', exact: true })).toBeFocused();
 	await resources.locator('[data-resource-section="bindings"] > summary').scrollIntoViewIfNeeded();
 	await page.screenshot({ path: testInfo.outputPath('design-resources.png') });
-	await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
 	const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
 	expect(code).toContain('"resources"'); expect(code).toContain('"styleBindings"'); expect(code).toContain('Surface'); expect(code).toContain('Brand');
 });
@@ -2996,9 +3043,26 @@ test('Sessions Design components inherit overrides and switch variants with keyb
 	await expect(canvas.locator('.ash-sessions-design-shapes [data-artifact-canvas-text]')).toContainText(['Default label', 'Default label', 'My instance']);
 	await canvas.press('ControlOrMeta+z');
 	await expect(layers.getByRole('treeitem', { name: 'Instance: Button', exact: true })).toBeVisible();
-	await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
 	const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
 	expect(code).toContain('"componentId"'); expect(code).toContain('"overrides"'); expect(code).toContain('My instance');
+});
+
+test('Whiteboard opens the shape picker from More Actions and returns focus on Escape', async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.whiteboard');
+	const stage = page.locator('.ash-sessions-design-stage:visible');
+	const toolbar = stage.locator('.ash-floating-toolbar');
+	await expect(toolbar.getByRole('button', { name: 'Shape tools', exact: true })).toBeVisible();
+	await stage.evaluate(element => { element.style.width = '200px'; });
+	const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
+	await more.click();
+	await page.getByRole('menuitemradio', { name: 'Shape tools', exact: true }).click();
+	const picker = page.getByRole('toolbar', { name: 'Shape tools', exact: true });
+	await expect(picker.getByRole('button', { name: 'Rectangle', exact: true })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(picker).toBeHidden();
+	await expect(more).toBeFocused();
 });
 
 test('Sessions Artifacts Slides presents reordered pages and Brand undoes an entire variant batch', async ({ page }) => {
@@ -3011,7 +3075,8 @@ test('Sessions Artifacts Slides presents reordered pages and Brand undoes an ent
 	const selected = await slides.getByRole('combobox', { name: 'Pages', exact: true }).inputValue();
 	await slides.getByRole('button', { name: 'Move slide earlier', exact: true }).click();
 	await expect(slides.getByRole('combobox', { name: 'Pages', exact: true }).locator('option').first()).toHaveAttribute('value', selected);
-	await slides.getByRole('button', { name: 'Present', exact: true }).click();
+	await slides.getByRole('button', { name: 'More Actions', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Present', exact: true }).click();
 	const preview = slides.getByRole('region', { name: 'Presentation preview' });
 	await expect(preview).toBeFocused();
 	await expect(preview.getByRole('status')).toHaveText('1 of 2');
@@ -3024,7 +3089,8 @@ test('Sessions Artifacts Slides presents reordered pages and Brand undoes an ent
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.brand');
 	const brand = creator.locator('.ash-artifacts-workspace:visible');
 	await brand.getByRole('button', { name: 'Square asset', exact: true }).click();
-	await brand.getByRole('button', { name: 'Create size variants', exact: true }).click();
+	await brand.getByRole('button', { name: 'More Actions', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Create size variants', exact: true }).click();
 	const canvas = brand.getByRole('region', { name: 'Design canvas' });
 	await expect(canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]')).toHaveCount(4);
 	await canvas.press('ControlOrMeta+z');
@@ -3265,7 +3331,7 @@ test('Sessions Design layout edits reflow the canvas and preserve layer identity
 	await expect(rectangle).toHaveAttribute('width', '276');
 	await expect(rectangle).toHaveAttribute('data-shape-id', id!);
 	await page.screenshot({ path: testInfo.outputPath('design-layout.png') });
-	await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
 	const source = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
 	{
 		const preview = await page.context().newPage();
@@ -3277,7 +3343,7 @@ test('Sessions Design layout edits reflow the canvas and preserve layer identity
 			await expect(exported).toHaveCSS('width', '376px');
 		} finally { await preview.close(); }
 	}
-	await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
 	await canvas.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Shift\+A[\s\S]*Constraints/);
 	await page.keyboard.press('Escape');
@@ -3315,9 +3381,9 @@ test('Sessions Design grid and wrap respect size limits in the canvas and respon
 	await select('Wrap', 'wrap'); await number('Width', '300'); await number('Line gap', '16');
 	await expect(properties.getByRole('spinbutton', { name: 'Height', exact: true })).toHaveValue('200');
 	const source = async (): Promise<string> => {
-		await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
+		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
 		const value = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
-		await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
+		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
 		return value;
 	};
 	const wrapped = await source();
@@ -3479,7 +3545,7 @@ test('Sessions Design typography wraps, preserves rich ranges and exports respon
 	await typography.getByRole('checkbox', { name: 'Truncate text', exact: true }).uncheck();
 	await features.focus(); await page.keyboard.press('Alt+F1'); await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Auto width grows.*Max lines/u); await page.keyboard.press('Escape');
 	await page.screenshot({ path: testInfo.outputPath('design-typography.png') });
-	await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
 	const source = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
 	{
 		const preview = await page.context().newPage();
@@ -3503,6 +3569,17 @@ const design = test.extend({
 	},
 });
 
+async function canvasThemeColor(canvas: Locator, token: '--ash-menu-background' | '--ash-menu-foreground'): Promise<string> {
+	return canvas.evaluate((element, name) => {
+		const probe = element.ownerDocument.createElement('span');
+		probe.style.color = 'var(' + name + ')';
+		element.append(probe);
+		const color = getComputedStyle(probe).color;
+		probe.remove();
+		return color;
+	}, token);
+}
+
 design('Sessions Design canvas context menu edits the pointed object and preserves keyboard focus', async ({ page }) => {
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
 	const viewport = canvas.locator('.ash-canvas-viewport');
@@ -3510,8 +3587,8 @@ design('Sessions Design canvas context menu edits the pointed object and preserv
 	await expect(canvas.locator('.ash-sessions-design-tools')).toHaveCount(0);
 	await expect(canvas.getByRole('button', { name: 'Save design', exact: true })).toHaveCount(0);
 	await viewport.click({ button: 'right', position: { x: 20, y: 20 } });
-	await expect(page.locator('.ash-context-view-menu:has(> .ash-canvas-editor-menu)')).toHaveCSS('background-color', 'rgb(24, 24, 24)');
-	await expect(item('Open design')).toHaveCSS('color', 'rgb(240, 240, 240)');
+	await expect(page.locator('.ash-context-view-menu:has(> .ash-artifact-menu)')).toHaveCSS('background-color', await canvasThemeColor(canvas, '--ash-menu-background'));
+	await expect(item('Open design')).toHaveCSS('color', await canvasThemeColor(canvas, '--ash-menu-foreground'));
 	await expect(item('Undo')).toBeDisabled();
 	await expect(item('Delete')).toBeDisabled();
 	await expect(item('Select all')).toBeDisabled();
@@ -3556,7 +3633,7 @@ design('Sessions Design canvas context menu edits the pointed object and preserv
 	await expect(canvas).toBeFocused();
 	await page.getByRole('button', { name: 'Accounts', exact: true }).click();
 	await expect(page.getByRole('menu')).toBeVisible();
-	await expect(page.locator('.ash-canvas-editor-menu')).toHaveCount(0);
+	await expect(page.locator('.ash-artifact-menu')).toHaveCount(0);
 	await page.keyboard.press('Escape');
 });
 
@@ -3720,7 +3797,7 @@ design('Sessions Design color picker preserves formats, previews gestures and ex
 	await expect(fill).toBeFocused();
 	await canvas.press('ControlOrMeta+z');
 	await expect(shape).toHaveAttribute('fill', changedFill!);
-	await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
 	const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
 	expect(code).toContain(`background: ${changedFill}`);
 	const saved = code.match(/<script type="application\/json" id="ash-design-document">([\s\S]*?)<\/script>/u)![1];
@@ -3733,7 +3810,8 @@ design('Sessions Design color picker preserves formats, previews gestures and ex
 		} finally { await preview.close(); }
 		await page.setViewportSize({ width: 620, height: 700 });
 	}
-	await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'More Actions', exact: true }).click();
+	await page.getByRole('menuitemradio', { name: 'Design', exact: true }).click();
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 	// Check the popup near the narrowest layout that still shows the property pane.
 	await page.setViewportSize({ width: 1100, height: 700 });
@@ -3820,7 +3898,7 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 
 design('Sessions Design frames keep child geometry, nested selection and whole-gesture undo', async ({ page }) => {
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
-	await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Add frame (F)', exact: true }).click();
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Add frame (F)', exact: true }).click();
 	const frame = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 	await expect(frame).toHaveAttribute('width', '640');
 	await canvas.focus(); await page.keyboard.press('r');
@@ -3934,15 +4012,11 @@ design('Sessions artifact toolbar stays centered at the bottom and clears the mo
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
 	const stage = canvas.locator('.ash-sessions-design-stage');
 	const viewport = canvas.locator('.ash-canvas-viewport');
-	const toolbar = canvas.locator('.ash-artifact-toolbar');
-	for (const [theme, background] of [
-		['ash-light', 'rgb(24, 24, 24)'],
-		['ash-dark', 'rgb(24, 24, 24)'],
-		['ash-high-contrast-dark', 'rgb(0, 0, 0)'],
-		['ash-high-contrast-light', 'rgb(255, 255, 255)'],
-	]) {
+	const toolbar = canvas.locator('.ash-floating-toolbar');
+	for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 		await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-		await expect(toolbar).toHaveCSS('background-color', background);
+		await expect(page.locator('#app')).toHaveAttribute('data-color-theme', theme);
+		await expect(toolbar).toHaveCSS('background-color', await canvasThemeColor(canvas, '--ash-menu-background'));
 		await expect(toolbar).toHaveCSS('border-radius', '12px');
 		await expect(toolbar.getByRole('button', { name: 'Design', exact: true })).toHaveCSS('width', '32px');
 		if (theme.includes('high-contrast')) await expect(toolbar).toHaveCSS('box-shadow', 'none');
@@ -3956,16 +4030,23 @@ design('Sessions artifact toolbar stays centered at the bottom and clears the mo
 		expect(tools.width).toBeLessThanOrEqual(area.width - 32);
 		expect(await viewport.boundingBox()).toEqual(area);
 	}
-	await toolbar.getByRole('button', { name: 'Motion', exact: true }).click();
+	const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
+	await expect(more).toHaveCount(1);
+	await expect(toolbar.getByRole('button', { name: 'Motion', exact: true })).toHaveCount(0);
+	expect(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+	await more.click();
+	await page.getByRole('menuitemradio', { name: 'Motion', exact: true }).click();
 	const timeline = canvas.locator('.ash-design-motion-widget');
 	await expect(timeline).toBeVisible();
 	const motion = (await timeline.boundingBox())!;
 	const tools = (await toolbar.boundingBox())!;
 	expect(motion.y + motion.height + 16).toBeLessThanOrEqual(tools.y + 1);
 	await testInfo.attach('artifact-toolbar-motion-narrow', { body: await canvas.screenshot(), contentType: 'image/png' });
-	await toolbar.getByRole('button', { name: 'Code', exact: true }).click();
+	await more.click();
+	await page.getByRole('menuitemradio', { name: 'Code', exact: true }).click();
 	await expect(canvas.locator('.ash-design-code-widget')).toBeVisible();
-	await toolbar.getByRole('button', { name: 'Design', exact: true }).click();
+	await more.click();
+	await page.getByRole('menuitemradio', { name: 'Design', exact: true }).click();
 	await expect(timeline).toBeHidden();
 });
 
@@ -3980,16 +4061,18 @@ design('Sessions Design canvas keeps grid and cursor readable across themes', as
 		await expect(page.locator('#app')).toHaveAttribute('data-color-scheme', scheme);
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
 		const viewport = canvas.locator('.ash-canvas-viewport');
-		const tools = canvas.locator('.ash-artifact-toolbar');
-		const chromeBackground = scheme === 'hcLight' ? 'rgb(255, 255, 255)' : scheme === 'hcDark' ? 'rgb(0, 0, 0)' : 'rgb(24, 24, 24)';
-		await expect(tools).toHaveCSS('background-color', chromeBackground);
+		const tools = canvas.locator('.ash-floating-toolbar');
+		const menuBackground = await canvasThemeColor(canvas, '--ash-menu-background');
+		await expect(tools).toHaveCSS('background-color', menuBackground);
 		await expect(tools).toHaveCSS('border-radius', '12px');
 		if (scheme.startsWith('hc')) { await expect(tools).toHaveCSS('box-shadow', 'none'); }
 		await viewport.click({ button: 'right', position: { x: 20, y: 20 } });
-		await expect(page.locator('.ash-context-view-menu:has(> .ash-canvas-editor-menu)')).toHaveCSS('background-color', chromeBackground);
-		await testInfo.attach(`design-menu-${scheme}`, { body: await page.locator('.ash-context-view-menu:has(> .ash-canvas-editor-menu)').screenshot(), contentType: 'image/png' });
+		await expect(page.locator('.ash-context-view-menu:has(> .ash-artifact-menu)')).toHaveCSS('background-color', menuBackground);
+		await testInfo.attach(`design-menu-${scheme}`, { body: await page.locator('.ash-context-view-menu:has(> .ash-artifact-menu)').screenshot(), contentType: 'image/png' });
 		await page.keyboard.press('Escape');
-		await expect(viewport).toHaveCSS('background-image', /linear-gradient[\s\S]*linear-gradient/u);
+		const picker = canvas.locator('.ash-design-start');
+		await expect(picker).toBeVisible();
+		await expect(viewport).not.toHaveCSS('background-image', /linear-gradient[\s\S]*linear-gradient/u);
 		await expect.poll(() => viewport.evaluate(async element => {
 			const styles = getComputedStyle(element);
 			const url = /url\("?(data:image\/png;base64,[^"\)]+)"?\)/u.exec(styles.cursor)?.[1];
@@ -4026,6 +4109,8 @@ design('Sessions Design canvas keeps grid and cursor readable across themes', as
 		await expect(viewport).toHaveClass(/\bfocused\b/u);
 		await expect(viewport).toHaveCSS('outline-style', 'none');
 		await canvas.press('r');
+		await expect(picker).toBeHidden();
+		await expect(viewport).toHaveCSS('background-image', /linear-gradient[\s\S]*linear-gradient/u);
 		const properties = page.locator('[data-part="auxiliarybar"]');
 		const field = properties.getByRole('spinbutton', { name: 'X', exact: true });
 		const fieldColors = await field.evaluate(input => {
@@ -4066,7 +4151,7 @@ design('Sessions Design canvas keeps grid and cursor readable across themes', as
 
 design('Sessions Design floating tools draw, edit motion and expose reusable code', async ({ page }) => {
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
-	const tools = canvas.locator('.ash-artifact-toolbar');
+	const tools = canvas.locator('.ash-floating-toolbar');
 	const codeTabs = page.locator('[data-part="editor"] .ash-editor-group:not(.ash-editor-group-locked) .ash-editor-title-control').getByRole('tab', { includeHidden: true });
 	const codeTabsBefore = await codeTabs.allTextContents();
 	const viewport = canvas.locator('.ash-canvas-viewport');
@@ -4078,7 +4163,7 @@ design('Sessions Design floating tools draw, edit motion and expose reusable cod
 	const rows = await tools.getByRole('button').evaluateAll(buttons => [...new Set(buttons.map(button => Math.round(button.getBoundingClientRect().top)))]);
 	expect(rows).toHaveLength(1);
 	await expect(tools).toHaveCSS('border-radius', '12px');
-	await expect(tools).toHaveCSS('background-color', 'rgb(24, 24, 24)');
+	await expect(tools).toHaveCSS('background-color', await canvasThemeColor(canvas, '--ash-menu-background'));
 	await expect(tools.getByRole('button', { name: 'Zoom canvas (Z)', exact: true })).toHaveCount(0);
 	for (const name of ['Draw', 'Design', 'Motion', 'Code']) {
 		const button = tools.getByRole('button', { name, exact: true });
@@ -4093,7 +4178,7 @@ design('Sessions Design floating tools draw, edit motion and expose reusable cod
 	await expect(selectionTools).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(selectionTools).toHaveAttribute('aria-expanded', 'true');
-	await expect(page.locator('.ash-context-view-menu:has(> .ash-canvas-editor-menu)')).toHaveCSS('background-color', 'rgb(24, 24, 24)');
+	await expect(page.locator('.ash-context-view-menu:has(> .ash-artifact-menu)')).toHaveCSS('background-color', await canvasThemeColor(canvas, '--ash-menu-background'));
 	await page.getByRole('menuitemradio', { name: 'Move canvas (H)', exact: true }).click();
 	await expect(tools.getByRole('button', { name: 'Move canvas (H)', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await expect(viewport).toHaveCSS('cursor', 'grab');

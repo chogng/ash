@@ -46,4 +46,4 @@ registerCanvasWorkspace({
 	description: localize('sessions.artifacts.sites.description', 'Design web pages, preview them and export a website.'),
 	icon: Lxicon.code,
 	help: localize('sessions.artifacts.sites.help', 'Add web page creates a website page. Pages selects the page to edit. Preview pages opens the page preview. Export website writes a standalone HTML file with page navigation and embedded artwork that scales to the browser width. Publishing and layout reflow are not available.'),
-}, (instantiation, ownerDocument) => instantiation.createInstance(SitesWorkspace, ownerDocument, ArtifactWorkspaceId.Sites));
+}, SitesWorkspace);

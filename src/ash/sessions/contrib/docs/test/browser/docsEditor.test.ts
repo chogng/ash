@@ -107,7 +107,7 @@ test('Docs refuses old files before opening or retiring their backups', async ()
 	using lifetime = new DisposableStore();
 	const services = lifetime.add(new InstantiationService());
 	const backups = lifetime.add(new InMemoryWorkingCopyBackupService('retired-docs'));
-	const resource = URI.parse('untitled:/draft/old.ash-doc');
+	const resource = URI.parse('untitled:/draft/old.other');
 	await backups.store({ resource, kind: 'structuredDocument', content: 'old recovery', updatedAt: 1 });
 	draftPersistence(services, {}, backups);
 	services.registerInstance(IStorageService, lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'retired-docs', flushInterval: 0 })));
@@ -129,7 +129,7 @@ test('retired Docs identities are not registered or retained as Docs', () => {
 	for (const id of ['sessions.editor.docs.markdown', 'sessions.editor.docs.docx', 'ash.editor.document']) {
 		assert.ok(!EditorPanes.getEditorPanes().some(pane => pane.id === id));
 	}
-	assert.equal(isRetainedDocsInput({ resource: URI.file('/legacy.ash-doc'), contentType: 'application/vnd.ash.document+json' }, { hasResource: () => false } as unknown as IArtifactCatalogService, createTestDocsService()), false);
+	assert.equal(isRetainedDocsInput({ resource: URI.file('/legacy.other'), contentType: 'application/vnd.ash.document+json' }, { hasResource: () => false } as unknown as IArtifactCatalogService, createTestDocsService()), false);
 });
 
 for (const [createInput, editorId, contentType] of [
@@ -374,7 +374,7 @@ async function exerciseDocumentProvider(packageId: string, targeted = false, gra
 	mode.set('chat');
 	assert.equal(await action(), undefined);
 	const handle = 'd'.repeat(64);
-	const tools = ['mcp_test_word_read_document', 'mcp_test_word_add_comment'];
+	const bindingId = 'd'.repeat(32);
 	services.registerInstance(INativeHostService, {} as import('../../../../../platform/native/common/nativeHost.js').INativeHostApi);
 	services.registerInstance(IConnectorService, {
 		requestChatSession: async (target: { serverId: string; }, digest: string, request: DocumentProviderRequest) => {
@@ -403,7 +403,7 @@ async function exerciseDocumentProvider(packageId: string, targeted = false, gra
 			if (request.action === 'disconnect') { disconnected++; return { kind: 'disconnected' }; }
 			calls++;
 			assert.deepEqual(request, { action: 'bind', ...caller, ...(targeted && { grant, threadId: 'thread' + calls }), id: targeted ? String(calls).repeat(64) : handle });
-			return { kind: 'bound', tools };
+			return { kind: 'bound', bindingId };
 		},
 	} as unknown as IConnectorService);
 	const connection = lifetime.add(services.createInstance(DocumentControlService));
@@ -464,7 +464,7 @@ async function exerciseDocumentProvider(packageId: string, targeted = false, gra
 	assert.equal((await action())!.status, 'connected');
 	assert.ok(!readArtifactSessionBindings(storage)[0].resource.toString().includes(handle));
 	assert.equal(calls, 1);
-	assert.deepEqual(readArtifactSessionBindings(storage)[0].documentTools, tools);
+	assert.deepEqual(readArtifactSessionBindings(storage)[0].bindingId, bindingId);
 	assert.ok(!JSON.stringify(readArtifactSessionBindings(storage)).includes(handle));
 	server = 'substituted';
 	assert.equal(await action(), undefined);
@@ -485,7 +485,7 @@ test('Docs restores Markdown and rejects retired formats', () => {
 	assert.equal(restoredDocsResource(storage), undefined);
 	storage.store('sessions.docs.activeDocument', 'file:///tmp/readme.md', StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	assert.equal(restoredDocsResource(storage)?.toString(), 'file:///tmp/readme.md');
-	storage.store('sessions.docs.activeDocument', 'file:///tmp/old.ash-doc', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	storage.store('sessions.docs.activeDocument', 'file:///tmp/old.other', StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	assert.equal(restoredDocsResource(storage), undefined);
 });
 

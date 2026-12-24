@@ -1,0 +1,83 @@
+.ash-floating-toolbar {
+	--ash-toolbar-actionSize: 32px;
+	--ash-button-foreground: var(--ash-foreground);
+	--ash-actionBar-toggledBackground: color-mix(
+		in srgb,
+		var(--ash-foreground) 20%,
+		var(--ash-menu-background)
+	);
+	--ash-button-hoverBackground: var(--ash-actionBar-toggledBackground);
+	--ash-toolbar-hoverBackground: var(--ash-actionBar-toggledBackground);
+	--ash-button-activeBackground: color-mix(
+		in srgb,
+		var(--ash-foreground) 30%,
+		var(--ash-menu-background)
+	);
+
+	display: flex;
+	align-items: center;
+	position: relative;
+	flex: 0 0 auto;
+	gap: var(--ash-spacing-size160);
+	box-sizing: border-box;
+	width: fit-content;
+	max-width: 100%;
+	padding: var(--ash-spacing-size60);
+	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: var(--ash-menu-background);
+	color: var(--ash-foreground);
+	box-shadow: 0 4px 16px var(--ash-widget-shadow);
+	overflow: clip;
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-floating-toolbar[hidden],
+.ash-floating-toolbar:has(
+	> .ash-floating-toolbar-group:only-child > .ash-toolbar:empty
+) {
+	display: none;
+}
+
+.ash-floating-toolbar.compact {
+	--ash-toolbar-actionSize: 28px;
+	gap: var(--ash-spacing-size40);
+	padding: var(--ash-spacing-size40);
+	border-color: var(
+		--ash-contrastBorder,
+		color-mix(
+			in srgb,
+			var(--ash-foreground) 11%,
+			var(--ash-editor-background)
+		)
+	);
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+}
+
+.ash-floating-toolbar.compact .ash-action-view-item-separator {
+	box-sizing: content-box;
+	border-inline: var(--ash-spacing-size40) solid transparent;
+	background-clip: content-box;
+}
+
+.ash-floating-toolbar-group .ash-split-action:not(.separated) {
+	--ash-split-action-dropdown-width: var(--ash-spacing-size200);
+}
+
+.ash-floating-toolbar-group {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	white-space: nowrap;
+}
+
+.ash-floating-toolbar:not(.compact) .ash-action-view-item-separator {
+	width: var(--ash-spacing-size80);
+	background: transparent;
+}
+
+[data-color-scheme="hcDark"] .ash-floating-toolbar,
+[data-color-scheme="hcLight"] .ash-floating-toolbar {
+	border-color: var(--ash-contrastBorder);
+	box-shadow: none;
+}

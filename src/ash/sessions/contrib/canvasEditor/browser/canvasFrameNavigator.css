@@ -1,10 +1,12 @@
 .ash-artifacts-frame-selector {
 	display: flex;
+	min-width: 0;
 	align-items: center;
 	gap: var(--ash-spacing-size80);
 	font-size: var(--ash-fontSize-label1);
 }
 .ash-artifacts-frame-selector > select {
+	min-width: 0;
 	max-width: 180px;
 	min-height: 28px;
 	color: var(--ash-input-foreground);

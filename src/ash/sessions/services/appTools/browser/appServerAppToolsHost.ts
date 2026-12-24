@@ -41,7 +41,8 @@ export class AppServerAppToolsHost extends Disposable {
 			case 'editBoundDocument':
 			case 'editBoundSheet':
 			case 'editBoundCanvas':
-				return this.host.artifacts.execute(caller, operation, signal);
+				if (!caller.artifact || caller.artifact.type === 'external') throw new Error('Missing native Artifact target for this Turn');
+				return this.host.artifacts.execute({ ...caller, artifact: caller.artifact }, operation, signal);
 			case 'getComparisonModels':
 			case 'createModelComparison':
 			case 'listModelComparisons':

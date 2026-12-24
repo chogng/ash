@@ -9,6 +9,9 @@
 .ash-artifacts-workspace-navigation {
 	display: flex;
 	flex: none;
+	max-width: calc(
+		100% - var(--ash-toolbar-actionSize) - var(--ash-spacing-size160)
+	);
 	align-items: center;
 }
 .ash-artifacts-workspace-content {

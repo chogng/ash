@@ -12,7 +12,13 @@ fn text_edits_and_cancel_are_revision_checked_and_preserve_frozen_input() {
         name: "snapshot".into(),
         content: "immutable".into(),
     };
+    request.artifact_host = Some("window-1".into());
     let tools = UserInput::ToolSelection {
+        artifact: Some(protocol::ArtifactIntent::Bound {
+            kind: protocol::ArtifactKind::Sheet,
+            origin: protocol::ArtifactOrigin::Chat,
+            binding_id: "original-sheet".into(),
+        }),
         disabled: vec![],
         allowed: Some(vec![]),
     };
@@ -124,6 +130,7 @@ fn text_edits_and_cancel_are_revision_checked_and_preserve_frozen_input() {
         ]
     );
     assert_eq!(edited.request.command_id, request.command_id);
+    assert_eq!(edited.request.artifact_host, request.artifact_host);
     assert_eq!(edited.status, QueueStatus::Pending);
     let cancelled = store
         .cancel(
@@ -277,6 +284,7 @@ fn independent_workers_read_thread_changes_and_session_removals() {
 
 fn input(id: &str) -> QueueInput {
     QueueInput {
+        artifact_host: None,
         window: None,
         command_interpretation: protocol::CommandInterpretation::Product,
         task_command: None,

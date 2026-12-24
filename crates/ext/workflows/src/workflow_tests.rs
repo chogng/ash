@@ -187,6 +187,7 @@ impl Fixture {
             approval_mode: protocol::ApprovalMode::Manual,
             tool_mode: protocol::ToolMode::Direct,
             tool_profile: Some(ToolProfileSnapshot {
+                requested: None,
                 id: "test".into(),
                 revision: "1".into(),
                 definition_digest: format!("sha256:{}", "a".repeat(64)),

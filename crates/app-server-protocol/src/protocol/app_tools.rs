@@ -29,17 +29,7 @@ pub use artifact_edits::ArtifactSort;
 pub use artifact_edits::ArtifactTimeGrain;
 pub use artifact_edits::ArtifactVisualType;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub enum ArtifactKind {
-    Docs,
-    Sheet,
-    Data,
-    Slides,
-    Design,
-    Whiteboard,
-    Motion,
-}
+pub use ash_protocol::ArtifactKind;
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -97,6 +87,9 @@ pub struct AppHostRequestParams {
     pub session_id: SessionId,
     pub thread_id: ThreadId,
     pub turn_id: TurnId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub artifact: Option<ash_protocol::ArtifactIntent>,
     pub operation: AppHostOperation,
 }
 

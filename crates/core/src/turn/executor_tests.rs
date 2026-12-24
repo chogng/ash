@@ -6095,6 +6095,7 @@ fn scoped_tool_turn(
                         text: "use enabled tools".into(),
                     },
                     UserInput::ToolSelection {
+                        artifact: None,
                         allowed: allowed.map(|names| {
                             names
                                 .iter()
@@ -6211,6 +6212,7 @@ fn steering_cannot_replace_a_running_turns_frozen_tool_selection() {
                 text: "continue".into(),
             },
             UserInput::ToolSelection {
+                artifact: None,
                 allowed: None,
                 disabled: Vec::new(),
             },

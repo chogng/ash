@@ -270,6 +270,10 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 		this.onDidChangeDropdownVisibility = this.dropdownItem.onDidChangeVisibility;
 	}
 
+	hideDropdown(): void {
+		this.dropdownItem.hide();
+	}
+
 	public override render(container: HTMLElement): void {
 		container.classList.add('ash-dropdown-with-default-action-view-item', 'ash-split-action');
 		const split = this.action instanceof SubmenuItemAction ? this.action.item.isSplitButton : undefined;
