@@ -4,7 +4,7 @@ import { release } from 'node:os';
 import type { BrowserWindow } from 'electron';
 import type { MessageBoxOptions } from '../../../../../../base/parts/sandbox/common/electronTypes.js';
 import { DialogMainService } from '../../../../../../platform/dialogs/electron-main/dialogMainService.js';
-import { validateNativeDialogOperation, type INativeHostApi } from '../../../../../../platform/native/common/nativeHost.js';
+import { validateNativeDialogOperation } from '../../../../../../platform/native/common/nativeHost.js';
 import { NativeDialogHandler } from '../../../../../electron-browser/parts/dialogs/dialogHandler.js';
 import assert from 'node:assert/strict';
 import { test, suite } from 'mocha';
@@ -166,13 +166,14 @@ test('disposing the contribution cancels its active model item', async () => {
 function desktopHandler(dialogs: DialogMainService, id: number): NativeDialogHandler {
 	let sequence = 0;
 	return new NativeDialogHandler({
+		setWindowDimmed: async () => { },
 		async showMessageBox({ signal, ...options }) {
 			const operation = validateNativeDialogOperation(structuredClone({ kind: 'show', id: ++sequence, options }));
 			const result = await dialogs.perform({ id } as BrowserWindow, operation);
 			assert.ok(result);
 			return result;
 		},
-	} as INativeHostApi, {} as HTMLElement);
+	}, {} as HTMLElement);
 }
 
 test('desktop dialog handler maps message, confirmation, and prompt results', async () => {

@@ -11,7 +11,6 @@ import { DialogService } from '../../../../../services/dialogs/common/dialogServ
 import { IDialogsModel } from '../../../../../common/dialogs.js';
 import { BrowserDialogHandler } from '../../../../../browser/parts/dialogs/dialogHandler.js';
 import { NativeDialogHandler } from '../../../../../electron-browser/parts/dialogs/dialogHandler.js';
-import type { INativeHostApi } from '../../../../../../platform/native/common/nativeHost.js';
 import { ITerminalService } from '../../../../../contrib/terminal/browser/terminal.js';
 import { IDebugService } from '../../../../../contrib/debug/common/debug.js';
 import { DialogHandlerContribution } from '../../../../../browser/parts/dialogs/dialog.web.contribution.js';
@@ -88,7 +87,10 @@ services.registerInstance(IThemeService, theme);
 resources.add(bindTestColorTheme(theme, root));
 const dialogs = resources.add(new DialogService());
 const dialogHandler = new URLSearchParams(location.search).has('native')
-	? new NativeDialogHandler({ showMessageBox: async () => { throw new Error('Workspace Trust must use a workbench dialog'); } } as unknown as INativeHostApi, root)
+	? new NativeDialogHandler({
+		setWindowDimmed: async () => { },
+		showMessageBox: async () => { throw new Error('Workspace Trust must use a workbench dialog'); },
+	}, root)
 	: new BrowserDialogHandler(root);
 resources.add(new DialogHandlerContribution(dialogs.model, dialogHandler));
 services.registerInstance(IDialogService, dialogs);

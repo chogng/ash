@@ -14,7 +14,7 @@ import { BrowserDialogHandler } from '../../../browser/parts/dialogs/dialogHandl
 export class NativeDialogHandler implements IDialogHandler {
 	private readonly browser: BrowserDialogHandler;
 
-	constructor(private readonly host: INativeHostApi, container: HTMLElement) {
+	constructor(private readonly host: Pick<INativeHostApi, 'showMessageBox' | 'setWindowDimmed'>, container: HTMLElement) {
 		this.browser = new BrowserDialogHandler(container, undefined, {
 			setWindowDimmed: (targetWindow, dimmed) => targetWindow === mainWindow ? host.setWindowDimmed(dimmed) : Promise.resolve(),
 		});
