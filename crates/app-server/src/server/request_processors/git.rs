@@ -108,6 +108,8 @@ const MAX_GIT_GRAPH_PAGE_SIZE: usize = 1000;
 /// Coordinates the existing owners needed by the git adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait GitRequestProcessorContext: Send + Sync {
+    fn git_previews(&self) -> &super::git_previews::GitPreviews;
+
     fn authorize_worktree_source(
         &self,
         path: PathBuf,
@@ -816,10 +818,30 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 ash_file_access::Permission::InspectRepository,
             )
             .map_err(session_git_error)?;
+        let observe = matches!(
+            params.comparison,
+            ash_app_server_protocol::protocol::git::GitSessionComparisonDto::Uncommitted
+        );
         let comparison = super::git_runtime::session_comparison(
             &authorization,
             &params.repository_id,
             params.comparison,
+            params.native_diff.unwrap_or_default().then(|| {
+                let watch = observe
+                    .then(|| {
+                        self.context
+                            .session_dir_authorization(
+                                &params.session_directory.session_id,
+                                &params.session_directory.path,
+                                ash_file_access::Permission::WatchFiles,
+                            )
+                            .ok()
+                    })
+                    .flatten();
+                self.context
+                    .git_previews()
+                    .scope(watch, None, params.known_baselines.as_deref())
+            }),
             cancellation,
         )
         .map_err(git_error)?;
@@ -851,12 +873,25 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let read = (params.query == GitWorktreeChangesQuery::Snapshot)
             .then(|| {
                 self.context
-                    .authorize_worktree_source(path, Permission::ReadFiles)
+                    .authorize_worktree_source(path.clone(), Permission::ReadFiles)
             })
             .transpose()?;
         let changes = super::git_runtime::worktree_changes(
             &authorization,
             params.query,
+            (params.query == GitWorktreeChangesQuery::Diff
+                && params.native_diff.unwrap_or_default())
+            .then(|| {
+                let watch = self
+                    .context
+                    .authorize_worktree_source(path, Permission::WatchFiles)
+                    .ok();
+                self.context.git_previews().scope(
+                    watch,
+                    self.config.clone(),
+                    params.known_baselines.as_deref(),
+                )
+            }),
             cancellation,
             read.as_ref(),
         )

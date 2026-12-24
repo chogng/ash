@@ -4,6 +4,7 @@
 //! ranges, hunk grouping, input limits, and cancellation. It does not own file I/O, Git commands,
 //! syntax highlighting, editor state, terminal rendering, or UI lifecycle.
 
+mod editor;
 mod engine;
 mod error;
 mod inline;
@@ -11,6 +12,7 @@ mod model;
 mod myers;
 mod options;
 
+pub use editor::{LineSpan, editor_line_spans};
 pub use engine::{DiffCancellation, DiffEngine, NeverCancel};
 pub use error::{DiffError, DiffSide};
 pub use model::{

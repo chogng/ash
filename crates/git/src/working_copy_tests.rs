@@ -305,7 +305,7 @@ async fn snapshot_preserves_rename_source_path() {
 fn parses_unborn_and_unmerged_porcelain_records() {
     let raw = b"# branch.oid (initial)\0# branch.head topic\0u UU N... 100644 100644 100644 100644 a b c conflict.txt\0";
 
-    let snapshot = parse_status(raw, "git status").expect("parse status");
+    let snapshot = parse_status(raw, "git status", false).expect("parse status");
 
     assert_eq!(
         snapshot,
@@ -314,6 +314,7 @@ fn parses_unborn_and_unmerged_porcelain_records() {
                 name: "topic".to_string(),
             },
             changes: vec![GitRepositoryChange {
+                preview_blobs: None,
                 path: PathBuf::from("conflict.txt"),
                 original_path: None,
                 index_status: GitChangeStatus::Unmerged,
@@ -330,6 +331,7 @@ fn change(
     worktree_status: GitChangeStatus,
 ) -> GitRepositoryChange {
     GitRepositoryChange {
+        preview_blobs: None,
         path: PathBuf::from(path),
         original_path: None,
         index_status,

@@ -12,6 +12,7 @@
 | `DiffDocument::from_text`                   | public  | 用默认三行上下文、精确比较和默认 limits 构建映射                          |
 | `DiffDocument::with_options`                | public  | 以显式 `DiffOptions` 构建映射                                             |
 | `DiffEngine::statistics` / `DiffStatistics` | public  | 复用有界行匹配计算增删行数，不构造显示行、hunk 或字符范围                 |
+| `editor_line_spans` / `LineSpan`            | public  | 为编辑器比较 LF 快照，返回零基、左闭右开的行区间                          |
 | `DiffOptions`                               | public  | 组合 context、whitespace、case、line-ending、inline 与 limits policy      |
 | `DiffLimits`                                | public  | 限制每侧 bytes/lines、最大 edit distance 和 Myers trace cells             |
 | `DiffCancellation` / `NeverCancel`          | public  | 由 host 提供低成本取消探针；crate 不拥有 timer 或 task lifecycle          |
@@ -36,7 +37,17 @@ DiffEngine::compute[_bytes][_cancellable]
 └─ group_hunks → DiffDocument
 ```
 
-## 精确语义
+## 编辑器快照
+
+`editor_line_spans` 比较两份 LF 文本，保留末尾空行。每个变更用四个 `u32` 表示原文起止行和新文起止行，均从 0 开始，结束行不计入区间。空数组表示没有变更。启用 `ignoreTrimWhitespace` 时，行首尾空白遵循 JavaScript 的 `trim()` 语义。
+
+浏览器构建通过 `build/browser_wasm.py` 生成 `.build/diff/web`。编辑器 Worker 先排除相同的首尾行。等长文本中，如果每个替换行都不会出现在对侧，Worker 可直接确定对应关系。其余需要匹配的文本交给 `editorLineSpans`。Wasm 按上述顺序返回扁平的 `Uint32Array`。Worker 还原行偏移，沿用编辑器的边界对齐、移动检测和 UTF-16 行内高亮。统计请求直接使用行区间。
+
+快照预览在 Worker 计算时建立行索引，校验和渲染共用这份索引。较大的完整结果在没有移动信息时通过可转移的 `ArrayBuffer` 返回，包含行区间和行内列范围。接收端检查记录长度后，沿用普通结果的坐标校验。
+
+输入超限或双向 Myers 耗尽工作预算时，Rust 返回 `None`，对应 JavaScript 的 `undefined`。Worker 在剩余时限内使用 TypeScript 继续计算。同步 Wasm 调用期间无法处理新的取消消息，Worker 在加载和计算的边界检查取消状态。
+
+## DiffDocument 的精确语义
 
 - 行号从 1 开始；Git-style hunk 的 empty side 在文件开头可以使用 start `0`。
 - `Added` 没有 original line，`Removed` 没有 modified line；`Modified` 是同一连续 change run

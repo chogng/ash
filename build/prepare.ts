@@ -9,8 +9,8 @@ const root = resolve(import.meta.dirname, '..');
 
 /** One preparation owner for direct builds and pnpm lifecycle entrypoints. */
 export async function prepareGenerated({ buildProtocol = false }: { buildProtocol?: boolean; } = {}): Promise<void> {
-	const { prepareArkdown } = await import('./arkdown.ts');
-	await prepareArkdown();
+	const { prepareBrowserWasm } = await import('./browserWasm.ts');
+	await prepareBrowserWasm();
 	await generateLanguageRegistry();
 	await generateTreeSitterRegistry();
 	if (buildProtocol) {

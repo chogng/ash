@@ -2,11 +2,144 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import type { AppServerProtocolClient } from '../../../agentHost/browser/appServerProtocolClient.js';
 import { AppServerLocalGitService } from '../../browser/appServerLocalGitService.js';
-import { decodeAppServerRequestParams } from '../../../../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
+import { decodeAppServerRequestParams, decodeAppServerResult } from '../../../../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
 import { AppServerRemoteError } from '../../../agentHost/common/appServerError.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import type { ServerNotification } from '../../../../../../.build/protocol/typescript/index.js';
+
+test('read-only worktree deltas restore exact line endings and distinguish deletion from an empty line', async () => {
+	const edits = [
+		{ start: 0, end: 0, replacement: '' },
+		{ start: 1, end: 2, replacement: 'new\nextra' },
+		{ start: 3, end: 4, replacement: null },
+	];
+	const service = new AppServerLocalGitService({
+		generation: 1, state: 'ready', onStateChange: Event.None,
+		request: async (definition: { method: 'git/worktree/changes'; }, params: unknown) => {
+			decodeAppServerRequestParams(definition.method, params);
+			assert.deepEqual(params, { sourcePath: '/repo', query: 'diff', nativeDiff: true });
+			return decodeAppServerResult(definition.method, {
+				kind: 'diff', files: [{
+					path: 'doc', originalPath: null, original: { kind: 'text', text: 'first\r\nold\r\nlast\r\ngone\r\n' },
+					modified: { lineEdits: edits, crlf: true, trimCompatible: false },
+				}]
+			});
+		},
+	} as unknown as AppServerProtocolClient);
+	const read = () => service.readWorktreeChanges('/repo', 'diff', new AbortController().signal);
+	const result = await read();
+	assert.equal(result.kind, 'diff');
+	assert.deepEqual(result.files[0]!.modified, { kind: 'text', text: '\r\nfirst\r\nnew\r\nextra\r\nlast\r\n' });
+	assert.deepEqual(result.files[0]!.alignment, { spans: [[0, 0, 0, 1], [1, 2, 2, 4], [3, 4, 5, 5]], trimCompatible: false });
+	edits.push({ start: 4, end: 7, replacement: null });
+	await assert.rejects(read, /exceeds original/);
+});
+
+test('comparison baselines are scoped to the checkout, session and connection generation', async () => {
+	const id = 'a'.repeat(64);
+	const signal = new AbortController().signal;
+	using state = new Emitter<void>();
+	const offers: (string[] | undefined)[] = [];
+	const connection = {
+		generation: 1, state: 'ready', onStateChange: state.event,
+		request: async (definition: { method: 'git/worktree/changes' | 'git/sessionComparison'; }, params: { knownBaselines?: string[]; }) => {
+			decodeAppServerRequestParams(definition.method, params);
+			offers.push(params.knownBaselines);
+			const reuse = params.knownBaselines?.includes(id);
+			return decodeAppServerResult(definition.method, {
+				kind: definition.method === 'git/sessionComparison' ? 'changes' : 'diff',
+				files: [{
+					path: 'note', originalPath: null, baselineId: id, original: reuse ? null : { kind: 'text', text: 'a\r\nold\r\n' },
+					modified: { lineEdits: [{ start: 1, end: 2, replacement: reuse ? 'more' : 'edit' }], crlf: true, trimCompatible: true },
+				}],
+			});
+		},
+	};
+	const service = new AppServerLocalGitService(connection as unknown as AppServerProtocolClient);
+	const read = (root = '/repo') => service.readWorktreeChanges(root, 'diff', signal);
+	const first = await read();
+	assert.equal(first.kind, 'diff');
+	const changed = await read();
+	assert.equal(changed.kind, 'diff');
+	assert.notEqual(changed.files[0]!.revision, first.files[0]!.revision);
+	assert.deepEqual(changed.files[0]!.original, { kind: 'text', text: 'a\r\nold\r\n' });
+	assert.deepEqual(changed.files[0]!.modified, { kind: 'text', text: 'a\r\nmore\r\n' });
+	assert.deepEqual(changed.files[0]!.alignment?.spans, [[1, 2, 1, 2]]);
+	await read('/other');
+	const session = () => service.readSessionComparison({ sessionId: 'session', path: '/other' }, 'repo', { kind: 'uncommitted' }, signal);
+	await session();
+	await session();
+	connection.generation++;
+	await session();
+	state.fire();
+	await session();
+	state.fire();
+	assert.deepEqual(offers, [undefined, [id], undefined, undefined, [id], undefined, undefined]);
+});
+
+test('an evicted comparison retries the whole snapshot once and rejects unsolicited references', async () => {
+	using state = new Emitter<void>();
+	const signal = new AbortController().signal;
+	let calls = 0;
+	const id = 'b'.repeat(64);
+	const service = new AppServerLocalGitService({
+		generation: 1, state: 'ready', onStateChange: state.event,
+		request: async (_: unknown, params: { knownBaselines?: string[]; }) => {
+			calls++;
+			if (calls === 2) {
+				assert.deepEqual(params.knownBaselines, [id]);
+				state.fire();
+			}
+			if (calls === 3) assert.equal(params.knownBaselines, undefined);
+			return {
+				kind: 'diff', files: [{
+					path: 'note', originalPath: null, baselineId: calls === 4 ? 'c'.repeat(64) : id,
+					original: calls % 2 === 0 ? null : { kind: 'text', text: 'old' },
+					modified: { lineEdits: [{ start: 0, end: 1, replacement: String(calls) }], crlf: false, trimCompatible: true },
+				}]
+			};
+		},
+	} as unknown as AppServerProtocolClient);
+	const read = () => service.readWorktreeChanges('/repo', 'diff', signal);
+	await read();
+	const retried = await read();
+	assert.equal(retried.kind, 'diff');
+	assert.deepEqual(retried.files[0]!.modified, { kind: 'text', text: '3' });
+	await assert.rejects(read, /Unacknowledged/);
+	assert.equal(calls, 4);
+	state.fire();
+});
+
+test('comparison baseline offers stay within the entry and UTF-16 budgets and ignore cancelled reads', async () => {
+	using state = new Emitter<void>();
+	const controller = new AbortController();
+	let calls = 0;
+	const ids = Array.from({ length: 40 }, (_, i) => i.toString(16).padStart(64, '0'));
+	const service = new AppServerLocalGitService({
+		generation: 1, state: 'ready', onStateChange: state.event,
+		request: async (_: unknown, params: { knownBaselines?: string[]; }) => {
+			calls++;
+			if (calls === 1) controller.abort();
+			if (calls === 2) assert.equal(params.knownBaselines, undefined);
+			if (calls === 3) assert.deepEqual(params.knownBaselines, ids.slice(-32));
+			if (calls === 4) assert.deepEqual(params.knownBaselines, ids.slice(1, 3));
+			return {
+				kind: 'diff', files: (calls === 3 ? ids.slice(0, 3) : ids).map((baselineId, i) => ({
+					path: String(i), originalPath: null, baselineId,
+					original: { kind: 'text', text: 'x'.repeat(calls === 3 ? 2 * 1024 * 1024 : 1) },
+					modified: { lineEdits: [{ start: 0, end: 1, replacement: 'edit' }], crlf: false, trimCompatible: true },
+				}))
+			};
+		},
+	} as unknown as AppServerProtocolClient);
+	const read = (signal = new AbortController().signal) => service.readWorktreeChanges('/repo', 'diff', signal);
+	await assert.rejects(read(controller.signal), { name: 'CancellationError' });
+	await read();
+	await read();
+	await read();
+	state.fire();
+});
 
 test('worktree choices use the captured workspace repositories and exclude unavailable or owned checkouts', async () => {
 	const calls: unknown[] = [];

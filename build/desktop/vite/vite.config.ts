@@ -107,7 +107,7 @@ export default defineConfig(({ mode, command }): UserConfig => {
 			'import.meta.env.ASH_SESSIONS_PROFILE': JSON.stringify(codeSessionsProfile),
 		},
 		plugins: [
-			{ name: 'ash-arkdown', async buildStart() { const { prepareArkdown } = await import('../../arkdown.ts'); await prepareArkdown(); } },
+			{ name: 'ash-browser-wasm', async buildStart() { const { prepareBrowserWasm } = await import('../../browserWasm.ts'); await prepareBrowserWasm(); } },
 			...(webOnly ? [webUpdatePlugin()] : []),
 			buildMetricsPlugin(),
 			{

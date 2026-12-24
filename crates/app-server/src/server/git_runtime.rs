@@ -1,4 +1,7 @@
 //! Shared directory Git orchestration; editor extension enablement does not own this runtime.
+use super::git_previews::PreviewFiles;
+use super::git_previews::PreviewRead;
+use super::git_previews::PreviewScope;
 use super::update_broker::UpdateBroker;
 use crate::git_service::GitService;
 use crate::git_service::GitServiceCommit;
@@ -14,7 +17,9 @@ use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
 use ash_app_server_protocol::protocol::git::GitCommitFileResult;
 use ash_app_server_protocol::protocol::git::GitCommitSummaryDto;
 use ash_app_server_protocol::protocol::git::GitCompareChangesResult;
+use ash_app_server_protocol::protocol::git::GitComparisonEditDto;
 use ash_app_server_protocol::protocol::git::GitComparisonOmissionDto;
+use ash_app_server_protocol::protocol::git::GitComparisonTargetDto;
 use ash_app_server_protocol::protocol::git::GitConflictFileResult;
 use ash_app_server_protocol::protocol::git::GitConflictResolutionDto;
 use ash_app_server_protocol::protocol::git::GitDiffStatisticsDto;
@@ -403,6 +408,7 @@ pub(super) fn session_comparison(
     authorization: &Authorization,
     repository_id: &str,
     comparison: GitSessionComparisonDto,
+    previews: Option<PreviewScope<'_>>,
     cancellation: &CancellationToken,
 ) -> Result<GitSessionComparisonResult, GitRuntimeError> {
     let mut selected = None;
@@ -415,9 +421,23 @@ pub(super) fn session_comparison(
     let root = selected.ok_or(GitRuntimeError::RepositoryNotFound)?;
     let service =
         GitService::new(authorization.clone(), root.clone()).map_err(GitRuntimeError::Service)?;
-    let (repository, snapshot) = service
-        .snapshot_for_request(cancellation)
-        .map_err(GitRuntimeError::Service)?;
+    let known_baselines = previews
+        .as_ref()
+        .map(|scope| scope.known_baselines)
+        .unwrap_or_default();
+    let PreviewRead {
+        repository,
+        snapshot,
+        files: prepared,
+        preview,
+    } = PreviewRead::load(
+        previews.filter(|_| !matches!(comparison, GitSessionComparisonDto::Branches)),
+        &service,
+        authorization,
+        COMPARISON_BYTES,
+        cancellation,
+    )
+    .map_err(GitRuntimeError::Service)?;
     let prefix = strip_native_prefix(&root, repository.worktree_root())
         .map_err(|_| GitRuntimeError::Boundary)?;
     let branch = match comparison {
@@ -443,7 +463,12 @@ pub(super) fn session_comparison(
         &snapshot,
         prefix,
         branch,
-        ComparisonContents::Display,
+        prepared,
+        ComparisonContents::Display {
+            store: preview.as_deref().map(|preview| &preview.store),
+            known_baselines,
+            cancellation,
+        },
     )?;
     Ok(GitSessionComparisonResult::Changes { files })
 }
@@ -452,13 +477,30 @@ pub(super) fn session_comparison(
 pub(super) fn worktree_changes(
     authorization: &Authorization,
     query: GitWorktreeChangesQuery,
+    previews: Option<PreviewScope<'_>>,
     cancellation: &CancellationToken,
     read: Option<&Authorization>,
 ) -> Result<GitWorktreeChangesResult, GitRuntimeError> {
     let root = authorization.dir().canonical_path();
     let service = GitService::new(authorization.clone(), root.to_path_buf())
         .map_err(GitRuntimeError::Service)?;
-    let (repository, snapshot) = match service.snapshot_for_request(cancellation) {
+    let known_baselines = previews
+        .as_ref()
+        .map(|scope| scope.known_baselines)
+        .unwrap_or_default();
+    let status = PreviewRead::load(
+        previews.filter(|_| matches!(query, GitWorktreeChangesQuery::Diff)),
+        &service,
+        authorization,
+        COMPARISON_BYTES,
+        cancellation,
+    );
+    let PreviewRead {
+        repository,
+        snapshot,
+        files: prepared,
+        preview,
+    } = match status {
         Ok(snapshot) => snapshot,
         Err(GitServiceError::Git(ash_git::GitError::NotAWorkingTree { .. })) => {
             return Ok(match query {
@@ -498,7 +540,12 @@ pub(super) fn worktree_changes(
                 &snapshot,
                 prefix,
                 None,
-                ComparisonContents::Display,
+                prepared,
+                ComparisonContents::Display {
+                    store: preview.as_deref().map(|preview| &preview.store),
+                    known_baselines,
+                    cancellation,
+                },
             )?,
         }),
         GitWorktreeChangesQuery::Status | GitWorktreeChangesQuery::Snapshot => {
@@ -555,6 +602,7 @@ pub(super) fn worktree_changes(
                     &snapshot,
                     prefix,
                     None,
+                    None,
                     ComparisonContents::Snapshot(&unsupported),
                 )?;
             }
@@ -572,7 +620,11 @@ pub(super) fn worktree_changes(
 
 #[derive(Clone, Copy)]
 enum ComparisonContents<'a> {
-    Display,
+    Display {
+        store: Option<&'a ash_git::GitPreviewStore>,
+        known_baselines: &'a [String],
+        cancellation: &'a CancellationToken,
+    },
     Snapshot(&'a std::collections::HashSet<&'a Path>),
 }
 
@@ -603,16 +655,19 @@ fn is_snapshot_file(change: &GitRepositoryChange, read: &Authorization) -> bool 
         && change.original_path().is_none_or(supported_path)
 }
 
+const COMPARISON_BYTES: usize = 8 * 1024 * 1024;
+
 fn repository_diff(
     service: &GitService,
     repository: &GitRepository,
     snapshot: &GitRepositorySnapshot,
     prefix: &Path,
     branch: Option<(String, String)>,
+    prepared: Option<PreviewFiles>,
     contents: ComparisonContents<'_>,
 ) -> Result<Vec<GitSessionComparisonFileDto>, GitRuntimeError> {
     let mut files = Vec::new();
-    let mut remaining = 8 * 1024 * 1024;
+    let mut remaining = COMPARISON_BYTES;
     if let Some((base_object_id, head_object_id)) = branch {
         let valid_oid = |id: &str| {
             matches!(id.len(), 40 | 64) && id.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -654,17 +709,40 @@ fn repository_diff(
             )?);
         }
     } else {
+        let mut previews = if let Some(files) = prepared {
+            files
+        } else {
+            match contents {
+                ComparisonContents::Display {
+                    store: Some(store),
+                    cancellation,
+                    ..
+                } => service
+                    .preview_files(store, repository, snapshot, remaining, cancellation)
+                    .map_err(GitRuntimeError::Service)?,
+                _ => HashMap::new(),
+            }
+        };
         for change in snapshot
             .changes()
             .iter()
             .filter(|change| match contents {
-                ComparisonContents::Display => true,
+                ComparisonContents::Display { .. } => true,
                 ComparisonContents::Snapshot(unsupported) => !unsupported.contains(change.path()),
             })
             .filter_map(|change| dir_change(change, prefix))
         {
             let change = change?;
-            let file = if change.conflicted {
+            let file = if let Some(file) = previews.remove(Path::new(&change.path)) {
+                repository_diff_file(
+                    &mut remaining,
+                    change.path,
+                    change.original_path,
+                    contents,
+                    |_, _| Ok(file),
+                    |file| (file.original(), file.modified()),
+                )
+            } else if change.conflicted {
                 repository_diff_file(
                     &mut remaining,
                     change.path,
@@ -734,12 +812,18 @@ fn repository_diff_file<T>(
     let mut file = GitSessionComparisonFileDto {
         path,
         original_path,
-        original: GitCommitFileContentDto::Missing,
-        modified: GitCommitFileContentDto::Missing,
+        original: Some(GitCommitFileContentDto::Missing),
+        baseline_id: None,
+        modified: GitComparisonTargetDto::Full(GitCommitFileContentDto::Missing),
         omission: Some(GitComparisonOmissionDto::ComparisonSizeLimit),
     };
     if *remaining == 0 {
         return Ok(file);
+    }
+    if let ComparisonContents::Display { cancellation, .. } = format {
+        cancellation
+            .check()
+            .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?;
     }
     let contents = match read(&file.path, file.original_path.as_deref()) {
         Ok(contents) => contents,
@@ -759,15 +843,61 @@ fn repository_diff_file<T>(
         *remaining = remaining_bytes;
         let content = |bytes| match commit_file_content(bytes) {
             GitCommitFileContentDto::Binary { .. }
-                if matches!(format, ComparisonContents::Display) =>
+                if matches!(format, ComparisonContents::Display { .. }) =>
             {
                 GitCommitFileContentDto::Binary { data: None }
             }
             content => content,
         };
-        file.original = content(original);
-        file.modified = content(modified);
         file.omission = None;
+        // The byte budget always charges both sides, even on a cache hit.
+        // Borrow the text until we know which sides must cross the wire.
+        fn plain_text(bytes: Option<&[u8]>) -> Option<&str> {
+            let bytes = bytes?;
+            if bytes.contains(&0) {
+                return None;
+            }
+            std::str::from_utf8(bytes).ok()
+        }
+        if let ComparisonContents::Display {
+            store: Some(store),
+            known_baselines,
+            cancellation,
+        } = format
+            && let (Some(before), Some(after)) = (plain_text(original), plain_text(modified))
+        {
+            cancellation
+                .check()
+                .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?;
+            let delta = store.delta(before, after);
+            cancellation
+                .check()
+                .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?;
+            if let Some(delta) = delta {
+                file.baseline_id = Some(delta.baseline_id.clone());
+                file.original = (!known_baselines.contains(&delta.baseline_id)).then(|| {
+                    GitCommitFileContentDto::Text {
+                        text: before.to_owned(),
+                    }
+                });
+                file.modified = GitComparisonTargetDto::Delta {
+                    line_edits: delta
+                        .edits
+                        .iter()
+                        .map(|edit| GitComparisonEditDto {
+                            start: edit.start,
+                            end: edit.end,
+                            replacement: edit.replacement.clone(),
+                        })
+                        .collect(),
+                    crlf: delta.crlf,
+                    trim_compatible: delta.trim_compatible,
+                };
+                return Ok(file);
+            }
+        }
+        file.original = Some(content(original));
+        file.modified = GitComparisonTargetDto::Full(content(modified));
     }
     Ok(file)
 }

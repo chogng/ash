@@ -1,5 +1,6 @@
-"""Prepare the browser's Arkdown module from the owning Rust workspace crate."""
+"""Prepare the browser Wasm modules from their owning Rust workspace crates."""
 
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -9,34 +10,46 @@ import sys
 import tempfile
 import tomllib
 
-_OUTPUTS = (
-    "ash_arkdown.js",
-    "ash_arkdown_bg.wasm",
-    "ash_arkdown.d.ts",
-    "ash_arkdown_bg.wasm.d.ts",
-)
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from build.lib.file_lock import exclusive_lock  # noqa: E402
 
 
-def input_digest(root: Path) -> str:
+@dataclass(frozen=True)
+class BrowserModule:
+    name: str
+    profile: str
+    dependencies: tuple[str, ...] = ()
+
+    @property
+    def outputs(self) -> tuple[str, ...]:
+        return tuple(
+            f"ash_{self.name}{suffix}"
+            for suffix in (".js", "_bg.wasm", ".d.ts", "_bg.wasm.d.ts")
+        )
+
+
+ARKDOWN = BrowserModule("arkdown", "dev-small", ("utils/markdown-math",))
+DIFF = BrowserModule("diff", "release")
+
+
+def input_digest(root: Path, module: BrowserModule) -> str:
     files = [
         root / name
         for name in (
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
-            "build/arkdown.py",
+            "build/browser_wasm.py",
             "scripts/cargo.py",
             ".cargo/config.toml",
         )
     ]
-    for crate in ("crates/arkdown", "crates/utils/markdown-math"):
-        files += sorted((root / crate).rglob("*.rs"))
-        files.append(root / crate / "Cargo.toml")
+    for crate in (module.name, *module.dependencies):
+        directory = root / "crates" / crate
+        files += sorted(directory.rglob("*.rs"))
+        files.append(directory / "Cargo.toml")
     digest = hashlib.sha256()
     for path in files:
         digest.update(path.relative_to(root).as_posix().encode())
@@ -44,28 +57,28 @@ def input_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
-def output_hashes(output: Path) -> dict[str, str] | None:
+def output_hashes(output: Path, module: BrowserModule) -> dict[str, str] | None:
     try:
         return {
             name: hashlib.sha256((output / name).read_bytes()).hexdigest()
-            for name in _OUTPUTS
+            for name in module.outputs
         }
     except FileNotFoundError:
         return None
 
 
-def prepare(root: Path = ROOT) -> Path:
-    directory = root / ".build/arkdown"
+def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
+    directory = root / ".build" / module.name
     directory.mkdir(parents=True, exist_ok=True)
     output = directory / "web"
     stamp = directory / "browser-inputs.json"
     with exclusive_lock(directory / "prepare.lock", create=True):
-        digest = input_digest(root)
+        digest = input_digest(root, module)
         try:
             cached = json.loads(stamp.read_text())
         except (FileNotFoundError, ValueError):
             cached = None
-        artifacts = output_hashes(output)
+        artifacts = output_hashes(output, module)
         if artifacts is not None and cached == {"digest": digest, "outputs": artifacts}:
             return output
         manifest = tomllib.loads((root / "Cargo.toml").read_text())
@@ -106,9 +119,9 @@ def prepare(root: Path = ROOT) -> Path:
                 "scripts/cargo.py",
                 "build",
                 "-p",
-                "ash-arkdown",
+                f"ash-{module.name}",
                 "--profile",
-                "dev-small",
+                module.profile,
                 "--target",
                 "wasm32-unknown-unknown",
                 "--features",
@@ -118,7 +131,12 @@ def prepare(root: Path = ROOT) -> Path:
             cwd=root,
             check=True,
         )
-        wasm = root / ".build/cargo/wasm32-unknown-unknown/dev-small/ash_arkdown.wasm"
+        wasm = (
+            root
+            / ".build/cargo/wasm32-unknown-unknown"
+            / module.profile
+            / f"ash_{module.name}.wasm"
+        )
         with tempfile.TemporaryDirectory(
             prefix="bindings-", dir=directory
         ) as temporary:
@@ -131,11 +149,9 @@ def prepare(root: Path = ROOT) -> Path:
             for path in Path(temporary).iterdir():
                 path.replace(output / path.name)
         temporary_stamp = stamp.with_suffix(".tmp")
-        artifacts = output_hashes(output)
+        artifacts = output_hashes(output, module)
         if artifacts is None:
-            raise RuntimeError(
-                "Arkdown binding generation did not produce every browser artifact"
-            )
+            raise RuntimeError(f"Missing browser bindings for ash-{module.name}")
         temporary_stamp.write_text(
             json.dumps({"digest": digest, "outputs": artifacts}) + "\n"
         )
@@ -144,4 +160,5 @@ def prepare(root: Path = ROOT) -> Path:
 
 
 if __name__ == "__main__":
-    print(f"Prepared Arkdown: {prepare()}")
+    for module in (ARKDOWN, DIFF):
+        print(f"Prepared {module.name}: {prepare(module)}")

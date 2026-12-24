@@ -3458,9 +3458,238 @@ fn external_rebase_restores_its_conflict_progress_and_rejects_a_stale_step() {
 }
 
 #[test]
+fn watched_preview_reuses_status_and_reconciles_external_changes() {
+    use super::super::git_previews::GitPreviews;
+    use super::super::git_previews::PreviewRead;
+    let repository = TestRepository::init();
+    repository.write("note.txt", "base\n");
+    repository.write("clean.txt", "base\n");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "Base"]);
+    repository.write("note.txt", "edit\n");
+    let grant = Grant::for_environment(
+        Dir::open_local(repository.root()).unwrap(),
+        GrantSource::HostConfiguration,
+        Permissions::new([Permission::InspectRepository, Permission::WatchFiles]),
+    );
+    let inspect = grant.authorize(Permission::InspectRepository).unwrap();
+    let watch = grant.authorize(Permission::WatchFiles).unwrap();
+    let pool = GitPreviews::default();
+    let service =
+        super::GitService::new(inspect.clone(), inspect.dir().canonical_path().to_owned()).unwrap();
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let read = |observe: bool| {
+        PreviewRead::load(
+            Some(pool.scope(observe.then(|| watch.clone()), None, None)),
+            &service,
+            &inspect,
+            super::COMPARISON_BYTES,
+            &cancellation.token(),
+        )
+        .unwrap()
+    };
+    // A newly initialized checkout can still report .git directory metadata
+    // changes during the first scan. Check every result, including conservative
+    // rescans, and require an actual cache hit once those events settle.
+    let verify = |expected: &[u8], cold: bool| {
+        for attempt in 0..5 {
+            let current = read(true);
+            let hit = current.files.is_some();
+            if cold && attempt == 0 {
+                assert!(!hit);
+            }
+            let files = current.files.unwrap_or_else(|| {
+                service
+                    .preview_files(
+                        &current.preview.as_ref().unwrap().store,
+                        &current.repository,
+                        &current.snapshot,
+                        super::COMPARISON_BYTES,
+                        &cancellation.token(),
+                    )
+                    .unwrap()
+            });
+            assert_eq!(files[Path::new("note.txt")].modified().unwrap(), expected);
+            if hit {
+                return;
+            }
+        }
+        panic!("a quiescent checkout never reused its status");
+    };
+    verify(b"edit\n", true);
+    repository.write("note.txt", "next\n");
+    verify(b"next\n", false);
+    repository.write("note.txt", "base\n");
+    assert!(read(true).snapshot.is_clean());
+    repository.write("note.txt", "edit\n");
+    assert_eq!(read(true).snapshot.changes().len(), 1);
+    repository.git(&["add", "note.txt"]);
+    let staged = read(true);
+    assert!(staged.files.is_none());
+    assert_eq!(
+        staged.snapshot.changes()[0].index_status(),
+        ash_git::GitChangeStatus::Modified
+    );
+    repository.write("clean.txt", "also changed\n");
+    let until = Instant::now() + std::time::Duration::from_secs(5);
+    while read(true).snapshot.changes().len() != 2 {
+        assert!(Instant::now() < until);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(read(false).files.is_none());
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "Update"]);
+    assert!(read(true).snapshot.is_clean());
+}
+
+#[test]
+fn native_previews_reference_only_the_acknowledged_original_for_this_request() {
+    use super::super::git_previews::GitPreviews;
+    use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
+    use ash_app_server_protocol::protocol::git::GitComparisonTargetDto;
+    use ash_app_server_protocol::protocol::git::GitSessionComparisonDto;
+    use ash_app_server_protocol::protocol::git::GitSessionComparisonResult;
+    use ash_app_server_protocol::protocol::git::GitWorktreeChangesQuery;
+    use ash_app_server_protocol::protocol::git::GitWorktreeChangesResult;
+    let repository = TestRepository::init();
+    repository.write("note.txt", "first\nbase\nlast\n");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "Base"]);
+    repository.write("note.txt", "first\nedit\nlast\n");
+    let grant = inspection_authorization(repository.root());
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let token = cancellation.token();
+    let pool = GitPreviews::default();
+    let read = |known: &[String]| {
+        let GitWorktreeChangesResult::Diff { mut files } = super::worktree_changes(
+            &grant,
+            GitWorktreeChangesQuery::Diff,
+            Some(pool.scope(None, None, Some(known))),
+            &token,
+            None,
+        )
+        .unwrap() else {
+            panic!("expected diff")
+        };
+        assert_eq!(files.len(), 1);
+        files.remove(0)
+    };
+    let first = read(&[]);
+    let id = first.baseline_id.clone().unwrap();
+    assert_eq!(id.len(), 64);
+    assert!(
+        matches!(&first.original, Some(GitCommitFileContentDto::Text { text }) if text.contains("base"))
+    );
+    assert_eq!(read(&["0".repeat(64)]), first);
+    assert_eq!(read(&vec![id.clone(); 33]), first);
+    let known = [id];
+    repository.write("note.txt", "first\nnext\nlast\n");
+    let second = read(&known);
+    assert_eq!(second.original, None);
+    assert!(
+        matches!(&second.modified, GitComparisonTargetDto::Delta { line_edits, .. }
+        if line_edits[0].replacement.as_deref() == Some("next"))
+    );
+    let repository_id = super::repository_descriptor(None, &grant, grant.dir().canonical_path())
+        .unwrap()
+        .id;
+    let GitSessionComparisonResult::Changes { files } = super::session_comparison(
+        &grant,
+        &repository_id,
+        GitSessionComparisonDto::Uncommitted,
+        Some(pool.scope(None, None, Some(&known))),
+        &token,
+    )
+    .unwrap() else {
+        panic!("expected session diff")
+    };
+    assert_eq!(files, [second]);
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "Update base"]);
+    repository.write("note.txt", "first\nmore\nlast\n");
+    let revised = read(&known);
+    assert_ne!(revised.baseline_id, first.baseline_id);
+    assert!(
+        matches!(revised.original, Some(GitCommitFileContentDto::Text { text }) if text.contains("next"))
+    );
+}
+
+#[test]
+fn native_comparison_uses_the_pinned_head_and_final_worktree() {
+    use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
+    use ash_app_server_protocol::protocol::git::GitComparisonTargetDto;
+    use ash_app_server_protocol::protocol::git::GitSessionComparisonDto;
+    use ash_app_server_protocol::protocol::git::GitSessionComparisonResult;
+    use ash_app_server_protocol::protocol::git::GitWorktreeChangesQuery;
+    use ash_app_server_protocol::protocol::git::GitWorktreeChangesResult;
+
+    let repository = TestRepository::init();
+    repository.write("note.txt", "first\nbase\nlast\n");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "Base"]);
+    let base = repository.git_output(&["rev-parse", "HEAD"]);
+    repository.write("note.txt", "first\nstaged\nlast\n");
+    repository.git(&["add", "."]);
+    repository.write("note.txt", "first\nworktree\nlast\n");
+    let authorization = inspection_authorization(repository.root());
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let token = cancellation.token();
+    let repository_id =
+        super::repository_descriptor(None, &authorization, authorization.dir().canonical_path())
+            .unwrap()
+            .id;
+    let assert_delta =
+        |file: &ash_app_server_protocol::protocol::git::GitSessionComparisonFileDto,
+         expected: &str| {
+            assert!(
+                matches!(&file.original, Some(GitCommitFileContentDto::Text { text }) if text.replace("\r\n", "\n") == "first\nbase\nlast\n")
+            );
+            let GitComparisonTargetDto::Delta {
+                line_edits,
+                trim_compatible,
+                ..
+            } = &file.modified
+            else {
+                panic!("expected delta")
+            };
+            assert!(*trim_compatible);
+            assert_eq!(line_edits.len(), 1);
+            assert_eq!((line_edits[0].start, line_edits[0].end), (1, 2));
+            assert_eq!(line_edits[0].replacement.as_deref(), Some(expected));
+        };
+    let GitWorktreeChangesResult::Diff { files } = super::worktree_changes(
+        &authorization,
+        GitWorktreeChangesQuery::Diff,
+        Some(super::super::git_previews::GitPreviews::default().scope(None, None, None)),
+        &token,
+        None,
+    )
+    .unwrap() else {
+        panic!("expected files")
+    };
+    assert_delta(&files[0], "worktree");
+    repository.git(&["commit", "-m", "Staged"]);
+    let GitSessionComparisonResult::Changes { files } = super::session_comparison(
+        &authorization,
+        &repository_id,
+        GitSessionComparisonDto::Branch {
+            base_object_id: base,
+            head_object_id: repository.git_output(&["rev-parse", "HEAD"]),
+        },
+        Some(super::super::git_previews::GitPreviews::default().scope(None, None, None)),
+        &token,
+    )
+    .unwrap() else {
+        panic!("expected branch snapshot")
+    };
+    assert_delta(&files[0], "staged");
+}
+
+#[test]
 fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
     use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
     use ash_app_server_protocol::protocol::git::GitComparisonOmissionDto;
+    use ash_app_server_protocol::protocol::git::GitComparisonTargetDto;
     use ash_app_server_protocol::protocol::git::GitSessionComparisonDto;
     use ash_app_server_protocol::protocol::git::GitSessionComparisonFileDto;
     use ash_app_server_protocol::protocol::git::GitSessionComparisonResult;
@@ -3503,7 +3732,7 @@ fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
         );
         assert!(matches!(
             &find("b-exact.txt").modified,
-            GitCommitFileContentDto::Text { text } if text.len() == 2 * MIB
+            GitComparisonTargetDto::Full(GitCommitFileContentDto::Text { text }) if text.len() == 2 * MIB
         ));
         assert_eq!(find("c-medium.txt").omission, None);
         let skipped = find("d-over-budget.txt");
@@ -3511,28 +3740,35 @@ fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
             skipped.omission,
             Some(GitComparisonOmissionDto::ComparisonSizeLimit)
         );
-        assert_eq!(skipped.original, GitCommitFileContentDto::Missing);
-        assert_eq!(skipped.modified, GitCommitFileContentDto::Missing);
+        assert_eq!(skipped.original, Some(GitCommitFileContentDto::Missing));
+        assert_eq!(
+            skipped.modified,
+            GitComparisonTargetDto::Full(GitCommitFileContentDto::Missing)
+        );
         let small = find("e-small.txt");
         assert_eq!(small.omission, None);
         assert_eq!(
             small.original,
-            GitCommitFileContentDto::Text {
+            Some(GitCommitFileContentDto::Text {
                 text: "aaaaa".into()
-            }
+            })
         );
         assert_eq!(
             small.modified,
-            GitCommitFileContentDto::Text {
+            GitComparisonTargetDto::Full(GitCommitFileContentDto::Text {
                 text: "bbbbb".into()
-            }
+            })
         );
     };
 
-    let GitWorktreeChangesResult::Diff { files } =
-        super::worktree_changes(&authorization, GitWorktreeChangesQuery::Diff, &token, None)
-            .unwrap()
-    else {
+    let GitWorktreeChangesResult::Diff { files } = super::worktree_changes(
+        &authorization,
+        GitWorktreeChangesQuery::Diff,
+        None,
+        &token,
+        None,
+    )
+    .unwrap() else {
         panic!("expected a worktree diff");
     };
     assert_previews(files);
@@ -3542,6 +3778,7 @@ fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
         &authorization,
         &repository_id,
         GitSessionComparisonDto::Uncommitted,
+        None,
         &token,
     )
     .unwrap() else {
@@ -3557,6 +3794,7 @@ fn repository_comparisons_preserve_files_when_preview_limits_are_exceeded() {
             base_object_id: base,
             head_object_id: repository.git_output(&["rev-parse", "HEAD"]),
         },
+        None,
         &token,
     )
     .unwrap() else {

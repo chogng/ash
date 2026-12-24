@@ -35,7 +35,7 @@ Agent Window 的 Chat 模式中，Docs 使用 Arkdown WASM，支持正文直接�
 
 原生与 WASM 是同一核心的运行目标，不应在一个编辑会话中各维护一份可独立覆盖的源码。原生宿主可使用 `Document` 持有独立文档会话；与现有工作副本集成时，由宿主选择唯一状态和历史 owner。
 
-常规构建准备与 Vite 启动通过 `build/arkdown.py` 编译 WASM 并生成浏览器绑定。生成器版本与 workspace 的 `wasm-bindgen` 一致，源码、Cargo 输入和生成产物哈希共同校验缓存；产物位于 `.build/arkdown/web`，不提交二进制。
+常规构建准备与 Vite 启动通过 `build/browser_wasm.py` 编译 WASM 并生成浏览器绑定。生成器版本与 workspace 的 `wasm-bindgen` 一致，源码、Cargo 输入和生成产物哈希共同校验缓存；产物位于 `.build/arkdown/web`，不提交二进制。
 
 `Buffer` / `ArkdownBuffer` 持有协作操作日志与选择性历史；独立宿主可直接读取源码。Workbench 使用 `TextModel` 的编辑参与者先提交操作，再更新唯一可编辑缓冲区；远端更新和撤销也通过该缓冲区发布。语法投影不参与协作状态写入。旧的外部事务清空历史接口已移除。
 

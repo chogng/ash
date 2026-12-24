@@ -90,6 +90,8 @@ impl GitSubmoduleState {
 /// One path reported by Git porcelain v2.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GitRepositoryChange {
+    // Only ordinary text-preview candidates retain their captured blob names.
+    preview_blobs: Option<(String, Option<String>)>,
     path: PathBuf,
     original_path: Option<PathBuf>,
     index_status: GitChangeStatus,
@@ -387,7 +389,16 @@ impl GitClient {
 
     /// Captures HEAD and path state without taking optional Git locks.
     pub async fn snapshot(&self, repository: &GitRepository) -> GitResult<GitRepositorySnapshot> {
-        self.query_status(repository, &[]).await
+        self.query_status(repository, &[], false).await
+    }
+
+    /// A single status query captures the object names for a read-only preview.
+    /// Avoid starting a separate fsmonitor configuration probe on this path.
+    pub async fn preview_snapshot(
+        &self,
+        repository: &GitRepository,
+    ) -> GitResult<GitRepositorySnapshot> {
+        self.query_status(repository, &[], true).await
     }
 
     /// Captures HEAD and status only under the supplied literal repository-relative prefixes.
@@ -398,20 +409,21 @@ impl GitClient {
         repository: &GitRepository,
         paths: &GitPathspecSet,
     ) -> GitResult<GitRepositorySnapshot> {
-        self.query_status(repository, paths.paths()).await
+        self.query_status(repository, paths.paths(), false).await
     }
 
     async fn query_status(
         &self,
         repository: &GitRepository,
         paths: &[PathBuf],
+        preview: bool,
     ) -> GitResult<GitRepositorySnapshot> {
         use std::ffi::OsString;
 
         // Narrow queries already have a bounded path set. Avoid an additional Git
         // process to discover fsmonitor support, and never execute configured helpers.
         // Full scans retain the built-in daemon optimization after capability checks.
-        let fsmonitor = if paths.is_empty() {
+        let fsmonitor = if paths.is_empty() && !preview {
             detect_fsmonitor_override(self, repository).await
         } else {
             crate::client::FsmonitorOverride::Disabled
@@ -435,11 +447,11 @@ impl GitClient {
         let output = self
             .run_query_with_fsmonitor(repository.worktree_root(), arguments, fsmonitor)
             .await?;
-        parse_status(&output.stdout, &output.command)
+        parse_status(&output.stdout, &output.command, preview)
     }
 }
 
-fn parse_status(bytes: &[u8], command: &str) -> GitResult<GitRepositorySnapshot> {
+fn parse_status(bytes: &[u8], command: &str, preview: bool) -> GitResult<GitRepositorySnapshot> {
     let mut oid = None;
     let mut branch_name = None;
     let mut upstream_name = None;
@@ -481,7 +493,7 @@ fn parse_status(bytes: &[u8], command: &str) -> GitResult<GitRepositorySnapshot>
         }
 
         let change = match record.first().copied() {
-            Some(b'1') => parse_ordinary(record, command)?,
+            Some(b'1') => parse_ordinary(record, command, preview)?,
             Some(b'2') => {
                 let original = records.next().ok_or_else(|| {
                     GitError::invalid_output(command, "rename record omitted the original path")
@@ -523,10 +535,28 @@ fn parse_status(bytes: &[u8], command: &str) -> GitResult<GitRepositorySnapshot>
     Ok(GitRepositorySnapshot { head, changes })
 }
 
-fn parse_ordinary(record: &[u8], command: &str) -> GitResult<GitRepositoryChange> {
+fn parse_ordinary(record: &[u8], command: &str, preview: bool) -> GitResult<GitRepositoryChange> {
     let fields = split_fields(record, 9);
     require_field_count(&fields, 9, command, "ordinary status")?;
-    build_change(fields[1], fields[2], fields[8], None, command)
+    let mut change = build_change(fields[1], fields[2], fields[8], None, command)?;
+    // hH and hI are complete object names. Never put a path or an arbitrary
+    // revision expression in the line-oriented batch protocol.
+    if preview && fields[2] == b"N..." && matches!(fields[1], b".M" | b"M." | b"MM") {
+        let oid = |value: &[u8]| {
+            (matches!(value.len(), 40 | 64)
+                && value.iter().all(u8::is_ascii_hexdigit)
+                && value.iter().any(|&byte| byte != b'0'))
+            .then(|| String::from_utf8_lossy(value).into_owned())
+        };
+        if let (Some(head), Some(index)) = (oid(fields[6]), oid(fields[7])) {
+            change.preview_blobs = Some(match fields[1] {
+                b".M" => (index, None),
+                b"M." => (head, Some(index)),
+                _ => (head, None),
+            });
+        }
+    }
+    Ok(change)
 }
 
 fn parse_renamed(
@@ -564,6 +594,7 @@ fn parse_simple(
         })
         .ok_or_else(|| GitError::invalid_output(command, "simple status record was malformed"))?;
     Ok(GitRepositoryChange {
+        preview_blobs: None,
         path: path_from_git_bytes(path, command)?,
         original_path: None,
         index_status: GitChangeStatus::Unmodified,
@@ -586,6 +617,7 @@ fn build_change(
         ));
     }
     Ok(GitRepositoryChange {
+        preview_blobs: None,
         path: path_from_git_bytes(path, command)?,
         original_path: original_path
             .map(|path| path_from_git_bytes(path, command))
@@ -685,6 +717,7 @@ pub use content::GitConflictFile;
 pub use content::GitFileRevision;
 pub(crate) use content::IndexVersion;
 pub(crate) use content::index_version;
+pub(crate) use content::index_version_at;
 pub use index_edit::GitIndexDiff;
 pub use index_edit::GitIndexEdit;
 pub use index_edit::GitIndexSelection;

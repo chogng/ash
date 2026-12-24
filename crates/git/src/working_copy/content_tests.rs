@@ -7,6 +7,67 @@ use crate::GitClient;
 use crate::test_support::TestRepository;
 
 #[tokio::test]
+async fn preview_batches_pinned_blobs_and_only_reads_scoped_worktree_files() {
+    #[derive(Debug, Default)]
+    struct Observer(std::sync::Mutex<usize>);
+    impl crate::GitProcessObserver for Observer {
+        fn observe(&self, timing: crate::GitProcessTiming) {
+            if matches!(timing.kind, crate::GitProcessKind::CatFile) {
+                *self.0.lock().unwrap() += 1;
+            }
+        }
+    }
+    let repository = TestRepository::init();
+    for path in ["dir/both", "dir/staged", "dir/work", "outside"] {
+        repository.write(path, "base");
+    }
+    repository.commit_all("initial");
+    repository.write("dir/both", "staged");
+    repository.write("dir/staged", "intermediate");
+    repository.git(&["add", "."]);
+    repository.write("dir/both", "worktree");
+    repository.write("dir/work", "changed");
+    repository.write("outside", "out of scope");
+    let observer = std::sync::Arc::new(Observer::default());
+    let client = GitClient::system().with_process_observer(observer.clone());
+    let opened = client.open_repository(repository.root()).await.unwrap();
+    let snapshot = client.preview_snapshot(&opened).await.unwrap();
+    // A later index update cannot silently replace the captured staged blob.
+    repository.write("dir/staged", "changed again");
+    repository.git(&["add", "dir/staged"]);
+    let store = crate::GitPreviewStore::default();
+    let read = |budget| {
+        client.preview_files(
+            &store,
+            &opened,
+            snapshot.changes(),
+            Path::new("dir"),
+            1024,
+            budget,
+        )
+    };
+    let files = read(8192).await.unwrap();
+    assert_eq!(*observer.0.lock().unwrap(), 0);
+    assert_eq!(files.len(), 3);
+    for (name, expected) in [
+        ("both", "worktree"),
+        ("staged", "intermediate"),
+        ("work", "changed"),
+    ] {
+        let file = &files[Path::new(name)];
+        assert_eq!(file.original(), Some(b"base".as_slice()));
+        assert_eq!(file.modified(), Some(expected.as_bytes()));
+    }
+    repository.write("dir/work", "fresh!!");
+    assert_eq!(
+        read(8192).await.unwrap()[Path::new("work")].modified(),
+        Some(b"fresh!!".as_slice())
+    );
+    assert_eq!(*observer.0.lock().unwrap(), 0);
+    assert!(read(5).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn versioned_index_baselines_share_inflight_reads_and_keep_working_contents_fresh() {
     #[derive(Debug, Default)]
     struct Observer(std::sync::Mutex<usize>);

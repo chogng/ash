@@ -63,6 +63,11 @@ versions = ["0.20.11", "0.24.1"]
 reason = "Derive implementations for the reviewed darling 0.20 and 0.24.1 API families."
 
 [[multiple_versions]]
+name = "defmt"
+versions = ["0.3.101", "1.1.1"]
+reason = "gix-hash uses faster-hex with an optional defmt 0.3 dependency. Its compatibility shim delegates to defmt 1, also resolved by jiff."
+
+[[multiple_versions]]
 name = "digest"
 versions = ["0.10.7", "0.11.3"]
 reason = "Current upstream API families: 0.10.7 via ecdsa, elliptic-curve, hmac and other importers; 0.11.3 via curve25519-dalek, sha2. Review the introducing packages together before changing this set."

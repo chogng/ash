@@ -15,6 +15,9 @@ ash-utils-process = { workspace = true, features = ["process-tree"] }
 dunce = { workspace = true }
 futures = { workspace = true }
 fs2 = { workspace = true }
+gix-hash = { workspace = true }
+gix-object = { workspace = true }
+gix-odb = { workspace = true, features = ["sha1", "sha256"] }
 dirs = { workspace = true }
 sha2 = { workspace = true }
 install-context = { package = "ash-install-context", path = "../install-context" }

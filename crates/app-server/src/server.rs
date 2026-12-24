@@ -169,6 +169,7 @@ mod fs_operations;
 mod fs_watcher;
 #[path = "server/request_processors/git.rs"]
 mod git_operations;
+mod git_previews;
 mod git_runtime;
 mod git_turn_changes_commit;
 mod git_turn_changes_message;
@@ -335,6 +336,7 @@ pub struct AppServer {
     artifact_catalog_processor: artifact_catalog_processor::ArtifactCatalogRequestProcessor,
     documents_processor: documents_processor::DocumentPublication,
     diff_processor: diff_operations::DiffRequestProcessor,
+    git_previews: git_previews::GitPreviews,
     queue: Option<Arc<queue::QueueStore>>,
     queue_directory: Option<String>,
     diagnostics: diagnostics::Diagnostics,
@@ -1530,6 +1532,7 @@ impl AppServer {
                 artifact_catalog_processor::ArtifactCatalogRequestProcessor::default(),
             documents_processor: documents_processor::DocumentPublication::default(),
             diff_processor: diff_operations::DiffRequestProcessor::new(diff_handler),
+            git_previews: git_previews::GitPreviews::default(),
             memories: None,
             approval_environment: None,
             attachment_uploads: AttachmentUploads::default(),

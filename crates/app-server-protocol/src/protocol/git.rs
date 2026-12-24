@@ -257,6 +257,15 @@ pub struct GitSessionComparisonParams {
     #[schemars(length(min = 1, max = 128))]
     pub repository_id: String,
     pub comparison: GitSessionComparisonDto,
+    /// Accept a lossless line delta for read-only comparison targets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub native_diff: Option<bool>,
+    /// Exact original-text IDs retained by this client for this comparison.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[schemars(length(max = 32))]
+    pub known_baselines: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -294,12 +303,41 @@ pub enum GitSessionComparisonResult {
 pub struct GitSessionComparisonFileDto {
     pub path: String,
     pub original_path: Option<String>,
-    pub original: GitCommitFileContentDto,
-    pub modified: GitCommitFileContentDto,
+    /// Null only for an acknowledged baseline. Missing files use the explicit Missing variant.
+    pub original: Option<GitCommitFileContentDto>,
+    /// SHA-256 of the exact UTF-8 original, including its line terminators.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub baseline_id: Option<String>,
+    pub modified: GitComparisonTargetDto,
     /// The path is changed, but its before and after contents were omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub omission: Option<GitComparisonOmissionDto>,
+}
+
+/// Full contents keep the original wire format. Deltas are opt-in and relative
+/// to the supplied or acknowledged immutable original, never to a live file.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+#[ts(rename_all_fields = "camelCase")]
+pub enum GitComparisonTargetDto {
+    Full(GitCommitFileContentDto),
+    Delta {
+        line_edits: Vec<GitComparisonEditDto>,
+        crlf: bool,
+        trim_compatible: bool,
+    },
+}
+
+/// Half-open zero-based original lines. Null deletes the lines, while an
+/// empty replacement string inserts one empty line. Text uses LF separators.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GitComparisonEditDto {
+    pub start: u32,
+    pub end: u32,
+    pub replacement: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -318,6 +356,15 @@ pub struct GitWorktreeChangesParams {
     #[schemars(length(min = 1, max = 32768))]
     pub source_path: String,
     pub query: GitWorktreeChangesQuery,
+    /// Accept a lossless line delta for read-only comparison targets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub native_diff: Option<bool>,
+    /// Exact original-text IDs retained by this client for this comparison.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    #[schemars(length(max = 32))]
+    pub known_baselines: Option<Vec<String>>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

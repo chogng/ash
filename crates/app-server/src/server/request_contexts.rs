@@ -380,6 +380,10 @@ impl super::fs_operations::FileSystemRequestProcessorContext for AppServer {
 }
 
 impl super::git_operations::GitRequestProcessorContext for AppServer {
+    fn git_previews(&self) -> &super::git_previews::GitPreviews {
+        &self.git_previews
+    }
+
     fn authorize_worktree_source(
         &self,
         path: std::path::PathBuf,

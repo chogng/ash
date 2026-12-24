@@ -1,4 +1,5 @@
 use sha2::Digest;
+use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::Read;
@@ -69,14 +70,18 @@ const CONTENT_CACHE_FILE_BYTES: usize = 512 * 1024;
 const VERSIONED_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 
 pub(crate) fn index_version(repository: &GitRepository) -> Option<IndexVersion> {
+    index_version_at(repository.git_dir(), repository.common_dir())
+}
+
+pub(crate) fn index_version_at(git_dir: &Path, common_dir: &Path) -> Option<IndexVersion> {
     // `git show` honors replacement objects. Do not share a plain index baseline
     // when loose/custom replacement refs can change its bytes independently.
     if std::env::var_os("GIT_REPLACE_REF_BASE").is_some()
-        || repository.common_dir().join("refs/replace").exists()
+        || common_dir.join("refs/replace").try_exists().ok()?
     {
         return None;
     }
-    let mut file = std::fs::File::open(repository.git_dir().join("index")).ok()?;
+    let mut file = std::fs::File::open(git_dir.join("index")).ok()?;
     let before = file.metadata().ok()?;
     if !before.is_file() || before.len() > VERSIONED_INDEX_BYTES {
         return None;
@@ -106,7 +111,7 @@ pub(crate) fn index_version(repository: &GitRepository) -> Option<IndexVersion> 
     digest.update(bytes);
     // Packed replacement refs need the same invalidation as the index. A missing
     // packed-refs file is normal; unreadable/oversized metadata bypasses sharing.
-    match std::fs::File::open(repository.common_dir().join("packed-refs")) {
+    match std::fs::File::open(common_dir.join("packed-refs")) {
         Ok(file) => {
             let mut packed = Vec::new();
             file.take(VERSIONED_INDEX_BYTES + 1)
@@ -188,6 +193,43 @@ impl GitConflictFile {
     }
     pub fn result(&self) -> Option<&[u8]> {
         self.result.as_deref()
+    }
+}
+
+impl GitRepositoryChange {
+    /// Only ordinary file modifications have both a pinned base and a
+    /// predictable HEAD-to-worktree projection after another editor saves.
+    pub fn can_refresh_preview(&self) -> bool {
+        self.preview_blobs.is_some()
+            && !matches!(
+                self.path().file_name().and_then(|name| name.to_str()),
+                Some(".gitignore" | ".gitattributes" | ".gitmodules")
+            )
+    }
+
+    /// A revert can remove a worktree-only change. Conversely, an external
+    /// edit of a staged-only file must switch the right side from index to disk.
+    pub fn preview_still_matches(&self, repository: &GitRepository, file: &GitChangeFile) -> bool {
+        let (Some(base), Some(current)) = (file.original(), file.modified()) else {
+            return false;
+        };
+        let Some((_, target)) = &self.preview_blobs else {
+            return false;
+        };
+        if target.is_some() {
+            return matches!(read_worktree_file(repository, self.path(), current.len()),
+                Ok(Some(bytes)) if bytes == current);
+        }
+        if self.index_status() == GitChangeStatus::Modified {
+            // MM -> M. still shows HEAD on the left and the current file on the right.
+            return true;
+        }
+        fn normalize(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+            bytes
+                .split(|byte| *byte == b'\n')
+                .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        }
+        base != current && !normalize(base).eq(normalize(current))
     }
 }
 
@@ -370,6 +412,123 @@ impl GitClient {
             });
         }
         Ok(Some(output.stdout))
+    }
+
+    /// Read pinned HEAD/index blobs natively, with one Git batch as fallback.
+    /// Keep this speculative batch bounded. Absent entries use the normal
+    /// per-file reader, including its individual error and omission semantics.
+    pub async fn preview_files(
+        &self,
+        store: &crate::GitPreviewStore,
+        repository: &GitRepository,
+        changes: &[GitRepositoryChange],
+        prefix: &Path,
+        maximum_bytes: usize,
+        budget: usize,
+    ) -> GitResult<HashMap<PathBuf, GitChangeFile>> {
+        let mut files = HashMap::new();
+        if !self.uses_system_executable() || maximum_bytes == 0 || budget == 0 {
+            return Ok(files);
+        }
+        let mut ids = Vec::new();
+        let mut selected = Vec::new();
+        for change in changes {
+            let Some((base, target)) = &change.preview_blobs else {
+                continue;
+            };
+            let Ok(path) = change.path().strip_prefix(prefix) else {
+                continue;
+            };
+            validate_relative_path(change.path())?;
+            for oid in std::iter::once(base).chain(target) {
+                ids.push(gix_hash::ObjectId::from_hex(oid.as_bytes()).map_err(|_| {
+                    GitError::invalid_output("git status", "invalid preview object name")
+                })?);
+            }
+            selected.push((change, path, base, target));
+            if selected.len() == 32 {
+                break;
+            }
+        }
+        if selected.is_empty() {
+            return Ok(files);
+        }
+        let native = store.read_blobs(repository, &ids, maximum_bytes, budget);
+        let output = if native.is_none() {
+            let mut input = Vec::new();
+            for id in &ids {
+                input.extend_from_slice(id.to_string().as_bytes());
+                input.push(b'\n');
+            }
+            Some(
+                self.run_query_with_stdin(
+                    repository.worktree_root(),
+                    ["cat-file", "--batch"],
+                    input,
+                )
+                .await?
+                .require_success()?,
+            )
+        } else {
+            None
+        };
+        let mut cached = native.as_deref().unwrap_or_default().iter();
+        let command = output
+            .as_ref()
+            .map_or("Git preview", |output| output.command.as_str());
+        let mut bytes = output
+            .as_ref()
+            .map_or(&[][..], |output| output.stdout.as_slice());
+        let mut blob = |expected: &str| -> GitResult<&[u8]> {
+            if let Some(data) = cached.next() {
+                return Ok(data.as_slice());
+            }
+            let end = bytes
+                .iter()
+                .position(|&b| b == b'\n')
+                .ok_or_else(|| GitError::invalid_output(command, "missing preview header"))?;
+            let (id, size) = read_blob_header(&bytes[..end], command)?;
+            bytes = &bytes[end + 1..];
+            if id != expected || bytes.get(size) != Some(&b'\n') {
+                return Err(GitError::invalid_output(command, "invalid preview blob"));
+            }
+            let data = &bytes[..size];
+            bytes = &bytes[size + 1..];
+            Ok(data)
+        };
+        let mut remaining = budget;
+        for (change, path, base, target) in selected {
+            let original = blob(base)?;
+            let staged = target.as_deref().map(&mut blob).transpose()?;
+            if original.len() > maximum_bytes.min(remaining) {
+                continue;
+            }
+            let limit = maximum_bytes.min(remaining - original.len());
+            let modified = match staged {
+                Some(data) if data.len() <= limit => Some(data.to_vec()),
+                Some(_) => continue,
+                None => match read_worktree_file(repository, change.path(), limit) {
+                    Ok(data) => data,
+                    Err(_) => continue,
+                },
+            };
+            let size = modified.as_ref().map_or(0, Vec::len);
+            if size > limit {
+                continue;
+            }
+            remaining -= original.len() + size;
+            files.insert(
+                path.to_path_buf(),
+                GitChangeFile {
+                    original: Some(original.to_vec()),
+                    modified,
+                },
+            );
+        }
+        if !bytes.is_empty() {
+            return Err(GitError::invalid_output(command, "extra preview bytes"));
+        }
+        Ok(files)
     }
 
     // HEAD batches belong to one snapshot operation so mutable revision names

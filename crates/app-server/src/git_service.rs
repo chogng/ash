@@ -25,6 +25,7 @@ use ash_git::GitTextDiffSnapshot;
 use futures::StreamExt;
 use futures::TryStreamExt;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -285,6 +286,7 @@ impl GitService {
         self.snapshot_using(
             self.client(),
             &ash_async_utils::CancellationSource::new().token(),
+            None,
         )
     }
 
@@ -314,7 +316,37 @@ impl GitService {
         &self,
         cancellation: &CancellationToken,
     ) -> Result<(GitRepository, GitRepositorySnapshot), GitServiceError> {
-        self.snapshot_using(self.canonical_client(), cancellation)
+        self.snapshot_using(self.canonical_client(), cancellation, None)
+    }
+
+    pub(crate) fn preview_snapshot_for_request(
+        &self,
+        store: &ash_git::GitPreviewStore,
+        cancellation: &CancellationToken,
+    ) -> Result<(GitRepository, GitRepositorySnapshot), GitServiceError> {
+        self.snapshot_using(self.canonical_client(), cancellation, Some(store))
+    }
+
+    pub(crate) fn preview_files(
+        &self,
+        store: &ash_git::GitPreviewStore,
+        repository: &GitRepository,
+        snapshot: &GitRepositorySnapshot,
+        budget: usize,
+        cancellation: &CancellationToken,
+    ) -> Result<HashMap<PathBuf, GitChangeFile>, GitServiceError> {
+        self.ensure_readable()?;
+        let prefix = self.repository_prefix(repository)?;
+        let client = self.client();
+        run(&self.runtime, async {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => Err(GitServiceError::Cancelled),
+                // A failed batch is retried by the regular, per-path reader.
+                result = client.preview_files(store, repository, snapshot.changes(), &prefix, MAX_CHANGE_FILE_BYTES, budget)
+                    => Ok(result.unwrap_or_default()),
+            }
+        })
     }
 
     pub(crate) fn snapshot_paths_for_request(
@@ -343,6 +375,7 @@ impl GitService {
         &self,
         client: GitClient,
         cancellation: &CancellationToken,
+        preview: Option<&ash_git::GitPreviewStore>,
     ) -> Result<(GitRepository, GitRepositorySnapshot), GitServiceError> {
         self.ensure_readable()?;
         let runtime = &self.runtime;
@@ -351,8 +384,14 @@ impl GitService {
                 biased;
                 _ = cancellation.cancelled() => Err(GitServiceError::Cancelled),
                 result = async {
-                    let repository = client.open_repository(&self.projection_root).await.map_err(GitServiceError::Git)?;
-                    let snapshot = client.snapshot(&repository).await.map_err(GitServiceError::Git)?;
+                    let repository = match preview {
+                        Some(store) => store.repository(&client, &self.projection_root).await,
+                        None => client.open_repository(&self.projection_root).await,
+                    }.map_err(GitServiceError::Git)?;
+                    let snapshot = match preview {
+                        Some(_) => client.preview_snapshot(&repository).await,
+                        None => client.snapshot(&repository).await,
+                    }.map_err(GitServiceError::Git)?;
                     Ok((repository, snapshot))
                 } => result,
             }

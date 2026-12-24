@@ -6,10 +6,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from build import arkdown
+from build import browser_wasm as wasm
 
 
 class ArkdownBuildTests(unittest.TestCase):
+    module = wasm.ARKDOWN
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -18,12 +20,12 @@ class ArkdownBuildTests(unittest.TestCase):
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
-            "build/arkdown.py",
+            "build/browser_wasm.py",
             "scripts/cargo.py",
             ".cargo/config.toml",
-            "crates/arkdown/Cargo.toml",
+            f"crates/{self.module.name}/Cargo.toml",
             "crates/utils/markdown-math/Cargo.toml",
-            "crates/arkdown/src/lib.rs",
+            f"crates/{self.module.name}/src/lib.rs",
         ):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -31,26 +33,26 @@ class ArkdownBuildTests(unittest.TestCase):
         (self.root / "Cargo.toml").write_text(
             '[workspace.dependencies]\nwasm-bindgen = "=0.2.126"\n'
         )
-        self.output = self.root / ".build/arkdown/web"
+        self.output = self.root / f".build/{self.module.name}/web"
         self.output.mkdir(parents=True)
-        for name in arkdown._OUTPUTS:
+        for name in self.module.outputs:
             (self.output / name).write_text("generated")
         self.stamp = self.output.parent / "browser-inputs.json"
         self.stamp.write_text(
             json.dumps(
                 {
-                    "digest": arkdown.input_digest(self.root),
-                    "outputs": arkdown.output_hashes(self.output),
+                    "digest": wasm.input_digest(self.root, self.module),
+                    "outputs": wasm.output_hashes(self.output, self.module),
                 }
             )
         )
 
     def test_valid_cache_needs_no_rust_toolchain(self) -> None:
         with (
-            patch("build.arkdown.subprocess.run") as run,
-            patch("build.arkdown.subprocess.check_output") as version,
+            patch("build.browser_wasm.subprocess.run") as run,
+            patch("build.browser_wasm.subprocess.check_output") as version,
         ):
-            self.assertEqual(self.output, arkdown.prepare(self.root))
+            self.assertEqual(self.output, wasm.prepare(self.module, self.root))
         run.assert_not_called()
         version.assert_not_called()
 
@@ -58,48 +60,52 @@ class ArkdownBuildTests(unittest.TestCase):
         mutations = ("missing", "corrupt", "source", "lock", "wrapper", "config")
         for mutation in mutations:
             with self.subTest(mutation=mutation):
-                for name in arkdown._OUTPUTS:
+                for name in self.module.outputs:
                     (self.output / name).write_text("generated")
                 self.stamp.write_text(
                     json.dumps(
                         {
-                            "digest": arkdown.input_digest(self.root),
-                            "outputs": arkdown.output_hashes(self.output),
+                            "digest": wasm.input_digest(self.root, self.module),
+                            "outputs": wasm.output_hashes(self.output, self.module),
                         }
                     )
                 )
                 if mutation == "missing":
-                    (self.output / "ash_arkdown_bg.wasm").unlink()
+                    (self.output / self.module.outputs[1]).unlink()
                 elif mutation == "corrupt":
-                    (self.output / "ash_arkdown.js").write_text("corrupt")
+                    (self.output / self.module.outputs[0]).write_text("corrupt")
                 else:
                     name = {
-                        "source": "crates/arkdown/src/lib.rs",
+                        "source": f"crates/{self.module.name}/src/lib.rs",
                         "lock": "Cargo.lock",
                         "wrapper": "scripts/cargo.py",
                         "config": ".cargo/config.toml",
                     }[mutation]
                     (self.root / name).write_text("changed")
                 with patch(
-                    "build.arkdown.subprocess.run",
+                    "build.browser_wasm.subprocess.run",
                     side_effect=RuntimeError("regenerate"),
                 ) as run:
                     with self.assertRaisesRegex(RuntimeError, "regenerate"):
-                        arkdown.prepare(self.root)
+                        wasm.prepare(self.module, self.root)
                     self.assertIn("wasm-bindgen-cli", run.call_args.args[0])
 
     def test_failed_compilation_does_not_publish_a_success_stamp(self) -> None:
         self.stamp.unlink()
         with (
             patch(
-                "build.arkdown.subprocess.run",
+                "build.browser_wasm.subprocess.run",
                 side_effect=[None, None, RuntimeError("compile failed")],
             ),
             patch(
-                "build.arkdown.subprocess.check_output",
+                "build.browser_wasm.subprocess.check_output",
                 return_value="wasm-bindgen 0.2.126\n",
             ),
         ):
             with self.assertRaisesRegex(RuntimeError, "compile failed"):
-                arkdown.prepare(self.root)
+                wasm.prepare(self.module, self.root)
         self.assertFalse(self.stamp.exists())
+
+
+class DiffBuildTests(ArkdownBuildTests):
+    module = wasm.DIFF

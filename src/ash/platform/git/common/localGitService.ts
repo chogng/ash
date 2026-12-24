@@ -21,6 +21,11 @@ export type GitSessionComparison = { readonly kind: 'branches'; } | { readonly k
 export type GitSessionComparisonContent = { readonly kind: 'text'; readonly text: string; } | { readonly kind: 'binary' | 'missing'; };
 
 export interface GitComparisonFile {
+	/** Display URI discriminator only. Never used to decide that two snapshots are equal. */
+	readonly revision?: number;
+	/** Zero-based, half-open ranges pinned to this immutable pair of texts. */
+	readonly alignment?: { readonly spans: readonly (readonly [number, number, number, number])[]; readonly trimCompatible: boolean; };
+	readonly patch?: string;
 	readonly path: string;
 	readonly originalPath: string | null;
 	readonly original: GitSessionComparisonContent;
