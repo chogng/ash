@@ -1,0 +1,99 @@
+.ash-inline-chat-affordance {
+	padding: 4px 8px;
+	border: 1px solid var(--ash-widget-border, var(--ash-focusBorder));
+	border-radius: 4px;
+	color: var(--ash-button-secondaryForeground);
+	background: var(--ash-button-secondaryBackground);
+	cursor: pointer;
+}
+
+.ash-inline-chat-affordance:hover {
+	background: var(--ash-button-secondaryHoverBackground);
+}
+
+.ash-inline-chat .inline-chat-body {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	max-width: 720px;
+	margin: auto;
+	padding: 8px;
+	gap: 6px;
+	background: var(
+		--ash-editorWidget-background,
+		var(--ash-editor-background)
+	);
+	color: var(--ash-foreground);
+	border: 1px solid var(--ash-editorWidget-border, var(--ash-focusBorder));
+	border-radius: 6px;
+	overflow: auto;
+}
+
+.ash-inline-chat textarea,
+.ash-inline-chat pre {
+	box-sizing: border-box;
+	flex: 1 1 auto;
+	margin: 0;
+	padding: 4px;
+	min-height: 28px;
+	border: none;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	overflow: auto;
+	color: inherit;
+	background: transparent;
+}
+
+.ash-inline-chat del,
+.ash-inline-chat ins {
+	display: block;
+	text-decoration: none;
+	padding: 2px 6px;
+}
+
+.ash-inline-chat del {
+	background: var(--ash-diffEditor-removedTextBackground);
+	border-inline-start: 2px solid
+		var(--ash-gitDecoration-deletedResourceForeground);
+}
+
+.ash-inline-chat ins {
+	background: var(--ash-diffEditor-insertedTextBackground);
+	border-inline-start: 2px solid
+		var(--ash-gitDecoration-addedResourceForeground);
+}
+
+.ash-inline-chat textarea {
+	font: inherit;
+	resize: none;
+}
+
+.ash-inline-chat .inline-chat-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.ash-inline-chat button {
+	border: none;
+	border-radius: 4px;
+	padding: 4px 8px;
+	color: inherit;
+	background: transparent;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.ash-inline-chat button:hover {
+	background: var(--ash-toolbar-hoverBackground);
+}
+
+.ash-inline-chat button:first-child {
+	color: var(--ash-button-foreground);
+	background: var(--ash-button-background);
+}
+
+.ash-inline-chat :focus-visible {
+	outline: 1px solid var(--ash-focusBorder);
+}
