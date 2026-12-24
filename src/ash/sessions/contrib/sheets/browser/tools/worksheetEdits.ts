@@ -1,5 +1,5 @@
 import { localize } from '../../../../../nls.js';
-import type { ArtifactSheetEdit } from '../../../../services/appTools/common/artifactTools.js';
+import type { ArtifactSheetEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { setTableCells } from '../../common/sheetCells.js';
 import { deleteLines, isSheetRows, maxSheetCells, type Worksheet } from '../../common/worksheet.js';
 

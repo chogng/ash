@@ -9,7 +9,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { FileNotFoundError, type IFileService } from '../../../../platform/files/common/files.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
-import type { ArtifactDocumentEdit } from '../../../services/appTools/common/artifactTools.js';
+import type { ArtifactDocumentEdit } from '../../../../platform/agentHost/common/appServerApi.js';
 import { DOCX_CONTENT_TYPE, DOCX_MAX_BYTES as limit, DOCS_EDITOR_ID, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
 import { documentEditRanges } from './documentEdits.js';

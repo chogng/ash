@@ -2,7 +2,8 @@ import { discardUntitledArtifact } from '../../../common/untitledArtifact.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import type { CreateArtifactOperation } from '../../../services/appTools/common/artifactTools.js';
+import { artifactDraftProvider } from '../common/artifactDraftService.js';
+import type { CreateArtifactOperation } from '../../../../platform/agentHost/common/appServerApi.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
@@ -28,28 +29,10 @@ export async function createArtifactSession(accessor: ServicesAccessor, kind: un
 	await openChatDraftWith(accessor, { creationKind: kind }, origin);
 }
 
-interface ArtifactDraftProvider {
-	create(accessor: ServicesAccessor, content: CreateArtifactOperation['content'], title?: string): Promise<{ resource: URI; discard(): Promise<void>; }>;
-	open(commands: ICommandService, resource: URI, title: string): Promise<unknown>;
-}
-
-const drafts = new Map<ChatCreationKind, ArtifactDraftProvider>();
-
-export function registerArtifactDraftProvider(kind: ChatCreationKind, provider: ArtifactDraftProvider): void {
-	if (drafts.has(kind)) throw new Error(`Duplicate artifact draft provider: ${kind}`);
-	drafts.set(kind, provider);
-}
-
-function providerFor(kind: ChatCreationKind): ArtifactDraftProvider {
-	const provider = drafts.get(kind);
-	if (!provider) throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.'));
-	return provider;
-}
-
 export async function openChatArtifact(accessor: ServicesAccessor, sessionId: string, threadId: string, id: string): Promise<unknown> {
 	const binding = getThreadArtifactBindings(accessor.get(IStorageService), sessionId, threadId).find(item => item.creation?.id === id);
 	if (!binding?.creation) throw new Error(localize('sessions.artifacts.linkUnavailable', 'This artifact is unavailable.'));
-	return providerFor(binding.kind).open(accessor.get(ICommandService), binding.resource, binding.creation.title);
+	return artifactDraftProvider(binding.kind).open(accessor.get(ICommandService), binding.resource, binding.creation.title);
 }
 
 /** A creation request is local to this thread and remains pending across clarification turns. */
@@ -63,7 +46,7 @@ export async function createChatArtifact(accessor: ServicesAccessor, request: Cr
 	const eligible = () => readPendingCreationKind(storage, target) === kind && !getActiveArtifactBinding(storage, sessionId, threadId);
 	signal.throwIfAborted();
 	if (!eligible() || !isArtifactName(title)) throw new Error(localize('sessions.artifacts.invalidCreation', 'Check the selected artifact type and title before creating it.'));
-	const provider = providerFor(kind);
+	const provider = artifactDraftProvider(kind);
 	const draft = await provider.create(accessor, content, title);
 	const binding: ArtifactSessionBinding = { resource: draft.resource, kind, sessionId, threadId, owner: 'chat', creation: { id: generateUuid(), title, turnId } };
 	try {
@@ -95,7 +78,7 @@ export async function addArtifactToChat(accessor: ServicesAccessor, kind: ChatCr
 	const commands = accessor.get(ICommandService);
 	const storage = accessor.get(IStorageService);
 	const title = localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle(kind));
-	const provider = providerFor(kind);
+	const provider = artifactDraftProvider(kind);
 	const draft = await provider.create(accessor, { type: 'blank' });
 	try {
 		await saveArtifactSessionBinding(storage, { resource: draft.resource, kind, sessionId: active.sessionId, threadId: active.threadId, owner: 'chat' });

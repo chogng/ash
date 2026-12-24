@@ -1,9 +1,11 @@
 //! Native Artifacts edit schemas and limits.
+use ash_app_server_protocol::protocol::app_tools::ArtifactHostResult;
 use ash_app_server_protocol::protocol::app_tools::ArtifactInitialContent;
 use ash_app_server_protocol::protocol::app_tools::ArtifactKind;
 use core_api::CoreError;
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
+use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
@@ -89,6 +91,61 @@ pub fn artifact_context(intent: &ash_protocol::ArtifactIntent) -> ash_protocol::
         source_url: None,
         local_attachment: None,
     }
+}
+
+/// Preserve the host's snapshot (including dashboard page fields) in the model response.
+pub(super) fn add_instructions(result: &mut Value) -> Result<(), CoreError> {
+    let (kind, read_only) = match ArtifactHostResult::deserialize(&*result)
+        .map_err(|_| CoreError::Execution("invalid artifact host result".into()))?
+    {
+        ArtifactHostResult::Created {
+            kind,
+            revision,
+            saved,
+            read_only,
+            too_large,
+            ..
+        } => {
+            if revision.is_none() {
+                let instructions = if too_large == Some(true) {
+                    "Saved. The artifact exceeds the tool size limit."
+                } else if saved {
+                    "Saved. Open and read this artifact before editing."
+                } else {
+                    "Edit this draft to save it."
+                };
+                if let Some(fields) = result.as_object_mut() {
+                    fields.remove("tooLarge");
+                }
+                result["instructions"] = json!(instructions);
+                return Ok(());
+            }
+            (kind, read_only)
+        }
+        ArtifactHostResult::Read {
+            kind, read_only, ..
+        } => (kind, read_only),
+        ArtifactHostResult::Edited { .. } => return Ok(()),
+    };
+    if let Some(fields) = result.as_object_mut() {
+        fields.remove("readOnly");
+    }
+    result["instructions"] = json!(match kind {
+        ArtifactKind::Docs =>
+            "Paragraphs are separated by newlines. Replace a unique exact plain-text passage inside one paragraph or append new plain-text paragraphs. Do not use Markdown. Fields, drawings and revisions are protected.",
+        ArtifactKind::Sheet if read_only == Some(true) =>
+            "The active worksheet is protected and read-only.",
+        ArtifactKind::Sheet =>
+            "Write rectangular blocks or delete consecutive rows or columns in the active worksheet. Use one-based positions and empty strings for blanks. Formulas support A1 references, arithmetic, SUM, AVERAGE, COUNT, MIN and MAX.",
+        ArtifactKind::Data =>
+            "Source rows are read-only, unfiltered literals. Use stable IDs and one-based columns. Dashboard controls and query filters intersect. Preserve other queries and widgets in setDashboard. Comparisons return percentages.",
+        ArtifactKind::Slides
+        | ArtifactKind::Design
+        | ArtifactKind::Whiteboard
+        | ArtifactKind::Motion =>
+            "Use object IDs to address edits. For text sizes use font. Add a frame with a null parent for each slide, conventionally 1920 by 1080. To add text to a slide, use its frame ID as parent. For motion, duration is in milliseconds, keyframes include offset, x, y, rotation and opacity, and repeat controls looping.",
+    });
+    Ok(())
 }
 
 const MAX_EDITS: usize = 128;

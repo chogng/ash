@@ -1,5 +1,5 @@
 import { localize } from '../../../../nls.js';
-import type { ArtifactDocumentEdit } from '../../../services/appTools/common/artifactTools.js';
+import type { ArtifactDocumentEdit } from '../../../../platform/agentHost/common/appServerApi.js';
 
 /** Resolve every edit against the same snapshot before touching the undoable text model. */
 export function documentEditRanges(source: string, edits: readonly ArtifactDocumentEdit[]) {

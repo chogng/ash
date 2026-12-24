@@ -3005,6 +3005,7 @@ test('Chinese progressive blur fields, descriptions and keyboard help are locali
 });
 
 
+await import('../../contrib/docs/browser/docsDrafts.js');
 await import('../../contrib/data/browser/dataDraft.js');
 await import('../../contrib/sheets/browser/sheetDraft.js');
 const { ArtifactDraftService } = await import('../../contrib/artifact/browser/artifactDraftService.js');
@@ -3753,24 +3754,21 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	const { docx } = await import('../../contrib/docs/test/browser/docsFixture.js');
 	const { DocsWorkingCopy } = await import('../../contrib/docs/browser/docsWorkingCopy.js');
 	const { IWorkingCopyBackupService, InMemoryWorkingCopyBackupService } = await import('../../../workbench/services/workingCopy/common/workingCopyBackupService.js');
-	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
-	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	using accessibility = new AccessibilityService({ root: browser.window.document.body, configurationService: configuration, contextKeyService: contextKeys });
 	using hover = new HoverService(configuration, fixture.child.get(IContextViewService), fixture.child.get(IContextMenuService));
 	fixture.child.registerInstance(IAccessibilityService, accessibility);
 	fixture.child.registerInstance(IHoverService, hover);
 	fixture.child.registerInstance(IWorkingCopyBackupService, new InMemoryWorkingCopyBackupService('docx'));
-	fixture.child.registerInstance(IArtifactDraftService, {} as import('../../contrib/artifact/common/artifactDraftService.js').IArtifactDraftService);
-	fixture.child.registerInstance(ICanvasWorkingCopyService, {} as import('../../contrib/canvasEditor/browser/canvasWorkingCopyService.js').ICanvasWorkingCopyService);
 	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
 	const resource = URI.file('/example.docx');
 	const address = { sessionId: 'session', threadId: 'docx-thread' };
 	const caller = { ...address, turnId: 'edit', artifact: { type: 'bound', kind: 'docs', origin: 'chat', bindingId: 'docx' } as const };
 	await fixture.files.writeFileBytes(resource, docx());
 	await saveArtifactSessionBinding(fixture.storage, { ...address, resource, kind: 'docs', bindingId: 'docx' });
-	const tools = fixture.child.createInstance(ArtifactTools);
+	const tools = fixture.child.createInstance(ArtifactHost);
 	const signal = new AbortController().signal;
 	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; content: string; format: string; };
 	await assert.rejects(read());
@@ -3809,7 +3807,7 @@ test('Artifact creation saves the first content and supports immediate versioned
 	using fixture = new AutoSaveFixture();
 	await import('../../contrib/canvasEditor/browser/canvasDrafts.js');
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
-	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	const { ISessionsService } = await import('../../../workbench/contrib/sessions/browser/sessionsService.js');
 	const { writePendingCreationKind } = await import('../../../workbench/contrib/sessions/common/newChatDraftState.js');
 	const { getActiveArtifactBinding } = await import('../../common/artifactSessionBinding.js');
@@ -3819,7 +3817,7 @@ test('Artifact creation saves the first content and supports immediate versioned
 	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
 	fixture.child.registerInstance(ISessionsService, { chatSelection: constObservable(undefined) } as unknown as import('../../../workbench/contrib/sessions/browser/sessionsService.js').ISessionsService);
 	fixture.child.registerInstance(ICommandService, { executeCommand: unexpected } as unknown as ICommandService);
-	const tools = fixture.child.createInstance(ArtifactTools);
+	const tools = fixture.child.createInstance(ArtifactHost);
 	const signal = new AbortController().signal;
 	for (const kind of ['sheet', 'data', 'slides', 'design', 'whiteboard', 'motion'] as const) {
 		const caller = { sessionId: 'session', threadId: kind, turnId: 'create', artifact: { type: 'create', kind } as const };
@@ -3868,7 +3866,7 @@ test('Data chat edits preserve dashboard settings, reject stale changes and requ
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
-	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
@@ -3881,9 +3879,16 @@ test('Data chat edits preserve dashboard settings, reject stale changes and requ
 	const address = { sessionId: 'session', threadId: 'thread' };
 	await saveArtifactSessionBinding(fixture.storage, { ...address, resource, kind: 'data', bindingId: 'first' });
 	const caller = { ...address, turnId: 'edit', artifact: { type: 'bound', kind: 'data', origin: 'chat', bindingId: 'first' } as const };
-	const tools = fixture.child.createInstance(ArtifactTools);
+	const tools = fixture.child.createInstance(ArtifactHost);
 	const signal = new AbortController().signal;
-	const read = async () => await tools.execute(caller, { type: 'readBoundData', offset: 0 }, signal) as { revision: string; rows: string[][]; widgets: { title: string | null; }[]; results: { series: { preview: { value: number; }[]; }[]; }[]; };
+	const { dataPage } = await import('../../contrib/data/browser/dataEdits.js');
+	const read = async () => {
+		const result = await tools.execute(caller, { type: 'readBoundData', offset: 0 }, signal);
+		assert.ok('format' in result && result.format === 'data-dashboard-json');
+		const page = dataPage(data, 0);
+		assert.deepEqual(result, { kind: 'data', title: undefined, revision: result.revision, format: result.format, ...page });
+		return { revision: result.revision, ...page };
+	};
 	const edit = (revision: string) => tools.execute(caller, { type: 'editBoundData', revision, edits: [{ type: 'setHeader', header: true }] }, signal);
 	const original = await read();
 	await assert.rejects(tools.execute(caller, { type: 'readBoundArtifact' }, signal));
@@ -3933,7 +3938,7 @@ test('Data refresh asks before reading the linked file and preserves history, bi
 	using fixture = new AutoSaveFixture();
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
-	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	const { fileDataset } = await import('../../contrib/data/browser/dataRefresh.js');
 	const { dataVersions } = await import('../../contrib/data/browser/dataVersions.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
@@ -3959,7 +3964,7 @@ test('Data refresh asks before reading the linked file and preserves history, bi
 			return { confirmed: ++confirmations > 1 };
 		},
 	});
-	const tools = fixture.child.createInstance(ArtifactTools);
+	const tools = fixture.child.createInstance(ArtifactHost);
 	const signal = new AbortController().signal;
 	const read = async () => await tools.execute(caller, { type: 'readBoundData', offset: 0 }, signal) as { revision: string; };
 	const original = await read();
@@ -3996,7 +4001,7 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { removeArtifactSessionBindings, saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
-	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	using draftService = fixture.child.createInstance(ArtifactDraftService);
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
@@ -4007,9 +4012,14 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	const address = { sessionId: 'session', threadId: 'thread' };
 	await saveArtifactSessionBinding(fixture.storage, { ...address, resource, kind: 'sheet', bindingId: 'first' });
 	const caller = { ...address, turnId: 'edit', artifact: { type: 'bound', kind: 'sheet', origin: 'chat', bindingId: 'first' } as const };
-	const tools = fixture.child.createInstance(ArtifactTools);
+	const tools = fixture.child.createInstance(ArtifactHost);
 	const signal = new AbortController().signal;
-	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as { revision: string; content: string; };
+	const read = async () => {
+		const result = await tools.execute(caller, { type: 'readBoundArtifact' }, signal);
+		assert.ok('format' in result && result.format === 'sheet-rows-json' && result.content !== undefined);
+		assert.ok(!('instructions' in result));
+		return { ...result, content: result.content };
+	};
 	const first = await read();
 	assert.equal(first.content, '[[""]]');
 	const delayed = { ...caller, turnId: 'queued-before-tab-switch' };
@@ -4120,6 +4130,7 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	assert.equal(draft.sheet.widths[0], 156);
 	draft.toggleProtection(draft.sheet);
 	const protectedSheet = await read();
+	assert.equal(protectedSheet.readOnly, true);
 	await assert.rejects(tools.execute(caller, {
 		type: 'editBoundSheet', revision: protectedSheet.revision,
 		edits: [{ type: 'cells', row: 1, column: 1, rows: [['Blocked']] }],
@@ -4137,12 +4148,12 @@ test('Bound artifact tools preserve the canvas identity across all creation type
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
-	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
 	using canvases = fixture.child.createInstance(CanvasWorkingCopyService);
 	fixture.child.registerInstance(ICanvasWorkingCopyService, canvases);
 	fixture.child.registerInstance(IArtifactDraftService, { create: unexpected } as unknown as import('../../contrib/artifact/common/artifactDraftService.js').IArtifactDraftService);
 	fixture.child.registerInstance(IFileTextModelService, { acquire: unexpected } as unknown as import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js').IFileTextModelService);
-	const tools = fixture.child.createInstance(ArtifactTools);
+	const tools = fixture.child.createInstance(ArtifactHost);
 	const signal = new AbortController().signal;
 	for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) {
 		const document = canvases.createArtifactDocument(kind, []);

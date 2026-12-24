@@ -51,6 +51,50 @@ pub enum ArtifactInitialContent {
     Blank {},
 }
 
+/// Window-owned artifact state. Data reads also carry the dashboard page at the top level.
+/// The app tool adds model instructions after receiving this result.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+pub enum ArtifactHostResult {
+    Created {
+        kind: ArtifactKind,
+        artifact_id: String,
+        title: String,
+        saved: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        revision: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        read_only: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        too_large: Option<bool>,
+    },
+    Read {
+        kind: ArtifactKind,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        title: Option<String>,
+        revision: String,
+        format: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        content: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        read_only: Option<bool>,
+    },
+    Edited {
+        kind: ArtifactKind,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        title: Option<String>,
+        saved: bool,
+        revision: String,
+    },
+}
+
 /// The originating connection can execute the application operations for this window.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

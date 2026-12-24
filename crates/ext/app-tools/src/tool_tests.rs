@@ -416,6 +416,58 @@ fn application_tools_declare_capability_categories_and_workflow_sets() {
 }
 
 #[test]
+fn artifact_instructions_follow_host_state_and_preserve_page_data() {
+    for (kind, expected) in [
+        ("docs", "Do not use Markdown"),
+        ("sheet", "rectangular blocks"),
+        ("data", "Source rows are read-only"),
+        ("slides", "object IDs"),
+        ("motion", "object IDs"),
+        ("whiteboard", "object IDs"),
+        ("design", "object IDs"),
+    ] {
+        let mut result = json!({"kind": kind, "revision": "v1", "format": "snapshot"});
+        artifacts::add_instructions(&mut result).unwrap();
+        assert!(result["instructions"].as_str().unwrap().contains(expected));
+    }
+    let mut protected =
+        json!({"kind":"sheet","format":"sheet-rows-json","revision":"v2","readOnly":true});
+    artifacts::add_instructions(&mut protected).unwrap();
+    assert!(
+        protected["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("protected")
+    );
+    assert!(protected.get("readOnly").is_none());
+
+    let mut page = json!({"kind":"data","format":"data-dashboard-json","revision":"v3","rows":[["text"]],"nextOffset":1});
+    let original = page.clone();
+    artifacts::add_instructions(&mut page).unwrap();
+    page.as_object_mut().unwrap().remove("instructions");
+    assert_eq!(page, original);
+}
+
+#[test]
+fn artifact_creation_instructions_distinguish_revisable_blank_and_oversized_drafts() {
+    for (state, expected) in [
+        (json!({"saved":true,"revision":"v1"}), "Paragraphs"),
+        (json!({"saved":true}), "Open and read"),
+        (json!({"saved":false}), "Edit this draft"),
+        (json!({"saved":true,"tooLarge":true}), "size limit"),
+    ] {
+        let mut result = json!({"kind":"docs","title":"Report","artifactId":"created"});
+        result
+            .as_object_mut()
+            .unwrap()
+            .extend(state.as_object().unwrap().clone());
+        artifacts::add_instructions(&mut result).unwrap();
+        assert!(result["instructions"].as_str().unwrap().contains(expected));
+        assert!(result.get("tooLarge").is_none());
+    }
+}
+
+#[test]
 fn artifact_creation_requires_matching_content_or_explicit_blank() {
     for (kind, content) in [
         ("data", json!({"type":"data","rows":[["Cost"],["12"]]})),

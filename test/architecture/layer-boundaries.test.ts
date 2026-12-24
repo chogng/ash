@@ -373,6 +373,11 @@ test("Artifacts host consumes mode contracts and modes do not import each other'
 	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'brand', 'sites', 'prototype', 'artifactProjects'];
 	const roots = modes.map(mode => join(contributions, mode));
 	const violations: string[] = [];
+	for (const file of productionTypeScriptFiles(join(contributions, 'appTools'))) {
+		for (const target of localImports(file)) {
+			if ([...roots, ...shared].some(root => target.startsWith(root + sep))) violations.push(sourceName(file) + ' -> ' + sourceName(target));
+		}
+	}
 	for (const root of shared) {
 		const forbidden = [...roots, ...shared.filter(other => other !== root && other !== shared[0])];
 		for (const file of productionTypeScriptFiles(root)) {

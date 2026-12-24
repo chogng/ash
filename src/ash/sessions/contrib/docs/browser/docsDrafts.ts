@@ -1,9 +1,14 @@
+import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
+import { DOCS_EDITOR_ID, isBoundDocsDraft, isLocalDocx } from '../common/docs.js';
+import { DocsWorkingCopy } from './docsWorkingCopy.js';
 import { resolveUntitledArtifact, isUntitledArtifact } from '../../../common/untitledArtifact.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { dirname } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
-import { registerArtifactDraftProvider } from '../../artifact/browser/newArtifactAction.js';
+import { artifactUnavailable, mismatchedEdit, registerArtifactDraftProvider, revisionConflict } from '../../artifact/common/artifactDraftService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 
@@ -14,6 +19,39 @@ registerArtifactDraftProvider('docs', {
 		const storage = accessor.get(IStorageService);
 		const resource = await accessor.get(ICommandService).executeCommand<URI>(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, content.type === 'blank' ? '' : content.text);
 		return { resource, discard: async () => isUntitledArtifact(storage, resource) ? resolveUntitledArtifact(storage, resource, false) : files.delete(dirname(resource), 'ignore', 'recursive') };
+	},
+	async withContent(accessor, { resource, signal, createdThisTurn, recordBefore, recordSaved }, run) {
+		const location = accessor.get(IUserDataProfileService).currentProfile.location;
+		const copies = accessor.get(IWorkingCopyService);
+		if (!isLocalDocx(resource) && !isBoundDocsDraft(location, resource)) {
+			throw artifactUnavailable();
+		}
+		// Only this host's creating turn may lease a managed draft without an editor.
+		// A persisted path or an arbitrary local DOCX is never enough to grant access.
+		const connected = () => copies.get({ resource, typeId: DOCS_EDITOR_ID });
+		const owned = createdThisTurn && isBoundDocsDraft(location, resource);
+		const editor = connected();
+		using background = !editor && owned ? await DocsWorkingCopy.open(resource, accessor.get(IFileService),
+			accessor.get(IEditorPart).domNode.ownerDocument, signal, true, accessor.get(IStorageService)) : undefined;
+		const copy = editor ?? background;
+		if (!(copy instanceof DocsWorkingCopy) || copy.hasExternalChange || background && connected()) {
+			return run(undefined);
+		}
+		const currentVersion = () => owned && !copy.isDirty ? copy.savedRevision : copy.editVersion;
+		const version = copy.editVersion;
+		const source = copy.model.getValue();
+		return await run({
+			content: source, version: currentVersion(), format: 'docx',
+			commit: async edit => {
+				if (edit.type !== 'editBoundDocument') throw mismatchedEdit();
+				if (copy.supportsVersions) await recordBefore(source);
+				if (background && connected()) throw revisionConflict();
+				const content = await copy.editFromChat(version, edit.edits, signal);
+				const savedVersion = currentVersion();
+				if (copy.supportsVersions) await recordSaved(content);
+				return { content, version: savedVersion };
+			},
+		});
 	},
 	open: (commands, resource, title) => commands.executeCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID, resource.toString(), title),
 });

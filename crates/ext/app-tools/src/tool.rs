@@ -738,9 +738,17 @@ impl ToolService for AppToolService {
             };
             return Err(CoreError::Policy(message.into()));
         }
-        let result = self
-            .host
-            .execute(Self::operation(call)?, &context, cancellation)?;
+        let operation = Self::operation(call)?;
+        let needs_instructions = matches!(
+            operation,
+            AppToolOperation::CreateArtifact { .. }
+                | AppToolOperation::ReadBoundArtifact {}
+                | AppToolOperation::ReadBoundData { .. }
+        );
+        let mut result = self.host.execute(operation, &context, cancellation)?;
+        if needs_instructions {
+            artifacts::add_instructions(&mut result)?;
+        }
         serde_json::to_string(&result)
             .map(ToolExecutionOutput::Success)
             .map_err(|error| CoreError::Execution(error.to_string()))

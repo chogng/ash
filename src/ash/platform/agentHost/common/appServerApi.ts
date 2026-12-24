@@ -1,9 +1,18 @@
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
-import type { ServerNotification, SlashCommandDefinition } from '../../../../../.build/protocol/typescript/index.js';
+import type { AppHostOperation, AppHostRequestParams, ServerNotification, SlashCommandDefinition } from '../../../../../.build/protocol/typescript/index.js';
 import type { ExtensionReleaseMetadata } from '../../extensionManagement/common/extensionManagementService.js';
 import type { Event } from '../../../base/common/event.js';
 import type { DisposableHandle } from '../../ipc/common/ipc.js';
 import type { OperatingSystem } from '../../../base/common/platform.js';
+
+export type { ArtifactCanvasEdit, ArtifactDataEdit, ArtifactDataFilter, ArtifactDataQuery, ArtifactDataWidget, ArtifactDocumentEdit, ArtifactHostResult, ArtifactInitialContent, ArtifactSheetEdit } from '../../../../../.build/protocol/typescript/index.js';
+
+export type ArtifactHostOperation = Extract<AppHostOperation, { type: 'createArtifact' | 'readBoundArtifact' | 'readBoundData' | 'editBoundData' | 'editBoundDocument' | 'editBoundSheet' | 'editBoundCanvas'; }>;
+export type CreateArtifactOperation = Extract<ArtifactHostOperation, { type: 'createArtifact'; }>;
+
+export type ArtifactCaller = Pick<AppHostRequestParams, 'sessionId' | 'threadId' | 'turnId'> & {
+	readonly artifact: Exclude<AppHostRequestParams['artifact'], { type: 'external'; } | undefined>;
+};
 
 export type AppServerConnectionState = 'stopped' | 'starting' | 'initializing' | 'ready' | 'stopping' | 'crashed' | 'restarting';
 

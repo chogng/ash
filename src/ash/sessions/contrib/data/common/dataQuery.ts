@@ -1,6 +1,6 @@
 import { getColumnName } from '../../../common/delimitedText.js';
-import type { ArtifactDataQuery as DataQuery, ArtifactDataFilter as DataFilter } from '../../../services/appTools/common/artifactTools.js';
-export type { ArtifactDataQuery as DataQuery, ArtifactDataFilter as DataFilter, ArtifactDataWidget as DataWidget } from '../../../services/appTools/common/artifactTools.js';
+import type { ArtifactDataQuery as DataQuery, ArtifactDataFilter as DataFilter } from '../../../../platform/agentHost/common/appServerApi.js';
+export type { ArtifactDataQuery as DataQuery, ArtifactDataFilter as DataFilter, ArtifactDataWidget as DataWidget } from '../../../../platform/agentHost/common/appServerApi.js';
 
 export const aggregations = ['sum', 'average', 'min', 'max', 'count', 'distinct'] as const;
 export const grains = ['day', 'week', 'month', 'quarter', 'year'] as const;

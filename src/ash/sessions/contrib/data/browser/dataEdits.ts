@@ -1,5 +1,5 @@
 import { localize } from '../../../../nls.js';
-import type { ArtifactDataEdit, ArtifactInitialContent } from '../../../services/appTools/common/artifactTools.js';
+import type { ArtifactDataEdit, ArtifactInitialContent } from '../../../../platform/agentHost/common/appServerApi.js';
 import { isTableRows, maxTableCells } from '../../../common/delimitedText.js';
 import { DataModel } from '../common/dataModel.js';
 import { isDataContent, newData, type DataContent } from '../common/dataDocument.js';

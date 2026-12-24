@@ -1,6 +1,59 @@
-import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import type { ArtifactHostOperation, ArtifactHostResult, CreateArtifactOperation } from '../../../../platform/agentHost/common/appServerApi.js';
+import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import type { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { localize } from '../../../../nls.js';
+import { createServiceIdentifier, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { IObservable } from '../../../../base/common/observable.js';
+
+export interface ArtifactContent {
+	readonly content: string;
+	readonly format: string;
+	readonly readOnly?: boolean;
+	readonly version?: string;
+	page?(offset: number): Record<string, unknown>;
+	commit(operation: Exclude<ArtifactHostOperation, { type: 'readBoundArtifact' | 'readBoundData' | 'createArtifact'; }>): Promise<{ content: string; version?: string; }>;
+}
+
+export function mismatchedEdit(): Error {
+	return new Error(localize('sessions.artifacts.mismatchedToolEdit', 'This edit does not match the bound artifact type.'));
+}
+
+export function revisionConflict(): Error {
+	return new Error(localize('sessions.artifacts.toolRevisionConflict', 'The bound artifact changed. Read it again before saving.'));
+}
+
+export function artifactUnavailable(): Error {
+	return new Error(localize('sessions.artifacts.linkUnavailable', 'This artifact is unavailable.'));
+}
+
+export interface ArtifactEditContext {
+	readonly resource: URI;
+	readonly signal: AbortSignal;
+	readonly createdThisTurn: boolean;
+	recordBefore(content: string): Promise<void>;
+	recordSaved(content: string): Promise<void>;
+}
+
+interface ArtifactDraftProvider {
+	/** Keep any temporary working copy alive until the operation finishes. */
+	withContent(accessor: ServicesAccessor, context: ArtifactEditContext, run: (content: ArtifactContent | undefined) => Promise<ArtifactHostResult>): Promise<ArtifactHostResult>;
+	create(accessor: ServicesAccessor, content: CreateArtifactOperation['content'], title?: string): Promise<{ resource: URI; discard(): Promise<void>; }>;
+	open(commands: ICommandService, resource: URI, title: string): Promise<unknown>;
+}
+
+const drafts = new Map<ChatCreationKind, ArtifactDraftProvider>();
+
+export function registerArtifactDraftProvider(kind: ChatCreationKind, provider: ArtifactDraftProvider): void {
+	if (drafts.has(kind)) throw new Error(`Duplicate artifact draft provider: ${kind}`);
+	drafts.set(kind, provider);
+}
+
+export function artifactDraftProvider(kind: ChatCreationKind): ArtifactDraftProvider {
+	const provider = drafts.get(kind);
+	if (!provider) throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.'));
+	return provider;
+}
 
 /** Each draft provider declares its model alongside its file codec. */
 export interface ArtifactDraftModels { }

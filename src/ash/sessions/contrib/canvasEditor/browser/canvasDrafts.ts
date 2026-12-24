@@ -1,6 +1,6 @@
 import { canvasEdits } from './tools/canvasEdits.js';
 import { documentFromShapes, serializeCanvasDocument } from '../common/model/canvasDocument.js';
-import { registerArtifactDraftProvider } from '../../artifact/browser/newArtifactAction.js';
+import { artifactUnavailable, mismatchedEdit, registerArtifactDraftProvider, revisionConflict } from '../../artifact/common/artifactDraftService.js';
 import { basename } from '../../../../base/common/resources.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { canvasModes, type CanvasKind } from '../common/canvasKinds.js';
@@ -22,6 +22,30 @@ for (const kind of Object.keys(canvasModes) as CanvasKind[]) {
 				throw error;
 			}
 			return { resource: document.resource, discard };
+		},
+		async withContent(accessor, { resource, signal, recordBefore, recordSaved }, run) {
+			const document = await accessor.get(ICanvasWorkingCopyService).resolve(resource);
+			if (!document || document.artifactKind !== kind) throw artifactUnavailable();
+			await document.ready;
+			const current = document.model.value;
+			const content = serializeCanvasDocument(current);
+			return run({
+				content, format: 'ash-canvas-json',
+				commit: async edit => {
+					if (edit.type !== 'editBoundCanvas') throw mismatchedEdit();
+					if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.value !== current) throw revisionConflict();
+					const next = canvasEdits(content, edit.edits);
+					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
+					await recordBefore(content);
+					signal.throwIfAborted();
+					if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.value !== current) throw revisionConflict();
+					document.model.applyEdit(next.shapes, current.assets, current.resources);
+					const saved = serializeCanvasDocument(document.model.value);
+					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
+					await recordSaved(saved);
+					return { content: saved };
+				},
+			});
 		},
 		open: (commands, resource) => commands.executeCommand(openArtifactCommands.canvas, basename(resource)),
 	});

@@ -1,3 +1,5 @@
+import { ArtifactHost } from './artifactHost.js';
+import { IArtifactHost } from '../../../services/artifact/common/artifactHost.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { artifactDetailsWhen, toggleArtifactDetails } from './artifactProperties.js';
@@ -39,6 +41,7 @@ import { addArtifactToChat, createArtifactSession, openChatArtifact } from './ne
 
 registerArtifactCatalogActions();
 registerArtifactCardActions();
+registerSingleton(IArtifactHost, ArtifactHost, InstantiationType.Delayed);
 registerSingleton(IArtifactPinService, ArtifactPinService, InstantiationType.Eager);
 CommandsRegistry.register(CREATE_ARTIFACT_SESSION_COMMAND_ID, createArtifactSession);
 CommandsRegistry.register(OPEN_CREATED_ARTIFACT_COMMAND_ID, (accessor, sessionId, threadId, id) => {

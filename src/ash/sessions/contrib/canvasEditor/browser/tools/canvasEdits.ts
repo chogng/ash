@@ -1,6 +1,6 @@
 import { isUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import type { ArtifactCanvasEdit } from '../../../../services/appTools/common/artifactTools.js';
+import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { parseCanvasDocument, type CanvasDocument, type CanvasMotion } from '../../common/model/canvasDocument.js';
 
 interface EditableShape {

@@ -33,6 +33,7 @@ pub enum ArtifactCanvasEdit {
     /// Add a shape with a fresh UUID. A null parent adds a root. A frame can be a slide or contain other shapes.
     Add {
         id: String,
+        #[ts(optional = nullable)]
         parent: Option<String>,
         shape: ArtifactCanvasShape,
     },
@@ -46,8 +47,11 @@ pub enum ArtifactCanvasEdit {
     /// Set motion on an object or modify selected motion fields. Supply duration, repeat and keyframes for new motion.
     Motion {
         id: String,
+        #[ts(optional = nullable)]
         duration: Option<u32>,
+        #[ts(optional = nullable)]
         repeat: Option<bool>,
+        #[ts(optional = nullable)]
         keyframes: Option<Vec<ArtifactCanvasKeyframe>>,
     },
     /// Remove motion from an existing object.
@@ -90,13 +94,21 @@ pub struct ArtifactCanvasBounds {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ArtifactCanvasFields {
+    #[ts(optional = nullable)]
     pub x: Option<f64>,
+    #[ts(optional = nullable)]
     pub y: Option<f64>,
+    #[ts(optional = nullable)]
     pub width: Option<f64>,
+    #[ts(optional = nullable)]
     pub height: Option<f64>,
+    #[ts(optional = nullable)]
     pub rotation: Option<f64>,
+    #[ts(optional = nullable)]
     pub fill: Option<String>,
+    #[ts(optional = nullable)]
     pub text: Option<String>,
+    #[ts(optional = nullable)]
     pub font: Option<f64>,
 }
 

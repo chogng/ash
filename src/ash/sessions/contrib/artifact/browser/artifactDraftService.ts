@@ -2,10 +2,10 @@ import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../comm
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { updateCreatedArtifactTitle } from '../../../common/artifactSessionBinding.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { dirname } from '../../../../base/common/resources.js';
+import { dirname, extUri } from '../../../../base/common/resources.js';
 import { ArtifactVersionHistory } from './artifactVersionHistory.js';
 import { getRegisteredDraftHome } from './artifactStorage.js';
-import { draftCodec, IArtifactDraftService, type ArtifactDraft, type ArtifactDraftModels, type DraftKind } from '../common/artifactDraftService.js';
+import { artifactUnavailable, revisionConflict, type ArtifactEditContext, draftCodec, IArtifactDraftService, type ArtifactDraft, type ArtifactDraftModels, type DraftKind } from '../common/artifactDraftService.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -21,6 +21,33 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
+
+export async function resolveDraftForEdit<K extends DraftKind>(store: IArtifactDraftService, kind: K, context: ArtifactEditContext) {
+	const catalog = store.forKind(kind);
+	await catalog.ready;
+	const book = [...catalog.drafts.get().values()].find((item): item is ArtifactDraftModels[K] =>
+		item.kind === kind && extUri.isEqual(store.resource(item), context.resource));
+	if (!book) throw artifactUnavailable();
+	const version = book.version.get();
+	const check = () => {
+		context.signal.throwIfAborted();
+		if (catalog.drafts.get().get(book.id) !== book || book.version.get() !== version) throw revisionConflict();
+	};
+	return {
+		book, check,
+		async save<T>(apply: () => void, snapshot: () => T): Promise<T> {
+			check();
+			await context.recordBefore(JSON.stringify(book.content));
+			check();
+			apply();
+			const saved = snapshot();
+			const archived = JSON.stringify(book.content);
+			await store.save(book);
+			await context.recordSaved(archived);
+			return saved;
+		},
+	};
+}
 
 export class ArtifactDraftService extends Disposable implements IArtifactDraftService {
 	private readonly stores = new Map<DraftKind, DraftStore>();

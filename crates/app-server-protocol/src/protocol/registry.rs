@@ -7497,6 +7497,7 @@ typescript_bindings! {
     crate::protocol::app_tools::ArtifactAggregation,
     crate::protocol::app_tools::ArtifactDocumentEdit,
     crate::protocol::app_tools::ArtifactInitialContent,
+    crate::protocol::app_tools::ArtifactHostResult,
     ash_protocol::ArtifactIntent,
     ash_protocol::ArtifactKind,
     ash_protocol::ArtifactOrigin,
