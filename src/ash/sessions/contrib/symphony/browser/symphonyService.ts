@@ -5,7 +5,6 @@ import { derived, observableValue, type IObservable } from '../../../../base/com
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
-import { parseGitHubLinkPath } from '../../../../platform/github/common/githubUrls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -15,6 +14,7 @@ import {
 	type SymphonyIssueEditor, type SymphonyIssueTarget, type SymphonyIssueUpdate, type SymphonyIssueSettingChange, type SymphonyMessage, type SymphonyProjectDetails, type SymphonyProjectRecord, type SymphonyPullTarget,
 	type SymphonySnapshot, type SymphonySubmitMode, type SymphonyTaskTarget, type SymphonyWorkflow,
 } from '../../../../platform/symphony/common/symphonyService.js';
+import { getGitHubRepositoryFromRemoteUrl } from '../../../../workbench/contrib/git/common/utils.js';
 import { defaultDisplay, readDisplay, sameDisplay } from './symphonyDisplay.js';
 
 export const SymphonyNavigationId = 'sessions.navigation.symphony';
@@ -147,10 +147,8 @@ function sourceFolderKey(resource: URI): string {
 
 /** Canonical GitHub identity for HTTPS, SSH and scp-style project remotes. */
 export function githubRepository(value: string): string | undefined {
-	const path = /^(?:(?:https?|git|ssh):\/\/(?:git@)?github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+)\/?$/iu.exec(value.trim())?.[1];
-	if (!path) return undefined;
-	const target = parseGitHubLinkPath('/' + path.replace(/\.git$/iu, ''));
-	return target?.kind === 'repository' && ![target.owner, target.repo].some(part => part === '.' || part === '..')
+	const target = getGitHubRepositoryFromRemoteUrl(value.trim().replace(/^git:\/\//iu, 'https://'));
+	return target && [target.owner, target.repo].every(part => /^[\w.-]+$/u.test(part) && part !== '.' && part !== '..')
 		? (target.owner + '/' + target.repo).toLowerCase() : undefined;
 }
 

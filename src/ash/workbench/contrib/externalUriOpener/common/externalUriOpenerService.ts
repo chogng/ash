@@ -70,6 +70,7 @@ export class ExternalUriOpenerService extends Disposable implements IExternalUri
 
 	public async openExternal(href: string, ctx: OpenerContext, token: CancellationToken): Promise<boolean> {
 		const uri = URI.parse(href);
+		if (uri.authority.includes('@')) return false;
 		const openers = await this.selectOpeners(uri, ctx, token, false);
 		if (token.isCancellationRequested || this.isDisposed) {
 			return true;

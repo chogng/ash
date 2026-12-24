@@ -301,10 +301,11 @@ suite('Workbench external link trust', () => {
 		assert.deepEqual(fixture.opened, []);
 	});
 
-	test('the URI boundary rejects credentials, escaped controls still prompt, and mail links retain their route', async () => {
+	test('the opener rejects credentials, escaped controls still prompt, and mail links retain their route', async () => {
 		using fixture = new URLFixture();
 		await fixture.trustedDomains.setTrustedDomains('["*"]');
 		await assert.rejects(fixture.opener.open('https://user:secret@host.test'), /credentials/);
+		await assert.rejects(fixture.opener.open(URI.parse('https://user@host.test'), { skipValidation: true }), /credentials/);
 		const pending = fixture.opener.open('https://host.test/path%0Ainjected');
 		const request = fixture.dialogs.model.dialogs[0]!.request;
 		assert.equal(request.kind, 'choice');

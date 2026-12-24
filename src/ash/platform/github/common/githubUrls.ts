@@ -6,7 +6,7 @@ export type GitHubLinkTarget =
 
 /** Parses GitHub resource paths after the caller has selected the host. */
 export function parseGitHubLinkTarget(resource: URI): GitHubLinkTarget | undefined {
-	return resource.scheme === 'https' ? parseGitHubLinkPath(resource.path) : undefined;
+	return resource.scheme.toLowerCase() === 'https' && !resource.authority.includes('@') ? parseGitHubLinkPath(resource.path) : undefined;
 }
 
 /** The resource identity is the path within the selected GitHub host. */

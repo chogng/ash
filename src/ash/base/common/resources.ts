@@ -1,3 +1,4 @@
+import { posix } from './path.js';
 import { isMacintosh, isWindows } from './platform.js';
 import { remoteWindowsRoot, URI } from './uri.js';
 
@@ -38,6 +39,7 @@ export enum ResourcePathCasing {
  */
 export interface IExtUri {
 	dirname(uri: URI): URI;
+	normalizePath(uri: URI): URI;
 	getComparisonKey(uri: URI): string;
 	getComparisonKeyIgnoringFragment(uri: URI): string;
 	isEqual(left: URI | undefined, right: URI | undefined): boolean;
@@ -111,6 +113,19 @@ export class ExtUri implements IExtUri {
 		return uri.withEncodedPath(uri.scheme === 'file' && !uri.authority && /^\/[a-z]:$/i.test(parent) ? `${parent}/` : parent);
 	}
 
+	/** Normalizes filesystem segments without decoding escaped separators or crossing a volume root. */
+	normalizePath(uri: URI): URI {
+		const path = uri.toEncodedComponents().path;
+		if (!path.startsWith('/') || !/\/(?:\.|%2e){1,2}(?:\/|$)|\/\//iu.test(path)) return uri;
+		const root = remoteWindowsRoot(uri) ?? (uri.scheme === 'file' && isWindows
+			? (uri.authority ? /^\/[^/]+/u : /^\/[a-z](?::|%3a)(?=\/|$)/iu).exec(path)?.[0] ?? ''
+			: '');
+		if (root === path) return uri;
+		const relative = path.slice(root.length).replace(/(?:^|\/)(?:\.|%2e){1,2}(?=\/|$)/giu, segment => decodeURIComponent(segment));
+		const normalized = root + posix.normalize(relative);
+		return normalized === path ? uri : uri.withEncodedPath(normalized);
+	}
+
 	getComparisonKey(uri: URI): string {
 		return this.createComparisonKey(uri, true);
 	}
@@ -126,9 +141,9 @@ export class ExtUri implements IExtUri {
 	}
 
 	isEqualOrParent(base: URI, parentCandidate: URI, ignoreFragment = false): boolean {
-		const baseEncoded = base.toEncodedComponents();
-		const parentEncoded = parentCandidate.toEncodedComponents();
-		if (base.scheme !== parentCandidate.scheme || base.authority.toLowerCase() !== parentCandidate.authority.toLowerCase()) {
+		const baseEncoded = this.normalizePath(base).toEncodedComponents();
+		const parentEncoded = this.normalizePath(parentCandidate).toEncodedComponents();
+		if (base.scheme.toLowerCase() !== parentCandidate.scheme.toLowerCase() || base.authority.toLowerCase() !== parentCandidate.authority.toLowerCase()) {
 			return false;
 		}
 		if (parentEncoded.path === '/' && remoteWindowsRoot(base)) return false;

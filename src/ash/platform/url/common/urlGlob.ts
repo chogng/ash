@@ -4,19 +4,21 @@ import { URI } from '../../../base/common/uri.js';
 /** Matches URL host/port and path patterns; queries and fragments do not select an opener. */
 export function testUrlMatchesGlob(uri: string | URI, globUrl: string): boolean {
 	const resource = typeof uri === 'string' ? URI.parse(uri) : uri;
-	const isWebUrl = resource.scheme === Schemas.http || resource.scheme === Schemas.https;
+	const scheme = resource.scheme.toLowerCase();
+	const isWebUrl = scheme === Schemas.http || scheme === Schemas.https;
 	const hasScheme = /^[^/:]+:\/\//u.test(globUrl);
 	if (!hasScheme && !isWebUrl) {
 		return false;
 	}
 	// Glob ports and dot segments are pattern syntax, not a URL to normalize.
 	const pattern = /^([^:/]+):\/\/([^/?#]*)([^?#]*)/u.exec(hasScheme ? globUrl : `${resource.scheme}://${globUrl}`);
-	if (!pattern || !matchPart(resource.scheme, pattern[1]!.toLowerCase())) {
+	if (!pattern || !matchPart(scheme, pattern[1]!.toLowerCase())) {
 		return false;
 	}
 	// URL parsing accounts for browser authority separators and IDN spelling. Wildcard
 	// patterns retain their literal paths so normalization cannot broaden their scope.
 	const effective = isWebUrl ? new URL(resource.toString()) : undefined;
+	if (effective?.username || effective?.password) return false;
 	const authority = effective ? effective.host : resource.authority;
 	let patternAuthority = pattern[2]!;
 	const anyPort = patternAuthority.endsWith(':*');

@@ -35,6 +35,7 @@ import { IChatSessionNavigationService } from '../../../../services/chat/common/
 import { convertBufferToScreenshotVariable } from '../attachments/chatScreenshotContext.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { readLocalRepositories } from '../../../../services/github/common/localRepository.js';
+import { getGitHubRepositoryFromRemoteUrl } from '../../../git/common/utils.js';
 import { createChatReferenceVariableEntry } from '../../common/attachments/chatVariableEntries.js';
 
 /** Registers stateless sources once; each invocation borrows its composer's state. */
@@ -399,7 +400,9 @@ export class GitHubContextValuePick implements IChatContextValueItem {
 		const target = parseGitHubLinkPath(path);
 		if (!target || target.kind !== 'repository' && target.kind !== this.kind) return undefined;
 		// Repository picks also accept clone URLs. Issue and PR paths already name the repository.
-		const name = target.kind === 'repository' ? target.repo.replace(/\.git$/, '') : target.repo;
+		const name = target.kind === 'repository'
+			? getGitHubRepositoryFromRemoteUrl(`https://${host}${path}`, [host])?.repo
+			: target.repo;
 		if (!name) return undefined;
 		return {
 			label: path.slice(1).replace(/\/$/, ''),

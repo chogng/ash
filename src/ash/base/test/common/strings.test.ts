@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { commonPrefixLength, commonSuffixLength, containsRTL, createRegExp, escapeRegExpCharacters, getCharContainingOffset, getLeadingWhitespace, GraphemeIterator, isBasicASCII, isHighSurrogate, isLowSurrogate, splitLines } from '../../common/strings.js';
+import { commonPrefixLength, commonSuffixLength, containsRTL, createRegExp, equalsIgnoreCase, escapeRegExpCharacters, getCharContainingOffset, getLeadingWhitespace, GraphemeIterator, isBasicASCII, isHighSurrogate, isLowSurrogate, splitLines } from '../../common/strings.js';
+
+test('equalsIgnoreCase compares equal-length strings without folding punctuation', () => {
+	assert.ok(equalsIgnoreCase('', ''));
+	assert.ok(equalsIgnoreCase('GiTHuB.com', 'github.COM'));
+	assert.ok(equalsIgnoreCase('MÜnchen', 'münchen'));
+	assert.ok(!equalsIgnoreCase('A[', 'a{'));
+	assert.ok(!equalsIgnoreCase('İ', 'i\u0307'));
+	assert.ok(!equalsIgnoreCase('ssh', 'sh'));
+});
 
 test('escapeRegExpCharacters turns arbitrary text into a literal pattern', () => {
 	const value = 'a.*(b)+[c]?\\d^$|{}';

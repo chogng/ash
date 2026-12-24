@@ -159,40 +159,43 @@ suite('GitHub virtual repository production registration', () => {
 		assert.equal(fixture.treeRequests.length, 1);
 	});
 
-	test('the registered browse command opens the selected virtual file read-only', async () => {
-		using fixture = new RepositoryFixture();
-		using accepted = new Emitter<{ inBackground: boolean; }>();
-		using hidden = new Emitter<void>();
-		using changes = new Emitter<string>();
-		const ready = new DeferredPromise<void>();
-		let activeItems: readonly (IQuickPickItem & { resource?: URI; })[] = [];
-		const picker = {
-			onDidAccept: accepted.event, onDidHide: hidden.event, onDidChangeValue: changes.event, onDidTriggerItemButton: Event.None,
-			ariaLabel: '', placeholder: '', sortByLabel: false,
-			set items(value: readonly (IQuickPickItem & { resource?: URI; })[]) { activeItems = value.filter(item => item.resource); },
-			get activeItems() { return activeItems; },
-			set busy(value: boolean) { if (!value) { void ready.complete(); } },
-			get busy() { return false; },
-			show() { }, hide() { hidden.fire(); }, dispose() { }, [Symbol.dispose]() { },
-		};
-		fixture.services.registerInstance(IQuickInputService, {
-			...quickInputServiceTestControls,
-			input: async () => { throw new Error('Explicit repository URI must not prompt'); },
-			createQuickPick: <T extends IQuickPickItem>() => picker as unknown as IQuickPick<T>,
+	for (const source of ['URI', 'clone URL']) {
+		test(`the registered browse command opens the selected virtual file read-only from a ${source}`, async () => {
+			using fixture = new RepositoryFixture();
+			using accepted = new Emitter<{ inBackground: boolean; }>();
+			using hidden = new Emitter<void>();
+			using changes = new Emitter<string>();
+			const ready = new DeferredPromise<void>();
+			let activeItems: readonly (IQuickPickItem & { resource?: URI; })[] = [];
+			const picker = {
+				onDidAccept: accepted.event, onDidHide: hidden.event, onDidChangeValue: changes.event, onDidTriggerItemButton: Event.None,
+				ariaLabel: '', placeholder: '', sortByLabel: false,
+				set items(value: readonly (IQuickPickItem & { resource?: URI; })[]) { activeItems = value.filter(item => item.resource); },
+				get activeItems() { return activeItems; },
+				set busy(value: boolean) { if (!value) { void ready.complete(); } },
+				get busy() { return false; },
+				show() { }, hide() { hidden.fire(); }, dispose() { }, [Symbol.dispose]() { },
+			};
+			const answers = source === 'URI' ? [] : ['https://github.com/team/repo.GIT', 'feature/files'];
+			fixture.services.registerInstance(IQuickInputService, {
+				...quickInputServiceTestControls,
+				input: async () => answers.shift() ?? assert.fail('Unexpected prompt'),
+				createQuickPick: <T extends IQuickPickItem>() => picker as unknown as IQuickPick<T>,
+			});
+			const editors = new TestEditorService();
+			fixture.services.registerInstance(IEditorService, editors);
+			using notifications = new TestNotificationService();
+			fixture.services.registerInstance(INotificationService, notifications);
+			const command = CommandsRegistry.getCommand('sessions.github.browseRepositoryFiles')!;
+			const pending = fixture.services.invokeFunction(command, source === 'URI' ? root.toString() : undefined);
+			await Promise.race([ready.p, Promise.resolve(pending).then(() => { throw new Error('Browse closed before results'); })]);
+			assert.ok(picker.ariaLabel.includes('Enter opens read-only'));
+			const selected = activeItems[0].resource!;
+			accepted.fire({ inBackground: false });
+			await pending;
+			assert.deepEqual(editors.opened, [{ resource: selected, readOnly: true }]);
 		});
-		const editors = new TestEditorService();
-		fixture.services.registerInstance(IEditorService, editors);
-		using notifications = new TestNotificationService();
-		fixture.services.registerInstance(INotificationService, notifications);
-		const command = CommandsRegistry.getCommand('sessions.github.browseRepositoryFiles')!;
-		const pending = fixture.services.invokeFunction(command, root.toString());
-		await Promise.race([ready.p, Promise.resolve(pending).then(() => { throw new Error('Browse closed before results'); })]);
-		assert.ok(picker.ariaLabel.includes('Enter opens read-only'));
-		const selected = activeItems[0].resource!;
-		accepted.fire({ inBackground: false });
-		await pending;
-		assert.deepEqual(editors.opened, [{ resource: selected, readOnly: true }]);
-	});
+	}
 
 	test('result actions capture GitHub text in the current draft without opening or sending it', async () => {
 		using fixture = new RepositoryFixture();

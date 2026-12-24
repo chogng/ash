@@ -4,22 +4,25 @@ import { spawnSync } from 'node:child_process';
 import { isWindows } from '../../common/platform.js';
 import { URI } from '../../common/uri.js';
 
-test('URI parses and canonicalizes absolute hierarchical resources', () => {
-	const resource = URI.parse('ASH://workspace/a/../An item?rev=1#anchor=3');
-
-	assert.equal(
-		resource.toString(),
-		'ash://workspace/An%20item?rev=1#anchor=3',
-	);
-	assert.equal(resource.scheme, 'ash');
-	assert.equal(resource.authority, 'workspace');
-	assert.equal(resource.path, '/An item');
-	assert.equal(resource.query, 'rev=1');
-	assert.equal(resource.fragment, 'anchor=3');
+test('URI.parse preserves scheme, user information and dot segments across changes and revival', () => {
+	const input = 'SSH://git%40team:token@Host:22/a/../b%20c?rev=1#L2';
+	const uri = URI.parse(input, true);
+	assert.equal(uri.scheme, 'SSH');
+	assert.equal(uri.authority, 'git@team:token@Host:22');
+	assert.equal(uri.toEncodedComponents().authority, 'git%40team:token@Host:22');
+	assert.equal(uri.path, '/a/../b c');
+	assert.equal(uri.query, 'rev=1');
+	assert.equal(uri.fragment, 'L2');
+	assert.equal(uri.toString(), input);
+	assert.equal(URI.revive(uri.toJSON()).toString(), input);
+	assert.equal(uri.with({ fragment: 'L3' }).toString(), input.replace('L2', 'L3'));
+	assert.equal(URI.parse('https://user:secret@example.com/a/%2e%2e/b').path, '/a/../b');
+	assert.equal(URI.parse('https://example.com').path, '/');
+	assert.equal(URI.parse('file:///a/../b').path, '/a/../b');
 });
 
 test('URI.parse assigns file to scheme-less input and strict mode requires a scheme', () => {
-	assert.equal(URI.parse('./item.txt').toString(), 'file:///item.txt');
+	assert.equal(URI.parse('./item.txt').toString(), 'file:///./item.txt');
 	assert.equal(URI.parse('//server/share/item.txt?rev=2#anchor').toString(), 'file://server/share/item.txt?rev=2#anchor');
 	assert.equal(URI.parse('?rev=2#anchor').toString(), 'file:///?rev=2#anchor');
 	assert.equal(URI.parse('').toString(), 'file:///');
@@ -35,13 +38,11 @@ test('URI.from applies the same scheme rule to decoded components', () => {
 	assert.throws(() => URI.from({ scheme: '', path: '//server/share' }), /without an authority/);
 });
 
-test('URI validates percent encoding and rejects credentials', () => {
-	assert.throws(() => URI.parse('file:///item%ZZ.txt'), TypeError);
-	assert.throws(() => URI.parse('item%ZZ.txt'), TypeError);
-	assert.throws(
-		() => URI.parse('https://user:secret@example.com/item'),
-		TypeError,
-	);
+test('URI retains malformed escapes as literal text', () => {
+	assert.equal(URI.parse('file:///item%ZZ.txt').path, '/item%ZZ.txt');
+	assert.equal(URI.parse('item%ZZ.txt').toString(), 'file:///item%25ZZ.txt');
+	assert.equal(URI.parse('ash:/%ff%41%E4%B8%AD').path, '/%ffA中');
+	assert.equal(URI.parse('ash:/%41%ff%42').path, '/%41%ffB');
 });
 
 test('URI.file supports Windows drive paths and UNC paths', () => {

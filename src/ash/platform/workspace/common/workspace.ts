@@ -1,6 +1,6 @@
 import { Schemas } from '../../../base/common/network.js';
 import { remoteWindowsRoot, URI } from '../../../base/common/uri.js';
-import { basename } from '../../../base/common/resources.js';
+import { basename, extUri } from '../../../base/common/resources.js';
 import { isMacintosh } from '../../../base/common/platform.js';
 import type { Event } from '../../../base/common/event.js';
 import { isNonEmptyString } from '../../../base/common/types.js';
@@ -171,6 +171,8 @@ export interface IWorkspaceContextService {
 
 /** Resolves a resource to a slash-separated path beneath one workspace root. */
 export function workspaceRelativePath(root: URI, resource: URI): string {
+	root = extUri.normalizePath(root);
+	resource = extUri.normalizePath(resource);
 	if (
 		(root.scheme !== 'file' && !isRemoteResource(root)) ||
 		resource.scheme !== root.scheme ||
@@ -185,6 +187,7 @@ export function workspaceRelativePath(root: URI, resource: URI): string {
 	}
 	const rootPath = (windowsPath ? root.path.replaceAll('\\', '/') : root.path).replace(/\/+$/, '');
 	const resourcePath = (windowsPath ? resource.path.replaceAll('\\', '/') : resource.path).replace(/\/+$/, '');
+	if (resourcePath.split('/').some(part => part === '..' || part === '.')) throw new Error('Resource is outside the current workspace folder');
 	const ignoreCase = root.scheme === 'file' && (/^\/[A-Za-z]:\//.test(`${rootPath}/`) || isMacintosh);
 	const comparedRoot = ignoreCase ? rootPath.toLowerCase() : rootPath;
 	const comparedResource = ignoreCase ? resourcePath.toLowerCase() : resourcePath;
@@ -445,10 +448,11 @@ function workspaceResourceUri(value: unknown, field: string): URI {
 		throw new Error(`${field} must be a string`);
 	}
 	const uri = URI.parse(value);
+	if (uri.toEncodedComponents().authority.includes('@')) throw new TypeError('Workspace URIs must not contain credentials');
 	if (uri.query || uri.fragment) {
 		throw new Error(`${field} must not contain a query or fragment`);
 	}
-	if (uri.scheme === 'file') return uri;
+	if (uri.scheme === 'file') return extUri.normalizePath(uri);
 	if (isRemoteResource(uri)) {
 		getRemoteWorkspacePath(uri);
 		return uri;

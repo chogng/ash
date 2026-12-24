@@ -1,8 +1,7 @@
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
-import { posix } from '../../../base/common/path.js';
 import { ExtUri, extUri, ResourcePathCasing } from '../../../base/common/resources.js';
-import { remoteWindowsRoot, URI } from '../../../base/common/uri.js';
+import { URI } from '../../../base/common/uri.js';
 import { FileSystemProviderCapabilities, IFileService } from '../../files/common/files.js';
 import { InstantiationType, registerSingleton } from '../../instantiation/common/extensions.js';
 import { IUriIdentityService } from './uriIdentity.js';
@@ -39,7 +38,7 @@ export class UriIdentityService extends Disposable implements IUriIdentityServic
 	public resolveCanonicalUri(uri: URI, signal?: AbortSignal): URI | Promise<URI> {
 		this.assertNotDisposed();
 		if (!this.files.hasProvider(uri)) return uri;
-		const normalized = normalizeResource(uri);
+		const normalized = extUri.normalizePath(uri);
 		const lifetime = this.retainUri(normalized);
 		try {
 			const pending = this.files.resolvePathIdentity(normalized, signal);
@@ -59,7 +58,7 @@ export class UriIdentityService extends Disposable implements IUriIdentityServic
 	public asCanonicalUri(uri: URI): URI {
 		this.assertNotDisposed();
 		if (!this.files.hasProvider(uri)) return uri;
-		return this.intern(normalizeResource(uri));
+		return this.intern(extUri.normalizePath(uri));
 	}
 
 	private intern(normalized: URI): URI {
@@ -78,14 +77,6 @@ export class UriIdentityService extends Disposable implements IUriIdentityServic
 		if (this.canonicalUris.size > 4096) this.canonicalUris.delete(this.canonicalUris.keys().next().value!);
 		return normalized;
 	}
-}
-
-function normalizeResource(uri: URI): URI {
-	// Normalize encoded segments only. A remote UNC volume starts with two significant slashes.
-	const { path } = uri.toEncodedComponents();
-	if (!path || remoteWindowsRoot(uri)) return uri;
-	const normalized = posix.normalize(path);
-	return path === normalized ? uri : uri.withEncodedPath(normalized);
 }
 
 class ProviderExtUri extends ExtUri {

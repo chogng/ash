@@ -82,6 +82,8 @@ test('workspace configuration access follows the current metadata file without a
 test('workspaceRelativePath confines resources to the folder', () => {
 	const root = URI.parse('file:///C:/project');
 	const releasedResources: string[] = [];
+	assert.throws(() => workspaceRelativePath(root, URI.parse('file:///C:/project/%2e%2e/outside')), /outside/);
+	assert.equal(workspaceRelativePath(root, URI.parse('file:///C:/project/sub/../item')), 'item');
 	assert.equal(workspaceRelativePath(root, URI.parse('file:///C:/project')), '.');
 	assert.equal(
 		workspaceRelativePath(root, URI.parse('file:///C:/project/src/main.ts')),
@@ -639,6 +641,8 @@ test('FileService routes exact schemes and forwards provider invalidations', asy
 	using listener = service.onDidChangeFiles(event => observed.push(event.resources?.[0]?.toString() ?? '*'));
 	assert.deepEqual([service.hasProvider(virtualResource), service.hasProvider(workspaceResource)], [true, true]);
 
+	assert.throws(() => service.readFile(URI.parse('file://user@host/share/item')), /credentials/);
+	assert.equal((await service.readFile(URI.parse('file:///workspace/tmp/%2e%2e/file.txt'))).content, 'fallback:file:///workspace/file.txt');
 	assert.equal((await service.readFile(workspaceResource)).content, 'fallback:file:///workspace/file.txt');
 	assert.equal((await service.readFile(virtualResource)).content, 'virtual:ash-test:/resource.txt');
 	virtual.emit(virtualResource);

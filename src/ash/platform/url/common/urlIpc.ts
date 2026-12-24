@@ -22,7 +22,9 @@ export class URLHandlerChannel implements IServerChannel {
 			|| (options.originalUrl !== undefined && typeof options.originalUrl !== 'string'))) {
 			throw new TypeError('Invalid URL options');
 		}
-		return await this.handler.handleURL(URI.parse(arg[0], true), (options ?? undefined) as IOpenURLOptions | undefined) as T;
+		const uri = URI.parse(arg[0], true);
+		if (uri.authority.includes('@')) throw new TypeError('Callback URLs must not contain credentials');
+		return await this.handler.handleURL(uri, (options ?? undefined) as IOpenURLOptions | undefined) as T;
 	}
 
 	public listen<T>(_context: string, event: string): Event<T> {

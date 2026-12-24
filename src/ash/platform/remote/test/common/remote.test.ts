@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
-import { createSshRemoteWorkspaceUri } from '../../../../platform/remote/common/remote.js';
+import { createProviderRemoteWorkspaceUri, getProviderRemoteWorkspace, createSshRemoteWorkspaceUri } from '../../../../platform/remote/common/remote.js';
 import { getRemoteWorkspacePath, withRemoteWorkspacePath } from '../../../../platform/remote/common/remote.js';
 import { URI } from '../../../../base/common/uri.js';
 import { dirname, extUri } from '../../../../base/common/resources.js';
@@ -80,4 +80,13 @@ test('extension-resolved folders retain canonical paths without requiring an SSH
 	assert.throws(() => getRemoteWorkspacePath(URI.parse('ash-remote://team+build/srv/..%2Fproject')), /canonical/);
 	assert.throws(() => getRemoteWorkspacePath(URI.parse('ash-remote://team+build/srv/project?ticket=secret')), /query or fragment/);
 	assert.throws(() => getRemoteWorkspacePath(URI.parse('ash-remote://ssh+-oBad/srv/project')), /valid OpenSSH/);
+});
+
+test('provider workspace authority keeps its encoded identity when parsed and moved', () => {
+	const uri = createProviderRemoteWorkspaceUri('runtime', '/repo%2Fname', '/work');
+	assert.equal(uri.toString(), 'ash-remote://provider+%5B%22runtime%22%2C%22%2Frepo%252Fname%22%5D/work');
+	const parsed = URI.parse(uri.toString());
+	assert.deepEqual(getProviderRemoteWorkspace(parsed), { providerId: 'runtime', workspace: '/repo%2Fname' });
+	assert.equal(getRemoteWorkspacePath(parsed), '/work');
+	assert.equal(withRemoteWorkspacePath(parsed, '/next').toString(), uri.toString().replace('/work', '/next'));
 });

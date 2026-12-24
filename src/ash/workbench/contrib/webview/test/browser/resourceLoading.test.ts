@@ -42,11 +42,12 @@ suite('Webview resource loading', () => {
 			root,
 			URI.parse('file:///workspace/assets-other/icon.svg'),
 			URI.parse('file:///workspace/assets/../secret.svg'),
+			URI.parse('file:///workspace/assets/%2e%2e/secret.svg'),
 			URI.parse('ash-remote://other/workspace/assets/icon.svg'),
 		].map(resource => loadLocalResource(resource, { roots: [root] }, fileService2, CancellationToken.None)));
 		assert.deepEqual({ result, denied: denied.map(response => response.status), reads }, {
 			result: { status: 200, mimeType: 'image/svg+xml', bytes: new TextEncoder().encode('<svg/>') },
-			denied: [403, 403, 403, 403],
+			denied: [403, 403, 403, 403, 403],
 			reads: [file.toString()],
 		});
 	});

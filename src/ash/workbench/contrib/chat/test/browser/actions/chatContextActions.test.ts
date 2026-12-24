@@ -944,8 +944,8 @@ suite('chatContextActions browser component', () => {
 			await expect(picker.getByRole('option', { name: 'Go back ↩', exact: true })).toBeVisible();
 			await expect(page.getByLabel('GitHub reads')).toHaveText('[]');
 		}
-		await picker.getByRole('combobox').fill('other/project.docs.git');
-		await picker.getByRole('option', { name: 'other/project.docs.git', exact: true }).click();
+		await picker.getByRole('combobox').fill('other/project.docs.GIT');
+		await picker.getByRole('option', { name: 'other/project.docs.GIT', exact: true }).click();
 		await expect(picker.getByRole('combobox')).toHaveAttribute('placeholder', 'Search issues or enter #number');
 		await picker.getByRole('combobox').fill('#99');
 		await picker.getByRole('option', { name: /#99 Attachment issue/ }).click();

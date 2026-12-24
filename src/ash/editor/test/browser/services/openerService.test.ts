@@ -39,6 +39,7 @@ test('opener service resolves and delegates external resources explicitly', asyn
 			return true;
 		},
 	});
+	await assert.rejects(service.open('https://user:pass@example.invalid/path'), /credentials/);
 	assert.equal(await service.open('https://example.invalid/path'), true);
 	assert.equal(opened.length, 1);
 	assert.match(opened[0]!, /^https:\/\/proxy\.invalid\//);

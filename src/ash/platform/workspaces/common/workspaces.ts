@@ -89,8 +89,8 @@ function parseRecentUri(value: unknown): URI {
 	if (typeof value !== 'string' || value.length === 0) {
 		throw new TypeError('Recent project URI is required');
 	}
-	const uri = URI.parse(value);
-	if (uri.scheme !== Schemas.file || !uri.path || uri.query || uri.fragment) {
+	const uri = extUriBiasedIgnorePathCase.normalizePath(URI.parse(value));
+	if (uri.authority.includes('@') || uri.scheme !== Schemas.file || !uri.path || uri.query || uri.fragment) {
 		throw new TypeError('Recent project must have a local file URI');
 	}
 	return uri;
@@ -134,6 +134,7 @@ function parseStoredWorkspaceFolder(value: unknown, owner: string): IStoredWorks
 	}
 	if (uri !== undefined) {
 		const parsed = URI.parse(uri);
+		if (parsed.toEncodedComponents().authority.includes('@')) throw new TypeError('Workspace folder URI must not contain credentials');
 		if (parsed.scheme !== Schemas.file && parsed.scheme !== Schemas.ashRemote) {
 			throw new Error(`${owner} URI must use the file or ash-remote scheme`);
 		}
@@ -167,6 +168,7 @@ export function toWorkspaceFolders(configuredFolders: readonly IStoredWorkspaceF
 	const folders: IWorkspaceFolder[] = [];
 	for (const entry of configuredFolders) {
 		let uri = entry.uri ? URI.parse(entry.uri) : (entry.path!.startsWith('/') ? workspaceConfigFile.with({ path: entry.path! }) : URI.joinPath(dirname(workspaceConfigFile), entry.path!));
+		uri = comparison.normalizePath(uri);
 		if (uri.path.length > 1 && !/^\/[A-Za-z]:\/$/.test(uri.path)) uri = uri.with({ path: uri.path.replace(/\/+$/, '') });
 		if (uri.scheme !== Schemas.file && uri.scheme !== Schemas.ashRemote) throw new TypeError('Unsupported workspace folder scheme');
 		if (folders.some(folder => comparison.isEqual(folder.uri, uri))) continue;

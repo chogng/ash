@@ -57,6 +57,11 @@ interface WatchRegistration extends IDisposable {
 	users: number;
 }
 
+function fileResource(resource: URI): URI {
+	if (resource.toEncodedComponents().authority.includes('@')) throw new TypeError('File resources must not contain credentials');
+	return extUri.normalizePath(resource);
+}
+
 /** Owns scheme routing and subscriptions; providers retain their storage lifetimes. */
 export class FileService extends Disposable implements IFileService {
 	private readonly changeEmitter = this._register(new Emitter<FileChangesEvent>());
@@ -133,6 +138,7 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public resolvePathIdentity(resource: URI, signal?: AbortSignal): Promise<void> | undefined {
+		resource = fileResource(resource);
 		this.assertNotDisposed();
 		if (signal) throwIfCancelled(signal);
 		const registration = this.providers.get(resource.scheme);
@@ -149,12 +155,14 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public retainPathIdentity(resource: URI): IDisposable {
+		resource = fileResource(resource);
 		this.assertNotDisposed();
 		const provider = this.providers.get(resource.scheme)?.provider;
 		return provider && hasPathIdentityCapability(provider) ? provider.retainPathIdentity(resource) : Disposable.None;
 	}
 
 	public getPathIdentity(resource: URI): IFilePathIdentity | undefined {
+		resource = fileResource(resource);
 		const provider = this.providers.get(resource.scheme)?.provider;
 		return provider && hasPathIdentityCapability(provider) ? provider.getPathIdentity(resource) : undefined;
 	}
@@ -165,6 +173,7 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public watch(resource: URI, options: IWatchOptions = { recursive: false, excludes: [] }): IDisposable {
+		resource = fileResource(resource);
 		this.provider(resource);
 		const registration = this.providers.get(resource.scheme)!;
 		const normalized = { recursive: options.recursive, excludes: [...new Set(options.excludes)].sort() };
@@ -185,15 +194,18 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public stat(resource: URI): Promise<IFileStat> {
+		resource = fileResource(resource);
 		const provider = this.provider(resource);
 		return provider.stat(resource).then(stat => ({ ...stat, readonly: stat.readonly || !!(provider.capabilities & FileSystemProviderCapabilities.Readonly) }));
 	}
 
 	public readDirectory(resource: URI): Promise<readonly IFileEntry[]> {
+		resource = fileResource(resource);
 		return this.provider(resource).readDirectory(resource);
 	}
 
 	public readFile(resource: URI, encoding?: string, options?: IFileReadOptions): Promise<IFileContent> {
+		resource = fileResource(resource);
 		const provider = this.provider(resource);
 		if (!this.hasCapability(resource, FileSystemProviderCapabilities.FileReadWrite)) throw new FileOperationNotSupportedError(resource, 'readFile');
 		if (encoding !== undefined && provider.readTextFile) return provider.readTextFile(resource, encoding, options);
@@ -208,6 +220,7 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public readFileBytes(resource: URI, limits?: IFileReadLimits): Promise<IFileBytes> {
+		resource = fileResource(resource);
 		const provider = this.provider(resource);
 		if (!this.hasCapability(resource, FileSystemProviderCapabilities.FileReadWrite)) throw new FileOperationNotSupportedError(resource, 'readFile');
 		const size = limits?.size;
@@ -220,12 +233,14 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public async openReadSnapshot(resource: URI, owner: IResourceApi, signal: AbortSignal): Promise<IFileReadSnapshot | undefined> {
+		resource = fileResource(resource);
 		const provider = this.provider(resource);
 		if (!this.hasCapability(resource, FileSystemProviderCapabilities.FileReadWrite)) { return undefined; }
 		return provider.openReadSnapshot?.(resource, owner, signal);
 	}
 
 	public async readFileStream(resource: URI, options: IReadFileStreamOptions = {}, token: CancellationToken = CancellationToken.None): Promise<IFileStreamContent> {
+		resource = fileResource(resource);
 		const provider = this.provider(resource);
 		for (const value of [options.position, options.length, options.limits?.size]) {
 			if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) { throw new RangeError('Invalid file read range or size'); }
@@ -268,16 +283,18 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public writeFile(request: IFileWriteRequest, options: IFileWriteOptions = { create: true, overwrite: true }, signal?: AbortSignal): Promise<IFileWriteResult> {
-		const provider = this.writableProvider(request.resource, 'writeFile');
+		const resource = fileResource(request.resource);
+		const provider = this.writableProvider(resource, 'writeFile');
 		const writeOptions = { ...options, expectedRevision: request.expectedRevision ?? options.expectedRevision };
-		if (options.writeElevated && !(provider.capabilities & FileSystemProviderCapabilities.FileWriteElevated)) throw new FileOperationNotSupportedError(request.resource, 'writeFileElevated');
-		if (options.unlock && !(provider.capabilities & FileSystemProviderCapabilities.FileWriteUnlock)) throw new FileOperationNotSupportedError(request.resource, 'unlock');
-		if (request.encoding !== undefined && provider.writeTextFile) return provider.writeTextFile(request.resource, request.content, request.encoding, writeOptions, signal);
-		if (request.encoding !== undefined && !['utf8', 'utf8bom'].includes(request.encoding)) throw new FileOperationNotSupportedError(request.resource, 'writeTextFile');
-		return provider.writeFile(request.resource, new TextEncoder().encode(request.encoding === 'utf8bom' ? '\uFEFF' + request.content : request.content), writeOptions, signal);
+		if (options.writeElevated && !(provider.capabilities & FileSystemProviderCapabilities.FileWriteElevated)) throw new FileOperationNotSupportedError(resource, 'writeFileElevated');
+		if (options.unlock && !(provider.capabilities & FileSystemProviderCapabilities.FileWriteUnlock)) throw new FileOperationNotSupportedError(resource, 'unlock');
+		if (request.encoding !== undefined && provider.writeTextFile) return provider.writeTextFile(resource, request.content, request.encoding, writeOptions, signal);
+		if (request.encoding !== undefined && !['utf8', 'utf8bom'].includes(request.encoding)) throw new FileOperationNotSupportedError(resource, 'writeTextFile');
+		return provider.writeFile(resource, new TextEncoder().encode(request.encoding === 'utf8bom' ? '\uFEFF' + request.content : request.content), writeOptions, signal);
 	}
 
 	public writeFileBytes(resource: URI, bytes: Uint8Array, options: IFileWriteOptions = { create: true, overwrite: false }, signal?: AbortSignal): Promise<IFileWriteResult> {
+		resource = fileResource(resource);
 		const provider = this.writableProvider(resource, 'writeFile');
 		if (options.writeElevated && !(provider.capabilities & FileSystemProviderCapabilities.FileWriteElevated)) {
 			throw new FileOperationNotSupportedError(resource, 'writeFileElevated');
@@ -289,6 +306,7 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public async importFile(resource: URI, contents: AsyncIterable<Uint8Array>, sizeBytes: number, token: CancellationToken): Promise<void> {
+		resource = fileResource(resource);
 		if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0) throw new RangeError('Invalid file import size');
 		throwIfCancelled(token);
 		const provider = this.writableProvider(resource, 'importFile');
@@ -298,14 +316,18 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public createFile(resource: URI, existing: FileExistingTargetBehavior): Promise<IFileStat> {
+		resource = fileResource(resource);
 		return this.writableProvider(resource, 'createFile').createFile(resource, existing);
 	}
 
 	public createDirectory(resource: URI): Promise<IFileStat> {
+		resource = fileResource(resource);
 		return this.writableProvider(resource, 'createDirectory').createDirectory(resource);
 	}
 
 	public async copy(source: URI, target: URI, token = CancellationToken.None, onProgress?: (increment: number, total: number) => void): Promise<void> {
+		source = fileResource(source);
+		target = fileResource(target);
 		throwIfCancelled(token);
 		const sourceProvider = this.provider(source);
 		const targetProvider = this.writableProvider(target, 'copy');
@@ -321,6 +343,8 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public rename(source: URI, target: URI, existing: FileExistingTargetBehavior): Promise<void> {
+		source = fileResource(source);
+		target = fileResource(target);
 		const provider = this.writableProvider(source, 'rename');
 		if (provider !== this.writableProvider(target, 'rename')) {
 			throw new Error('Renaming across file system providers is not supported');
@@ -329,10 +353,12 @@ export class FileService extends Disposable implements IFileService {
 	}
 
 	public delete(resource: URI, missing: FileMissingTargetBehavior, mode: FileDeleteMode): Promise<void> {
+		resource = fileResource(resource);
 		return this.writableProvider(resource, 'delete').delete(resource, missing, mode);
 	}
 
 	public async deleteFileIfUnchanged(resource: URI, expectedRevision: string): Promise<void> {
+		resource = fileResource(resource);
 		const provider = this.writableProvider(resource, 'deleteFileIfUnchanged');
 		if (!provider.deleteFileIfUnchanged) {
 			throw new FileOperationNotSupportedError(resource, 'deleteFileIfUnchanged');

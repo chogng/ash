@@ -115,6 +115,7 @@ export function normalizeExternalUrl(target: string): string {
 	} catch {
 		throw new TypeError('External URL must be absolute');
 	}
+	if (url.username || url.password) throw new TypeError('External URLs must not contain credentials');
 	if (url.protocol === 'mailto:') {
 		if (!url.pathname) {
 			throw new TypeError('Mailto URL must include a recipient');

@@ -302,6 +302,8 @@ suite('Built-in Symphony presentation', () => {
 	test('recognizes GitHub remotes, de-duplicates imported sources and isolates projects sharing a folder', async () => {
 		assert.equal(githubRepository('git@github.com:Ash/Repo.git'), 'ash/repo');
 		assert.equal(githubRepository('ssh://git@github.com/ash/repo/'), 'ash/repo');
+		assert.equal(githubRepository('git://github.com/Ash/Repo.git'), 'ash/repo');
+		assert.equal(githubRepository('git@work-github.com:Ash/Repo.git'), 'ash/repo');
 		for (const url of ['https://github.com.example.org/ash/repo', 'https://gitlab.com/ash/repo', 'https://github.com/ash/repo/issues', 'https://github.com/../repo']) {
 			assert.equal(githubRepository(url), undefined);
 		}

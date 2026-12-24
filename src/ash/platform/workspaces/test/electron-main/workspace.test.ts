@@ -7,6 +7,7 @@ import { IAuxiliaryWindowsMainService } from '../../../auxiliaryWindow/electron-
 import { AuxiliaryWindowsMainService } from '../../../auxiliaryWindow/electron-main/auxiliaryWindowsMainService.js';
 import { IWindowsMainService } from '../../../windows/electron-main/windows.js';
 
+import { parseStoredWorkspaceFolders, toWorkspaceFolders } from '../../common/workspaces.js';
 import { URI } from '../../../../base/common/uri.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import {
@@ -575,4 +576,11 @@ test('Browser temporary workspace identifiers round-trip through URI boundaries 
 	for (const configPath of ['ash-userdata:/user/settings.json', 'ash-userdata:/workspaces/temporary/settings.json', 'ash-userdata:/workspaces/../user/workspace.ash-workspace']) {
 		assert.throws(() => parseWorkspaceIdentifier({ id: 'invalid', configPath }));
 	}
+});
+
+test('stored folder URIs normalize before duplicate detection and reject credentials', () => {
+	const parse = (...values: string[]) => parseStoredWorkspaceFolders({ folders: values.map(uri => ({ uri })) }, 'workspace');
+	const entries = parse('file:///parent/tmp/../repo', 'file:///parent/repo');
+	assert.deepEqual(toWorkspaceFolders(entries, URI.file('/team.ash-workspace')).map(folder => folder.uri.path), ['/parent/repo']);
+	assert.throws(() => parse('file://user@host/share'), /credentials/);
 });

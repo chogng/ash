@@ -5,7 +5,6 @@ import { Schemas } from './network.js';
 import * as paths from './path.js';
 import { isWindows } from './platform.js';
 
-const URI_SCHEME = /^[A-Za-z][A-Za-z\d+.-]*:/;
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 
 /** Encoded remote volume, without its trailing separator. The authority identifies the connection. */
@@ -50,29 +49,36 @@ export function isUriComponents(value: unknown): value is UriComponents {
 		&& (candidate.fragment === undefined || typeof candidate.fragment === 'string');
 }
 
-function parseUrl(value: string): URL {
-	if (!URI_SCHEME.test(value)) {
-		throw new TypeError(`URI scheme is missing: ${value}`);
-	}
-
-	let url: URL;
+// Preserve escaped delimiters and treat malformed escapes as literal text.
+function encodedPart(value: string): string {
+	const encoded = value.replace(/[^\x21-\x7e]/gu, ch => encodeURIComponent(ch));
+	if (!encoded.includes('%')) return encoded;
 	try {
-		url = new URL(value);
-	} catch (error) {
-		throw new TypeError(`Invalid URI: ${value}`, { cause: error });
+		decodeURIComponent(encoded);
+		return encoded;
+	} catch {
+		return encoded.replace(/(?:%[a-z0-9]{2})+|%/giu, preserveInvalidEscapes);
 	}
+}
 
-	if (url.username || url.password) {
-		throw new TypeError('Resource URIs must not contain credentials');
+// Keep the prefix through the last invalid byte literal. A UTF-8 character spans at most four bytes.
+function preserveInvalidEscapes(run: string): string {
+	let end = run.length;
+	while (end >= 3) {
+		let start = end - 3;
+		while (start > 0 && end - start < 12 && /[89ab]/iu.test(run[start + 1])) start -= 3;
+		try {
+			decodeURIComponent(run.slice(start, end));
+		} catch {
+			break;
+		}
+		end = start;
 	}
-	if (!url.host && url.pathname.startsWith('//')) {
-		throw new TypeError('URI path without an authority must not start with //');
-	}
+	return run.slice(0, end).replaceAll('%', '%25') + run.slice(end);
+}
 
-	validatePercentEncoding(url.pathname, 'path');
-	validatePercentEncoding(url.search, 'query');
-	validatePercentEncoding(url.hash, 'fragment');
-	return url;
+function encodeAuthority(authority: string): string {
+	return encodeURI(authority).replaceAll('%5B', '[').replaceAll('%5D', ']').replaceAll('/', '%2F').replaceAll('?', '%3F').replaceAll('#', '%23');
 }
 
 function validatePercentEncoding(value: string, component: string): void {
@@ -92,16 +98,13 @@ function validatePercentEncoding(value: string, component: string): void {
  * available through `toString()` for resource identity and transport.
  */
 export class URI {
-	private value: URL | string;
-
-	private constructor(value: URL | string) {
-		this.value = value;
-	}
-
-	private get url(): URL {
-		if (typeof this.value === 'string') this.value = new URL(this.value);
-		return this.value;
-	}
+	private constructor(
+		readonly scheme: string,
+		private readonly encodedAuthority: string,
+		private readonly encodedPath: string,
+		private readonly encodedQuery: string,
+		private readonly encodedFragment: string,
+	) { }
 
 	static isUri(value: unknown): value is URI {
 		if (value instanceof URI) return true;
@@ -117,13 +120,17 @@ export class URI {
 			&& typeof candidate.toString === 'function';
 	}
 
-	/** Parses a URI; non-strict mode assigns the file scheme when it is missing. */
+	/** Splits a URI into components without resolving dot segments or removing user information. */
 	static parse(value: string, strict = false): URI {
-		if (!URI_SCHEME.test(value)) {
-			if (strict) throw new TypeError(`URI scheme is missing: ${value}`);
-			return new URI(parseUrl(new URL(value, 'file:///').href));
-		}
-		return new URI(parseUrl(value));
+		const match = /^(?:([^:/?#]+):)?(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/su.exec(value);
+		if (!match || (!match[1] && strict)) throw new TypeError('URI scheme is missing');
+		const scheme = match[1] || 'file';
+		if (!/^[\w][\w+.-]*$/u.test(scheme)) throw new TypeError('Invalid URI scheme');
+		const authority = encodedPart(match[2] ?? '');
+		let path = encodedPart(match[3]);
+		if ((scheme === 'file' || scheme === 'http' || scheme === 'https') && !path.startsWith('/')) path = '/' + path;
+		if (!authority && /^(?:\/|%2f){2}/iu.test(path)) throw new TypeError('URI path without an authority must not start with //');
+		return new URI(scheme, authority, path, encodedPart(match[4] ?? ''), encodedPart(match[5] ?? ''));
 	}
 
 	/**
@@ -151,7 +158,7 @@ export class URI {
 			}
 			const url = new URL(`file://${authority}/`);
 			url.pathname = encodePath(resourcePath);
-			return new URI(url);
+			return URI.parse(url.href);
 		}
 
 		if (!normalized.startsWith('/') && !drivePath) {
@@ -163,37 +170,33 @@ export class URI {
 			: normalized;
 		const url = new URL('file:///');
 		url.pathname = encodePath(resourcePath);
-		return new URI(url);
-	}
-
-	get scheme(): string {
-		return this.url.protocol.slice(0, -1).toLowerCase();
+		return URI.parse(url.href);
 	}
 
 	get authority(): string {
-		return this.url.host;
+		return decodeURIComponent(this.encodedAuthority);
 	}
 
 	get path(): string {
-		return decodeURIComponent(this.url.pathname);
+		return decodeURIComponent(this.encodedPath);
 	}
 
 	get query(): string {
-		return decodeURIComponent(this.url.search.slice(1));
+		return decodeURIComponent(this.encodedQuery);
 	}
 
 	get fragment(): string {
-		return decodeURIComponent(this.url.hash.slice(1));
+		return decodeURIComponent(this.encodedFragment);
 	}
 
 	/** Encoded components used when the original URI spelling determines identity. */
 	toEncodedComponents(): Required<UriComponents> {
 		return {
 			scheme: this.scheme,
-			authority: this.authority,
-			path: this.url.pathname,
-			query: this.url.search.slice(1),
-			fragment: this.url.hash.slice(1),
+			authority: this.encodedAuthority,
+			path: this.encodedPath,
+			query: this.encodedQuery,
+			fragment: this.encodedFragment,
 		};
 	}
 
@@ -204,6 +207,7 @@ export class URI {
 		if (this.scheme !== 'file') {
 			throw new TypeError(`URI scheme is not file: ${this.scheme}`);
 		}
+		if (this.authority.includes('@')) throw new TypeError('File paths must not contain credentials');
 		return uriToFsPath(this);
 	}
 
@@ -220,7 +224,7 @@ export class URI {
 		const path = (scheme === 'file' && !components.path?.startsWith('/')) ? `/${components.path ?? ''}` : components.path ?? '';
 		let value = `${scheme}:`;
 		if (components.authority || scheme === 'file') {
-			value += `//${components.authority ?? ''}`;
+			value += '//' + encodeAuthority(components.authority ?? '');
 		}
 		value += encodePath(path);
 		if (components.query) {
@@ -259,7 +263,7 @@ export class URI {
 
 		const encoded = this.toEncodedComponents();
 		let value = `${scheme}:`;
-		if (authority || scheme === 'file') value += `//${authority}`;
+		if (authority || scheme === 'file') value += '//' + (change.authority === undefined ? this.encodedAuthority : encodeAuthority(authority));
 		value += change.path === undefined ? encoded.path : encodePath(path);
 		if (query) value += `?${change.query === undefined ? encoded.query : encodeQuery(query)}`;
 		if (fragment) value += `#${change.fragment === undefined ? encoded.fragment : encodeFragment(fragment)}`;
@@ -278,15 +282,15 @@ export class URI {
 			return path.split('/').map(encodeURIComponent).join('/');
 		});
 		if (!windowsFile) {
-			return uri.withEncodedPath(paths.joinPath(uri.url.pathname, ...encodedFragments));
+			return uri.withEncodedPath(paths.joinPath(uri.encodedPath, ...encodedFragments));
 		}
 
 		// A drive or UNC share is the filesystem root; '..' must not remove that URI segment.
-		const firstSegment = uri.url.pathname.split('/')[1] ?? '';
+		const firstSegment = uri.encodedPath.split('/')[1] ?? '';
 		const root = remoteRoot ?? (firstSegment && (uri.authority || /^[A-Za-z]:$/.test(decodeURIComponent(firstSegment))) ? `/${firstSegment}` : '');
-		const path = paths.joinPath(uri.url.pathname.slice(root.length) || '/', ...encodedFragments);
+		const path = paths.joinPath(uri.encodedPath.slice(root.length) || '/', ...encodedFragments);
 		if (remoteRoot && path === '/' && remoteRoot.startsWith('//')) return uri.withEncodedPath(remoteRoot);
-		const lastFragment = encodedFragments.filter(fragment => fragment.length > 0).at(-1) ?? uri.url.pathname;
+		const lastFragment = encodedFragments.filter(fragment => fragment.length > 0).at(-1) ?? uri.encodedPath;
 		const joinedPath = path === '/' || lastFragment.endsWith('/') ? path : path.replace(/\/$/u, '');
 		return uri.withEncodedPath(`${root}${joinedPath}`);
 	}
@@ -294,30 +298,30 @@ export class URI {
 	/** Changes the encoded path without merging escaped separators with path boundaries. */
 	withEncodedPath(path: string): URI {
 		validatePercentEncoding(path, 'path');
-		const url = new URL(this.url.href);
-		url.pathname = path;
-		return new URI(url);
+		if (this.authority && path && !path.startsWith('/')) throw new TypeError('URI paths with an authority must start with /');
+		if (!this.authority && /^(?:\/|%2f){2}/iu.test(path)) throw new TypeError('URI path without an authority must not start with //');
+		return new URI(this.scheme, this.encodedAuthority, encodedPart(path), this.encodedQuery, this.encodedFragment);
 	}
 
 	/** Appends one decoded child name to a hierarchical URI. */
 	joinPathSegment(name: string): URI {
 		if (name && name !== '.' && name !== '..') {
 			// Preserve the encoded parent, including a remote UNC path's leading double slash.
-			const parent = this.url.pathname;
+			const parent = this.encodedPath;
 			return this.withEncodedPath(`${parent}${parent.endsWith('/') ? '' : '/'}${encodeURIComponent(name)}`);
 		}
 		if (remoteWindowsRoot(this) || (name && isWindows && this.scheme === 'file')) {
 			return URI.joinPath(this, name);
 		}
-		return this.withEncodedPath(paths.joinPath(this.url.pathname, name));
+		return this.withEncodedPath(paths.joinPath(this.encodedPath, name));
 	}
 
 	toString(skipEncoding = false): string {
-		if (!skipEncoding) return typeof this.value === 'string' ? this.value : this.value.href;
-		const path = this.path.replaceAll('?', '%3F').replaceAll('#', '%23');
-		const query = this.query.replaceAll('#', '%23');
-		const authority = (this.authority || this.scheme === 'file') ? `//${this.authority}` : '';
-		return `${this.scheme}:${authority}${path}${query ? `?${query}` : ''}${this.fragment ? `#${this.fragment}` : ''}`;
+		const path = skipEncoding ? this.path.replaceAll('?', '%3F').replaceAll('#', '%23') : this.encodedPath;
+		const query = skipEncoding ? this.query.replaceAll('#', '%23') : this.encodedQuery;
+		const fragment = skipEncoding ? this.fragment : this.encodedFragment;
+		const authority = this.encodedAuthority || this.scheme === 'file' ? '//' + (skipEncoding ? this.authority : this.encodedAuthority) : '';
+		return this.scheme + ':' + authority + path + (query ? '?' + query : '') + (fragment ? '#' + fragment : '');
 	}
 
 	toJSON(): UriComponents {

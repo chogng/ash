@@ -15,7 +15,7 @@ test('public reference parsing rejects enterprise hosts and unsafe reference ide
 	for (const uri of ['http://github.com/team/repo/pull/7', 'https://enterprise.test/team/repo/pull/7', 'https://github.com/team/repo/pull/0', 'https://github.com/team/repo/pull/07', 'https://github.com/team/repo/pull/9007199254740992', 'https://github.com/team/repo/pull/7/files']) {
 		assert.equal(parseGitHubReferenceTarget(URI.parse(uri), 'pullRequest'), undefined);
 	}
-	assert.throws(() => URI.parse('https://user@github.com/team/repo/pull/7'), /credentials/);
+	assert.equal(parseGitHubReferenceTarget(URI.parse('https://user@github.com/team/repo/pull/7'), 'pullRequest'), undefined);
 });
 
 test('hover intent loads the required check summary once for the prefetched PR head', async () => {

@@ -1,5 +1,18 @@
 import { CharCode } from './charCode.js';
 
+export function equalsIgnoreCase(a: string, b: string): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) {
+		const left = a.charCodeAt(i);
+		const right = b.charCodeAt(i);
+		if (left === right) continue;
+		if (left > 127 || right > 127) return a.slice(i).toLowerCase() === b.slice(i).toLowerCase();
+		const upper = Math.min(left, right);
+		if (upper < CharCode.A || upper > CharCode.Z || Math.abs(left - right) !== 32) return false;
+	}
+	return true;
+}
+
 /** Removes complete terminal control sequences without interpreting their commands. */
 export function removeAnsiEscapeCodes(value: string): string {
 	return value.replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, '');

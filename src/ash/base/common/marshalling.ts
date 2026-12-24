@@ -17,9 +17,10 @@ export function parse(text: string): unknown {
 		// Components are decoded, while Ash's optional external spelling preserves
 		// escaped separators and callback delimiters. Both must identify the same URI.
 		const components = URI.from(value, true);
-		// Special URL schemes can reinterpret a path as a missing authority.
-		if (!value.authority && components.authority) throw new TypeError('Invalid marshalled URI');
-		if (!('external' in value)) return components;
+		if (!value.authority && /^(https?)$/iu.test(value.scheme)) throw new TypeError('Invalid marshalled URI');
+		if (!('external' in value)) {
+			return /^https?$/iu.test(value.scheme) ? URI.parse(new URL(components.toString()).href) : components;
+		}
 		if (typeof value.external !== 'string') throw new TypeError('Invalid marshalled URI');
 		const resource = URI.parse(value.external, true);
 		if (resource.scheme !== components.scheme

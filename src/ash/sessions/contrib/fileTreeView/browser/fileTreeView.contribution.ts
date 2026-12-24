@@ -6,6 +6,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { IChatWidgetService, type IChatWidget } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { IChatAttachmentResolveService } from '../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
+import { getGitHubRepositoryFromRemoteUrl } from '../../../../workbench/contrib/git/common/utils.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IAccountService } from '../../../../platform/accounts/common/accountService.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -63,13 +64,14 @@ registerAction2(class BrowseGitHubRepositoryFilesAction extends Action2 {
 			let url: URL;
 			try { url = new URL(repository.includes('://') ? repository.trim() : `https://github.com/${repository.trim()}`); }
 			catch { throw new TypeError(localize('github.files.invalidRepository', 'Enter owner/name or a GitHub repository HTTPS URL.')); }
-			const parts = url.pathname.replace(/\/$/, '').split('/').slice(1);
-			if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash || parts.length !== 2 || parts.some(part => !/^[a-z0-9_.-]+$/i.test(part) || part === '.' || part === '..')) {
+			const remote = getGitHubRepositoryFromRemoteUrl(url.href, [url.hostname]);
+			if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash || !remote
+				|| !/^\/[\w.-]+\/[\w.-]+\/?$/u.test(url.pathname) || remote.repo === '.' || remote.repo === '..') {
 				throw new TypeError(localize('github.files.invalidRepository', 'Enter owner/name or a GitHub repository HTTPS URL.'));
 			}
 			const reference = await quick.input({ title: localize('github.files.reference', 'Branch, tag or commit'), value: 'HEAD' });
 			if (reference === undefined) { return; }
-			root = URI.from({ scheme: GITHUB_REMOTE_FILE_SCHEME, authority: url.hostname === 'github.com' ? 'github' : url.hostname, path: `/${parts[0]}/${parts[1].replace(/\.git$/, '')}/${encodeURIComponent(reference)}` });
+			root = URI.from({ scheme: GITHUB_REMOTE_FILE_SCHEME, authority: url.hostname === 'github.com' ? 'github' : url.hostname, path: `/${remote.owner}/${remote.repo}/${encodeURIComponent(reference)}` });
 		}
 		if (root.scheme !== GITHUB_REMOTE_FILE_SCHEME || (await files.stat(root)).kind !== FileKind.Directory) { throw new TypeError(localize('github.files.invalidRepository', 'Enter owner/name or a GitHub repository HTTPS URL.')); }
 		using resources = new DisposableStore();

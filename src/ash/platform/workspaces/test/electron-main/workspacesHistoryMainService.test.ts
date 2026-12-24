@@ -69,3 +69,9 @@ test('Main history keeps the most recent projects within its shared limit', asyn
 		await state.close();
 	} finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test('recent local folders normalize dot segments and reject credentials', () => {
+	const restore = (folderUri: string) => restoreRecentlyOpened({ workspaces: [{ folderUri }] });
+	assert.equal(recentWorkspaceUri(restore('file:///parent/child/../repo').workspaces[0]).path, '/parent/repo');
+	assert.throws(() => restore('file://user@host/share'), TypeError);
+});

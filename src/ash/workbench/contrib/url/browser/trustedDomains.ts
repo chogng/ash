@@ -7,7 +7,7 @@ import { isURLSafeForTrust } from '../../../../platform/url/common/trustedDomain
 import type { IEditorService } from '../../../services/editor/common/editorService.js';
 import type { ITrustedDomainService } from '../common/trustedDomainService.js';
 
-export const TRUSTED_DOMAINS_URI = URI.parse('trustedDomains:/Trusted Domains');
+export const TRUSTED_DOMAINS_URI = URI.parse('trusteddomains:/Trusted Domains');
 
 export async function configureOpenerTrustedDomainsHandler(
 	resource: URI,

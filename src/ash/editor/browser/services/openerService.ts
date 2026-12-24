@@ -78,7 +78,9 @@ export class OpenerService extends AbstractDisposable implements IOpenerService 
 
 	async open(target: URI | string, options?: OpenOptions): Promise<boolean> {
 		const resource = typeof target === 'string' ? URI.parse(target) : target;
-		const webLink = resource.scheme === 'http' || resource.scheme === 'https';
+		const webLink = /^https?$/iu.test(resource.scheme);
+		if (webLink || resource.scheme === 'mailto') normalizeExternalUrl(resource.toString());
+		else if (resource.authority.includes('@')) throw new TypeError('Resource URIs must not contain credentials');
 		const useContributedOpeners = options?.allowContributedOpeners && options.allowContributedOpeners !== defaultExternalUriOpenerId;
 		const deferConfirmation = webLink && useContributedOpeners && [...this._externalOpeners].some(opener => opener.selectsWorkbenchDestination);
 		const validationTarget = this._resolvedUriTargets.get(resource.toString()) ?? target;
@@ -145,7 +147,7 @@ export class OpenerService extends AbstractDisposable implements IOpenerService 
 			break;
 		}
 		try {
-			const href = resolved.toString();
+			const href = /^(https?|mailto)$/iu.test(resolved.scheme) ? normalizeExternalUrl(resolved.toString()) : resolved.toString();
 			if (options?.allowContributedOpeners && options.allowContributedOpeners !== defaultExternalUriOpenerId) {
 				const preferredOpenerId = typeof options.allowContributedOpeners === 'string' ? options.allowContributedOpeners : undefined;
 				for (const opener of this._externalOpeners) {

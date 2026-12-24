@@ -10,6 +10,7 @@ test('normalizeExternalUrl accepts HTTP(S) and mailto URLs', () => {
 });
 
 test('normalizeExternalUrl rejects local and executable schemes', () => {
+	assert.throws(() => normalizeExternalUrl('https://user:pass@example.test'), /credentials/u);
 	assert.throws(() => normalizeExternalUrl('/relative'), /absolute/u);
 	assert.throws(() => normalizeExternalUrl('file:///tmp/secret'), /not allowed/u);
 	assert.throws(() => normalizeExternalUrl('javascript:alert(1)'), /not allowed/u);

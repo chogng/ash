@@ -3,10 +3,13 @@ import { testUrlMatchesGlob } from './urlGlob.js';
 
 /** Trust decisions use the browser's interpretation of web URLs. */
 export function isURLSafeForTrust(resource: URI): boolean {
-	// URI owns browser normalization and credential rejection. Escaped control
-	// characters still require a decision even when the domain has a trust rule.
-	return (resource.scheme === 'http' || resource.scheme === 'https') && !!resource.authority
-		&& !/[\u0000-\u001f\u007f]/u.test(resource.toString(true));
+	if (!/^https?$/iu.test(resource.scheme) || !resource.authority || /[\u0000-\u001f\u007f]/u.test(resource.toString(true))) return false;
+	try {
+		const url = new URL(resource.toString());
+		return !!url.host && !url.username && !url.password;
+	} catch {
+		return false;
+	}
 }
 
 /** Validates a user rule without widening its scheme, authority, or path. */

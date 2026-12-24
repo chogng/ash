@@ -54,7 +54,7 @@ suite('Trusted domain rules', () => {
 		assert.equal(isURLDomainTrusted(URI.parse('https://outside.test'), ['http://[', 'https://outside.test@evil.test']), false);
 		assert.equal(isURLSafeForTrust(URI.parse('https://example.test/%00')), false);
 		for (const target of ['https://user:secret@example.test', 'https://example.test@evil.test', 'https://[invalid']) {
-			assert.throws(() => URI.parse(target), TypeError);
+			assert.equal(isURLDomainTrusted(URI.parse(target), ['*']), false);
 		}
 	});
 });

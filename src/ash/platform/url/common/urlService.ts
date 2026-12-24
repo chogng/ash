@@ -17,6 +17,7 @@ export abstract class AbstractURLService extends Disposable implements IURLServi
 
 	public async open(uri: URI, options?: IOpenURLOptions): Promise<boolean> {
 		this.assertNotDisposed();
+		if (uri.authority.includes('@')) throw new TypeError('Callback URLs must not contain credentials');
 		const handlers = [...this.handlers];
 		for (const handler of handlers) {
 			if (await handler.handleURL(uri, options)) {

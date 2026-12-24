@@ -20,6 +20,7 @@ suite('URL service', () => {
 		using declined = service.registerHandler({ handleURL: async () => { calls.push('declined'); return false; } });
 		using accepted = service.registerHandler({ handleURL: async () => { calls.push('accepted'); return true; } });
 		using last = service.registerHandler({ handleURL: async () => { calls.push('last'); return false; } });
+		await assert.rejects(service.open(URI.parse('ash://user@callback/result')), /credentials/);
 		assert.equal(await service.open(URI.parse('ash://callback/result')), true);
 		assert.deepEqual(calls, ['declined', 'accepted']);
 		accepted.dispose();
@@ -46,7 +47,7 @@ suite('URL service', () => {
 		assert.equal(await client.handleURL(uri, { trusted: false, originalUrl: uri.toString() }), true);
 		assert.equal(await client.handleURL(uri), true);
 		assert.deepEqual(received, [[uri.toString(), { trusted: false, originalUrl: uri.toString() }], [uri.toString(), undefined]]);
-		for (const arg of [[42, null], ['relative', null], [uri.toString(), { trusted: 'yes' }], [uri.toString(), { extra: true }]]) {
+		for (const arg of [[42, null], ['relative', null], ['ash://user@callback/result', null], [uri.toString(), { trusted: 'yes' }], [uri.toString(), { extra: true }]]) {
 			await assert.rejects(channel.call('window:1', 'handleURL', arg), TypeError);
 		}
 		await assert.rejects(channel.call('window:1', 'other'), /Unknown URL operation/);

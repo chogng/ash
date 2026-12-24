@@ -42,9 +42,9 @@ export function createSshRemoteWorkspaceUri(host: string, path: string): URI {
 /** Optional Session runtimes use an opaque authority; SessionDirectory owns execution routing. */
 export function createProviderRemoteWorkspaceUri(providerId: string, workspace: string, path: string, hostAuthority?: string): URI {
 	// URI authorities are case-insensitive. Hex retains case-sensitive source paths within a host namespace.
-	const authority = hostAuthority === undefined ? `provider+${encodeURIComponent(JSON.stringify([providerId, workspace]))}`
+	const authority = hostAuthority === undefined ? `provider+${JSON.stringify([providerId, workspace])}`
 		: `provider-host+${encodeHex(VSBuffer.fromString(JSON.stringify([hostAuthority, providerId, workspace])))}`;
-	return URI.from({ scheme: ASH_REMOTE_SCHEME, authority, path: remoteUriPath(normalizeRemoteWorkspacePath(path)) });
+	return remoteResourceUri(authority, normalizeRemoteWorkspacePath(path));
 }
 
 /** Reads a runtime resource's source identity at the URI boundary. */
@@ -58,7 +58,7 @@ export function getProviderRemoteWorkspace(resource: URI): { readonly providerId
 		if (!/^(?:[0-9a-f]{2})+$/.test(hex) || hex.length > 32768) throw new TypeError('Invalid Session runtime authority');
 		encoded = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(hex.match(/../g)!, pair => Number.parseInt(pair, 16)));
 	} else {
-		encoded = decodeURIComponent(resource.authority.slice('provider+'.length));
+		encoded = resource.authority.slice('provider+'.length);
 	}
 	const source: unknown = JSON.parse(encoded);
 	if (!Array.isArray(source) || source.length !== (scoped ? 3 : 2) || source.some(value => typeof value !== 'string' || !value.length)) {
@@ -100,6 +100,10 @@ export function withRemoteWorkspacePath(resource: URI, path: string): URI {
 }
 
 function remoteResourceUri(authority: string, path: string): URI {
+	if (authority.startsWith('provider+')) {
+		const identity = encodeURIComponent(authority.slice('provider+'.length));
+		return URI.parse(ASH_REMOTE_SCHEME + '://provider+' + identity).with({ path: remoteUriPath(path) });
+	}
 	return authority.startsWith(SSH_AUTHORITY_PREFIX)
 		? createSshRemoteWorkspaceUri(authority.slice(SSH_AUTHORITY_PREFIX.length), path)
 		: URI.from({ scheme: ASH_REMOTE_SCHEME, authority, path: remoteUriPath(path) });

@@ -19,9 +19,9 @@ export async function loadLocalResource(
 	if (token.isCancellationRequested) {
 		throw new CancellationError();
 	}
-	const resource = requestUri.with({ query: '', fragment: '' });
+	const resource = extUriBiasedIgnorePathCase.normalizePath(requestUri.with({ query: '', fragment: '' }));
 	const allowed = options.roots.some(root => {
-		const directory = root.with({ query: '', fragment: '' });
+		const directory = extUriBiasedIgnorePathCase.normalizePath(root.with({ query: '', fragment: '' }));
 		return extUriBiasedIgnorePathCase.isEqualOrParent(resource, directory) && !extUriBiasedIgnorePathCase.isEqual(resource, directory);
 	});
 	const mimeType = getWebviewContentMimeType(resource);

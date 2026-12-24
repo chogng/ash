@@ -134,3 +134,10 @@ test('ResourceMap and ResourceSet accept explicit content identity', () => {
 	assert.equal(map.size, 1);
 	assert.equal(set.size, 1);
 });
+
+test('filesystem comparisons resolve dot segments without merging escaped separators', () => {
+	const root = URI.parse('file:///workspace/assets');
+	const child = URI.parse('file:///workspace/assets/tmp/../a%2Fb?rev=1#L2');
+	assert.equal(extUri.normalizePath(child).toString(), 'file:///workspace/assets/a%2Fb?rev=1#L2');
+	assert.equal(extUri.isEqualOrParent(URI.parse('file:///workspace/assets/%2e%2e/private'), root), false);
+});
